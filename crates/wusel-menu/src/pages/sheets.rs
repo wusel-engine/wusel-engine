@@ -157,7 +157,7 @@ impl Menu {
         if cell == "show-door" {
             return Some((self.t("watch-together"), self.show_doors()));
         }
-        if !["filter:group", "category", "group"].contains(&cell) {
+        if !cell.starts_with("balance:") && !["filter:group", "filter:show", "category", "group", "tribe"].contains(&cell) {
             return None;
         }
         let page = if cell == "filter:group" && self.page() == "presets" { self.filter_sheet() } else { self.shown() };
@@ -170,7 +170,10 @@ impl Menu {
             _ => None,
         })?;
         let item = |(n, name): (usize, &std::rc::Rc<str>)| Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{n}")), name) };
-        let items = names.iter().enumerate().map(item).collect();
+        let mut items: Vec<Item> = names.iter().enumerate().map(item).collect();
+        if cell == "balance:picture" {
+            items.iter_mut().zip(self.face_pictures()).for_each(|(i, pic)| i.pic = pic);
+        }
         Some((title.to_string(), Items { chosen: Some(at), ..Items::new("choice", items) }))
     }
 
@@ -180,7 +183,11 @@ impl Menu {
             "preset-other" => return self.other_chosen(ui, seat, choice),
             "show-door" => return self.show_door_chosen(ui, choice),
             // as if somebody had gone there with the arrows
-            "filter:group" | "category" | "group" | "game" => {
+            "filter:group" | "filter:show" | "category" | "group" | "game" | "tribe" => {
+                let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
+                return self.event(ui, &e);
+            }
+            _ if cell.starts_with("balance:") => {
                 let e = Event { seat, page: id(self.page()), id: id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -489,12 +496,12 @@ impl Menu {
                 self.at.minds.chosen = row;
                 self.open(ui, "minds");
             }
-            Then::Number(name) => self.typed_number(ui, &name, (answer == 2).then_some(typed.as_str())),
             Then::Option(key) => self.reset_option(&key),
             Then::Control(id) if answer == 1 => self.out(Out::ResetKey(id)),
             Then::Control(id) => self.out(Out::Unbind { id, pad: self.at.controls.pad }),
             Then::Folder(tag) => self.out(Out::Folder { tag, folder: typed }),
             Then::ResetNumbers => self.reset_numbers(ui, None),
+            Then::Balance(what) => self.balance_told(what, &typed),
             Then::Account if typed.is_empty() => {}
             Then::Account if answer == 1 => self.out(Out::NewAccount(typed)),
             Then::Account => self.out(Out::LinkAccount(typed)),

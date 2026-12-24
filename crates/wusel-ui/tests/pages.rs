@@ -433,6 +433,56 @@ fn typing_with_a_controller_and_with_keys() {
 }
 
 #[test]
+fn the_number_of_a_slider_is_typed() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("options");
+    let volume = id("opt-music-volume");
+    let number = |d: &mut Desk| {
+        let r = d.ui.rect(volume).unwrap();
+        (r.right() - 40.0, r.center().1)
+    };
+    let (x, y) = number(&mut d);
+    assert_eq!(did(&d.click(x, y)), []);
+    // the first digit takes the place of the old number, and the page hears of the last one
+    assert_eq!(d.ui.typing(0).as_deref(), Some("70"));
+    assert_eq!(did(&d.key(Key::Digit8)), []);
+    assert_eq!(did(&d.key(Key::KeyX)), [], "no letters");
+    d.key(Key::Digit5);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("85"));
+    assert_eq!(did(&d.key(Key::Enter)), [(0, volume, What::Slide(85.0))]);
+    assert!(d.ui.typing(0).is_none());
+    // up and down, and the way back
+    d.click(x, y);
+    d.key(Key::ArrowUp);
+    d.key(Key::ArrowUp);
+    d.key(Key::ArrowDown);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("90"));
+    assert_eq!(did(&d.key(Key::Escape)), []);
+    assert!(d.ui.typing(0).is_none());
+    // what is too much stays until it is right, and is nothing for whoever goes away
+    d.click(x, y);
+    for k in [Key::Digit2, Key::Digit0, Key::Digit0] {
+        d.key(k);
+    }
+    assert_eq!(did(&d.key(Key::Enter)), []);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("200"));
+    let (sx, sy) = d.at("opt-fullscreen");
+    assert_eq!(did(&d.click(sx, sy)), [(0, id("opt-fullscreen"), What::Switch(false))]);
+    assert!(d.ui.typing(0).is_none());
+    // a controller has keys for it on the screen; they begin at the five
+    d.push(1, B::Up);
+    d.ui.focus(0, volume, 0);
+    d.push(1, B::South);
+    let board = id("keyboard").at(0);
+    assert!(d.ui.is_open(board));
+    d.push(1, B::South);
+    assert_eq!(d.ui.typing(0).as_deref(), Some("5"));
+    assert_eq!(did(&d.push(1, B::Menu)), [(0, volume, What::Slide(5.0))]);
+    assert!(!d.ui.is_open(board));
+}
+
+#[test]
 fn a_finger_scrolls_flicks_and_holds() {
     let phone = screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
     let mut d = Desk::new("night", "de", phone);

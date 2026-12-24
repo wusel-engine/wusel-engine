@@ -44,6 +44,8 @@ pub struct Typed {
     pub caret: usize,
     /// With the keyboard on the screen.
     pub board: bool,
+    /// The next letter takes the place of all.
+    pub marked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -878,16 +880,26 @@ impl<'a> Painter<'a> {
             Kind::Slider { v, from, to, step, unit } => {
                 let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
                 let track = parts::track(it, m).shift(dx, dy);
-                let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text: Rc<str> = format!("{v:.digits$}{unit}").into();
+                let text: Rc<str> = format!("{}{unit}", crate::ui::digits(*v, *step, it.node.fine)).into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
                 self.groove(track.grow(0.0), x);
                 self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
-                    let w = m.px(104.0);
-                    self.words(&text, Role::Table, Rect::new(inner.right() - w, inner.y, w, inner.h), 1.0, ink.ink, 1);
+                    let (w, edge) = (m.px(104.0), m.px(crate::parts::NUMBER - 104.0));
+                    let at = Rect::new(inner.right() - w, inner.y, w, inner.h);
+                    let id = it.node.id;
+                    if let Some(x) = self.typed.iter().find(|x| x.id == id).cloned() {
+                        return self.number(&x, Rect::new(at.x - edge, at.y, at.w + edge, at.h));
+                    }
+                    // (it looks like what can be written in as soon as somebody is there)
+                    let mut color = ink.ink;
+                    let field = it.node.fine > 0.0 && focus > 0.5 && !it.off;
+                    if field {
+                        color = self.plate(Rect::new(at.x - edge, at.y, at.w + edge, at.h), Plate::Field, 0.0, false, false).ink;
+                    }
+                    self.words(&text, Role::Table, if field { Rect { w: at.w - edge, ..at } } else { at }, 1.0, color, 1);
                 }
             }
             Kind::Choice { .. } => self.choice(t, i, dx, dy, ink),
@@ -1335,6 +1347,19 @@ impl<'a> Painter<'a> {
             at.w = (r.x - at.x).max(0.0);
         }
         self.typing_in(&shown(&x.text), x.caret, at, l.ink);
+    }
+
+    /// A number while somebody types it.
+    fn number(&mut self, x: &Typed, r: Rect) {
+        let (m, r) = (self.m, r.anchor(r.w, r.h.min(self.m.px(56.0)), 0.5, 0.5));
+        let l = self.plate(r, Plate::Field, 0.0, false, false);
+        let at = r.inset(Sides::of(m.px(10.0), 0.0));
+        if x.marked {
+            let w = self.fonts.width(&x.text, false, &m.styles[Role::Body as usize]);
+            let mark = Rect { w: (w + m.px(4.0)).min(at.w), ..at.anchor(at.w, m.px(36.0), 0.0, 0.5) };
+            self.out.fill(mark, m.px(4.0), faded(self.th.accent, 0.5));
+        }
+        self.typing_in(&x.text, x.caret, at, l.ink);
     }
 
     /// As much of a text as there is room for, and "…".

@@ -564,23 +564,40 @@ pub fn control(v: &Value) -> Node {
     }
 }
 
+/// The control of an entry, with the entry's name for events.
+pub fn control_of(e: &Entry) -> Node {
+    Node { fine: e.fine, ..control(&e.value) }.id(e.id)
+}
+
+/// The button that takes the change of an entry back, or the room for it.
+pub fn undo_of(e: &Entry) -> Option<Node> {
+    const ROOM: Len = Len::Units(56.0);
+    let (id, help) = e.undo.as_ref()?;
+    if !e.changed || e.off {
+        return Some(space().width(ROOM).height(Len::Fit));
+    }
+    let inside = row(vec![sign(Sign::Undo, 28.0).tone(Tone::Accent)]).align(Align::Center, Align::Center);
+    Some(press(*id, inside).plate(Plate::Quiet).pad(-6.0, -6.0).width(ROOM).help(help))
+}
+
 /// A line of the options. Under each other they all end at the same edge.
 pub fn entry(e: &Entry) -> Node {
     if let Value::Head = e.value {
         return head(&e.name);
     }
     let mut kids = vec![label(&e.name).lines(2).wide()];
-    if e.changed {
+    if e.changed && e.undo.is_none() {
         kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
     }
     let n = if let Value::Press(_) = e.value {
         kids.push(control(&e.value));
         press(e.id, row(kids))
     } else {
-        let c = control(&e.value).id(e.id);
+        let c = control_of(e);
         // choices are equally wide, so that their arrows stand in line
         let c = if let Value::Choice { .. } = e.value { c.least(400.0, 0.0) } else { c };
         kids.push(c);
+        kids.extend(undo_of(e));
         // under the name where there is no room beside it
         Node { holds: true, ..turning(kids) }
     };

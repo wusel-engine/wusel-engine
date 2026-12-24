@@ -180,6 +180,7 @@ fn mark(i: &Item) -> Option<Mark> {
         ("files", "folder"),
         ("presets", "shield"),
         ("numbers", "anvil"),
+        ("balance", "anvil"),
         ("controls", "keys"),
     ];
     if i.locked {

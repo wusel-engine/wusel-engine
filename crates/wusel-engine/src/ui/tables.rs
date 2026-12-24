@@ -373,7 +373,10 @@ pub fn titles(game_dir: &std::path::Path) -> std::collections::HashMap<String, S
             }
         }
     }
-    found.into_iter().map(|(key, words)| (key, words.join(" / "))).collect()
+    let mut titles: std::collections::HashMap<String, String> = found.into_iter().map(|(key, words)| (key, words.join(" / "))).collect();
+    let spells = super::own_names::spell_titles(&texts, &titles);
+    titles.extend(spells);
+    titles
 }
 
 pub fn settler_types(list: &[&str], names: &wusel_formats::gamedata::Names) -> Vec<u16> {

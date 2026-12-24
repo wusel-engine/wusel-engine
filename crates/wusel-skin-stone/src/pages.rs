@@ -186,6 +186,7 @@ fn mark_of(i: &Item) -> Option<Mark> {
         ("files", "folder"),
         ("presets", "shield"),
         ("numbers", "anvil"),
+        ("balance", "anvil"),
         ("controls", "keys"),
         ("rename", "feather"),
         ("ship", "ship"),

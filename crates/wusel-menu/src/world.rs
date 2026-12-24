@@ -460,7 +460,7 @@ pub struct Numbers {
     /// The same for [`Stat::field`], such as `cost.boards`. Else the text
     /// `stat-cost-boards`.
     pub fields: HashMap<String, String>,
-    /// What a number means, by [`Stat::field`], where its name does not say it.
+    /// What a number means: `wusel_catalog::numbers::Words::helps`.
     pub helps: HashMap<String, String>,
     /// Options ([`Opt::key`]) that give the game other usual numbers, each with
     /// those that differ.
@@ -471,6 +471,10 @@ pub struct Numbers {
 }
 
 impl Numbers {
+    pub(crate) fn help(&self, s: &Stat) -> Option<&str> {
+        wusel_catalog::numbers::help_of(&self.helps, s)
+    }
+
     /// Makes the numbers of those bases that are `on` the usual ones. False if they
     /// were already.
     pub(crate) fn choose_bases(&mut self, on: Vec<bool>) -> bool {

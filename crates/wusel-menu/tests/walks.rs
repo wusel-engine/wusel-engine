@@ -973,22 +973,27 @@ fn a_number_and_back() {
     let changed = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").map_or(0, |c| c.0.len());
     assert_eq!((d.menu.world.preset, changed(&d)), (4, 1));
     // the list says where something was changed
-    d.say("filter:changed", What::Switch(true));
+    d.say("filter:show", What::Choose(1));
     let page = d.menu.shown();
     let Some(Body::Items(l)) = page.part("list") else { panic!("no list") };
     assert_eq!(l.items.len(), 1);
-    // exactly this number, typed
+    // what it means, what may be typed, what it was
     d.say("stat:s0.health", What::More);
-    assert!(d.ui.is_open("message") && d.reads("In the original: 100"));
-    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "message".into(), id: "text".into(), index: 0, what: What::Text("317".into()) });
-    d.click("answer:2");
+    assert!(d.ui.is_open("behind") && d.reads("From 1 to 10000") && d.reads("In the original: 100"));
+    over(&mut d, "", What::Back);
+    // exactly this number
+    d.say("stat:s0.health", What::Slide(317.0));
     let stat = |d: &Desk| {
         let page = d.menu.shown();
         let Some(Body::Options(o)) = page.part("main") else { return None };
         o.iter().find(|e| e.id == "stat:s0.health".into()).map(|e| (e.changed, if let Value::Slider { v, .. } = e.value { v } else { 0.0 }))
     };
     assert_eq!(stat(&d), Some((true, 317.0)));
-    d.say("filter:changed", What::Switch(false));
+    // the button beside it takes only this one back
+    d.say("back:s0.health", What::Press);
+    assert_eq!((d.menu.shown().part("list").is_none(), changed(&d)), (true, 0), "nothing is changed any more");
+    d.say("filter:show", What::Choose(0));
+    d.say("stat:s0.health", What::Slide(250.0));
     d.click("reset-subject");
     assert_eq!((stat(&d), changed(&d)), (Some((false, 100.0)), 0));
     // one tribe, all tribes
@@ -998,6 +1003,26 @@ fn a_number_and_back() {
     d.say("stat:s0.cost.stone", What::Slide(9.0));
     let c = d.menu.world.presets[4].numbers["s4"].0.clone();
     assert_eq!(c.into_iter().collect::<Vec<_>>(), [("1/s0.cost.boards".to_string(), 7), ("s0.cost.stone".to_string(), 9)]);
+    // a line for each tribe: that of all of them opens
+    let lines = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(o)) = page.part("main") else { panic!("no numbers") };
+        o.iter().map(|e| d.menu.name_of(e.id).to_string()).filter(|n| n.ends_with("s0.cost.boards")).collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&d), ["open:s0.cost.boards"]);
+    d.say("open:s0.cost.boards", What::Press);
+    let open = lines(&d);
+    assert_eq!(open[..4], ["open:s0.cost.boards", "stat:s0.cost.boards", "stat:0/s0.cost.boards", "stat:1/s0.cost.boards"]);
+    d.say("stat:0/s0.cost.boards", What::Slide(5.0));
+    let boards = |d: &Desk| d.menu.world.presets[4].numbers["s4"].0.iter().filter(|c| c.0.ends_with("boards")).map(|c| (c.0.clone(), *c.1)).collect::<Vec<_>>();
+    assert_eq!(boards(&d), [("0/s0.cost.boards".to_string(), 5), ("1/s0.cost.boards".to_string(), 7)]);
+    // the table behind it says what each has now, and had
+    d.say("open:s0.cost.boards", What::More);
+    assert!(d.ui.is_open("behind") && d.reads("Original") && d.reads("Now"));
+    over(&mut d, "", What::Back);
+    d.say("stat:s0.cost.boards", What::Slide(4.0));
+    assert_eq!(boards(&d), [("s0.cost.boards".to_string(), 4)], "one for all takes the place of those of the tribes");
+    d.say("open:s0.cost.boards", What::Press);
     d.click("reset-all");
     d.click("answer:1");
     assert_eq!(changed(&d), 0);
@@ -1005,6 +1030,74 @@ fn a_number_and_back() {
 
 /// An option can give a game other usual numbers: the page shows them as such, and what is
 /// changed lies on top.
+/// Many numbers in one go, but nobody has to guess what that does.
+#[test]
+fn several_numbers_at_once() {
+    let mut d = desk(sample::full());
+    d.menu.world.preset = 0;
+    d.show("numbers");
+    d.say("search", What::Text("woodcutter".into()));
+    d.click("several");
+    assert!(d.ui.is_open("behind") && d.reads("Nothing changes yet"));
+    over(&mut d, "several:percent", What::Slide(200.0));
+    assert!(d.reads("This will change") && !d.reads("Nothing changes yet"));
+    let own = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").map_or(0, |c| c.0.len());
+    assert_eq!(own(&d), 0, "not before somebody says so");
+    over(&mut d, "several-do", What::Press);
+    // all costs of all woodcutters, and nothing else
+    assert!(own(&d) > 4);
+    let page = d.menu.world.presets[d.menu.world.preset].numbers["s4"].clone();
+    assert!(page.0.keys().all(|k| k.contains(".cost.")), "{page:?}");
+}
+
+/// From nothing to something friends can have, in four steps.
+#[test]
+fn a_balance_of_ones_own() {
+    let mut d = desk(sample::full());
+    d.menu.world.preset = 2;
+    d.show("preset");
+    let before = d.menu.world.presets.len();
+    d.click("balance");
+    assert_eq!((d.menu.page(), d.menu.world.presets.len()), ("balance", before), "nothing is made by looking");
+    let type_in = |d: &mut Desk, line: &str, text: &str| {
+        d.say(line, What::Press);
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "message".into(), id: "text".into(), index: 0, what: What::Text(text.into()) });
+        d.click("answer:1");
+    };
+    type_in(&mut d, "balance:name", "Slow winter");
+    type_in(&mut d, "balance:about", "Everything takes longer.");
+    d.say("balance:picture", What::Choose(1));
+    // recommended first, then the original
+    d.say("balance:base", What::Choose(1));
+    d.click("balance:next");
+    let now = |d: &Desk| d.menu.world.presets[d.menu.world.preset].clone();
+    let made = now(&d);
+    assert_eq!((made.name.as_str(), made.description.as_str(), made.base, made.built_in), ("Slow winter", "Everything takes longer.", 0, false));
+    assert!(made.unknown["picture"].as_str().unwrap().starts_with("s"));
+    assert_eq!(d.menu.world.presets.len(), before + 1);
+    // a group of numbers opens the page with all of them, showing only these; back is here
+    d.say("part:costs", What::Press);
+    assert_eq!(d.menu.page(), "numbers");
+    let page = d.menu.shown();
+    let Some(Body::Items(l)) = page.part("list") else { panic!("no list") };
+    d.say(&d.menu.name_of(l.items[0].id).to_string(), What::Press);
+    d.say("stat:s0.cost.stone", What::Slide(9.0));
+    d.say("", What::Back);
+    assert_eq!((d.menu.page(), now(&d).numbers.len()), ("balance", 1));
+    assert!(d.reads("1 changed"));
+    d.click("balance:next");
+    assert!(d.reads("Woodcutter"), "what is different, in words");
+    // whoever comes back another day goes on with it
+    d.menu.home(&mut d.ui);
+    d.show("numbers");
+    d.click("balance");
+    assert_eq!((now(&d).id == made.id, d.menu.world.presets.len()), (true, before + 1));
+    assert!(d.at("part:costs").is_some());
+    d.say("balance:step", What::Choose(3));
+    d.click("balance:share");
+    assert_eq!(d.asked(|o| matches!(o, Out::Copy(_))), 1);
+}
+
 #[test]
 fn an_option_brings_its_own_numbers() {
     let mut w = sample::full();
@@ -1029,7 +1122,7 @@ fn an_option_brings_its_own_numbers() {
     assert_eq!(health(&mut d, 2), (false, 130.0));
     d.say("stat:s0.health", What::More);
     assert!(d.reads("With the options in use: 130") && !d.reads("In the original: 1"));
-    d.click("answer:0");
+    over(&mut d, "", What::Back);
     // the original's value is a change here
     d.say("stat:s0.health", What::Slide(100.0));
     let c = d.menu.world.presets[d.menu.world.preset].numbers["s4"].0.clone();

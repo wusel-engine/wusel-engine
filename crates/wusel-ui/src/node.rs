@@ -500,6 +500,8 @@ pub struct Node {
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
+    /// Of a slider: how finely its number can be typed, where that is finer than its steps (else 0).
+    pub fine: f32,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
     pub brief: bool,
@@ -594,6 +596,7 @@ impl Node {
             seat: None,
             spare: false,
             whole: false,
+            fine: 0.0,
             brief: false,
             tight: false,
             group: false,

@@ -160,6 +160,11 @@ pub struct Entry {
     pub changed: bool,
     /// Visible, but nobody can change it now.
     pub off: bool,
+    /// Of a slider: how finely its number can be typed, where that is finer than its steps (else 0).
+    pub fine: f32,
+    /// Takes the change back, and what this one says. The button is there while it is `changed`; lines
+    /// that could have one keep room for it.
+    pub undo: Option<(Id, Rc<str>)>,
 }
 
 #[derive(Clone)]
@@ -304,6 +309,6 @@ impl Items {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, fine: 0.0, undo: None }
     }
 }

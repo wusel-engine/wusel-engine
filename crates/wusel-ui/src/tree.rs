@@ -414,7 +414,7 @@ impl Lay<'_> {
         match &self.t.items[i].node.kind {
             Kind::Switch(_) => (m.px(self.th.switch.w).max(m.finger), m.px(self.th.switch.w).max(m.finger)),
             Kind::Slider { unit, .. } => {
-                let number = if unit.is_empty() { 0.0 } else { m.px(110.0) };
+                let number = if unit.is_empty() { 0.0 } else { m.px(crate::parts::NUMBER) };
                 (m.px(170.0) + number, m.px(300.0) + number)
             }
             Kind::Field { .. } => (m.px(200.0), m.px(440.0)),

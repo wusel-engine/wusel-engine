@@ -277,7 +277,7 @@ impl Menu {
                 let short = p.built_in.then(|| self.t(&format!("preset-{}-short", p.id)));
                 let line = short.as_deref().unwrap_or(&f.line);
                 let note: Rc<str> = if in_use.is_empty() && why.is_empty() { line.into() } else { Menu::line(&[&in_use, &why, line]).into() };
-                Item { sign, note, name: Rc::from(&*f.name), ..Item::new(self.id(&format!("preset:{}", p.id)), "") }
+                Item { sign, note, name: Rc::from(&*f.name), pic: self.preset_picture(p), ..Item::new(self.id(&format!("preset:{}", p.id)), "") }
             };
             all.map(row).collect()
         });
@@ -393,13 +393,13 @@ impl Menu {
             p = p.with("filter", Body::Options(vec![group].into())).opening("filter:group");
         }
         if !c.compares {
-            p = p.with("more", self.small_items("preset-more", vec![self.small("presets", "presets-manage", None), self.small("paste", "preset-paste", None)]));
+            p = p.with("more", self.small_items("preset-more", vec![self.small("balance", "balance", None), self.small("presets", "presets-manage", None), self.small("paste", "preset-paste", None)]));
         }
         p.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
 
     pub(crate) fn preset_story(&self, p: &Preset, with: Option<&Preset>) -> Body {
-        Body::Story { title: self.preset_name(p).into(), text: self.preset_differences(p, with).into(), pic: None }
+        Body::Story { title: self.preset_name(p).into(), text: self.preset_differences(p, with).into(), pic: self.preset_picture(p) }
     }
 
     pub(crate) fn on_preset(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -412,6 +412,7 @@ impl Menu {
             (What::Choose(n), "filter:group") => self.at.preset.shown.group = self.group_at(*n),
             (What::Press, "filter:group") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Press, "paste") => self.out(Out::Paste),
+            (What::Press, "balance") => self.open_balance(ui),
             (What::Press, _) if name.starts_with("preset:") => {
                 let Some(n) = self.preset_at(&name[7..]) else { return };
                 if self.at.preset.compares {

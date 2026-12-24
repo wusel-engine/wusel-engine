@@ -503,7 +503,8 @@ const CONTROL: f32 = 400.0;
 pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, f32)>, u16) {
     let least = if all.iter().all(|e| matches!(e.value, Value::Switch(_))) { 110.0 } else { CONTROL };
     let control = all.iter().map(|e| control_w(e, finger)).fold(least, f32::max).min(w * 0.5);
-    let words = w - 52.0 - control - 24.0 - 46.0;
+    let back = if all.iter().any(|e| e.undo.is_some()) { 76.0 } else { 0.0 };
+    let words = w - 52.0 - control - 24.0 - 46.0 - back;
     let roomy = roomy && words > 420.0;
     let lines = |text: &str| Hand::Told.lines_of(text, 26.0, words);
     let fits = |e: &Entry| e.help.is_empty() || lines(&e.help) <= 2;
@@ -526,7 +527,7 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         let mut names = vec![label(&e.name).lines(2)];
         names.extend((told > 0).then(|| note(&help).lines(2)));
         let mut kids = vec![column(names).gap(0.0).wide()];
-        if e.changed {
+        if e.changed && e.undo.is_none() {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
         }
         let n = if let Value::Press(_) = e.value {
@@ -534,7 +535,8 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
             press(e.id, row(kids))
         } else {
             // all controls stand in line
-            kids.push(row(vec![skin::control(&e.value).id(e.id).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
+            kids.push(row(vec![skin::control_of(e).wide()]).align(Align::Center, Align::End).width(Len::Units(control)));
+            kids.extend(skin::undo_of(e));
             Node { holds: true, ..row(kids) }
         };
         (n.plate(Plate::Row).gap(20.0).off(e.off).help(rest), high.max(finger + 20.0))

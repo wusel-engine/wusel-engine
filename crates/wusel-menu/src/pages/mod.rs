@@ -26,6 +26,7 @@ pub(crate) mod shelf;
 mod start;
 mod repeat;
 mod starts;
+mod balance;
 
 use crate::{
     menu::Menu,
@@ -60,6 +61,7 @@ pub struct Pages {
     pub presets: presets::Shelf,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
+    pub balance: balance::Guide,
     pub controls: options::Controls,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,

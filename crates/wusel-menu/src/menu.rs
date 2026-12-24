@@ -67,9 +67,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 33] = [
+pub const KINDS: [&str; 34] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "advanced", "preset", "presets", "numbers", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
 
@@ -158,12 +158,13 @@ pub(crate) enum Then {
     TakeRecipe(Recipe),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
-    /// Page and text of an options line: type it or take the usual value.
-    Number(String),
+    /// The usual value of an options line.
     Option(String),
     Control(String),
     Folder(String),
     ResetNumbers,
+    /// What is typed is this of the balance somebody makes: its name, or a line about it.
+    Balance(&'static str),
     Account,
     /// Go to this page.
     Open(&'static str),
@@ -240,6 +241,11 @@ impl Menu {
     /// The page people see.
     pub fn page(&self) -> &'static str {
         self.stack.last().copied().unwrap_or("")
+    }
+
+    /// The page people came from.
+    pub(crate) fn before(&self) -> &'static str {
+        self.stack.iter().rev().nth(1).copied().unwrap_or("")
     }
 
     /// Nothing was before this page, so there is no way back.
@@ -425,6 +431,7 @@ impl Menu {
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
+            "balance" => self.balance(),
             "chains" => self.chains(),
             "controls" => self.controls(),
             "files" => self.files(),
@@ -494,6 +501,8 @@ impl Menu {
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
+            Over::Behind(slot) if slot == "several" => self.several_sheet()?,
+            Over::Behind(slot) if slot.starts_with("value:") => self.value_sheet(&slot[6..])?,
             Over::Behind(slot) => {
                 let all = self.build(self.page());
                 let centre = ["list", "main", "people", "tabs", "help"];
@@ -701,6 +710,7 @@ impl Menu {
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
+            "balance" => self.on_balance(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
