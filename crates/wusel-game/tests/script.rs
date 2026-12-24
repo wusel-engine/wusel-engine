@@ -57,8 +57,24 @@ fn known_error(e: &str) -> bool {
     e.contains("init_GetUserPosition")
 }
 
-/// Every fourth map, others than those of `no_map_ends_at_once`, which looks for errors as well;
-/// with `WUSEL_DEEP=1` all of them.
+/// The functions of the engine a script calls: every `Word.word(` in it.
+fn calls(script: &[u8]) -> std::collections::BTreeSet<String> {
+    let text = String::from_utf8_lossy(script);
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut found = std::collections::BTreeSet::new();
+    for (at, _) in text.match_indices('.') {
+        let table = text[..at].rsplit(|c| !word(c)).next().unwrap_or("");
+        let name = text[at + 1..].split(|c| !word(c)).next().unwrap_or("");
+        let called = text[at + 1 + name.len()..].trim_start().starts_with('(');
+        if called && !name.is_empty() && table.starts_with(|c: char| c.is_ascii_uppercase()) {
+            found.insert(format!("{table}.{name}"));
+        }
+    }
+    found
+}
+
+/// Every fourth map, others than those of `no_map_ends_at_once`, which looks for errors as well,
+/// and each that calls a function none of them calls; with `WUSEL_DEEP=1` all of them.
 #[test]
 fn all_map_scripts_run_without_errors() {
     let Some(d) = install::find() else {
@@ -68,7 +84,22 @@ fn all_map_scripts_run_without_errors() {
     let mut list = Vec::new();
     maps(&d.join("Map"), &mut list);
     if std::env::var_os("WUSEL_DEEP").is_none() {
-        list = list.into_iter().skip(2).step_by(4).collect();
+        let rules = rules();
+        let script = |p: &PathBuf| GameSetup::for_map_path(&MapFile::open(p).ok()?, p, &rules.game_dir).script;
+        let (mut some, mut others) = (Vec::new(), Vec::new());
+        for (i, p) in list.into_iter().enumerate() {
+            if i % 4 == 2 { some.push(p) } else { others.push(p) }
+        }
+        let mut known: std::collections::BTreeSet<String> = some.iter().filter_map(&script).flat_map(|s| calls(&s)).collect();
+        for p in others {
+            let new = calls(&script(&p).unwrap_or_default());
+            if !new.is_subset(&known) {
+                known.extend(new);
+                some.push(p);
+            }
+        }
+        eprintln!("{} maps call {} functions", some.len(), known.len());
+        list = some;
     }
     let ticks: u32 = std::env::var("WUSEL_SCRIPT_TICKS")
         .ok()
