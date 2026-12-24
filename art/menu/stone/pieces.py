@@ -4,7 +4,8 @@
     blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]
 
 KIND is `gate`, `hall`, `painted` (the three reliefs with their colours), `room` (the wall of the other pages), `sheet` (stones,
-plates, frames, cloths …) or `medals` (heads of settlers of all peoples). Beside the picture a json file says where each piece
+plates, frames, cloths …), `crew` (a crane, and who works and walks around the building) or `medals` (heads of settlers of all
+peoples). Beside the picture a json file says where each piece
 lies on it: [x0, y0, x1, y1] of the piece itself and how far its shadow reaches beyond."""
 import json
 import sys
@@ -15,6 +16,7 @@ P = sys.argv[sys.argv.index("--") + 1:]
 OUT, TRIBE, KIND = P[:3]
 SAMPLES, SCALE = int(P[3]) if len(P) > 3 else 12, int(P[4]) if len(P) > 4 else 100
 T = __import__(TRIBE)
+R = __import__("roman")
 W = T.WALLS
 BACK = 12       # how deep the wall lies behind the fronts of the pieces
 AT = {}
@@ -162,11 +164,16 @@ def token(mat):
     return make
 
 
-def laid(x0, x1, s0, s1):
-    y = 2
-    block(x0, x1, Z(s1, y), Z(s0, y), y, y + 12, W["laid"], 6, .7, 2.4)
-    for q in (x0 + 30, x1 - 30):
-        tube([(q, y + 14, Z(s0 - 3, y)), (q, y - 4, Z(s0 - 3, y)), (q, y - 4, Z(s1 + 2, y)), (q, y + 14, Z(s1 + 2, y))], [3.4] * 4, "rope", 8, 5)
+def laid(mat, metal=None):
+    """A stone with two ropes around it: the news."""
+    def make(x0, x1, s0, s1):
+        y = 2
+        block(x0, x1, Z(s1, y), Z(s0, y), y, y + 12, mat, *((6, .7, 2.4) if metal is None else (4, .3, 1.4)))
+        if metal:
+            rim(x0, x1, s0, s1, y, metal, 9)
+        for q in (x0 + 30, x1 - 30):
+            tube([(q, y + 14, Z(s0 - 3, y)), (q, y - 4, Z(s0 - 3, y)), (q, y - 4, Z(s1 + 2, y)), (q, y + 14, Z(s1 + 2, y))], [3.4] * 4, "rope", 8, 5)
+    return make
 
 
 def relief_frame(metal):
@@ -182,15 +189,14 @@ def relief_frame(metal):
 def sheet():
     s = Sheet(1480)
     chip = T.REST["chip"]
-    if hasattr(T, "pieces"):
-        T.pieces(sys.modules[__name__])
+    board = T.boards() if hasattr(T, "boards") else dict(plain=slab_(W["board"], W["rim"], 5, 1.5), hot=slab_(W["hot"], W["gold"], 5, 1.5), kept=slab_(W["kept"], W["rim"], 5, 1.5))
     for n, tint in (("stone.a", 0), ("stone.b", 1), ("stone.c", 2)):
         s.put(n, 440, 104, 20, slab_(W["block"], chip=chip))
     s.put("stone.hot", 440, 104, 20, slab_(W["hot"], W["gold"], 10, chip=(4, .3, 1.4)))
     s.put("stone.kept", 440, 104, 20, slab_(W["kept"], W["rim"], 10, chip=(4, .3, 1.4)))
-    s.put("board", 440, 104, 20, slab_(W["board"], W["rim"], 5, 1.5))
-    s.put("board.hot", 440, 104, 20, slab_(W["hot"], W["gold"], 5, 1.5))
-    s.put("board.kept", 440, 104, 20, slab_(W["kept"], W["rim"], 5, 1.5))
+    s.put("board", 440, 104, 20, board["plain"])
+    s.put("board.hot", 440, 104, 20, board["hot"])
+    s.put("board.kept", 440, 104, 20, board["kept"])
     s.put("card", 360, 280, 20, slab_(W["board"], W["rim"], 5, 1.2))
     s.put("card.hot", 360, 280, 20, slab_(W["hot"], W["gold"], 5, 1.4))
     s.put("card.kept", 360, 280, 20, slab_(W["kept"], W["rim"], 5, 1.2))
@@ -231,7 +237,8 @@ def sheet():
     s.put("rack", 300, 230, 14, rack)
     s.put("token", 264, 40, 14, token("clay"))
     s.put("token.hot", 264, 40, 14, token(W["hot"]))
-    s.put("laid", 330, 96, 20, laid)
+    s.put("laid", 330, 96, 20, laid(W["laid"]))
+    s.put("laid.hot", 330, 96, 20, laid(W["hot"], W["gold"]))
     s.put("laurel", 150, 150, 14, lambda a, b, c, d: T.wreath((a + b) / 2, (c + d) / 2, 2, 52, W["gold"], "scarlet"))
     s.build()
 
@@ -275,6 +282,34 @@ def medals():
     s.build()
 
 
+def crew():
+    """Cut out, without the ground they stand on. Of who moves there is a row of pictures, one step."""
+    s = Sheet(1480)
+    wide, foot = 124, 8
+
+    def one(name, move, t, heading, size=2.9):
+        def make(x0, x1, s0, s1):
+            a, b = figure(name, move, t)
+            settler(a, b, ((x0 + x1) / 2, s1 - foot), size, 0, heading)
+        return make
+    for n, name, move, heading, steps in T.CREW:
+        for i in range(steps):
+            s.put(f"{n}.{i}", wide, 140, 2, one(name, move, (i / steps) * .999 + .001, heading))
+
+    def crane_(x0, x1, s0, s1):
+        R.scaled(R.crane, 1, x0 - 864, s0 + SIZE[1] - 6, 960, -20, 238, 1066, 1376, 132, None, 125)
+    s.put("crane", 512, 236, 2, crane_)
+
+    def flag(x0, x1, s0, s1):
+        x, z = x0 + 6, Z(s1 - 3, 0)
+        tube([(x, 0, z), (x, 0, z + 84)], [2.4, 1.9], "timberz", 9, 1)
+        ball((x, 0, z + 86), 3.6, "gold", 10)
+        fl = [(x + 2 + u * 40, -5 * math.sin(u * 5), z + 82 - q * 27 - 5 * u * u) for u in np.linspace(0, 1, 14) for q in (0, 1)]
+        mesh("flag", fl, [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(13)], "scarlet", True)
+    s.put("flag", 56, 96, 2, flag)
+    s.build()
+
+
 def cut(names):
     for n, r in RECTS.items():
         if names(n):
@@ -288,9 +323,10 @@ if __name__ == "__main__":
     plain("white", (232, 232, 232), .7, .10, .3, .25, dirty=.35)
     stone("clay", (170, 98, 62), (208, 134, 92), (228, 166, 122), scale=.03, rough=.75, bump=.3, dirt=(70, 28, 12), dirty=.8, worn=.5, reach=6)
     border = None
-    if KIND in ("sheet", "medals"):
+    if KIND in ("sheet", "medals", "crew"):
         globals()[KIND]()
-        wall_behind()
+        if KIND != "crew":
+            wall_behind()
     elif KIND == "room":
         SIZE[:] = [1920, 1080]
         T.room(*SIZE)

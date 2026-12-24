@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""The same menu in the Vikings' hands: carved timber, shingles, turf, rune stones and granite, by the light of evening fires.
-blender -b --python viking.py -- OUT.png rest|lit [samples] [scale %] [x0,y0,x1,y1]"""
-import sys
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
+"""The Vikings: carved timber, shingles, turf, rune stones and granite, by the light of evening fires."""
 import roman as R_
 from roman import *
 import outfits
@@ -65,9 +62,11 @@ def materials():
     plain("linen", (222, 208, 176), .8, .12, .3, .25, dirty=.5)
     plain("fire0", (255, 74, 8), dirty=0, emit=1.6)
     plain("fire1", (255, 160, 36), dirty=0, emit=2.4)
-    for n in ("wave", "hill2", "hill", "soil", "leafy", "bark", "cloth"):
-        if n not in bpy.data.materials and STATE["lit"]:
-            break
+    plain("sod", (74, 62, 32), .9, .4, .12, .8)
+    stone("porphyry", (84, 14, 12), (118, 22, 16), (146, 34, 24), scale=.02, rough=.5, bump=.3, dirt=(20, 6, 6), dirty=.8, worn=.4)
+    plaster("blue", (58, 40, 30), (78, 56, 42))                       # the ground of the frieze: tarred wood
+    stone("woad", (20, 44, 74), (32, 66, 104), (52, 92, 132), scale=.02, rough=.6, bump=.3, dirt=(8, 14, 26), dirty=.8, worn=.35)
+    plaster("green", (40, 92, 44), (62, 120, 56))
     if STATE["lit"]:
         paint("serpent", (226, 164, 52), STATE["stone"], .05)
         paint("runes", (30, 18, 14), STATE["stone"], 0)
@@ -300,11 +299,9 @@ def shingles(x0, x1, sy0, sy1, y0, y1, rows, wide):
             x += w
 
 
-def gate(x0, x1, picture):
+def gate(x0, x1):
     c, y = (x0 + x1) / 2, -44
-    R, spring, low, pic_y = 176, 432, 636, 34
-    picture_mat("saved", picture, c - 262, c + 262, Z(660, pic_y), Z(236, pic_y), 1.0)
-    mesh("saved", [(c - 262, pic_y, Z(660, pic_y)), (c + 262, pic_y, Z(660, pic_y)), (c + 262, pic_y, Z(236, pic_y)), (c - 262, pic_y, Z(236, pic_y))], [(0, 1, 2, 3)], "saved", False)
+    R, spring, low = 176, 432, 636
     zc = Z(spring, y)
     # upright planks with a round doorway cut out of them
     n = 13
@@ -352,21 +349,7 @@ def gate(x0, x1, picture):
             ball((x, yt - 5, z), (5, 3, 5), "iron", 8)
     RECTS["title"] = [a + 10, 90, b - 10, 158]
     RECTS["saved"] = [c - R, spring - R, c + R, low]
-    tablet("continue", x0 + 6, x1 - 6, 652, 752, y - 40, 40)
-
-
-def tablet(name, x0, x1, sy0, sy1, y, deep=16, ears=False, lit=None, rim=7):
-    """A planed board held by two straps of iron."""
-    lit = STATE["lit"] if lit is None else lit
-    z0, z1 = Z(sy1, y), Z(sy0, y)
-    block(x0 - 4, x1 + 4, z0 - 3, z1 + 3, y, y + deep, "redwood" if lit else "pine", 5, .5, 2.2)
-    if lit:
-        frame(x0 + 8, x1 - 8, z0 + 8, z1 - 8, [(-3, y + 1), (-3, y - 4), (0, y - 5), (2, y - 4), (2, y + 1)], "gold")
-    for x in (x0 + 3, x1 - 3):
-        block(x - 8, x + 8, z0 - 7, z1 + 7, y - 6, y + deep, "bronze", 2, .4, .8)
-        for z in (z0 + 8, z1 - 8):
-            ball((x, y - 7, z), (4, 3, 4), "bronze", 8)
-    RECTS[name] = [x0 + 18, sy0 + 5, x1 - 18, sy1 - 5]
+    block(x0 - 14, x1 + 14, Z(786, y - 34), Z(750, y - 34), y - 34, y + 60, "granite", 8, 1.6, 4)
 
 
 def wall(x0, x1, bays):
@@ -395,7 +378,15 @@ def wall(x0, x1, bays):
         rune_stone(q0, q1, 372, 634, -4)
         make(q0 + 1, q1 - 1, 373, 633, -4)
         RECTS[name + "-relief"] = [q0 - 20, 352, q1 + 20, 650]
-        tablet(name, a + 34, b - 34, 664, 746, -34, 34)
+        RECTS[name] = [a + 34, 664, b - 34, 746]
+
+
+def glow(x, sy, y, size=1.0):
+    l = bpy.data.lights.new("fire", "POINT")
+    l.energy, l.color, l.shadow_soft_size = 2.6e6 * size, (1, .50, .16), 12
+    o = bpy.data.objects.new("fire", l)
+    o.location = (x, y - 26, Z(sy, y) + 30 * size)
+    bpy.context.collection.objects.link(o)
 
 
 def cresset(x, sy, y, size=1.0):
@@ -412,45 +403,60 @@ def cresset(x, sy, y, size=1.0):
         bx, by = x + q * math.cos(a), y + q * math.sin(a)
         s = rnd.uniform(-5, 5)
         tube([(bx, by, z - 10 * size), (bx + s, by, z + h * .3), (bx - s * .6, by, z + h * .7), (bx + s * .7, by, z + h)], [5 * size, 6 * size, 3.4 * size, .3], "fire1" if q < 5 * size else "fire0", 8, 4)
-    l = bpy.data.lights.new("fire", "POINT")
-    l.energy, l.color, l.shadow_soft_size = 2.6e6 * size, (1, .50, .16), 12
-    o = bpy.data.objects.new("fire", l)
-    o.location = (x, y - 26, z + 30 * size)
-    bpy.context.collection.objects.link(o)
 
 
-if __name__ == "__main__":
-    reset(lit=STATE["lit"])
-    STATE["stone"] = (196, 192, 180)
-    materials()
-    plain("sod", (74, 62, 32), .9, .4, .12, .8)
-    relief_paints()
-    R_.course.__globals__["STATE["lit"]"] = STATE["lit"]
-    stone("porphyry", (84, 14, 12), (118, 22, 16), (146, 34, 24), scale=.02, rough=.5, bump=.3, dirt=(20, 6, 6), dirty=.8, worn=.4)
-    plaster("blue", (58, 40, 30), (78, 56, 42))   # the ground of the frieze: tarred wood
-    gate(58, 614, HERE + "/saved.png")
-    wall(636, 1866, [("campaigns", campaigns), ("free", free_play), ("ranked", ranked)])
-    for a, b, s0, s1, d in ((40, 1880, 780, 880, -66), (20, 1900, 890, 980, -122), (-20, 1940, 978, 1100, -172), (600, 650, 262, 770, 6)):
-        block(a, b, Z(s1, d), Z(s0, d), d, d + 30, "tuff", 2, .3, 0, 30)
-    course(BIG, 30, 1890, 772, 876, -84, BIG_WIDE, mat="granite")
-    course(FEW, 12, 1908, 893, 960, -140, FEW_WIDE, mat="granite", chip=(5, 1.1, 2.6))
-    course([None] * 5, -20, 1940, 976, 1100, -190, [.9, .7, 3.1, .8, 1], mat="tuff")
-    R_.carriers("s4-viking-worker", "s4-viking-worker", ("walk_stone", "walk_board"))
-    R_.help_plate(540, 1380, 1006, 1066, -190)
-    crane(960, -20, 238, 1066, 1376, 132, 196)
-    standard(1540, 238, -40, 178, 150, 78, "scarlet", "player", False)
-    standard(1744, 238, -40, 178, 150, 78, "linen", "second", False)
+def green():
+    """The fires; what grows here grows on the roof."""
+    glow(645, 470, -96)
+    yield
+    cresset(645, 470, -96)
+    glow(1886, 330, -70)
+    cresset(1886, 330, -70)
 
-    def put(name, move, t, x, sy, y, heading, size=2.9):
-        a, b = figure(name, move, t)
-        settler(a, b, (x, sy), size, y, heading)
-    put("s4-viking-worker", "walk_board", .35, 740, 238, -52, 12)
-    put("s4-viking-worker", "work", .10, 912, 238, -44, 8)
-    put("s4-viking-chief", "walk", .5, 1430, 238, -52, 150)
-    cresset(645, 470, -96, 1.0)
-    cresset(1886, 330, -70, 1.0)
-    tufts([(rnd.uniform(0, 1920), 1074, -196) for _ in range(34)] + [(rnd.uniform(0, 1920), 984, -150) for _ in range(22)] + [(rnd.uniform(0, 1920), 882, -92) for _ in range(16)])
-    light((.74, .46, -.50), 3.3, (1, .70, .42), (.34, .42, .80), .52, (.8, .5, .34))
-    with open(OUT.rsplit(".", 1)[0] + ".json", "w") as f:
-        json.dump(RECTS, f, indent=1)
-    parts(P)
+
+def room(w, h):
+    """Logs between two carved posts, a beam with a braid above, granite below."""
+    y = 0
+    x = 20
+    while x < w - 20:
+        a = rnd.uniform(34, 48)
+        g = rnd.uniform(.75, 1.15)
+        lathe(min(x + a / 2, w - 34), y + 48, [(a * .56, Z(h - 70, y)), (a * .56, Z(h / 2, y)), (a * .54, Z(150, y))], "tarz", 18, None, (g * 1.6, g * 1.45, g * 1.35))
+        x += a
+    for x in (38, w - 38):
+        block(x - 32, x + 32, Z(h - 96, -66), Z(h - 170, -66), -66, 10, "granite", 9, 2, 4)
+        post(x, 210, h - 168, 22, -34)
+    ya = -58
+    block(4, w - 4, Z(212, ya), Z(98, ya), ya - 6, 50, "timber", 6, 1, 2.4, 14)
+    for z in (108, 203):
+        block(2, w - 2, Z(z + 5, ya - 8), Z(z - 5, ya - 8), ya - 12, ya, "bronze", 2, .3, .6, 14)
+    turf(-4, w + 4, 66, ya - 14, 84, 26)
+    block(10, w - 10, Z(h - 20, -66), Z(h - 130, -66), -66, -36, "tuff", 2, .3, 0, 30)
+    R_.course([None] * 6, -14, w + 14, h - 108, h + 20, -96, [.9, 1.3, 1.1, 1.4, .8, 1.2], mat="granite", chip=(8, 1.8, 5))
+    tufts([(rnd.uniform(0, w), h - 6, -110) for _ in range(30)] + [(rnd.uniform(0, w), h - 112, -72) for _ in range(14)])
+    for x in (38, w - 38):
+        glow(x, 430, -110, .8)
+
+
+def boards():
+    """Planks held by two straps of iron."""
+    def board(mat, metal):
+        def make(x0, x1, s0, s1):
+            y = 3
+            z0, z1 = Z(s1, y), Z(s0, y)
+            block(x0, x1, z0, z1, y, y + 13, mat, 4, .5, 2.2, 7)
+            if metal:
+                rim_ = [(-3, y + 1), (-3, y - 4), (0, y - 5), (2, y - 4), (2, y + 1)]
+                frame(x0 + 9, x1 - 9, z0 + 9, z1 - 9, rim_, metal)
+            for x in (x0 + 5, x1 - 5):
+                block(x - 7, x + 7, z0 - 5, z1 + 5, y - 5, y + 12, "bronze", 2, .4, .8)
+                for z in (z0 + 8, z1 - 8):
+                    ball((x, y - 6, z), (4, 3, 4), "bronze", 8)
+        return make
+    return dict(plain=board("pine", None), hot=board("redwood", "gold"), kept=board("woad", "gold"))
+
+
+LIGHT = ((.74, .46, -.50), 3.3, (1, .70, .42), (.34, .42, .80), .52, (.8, .5, .34))
+WALLS = dict(block="granite", board="plate", rim="bronze", gold="gold", hot="porphyry", kept="woad", bed="relief", groove="tar", good="green", pole="timberz", beam="timber", post="timberz", laid="plate", carved="timber")
+REST = dict(chip=(9, 2, 4.6))
+CREW = [("smith", "s4-viking-worker", "work", 8, 6), ("stone", "s4-viking-worker", "walk_stone", 14, 8), ("wood", "s4-viking-worker", "walk_board", 14, 8), ("back", "s4-viking-chief", "walk", 150, 1), ("chief", "s4-viking-chief", "walk", 14, 1)]

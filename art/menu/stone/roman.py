@@ -280,22 +280,6 @@ def frieze(x0, x1, sy, h, y, t=None):
         o.name = "carrier"
 
 
-def film(path, x0, x1, seconds=5, fps=10, samples=8):
-    """Only the band of the frieze, frame by frame."""
-    keep = ("block", "moulding", "lathe", "leaf", "ball", "tube", "leaves", "flag", "carrier")
-    for o in list(bpy.data.objects):  # what lies far from the band only costs time
-        if o.type == "MESH":
-            zs = [(o.matrix_world @ Vector(c)) for c in o.bound_box]
-            hi = min(screen(*q)[1] for q in zs)
-            if hi > 420 or not o.name.startswith(keep):
-                bpy.data.objects.remove(o, do_unlink=True)
-    for k in range(seconds * fps):
-        for o in [o for o in bpy.data.objects if o.name.startswith("carrier")]:
-            bpy.data.objects.remove(o, do_unlink=True)
-        frieze(x0, x1, 270, 58, -48, k / fps + 1e-6)
-        render(f"{path}-{k:03d}.png", samples, border=(626, 266, 1884, 332))
-
-
 def standard(x, sy_foot, y, high, wide, drop, cloth, name, finial=True):
     """A cloth on a cross bar, as the legions carry it."""
     z = Z(sy_foot, y)
@@ -326,8 +310,8 @@ def standard(x, sy_foot, y, high, wide, drop, cloth, name, finial=True):
     RECTS[name] = [x - wide / 2 + 6, s + 3, x + wide / 2 - 6, s + drop * C - 3]
 
 
-def crane(x, y, sy_foot, block_x0, block_x1, block_sy0, block_sy1, hook=136, back=90):
-    """Two legs, a pulley, a winch; the next stone hangs from it."""
+def crane(x, y, sy_foot, block_x0, block_x1, block_sy0, block_sy1=None, hook=136, back=90):
+    """Two legs, a pulley, a winch; the next stone hangs from it. Without its lower edge only the ropes are there."""
     z = Z(sy_foot, y)
     top = Vector(((block_x0 + block_x1) / 2, y - 26, Z(30, y)))
     for dy, dx in ((-14, -6), (22, 8)):
@@ -348,36 +332,20 @@ def crane(x, y, sy_foot, block_x0, block_x1, block_sy0, block_sy1, hook=136, bac
     ball(tuple(top + Vector((0, -5, -8))), (8, 4, 8), "fresh")
     bx = (block_x0 + block_x1) / 2
     yy = y - 30
-    zt, zb = Z(block_sy0, yy), Z(block_sy1, yy)
+    zt, zb = Z(block_sy0, yy), Z(block_sy1 or block_sy0, yy)
     for q in (-2.2, 2.2):
         tube([(bx + q, yy, top.z - 8), (bx + q, yy, zt + 30)], [1.4, 1.4], "rope", 6)
     ball((bx, yy, zt + 28), (6, 4, 7), "iron")
     for m in (-1, 1):
         tube([(bx, yy, zt + 24), (bx + m * (hook - 4), yy - 2, zt + 2)], [1.8, 1.8], "rope", 7)
-        w = 5
         q = bx + m * hook
+        if block_sy1 is None:
+            continue
         tube([(q, yy + 30, zt + 3), (q, yy - 5, zt + 3), (q, yy - 5, zb - 3), (q, yy + 30, zb - 3)], [3, 3, 3, 3], "rope", 8, 5)
+    if block_sy1 is None:
+        return
     block(block_x0, block_x1, zb, zt, yy, yy + 44, "plate", 5, .5, 2)
     RECTS["update"] = [block_x0 + 18, block_sy0 - 1, block_x1 - 18, block_sy1 - 5]
-
-
-BIG, BIG_WIDE = ["join", "load", "options", "quit"], [1.22, .92, 1.16, .86]
-FEW, FEW_WIDE = ["replays", "maps", "editor", "minds", "honours", "library", "thanks"], [1.06, 1.0, 1.02, 1.22, 1.24, .98, .78]
-
-
-def carriers(one, other, move=("walk_stone", "walk_plank"), foot=1073, y=-262, flags=(446, 1838), men=(236, 1600), size=2.9):
-    """Before the plinth goods go from flag to flag."""
-    for x in flags:
-        z = Z(foot, y)
-        tube([(x, y, z), (x, y, z + 84)], [2.4, 1.9], "timberz", 9, 1)
-        ball((x, y, z + 86), 3.6, "gold", 10)
-        fl = [(x + 2 + u * 40, y - 5 * math.sin(u * 5), z + 82 - q * 27 - 5 * u * u) for u in np.linspace(0, 1, 14) for q in (0, 1)]
-        mesh("flag", fl, [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(13)], "scarlet", True)
-        for i in range(9):
-            ball((x + rnd.uniform(-9, 9), y + rnd.uniform(-7, 7), z + rnd.uniform(0, 5)), (rnd.uniform(3, 6), 4, rnd.uniform(2.5, 4)), "tuff", 7)
-    for who, mv, x, t in ((one, move[0], men[0], .3), (other, move[1], men[1], .35)):
-        a, b = figure(who, mv, t)
-        settler(a, b, (x, foot), size, y, 14)
 
 
 def course(names, x0, x1, sy0, sy1, y, widths, deep=60, gap=3.5, mat="travertine", chip=(6, 1.5, 4.6)):
@@ -396,23 +364,6 @@ def course(names, x0, x1, sy0, sy1, y, widths, deep=60, gap=3.5, mat="travertine
         if n:
             RECTS[n] = [x + gap / 2 + 14, sy0 + 8, x + w - gap / 2 - 14, sy1 - 8]
         x += w
-
-
-def laid_stone(x0, x1, sy0, sy1, y):
-    """The stone with the news, already let down on the wall, its ropes still around it."""
-    zt, zb = Z(sy0, y), Z(sy1, y)
-    block(x0, x1, zb, zt, y, y + 50, "plate", 6, .7, 2.4)
-    for q in (x0 + 46, x1 - 46):
-        tube([(q, y + 34, zt + 3), (q, y - 5, zt + 3), (q, y - 5, zb - 1), (q, y + 34, zb - 1)], [3.6] * 4, "rope", 8, 5)
-        tube([(q, y + 14, zt + 5), (q + 10, y + 6, zt + 13), (q + 26, y + 4, zt + 6), (q + 38, y + 8, zt + 4)], [3.2, 3.2, 3, 2.6], "rope", 7, 5)
-    RECTS["update"] = [x0 + 60, sy0 + 2, x1 - 60, sy1 - 4]
-
-
-def help_plate(x0, x1, sy0, sy1, y, mat="plate", rim="bronze"):
-    """The pale stone in the plinth on which the sentence about the chosen entry stands."""
-    block(x0, x1, Z(sy1, y), Z(sy0, y), y - 5, y + 20, mat, 4, .5, 1.4)
-    frame(x0 + 7, x1 - 7, Z(sy1, y) + 7, Z(sy0, y) - 7, [(-2, y - 4), (-2, y - 7), (0, y - 8), (1.5, y - 7), (1.5, y - 4)], rim, rough=.05)
-    RECTS["help"] = [x0 + 18, sy0 + 3, x1 - 18, sy1 - 3]
 
 
 def ashlar_wall(x0, x1, sy0, sy1, y, high, long, mat, deep=40):
@@ -530,16 +481,6 @@ def scaled(make, k, x, sy, *args):
         RECTS[n] = [x + k * a[0], sy - k * (SIZE[1] - a[1]), x + k * a[2], sy - k * (SIZE[1] - a[3])]
 
 
-def people_at_work():
-    """They are never quite finished."""
-    def put(name, move, t, x, sy, y, heading, size=2.7, **looks):
-        a, b = figure(name, move, t, looks)
-        settler(a, b, (x, sy), size, y, heading)
-    put("s3-roman-vehiclemaker", "work", .10, 912, 238, -44, 8, 2.9)
-    put("s4-roman-alchemist", "walk", .5, 1428, 238, -52, 150, 2.9)
-    put("s4-roman-burner", "walk_plank", .35, 740, 238, -52, 12, 2.9)
-
-
 def green():
     """Ivy on the finished gate and the hall."""
     ivy([(40, 780, -90), (60, 700, -92), (50, 600, -100), (66, 500, -96)], count=60, size=17, spread=30)
@@ -566,3 +507,5 @@ def room(w, h):
 LIGHT = ()
 WALLS = dict(block="travertine", board="plate", rim="bronze", gold="gold", hot="porphyry", kept="blue", bed="relief", groove="ash", good="green", pole="timberz", beam="fresh", post="freshz", laid="plate")
 REST = dict(chip=(6, 1.5, 4.6))
+# (what, figure, move, heading, pictures)
+CREW = [("smith", "s3-roman-vehiclemaker", "work", 8, 6), ("stone", "s3-roman-vehiclemaker", "walk_stone", 14, 8), ("wood", "s4-roman-burner", "walk_plank", 14, 8), ("back", "s4-roman-alchemist", "walk", 150, 1), ("chief", "s3-roman-leader", "walk", 14, 1)]
