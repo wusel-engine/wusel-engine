@@ -467,7 +467,8 @@ fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node
         const GAP: f32 = 14.0;
         let n = l.items.len().max(1) as f32;
         let around = if theme.panels { 2.0 * theme.look(Plate::Panel).pad_x } else { 0.0 };
-        let wide = (room.w - 2.0 * margin(page, room).0).min(theme.page_width) - around.max(60.0);
+        // (some plates have a wide edge)
+        let wide = (room.w - 2.0 * margin(page, room).0).min(theme.page_width) - around.max(60.0) - 26.0;
         let each = (wide + GAP) / n - GAP;
         // upright there are fewer beside each other, and one can move them
         let turns = each < 170.0;

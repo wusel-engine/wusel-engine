@@ -217,6 +217,10 @@ fn a_walk_by_chance() {
             n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let b = [B::Down, B::Right, B::Up, B::Left, B::South, B::South, B::Down, B::North, B::RightBumper, B::East][(n >> 33) as usize % 10];
             d.push(1, b);
+            // (the menu of an original game never has this look)
+            if d.menu.world.only.is_some() {
+                break;
+            }
             if step % 12 == 11 {
                 d.wait(0.5);
                 out.extend(d.ui.problems().into_iter().map(|p| format!("then on {}: {p}", d.menu.page())));
