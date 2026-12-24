@@ -500,13 +500,15 @@ mod tests {
     /// Back by a step of the bar, another order there, and the way it went at first again.
     #[test]
     fn back_and_another_way() {
-        let Some(game) = small() else {
+        let Some(mut game) = small() else {
             eprintln!("no game data: skipped");
             return;
         };
         let folder = std::env::temp_dir().join(format!("wusel-rewind-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let store = FileStore { dir: folder.clone() };
+        // (as a session does it, and the recording of a match that is played alone begins after that)
+        game.play_alone(true);
         let mut rec = Recorder::start_with(&store, &game, false, 2, "back", &[(1, Some("Tester".into()), false)], false).unwrap();
         let (tick_ms, mut acc, mut paused) = (game.tick_ms() as f32, 0.0, false);
         let mut session = Session::local(game, 1);
