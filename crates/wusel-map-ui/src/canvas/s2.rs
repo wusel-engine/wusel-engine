@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn everything_the_editor_plants_can_be_drawn() {
-        for s in [Game::S1, Game::S2].into_iter().flat_map(crate::look::stocks) {
+        for s in [Game::S1, Game::S2].into_iter().flat_map(|g| crate::look::stocks(g, 0)) {
             for (name, _) in &s.mix {
                 assert!(nature(name).is_some(), "{name}");
             }

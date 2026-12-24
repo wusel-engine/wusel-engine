@@ -131,7 +131,7 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
 
 /// The same with Widelands, whose files are read when somebody first asks: they tell the names
 /// themselves, in the player's language.
-fn all_words(numbers: &[Numbers]) -> wusel_map_ui::words::Names {
+fn all_words(numbers: &[Numbers]) -> wusel_map_ui::Names {
     let (words, world) = (words(numbers), std::cell::OnceCell::new());
     Rc::new(move |name| {
         if !name.starts_with("wl:") {

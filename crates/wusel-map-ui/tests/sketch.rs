@@ -26,7 +26,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn small(game: Game) -> Recipe {
     let mut r = Recipe::new(game, "first");
-    r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+    r.set("size", if game.has_rings() { 192 } else { 64 }).unwrap();
     r.set("players", 2).unwrap();
     r
 }
@@ -45,7 +45,7 @@ fn cells(p: &Person, paint: Paint) -> usize {
 
 #[test]
 fn from_the_file_page_to_a_map_and_back() {
-    for game in [Game::S2, Game::S4] {
+    for game in [Game::S1, Game::S2, Game::S4, Game::Widelands] {
         let mut p = Person::new("living", "en", screens()[1].1, island(game, 64), &folder(&format!("map-{game:?}")));
         p.click(id("menu"));
         p.choose(id("sketch"), 0);
@@ -131,7 +131,7 @@ fn settings_of_the_sheet() {
 
 #[test]
 fn both_halves_of_the_sheet_and_the_land_twice() {
-    for game in [Game::S2, Game::S4] {
+    for game in [Game::S1, Game::S2, Game::S4, Game::Widelands] {
         let mut p = at_the_sheet(&format!("mirror-{game:?}"), "storybook", 1, game, true);
         p.click(id("sketch-mirror"));
         p.pick("symmetries", "Half a turn");

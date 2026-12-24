@@ -15,7 +15,7 @@ use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_map::{
     check::{Fault, Problem, Severity},
-    doc::{Game, Layer, MAX_SIDE, MIN_SIDE, Mode, Resource, StartGoods, TextKind, slot},
+    doc::{Layer, MAX_SIDE, MIN_SIDE, Mode, Resource, StartGoods, TextKind, slot},
     fair::Good,
     formats::{Loss, Lost},
     grid::{Symmetry, WhyNot},

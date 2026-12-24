@@ -108,9 +108,11 @@ pub struct Person {
 /// The first of a game's folders the environment names, for pictures that need its files.
 pub fn data(game: Game) -> Option<PathBuf> {
     let list = std::env::var_os(match game {
+        Game::S1 => "WUSEL_DATA_S1",
         Game::S2 => "WUSEL_DATA_S2",
         Game::S3 => "WUSEL_DATA_S3",
-        _ => return None,
+        Game::Widelands => "WUSEL_DATA_WL",
+        Game::S4 => return None,
     })?;
     std::env::split_paths(&list).find(|p| p.is_dir())
 }

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use wusel_formats_s1::map::{Map, MapNumber, Mineral, Size, World};
 use wusel_match::ai::Computer;
-use wusel_match::setup::{MapData, Setup, Tribe};
+use wusel_match::setup::{FirstWorld, MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook};
 use wusel_s2::first_land::cell;
 
@@ -46,7 +46,7 @@ fn place(map: &Map, (column, row): (usize, usize)) -> u32 {
 
 /// The worst place of a match, and how much of the world is water, in percent.
 fn world(world: &World) -> Option<(u32, usize)> {
-    let data = MapData::S1(*world);
+    let data = MapData::S1(Box::new(FirstWorld::Numbered(*world)));
     let mut setup = Setup::for_map(&data, "", "", vec![GameId::S1]).ok()?;
     for (n, p) in setup.places.iter_mut().enumerate() {
         (p.tribe, p.team, p.computer) = (Some(Tribe { game: GameId::S1, number: 0 }), n as u8 + 1, Some(Computer::new("aijh", 1)));
