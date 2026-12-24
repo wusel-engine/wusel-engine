@@ -11,7 +11,7 @@
 
 use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
-use crate::grid::{Pos, Spiral};
+use crate::grid::Pos;
 use crate::ids::building;
 use crate::script::{ScriptOutput, event};
 use crate::world::{flag, ground};

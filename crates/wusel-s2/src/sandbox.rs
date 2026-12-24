@@ -6,7 +6,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, Good, Job, Quality, SOLDIERS};
+use crate::data::{BuildingType, Good, Job, SOLDIERS};
 use crate::geometry::{Dir, Pt};
 use crate::notes::Note;
 use crate::object::Kind;

@@ -204,6 +204,7 @@ fn ground(game: Game) -> Result<MapData, String> {
         Game::S3 => MapData::S3(Box::new(wusel_formats_s3::map::MapFile::parse(bytes).map_err(|e| e.to_string())?)),
         Game::S4 => MapData::S4(Box::new(wusel_formats::map::MapFile::parse(bytes).map_err(|e| e.to_string())?)),
         Game::S2 => MapData::S2(Box::new(wusel_formats_s2::Map::parse(&bytes).map_err(|e| e.to_string())?)),
+        Game::S1 | Game::Widelands => return Err(format!("no field for {}", game.prefix())),
     })
 }
 
