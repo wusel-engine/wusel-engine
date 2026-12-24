@@ -76,8 +76,8 @@ These are plain links: nobody pays us for them.
   it check whether the map is fair, and try it at once. Settlers I never had one:
   open one of its numbered worlds and change it, or draw your own.
 - **A map generator** with many settings for all five games. Draw a rough
-  sketch of land, water and mountains, and it makes a natural looking map of
-  it.
+  sketch of land, water and mountains, set a flag where every player begins,
+  and it makes a natural looking map of it.
 - **Widelands in one click**: its free game data is downloaded inside the
   game, straight from the project's own page.
 - **Many computer players** to choose from, and an editor to build your own.
