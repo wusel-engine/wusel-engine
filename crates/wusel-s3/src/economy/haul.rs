@@ -14,8 +14,7 @@ use crate::movable::bearer;
 use crate::state::World;
 use crate::timer::SLICE;
 use std::collections::BTreeMap;
-use wusel_haul::ideas::{Ideas, ideas};
-use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip};
+use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip, site_need, store_need, work_need};
 
 /// A partition does this every so many of its turns.
 const TURNS: u32 = 10;
@@ -66,7 +65,6 @@ impl World<'_> {
             return;
         }
         let Some(partition) = self.partition(home).filter(|p| !p.bearers.is_empty()) else { return };
-        let ideas = ideas();
         // the sites in the order in which they get level ground
         let digs: BTreeMap<BuildingId, u32> = partition.digger_calls.iter().enumerate().map(|(i, c)| (c.building, i as u32 + 1)).collect();
         let (mut jobs, mut whose, mut sources, mut offers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -86,7 +84,7 @@ impl World<'_> {
             if sources.len() == from {
                 continue;
             }
-            let weight = wusel_haul::weight(&ideas.n, i, partition.settings.priorities.len());
+            let weight = wusel_haul::weight(i);
             let shares = partition.settings.distribution(*good);
             let before = jobs.len();
             for key in partition.requests[slot].keys() {
@@ -106,14 +104,14 @@ impl World<'_> {
                 let waited = if r.since == 0 { 0 } else { (self.s.now - r.since) / 1000 };
                 // (a workshop asks for one after the other, a site for all it lacks)
                 let count = if r.missing.is_some() { count as u32 } else { 1 };
-                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(ideas, r, &digs), waited });
+                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(r, &digs), waited });
                 whose.push(Some(key));
             }
             // what nobody wants goes to a stock
-            if ideas.store && jobs.len() == before && self.nearest_stock(home, *good, Pos::default()).is_some() {
+            if jobs.len() == before && self.nearest_stock(home, *good, Pos::default()).is_some() {
                 for (k, s) in sources.iter().enumerate().skip(from).filter(|(_, s)| !s.stored) {
-                    let need = if s.left >= 6 { 12 } else { 1 };
-                    jobs.push(Job { good: s.good, count: 1, kind: NO_KIND, to: s.at, from: Some(k as u32), not_stored: true, weight: weight.max(16), need, waited: 0 });
+                    let (from, need) = (Some(k as u32), store_need(s.left));
+                    jobs.push(Job { good: s.good, count: 1, kind: NO_KIND, to: s.at, from, not_stored: true, weight: weight.max(16), need, waited: 0 });
                     whose.push(None);
                 }
             }
@@ -138,7 +136,7 @@ impl World<'_> {
                 carriers.push(place(m.pos));
             }
         }
-        wusel_haul::plan(&ideas.n, &jobs, &sources, &carriers, &mut Pass { w: self, home, whose, jobs: &jobs, offers: &offers, bearers: &mut bearers });
+        wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { w: self, home, whose, jobs: &jobs, offers: &offers, bearers: &mut bearers });
         // those who were not needed wait on, before anybody who has just come
         if let Some(partition) = self.s.economy.partitions.get_mut(home) {
             let new = std::mem::take(&mut partition.bearers);
@@ -147,15 +145,14 @@ impl World<'_> {
     }
 
     /// How badly the place needs one more, 1 to 160.
-    fn need_of(&self, ideas: &Ideas, r: &Request, digs: &BTreeMap<BuildingId, u32>) -> u32 {
-        let there = u32::from(self.stack_size(r.at, r.good));
+    fn need_of(&self, r: &Request, digs: &BTreeMap<BuildingId, u32>) -> u32 {
         let need = match r.missing {
             _ if r.stock.is_some() => 4,
             Some(_) => {
                 let missing = self.s.buildings.get(r.building).map_or(0, |b| self.missing(b));
-                wusel_haul::site_need(&ideas.n, missing, digs.get(&r.building).copied().unwrap_or(0))
+                site_need(missing, digs.get(&r.building).copied().unwrap_or(0))
             }
-            None => 16u32.saturating_sub(2 * there + u32::from(r.coming)).max(1),
+            None => work_need(self.stack_size(r.at, r.good).into(), r.coming.into()),
         };
         // (the player said: this one first)
         if r.priority == Priority::High { need * 4 } else { need }

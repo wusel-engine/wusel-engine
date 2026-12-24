@@ -2,17 +2,18 @@
 
 //! Which goods the carriers of a settlement take first, and who takes them.
 //!
-//! In the original games the list of the goods decides alone: as long as somebody wants the first
-//! good, whoever becomes free carries that one. Here every transport that waits has a worth: how
-//! much the player cares for the good, how badly the place needs it to go on, and how long it has
-//! waited. The one with the most worth *for each step* its carrier has to walk goes first. So a
-//! good far down the list gets its carriers too, nobody waits for ever, and nobody crosses the
-//! land for what somebody else has beside him.
+//! In the original games the list of the goods decides alone: as long as there are not enough
+//! carriers, whoever becomes free takes the first good that somebody wants. Here every transport
+//! that waits has a worth: how much the player cares for the good ([`weight`]), how badly the place
+//! needs it to go on ([`Job::need`]), and how long it has waited. The one with the most worth *for
+//! each step* its carrier has to walk goes first. So a good far down the list gets its carriers too,
+//! nobody waits for ever, and nobody crosses the land for what somebody else has beside him.
 //!
 //! Whole numbers only, and the same result whatever order things are stored in. The work grows
-//! with the transports, not with carriers times goods times houses.
+//! with the transports, not with carriers times goods times houses. The numbers below are the best
+//! of many that were tried on settlements of 200 to 25,000 people (`examples/haul.rs` of
+//! `wusel-game`, `haul_bench` of `wusel-s3`).
 
-pub mod ideas;
 mod near;
 
 pub use near::Near;
@@ -44,7 +45,7 @@ pub struct Job {
     pub not_stored: bool,
     /// How much the player cares for the good, [`weight`].
     pub weight: u32,
-    /// How badly it is needed there.
+    /// How badly it is needed there, 1 to 300.
     pub need: u32,
     /// Seconds.
     pub waited: u32,
@@ -86,48 +87,34 @@ pub trait Town {
     fn send(&mut self, trip: Trip) -> bool;
 }
 
-/// The numbers of the rule.
-#[derive(Clone, Copy, Debug)]
-pub struct Numbers {
-    /// The first good of the list counts so many times as much as the last one.
-    pub first: u32,
-    /// After so many seconds a transport counts twice as much, after two times as many three times…
-    pub patience: u32,
-    /// Steps that every trip takes besides the way: to pick up and put down.
-    pub hands: u32,
-    // --- only to compare ideas ---
-    /// So many places down the list a good counts half as much, twice as many a third …; 0: `first`.
-    pub half: u32,
-    /// For [`site_need`].
-    pub least: u32,
-    pub little: u32,
-    pub dig: u32,
-    /// The way does not count.
-    pub no_way: bool,
-    /// Waiting counts linearly (1), squared (2) or doubles the worth each time (3).
-    pub age: u32,
-}
+/// So many places down the list a good counts half as much, twice as many a third …
+const HALF: u32 = 8;
+/// Whoever has waited so many seconds counts twice as much, after twice as many four times …
+const PATIENCE: u32 = 600;
+/// Steps that every trip takes besides the way: to pick up and put down.
+const HANDS: u32 = 8;
 
-impl Default for Numbers {
-    fn default() -> Self {
-        Numbers { first: 4, patience: 600, hands: 8, half: 8, least: 4, little: 128, dig: 4, no_way: false, age: 3 }
-    }
-}
-
-/// How much the good at a place of the player's list counts, in sixteenths of the last one.
-pub fn weight(n: &Numbers, place: usize, goods: usize) -> u32 {
-    if n.half > 0 {
-        return (256 * n.half / (place as u32 + n.half)).max(1);
-    }
-    let last = goods.saturating_sub(1).max(1) as u32;
-    16 + 16 * (n.first - 1) * last.saturating_sub(place as u32) / last
+/// How much the good at a place of the player's list counts; the first one 256.
+pub fn weight(place: usize) -> u32 {
+    (256 * HALF / (place as u32 + HALF)).max(1)
 }
 
 /// How badly a building site needs what it lacks, of `missing` pieces that are not on their way: a
 /// house that lacks little is finished first. `before`: so many other sites get level ground first;
 /// until then nobody can use anything there.
-pub fn site_need(n: &Numbers, missing: u32, before: u32) -> u32 {
-    n.least + n.little * n.dig / ((missing + 2) * (n.dig + before))
+pub fn site_need(missing: u32, before: u32) -> u32 {
+    4 + 128 * 4 / ((missing + 2) * (4 + before))
+}
+
+/// How badly a workshop needs one more, that has so many pieces of the good and gets so many.
+pub fn work_need(has: u32, coming: u32) -> u32 {
+    16u32.saturating_sub(2 * has + coming).max(1)
+}
+
+/// How badly goods that nobody wants should go to a storage; where they pile up, their maker soon
+/// has to stop.
+pub fn store_need(pile: u32) -> u32 {
+    if pile >= 6 { 12 } else { 1 }
 }
 
 /// Belongs to a job of the kind that has no shares.
@@ -151,24 +138,17 @@ struct Ware {
     version: u32,
 }
 
-fn score(n: &Numbers, j: &Job, way: i32) -> u64 {
-    let (patience, waited) = (u64::from(n.patience), u64::from(j.waited.min(4 * 3600)));
+/// What a job is worth for each step; `way`: steps of the carrier, all in all.
+fn score(j: &Job, way: i32) -> u64 {
     let worth = u64::from(j.weight) * u64::from(j.need) << 10;
-    let worth = match n.age {
-        1 => worth * (patience + waited) / patience,
-        2 => worth * (patience + waited) / patience * (patience + waited) / patience,
-        _ => match waited / patience {
-            times @ 0..20 => (worth * (patience + waited % patience) / patience) << times,
-            _ => worth << 20,
-        },
-    };
-    let way = if n.no_way { 0 } else { way.max(0) as u64 };
-    (worth << 6) / (way + u64::from(n.hands))
+    let (times, rest) = (j.waited / PATIENCE, j.waited % PATIENCE);
+    let worth = (worth * u64::from(PATIENCE + rest) / u64::from(PATIENCE)) << times.min(20);
+    (worth << 6) / (way.max(0) as u64 + u64::from(HANDS))
 }
 
 /// Finds carriers for the jobs until there are no jobs, no goods or no carriers left. The carriers
 /// have to come in the order in which they are taken when several are as near.
-pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
+pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
     let mut free = Near::new(carriers.to_vec());
     let mut left: Vec<u32> = sources.iter().map(|s| s.left).collect();
     let mut wanted: Vec<u32> = jobs.iter().map(|j| j.count).collect();
@@ -188,7 +168,7 @@ pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], t
         });
         // (as if everything lay beside it: corrected when it is its turn)
         if j.count > 0 {
-            queues[q].jobs.push((score(n, j, 0), Reverse(i as u32)));
+            queues[q].jobs.push((score(j, 0), Reverse(i as u32)));
         }
     }
     for (i, s) in sources.iter().enumerate().filter(|(_, s)| s.left > 0) {
@@ -230,7 +210,7 @@ pub fn plan(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place], t
         if let Some((s, way)) = source
             && let Some((c, walk)) = free.nearest(sources[s].at, |_, d| d)
         {
-            let truly = score(n, j, way + walk);
+            let truly = score(j, way + walk);
             if truly < said {
                 w.queues[q].jobs.push((truly, Reverse(job)));
             } else if town.send(Trip { job: job as usize, source: s, carrier: c }) {
@@ -305,19 +285,18 @@ mod tests {
         Source { good, at, left, fresh: false, stored: false }
     }
 
-    fn sent(n: &Numbers, jobs: &[Job], sources: &[Source], carriers: &[Place]) -> Vec<Trip> {
+    fn sent(jobs: &[Job], sources: &[Source], carriers: &[Place]) -> Vec<Trip> {
         let mut all = All(Vec::new());
-        plan(n, jobs, sources, carriers, &mut all);
+        plan(jobs, sources, carriers, &mut all);
         all.0
     }
 
     #[test]
     fn a_hundred_boards_and_a_hundred_stones() {
-        let n = Numbers::default();
-        let jobs: Vec<Job> = (0..200).map(|i| job(1 + u8::from(i >= 100), (i % 10 * 3, 20), weight(&n, usize::from(i >= 100), 28), 8, 0)).collect();
+        let jobs: Vec<Job> = (0..200).map(|i| job(1 + u8::from(i >= 100), (i % 10 * 3, 20), weight(usize::from(i >= 100)), 8, 0)).collect();
         let sources = [source(1, (14, 0), 100), source(2, (15, 0), 100)];
         let carriers: Vec<Place> = (0..100).map(|i| (i % 30, i / 30)).collect();
-        let trips = sent(&n, &jobs, &sources, &carriers);
+        let trips = sent(&jobs, &sources, &carriers);
         assert_eq!(trips.len(), 100);
         let boards = trips.iter().filter(|t| t.source == 0).count();
         assert!((50..=75).contains(&boards), "{boards} boards");
@@ -331,13 +310,16 @@ mod tests {
 
     #[test]
     fn the_last_good_waits_but_not_for_ever() {
-        let n = Numbers::default();
-        let first = job(1, (5, 5), weight(&n, 0, 30), 16, 0);
-        let last = |waited| job(9, (5, 5), weight(&n, 29, 30), 4, waited);
+        let first = job(1, (5, 5), weight(0), 16, 0);
+        let last = |waited| job(9, (5, 5), weight(29), 4, waited);
         let sources = [source(1, (0, 0), 9), source(9, (0, 0), 9)];
-        let one = |jobs: [Job; 2]| sent(&n, &jobs, &sources, &[(0, 0)])[0].job;
+        let one = |jobs: [Job; 2]| sent(&jobs, &sources, &[(0, 0)])[0].job;
         assert_eq!(one([first, last(0)]), 0);
         assert_eq!(one([first, last(3600)]), 1);
+        // a far place that hardly needs the last good of the list: before a workshop without the
+        // first one after 100 minutes
+        let least = Job { weight: weight(40), need: 1, waited: 10 * PATIENCE, ..last(0) };
+        assert!(score(&least, 60) > score(&first, 0));
     }
 
     #[test]
@@ -345,16 +327,15 @@ mod tests {
         // ten sites lack four boards each, and there are only twelve boards
         let jobs: Vec<Job> = (0..10).map(|i| Job { count: 4, ..job(1, (10 + 3 * i, 0), 16, 8, 0) }).collect();
         let carriers: Vec<Place> = (0..30).map(|i| (i, 1)).collect();
-        let trips = sent(&Numbers::default(), &jobs, &[source(1, (0, 0), 12)], &carriers);
+        let trips = sent(&jobs, &[source(1, (0, 0), 12)], &carriers);
         assert_eq!(trips.iter().map(|t| t.job).collect::<Vec<_>>(), [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
     }
 
     #[test]
     fn whoever_stands_beside_it_goes() {
-        let n = Numbers::default();
         let jobs = [job(1, (100, 0), 16, 8, 0), job(1, (4, 0), 16, 8, 0)];
         let sources = [source(1, (98, 0), 1), source(1, (2, 0), 1)];
-        let trips = sent(&n, &jobs, &sources, &[(1, 0), (97, 0)]);
+        let trips = sent(&jobs, &sources, &[(1, 0), (97, 0)]);
         assert_eq!(trips.len(), 2);
         assert!(trips.contains(&Trip { job: 0, source: 0, carrier: 1 }) && trips.contains(&Trip { job: 1, source: 1, carrier: 0 }));
     }

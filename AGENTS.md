@@ -33,6 +33,7 @@ game from the player's own installation.
 | `crates/wusel-files` | Writes files so that everybody finds either the old or the new one, also with several threads and programs at once. Use it for all that is written more than once (settings, progress, savegames, caches) |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
+| `crates/wusel-haul` | The balanced order of transports (option `transport_order`) for Settlers III and IV: which waiting goods the carriers take first, and who takes them. Knows no game; `wusel-game/src/haul.rs` and `wusel-s3/src/economy/haul.rs` tell it what waits |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
 | `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
 | `crates/wusel-menu` | All pages outside a match for all games (campaigns, free play, network, library, map generator, options), without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back (`wusel-engine/src/home/`). The table in `src/lib.rs` names every page and its parts |

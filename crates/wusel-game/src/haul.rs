@@ -9,8 +9,7 @@ use crate::grid::Pos;
 use crate::ids::{building, good, settler};
 use crate::entity::JobRun;
 use std::collections::BTreeMap;
-use wusel_haul::ideas::{Ideas, ideas};
-use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip};
+use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip, site_need, store_need, work_need};
 
 /// Since when a building waits for a good and when it asked last; in ticks. A site waits for all it
 /// lacks together, as good 0. Since a tick to come: nobody got there with the good (or, for a pile,
@@ -80,7 +79,6 @@ fn left_alone(waits: &Waits, whom: Id, good: u8, tick: u32) -> bool {
 impl Game {
     /// All transports of all parts of the land that have something to carry.
     pub(crate) fn balanced_pass(&mut self) {
-        let ideas = ideas();
         let requests: Vec<Vec<Id>> = self.requests.iter_mut().map(std::mem::take).collect();
         // (part of the land, owner) → (building, good), as they asked
         let mut asked: BTreeMap<(u32, u8), Vec<(Id, u8)>> = BTreeMap::new();
@@ -95,12 +93,12 @@ impl Game {
         }
         let mut waits = std::mem::take(&mut self.waits);
         for owner in 1..=self.players.len() as u8 {
-            let mut regions = self.regions(owner, ideas.store, &waits);
+            let mut regions = self.regions(owner, &waits);
             for (eco, region) in &mut regions {
                 // whoever became free last is taken first
                 region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
                 let asked = asked.get(&(*eco, owner)).map_or(&[][..], |a| a);
-                self.balanced_region(ideas, owner, asked, region, &mut waits);
+                self.balanced_region(owner, asked, region, &mut waits);
             }
         }
         let tick = self.tick;
@@ -120,12 +118,12 @@ impl Game {
         self.waits.insert((whom, run.good), (self.tick + PAUSE, self.tick));
     }
 
-    fn balanced_region(&mut self, ideas: &Ideas, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
+    fn balanced_region(&mut self, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
         let place = |p: Pos| (p.x, p.y);
         let order = &self.players[usize::from(owner) - 1].transport;
         let mut weights = [0; 256];
         for (i, &g) in order.iter().enumerate() {
-            weights[usize::from(g)] = wusel_haul::weight(&ideas.n, i, order.len());
+            weights[usize::from(g)] = wusel_haul::weight(i);
         }
         let (mut jobs, mut whose) = (Vec::new(), Vec::new());
         for &(b, g) in asked {
@@ -135,7 +133,7 @@ impl Game {
             if weight == 0 {
                 continue;
             }
-            let Some((need, count)) = self.input_pile(b, g).and_then(|p| self.need_at(ideas, b, p, g)) else { continue };
+            let Some((need, count)) = self.input_pile(b, g).and_then(|p| self.need_at(b, p, g)) else { continue };
             let kind = building::canonical(x.btype);
             let trades = kind == building::MARKETPLACE || kind == building::PORTA;
             if trades && !x.working {
@@ -152,8 +150,7 @@ impl Game {
         }
         for &k in &region.full {
             let source = &region.piles[k].0;
-            // where goods pile up their maker soon has to stop
-            let need = if source.fresh && source.left >= 6 { 12 } else { 1 };
+            let need = store_need(if source.fresh { source.left } else { 0 });
             let weight = weights[usize::from(source.good)].max(16);
             jobs.push(Job { good: source.good, count: 1, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0 });
             whose.push(0);
@@ -163,11 +160,11 @@ impl Game {
         }
         let sources: Vec<Source> = region.piles.iter().map(|p| p.0).collect();
         let carriers: Vec<_> = region.carriers.iter().map(|c| place(c.2)).collect();
-        wusel_haul::plan(&ideas.n, &jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
+        wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
     }
 
     /// Goods and free carriers of a player, by parts of the land.
-    fn regions(&self, owner: u8, store: bool, waits: &Waits) -> BTreeMap<u32, Region> {
+    fn regions(&self, owner: u8, waits: &Waits) -> BTreeMap<u32, Region> {
         let mut regions: BTreeMap<u32, Region> = BTreeMap::new();
         for e in self.entities.of(owner).filter(|e| e.alive) {
             match &e.kind {
@@ -193,7 +190,7 @@ impl Game {
                     let source = Source { good: p.good, at: (e.pos.x, e.pos.y), left, fresh, stored: false };
                     // (each pile every other time)
                     let turn = (self.tick / 16 + e.id as u32) % 2 == 0;
-                    if store && turn && (fresh && left >= 2 || p.role == PileRole::Anywhere) {
+                    if turn && (fresh && left >= 2 || p.role == PileRole::Anywhere) {
                         r.full.push(r.piles.len());
                     }
                     r.piles.push((source, e.id));
@@ -215,7 +212,7 @@ impl Game {
 
     /// How badly a house or a site needs more of a good (1 to 48), and how many pieces it wants
     /// now. `None`: it has no room.
-    fn need_at(&self, ideas: &Ideas, b: Id, pile: Id, g: u8) -> Option<(u32, u32)> {
+    fn need_at(&self, b: Id, pile: Id, g: u8) -> Option<(u32, u32)> {
         let most = self.numbers().pile as u8;
         let p = self.entities.pile(pile).filter(|p| p.has_space(most))?;
         let has = u32::from(p.amount + p.coming);
@@ -223,18 +220,16 @@ impl Game {
         let Some(site) = &x.site else {
             // (what lies there counts twice as much as what is on its way, as in the original)
             let trades = p.role == PileRole::Trade;
-            return Some((if trades { 4 } else { 16u32.saturating_sub(has + u32::from(p.amount)).max(1) }, 1));
+            return Some((if trades { 4 } else { work_need(p.amount.into(), p.coming.into()) }, 1));
         };
         let k = [good::BOARD, good::STONE, good::GOLDBAR].iter().position(|&x| x == g)?;
         let missing = self.missing(site);
         // (nothing is asked for before a digger has come: no other site is before this one)
-        let mut need = wusel_haul::site_need(&ideas.n, missing.iter().sum(), if site.stage < 4 { ideas.n.dig } else { 0 });
+        let mut need = site_need(missing.iter().sum(), if site.stage < 4 { 4 } else { 0 });
         // the player said: this one first
         need = if x.priority { need * 4 } else { need };
-        if ideas.next {
-            // the builders take one kind after the other: not yet
-            need = need * 16 / (16 + missing[..k].iter().sum::<u32>());
-        }
+        // the builders take one kind after the other: not yet
+        need = need * 16 / (16 + missing[..k].iter().sum::<u32>());
         Some((need.max(1), missing[k].min(u32::from(most).saturating_sub(has)).max(1)))
     }
 

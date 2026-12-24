@@ -125,13 +125,8 @@ impl Game {
                 self.requests[good as usize].push(bld);
             }
         }
-        // hauling to storage
-        let waits_too = self.tweaks.transport_order != 0 && wusel_haul::ideas::ideas().store;
-        if waits_too {
-            // (`haul.rs`)
-        } else if (role == PileRole::Production && avail >= 2)
-            || (role == PileRole::Anywhere && avail >= 1)
-        {
+        // hauling to storage (in the balanced order it waits with all others, `haul.rs`)
+        if self.tweaks.transport_order == 0 && ((role == PileRole::Production && avail >= 2) || (role == PileRole::Anywhere && avail >= 1)) {
             self.request_space(id);
         }
         if matches!(

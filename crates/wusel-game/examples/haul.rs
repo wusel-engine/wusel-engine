@@ -478,7 +478,7 @@ fn look(g: &Game) {
 fn run(mut g: Game, mut town: Option<Town>, villages: i32, minutes: u32, name: &str) {
     let ticks = minutes * 60 * TICKS_PER_SECOND;
     let mut w = Watch::default();
-    let mut out = format!("{name} seed={} haul={}", std::env::var("SEED").unwrap_or_else(|_| "1".into()), std::env::var("WUSEL_HAUL").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "-".into()).replace(',', ";"));
+    let mut out = format!("{name} seed={}", std::env::var("SEED").unwrap_or_else(|_| "1".into()));
     // houses that stand, per village and in all
     let marks: Vec<usize> = [1, 10, 25, 50].iter().map(|n| n * villages.max(1) as usize).chain([1]).collect();
     let mut stand = 0;
