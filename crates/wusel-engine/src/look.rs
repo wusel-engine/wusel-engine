@@ -140,7 +140,7 @@ impl Scene {
     /// The player somebody looks at now.
     pub fn looks_at(&self) -> Option<u8> {
         match &self.session {
-            Session::Replay(v) => v.open.then_some(v.view),
+            Session::Replay(v) => v.open.then_some(v.view()),
             _ => self.looked.is_some().then_some(self.player),
         }
     }
@@ -153,7 +153,8 @@ impl Scene {
     /// Shows this player without fog; `None`: the own view again.
     pub fn look_at(&mut self, player: Option<u8>) {
         if let Session::Replay(v) = &mut self.session {
-            return v.look_at(player);
+            v.look_at(player);
+            return self.follow_view();
         }
         let player = player.filter(|p| *p != self.own_player() && self.session.running().plays(*p));
         if player.is_some() == self.looked.is_some() && player.is_none_or(|p| p == self.player) {

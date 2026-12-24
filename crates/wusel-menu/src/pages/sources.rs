@@ -522,11 +522,13 @@ impl Menu {
             "hand-folder" => return self.out(Out::ChooseShelf(for_source)),
             "stop-handing" => return self.out(Out::StopHanding),
             "look" => {
-                // (all of them for now, whatever people usually look at)
-                self.world.options_view = "everything".into();
-                (self.at.options.text, self.at.options.game) = Default::default();
+                // (of the game that these graphics are for)
+                let source = self.chosen_row(&self.source_items(), &self.at.sources.list).and_then(|n| self.source_named(&n));
+                let game = source.and_then(|r| if let Row::Source(s) | Row::Part(s, _) = r { s.games.first().cloned() } else { None });
+                self.at.options.text.clear();
+                self.at.options.game = game.filter(|g| self.world.installed(g));
                 self.at.options.category = "optcat-display".into();
-                return self.open(ui, "options");
+                return self.open(ui, "advanced");
             }
             "library" | "own-copies" => return self.open(ui, &name),
             _ => {}

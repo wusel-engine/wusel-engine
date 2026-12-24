@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Replays that several machines watch together. (No files of any game are needed: the matches are
+//! those of made-up maps of Settlers II.)
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use wusel_match::setup::{Device, Map, Setup, Wish};
+use wusel_match::signals::Signal;
+use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_net::lobby::HostLobby;
+use wusel_net::lockstep::GuestSession;
+use wusel_net::msg::compress;
+use wusel_net::release::{Release, Why};
+use wusel_net::show::{Ask, Did, Eye, Film, Point, SPEEDS, Screen, Shelf, Who};
+use wusel_net::transport::{Link, Transport};
+use wusel_net::transport::loopback::{Endpoint, Hub};
+use wusel_net::udp::{UdpGuest, UdpHost, UdpTransport};
+
+/// A match of three on a green map in which somebody does something now and then.
+fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
+    use wusel_s2::{State as S2, data::Nation, geometry::Size, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
+    let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
+    let players = [Nation::Romans, Nation::Japanese, Nation::Vikings].map(PlayerSetup::human);
+    let mut game: Match = S2::new(Land::S2(land), &players, Settings::default()).unwrap().into();
+    let mut film = Film { head: b"{}".to_vec(), start: game.tick(), first: compress(&game.to_bytes()), ..Film::default() };
+    let mut states = std::collections::BTreeMap::new();
+    let mut hashes = vec![game.state_hash()];
+    for t in 1..=ticks {
+        let flag = wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new((t % 61) as u16, (t % 59) as u16) };
+        let orders: Vec<(u8, Order)> = if t % 40 == 3 { vec![((t % 3) as u8 + 1, Order::S2(flag))] } else { Vec::new() };
+        game.step(&orders);
+        if !orders.is_empty() {
+            film.orders.insert(t, bincode::serialize(&orders).unwrap());
+        }
+        if t % 20 == 0 {
+            film.checksums.insert(t, game.quick_hash());
+        }
+        if t % 2000 == 0 {
+            film.states.push(t);
+            states.insert(t, compress(&game.to_bytes()));
+        }
+        hashes.push(game.state_hash());
+    }
+    film.end = ticks;
+    let shelf = Shelf::of(8 << 20, &film.states, move |t| states.get(&t).cloned());
+    (Arc::new(film), shelf, hashes)
+}
+
+/// The room of a replay on its host's machine.
+fn room<T: Transport>(link: T, film: &Arc<Film>, shelf: &Shelf) -> HostLobby<T> {
+    let map = Map { game: GameId::S2, name: "green".into(), checksum: 0 };
+    let mut lobby = HostLobby::new(link, Setup::new(map, vec![None; 3], "Host", GameId::ALL.to_vec()));
+    let tick_ms = film.begin(&Rulebook::default()).unwrap().tick_ms();
+    lobby.show(film.clone(), shelf.clone(), tick_ms, vec![GameId::S2]);
+    lobby
+}
+
+/// One of the machines, with its picture.
+struct Machine<T: Transport> {
+    side: Side<T>,
+    screen: Option<Screen>,
+    /// It calculates for so long in every frame, one tick at least.
+    most: Duration,
+}
+
+const FAST: Duration = Duration::from_millis(20);
+
+enum Side<T: Transport> {
+    Host(HostLobby<T>),
+    Guest(GuestSession<T>),
+}
+
+impl<T: Transport> Machine<T> {
+    fn host(lobby: HostLobby<T>) -> Self {
+        Machine { side: Side::Host(lobby), screen: None, most: FAST }
+    }
+
+    fn guest(link: T, host: u32) -> Self {
+        Machine { side: Side::Guest(GuestSession::with_release(link, host, Release::own(), Rulebook::default())), screen: None, most: FAST }
+    }
+
+    /// A frame of `ms`, as the client does it.
+    fn frame(&mut self, ms: f32) {
+        let mine = self.screen.as_ref().and_then(Screen::at);
+        match &mut self.side {
+            Side::Host(h) => {
+                h.poll(|_, p| Some(format!("Guest {p}")));
+                h.run_show(ms, mine);
+                let show = h.show.as_mut().unwrap();
+                let screen = self.screen.get_or_insert_with(|| Screen::new(show.film().clone(), show.shelf.clone(), Rulebook::default(), true).unwrap());
+                screen.keep_up(&show.clock, self.most, |_| {});
+            }
+            Side::Guest(g) => {
+                g.poll();
+                g.run_show(ms, mine);
+                let Some(show) = &mut g.show else { return };
+                let Some(film) = show.film.clone() else { return };
+                let screen = self.screen.get_or_insert_with(|| Screen::new(film, show.shelf.clone(), Rulebook::default(), true).unwrap());
+                show.set_tick_ms(screen.game.tick_ms());
+                let clock = show.clock.clone().unwrap();
+                screen.keep_up(&clock, self.most, |_| {});
+                if let Some(t) = screen.lacks(&clock) {
+                    show.want(t);
+                }
+            }
+        }
+    }
+
+    fn lobby(&mut self) -> &mut HostLobby<T> {
+        match &mut self.side {
+            Side::Host(h) => h,
+            Side::Guest(_) => panic!("a guest"),
+        }
+    }
+
+    fn session(&mut self) -> &mut GuestSession<T> {
+        match &mut self.side {
+            Side::Host(_) => panic!("the host"),
+            Side::Guest(g) => g,
+        }
+    }
+
+    fn ask(&mut self, ask: Ask) {
+        match &mut self.side {
+            Side::Host(h) => {
+                h.show.as_mut().unwrap().ask(Who::default(), ask);
+            }
+            Side::Guest(g) => g.show.as_mut().unwrap().ask(0, ask),
+        }
+    }
+
+    fn goal(&self) -> Option<u32> {
+        match &self.side {
+            Side::Host(h) => h.show.as_ref().map(|s| s.clock.tick()),
+            Side::Guest(g) => g.show.as_ref()?.clock.as_ref().map(|c| c.tick()),
+        }
+    }
+
+    fn tick(&self) -> Option<u32> {
+        self.screen.as_ref()?.at()
+    }
+}
+
+/// So many frames of 20 ms; the background calculates in real time meanwhile.
+fn play(hub: &Rc<RefCell<Hub>>, all: &mut [&mut Machine<Endpoint>], frames: usize) {
+    for _ in 0..frames {
+        hub.borrow_mut().advance(20);
+        all.iter_mut().for_each(|m| m.frame(20.0));
+        std::thread::sleep(Duration::from_micros(300));
+    }
+}
+
+/// Until all show exactly the tick where the clock stands.
+fn settle(all: &mut [&mut Machine<Endpoint>], hub: &Rc<RefCell<Hub>>, hashes: &[u64]) -> u32 {
+    let begin = Instant::now();
+    loop {
+        play(hub, all, 5);
+        let goal = all[0].goal().unwrap();
+        if all.iter().all(|m| m.goal() == Some(goal) && m.tick() == Some(goal)) {
+            for m in all.iter() {
+                let s = m.screen.as_ref().unwrap();
+                assert_eq!((s.game.tick(), s.game.state_hash(), s.differs), (goal, hashes[goal as usize], 0));
+            }
+            return goal;
+        }
+        assert!(begin.elapsed() < Duration::from_secs(60), "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
+    }
+}
+
+fn end(hub: &Rc<RefCell<Hub>>, id: u32) -> Endpoint {
+    Endpoint { id, hub: hub.clone() }
+}
+
+#[test]
+fn three_watch_and_everybody_steers() {
+    let (film, shelf, hashes) = film(9000);
+    let hub = Hub::new(30);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join(1, 2);
+    let mut a = Machine::guest(end(&hub, 2), 1);
+    play(&hub, &mut [&mut host, &mut a], 150);
+    assert!(host.goal().unwrap() > 20 && a.goal().unwrap() > 0);
+    assert_eq!(host.lobby().setup.people.iter().filter(|p| p.place.is_some()).count(), 0, "nobody plays");
+    // a guest pauses: everybody stands at the same tick
+    a.ask(Ask::Pause(true));
+    play(&hub, &mut [&mut host, &mut a], 10);
+    assert_eq!(settle(&mut [&mut host, &mut a], &hub, &hashes), a.goal().unwrap());
+    let now = host.lobby().show.as_ref().unwrap().now();
+    assert_eq!((now.did, now.by, now.paused), (Did::Pause, Who { machine: 1, local: 0 }, true));
+    assert_eq!(a.session().show.as_ref().unwrap().now.by, now.by, "the guests know who it was");
+    // forward and back, paused and running
+    for to in [7100, 300, 8999, 4321, 0] {
+        host.ask(Ask::Go(to));
+        play(&hub, &mut [&mut host, &mut a], 10);
+        assert_eq!(settle(&mut [&mut host, &mut a], &hub, &hashes), to);
+        // (longer than the rest after a jump)
+        play(&hub, &mut [&mut host, &mut a], 90);
+    }
+    a.ask(Ask::Pause(false));
+    a.ask(Ask::Speed(4));
+    play(&hub, &mut [&mut host, &mut a], 60);
+    assert!(host.goal().unwrap() > 100);
+    // somebody comes in the middle of it and is soon where the others are
+    a.ask(Ask::Go(6500));
+    play(&hub, &mut [&mut host, &mut a], 30);
+    hub.borrow_mut().join(1, 3);
+    let mut b = Machine::guest(end(&hub, 3), 1);
+    play(&hub, &mut [&mut host, &mut a, &mut b], 60);
+    host.ask(Ask::Pause(true));
+    play(&hub, &mut [&mut host, &mut a, &mut b], 10);
+    assert!(settle(&mut [&mut host, &mut a, &mut b], &hub, &hashes) >= 6500);
+    // (what lies before that it may have calculated itself meanwhile)
+    assert!(b.session().show.as_ref().unwrap().shelf.has(6000), "it took the state it needed");
+}
+
+/// The others do not wait for a machine that cannot keep up; it is told to be behind and comes
+/// after them as soon as it can.
+#[test]
+fn a_slow_machine_holds_nobody_up() {
+    let (film, shelf, hashes) = film(4000);
+    let hub = Hub::new(10);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join(1, 2);
+    hub.borrow_mut().join(1, 3);
+    let (mut a, mut slow) = (Machine::guest(end(&hub, 2), 1), Machine::guest(end(&hub, 3), 1));
+    slow.most = Duration::ZERO;
+    play(&hub, &mut [&mut host, &mut a, &mut slow], 100);
+    let begin = host.goal().unwrap();
+    host.ask(Ask::Speed(SPEEDS.len() as u8 - 1));
+    play(&hub, &mut [&mut host, &mut a, &mut slow], 150);
+    let (goal, late) = (host.goal().unwrap(), slow.tick().unwrap());
+    let tick_ms = host.screen.as_ref().unwrap().game.tick_ms() as f32;
+    let all = 150.0 * 20.0 * SPEEDS[SPEEDS.len() - 1] / tick_ms;
+    assert!((goal - begin) as f32 > all * 0.8, "{begin} to {goal} instead of {all}");
+    assert!(late + 200 < goal && a.tick().unwrap() + 100 > goal, "{late}, {goal}");
+    let seen = &a.session().show.as_ref().unwrap().others;
+    let behind = |machine| seen.iter().find(|o| o.who.machine == machine).unwrap().behind.unwrap();
+    assert!(behind(2) > 100 && behind(0) == 0 && behind(1) == 0, "{seen:?}");
+    a.ask(Ask::Pause(true));
+    play(&hub, &mut [&mut host, &mut a, &mut slow], 10);
+    settle(&mut [&mut host, &mut a, &mut slow], &hub, &hashes);
+}
+
+#[test]
+fn nobody_fights_over_the_clock() {
+    let (film, shelf, _) = film(5000);
+    let hub = Hub::new(10);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join(1, 2);
+    let mut a = Machine::guest(end(&hub, 2), 1);
+    let m = |host: &mut Machine<Endpoint>, a: &mut Machine<Endpoint>, n| play(&hub, &mut [host, a], n);
+    m(&mut host, &mut a, 100);
+    a.ask(Ask::Pause(true));
+    host.ask(Ask::Pause(true));
+    m(&mut host, &mut a, 10);
+    assert!(host.lobby().show.as_ref().unwrap().clock.paused, "both wanted the same");
+    host.ask(Ask::Go(1000));
+    a.ask(Ask::Go(3000));
+    m(&mut host, &mut a, 10);
+    assert_eq!((host.goal(), a.goal()), (Some(1000), Some(1000)), "the second jump comes too soon");
+    host.ask(Ask::Go(1200));
+    m(&mut host, &mut a, 10);
+    assert_eq!(a.goal(), Some(1200), "but the same person may go on");
+    m(&mut host, &mut a, 100);
+    a.ask(Ask::Go(3000));
+    m(&mut host, &mut a, 10);
+    assert_eq!(host.goal(), Some(3000));
+    // the host keeps it
+    host.lobby().change(|s| s.show.as_mut().unwrap().host_steers = true);
+    m(&mut host, &mut a, 100);
+    a.ask(Ask::Go(100));
+    a.ask(Ask::Pause(false));
+    m(&mut host, &mut a, 10);
+    assert_eq!(host.goal(), Some(3000));
+    assert!(a.session().lobby.as_ref().unwrap().show.as_ref().unwrap().host_steers);
+}
+
+#[test]
+fn people_see_where_others_look_and_point() {
+    let (film, shelf, _) = film(3000);
+    let hub = Hub::new(10);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join(1, 2);
+    hub.borrow_mut().join(1, 3);
+    let (mut a, mut b) = (Machine::guest(end(&hub, 2), 1), Machine::guest(end(&hub, 3), 1));
+    a.session().wish(Wish::Join { local: 1, name: "Second".into(), device: Device::Controller });
+    play(&hub, &mut [&mut host, &mut a, &mut b], 100);
+    let eye = |n: u16| Eye { view: 1, at: [n, n + 1], wide: 900 };
+    host.lobby().show.as_mut().unwrap().look(0, eye(5));
+    a.session().show.as_mut().unwrap().look(1, eye(9));
+    let point = Point { who: Who { machine: 77, local: 1 }, signal: Signal::Attack, at: [3, 4] };
+    a.session().show.as_mut().unwrap().point(point);
+    play(&hub, &mut [&mut host, &mut a, &mut b], 40);
+    let seen = &b.session().show.as_ref().unwrap().others;
+    let of = |machine, local| seen.iter().find(|o| o.who == Who { machine, local }).and_then(|o| o.eye);
+    assert_eq!((of(0, 0), of(1, 1), of(2, 0)), (Some(eye(5)), Some(eye(9)), None));
+    assert!(seen.iter().all(|o| o.behind == Some(0)), "{seen:?}");
+    // everybody sees it once, as from whom it was
+    let shown = Point { who: Who { machine: 1, local: 1 }, ..point };
+    assert_eq!(host.lobby().show.as_ref().unwrap().points, [shown]);
+    assert_eq!(a.session().show.as_ref().unwrap().points, [shown]);
+    assert_eq!(b.session().show.as_ref().unwrap().points, [shown]);
+    // who leaves is not to be seen any more
+    hub.borrow_mut().drop_link(1, 2);
+    play(&hub, &mut [&mut host, &mut b], 40);
+    assert_eq!(b.session().show.as_ref().unwrap().others.len(), 2);
+}
+
+#[test]
+fn whoever_does_not_know_of_it_is_told() {
+    let (film, shelf, _) = film(100);
+    let hub = Hub::new(10);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join(1, 2);
+    let old = Release { protocol: 19, oldest: 19, version: "0.5.9".into(), ..Release::own() };
+    let mut g = GuestSession::with_release(end(&hub, 2), 1, old, Rulebook::default());
+    for _ in 0..20 {
+        play(&hub, &mut [&mut host], 1);
+        g.poll();
+    }
+    assert_eq!(g.other.map(|o| o.why), Some(Why::Messages));
+    assert_eq!(host.lobby().setup.machines.len(), 1);
+}
+
+/// The link breaks while the film is on its way, and later again.
+#[test]
+fn a_broken_link_is_mended() {
+    let (film, shelf, hashes) = film(4000);
+    let hub = Hub::new(40);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join_as(1, 2, "a");
+    let mut a = Machine::guest(end(&hub, 2), 1);
+    for frames in [5, 200] {
+        play(&hub, &mut [&mut host, &mut a], frames);
+        hub.borrow_mut().drop_link(1, 2);
+        play(&hub, &mut [&mut host, &mut a], 50);
+        assert!(a.session().host_lost);
+        hub.borrow_mut().join_as(1, 2, "a");
+    }
+    play(&hub, &mut [&mut host, &mut a], 100);
+    host.ask(Ask::Pause(true));
+    play(&hub, &mut [&mut host, &mut a], 10);
+    settle(&mut [&mut host, &mut a], &hub, &hashes);
+}
+
+/// The host goes away: the first guest goes on as the host, the second one finds it.
+#[test]
+fn the_host_leaves_and_they_watch_on() {
+    let (film, shelf, hashes) = film(6000);
+    let hub = Hub::new(20);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    hub.borrow_mut().join_as(1, 2, "a");
+    hub.borrow_mut().join_as(1, 3, "b");
+    let (mut a, mut b) = (Machine::guest(end(&hub, 2), 1), Machine::guest(end(&hub, 3), 1));
+    b.session().wish(Wish::Join { local: 1, name: "Second".into(), device: Device::Controller });
+    play(&hub, &mut [&mut host, &mut a, &mut b], 100);
+    host.ask(Ask::Go(3000));
+    play(&hub, &mut [&mut host, &mut a, &mut b], 100);
+    assert_eq!((a.session().show_turn(), b.session().show_turn()), (0, 1));
+    hub.borrow_mut().drop_link(1, 2);
+    hub.borrow_mut().drop_link(1, 3);
+    play(&hub, &mut [&mut a, &mut b], 10);
+    let Side::Guest(g) = a.side else { unreachable!() };
+    let mut a = Machine { side: Side::Host(HostLobby::from_guest(g).expect("it has everything")), screen: a.screen, most: FAST };
+    hub.borrow_mut().join_as(2, 3, "b");
+    play(&hub, &mut [&mut a, &mut b], 100);
+    assert!(a.goal().unwrap() > 3000 && !b.session().host_lost);
+    let people = &a.lobby().setup.people;
+    assert_eq!(people.iter().map(|p| (p.machine, p.local)).collect::<Vec<_>>(), [(0, 0), (1, 0), (1, 1)]);
+    b.ask(Ask::Go(5000));
+    b.ask(Ask::Pause(true));
+    play(&hub, &mut [&mut a, &mut b], 10);
+    assert_eq!(settle(&mut [&mut a, &mut b], &hub, &hashes), 5000);
+}
+
+/// So long in real time, frame by frame. Machines without a host look for one, as the client does.
+fn live(all: &mut [&mut Machine<UdpTransport>], time: Duration) {
+    let (begin, mut last) = (Instant::now(), Instant::now());
+    while begin.elapsed() < time {
+        std::thread::sleep(Duration::from_millis(10));
+        let ms = last.elapsed().as_secs_f32() * 1000.0;
+        last = Instant::now();
+        for m in all.iter_mut() {
+            m.frame(ms);
+            let Side::Guest(g) = &mut m.side else { continue };
+            if !g.host_lost {
+                g.transport.host_back();
+                continue;
+            }
+            if !g.transport.host_gone() {
+                g.transport.reconnect();
+                continue;
+            }
+            let (turn, token) = (g.show_turn(), g.lobby.as_ref().unwrap().show.as_ref().unwrap().token);
+            if g.transport.migrate(token, turn) {
+                g.transport.host_continuation(token, 8);
+                let spare = GuestSession::with_release(UdpHost::bind(0, "x", "x").unwrap(), 0, Release::own(), Rulebook::default());
+                let old = std::mem::replace(g, spare);
+                m.side = Side::Host(HostLobby::from_guest(old).expect("it has everything"));
+            }
+        }
+    }
+}
+
+/// The same over real sockets: two guests, one of them comes later, and the host leaves.
+#[test]
+fn over_udp() {
+    let (film, shelf, hashes) = film(9000);
+    let link = UdpHost::bind(0, "Host", "h").unwrap();
+    let port = link.local_port();
+    let mut host = Machine::host(room(link, &film, &shelf));
+    let join = |name: &'static str, all: &mut [&mut Machine<UdpTransport>]| {
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
+        while !t.is_finished() {
+            live(all, Duration::from_millis(20));
+        }
+        let t = t.join().unwrap();
+        let peer = t.host_peer().expect("connected");
+        Machine::guest(t, peer)
+    };
+    let ready = |all: &mut [&mut Machine<UdpTransport>]| {
+        let begin = Instant::now();
+        loop {
+            live(all, Duration::from_millis(50));
+            let goal = all[0].goal().unwrap();
+            if all.iter().all(|m| m.goal() == Some(goal) && m.tick() == Some(goal)) {
+                for m in all.iter() {
+                    let s = m.screen.as_ref().unwrap();
+                    assert_eq!((s.game.state_hash(), s.differs), (hashes[goal as usize], 0));
+                }
+                return goal;
+            }
+            assert!(begin.elapsed() < Duration::from_secs(30), "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
+        }
+    };
+    let second = Duration::from_secs(1);
+    let mut a = join("a", &mut [&mut host]);
+    live(&mut [&mut host, &mut a], second);
+    a.ask(Ask::Go(6100));
+    live(&mut [&mut host, &mut a], second);
+    let mut b = join("b", &mut [&mut host, &mut a]);
+    live(&mut [&mut host, &mut a, &mut b], 2 * second);
+    b.ask(Ask::Pause(true));
+    live(&mut [&mut host, &mut a, &mut b], second / 5);
+    assert!(ready(&mut [&mut host, &mut a, &mut b]) > 6100);
+    // the host says goodbye
+    drop(host);
+    let begin = Instant::now();
+    while !matches!(a.side, Side::Host(_)) || b.session().host_lost || b.tick().is_none() {
+        live(&mut [&mut a, &mut b], second / 10);
+        assert!(begin.elapsed() < 30 * second, "nobody goes on as the host");
+    }
+    live(&mut [&mut a, &mut b], second);
+    b.ask(Ask::Go(2500));
+    live(&mut [&mut a, &mut b], second / 5);
+    b.ask(Ask::Pause(true));
+    live(&mut [&mut a, &mut b], second / 5);
+    assert!((2500..2600).contains(&ready(&mut [&mut a, &mut b])));
+}

@@ -67,9 +67,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 35] = [
+pub const KINDS: [&str; 36] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind", "sources", "own-copies", "setup",
 ];
 
@@ -328,6 +328,8 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            // whoever comes back begins with the few again, not with what was looked for
+            "options" | "advanced" => self.at.options.text.clear(),
             _ => {}
         }
     }
@@ -424,6 +426,7 @@ impl Menu {
             "saves" => self.saves(),
             "replays" => self.replays(),
             "options" => self.options(),
+            "advanced" => self.advanced(),
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
@@ -704,7 +707,7 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" => self.on_options(ui, e, name),
+            "options" | "advanced" => self.on_options(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),

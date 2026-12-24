@@ -252,16 +252,20 @@ fn graphics_lead_to_their_options() {
     for o in d.menu.world.options.iter_mut().filter(|o| o.category == "optcat-picture") {
         o.category = "optcat-display".into();
     }
-    for view in VIEWS {
-        d.menu.world.options_view = view.into();
+    d.menu.world.sources.iter_mut().find(|s| s.id == "winter").unwrap().games = vec!["s4".into()];
+    for before in [None, Some("s2".to_string())] {
+        d.show("advanced");
+        if before.is_some() {
+            d.say("game", What::Choose(1));
+        }
         d.menu.show_source(&mut d.ui, "winter");
         d.wait(0.4);
         d.click("look");
-        assert_eq!(d.menu.page(), "options");
+        assert_eq!(d.menu.page(), "advanced");
         let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("main") else { panic!("{view}: no options") };
+        let Some(Body::Options(all)) = page.part("main") else { panic!("{before:?}: no options") };
         let there = |key: &str| all.iter().any(|e| e.id == key.into());
-        assert!(there("opt:hd") && there("opt:shadows") && !there("opt:music"), "{view}");
+        assert!(there("opt:hd") && there("opt:shadows") && !there("opt:music"), "{before:?}");
     }
 }
 
@@ -283,7 +287,9 @@ fn what_is_missing_leads_here() {
     let hd = d.menu.world.options.iter_mut().find(|o| o.key == "hd").expect("an option of the display");
     let key = format!("opt:{}", hd.key);
     hd.lacks = Some("fine".into());
-    d.show("options");
+    d.show("advanced");
+    // (of all games)
+    d.say("game", What::Choose(0));
     let page = d.menu.shown();
     let Some(Body::Pick(tabs)) = page.part("tabs") else { panic!("no tabs") };
     let entry = (0..tabs.names.len()).find_map(|n| {

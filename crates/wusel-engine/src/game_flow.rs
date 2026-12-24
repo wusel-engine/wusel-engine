@@ -137,7 +137,6 @@ impl Scene {
             self.script_output(out);
         }
         self.check_end();
-        self.follow_view();
         self.follow_cheats();
         if self.counts() && !self.hold && !self.frozen {
             let new = crate::platform::get().progress(self);
@@ -227,6 +226,11 @@ impl Scene {
                 }
             }
             ScriptOutput::Clock(s) => self.ui.script.clock = Some(s),
+            ScriptOutput::PlayerLost(p) if self.game().gave_up(p) => {
+                let name = self.session.player_names().remove(&p).unwrap_or_else(|| self.ui.player_name(self.session.game(), p));
+                let text = if p == self.player { tr!("gave-up-yourself") } else { tr!("gave-up", name = name.as_str()) };
+                self.ui.push_message(text, None, false);
+            }
             ScriptOutput::PlayerLost(p) => {
                 if p != self.own_player() {
                     let t = self
