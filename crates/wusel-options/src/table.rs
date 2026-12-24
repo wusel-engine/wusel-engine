@@ -243,7 +243,14 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
-    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    // (a switch in older files: on is the time)
+    local(
+        "clock",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("off", "sp-off"), ("time", "opt-clock-time"), ("all", "opt-clock-all")]),
+        [0, 1, 2],
+    ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local(
         "house_signs",

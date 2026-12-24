@@ -120,8 +120,9 @@ pub fn hints(place: &Place, a: Around, input: &Input, p: &mut Painter) {
     taken.extend(shown.window);
     let (width, height) = place.ui.size();
     let scale = place.ui.scale();
-    // The clock is in the lower right corner.
-    let has_clock = a.shared.options.ui.clock && a.shared.client.counters.is_none() || a.shared.client.left.is_some();
+    // The time that is left is in the lower right corner, without the panel also other numbers.
+    let has_numbers = place.ui.is_small() && !place.me.own.no_numbers && !a.shared.client.numbers.is_empty();
+    let has_clock = has_numbers || a.shared.client.left.is_some();
     let clock = if has_clock { p.look.height(Font::Text, p.size) + 6 } else { 0 };
     for (i, (context, action, word)) in list.into_iter().enumerate() {
         let Some(chord) = input.hint(place.number, context, action) else { continue };

@@ -189,6 +189,7 @@ const TABLE: &[Line] = {
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
+        (A(Numbers), "", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
         (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),

@@ -85,6 +85,8 @@ pub struct Place {
     pub aid: Option<bool>,
     pub names: bool,
     pub productivity: bool,
+    /// The numbers in the corner are hidden.
+    pub no_numbers: bool,
     pub lines: Vec<Line>,
     pub typing: Option<Typing>,
     pub worlds: HashMap<u32, World>,
@@ -156,6 +158,7 @@ impl Place {
             outside: false,
             aid: None,
             names: false,
+            no_numbers: false,
             productivity: false,
             lines: Vec::new(),
             typing: None,
@@ -459,6 +462,7 @@ impl Place {
                 self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::Numbers if down => self.no_numbers = !self.no_numbers,
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
                 if let Some(player) = self.seat.player.filter(|_| !self.over_window(a)) {
                     let Point { x, y } = self.node(a.shared);

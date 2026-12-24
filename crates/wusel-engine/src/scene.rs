@@ -1271,6 +1271,8 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
+        let seconds = ui::script::game_seconds(self.session.game().tick);
+        self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), f32::from(self.game_speed())).lines();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
         let sel = &self.mil.selected;
@@ -3195,7 +3197,8 @@ impl Scene {
             w,
             h,
         );
-        if self.game_speed() > 1 {
+        // (it stands at the small map otherwise)
+        if self.game_speed() > 1 && (self.ui.pulse.is_empty() || self.ui.pulse_hidden) {
             let s = tr!("game-speed", speed = self.game_speed() as u32);
             self.ui.text.draw(
                 &gpu.device,

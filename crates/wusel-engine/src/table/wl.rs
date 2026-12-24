@@ -6,6 +6,7 @@
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
 use crate::options::{may_open_chains, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::savegame;
 use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
@@ -316,6 +317,11 @@ impl Table for Screen {
         if let Some(state) = m.wl() {
             self.table.reset(state);
         }
+    }
+
+    fn pulse(&mut self, pulse: Pulse) {
+        // (time and speed are there anyway, as in the original)
+        self.table.client().numbers = Pulse { time: None, speed: None, ..pulse }.lines();
     }
 
     fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {

@@ -87,6 +87,7 @@ const TABLE: &[Line] = {
         (A(GoHome), "'h'", "Home", None, "PadDown", ""),
         (A(Messages), "'n'", "", None, "PadUp", ""),
         (A(MinimapView), "'l'", "", None, "PadView", ""),
+        (A(Numbers), "", "", None, "", ""),
         (A(BuildingSites), "Space", "", Some("KeyQ"), "PadRight", "PadNorth"),
         (A(GoodsMenu), "'i'", "", None, "PadLeftTrigger+PadWest", ""),
         (A(Statistics), "", "F6", None, "PadLeftTrigger+PadView", ""),

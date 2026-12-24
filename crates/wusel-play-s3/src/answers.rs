@@ -136,11 +136,13 @@ pub struct ClientInfo {
     pub goal: Vec<Vec<String>>,
     /// What a bar over the land counts for the people here; `None`: there is none.
     pub counters: Option<Vec<ui::Counted>>,
+    /// Numbers at the small map.
+    pub numbers: Vec<String>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None, numbers: Vec::new() }
     }
 }
 
@@ -155,6 +157,8 @@ pub struct Own {
     pub hears: ui::Hearers,
     /// Whom the person writes to with "individual setup".
     pub marked: wusel_s3::Players,
+    /// The numbers at the small map are hidden.
+    pub no_numbers: bool,
 }
 
 /// One seat's view of the running match.
@@ -480,6 +484,10 @@ impl ui::Game for Answers<'_> {
             time: self.state.now / 1000,
             left: self.client.left,
         }
+    }
+
+    fn numbers(&self) -> Vec<String> {
+        if self.own.no_numbers { Vec::new() } else { self.client.numbers.clone() }
     }
 
     fn goal(&self) -> Vec<String> {

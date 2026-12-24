@@ -8,6 +8,7 @@ use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
@@ -445,6 +446,10 @@ impl Table for Screen {
         if let Some(state) = m.s2() {
             self.table.reset(state);
         }
+    }
+
+    fn pulse(&mut self, pulse: Pulse) {
+        self.table.client().numbers = pulse.lines();
     }
 
     fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {

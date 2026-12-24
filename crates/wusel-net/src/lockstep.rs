@@ -636,6 +636,11 @@ impl<T: Transport> Host<T> {
             .collect()
     }
 
+    /// How long the way to the farthest guest and back takes, in milliseconds.
+    pub fn round_trip(&self) -> Option<u32> {
+        self.guests.keys().filter_map(|p| self.transport.rtt_ms(*p)).max()
+    }
+
     /// Players currently detached for lagging behind.
     pub fn lagging(&self) -> Vec<u8> {
         self.guests
@@ -808,12 +813,7 @@ impl<T: Transport> Host<T> {
 
     /// Adapt the scheduling delay to the slowest connection.
     fn update_delay(&mut self) {
-        let worst = self
-            .guests
-            .keys()
-            .filter_map(|p| self.transport.rtt_ms(*p))
-            .max()
-            .unwrap_or(0);
+        let worst = self.round_trip().unwrap_or(0);
         let ms = self.game.tick_ms();
         // a bundle must reach the guest (half RTT) before its tick comes up, plus margin
         let need =
@@ -942,6 +942,11 @@ pub struct GuestSession<T: Transport> {
 impl<T: Transport> GuestSession<T> {
     pub fn new(transport: T, host: PeerId, game_version: &str, rules: impl Into<Rulebook>) -> Self {
         GuestSession::with_release(transport, host, Release { version: game_version.into(), ..Release::own() }, rules)
+    }
+
+    /// How long the way to the host and back takes, in milliseconds.
+    pub fn round_trip(&self) -> Option<u32> {
+        self.transport.rtt_ms(self.host)
     }
 
     /// Like [`GuestSession::new`] as if this program were another release.

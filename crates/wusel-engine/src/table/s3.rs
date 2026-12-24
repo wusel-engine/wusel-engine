@@ -9,6 +9,7 @@ use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
+use crate::pulse::Pulse;
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -415,6 +416,10 @@ impl Table for Screen {
         if let Some(state) = m.s3() {
             self.table.reset(state);
         }
+    }
+
+    fn pulse(&mut self, pulse: Pulse) {
+        self.table.client().numbers = pulse.lines();
     }
 
     fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {

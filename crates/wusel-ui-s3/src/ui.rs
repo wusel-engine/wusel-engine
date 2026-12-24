@@ -1373,6 +1373,16 @@ impl Ui {
         let extra = self.extra as u16;
         p.pic(Pic::Panel { size: s, extra }, 0, places.map_height, shade);
         p.pic(Pic::PanelEdge { size: s, extra }, places.width, places.map_height, shade);
+        // The numbers of the match stand on the stone below the buttons, along the slanted edge
+        // of the map, which goes one to the left with each two down.
+        let line = self.look.height(Font::Small, p.size);
+        let mut y = places.buildings.1 + places.map_button.1 + 4;
+        for text in game.numbers() {
+            let edge = places.map.x + (places.map.bottom() - y - line) / 2 - 5;
+            let x = (edge - self.look.width(Font::Small, p.size, &text)).max(4);
+            p.text(Font::Small, &text, x, y, Align::Left, WHITE);
+            y += line;
+        }
     }
 
     fn paint_map(&self, game: &dyn Game, p: &mut Painter, at: Rect) {
@@ -1459,9 +1469,13 @@ impl Ui {
                 }
             }
         }
-        // (the bar has a clock of its own)
-        if status.left.is_some() || self.options.clock && glance.is_none() {
-            let text = glance::time(status.left.unwrap_or(status.time));
+        // The time that is left; without the panel the numbers of the small map are here, too.
+        let mut corner: Vec<String> = status.left.map(glance::time).into_iter().collect();
+        if self.small {
+            corner.extend(game.numbers());
+        }
+        if !corner.is_empty() {
+            let text = corner.join("  ");
             let width = self.look.width(Font::Text, p.size, &text);
             let at = rect(free.right() - 8 - width, self.size.1 - line - 6, width, line);
             // Not half behind a window.

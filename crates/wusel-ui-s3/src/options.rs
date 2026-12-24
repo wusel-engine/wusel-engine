@@ -30,8 +30,6 @@ pub struct Options {
     /// A double click selects all of the same kind nearby, like a click with
     /// Alt.
     pub double_click: bool,
-    /// The time played, also when the game has no limit.
-    pub clock: bool,
     /// Alliances can be made and ended during the game.
     pub diplomacy: bool,
     /// A button in the game menu for the pictures of another game, and back.
@@ -61,7 +59,6 @@ impl Options {
             keep_placing: false,
             old_messages: false,
             double_click: false,
-            clock: false,
             diplomacy: false,
             look_switch: false,
             all_settings: false,
@@ -86,7 +83,6 @@ impl Options {
             keep_placing: true,
             old_messages: true,
             double_click: true,
-            clock: true,
             ..Self::vanilla()
         }
     }

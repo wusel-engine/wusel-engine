@@ -584,9 +584,8 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        let always = !self.script.clock_off && crate::options::on("clock");
         // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || self.glance.height() == 0.0);
+        let clock = self.script.clock.filter(|&target| target != 0 || self.glance.height() == 0.0);
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);

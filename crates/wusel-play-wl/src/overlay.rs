@@ -144,7 +144,11 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     let line = Art::line_height(px);
     let area = place.area;
     let (left, top, w, h) = (area.x as f32, area.y as f32, area.w as f32, area.h as f32);
-    pen.text(&clock(a.state.time), [left + 6.0 * k, top + 4.0 * k], px, true, PALE, true);
+    let mut numbers = vec![clock(a.state.time)];
+    if !place.no_numbers {
+        numbers.extend(a.client.numbers.iter().cloned());
+    }
+    pen.text(&numbers.join("   "), [left + 6.0 * k, top + 4.0 * k], px, true, PALE, true);
     let speed = match a.mode {
         m if m.paused => Some(a.texts.get("PAUSE")),
         m if (m.speed - 1.0).abs() > 0.01 => Some(format!("{}×", (m.speed * 100.0).round() / 100.0)),

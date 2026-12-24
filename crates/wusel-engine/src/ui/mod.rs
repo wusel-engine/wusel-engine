@@ -16,6 +16,7 @@ mod leaves;
 mod military;
 mod own_names;
 mod panels;
+mod pulse;
 mod reasons;
 mod saves;
 pub mod script;
@@ -322,6 +323,9 @@ pub struct Ui {
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
+    /// The numbers at the small map (`crate::pulse`), and whether the player hides them.
+    pub pulse: Vec<String>,
+    pub pulse_hidden: bool,
     /// What the panel asks before it pulls a building down.
     question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
@@ -524,6 +528,8 @@ impl Ui {
             trp_slots: None,
             context: Context::None,
             question: None,
+            pulse: Vec::new(),
+            pulse_hidden: false,
             work_area: None,
             units: Vec::new(),
             patrol: false,
@@ -1596,6 +1602,7 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.above_window = batch.len();
+        self.draw_pulse(device, queue, cache, batch);
         self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
         self.draw_tooltip(device, queue, cache, batch, &white);

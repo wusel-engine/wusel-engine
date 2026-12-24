@@ -122,6 +122,8 @@ pub struct ClientInfo {
     pub mission: Option<ui::Mission>,
     /// What the computer players that are calculated here think, for the window about it.
     pub thoughts: Vec<ui::Thoughts>,
+    /// The time, the pictures a second and so on, in the corner.
+    pub numbers: Vec<String>,
 }
 
 /// One seat's view of the running match.

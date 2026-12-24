@@ -21,6 +21,8 @@ pub enum Flow {
 pub struct Client {
     /// Kept with the match, so that it goes on after loading.
     pub diary: Arc<Diary>,
+    /// The pictures a second and so on, beside the time.
+    pub numbers: Vec<String>,
 }
 
 impl Client {

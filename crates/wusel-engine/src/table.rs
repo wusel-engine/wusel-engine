@@ -13,6 +13,7 @@ use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
+use crate::pulse::Pulse;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -177,6 +178,8 @@ pub trait Table {
     /// The match was replaced: a savegame, or news from the host.
     fn reset(&mut self, m: &Match);
     fn mode(&mut self, mode: Mode);
+    /// The numbers at the small map, before each frame.
+    fn pulse(&mut self, pulse: Pulse);
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
     /// It is no longer true.
@@ -802,6 +805,8 @@ impl Play {
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
+        let speed = self.mode.map_or(1.0, |m| m.speed);
+        self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
         let wishes = self.table.frame(m, dt, part, size);
         self.look_for_signals(dt);
         for out in wishes {

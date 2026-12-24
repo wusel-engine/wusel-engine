@@ -51,6 +51,7 @@ pub mod settings_ui;
 pub mod objects;
 pub mod painter;
 pub mod pictures;
+pub mod pulse;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
 pub mod split;

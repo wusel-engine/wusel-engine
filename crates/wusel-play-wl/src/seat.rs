@@ -174,6 +174,8 @@ pub struct Place {
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
     pub guide: Guide,
+    /// The numbers beside the time are hidden.
+    pub no_numbers: bool,
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
@@ -243,6 +245,7 @@ impl Place {
             lines: Vec::new(),
             typing: None,
             guide: Guide::default(),
+            no_numbers: false,
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
@@ -1261,6 +1264,10 @@ impl Place {
             }
             Do::BuildingSites => return self.act(a, None, Act::Toggle(crate::act::Switch::Places)),
             Do::MinimapView => Topic::SmallMap,
+            Do::Numbers => {
+                self.no_numbers = !self.no_numbers;
+                return;
+            }
             Do::Messages if self.seat.player.is_some() => Topic::Messages,
             Do::GoodsMenu => Topic::Stock,
             Do::Statistics => Topic::Statistics,

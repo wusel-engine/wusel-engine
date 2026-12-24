@@ -178,6 +178,9 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
         // the exclamation mark of the original
         p.pic(Pic::io(75), width - 56, 32);
     }
+    if !place.no_numbers && !a.shared.client.numbers.is_empty() {
+        p.text(Font::Small, &a.shared.client.numbers.join("  "), width - 6, 4, Align::Right, ink(WHITE));
+    }
     let high = p.look.height(Font::Medium) + 3;
     for line in &place.lines {
         for text in p.look.wrap(Font::Medium, &line.text, width - 40) {

@@ -217,6 +217,7 @@ impl Place {
             edge_scroll: options.edge_scroll,
             hears: Hearers::All,
             marked: Default::default(),
+            no_numbers: false,
         };
         Self {
             me: Person {
@@ -553,6 +554,7 @@ impl Place {
             Do::BuildMenu => self.show(Page::Build(0)),
             Do::GameMenu => self.show(Page::System),
             Do::MinimapView if self.ui.is_small() => self.show(Page::Map),
+            Do::Numbers => self.me.own.no_numbers = !self.me.own.no_numbers,
             Do::LastMessage => {
                 if let Some(at) = self.signal.take() {
                     self.me.eye.jump(at);

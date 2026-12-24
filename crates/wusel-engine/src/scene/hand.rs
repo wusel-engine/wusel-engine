@@ -559,6 +559,7 @@ impl Scene {
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
             Action::AllSigns => self.hand.signs = !self.hand.signs,
+            Action::Numbers => self.ui.pulse_hidden = !self.ui.pulse_hidden,
             Action::RepeatBuilding => return event(self.place_again()),
             Action::NextGroup => return done(self.next_group(false)),
             Action::PreviousGroup => return done(self.next_group(true)),
@@ -575,7 +576,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && (crate::options::on("clock") || crate::glance::on()) {
+                    if clock.is_none_or(|c| c == 0) && crate::glance::on() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         return Pressed::Done;
                     }
