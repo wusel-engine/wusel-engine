@@ -477,7 +477,8 @@ impl<'a> Maker<'a> {
         }
         // from the lower edge up
         let way_h = (h * 0.165).clamp(f, 140.0);
-        let way_y = h - 16.0 - way_h;
+        // (the shadow of a board needs its place as well, or the board moves up)
+        let way_y = h - (way_h * 0.18 + 2.0) - way_h;
         let shelf_y = way_y - 62.0;
         let top = beam_y + beam_h + 22.0;
         let hang_h = if t.going.is_some() { ((shelf_y - top) * 0.56).clamp(130.0, 270.0) } else { 0.0 };
@@ -523,7 +524,7 @@ impl<'a> Maker<'a> {
         }
         t.more.splice(0..0, t.news.take());
         let sign_h = f.min(116.0);
-        let end = h - 8.0;
+        let end = h - sign_h * 0.27 - 1.0;
         let most = ((end - y + 6.0) / (sign_h + 6.0)) as usize;
         Self::choose_signs(&mut t.more, most);
         let step = ((end - y) / t.more.len().max(1) as f32).clamp(sign_h + 5.0, sign_h + 24.0);

@@ -86,8 +86,8 @@ pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
 
 /// What only some pages show: it needs memory only as long as it is seen.
 /// Frames, planks and buttons stay.
-const NOW_AND_THEN: [&str; 26] = [
-    "brace", "cap", "carry", "emblem", "fetch", "gild", "ground", "hammer", "logs", "name", "painted-blue", "painted-green", "pile", "post", "pot", "raising", "saw", "shelf",
+const NOW_AND_THEN: [&str; 27] = [
+    "brace", "cap", "carry", "emblem", "fetch", "gild", "ground", "hammer", "logs", "name", "painted-blue", "painted-green", "pile", "post", "pot", "raising", "saw", "sheet", "shelf",
     "sign", "sit", "stones", "strap", "tip", "toy", "trunk", "dove",
 ];
 
@@ -105,7 +105,8 @@ pub fn first(page: &str) -> Vec<String> {
     let trade = crate::hall::trade(page);
     let begins = |name: &str, of: &[&str]| of.iter().any(|o| name.starts_with(o));
     let of = |name: &str| match page {
-        "start" => !begins(name, &["raising", "hammer", "emblem", "sit"]) || ["sit-1", "sit-2"].contains(&name),
+        "files" => name == "sheet" || name.starts_with("emblem"),
+        "start" => !begins(name, &["raising", "hammer", "emblem", "sheet", "sit"]) || ["sit-1", "sit-2"].contains(&name),
         "loading" => begins(name, &["ground", "hammer", "saw", "logs", "pile", "post", "raising-1"]),
         _ => name.strip_prefix("emblem-") == Some(trade.emblem) || begins(name, &["post", "sit"]) || picture(name) == trade.toy.0,
     };

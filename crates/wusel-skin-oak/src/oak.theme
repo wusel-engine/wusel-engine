@@ -95,6 +95,9 @@ text.table.size = 28
 
 # a framed board of light planks
 panel.picture = oak.sheet
+panel.fill = d8ac74
+panel.fill2 = cc9c62
+panel.radius = 4
 panel.pad_x = 46
 panel.pad_y = 42
 panel.letters = burnt
@@ -109,6 +112,10 @@ bar.ink = ffdf94
 bar.note = ead2a4
 # a board in front of the page
 sheet.picture = oak.sheet
+# (until the picture has been read)
+sheet.fill = d8ac74
+sheet.fill2 = cc9c62
+sheet.radius = 4
 sheet.pad_x = 40
 sheet.pad_y = 42
 sheet.letters = burnt

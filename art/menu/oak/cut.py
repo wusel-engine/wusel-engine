@@ -14,6 +14,7 @@ import letters
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
 ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "ranked", "news", "generator")
+COARSE = {"dark": .75, "wall": .92}  # large, and nobody looks at them closely: so many of their pixels are kept
 FIGURES = ("sit", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
 TURNED = ("sign", "tip", "brace")
 READ = {"wall": 0, "sheet": 54}  # texts stand on these; so many units around it are the frame
@@ -119,6 +120,10 @@ def cut(name, folder, out, quality):
     raw = load(os.path.join(folder, name + ".png"))
     w, h, tile = q["w"], q["h"], q["tile"]
     base = name.rstrip("-0123456789")
+    if base in COARSE:
+        s *= COARSE[base]
+        size = (round(raw.shape[1] * COARSE[base]), round(raw.shape[0] * COARSE[base]))
+        raw = np.stack([np.asarray(Image.fromarray(raw[..., i]).resize(size, Image.LANCZOS)) for i in range(4)], -1).clip(0, 1)
     for turned in (False, True) if base in TURNED else (False,):
         a = raw[:, ::-1] if turned else raw
         if tile:
