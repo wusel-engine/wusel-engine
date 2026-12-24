@@ -900,6 +900,14 @@ impl Client {
                 let game = menu.world.setup.as_ref().map_or(GameId::S4, |s| s.map.game);
                 menu.land(ui, Ok(land(game)));
             }
+            Out::Economy(tribe) => {
+                // (the rules of Settlers IV need its files)
+                let book = wusel_match::Rulebook::default();
+                let other = Tribe { game: GameId::S3, number: tribe.number % 4 };
+                let economy = wusel_chains::usual(&book, *tribe).or_else(|| wusel_chains::usual(&book, other));
+                menu.world.chains.learn(Known { tribe: *tribe, economy: economy.map(Into::into), names: Default::default() });
+                menu.refresh(ui);
+            }
             Out::Describe(path) => {
                 let d = Description { title: String::new(), text: "A quiet valley with two rivers. Stone is rare in the north.".into(), tips: String::new() };
                 menu.described(ui, path, Some(d));

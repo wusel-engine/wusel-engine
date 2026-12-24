@@ -6,6 +6,7 @@
 pub(crate) mod s2;
 pub(crate) mod s3;
 mod wl;
+pub(crate) use s2::{guise, styles};
 pub(crate) use wl::kept;
 
 use crate::among::Backdrop;
@@ -37,6 +38,36 @@ pub(crate) fn numbers() -> wusel_players::Show {
     }
 }
 
+/// Which signs are over the player's own houses.
+pub(crate) fn house_signs() -> wusel_players::signs::Which {
+    use wusel_players::signs::Which;
+    match value("house_signs") {
+        0 => Which::None,
+        1 => Which::Important,
+        _ => Which::All,
+    }
+}
+
+/// Rings around what the player has chosen.
+pub(crate) fn ranges() -> wusel_players::ranges::Show {
+    use wusel_players::ranges::Show;
+    match value("ranges") {
+        0 => Show::None,
+        1 => Show::Towers,
+        _ => Show::Soldiers,
+    }
+}
+
+/// In which colours places to build are marked; nothing: with the pictures of the game.
+pub(crate) fn site_colors() -> Option<wusel_players::sites::Palette> {
+    use wusel_players::sites::Palette;
+    match value("place_colours") {
+        0 => None,
+        1 => Some(Palette::Clear),
+        _ => Some(Palette::Blind),
+    }
+}
+
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mode {
@@ -65,6 +96,9 @@ pub enum Out {
     Load(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// The chains of goods, for this player (counted from 1) and from this kind of building.
+    /// `area`: of the window (x, y, width and height), theirs who asked.
+    Chains { player: u8, house: Option<String>, area: [u32; 4] },
     /// Other pictures instead of the original's, or those again
     /// ([`crate::pictures`]).
     SwitchLook,
@@ -646,7 +680,7 @@ impl Play {
     }
 
     /// The match is somewhere else in time.
-    fn jumped(&mut self) {
+    pub(crate) fn jumped(&mut self) {
         self.acc = 0.0;
         self.table.reset(self.session.running());
     }

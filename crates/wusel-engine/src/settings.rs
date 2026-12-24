@@ -73,6 +73,8 @@ pub struct Settings {
     pub guests: bool,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
+    /// What the bar in the corner of a match counts, by the tag of the game (glance.rs).
+    pub counters: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -106,6 +108,7 @@ impl Default for Settings {
             original: None,
             guests: false,
             folders: BTreeMap::new(),
+            counters: BTreeMap::new(),
         }
     }
 }
@@ -256,6 +259,10 @@ impl Settings {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
                         s.folders.insert(tag.into(), v.into());
                     }
+                    // (empty: only the time)
+                    if let Some(game) = k.strip_prefix("counters_") {
+                        s.counters.insert(game.into(), v.into());
+                    }
                 }
             }
         }
@@ -325,6 +332,9 @@ impl Settings {
             if let Some(v) = line(folder) {
                 kv(&format!("folder_{tag}"), v);
             }
+        }
+        for (game, all) in &self.counters {
+            kv(&format!("counters_{game}"), all.clone());
         }
         out
     }
@@ -592,6 +602,7 @@ mod tests {
             original: Some("s3".into()),
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
+            counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

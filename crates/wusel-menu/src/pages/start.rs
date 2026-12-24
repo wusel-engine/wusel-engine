@@ -58,6 +58,9 @@ impl Menu {
         if can.minds {
             more.push(self.small("minds", "minds", Some(Sign::Computer)));
         }
+        if !w.have().is_empty() {
+            more.push(self.small("chains", "chains", None));
+        }
         more.push(self.small("options", "options", Some(Sign::Gear)));
         if !w.honours.is_empty() {
             more.push(self.small("honours", "honours", Some(Sign::Star)));

@@ -23,6 +23,7 @@
 //! - `--shot FILE`, `--size WxH`, `--zoom Z`, `--center X,Y` (a node)
 //! - `--frames DIR --every N --count C`: a picture every N game frames
 //! - `--look s4`, `--preset vanilla|plus|recommended`, `--language en|de|fr`
+//! - `--client`: with the buttons that need the game around it, such as its settings
 //! - `--open WINDOW`: main, map, stock, node, house and so on; again for more
 //! - `--device mouse|pad|touch`: what the people play with
 //! - `--script "STEPS"`: what the first seat does, one step after the other:
@@ -134,6 +135,7 @@ fn args() -> Result<Args> {
         wares: StartWares::Normal,
     };
     let (mut style, mut language) = (Style::Original, Language::English);
+    let mut client = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
@@ -183,6 +185,7 @@ fn args() -> Result<Args> {
                     other => bail!("no texts in {other}"),
                 }
             }
+            "--client" => client = true,
             "--open" => a.open.push(value()?),
             "--device" => a.device = value()?,
             "--aid" => a.aid = true,
@@ -207,6 +210,9 @@ fn args() -> Result<Args> {
         bail!("--map FILE or --mission NAME is missing");
     }
     a.options = Options { language, ..a.options.with_style(style) };
+    if client {
+        (a.options.ui.settings, a.options.ui.chains, a.options.ui.look_switch) = (true, true, true);
+    }
     if a.addons {
         (a.options.national_catapults, a.options.military_aid) = (true, Military::Attack);
         (a.options.ui.ranges, a.options.ui.thoughts) = (true, true);

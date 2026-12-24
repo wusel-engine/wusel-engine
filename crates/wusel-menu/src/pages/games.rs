@@ -233,6 +233,7 @@ impl Menu {
         add(has_editor && !in_main("editor"), "editor", Some(Sign::Plus));
         add(can.community, "library", None);
         add(can.minds, "minds", Some(Sign::Computer));
+        add(!w.have().is_empty(), "chains", None);
         add(!w.honours.is_empty(), "honours", Some(Sign::Star));
         // alone nobody needs to see who is here
         let alone = w.people.len() < 2 && !w.together();
