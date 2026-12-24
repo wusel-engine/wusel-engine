@@ -171,12 +171,12 @@ impl Scene {
             }
         }
         let white = self.white(gpu);
-        let size = (3.0 * self.camera.zoom).clamp(2.0, 5.0);
+        let size = (6.0 * self.camera.zoom).clamp(4.0, 12.0);
         let batch: &mut Batch = &mut self.ui_batch;
         for ([x, y], [r, g, b]) in dots {
             if x > -size && y > -size && x < w as f32 && y < h as f32 {
-                batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 110]);
-                batch.push_rect(&white, [x - size / 2.0, y - size / 2.0, size, size], [r, g, b, 235]);
+                batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 170]);
+                batch.push_rect(&white, [x - size / 2.0, y - size / 2.0, size, size], [r, g, b, 255]);
             }
         }
     }

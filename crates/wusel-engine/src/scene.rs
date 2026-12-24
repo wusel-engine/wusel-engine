@@ -3001,6 +3001,7 @@ impl Scene {
         }
         self.tower_numbers(gpu, w, h);
         self.look_for_signals();
+        self.draw_work_areas(gpu, (w, h));
         self.draw_signals(gpu, (w, h));
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
@@ -3014,7 +3015,6 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
-        self.draw_work_areas(gpu, (w, h));
         // tutorial marker / world cursor: a pulsing frame on the cell
         let pulse = (self.session.game().tick % 16) as f32 / 16.0;
         let marks = self.marker_points(w, h);
