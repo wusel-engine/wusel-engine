@@ -24,7 +24,7 @@ fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
         "room" => &["free", "people", "starts", "repeat"],
         "crowd" => &["free", "starts", "repeat", "result"],
-        "many" => &["options", "preset", "presets", "numbers"],
+        "many" => &["options", "advanced", "preset", "presets", "numbers"],
         _ => &KINDS,
     };
     KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
@@ -109,6 +109,29 @@ fn nothing_is_cut_with_a_hundred_players() {
 #[test]
 fn nothing_is_cut_with_thousands_of_presets() {
     nothing_is_cut("many");
+}
+
+/// Over a running match the way out of it can be read on every screen, not only behind a button
+/// with another name; for one player and for four who share the screen.
+#[test]
+fn giving_up_is_seen_at_once() {
+    let words = [("en", "Give up"), ("de", "Aufgeben"), ("fr", "Abandonner"), ("es", "Rendirse")];
+    let mut wrong = Vec::new();
+    for ((size, screen), (language, word)) in sizes().into_iter().flat_map(|s| words.map(|w| (s, w))) {
+        for (skin, players) in SKINS.iter().flat_map(|s| [(*s, 1), (*s, 4)]) {
+            let mut world = sample::full();
+            world.may_give_up = (1..=players).map(|n| (n, format!("Player {n}"))).collect();
+            let mut d = Desk::new(skin, language, screen, world);
+            d.show("options");
+            d.wait(0.5);
+            let mut out = d.ui.problems();
+            if d.at("give-up:1").is_none() || !d.reads(word) {
+                out.push("no way to give up".into());
+            }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}, {players} players: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 #[test]
@@ -252,8 +275,8 @@ fn the_table_says_all_slots_and_ids() {
             }
         }
     }
-    // slots that no page has, except those that need a button, a tab or a search first
-    let asked = [("generator", "locks"), ("options", "story")];
+    // slots that no page has, except those that need a button or a search first
+    let asked = [("generator", "locks")];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {
@@ -369,7 +392,7 @@ fn sheets() {
             "saves" | "minds" => &["delete", "copy", "rename"],
             "presets" => &["other", "filters"],
             "preset" => &["filter:group"],
-            "options" => &["category"],
+            "advanced" => &["category", "game"],
             _ => &[],
         };
         for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {

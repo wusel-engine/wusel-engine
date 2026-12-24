@@ -7,6 +7,7 @@
 //! Mines. The work of the miner is in [`crate::movable::crafts`].
 
 use super::{Building, Part};
+use crate::agreed::{ENDLESS, SURELY};
 use crate::arena::BuildingId;
 use crate::data::BuildingData;
 use crate::geo::{Pos, rings};
@@ -95,8 +96,22 @@ pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
     let Some(b) = w.s.buildings.get(id) else { return false };
     let Some((resource, _)) = b.kind.mined() else { return false };
     let fields = fields(b, &w.s.numbers);
-    let place = fields.get(w.s.rng.below(fields.len() as u32) as usize).copied();
-    let found = place.is_some_and(|p| is_lucky(w, p) && w.g.take_resource(p, resource));
+    let mines = w.s.options.agreed.mines;
+    let has_some = |w: &World<'_>, p: Pos| matches!(w.g.resource(p), (r, 1..) if r == resource);
+    let found = if mines == 0 {
+        let place = fields.get(w.s.rng.below(fields.len() as u32) as usize).copied();
+        place.is_some_and(|p| is_lucky(w, p) && w.g.take_resource(p, resource))
+    } else {
+        let mut fields = fields;
+        if mines & SURELY != 0 {
+            fields.retain(|&p| has_some(w, p));
+        }
+        let place = fields.get(w.s.rng.below(fields.len().max(1) as u32) as usize).copied();
+        place.is_some_and(|p| {
+            let is_lucky = mines & SURELY != 0 || is_lucky(w, p);
+            is_lucky && if mines & ENDLESS != 0 { has_some(w, p) } else { w.g.take_resource(p, resource) }
+        })
+    };
     // the miner goes on, in case a priest makes new ore, but the player should know
     let is_empty = !found && left(w.read(), id) == 0;
     let Some(b) = w.s.buildings.get_mut(id) else { return found };

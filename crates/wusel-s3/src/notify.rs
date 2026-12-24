@@ -41,6 +41,11 @@ pub enum Notice {
     /// So many tiles of the player belong to `by` now; `at` is one of them.
     LandLost { player: u8, by: u8, tiles: u32, at: Pos },
     PlayerLost { player: u8 },
+    /// The player gave up; they have lost.
+    GaveUp { player: u8 },
+    /// The peace of the match lasts one minute more, or is over.
+    PeaceEnds,
+    PeaceOver,
     PlayerWon { player: u8 },
     ShipFinished { player: u8, movable: MovableId, at: Pos },
     /// Enemies made a donkey drop its goods.

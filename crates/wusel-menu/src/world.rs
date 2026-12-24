@@ -68,10 +68,11 @@ pub struct World {
     pub replays: Vec<Replay>,
 
     pub options: Vec<Opt>,
-    /// Keys of those that most people look for: the page `options` begins with them.
-    pub everyday: Vec<String>,
-    /// How that page was left, see [`VIEWS`]; empty: as a new player sees it.
-    pub options_view: String,
+    /// The few that most people look for, by the parts of the page `options`: the text
+    /// `page-options-<part>` (none for an empty one), and keys.
+    pub short: Vec<(String, Vec<String>)>,
+    /// The pages lie over a match of this game: only its options are shown.
+    pub over: Option<GameId>,
     /// The three built in come first. There may be thousands.
     pub presets: Vec<Preset>,
     pub preset: usize,
@@ -113,6 +114,8 @@ pub struct World {
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+    /// The pages lie over a match, and these players of it, by name, can give up.
+    pub may_give_up: Vec<(u8, String)>,
 }
 
 /// What this machine can bear, for warnings only.
@@ -255,6 +258,21 @@ pub struct Replay {
     pub picture: Option<Picture>,
     /// Another release made it, and only that one can show it.
     pub needs: Option<Needs>,
+    /// When the match began that people played on from (empty: nobody knows), and the seconds
+    /// into it.
+    pub parent: Option<(String, u64)>,
+    pub still: Still,
+}
+
+/// A replay shows what the match hides from its players.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Still {
+    #[default]
+    Over,
+    /// The match is being played at this machine right now: nobody can watch it yet.
+    Here,
+    /// It was left before its end. Whoever watches it cannot go back into the match.
+    Left,
 }
 
 /// A match or a replay is of a release whose rules or messages are not ours.
@@ -316,7 +334,7 @@ pub enum Net {
     Failed(String),
 }
 
-/// An option. Its name is the text `opt-<key>`, its help `opt-<key>-desc`
+/// An option. Its name is the text `opt-<key>`, its help (one or two sentences) `opt-<key>-desc`
 /// (`_` in keys becomes `-`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opt {
@@ -372,10 +390,6 @@ impl Named {
         Named { id: id.into(), text: Text::Is(text.into()) }
     }
 }
-
-/// The ways to look at the options ([`World::options_view`]): what most people look for, all of
-/// them, and what the preset changes.
-pub const VIEWS: [&str; 3] = ["everyday", "everything", "changed"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preset {
@@ -559,6 +573,8 @@ pub struct Room {
     pub modded: bool,
     pub watchable: bool,
     pub running: bool,
+    /// People watch a replay together there: `players` are those who watch.
+    pub replay: bool,
     /// Only another release can take part.
     pub needs: Option<Needs>,
 }
@@ -956,7 +972,7 @@ impl World {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
     pub version: String,
-    /// `2026-12-24`; empty: not known.
+    /// As people here write it; empty: not known.
     pub date: String,
     /// As they are to be read, with the dots before the points of a list.
     pub lines: Vec<String>,

@@ -1,8 +1,8 @@
 //! "What's new": after an update, the main menu shows the release notes of
 //! every version since the one the player last saw (unless switched off), and
 //! those of all versions whenever somebody wants to read them.
-//! The notes of all releases up to this one are built in (`build.rs`); those of
-//! newer ones come from the updater's check.
+//! The notes of all releases up to this one are built in (`build.rs`), in all
+//! languages of the menus; those of newer ones come from the updater's check.
 
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -19,6 +19,9 @@ pub struct Release {
     #[serde(default)]
     pub date: String,
     pub text: String,
+    /// The same in other languages, by their tags (`de`), as far as somebody has translated it.
+    #[serde(default)]
+    pub words: BTreeMap<String, String>,
     /// It came after the version the player last saw.
     #[serde(skip)]
     pub new: bool,
@@ -26,6 +29,21 @@ pub struct Release {
 
 fn cache_file() -> PathBuf {
     crate::paths::user_dir().join("release-notes.json")
+}
+
+/// As it is built in, of the release that is ready to be installed.
+fn next_file() -> PathBuf {
+    crate::paths::user_dir().join(NEXT)
+}
+
+/// What a release calls the file with the notes of all releases.
+pub const NEXT: &str = "whats-new.json";
+
+/// Keep the history a newer release has with it, in all languages.
+pub fn cache_history(json: &[u8]) -> anyhow::Result<()> {
+    serde_json::from_slice::<Vec<Release>>(json)?;
+    std::fs::create_dir_all(crate::paths::user_dir())?;
+    Ok(std::fs::write(next_file(), json)?)
 }
 
 fn load() -> BTreeMap<String, String> {
@@ -50,8 +68,21 @@ pub fn cache_notes(list: &serde_json::Value) {
 /// saw, `None` on the very first start (then nothing is new). `next`: a version
 /// that is ready to be installed.
 pub fn all(seen: Option<&str>, next: Option<&str>) -> Vec<Release> {
-    let built_in = serde_json::from_str(HISTORY).unwrap_or_default();
-    together(built_in, load(), crate::updater::VERSION, seen, next)
+    let mut known: Vec<Release> = serde_json::from_str(HISTORY).unwrap_or_default();
+    let newer: Vec<Release> = std::fs::read(next_file()).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
+    known.extend(newer.into_iter().filter(|r| crate::updater::newer(&r.version, crate::updater::VERSION)));
+    let mut all = together(known, load(), crate::updater::VERSION, seen, next);
+    all.iter_mut().for_each(|r| r.speak(&crate::tr::language()));
+    all
+}
+
+impl Release {
+    /// From now on `text` is in this language, if there is one of it.
+    fn speak(&mut self, language: &str) {
+        if let Some(text) = self.words.remove(language) {
+            self.text = text;
+        }
+    }
 }
 
 fn together(built_in: Vec<Release>, cached: BTreeMap<String, String>, current: &str, seen: Option<&str>, next: Option<&str>) -> Vec<Release> {
@@ -162,7 +193,7 @@ mod tests {
 
     #[test]
     fn all_versions_and_which_are_new() {
-        let old = |v: &str| Release { version: v.into(), date: "2026-12-24".into(), text: format!("- {v}"), new: false };
+        let old = |v: &str| Release { version: v.into(), date: "2026-12-24".into(), text: format!("- {v}"), ..Release::default() };
         let built_in = || vec![old("0.5.9"), old("0.5.10"), old("0.4.300"), old("0.3.3")];
         let cached = BTreeMap::from([("0.5.10".to_string(), "other".to_string()), ("0.5.12".into(), "- next".into())]);
         let told = |v: &[Release]| v.iter().map(|r| (r.version.clone(), r.new)).collect::<Vec<_>>();
@@ -184,5 +215,51 @@ mod tests {
     #[test]
     fn the_history_can_be_read() {
         serde_json::from_str::<Vec<Release>>(HISTORY).expect("history.json");
+    }
+
+    #[test]
+    fn in_the_language_of_the_reader() {
+        let json = r#"[{"version": "0.5.9", "date": "2026-12-24", "text": "- New", "words": {"de": "- Neu"}}, {"version": "0.5.8", "text": "- Old"}]"#;
+        let said = |language: &str| {
+            let mut all: Vec<Release> = serde_json::from_str(json).unwrap();
+            all.iter_mut().for_each(|r| r.speak(language));
+            all.into_iter().map(|r| r.text).collect::<Vec<_>>()
+        };
+        assert_eq!(said("de"), ["- Neu", "- Old"]);
+        assert_eq!(said("fr"), ["- New", "- Old"]);
+    }
+
+    /// The files with the translations: `history.sh` puts them into the history.
+    #[test]
+    fn translations_can_be_used() {
+        use serde_json::Value;
+        const FILES: [(&str, &str); 5] = [
+            ("de", include_str!("../../../.github/release-notes/words/de.json")),
+            ("es", include_str!("../../../.github/release-notes/words/es.json")),
+            ("fr", include_str!("../../../.github/release-notes/words/fr.json")),
+            ("ru", include_str!("../../../.github/release-notes/words/ru.json")),
+            ("zh-Hans", include_str!("../../../.github/release-notes/words/zh-Hans.json")),
+        ];
+        for (language, _) in crate::tr::CATALOGS {
+            assert!(language == "en" || FILES.iter().any(|f| f.0 == language), "no file for {language}");
+        }
+        let font = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).unwrap();
+        let latin = font(include_bytes!("../../../assets/fonts/LiberationSans-Regular.ttf"));
+        let chinese = font(include_bytes!("../../../assets/fonts/NotoSansSC-Subset.otf"));
+        for (language, file) in FILES {
+            let drawn = |c: char| c.is_whitespace() || latin.lookup_glyph_index(c) != 0 || chinese.lookup_glyph_index(c) != 0;
+            assert_eq!(file.chars().filter(|c| !drawn(*c)).collect::<String>(), "", "{language}: the fonts lack these");
+            let all: BTreeMap<String, Value> = serde_json::from_str(file).unwrap_or_else(|e| panic!("{language}: {e}"));
+            for (line, said) in all {
+                // a line, or a whole version by its number: a few lines about it
+                let a_version = line.split('.').all(|n| n.parse::<u32>().is_ok());
+                let lines: Vec<&str> = match &said {
+                    Value::String(s) if !a_version => vec![s],
+                    Value::Array(all) if a_version => all.iter().filter_map(Value::as_str).collect(),
+                    _ => panic!("{language}: {line}: {said}"),
+                };
+                assert!(!lines.is_empty() && lines.iter().all(|l| !l.trim().is_empty() && !l.contains('\n') && !l.starts_with(['-', '*', '#', ' '])), "{language}: {line}");
+            }
+        }
     }
 }

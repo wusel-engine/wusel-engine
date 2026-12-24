@@ -214,6 +214,14 @@ pub fn start() {
     });
 }
 
+/// Keep what is new in a release, in all languages, if it says so.
+fn history_of(release: &serde_json::Value) -> Result<()> {
+    let assets = release["assets"].as_array().context("no assets")?;
+    let file = assets.iter().find(|a| a["name"].as_str() == Some(crate::whatsnew::NEXT)).context("only in English")?;
+    let mut r = agent().get(file["browser_download_url"].as_str().context("no address")?).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
+    crate::whatsnew::cache_history(&r.body_mut().read_to_vec()?)
+}
+
 /// Look for a newer release, cache the notes, download and verify it.
 fn check() -> Result<Status> {
     // the notes of recent releases (for "what's new", also offline later)
@@ -225,6 +233,9 @@ fn check() -> Result<Status> {
     let version = tag.trim_start_matches('v').to_string();
     if !newer(&version, VERSION) {
         return Ok(Status::UpToDate);
+    }
+    if let Err(e) = history_of(&latest) {
+        log::info!("what is new in {version}: {e:#}");
     }
     let suffix = asset_suffix().context("no package for this platform")?;
     let package = Package::of(&latest)?;

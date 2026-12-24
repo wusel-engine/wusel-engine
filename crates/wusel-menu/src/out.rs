@@ -83,6 +83,8 @@ pub enum Out {
     RenameSave { id: String, name: String },
     DeleteSave(String),
     WatchReplay(String),
+    /// Open a room in which everybody watches it together: show the page `loading` until it begins.
+    ShowReplay { id: String, door: Door },
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),
@@ -146,8 +148,6 @@ pub enum Out {
     RestorePreset { id: String, new: String },
     /// Stars, groups and when they were used, of all presets that have any: this is all there is.
     KeepMarks(Vec<(String, Mark)>),
-    /// The page `options` begins like this from now on ([`VIEWS`](crate::world::VIEWS)).
-    KeepView(&'static str),
     /// Write a text to share into a file of this name, where the player finds it.
     SaveText { name: String, text: String },
     /// It counts from now on.
@@ -193,5 +193,7 @@ pub enum Out {
     /// After a match.
     Next,
     Again,
+    /// Of the match under the pages this player has had enough.
+    GiveUp(u8),
     Quit,
 }

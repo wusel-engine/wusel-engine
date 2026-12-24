@@ -2048,7 +2048,7 @@ impl Menu {
                     let font = if self.selected == Some(i) { 12 } else { 9 };
                     let mut line = format!(
                         "{}  {}  {}",
-                        crate::replay::date(e.started),
+                        crate::dates::moment(e.started),
                         e.map.replace('_', " "),
                         crate::replay::clock(e.seconds)
                     );

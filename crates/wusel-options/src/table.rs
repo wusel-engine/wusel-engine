@@ -309,6 +309,7 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("leader_for_all", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("signs_stay", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     // (network games: whoever plays alone can always use them, as in the originals)
     rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
@@ -321,7 +322,27 @@ pub const OPTIONS: &[Opt] = &[
     // (tribes to choose besides the game's own: nothing changes for whoever does not)
     rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
-    rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    // (what people agree on before a match: the original's rules in every preset)
+    rule("peaceful", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "peace_time",
+        C::Gameplay,
+        &[S1, S2, S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("10", "opt-peace-time-10"),
+            ("15", "opt-economy-match-15"),
+            ("20", "opt-peace-time-20"),
+            ("30", "opt-economy-match-30"),
+            ("45", "opt-peace-time-45"),
+            ("60", "opt-economy-match-60"),
+            ("90", "opt-economy-match-90"),
+            ("120", "opt-economy-match-120"),
+            ("180", "opt-economy-match-180"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -382,7 +403,7 @@ pub const OPTIONS: &[Opt] = &[
     rule(
         "statistics_of_others",
         C::Gameplay,
-        &[S2],
+        &[S2, S3, S4],
         Kind::Choice(&[
             ORIGINAL,
             ("allies", "opt-statistics-of-others-allies"),
@@ -407,7 +428,26 @@ pub const OPTIONS: &[Opt] = &[
     rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
     // (only on maps of Settlers II)
     rule("mountain_stone", C::Economy, &[Widelands], Kind::Switch, [0, 1, 1]),
-    rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    rule("endless_fish", C::Economy, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "all_mines",
+        C::Economy,
+        &[S3, S4],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("sure", "opt-all-mines-sure"),
+            ("endless", "opt-all-mines-endless"),
+            ("both", "opt-all-mines-both"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "ground_stays",
+        C::Economy,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("build", "opt-ground-stays-build"), ("all", "opt-ground-stays-all")]),
+        [0, 0, 0],
+    ),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("iron_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
@@ -616,6 +656,29 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    rule(
+        "same_tribes",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[
+            ("free", "opt-same-tribes-free"),
+            ("team", "opt-same-tribes-team"),
+            ("all", "opt-same-tribes-all"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("allied_ferries", C::Multiplayer, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    rule(
+        "giving_up",
+        C::Multiplayer,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("stays", "opt-giving-up-stays"),
+            ("free", "opt-giving-up-free"),
+            ("ally", "opt-giving-up-ally"),
+        ]),
+        [0, 0, 0],
+    ),
     rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         "frame_log",
@@ -642,33 +705,16 @@ pub const OPTIONS: &[Opt] = &[
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 
-/// What most people look for: the settings begin with these, in the order of [`OPTIONS`]. Everything
-/// else is one press away. Between 15 and 25; whatever is new has to be worth the place of another.
-pub const EVERYDAY: &[&str] = &[
-    "language",
-    "fullscreen",
-    "fx_volume",
-    "music_volume",
-    "controller",
-    "auto_updates",
-    "menu",
-    "hd_graphics",
-    "free_zoom",
-    "touch_buttons",
-    "replays",
-    "repeat_build",
-    "keys",
-    "wasd_scroll",
-    "building_places",
-    "edge_scroll",
-    "settler_limit",
-    "game_speed",
-    "more_tribes",
-    "open_map",
-    "peaceful",
-    "treaties",
-    "start_choose",
-    "split_screen",
+/// What most people come for: picture, sound, controls and language. The settings begin with these,
+/// everything else is behind "Advanced". Whatever is new has to be worth the place of another: about a
+/// dozen for anybody.
+///
+/// The names of the parts belong to texts, `page-options-<part>`; the first needs none.
+pub const SHORT: &[(&str, &[&str])] = &[
+    ("", &["language"]),
+    ("picture", &["fullscreen", "menu", "hd_graphics"]),
+    ("sound", &["music_volume", "fx_volume"]),
+    ("controls", &["touch_buttons", "wasd_scroll", "edge_scroll"]),
 ];
 
 /// Words of choices that had to change: key of the option, former word, word
