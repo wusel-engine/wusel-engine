@@ -1050,6 +1050,20 @@ ROOMS = dict(toolmaker=toolmaker_room, harbour=harbour_room, hall=hall_room, arm
 
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:]
+    if a[0] == "check":                                    # builds every room without a picture
+        import traceback
+        for n, f in ROOMS.items():
+            try:
+                fresh()
+                tribe(four.roman)
+                kit.seed(3)
+                materials()
+                f()
+                flush(bpy.context.scene.collection)
+                print("ROOM", n, "good", flush=True)
+            except Exception:
+                print("ROOM", n, traceback.format_exc()[-700:], flush=True)
+        sys.exit()
     fresh()
     tribe(four.roman)
     kit.seed(3)

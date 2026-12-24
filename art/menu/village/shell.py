@@ -49,6 +49,8 @@ def person_(kind, key, pose, at_, heading, team=RED, size=2.0, **k):
 
 
 def materials():
+    if "straw" not in kit.MATERIAL:
+        material("straw", [(150, 88, 2), (248, 190, 22), (255, 240, 120)], (.4, .4, .12), 3, (.2, .6), 0, crevice=.45)
     material("oak_", [(74, 40, 18), (108, 62, 28), (140, 86, 42)], (.35, .35, .022), 7, (.25, .75), .5, .8, crevice=.5)
     material("pale_", [(188, 172, 138), (226, 214, 184), (242, 234, 210)], (.12, .12, .012), 6, (.22, .72), .3, .85, crevice=.35)
     material("day_", [(250, 244, 220), (255, 252, 236)], (.1, .1, .1), 1, glow=3.2, crevice=0)
@@ -140,10 +142,11 @@ def shell(walls="lime", floor_="boards", window=(BACK - 126, BACK - 60), foot=Tr
     if left:
         core("dark", X0 - 60, -4, X0 - 7, BACK + 10, Z0 - 20, TOP + 60)
     core("dark", X0 - 60, 2, X1 + 26, BACK + 3, Z0 - 40, Z0 - 5)
+    core("dark", X0 - 60, BACK - 5, X1 + 26, BACK + 3, Z0 - 40, Z0 - 1)
     if right:
         if window:
             y0, y1 = window
-            for a_, b_, c_, d_ in ((-3, y0, Z0 - 20, TOP + 60), (y1, BACK + 10, Z0 - 20, TOP + 60), (y0, y1, Z0 - 20, Z0 + 68), (y0, y1, Z0 + 172, TOP + 60)):
+            for a_, b_, c_, d_ in ((2, y0, Z0 - 20, TOP + 60), (y1, BACK + 10, Z0 - 20, TOP + 60), (y0, y1, Z0 - 20, Z0 + 68), (y0, y1, Z0 + 172, TOP + 60)):
                 core("dark", X1 + 7, a_, X1 + 25, b_, c_, d_)
             for z in (Z0 + 70, Z0 + 120, Z0 + 170):
                 beam("beam", (X1 - 1, y0, z), (X1 - 1, y1, z), 2.4)
@@ -153,7 +156,7 @@ def shell(walls="lime", floor_="boards", window=(BACK - 126, BACK - 60), foot=Tr
                 box("board", (X1 - 2.4, ya, za), (10, 0, 0), (0, yb - ya, 0), (0, 0, zb - za), .8, .1, tint=(.7, .56, .46))
             piece("day_", [(X1 + 6, y0, Z0 + 68), (X1 + 6, y1, Z0 + 68), (X1 + 6, y1, Z0 + 172), (X1 + 6, y0, Z0 + 172)], [(3, 2, 1, 0)], vary=0)
         else:
-            core("dark", X1 + 7, -3, X1 + 25, BACK + 10, Z0 - 20, TOP + 60)
+            core("dark", X1 + 7, 2, X1 + 25, BACK + 10, Z0 - 20, TOP + 60)
 
 
 def ground_floor(kind="boards", tones=DARK_FLOOR, x0=None, x1=None):
@@ -229,8 +232,9 @@ def outside(x0=None, near=BACK + 40, trees=30, road=None, sand=None, seed_=5, ho
     # sky: lighter towards the horizon; a few clouds
     y = 4600
     k = (C + y) / C / S
+    low = 160 * k if sea else 60                           # the sea ends below the line of the eye: nobody sees so far
     for i in range(12):
-        z0, z1 = (i / 12) * 560 * k - 60, ((i + 1) / 12) * 560 * k - 60
+        z0, z1 = (i / 12) * 620 * k - low, ((i + 1) / 12) * 620 * k - low
         s0, s1 = 1.32 - .55 * i / 12, 1.32 - .55 * (i + 1) / 12
         piece("sky_", [(-1500 * k, y, z0), (1500 * k, y, z0), (1500 * k, y, z1), (-1500 * k, y, z1)], [(0, 1, 2, 3)], [V((1, 0, 0)), V((0, 1, 0)), V((0, 0, 1))], V((0, 0, 0)), vary=0, shade=[s0, s0, s1, s1])
     for _ in range(9):
