@@ -42,13 +42,13 @@ pub fn default_weapon_pct(_tribe: u8) -> Vec<u8> {
     v
 }
 
-/// The tribe's special weapon.
+/// The tribe's special weapon, if it does not use swords.
 pub fn special_weapon(tribe: u8) -> Option<u8> {
     match tribe {
         1 => Some(good::BATTLEAXE),
         2 => Some(good::BLOWGUN),
         4 => Some(good::BACKPACKCATAPULT),
-        _ => None,
+        _ => crate::folk::get(tribe).map(|f| f.weapon).filter(|&w| w != good::SWORD),
     }
 }
 
@@ -470,7 +470,7 @@ impl Game {
     /// Units of `good` a player's settlers are carrying right now.
     pub fn count_carrying(&self, player: u8, good: u8) -> u32 {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| {
                 e.owner == player
                     && e.alive
@@ -482,7 +482,7 @@ impl Game {
     /// All goods of a player in piles, per good (statistics).
     pub fn stock(&self, player: u8) -> Vec<u32> {
         let mut v = vec![0u32; good::COUNT];
-        for e in self.entities.iter() {
+        for e in self.entities.of(player) {
             if let Kind::Pile(p) = &e.kind {
                 if e.owner == player && e.alive && (p.good as usize) < good::COUNT {
                     v[p.good as usize] += p.amount as u32;

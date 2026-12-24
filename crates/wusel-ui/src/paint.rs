@@ -8,7 +8,7 @@ use crate::{
     parts,
     screen::Measures,
     scroll::Scroll,
-    text::{Fonts, Laid},
+    text::{Fonts, Laid, Style},
     theme::{Look, Plate, Role, Theme, Tint, ink_on},
     tree::{Lay, NONE, Tree},
 };
@@ -718,7 +718,11 @@ impl<'a> Painter<'a> {
         let on = ink_on(color);
         self.out.fill(at.grow(1.5), at.w, [on[0], on[1], on[2], 130]);
         self.out.fill(at, at.w, color);
-        self.words(text, Role::Label, at, 0.5, on, 1);
+        // a number of three digits is written smaller than one of two
+        let label = self.m.styles[Role::Label as usize];
+        let style = Style { min: (label.size * 0.5).min(label.min), ..label };
+        let l = self.fonts.lay(text, false, &style, at.w - self.m.px(3.0), 1);
+        self.show(text, &l, at, 0.5, on, Role::Label, None);
     }
 
     fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) {

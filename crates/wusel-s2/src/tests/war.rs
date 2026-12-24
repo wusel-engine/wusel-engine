@@ -295,9 +295,9 @@ fn who_goes_to_an_attack() {
     war.station(goal, 1, 0);
     // Not to be seen.
     let i = war.state.world.index(goal_at);
-    war.state.world.fog[0][i] = Fog::Unseen;
+    war.state.world.set_fog(i, 0, Fog::Unseen);
     refused(&mut war, goal, 6);
-    war.state.world.fog[0][i] = Fog::Visible;
+    war.state.world.set_fog(i, 0, Fog::Visible);
 
     assert_eq!(war.ranks(own), [0, 0, 0, 4, 4, 4]);
     war.attack(0, goal, 1, true).unwrap();

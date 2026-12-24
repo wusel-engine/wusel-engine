@@ -2,7 +2,6 @@
 //! at container pixel (95 + i − ⌊j/2⌋, 8 + j), drawn under the
 //! see-through window of the frame (container 0).
 
-use wusel_formats::gfx::player_color;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
@@ -101,7 +100,7 @@ impl Minimap {
     /// Render the minimap image (W×H RGBA) for player `me`. `view` is the
     /// main view's top-left in cells (sheared column, row) and its size in
     /// cells (columns, rows): the white view rectangle. `others`: who there is of the other
-    /// games in the match.
+    /// games in the match. `numbered`: everybody's number in their country.
     pub fn render(
         &self,
         g: &Game,
@@ -110,6 +109,8 @@ impl Minimap {
         view: Option<([f32; 2], [f32; 2])>,
         mask: u8,
         others: &[Somebody],
+        numbered: bool,
+        worn: &crate::worn::Worn,
     ) -> Vec<u8> {
         let w = &g.world;
         let mut out = vec![0u8; (W * H * 4) as usize];
@@ -144,6 +145,15 @@ impl Minimap {
                 }
                 let c = c.map(|v| v.clamp(9, 255));
                 put(&mut out, i, j, q565(c));
+            }
+        }
+        let mut numbers = wusel_players::Numbers::new(W, H, false);
+        for (i, j) in (0..N).flat_map(|j| (0..N).map(move |i| (i, j))).filter(|_| numbered) {
+            let cell = |v: i32, size: i32| (v * size / N).min(size - 1);
+            let p = Pos::new(cell(i, w.w), cell(j, w.h));
+            let (x, y) = Self::screen(i, j);
+            if fog_at(p) < 7 && x >= 0 && y >= 0 && x < W as i32 && y < H as i32 {
+                numbers.add(w.owner[w.idx(p)], x as u32, y as u32);
             }
         }
         // objects and border lines, one pixel per cell, only where
@@ -195,7 +205,7 @@ impl Minimap {
                 if col.is_none() && owner > 0 {
                     let border = g.border_stone(p) || mask & 8 != 0;
                     if border {
-                        col = Some(player_color((owner - 1) as usize));
+                        col = Some(worn.rgb(owner - 1));
                     }
                 }
                 if let Some(c) = col {
@@ -230,6 +240,7 @@ impl Minimap {
         for (i, j, c) in dots {
             put(&mut out, i, j, q565(c.map(|v| v as i32)));
         }
+        numbers.write(&mut out, |n| worn.rgb(n - 1));
         // view rectangle, clipped to the parallelogram
         if let Some(([sx, sy], [vw, vh])) = view {
             let c0 = (sx * gs[0]) as i32;

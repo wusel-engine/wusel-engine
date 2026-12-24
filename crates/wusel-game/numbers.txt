@@ -5,27 +5,27 @@ agavefarm.health 2
 agavefarm.output -
 agavefarm.pause 2
 agavefarm.radius 2
-ammomaker.cost.boards 0 2 4
-ammomaker.cost.gold 0 2 4
-ammomaker.cost.stone 0 2 4
-ammomaker.health 0 2 4
+ammomaker.cost.boards 0 2 4 5 6 8
+ammomaker.cost.gold 0 2 4 5 6 8
+ammomaker.cost.stone 0 2 4 5 6 8
+ammomaker.health 0 2 4 5 6 8
 ammomaker.output -
-ammomaker.pause 0 2 4
+ammomaker.pause 0 2 4 5 6 8
 ammunition.mana -
 ammunition.shots -
-animalranch.cost.boards 0 1 2 4
-animalranch.cost.gold 0 1 2 4
-animalranch.cost.stone 0 1 2 4
-animalranch.health 0 1 2 4
+animalranch.cost.boards 0 1 2 4 5 6 7 8
+animalranch.cost.gold 0 1 2 4 5 6 7 8
+animalranch.cost.stone 0 1 2 4 5 6 7 8
+animalranch.health 0 1 2 4 5 6 7 8
 animalranch.output -
-animalranch.pause 0 1 2 4
-attackspell.amount.max 0 1 2 4
-attackspell.amount.min 0 1 2 4
+animalranch.pause 0 1 2 4 5 6 7 8
+attackspell.amount.max 0 1 2 4 5 6 7 8
+attackspell.amount.min 0 1 2 4 5 6 7 8
 attackspell.bonus 1
 attackspell.damage 0
-attackspell.duration 1 4
-attackspell.mana 0 1 2 4
-attackspell.radius 0 1 2 4
+attackspell.duration 1 4 5 6
+attackspell.mana 0 1 2 4 5 6 7 8
+attackspell.radius 0 1 2 4 5 6 7 8
 axewarrior1.attack.time -
 axewarrior1.cost.gold -
 axewarrior1.cost.weapons -
@@ -47,42 +47,42 @@ axewarrior3.damage 1
 axewarrior3.health 1
 axewarrior3.sight -
 axewarrior3.step -
-bakery.cost.boards 0 1 2 4
-bakery.cost.gold 0 1 2 4
-bakery.cost.stone 0 1 2 4
-bakery.health 0 1 2 4
+bakery.cost.boards 0 1 2 4 5 6 7 8
+bakery.cost.gold 0 1 2 4 5 6 7 8
+bakery.cost.stone 0 1 2 4 5 6 7 8
+bakery.health 0 1 2 4 5 6 7 8
 bakery.output -
-bakery.pause 0 1 2 4
-barracks.cost.boards 0 1 2 4
-barracks.cost.gold 0 1 2 4
-barracks.cost.stone 0 1 2 4
-barracks.health 0 1 2 4
+bakery.pause 0 1 2 4 5 6 7 8
+barracks.cost.boards 0 1 2 4 5 6 7 8
+barracks.cost.gold 0 1 2 4 5 6 7 8
+barracks.cost.stone 0 1 2 4 5 6 7 8
+barracks.health 0 1 2 4 5 6 7 8
 barracks.pause -
-beekeeper.cost.boards 1
-beekeeper.cost.gold 1
-beekeeper.cost.stone 1
-beekeeper.health 1
+beekeeper.cost.boards 1 7
+beekeeper.cost.gold 1 7
+beekeeper.cost.stone 1 7
+beekeeper.health 1 7
 beekeeper.output -
-beekeeper.pause 1
-beekeeper.radius 1
-bigresidence.cost.boards 0 1 2 4
-bigresidence.cost.gold 0 1 2 4
-bigresidence.cost.stone 0 1 2 4
-bigresidence.health 0 1 2 4
-bigresidence.residents 0 1 2 4
-bigtemple.cost.boards 0 1 2 4
-bigtemple.cost.gold 0 1 2 4
-bigtemple.cost.stone 0 1 2 4
-bigtemple.health 0 1 2 4
+beekeeper.pause 1 7
+beekeeper.radius 1 7
+bigresidence.cost.boards 0 1 2 4 5 6 7 8
+bigresidence.cost.gold 0 1 2 4 5 6 7 8
+bigresidence.cost.stone 0 1 2 4 5 6 7 8
+bigresidence.health 0 1 2 4 5 6 7 8
+bigresidence.residents 0 1 2 4 5 6 7 8
+bigtemple.cost.boards 0 1 2 4 5 6 7 8
+bigtemple.cost.gold 0 1 2 4 5 6 7 8
+bigtemple.cost.stone 0 1 2 4 5 6 7 8
+bigtemple.health 0 1 2 4 5 6 7 8
 bigtemple.mana -
-bigtemple.pause 0 1 2 4
+bigtemple.pause 0 1 2 4 5 6 7 8
 bigtemple.priests -
-bigtower.cost.boards 0 1 2 4
-bigtower.cost.gold 0 1 2 4
-bigtower.cost.stone 0 1 2 4
-bigtower.garrison.bowmen 0 1 2 4
-bigtower.garrison.swordsmen 0 1 2 4
-bigtower.health 0 1 2 4
+bigtower.cost.boards 0 1 2 4 5 6 7 8
+bigtower.cost.gold 0 1 2 4 5 6 7 8
+bigtower.cost.stone 0 1 2 4 5 6 7 8
+bigtower.garrison.bowmen 0 1 2 4 5 6 7 8
+bigtower.garrison.swordsmen 0 1 2 4 5 6 7 8
+bigtower.health 0 1 2 4 5 6 7 8
 bigtower.territory -
 blowgunner1.attack.time -
 blowgunner1.cost.gold -
@@ -118,8 +118,8 @@ bowman1.attack.time -
 bowman1.cost.gold -
 bowman1.cost.mana 3
 bowman1.cost.weapons -
-bowman1.damage 0 1 2 3 4
-bowman1.health 0 1 2 3 4
+bowman1.damage 0 1 2 3 4 5 6 7 8
+bowman1.health 0 1 2 3 4 5 6 7 8
 bowman1.range.max -
 bowman1.range.min -
 bowman1.sight -
@@ -127,8 +127,8 @@ bowman1.step -
 bowman2.attack.time -
 bowman2.cost.gold -
 bowman2.cost.weapons -
-bowman2.damage 0 1 2 4
-bowman2.health 0 1 2 4
+bowman2.damage 0 1 2 4 5 6 7 8
+bowman2.health 0 1 2 4 5 6 7 8
 bowman2.range.max -
 bowman2.range.min -
 bowman2.sight -
@@ -136,34 +136,40 @@ bowman2.step -
 bowman3.attack.time -
 bowman3.cost.gold -
 bowman3.cost.weapons -
-bowman3.damage 0 1 2 4
-bowman3.health 0 1 2 4
+bowman3.damage 0 1 2 4 5 6 7 8
+bowman3.health 0 1 2 4 5 6 7 8
 bowman3.range.max -
 bowman3.range.min -
 bowman3.sight -
 bowman3.step -
+brewery.cost.boards 5
+brewery.cost.gold 5
+brewery.cost.stone 5
+brewery.health 5
+brewery.output -
+brewery.pause 5
 builder.step -
 carrier.step -
 carrier.step.path -
 carrier.step.road -
-cart.armor 0 1 2 4
-cart.cost.boards 0 1 2 4
-cart.cost.iron 0 1 2 4
+cart.armor 0 1 2 4 5 6 7 8
+cart.cost.boards 0 1 2 4 5 6 7 8
+cart.cost.iron 0 1 2 4 5 6 7 8
 cart.founding.boards -
 cart.founding.carriers -
 cart.founding.hammers -
 cart.founding.pioneers -
 cart.founding.recycled -
 cart.founding.stone -
-cart.health 0 1 2 4
+cart.health 0 1 2 4 5 6 7 8
 cart.load -
 cart.step -
-castle.cost.boards 0 1 2 4
-castle.cost.gold 0 1 2 4
-castle.cost.stone 0 1 2 4
-castle.garrison.bowmen 0 1 2 4
-castle.garrison.swordsmen 0 1 2 4
-castle.health 0 1 2 4
+castle.cost.boards 0 1 2 4 5 6 7 8
+castle.cost.gold 0 1 2 4 5 6 7 8
+castle.cost.stone 0 1 2 4 5 6 7 8
+castle.garrison.bowmen 0 1 2 4 5 6 7 8
+castle.garrison.swordsmen 0 1 2 4 5 6 7 8
+castle.health 0 1 2 4 5 6 7 8
 castle.territory -
 catapultist1.attack.time -
 catapultist1.cost.gold -
@@ -195,176 +201,218 @@ catapultist3.range.min -
 catapultist3.sight -
 catapultist3.splash -
 catapultist3.step -
-charcoalmaker.cost.boards 1
-charcoalmaker.cost.gold 1
-charcoalmaker.cost.stone 1
-charcoalmaker.health 1
+charcoalmaker.cost.boards 1 8
+charcoalmaker.cost.gold 1 8
+charcoalmaker.cost.stone 1 8
+charcoalmaker.health 1 8
 charcoalmaker.output -
-charcoalmaker.pause 1
-coalmine.cost.boards 0 1 2 4
-coalmine.cost.gold 0 1 2 4
-coalmine.cost.stone 0 1 2 4
-coalmine.health 0 1 2 4
+charcoalmaker.pause 1 8
+coalmine.cost.boards 0 1 2 4 5 6 7 8
+coalmine.cost.gold 0 1 2 4 5 6 7 8
+coalmine.cost.stone 0 1 2 4 5 6 7 8
+coalmine.health 0 1 2 4 5 6 7 8
 coalmine.output -
-coalmine.pause 0 1 2 4
+coalmine.pause 0 1 2 4 5 6 7 8
 construction.sites -
 construction.time -
-convertspell.amount.max 0 1 2 4
-convertspell.amount.min 0 1 2 4
-convertspell.mana 0 1 2 4
-convertspell.radius 0 1 2 4
+convertspell.amount.max 0 1 2 4 5 6 7 8
+convertspell.amount.min 0 1 2 4 5 6 7 8
+convertspell.mana 0 1 2 4 5 6 7 8
+convertspell.radius 0 1 2 4 5 6 7 8
 darkgardener.cost.mana 3
 darkgardener.step -
 darktemple.damage -
 darktemple.mana.min -
-defencespell.amount.max 0 1 2 4
-defencespell.amount.min 0 1 2 4
-defencespell.duration 0 1 4
-defencespell.mana 0 1 2 4
+defencespell.amount.max 0 1 2 4 5 6 7 8
+defencespell.amount.min 0 1 2 4 5 6 7 8
+defencespell.duration 0 1 4 6 7 8
+defencespell.mana 0 1 2 4 5 6 7 8
 defencespell.protection 0
-defencespell.radius 0 1 2 4
+defencespell.radius 0 1 2 4 5 6 7 8
 digger.step -
+distillery.cost.boards 6
+distillery.cost.gold 6
+distillery.cost.stone 6
+distillery.health 6
+distillery.output -
+distillery.pause 6
 donkey.load -
 donkeyranch.chance -
-donkeyranch.cost.boards 0 1 2 4
-donkeyranch.cost.gold 0 1 2 4
-donkeyranch.cost.stone 0 1 2 4
-donkeyranch.health 0 1 2 4
-donkeyranch.pause 0 1 2 4
-eyecatcher1.cost.boards 0 1 2 4
-eyecatcher1.cost.gold 0 1 2 4
-eyecatcher1.cost.stone 0 1 2 4
-eyecatcher1.health 0 1 2 4
-eyecatcher10.cost.boards 0 1 2 4
-eyecatcher10.cost.gold 0 1 2 4
-eyecatcher10.cost.stone 0 1 2 4
-eyecatcher10.health 0 1 2 4
-eyecatcher11.cost.boards 0 1 2 4
-eyecatcher11.cost.gold 0 1 2 4
-eyecatcher11.cost.stone 0 1 2 4
-eyecatcher11.health 0 1 2 4
-eyecatcher12.cost.boards 0 1 2 4
-eyecatcher12.cost.gold 0 1 2 4
-eyecatcher12.cost.stone 0 1 2 4
-eyecatcher12.health 0 1 2 4
-eyecatcher2.cost.boards 0 1 2 4
-eyecatcher2.cost.gold 0 1 2 4
-eyecatcher2.cost.stone 0 1 2 4
-eyecatcher2.health 0 1 2 4
-eyecatcher3.cost.boards 0 1 2 4
-eyecatcher3.cost.gold 0 1 2 4
-eyecatcher3.cost.stone 0 1 2 4
-eyecatcher3.health 0 1 2 4
-eyecatcher4.cost.boards 0 1 2 4
-eyecatcher4.cost.gold 0 1 2 4
-eyecatcher4.cost.stone 0 1 2 4
-eyecatcher4.health 0 1 2 4
-eyecatcher5.cost.boards 0 1 2 4
-eyecatcher5.cost.gold 0 1 2 4
-eyecatcher5.cost.stone 0 1 2 4
-eyecatcher5.health 0 1 2 4
-eyecatcher6.cost.boards 0 1 2 4
-eyecatcher6.cost.gold 0 1 2 4
-eyecatcher6.cost.stone 0 1 2 4
-eyecatcher6.health 0 1 2 4
-eyecatcher7.cost.boards 0 1 2 4
-eyecatcher7.cost.gold 0 1 2 4
-eyecatcher7.cost.stone 0 1 2 4
-eyecatcher7.health 0 1 2 4
-eyecatcher8.cost.boards 0 1 2 4
-eyecatcher8.cost.gold 0 1 2 4
-eyecatcher8.cost.stone 0 1 2 4
-eyecatcher8.health 0 1 2 4
-eyecatcher9.cost.boards 0 1 2 4
-eyecatcher9.cost.gold 0 1 2 4
-eyecatcher9.cost.stone 0 1 2 4
-eyecatcher9.health 0 1 2 4
-ferry.armor 0 1 2 4
-ferry.cost.boards 0 1 2 4
-ferry.cost.iron 0 1 2 4
-ferry.health 0 1 2 4
+donkeyranch.cost.boards 0 1 2 4 5 6 7 8
+donkeyranch.cost.gold 0 1 2 4 5 6 7 8
+donkeyranch.cost.stone 0 1 2 4 5 6 7 8
+donkeyranch.health 0 1 2 4 5 6 7 8
+donkeyranch.pause 0 1 2 4 5 6 7 8
+eyecatcher1.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher1.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher1.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher1.health 0 1 2 4 5 6 7 8
+eyecatcher10.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher10.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher10.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher10.health 0 1 2 4 5 6 7 8
+eyecatcher11.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher11.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher11.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher11.health 0 1 2 4 5 6 7 8
+eyecatcher12.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher12.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher12.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher12.health 0 1 2 4 5 6 7 8
+eyecatcher2.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher2.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher2.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher2.health 0 1 2 4 5 6 7 8
+eyecatcher3.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher3.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher3.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher3.health 0 1 2 4 5 6 7 8
+eyecatcher4.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher4.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher4.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher4.health 0 1 2 4 5 6 7 8
+eyecatcher5.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher5.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher5.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher5.health 0 1 2 4 5 6 7 8
+eyecatcher6.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher6.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher6.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher6.health 0 1 2 4 5 6 7 8
+eyecatcher7.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher7.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher7.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher7.health 0 1 2 4 5 6 7 8
+eyecatcher8.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher8.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher8.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher8.health 0 1 2 4 5 6 7 8
+eyecatcher9.cost.boards 0 1 2 4 5 6 7 8
+eyecatcher9.cost.gold 0 1 2 4 5 6 7 8
+eyecatcher9.cost.stone 0 1 2 4 5 6 7 8
+eyecatcher9.health 0 1 2 4 5 6 7 8
+ferry.armor 0 1 2 4 5 6 7 8
+ferry.cost.boards 0 1 2 4 5 6 7 8
+ferry.cost.iron 0 1 2 4 5 6 7 8
+ferry.health 0 1 2 4 5 6 7 8
 ferry.load -
 ferry.step -
-fisher.cost.boards 0 1 2 4
-fisher.cost.gold 0 1 2 4
-fisher.cost.stone 0 1 2 4
-fisher.health 0 1 2 4
+firelancer1.attack.time -
+firelancer1.cost.gold -
+firelancer1.cost.weapons -
+firelancer1.damage 6
+firelancer1.health 6
+firelancer1.range.max -
+firelancer1.range.min -
+firelancer1.sight -
+firelancer1.splash -
+firelancer1.step -
+firelancer2.attack.time -
+firelancer2.cost.gold -
+firelancer2.cost.weapons -
+firelancer2.damage 6
+firelancer2.health 6
+firelancer2.range.max -
+firelancer2.range.min -
+firelancer2.sight -
+firelancer2.splash -
+firelancer2.step -
+firelancer3.attack.time -
+firelancer3.cost.gold -
+firelancer3.cost.weapons -
+firelancer3.damage 6
+firelancer3.health 6
+firelancer3.range.max -
+firelancer3.range.min -
+firelancer3.sight -
+firelancer3.splash -
+firelancer3.step -
+fisher.cost.boards 0 1 2 4 5 6 7 8
+fisher.cost.gold 0 1 2 4 5 6 7 8
+fisher.cost.stone 0 1 2 4 5 6 7 8
+fisher.health 0 1 2 4 5 6 7 8
 fisher.miss -
 fisher.output -
-fisher.pause 0 1 2 4
-fisher.radius 0 1 2 4
-foodspell.amount.max 0 1 2 4
-foodspell.amount.min 0 1 2 4
-foodspell.duration 2
+fisher.pause 0 1 2 4 5 6 7 8
+fisher.radius 0 1 2 4 5 6 7 8
+foodspell.amount.max 0 1 2 4 5 6 7 8
+foodspell.amount.min 0 1 2 4 5 6 7 8
+foodspell.duration 2 5 8
 foodspell.growth.time 2
-foodspell.mana 0 1 2 4
-foodspell.radius 0 1 2 4
-forester.cost.boards 0 1 2 4
-forester.cost.gold 0 1 2 4
-forester.cost.stone 0 1 2 4
-forester.health 0 1 2 4
-forester.pause 0 1 2 4
-forester.radius 0 1 2 4
+foodspell.mana 0 1 2 4 5 6 7 8
+foodspell.radius 0 1 2 4 5 6 7 8
+forester.cost.boards 0 1 2 4 5 6 7 8
+forester.cost.gold 0 1 2 4 5 6 7 8
+forester.cost.stone 0 1 2 4 5 6 7 8
+forester.health 0 1 2 4 5 6 7 8
+forester.pause 0 1 2 4 5 6 7 8
+forester.radius 0 1 2 4 5 6 7 8
 freeze.duration -
 gardener.radius -
 gardener.step -
 geologist.probes -
 geologist.radius -
 geologist.step -
-giftspell.amount.max 0 1 2 4
-giftspell.amount.min 0 1 2 4
-giftspell.mana 0 1 2 4
-giftspell.radius 0 1 2 4
-goldmine.cost.boards 0 1 2 4
-goldmine.cost.gold 0 1 2 4
-goldmine.cost.stone 0 1 2 4
-goldmine.health 0 1 2 4
+giftspell.amount.max 0 1 2 4 5 6 7 8
+giftspell.amount.min 0 1 2 4 5 6 7 8
+giftspell.mana 0 1 2 4 5 6 7 8
+giftspell.radius 0 1 2 4 5 6 7 8
+goldmine.cost.boards 0 1 2 4 5 6 7 8
+goldmine.cost.gold 0 1 2 4 5 6 7 8
+goldmine.cost.stone 0 1 2 4 5 6 7 8
+goldmine.health 0 1 2 4 5 6 7 8
 goldmine.output -
-goldmine.pause 0 1 2 4
-goldsmelter.cost.boards 0 1 2 4
-goldsmelter.cost.gold 0 1 2 4
-goldsmelter.cost.stone 0 1 2 4
-goldsmelter.health 0 1 2 4
+goldmine.pause 0 1 2 4 5 6 7 8
+goldsmelter.cost.boards 0 1 2 4 5 6 7 8
+goldsmelter.cost.gold 0 1 2 4 5 6 7 8
+goldsmelter.cost.stone 0 1 2 4 5 6 7 8
+goldsmelter.health 0 1 2 4 5 6 7 8
 goldsmelter.output -
-goldsmelter.pause 0 1 2 4
-grainfarm.cost.boards 0 1 2 4
-grainfarm.cost.gold 0 1 2 4
-grainfarm.cost.stone 0 1 2 4
-grainfarm.health 0 1 2 4
+goldsmelter.pause 0 1 2 4 5 6 7 8
+grainfarm.cost.boards 0 1 2 4 5 6 7 8
+grainfarm.cost.gold 0 1 2 4 5 6 7 8
+grainfarm.cost.stone 0 1 2 4 5 6 7 8
+grainfarm.health 0 1 2 4 5 6 7 8
 grainfarm.output -
-grainfarm.pause 0 1 2 4
-grainfarm.radius 0 1 2 4
+grainfarm.pause 0 1 2 4 5 6 7 8
+grainfarm.radius 0 1 2 4 5 6 7 8
 growth.crops -
 growth.hives -
 growth.trees -
-healer.cost.boards 0 1 2 4
-healer.cost.gold 0 1 2 4
-healer.cost.stone 0 1 2 4
-healer.health 0 1 2 4
-healer.radius 0 1 2 4
-hunter.cost.boards 0 1 2 4
-hunter.cost.gold 0 1 2 4
-hunter.cost.stone 0 1 2 4
-hunter.health 0 1 2 4
+healer.cost.boards 0 1 2 4 5 6 7 8
+healer.cost.gold 0 1 2 4 5 6 7 8
+healer.cost.stone 0 1 2 4 5 6 7 8
+healer.health 0 1 2 4 5 6 7 8
+healer.radius 0 1 2 4 5 6 7 8
+hunter.cost.boards 0 1 2 4 5 6 7 8
+hunter.cost.gold 0 1 2 4 5 6 7 8
+hunter.cost.stone 0 1 2 4 5 6 7 8
+hunter.health 0 1 2 4 5 6 7 8
 hunter.output -
-hunter.pause 0 1 2 4
-hunter.radius 0 1 2 4
-ironmine.cost.boards 0 1 2 4
-ironmine.cost.gold 0 1 2 4
-ironmine.cost.stone 0 1 2 4
-ironmine.health 0 1 2 4
+hunter.pause 0 1 2 4 5 6 7 8
+hunter.radius 0 1 2 4 5 6 7 8
+ironmine.cost.boards 0 1 2 4 5 6 7 8
+ironmine.cost.gold 0 1 2 4 5 6 7 8
+ironmine.cost.stone 0 1 2 4 5 6 7 8
+ironmine.health 0 1 2 4 5 6 7 8
 ironmine.output -
-ironmine.pause 0 1 2 4
-ironsmelter.cost.boards 0 1 2 4
-ironsmelter.cost.gold 0 1 2 4
-ironsmelter.cost.stone 0 1 2 4
-ironsmelter.health 0 1 2 4
+ironmine.pause 0 1 2 4 5 6 7 8
+ironsmelter.cost.boards 0 1 2 4 5 6 7 8
+ironsmelter.cost.gold 0 1 2 4 5 6 7 8
+ironsmelter.cost.stone 0 1 2 4 5 6 7 8
+ironsmelter.health 0 1 2 4 5 6 7 8
 ironsmelter.output -
-ironsmelter.pause 0 1 2 4
-lookouttower.cost.boards 0 1 2 4
-lookouttower.cost.gold 0 1 2 4
-lookouttower.cost.stone 0 1 2 4
-lookouttower.health 0 1 2 4
+ironsmelter.pause 0 1 2 4 5 6 7 8
+laboratory.cost.boards 7
+laboratory.cost.gold 7
+laboratory.cost.stone 7
+laboratory.health 7
+laboratory.output -
+laboratory.pause 7
+lookouttower.cost.boards 0 1 2 4 5 6 7 8
+lookouttower.cost.gold 0 1 2 4 5 6 7 8
+lookouttower.cost.stone 0 1 2 4 5 6 7 8
+lookouttower.health 0 1 2 4 5 6 7 8
 lookouttower.sight -
 manacopter.armor 3
 manacopter.cost.boards 3
@@ -373,16 +421,16 @@ manacopter.cost.mana 3
 manacopter.health 3
 manacopter.load 3
 manacopter.step 3
-marketplace.cost.boards 0 1 2 4
-marketplace.cost.gold 0 1 2 4
-marketplace.cost.stone 0 1 2 4
-marketplace.health 0 1 2 4
-meadmaker.cost.boards 1
-meadmaker.cost.gold 1
-meadmaker.cost.stone 1
-meadmaker.health 1
+marketplace.cost.boards 0 1 2 4 5 6 7 8
+marketplace.cost.gold 0 1 2 4 5 6 7 8
+marketplace.cost.stone 0 1 2 4 5 6 7 8
+marketplace.health 0 1 2 4 5 6 7 8
+meadmaker.cost.boards 1 7
+meadmaker.cost.gold 1 7
+meadmaker.cost.stone 1 7
+meadmaker.health 1 7
 meadmaker.output -
-meadmaker.pause 1
+meadmaker.pause 1 7
 medic1.attack.time -
 medic1.cost.gold -
 medic1.cost.weapons -
@@ -409,22 +457,52 @@ medic3.sight -
 medic3.step -
 medics.charges -
 medics.pause -
-mediumresidence.cost.boards 0 1 2 4
-mediumresidence.cost.gold 0 1 2 4
-mediumresidence.cost.stone 0 1 2 4
-mediumresidence.health 0 1 2 4
-mediumresidence.residents 0 1 2 4
-mill.cost.boards 0 1 2 4
-mill.cost.gold 0 1 2 4
-mill.cost.stone 0 1 2 4
-mill.health 0 1 2 4
+mediumresidence.cost.boards 0 1 2 4 5 6 7 8
+mediumresidence.cost.gold 0 1 2 4 5 6 7 8
+mediumresidence.cost.stone 0 1 2 4 5 6 7 8
+mediumresidence.health 0 1 2 4 5 6 7 8
+mediumresidence.residents 0 1 2 4 5 6 7 8
+mill.cost.boards 0 1 2 4 5 6 7 8
+mill.cost.gold 0 1 2 4 5 6 7 8
+mill.cost.stone 0 1 2 4 5 6 7 8
+mill.health 0 1 2 4 5 6 7 8
 mill.output -
-mill.pause 0 1 2 4
+mill.pause 0 1 2 4 5 6 7 8
 mines.favourite -
 mines.other -
 mushroomfarm.radius 3
 mushroomfarmer.cost.mana 3
 mushroomfarmer.step -
+netthrower1.attack.time -
+netthrower1.cost.gold -
+netthrower1.cost.weapons -
+netthrower1.damage 7
+netthrower1.freeze -
+netthrower1.health 7
+netthrower1.range.max -
+netthrower1.range.min -
+netthrower1.sight -
+netthrower1.step -
+netthrower2.attack.time -
+netthrower2.cost.gold -
+netthrower2.cost.weapons -
+netthrower2.damage 7
+netthrower2.freeze -
+netthrower2.health 7
+netthrower2.range.max -
+netthrower2.range.min -
+netthrower2.sight -
+netthrower2.step -
+netthrower3.attack.time -
+netthrower3.cost.gold -
+netthrower3.cost.weapons -
+netthrower3.damage 7
+netthrower3.freeze -
+netthrower3.health 7
+netthrower3.range.max -
+netthrower3.range.min -
+netthrower3.sight -
+netthrower3.step -
 oilmaker.cost.boards 4
 oilmaker.cost.gold 4
 oilmaker.cost.stone 4
@@ -434,25 +512,32 @@ oilmaker.pause 4
 pile.limit -
 pioneer.radius -
 pioneer.step -
-port.cost.boards 0 1 2 4
-port.cost.gold 0 1 2 4
-port.cost.stone 0 1 2 4
-port.health 0 1 2 4
-priest.health 0 1 2 4
+port.cost.boards 0 1 2 4 5 6 7 8
+port.cost.gold 0 1 2 4 5 6 7 8
+port.cost.stone 0 1 2 4 5 6 7 8
+port.health 0 1 2 4 5 6 7 8
+priest.health 0 1 2 4 5 6 7 8
 priest.step -
 repair.ships -
 repair.vehicles -
+ricefarm.cost.boards 6
+ricefarm.cost.gold 6
+ricefarm.cost.stone 6
+ricefarm.health 6
+ricefarm.output -
+ricefarm.pause 6
+ricefarm.radius 6
 saboteur.chance -
-saboteur.damage 0 1 2 4
+saboteur.damage 0 1 2 4 5 6 7 8
 saboteur.pause -
 saboteur.radius -
 saboteur.step -
-sawmill.cost.boards 0 1 2 4
-sawmill.cost.gold 0 1 2 4
-sawmill.cost.stone 0 1 2 4
-sawmill.health 0 1 2 4
+sawmill.cost.boards 0 1 2 4 5 6 7 8
+sawmill.cost.gold 0 1 2 4 5 6 7 8
+sawmill.cost.stone 0 1 2 4 5 6 7 8
+sawmill.health 0 1 2 4 5 6 7 8
 sawmill.output -
-sawmill.pause 0 1 2 4
+sawmill.pause 0 1 2 4 5 6 7 8
 settlers.limit -
 settlers.pause -
 shaman.cost.mana 3
@@ -462,87 +547,141 @@ shaman.mana 3
 shaman.rot.mana 3
 shaman.step -
 shaman.teleport.mana 3
-shipyard.cost.boards 0 1 2 4
-shipyard.cost.gold 0 1 2 4
-shipyard.cost.stone 0 1 2 4
-shipyard.health 0 1 2 4
-shipyard.pause 0 1 2 4
-slaughterhouse.cost.boards 0 1 2 4
-slaughterhouse.cost.gold 0 1 2 4
-slaughterhouse.cost.stone 0 1 2 4
-slaughterhouse.health 0 1 2 4
+shipyard.cost.boards 0 1 2 4 5 6 7 8
+shipyard.cost.gold 0 1 2 4 5 6 7 8
+shipyard.cost.stone 0 1 2 4 5 6 7 8
+shipyard.health 0 1 2 4 5 6 7 8
+shipyard.pause 0 1 2 4 5 6 7 8
+slaughterhouse.cost.boards 0 1 2 4 5 6 7 8
+slaughterhouse.cost.gold 0 1 2 4 5 6 7 8
+slaughterhouse.cost.stone 0 1 2 4 5 6 7 8
+slaughterhouse.health 0 1 2 4 5 6 7 8
 slaughterhouse.output -
-slaughterhouse.pause 0 1 2 4
+slaughterhouse.pause 0 1 2 4 5 6 7 8
 slave.step -
-smallresidence.cost.boards 0 1 2 4
-smallresidence.cost.gold 0 1 2 4
-smallresidence.cost.stone 0 1 2 4
-smallresidence.health 0 1 2 4
-smallresidence.residents 0 1 2 4
-smalltemple.cost.boards 0 1 2 4
-smalltemple.cost.gold 0 1 2 4
-smalltemple.cost.stone 0 1 2 4
-smalltemple.health 0 1 2 4
+slinger1.attack.time -
+slinger1.bonus -
+slinger1.cost.gold -
+slinger1.cost.weapons -
+slinger1.damage 5
+slinger1.health 5
+slinger1.range.max -
+slinger1.range.min -
+slinger1.sight -
+slinger1.step -
+slinger2.attack.time -
+slinger2.bonus -
+slinger2.cost.gold -
+slinger2.cost.weapons -
+slinger2.damage 5
+slinger2.health 5
+slinger2.range.max -
+slinger2.range.min -
+slinger2.sight -
+slinger2.step -
+slinger3.attack.time -
+slinger3.bonus -
+slinger3.cost.gold -
+slinger3.cost.weapons -
+slinger3.damage 5
+slinger3.health 5
+slinger3.range.max -
+slinger3.range.min -
+slinger3.sight -
+slinger3.step -
+smallresidence.cost.boards 0 1 2 4 5 6 7 8
+smallresidence.cost.gold 0 1 2 4 5 6 7 8
+smallresidence.cost.stone 0 1 2 4 5 6 7 8
+smallresidence.health 0 1 2 4 5 6 7 8
+smallresidence.residents 0 1 2 4 5 6 7 8
+smalltemple.cost.boards 0 1 2 4 5 6 7 8
+smalltemple.cost.gold 0 1 2 4 5 6 7 8
+smalltemple.cost.stone 0 1 2 4 5 6 7 8
+smalltemple.health 0 1 2 4 5 6 7 8
 smalltemple.mana -
-smalltemple.pause 0 1 2 4
-smalltower.cost.boards 0 1 2 4
-smalltower.cost.gold 0 1 2 4
-smalltower.cost.stone 0 1 2 4
-smalltower.garrison.bowmen 0 1 2 4
-smalltower.garrison.swordsmen 0 1 2 4
-smalltower.health 0 1 2 4
+smalltemple.pause 0 1 2 4 5 6 7 8
+smalltower.cost.boards 0 1 2 4 5 6 7 8
+smalltower.cost.gold 0 1 2 4 5 6 7 8
+smalltower.cost.stone 0 1 2 4 5 6 7 8
+smalltower.garrison.bowmen 0 1 2 4 5 6 7 8
+smalltower.garrison.swordsmen 0 1 2 4 5 6 7 8
+smalltower.health 0 1 2 4 5 6 7 8
 smalltower.territory -
-soldierspell.amount.max 0 1 2 4
-soldierspell.amount.min 0 1 2 4
+soldierspell.amount.max 0 1 2 4 5 6 7 8
+soldierspell.amount.min 0 1 2 4 5 6 7 8
 soldierspell.duration 1
-soldierspell.mana 0 1 2 4
-soldierspell.radius 0 1 2 4
-specialspell.amount.max 0 2
-specialspell.amount.min 0 2
+soldierspell.mana 0 1 2 4 5 6 7 8
+soldierspell.radius 0 1 2 4 5 6 7 8
+specialspell.amount.max 0 2 5 6
+specialspell.amount.min 0 2 5 6
 specialspell.damage 1
 specialspell.duration 4
-specialspell.mana 0 1 2 4
-specialspell.radius 0 1 2
+specialspell.mana 0 1 2 4 5 6 7 8
+specialspell.radius 0 1 2 5 6
 spells.increase -
 spells.increase.max -
 spells.range -
 splash.radius -
-squadleader.armor 0 1 2 4
+squadleader.armor 0 1 2 4 5 6 7 8
 squadleader.attack.time -
-squadleader.bonus 0 1 2 4
+squadleader.bonus 0 1 2 4 5 6 7 8
 squadleader.cost.armor -
 squadleader.cost.gold -
 squadleader.cost.weapons -
-squadleader.damage 0 1 2 4
-squadleader.health 0 1 2 4
+squadleader.damage 0 1 2 4 5 6 7 8
+squadleader.health 0 1 2 4 5 6 7 8
 squadleader.sight -
 squadleader.step -
+standardbearer1.attack.time -
+standardbearer1.cost.gold -
+standardbearer1.cost.weapons -
+standardbearer1.damage 8
+standardbearer1.heal 8
+standardbearer1.health 8
+standardbearer1.sight -
+standardbearer1.step -
+standardbearer2.attack.time -
+standardbearer2.cost.gold -
+standardbearer2.cost.weapons -
+standardbearer2.damage 8
+standardbearer2.heal 8
+standardbearer2.health 8
+standardbearer2.sight -
+standardbearer2.step -
+standardbearer3.attack.time -
+standardbearer3.cost.gold -
+standardbearer3.cost.weapons -
+standardbearer3.damage 8
+standardbearer3.heal 8
+standardbearer3.health 8
+standardbearer3.sight -
+standardbearer3.step -
 start.beds -
 start.builders -
 start.diggers -
-stonecutter.cost.boards 0 1 2 4
-stonecutter.cost.gold 0 1 2 4
-stonecutter.cost.stone 0 1 2 4
-stonecutter.health 0 1 2 4
+stonecutter.cost.boards 0 1 2 4 5 6 7 8
+stonecutter.cost.gold 0 1 2 4 5 6 7 8
+stonecutter.cost.stone 0 1 2 4 5 6 7 8
+stonecutter.health 0 1 2 4 5 6 7 8
 stonecutter.output -
-stonecutter.pause 0 1 2 4
-stonecutter.radius 0 1 2 4
-stonemine.cost.boards 0 1 2 4
-stonemine.cost.gold 0 1 2 4
-stonemine.cost.stone 0 1 2 4
-stonemine.health 0 1 2 4
+stonecutter.pause 0 1 2 4 5 6 7 8
+stonecutter.radius 0 1 2 4 5 6 7 8
+stonemine.cost.boards 0 1 2 4 5 6 7 8
+stonemine.cost.gold 0 1 2 4 5 6 7 8
+stonemine.cost.stone 0 1 2 4 5 6 7 8
+stonemine.health 0 1 2 4 5 6 7 8
 stonemine.output -
-stonemine.pause 0 1 2 4
-storage.cost.boards 0 1 2 4
-storage.cost.gold 0 1 2 4
-storage.cost.stone 0 1 2 4
-storage.health 0 1 2 4
-sulfurmine.cost.boards 0 1 2 4
-sulfurmine.cost.gold 0 1 2 4
-sulfurmine.cost.stone 0 1 2 4
-sulfurmine.health 0 1 2 4
+stonemine.pause 0 1 2 4 5 6 7 8
+storage.cost.boards 0 1 2 4 5 6 7 8
+storage.cost.gold 0 1 2 4 5 6 7 8
+storage.cost.stone 0 1 2 4 5 6 7 8
+storage.health 0 1 2 4 5 6 7 8
+sulfurmine.cost.boards 0 1 2 4 6 7
+sulfurmine.cost.gold 0 1 2 4 6 7
+sulfurmine.cost.stone 0 1 2 4 6 7
+sulfurmine.health 0 1 2 4 6 7
 sulfurmine.output -
-sulfurmine.pause 0 1 2 4
+sulfurmine.pause 0 1 2 4 6 7
 sunflowerfarm.cost.boards 4
 sunflowerfarm.cost.gold 4
 sunflowerfarm.cost.stone 4
@@ -554,22 +693,22 @@ swordsman1.attack.time -
 swordsman1.cost.gold -
 swordsman1.cost.mana 3
 swordsman1.cost.weapons -
-swordsman1.damage 0 1 2 3 4
-swordsman1.health 0 1 2 3 4
+swordsman1.damage 0 1 2 3 4 5 6 7 8
+swordsman1.health 0 1 2 3 4 5 6 7 8
 swordsman1.sight -
 swordsman1.step -
 swordsman2.attack.time -
 swordsman2.cost.gold -
 swordsman2.cost.weapons -
-swordsman2.damage 0 1 2 4
-swordsman2.health 0 1 2 4
+swordsman2.damage 0 1 2 4 5 6 7 8
+swordsman2.health 0 1 2 4 5 6 7 8
 swordsman2.sight -
 swordsman2.step -
 swordsman3.attack.time -
 swordsman3.cost.gold -
 swordsman3.cost.weapons -
-swordsman3.damage 0 1 2 4
-swordsman3.health 0 1 2 4
+swordsman3.damage 0 1 2 4 5 6 7 8
+swordsman3.health 0 1 2 4 5 6 7 8
 swordsman3.sight -
 swordsman3.step -
 tequilamaker.cost.boards 2
@@ -578,76 +717,76 @@ tequilamaker.cost.stone 2
 tequilamaker.health 2
 tequilamaker.output -
 tequilamaker.pause 2
-terrainspell.mana 0 1 2 4
-terrainspell.radius 0 1 2 4
+terrainspell.mana 0 1 2 4 5 6 7 8
+terrainspell.radius 0 1 2 4 5 6 7 8
 thief.radius -
 thief.step -
-toolsmith.cost.boards 0 1 2 4
-toolsmith.cost.gold 0 1 2 4
-toolsmith.cost.stone 0 1 2 4
-toolsmith.health 0 1 2 4
+toolsmith.cost.boards 0 1 2 4 5 6 7 8
+toolsmith.cost.gold 0 1 2 4 5 6 7 8
+toolsmith.cost.stone 0 1 2 4 5 6 7 8
+toolsmith.health 0 1 2 4 5 6 7 8
 toolsmith.output -
-toolsmith.pause 0 1 2 4
+toolsmith.pause 0 1 2 4 5 6 7 8
 towers.damage.arrows -
 towers.damage.door -
 towers.damage.stones -
 towers.door -
 towers.range -
 towers.repair -
-transportship.armor 0 1 2 4
-transportship.cost.boards 0 1 2 4
-transportship.cost.iron 0 1 2 4
-transportship.health 0 1 2 4
+transportship.armor 0 1 2 4 5 6 7 8
+transportship.cost.boards 0 1 2 4 5 6 7 8
+transportship.cost.iron 0 1 2 4 5 6 7 8
+transportship.health 0 1 2 4 5 6 7 8
 transportship.load -
 transportship.step -
-vehiclehall.cost.boards 0 1 2 4
-vehiclehall.cost.gold 0 1 2 4
-vehiclehall.cost.stone 0 1 2 4
-vehiclehall.health 0 1 2 4
-vehiclehall.pause 0 1 2 4
-vineyard.cost.boards 0
-vineyard.cost.gold 0
-vineyard.cost.stone 0
-vineyard.health 0
+vehiclehall.cost.boards 0 1 2 4 5 6 7 8
+vehiclehall.cost.gold 0 1 2 4 5 6 7 8
+vehiclehall.cost.stone 0 1 2 4 5 6 7 8
+vehiclehall.health 0 1 2 4 5 6 7 8
+vehiclehall.pause 0 1 2 4 5 6 7 8
+vineyard.cost.boards 0 8
+vineyard.cost.gold 0 8
+vineyard.cost.stone 0 8
+vineyard.health 0 8
 vineyard.output -
-vineyard.pause 0
-vineyard.radius 0
-warmachine.ammo 0 2 4
-warmachine.armor 0 1 2 4
-warmachine.cost.boards 0 1 2 4
-warmachine.cost.iron 0 1 2 4
-warmachine.damage 0 1 2 4
-warmachine.health 0 1 2 4
+vineyard.pause 0 8
+vineyard.radius 0 8
+warmachine.ammo 0 2 4 5 6 8
+warmachine.armor 0 1 2 4 5 6 7 8
+warmachine.cost.boards 0 1 2 4 5 6 7 8
+warmachine.cost.iron 0 1 2 4 5 6 7 8
+warmachine.damage 0 1 2 4 5 6 7 8
+warmachine.health 0 1 2 4 5 6 7 8
 warmachine.range -
-warmachine.reload 0 1 2 4
+warmachine.reload 0 1 2 4 5 6 7 8
 warmachine.step -
-warship.ammo 0 2 4
-warship.armor 0 1 2 4
-warship.cost.boards 0 1 2 4
-warship.cost.iron 0 1 2 4
-warship.damage 0 1 2 4
-warship.health 0 1 2 4
+warship.ammo 0 2 4 5 6 8
+warship.armor 0 1 2 4 5 6 7 8
+warship.cost.boards 0 1 2 4 5 6 7 8
+warship.cost.iron 0 1 2 4 5 6 7 8
+warship.damage 0 1 2 4 5 6 7 8
+warship.health 0 1 2 4 5 6 7 8
 warship.range -
-warship.reload 0 1 2 4
+warship.reload 0 1 2 4 5 6 7 8
 warship.step -
-waterworks.cost.boards 0 1 2 4
-waterworks.cost.gold 0 1 2 4
-waterworks.cost.stone 0 1 2 4
-waterworks.health 0 1 2 4
+waterworks.cost.boards 0 1 2 4 5 6 7 8
+waterworks.cost.gold 0 1 2 4 5 6 7 8
+waterworks.cost.stone 0 1 2 4 5 6 7 8
+waterworks.health 0 1 2 4 5 6 7 8
 waterworks.output -
-waterworks.pause 0 1 2 4
-waterworks.radius 0 1 2 4
-weaponsmith.cost.boards 0 1 2 4
-weaponsmith.cost.gold 0 1 2 4
-weaponsmith.cost.stone 0 1 2 4
-weaponsmith.health 0 1 2 4
+waterworks.pause 0 1 2 4 5 6 7 8
+waterworks.radius 0 1 2 4 5 6 7 8
+weaponsmith.cost.boards 0 1 2 4 5 6 7 8
+weaponsmith.cost.gold 0 1 2 4 5 6 7 8
+weaponsmith.cost.stone 0 1 2 4 5 6 7 8
+weaponsmith.health 0 1 2 4 5 6 7 8
 weaponsmith.output -
-weaponsmith.pause 0 1 2 4
-woodcutter.cost.boards 0 1 2 4
-woodcutter.cost.gold 0 1 2 4
-woodcutter.cost.stone 0 1 2 4
-woodcutter.health 0 1 2 4
+weaponsmith.pause 0 1 2 4 5 6 7 8
+woodcutter.cost.boards 0 1 2 4 5 6 7 8
+woodcutter.cost.gold 0 1 2 4 5 6 7 8
+woodcutter.cost.stone 0 1 2 4 5 6 7 8
+woodcutter.health 0 1 2 4 5 6 7 8
 woodcutter.output -
-woodcutter.pause 0 1 2 4
-woodcutter.radius 0 1 2 4
+woodcutter.pause 0 1 2 4 5 6 7 8
+woodcutter.radius 0 1 2 4 5 6 7 8
 workers.step -

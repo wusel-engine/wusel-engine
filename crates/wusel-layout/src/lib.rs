@@ -3,7 +3,8 @@
 //! serde-reflection). A save in an older layout is decoded with its schema
 //! and encoded again in the current one, matching struct fields and enum
 //! variants by name: fields that are new get their zero value (0, false,
-//! empty, None, the first variant), fields that are gone are dropped. What was
+//! empty, None, the first variant), fields that are gone are dropped. A number in
+//! whose place there is a list of numbers now becomes the only one in it. What was
 //! renamed is listed in [`History::renames`]; anything that needs more than
 //! that is corrected afterwards by the crate with the rules.
 //!
@@ -356,6 +357,8 @@ fn encode(to: To, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &str) -> R
                 Some(V::Int(i)) => *i,
                 Some(V::UInt(u)) => i128::try_from(*u).map_err(|_| format!("{path}: out of range"))?,
                 Some(V::Bool(b)) => *b as i128,
+                // (and back: tests write states in older layouts)
+                Some(V::Numbers(Format::U64, b)) if b.len() <= 8 => b.iter().rev().fold(0, |x, b| x << 8 | i128::from(*b)),
                 _ => return bad("expected an integer"),
             };
             let fits = |lo: i128, hi: i128| {
@@ -433,6 +436,11 @@ fn encode(to: To, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &str) -> R
             Some(V::Bytes(b)) if **inner == Format::U8 => {
                 out.extend_from_slice(&(b.len() as u64).to_le_bytes());
                 out.extend_from_slice(b);
+            }
+            // a set of players that had a bit for each of 32: the first word of one of any size
+            Some(V::UInt(bits)) if number_width(inner).is_some() => {
+                out.extend_from_slice(&1u64.to_le_bytes());
+                encode(to, inner, Some(&V::UInt(*bits)), out, path)?;
             }
             _ => return bad("expected a list"),
         },
@@ -569,6 +577,13 @@ mod tests {
         for cut in 0..body.len() {
             assert!(WORLD.convert(&body[..cut], &old, &new).is_err(), "cut at {cut}");
         }
+        // a set of up to 32 players is the first word of one of any number
+        let (old, new) = (game(&[("a", Format::U32)]), game(&[("a", list(Format::U64))]));
+        let body = 0x8000_0001u32.to_le_bytes();
+        let set = bincode::serialize(&vec![0x8000_0001u64]).unwrap();
+        assert_eq!(WORLD.convert(&body, &old, &new).unwrap(), set);
+        assert_eq!(WORLD.convert(&set, &new, &old).unwrap(), body);
+        assert_eq!(WORLD.convert(&bincode::serialize(&Vec::<u64>::new()).unwrap(), &new, &old).unwrap(), [0; 4]);
     }
 
     /// A renamed field is found under its old name in old states and under

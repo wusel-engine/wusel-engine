@@ -14,7 +14,7 @@
 //!   Other strong colours are a game or a player.
 //! * `Skin::alive` lets the settlers wave, blink and arrive; without it they
 //!   stand still.
-//! * All pictures are drawn when the skin is made ([`pieces`]), for the size
+//! * All pictures are drawn when somebody asks for them ([`pieces`]), for the size
 //!   of this screen; the settlers are in [`folk`].
 //! * Sounds are names in `toybox.theme`; the client plays them. Everything is
 //!   wood: `toybox.tick` a light touch (somebody goes on), `toybox.clack` a
@@ -34,7 +34,7 @@ mod pages;
 pub mod pieces;
 pub mod raster;
 
-use pieces::{BLOCKS, Pictures};
+use pieces::BLOCKS;
 use std::{borrow::Cow, cell::RefCell};
 use wusel_input::draw::Image;
 use wusel_ui::{
@@ -59,8 +59,6 @@ pub struct Toybox {
     name: String,
     /// Width of the logo in units, 0: there is none.
     logo: f32,
-    /// Until the interface has taken them.
-    made: RefCell<Option<Pictures>>,
     tellers: looks::Tellers,
     alive: RefCell<alive::Alive>,
     /// How wide letters of the text on buttons are, in parts of its size.
@@ -89,26 +87,15 @@ impl Toybox {
         // the whole stone, stretched over its place
         let l = &mut theme.looks[Plate::Page as usize];
         (l.edge, l.edge_scale) = ((pieces::STONE.0.min(pieces::STONE.1) * detail / 2.0).floor(), scale);
-        let mut s = Toybox {
+        Toybox {
             theme,
             detail,
             name: name.into(),
-            logo: 0.0,
-            made: RefCell::new(None),
+            logo: pieces::logo_size(BLACK, name, detail).map_or(0.0, |s| s.0 as f32 / detail),
             tellers: looks::Tellers::new(),
             alive: RefCell::new(alive::Alive::new()),
             letters: pieces::advances(BOLD),
-        };
-        let all = s.draw();
-        s.logo = all.iter().find(|p| p.0 == "toy.logo").map_or(0.0, |p| p.1.w as f32 / detail);
-        s.made = RefCell::new(Some(all));
-        s
-    }
-
-    fn draw(&self) -> Pictures {
-        let mut all = pieces::all(BLACK, self.detail);
-        all.extend(pieces::logo(BLACK, &self.name, self.detail).map(|i| ("toy.logo".to_string(), i)));
-        all
+        }
     }
 
     /// About how wide a text is, in parts of the size of its letters.
@@ -172,8 +159,9 @@ impl Skin for Toybox {
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
-        let kept = self.made.borrow_mut().take();
-        kept.unwrap_or_else(|| self.draw())
+        let mut all = pieces::all(BLACK, self.detail);
+        all.extend(pieces::logo(BLACK, &self.name, self.detail).map(|i| ("toy.logo".to_string(), i)));
+        all
     }
 }
 

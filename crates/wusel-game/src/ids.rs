@@ -37,7 +37,17 @@ pub mod good {
     pub const SWORD: u8 = 34;
     pub const WATER: u8 = 36;
     pub const BACKPACKCATAPULT: u8 = 38;
-    pub const COUNT: usize = 43;
+    /// The goods of the game's files. A match draws from these.
+    pub const ORIGINAL: usize = 43;
+    // those of the engine's own tribes (`folk`)
+    pub const BEER: u8 = 43;
+    pub const RICE: u8 = 44;
+    pub const LIQUOR: u8 = 45;
+    pub const SLING: u8 = 46;
+    pub const FIRELANCE: u8 = 47;
+    pub const NET: u8 = 48;
+    pub const BOLT: u8 = 49;
+    pub const COUNT: usize = 50;
 }
 
 pub mod building {
@@ -68,6 +78,11 @@ pub mod building {
     pub const MEADMAKERHUT: u16 = 39;
     pub const PORTA: u16 = 52;
     pub const SHIPYARDA: u16 = 58;
+    // those of the engine's own tribes (`folk`)
+    pub const BREWERY: u16 = 83;
+    pub const RICEFARM: u16 = 84;
+    pub const DISTILLERY: u16 = 85;
+    pub const LABORATORY: u16 = 86;
 
     /// Orientation variants share their base type for logistics counters
     /// (ports B..H → port A, shipyards B..H → shipyard A; G/H are 76..79).

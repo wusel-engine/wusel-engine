@@ -16,7 +16,8 @@ use wusel_map::{
     check::Fix,
     doc::{Document, Layer, Player, Resource, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot},
     edit::Editor,
-    grid::{Symmetry, hex},
+    grid::{Symmetry, WhyNot, hex},
+    repeat::{self, Repeat},
     names,
     select,
     whole,
@@ -71,6 +72,15 @@ pub(crate) enum Do {
     Show(Show),
     Symmetry,
     Mirrored(Symmetry),
+    /// Kept while painting, or done once.
+    SymmetryHow,
+    TilesAcross,
+    TilesDown,
+    TilesMirrored,
+    /// The size that can be divided into the parts, then the parts.
+    TilesFit,
+    /// The whole map again and again on larger land.
+    Enlarge,
     Close,
     // the map
     Try,
@@ -122,6 +132,10 @@ pub(crate) enum Do {
     Paint(Paint),
     /// `size`, `mirror` or `close`.
     SketchSet(&'static str),
+    /// A word of the setting `symmetry`.
+    SketchMirror(&'static str),
+    /// A symmetry this map cannot have.
+    NotHere(WhyNot),
     SketchPlayer(usize),
     SketchClear,
     SketchClose,
@@ -359,6 +373,36 @@ impl Desk {
                 None => self.shows.push(s),
             },
             Do::Symmetry => self.show(Sheet::Symmetry),
+            Do::Mirrored(s) if self.tiles.once => {
+                if s != Symmetry::None {
+                    self.run(Do::Symmetric(s));
+                }
+            }
+            Do::TilesFit => {
+                let t = self.tiles;
+                let doc = self.ed.doc();
+                if let Some((w, h)) = whole::dividing_size(doc.ground(), doc.size(), t.across, t.down) {
+                    self.new_size = (w, h);
+                    self.run(Do::Resize);
+                    self.run(Do::Mirrored(Symmetry::Repeat { across: t.across, down: t.down }));
+                }
+            }
+            Do::Enlarge => {
+                let t = self.tiles;
+                let how = Repeat { mirrored: t.mirrored, ..Repeat::new(t.across, t.down) };
+                let done = repeat::document(self.ed.doc(), how).map(|r| r.doc);
+                self.replaced("repeat", done);
+            }
+            Do::NotHere(why) => self.tell(&format!("map-why-{}", pages::why_key(why))),
+            Do::SketchMirror(word) => {
+                if let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) {
+                    p.set_mirror(word);
+                    if let Err(e) = r.set("symmetry", word) {
+                        log::warn!("sketch: {e}");
+                    }
+                }
+                self.close_top();
+            }
             Do::Mirrored(s) => match self.ed.set_symmetry(s) {
                 Ok(()) => {
                     self.symmetry = s;
@@ -632,6 +676,10 @@ impl Desk {
             Do::Tabs => self.show(Sheet::Map(n)),
             Do::Show(_) | Do::Eraser => self.run(d),
             Do::Width => self.new_size.0 = v as u16,
+            Do::SymmetryHow => self.tiles.once = n == 1,
+            Do::TilesAcross => self.tiles.across = n as u16 + 1,
+            Do::TilesDown => self.tiles.down = n as u16 + 1,
+            Do::TilesMirrored => self.tiles.mirrored = v > 0.5,
             Do::Height => self.new_size.1 = v as u16,
             Do::TextLanguage => self.texts_in = n,
             Do::Mode => {
@@ -680,10 +728,10 @@ impl Desk {
         let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) else { return };
         match key {
             "wide" => return p.wide = (n as i32).clamp(1, crate::paper::WIDEST),
-            "mirror" => {
-                let word = p.mirrors().get(n).copied().unwrap_or("none");
-                p.set_mirror(word);
-                if let Err(e) = r.set("symmetry", word) {
+            "across" | "down" | "mirrored" => {
+                let id = format!("tiles_{key}");
+                let done = if key == "mirrored" { r.set(&id, n > 0) } else { r.set(&id, n as i32 + 1) };
+                if let Err(e) = done {
                     log::warn!("sketch: {e}");
                 }
             }

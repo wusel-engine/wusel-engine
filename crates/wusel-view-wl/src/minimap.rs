@@ -8,6 +8,7 @@
 //! land; odd rows begin one pixel further right.
 
 use crate::eyes::Eyes;
+use wusel_players::Numbers;
 use wusel_wl::State;
 use wusel_wl::state::What;
 
@@ -24,11 +25,13 @@ pub struct Layers {
     pub traffic: bool,
     /// Soldiers in the field blink.
     pub attacks: bool,
+    /// Everybody's number in their country, if countries are shown.
+    pub numbers: bool,
 }
 
 impl Default for Layers {
     fn default() -> Self {
-        Layers { terrain: true, owner: true, flags: true, roads: true, buildings: true, traffic: false, attacks: true }
+        Layers { terrain: true, owner: true, flags: true, roads: true, buildings: true, traffic: false, attacks: true, numbers: false }
     }
 }
 
@@ -57,6 +60,7 @@ pub fn draw(eyes: &Eyes, state: &State, colors: &[Rgb], layers: Layers) -> Vec<u
     let size = eyes.land.size;
     let width = usize::from(size.w) * 2;
     let mut out = vec![0u8; width * usize::from(size.h) * 4];
+    let mut numbers = Numbers::new(width as u32, size.h.into(), true);
     for (i, p) in size.points().enumerate() {
         let known = eyes.owner(state, p);
         let color = known.map_or([0; 3], |(owner, now)| {
@@ -82,6 +86,10 @@ pub fn draw(eyes: &Eyes, state: &State, colors: &[Rgb], layers: Layers) -> Vec<u
             out[at..at + 3].copy_from_slice(&color);
             out[at + 3] = 255;
         }
+        numbers.add(known.map_or(0, |k| k.0), x as u32, p.y.into());
+    }
+    if layers.numbers && layers.owner {
+        numbers.write(&mut out, |n| eyes.color(n));
     }
     out
 }

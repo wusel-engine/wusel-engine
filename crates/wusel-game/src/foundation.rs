@@ -231,7 +231,7 @@ impl Game {
         if missing > 0 {
             let mut free: Vec<(i32, Id)> = self
                 .entities
-                .iter()
+                .of(owner)
                 .filter(|p| p.alive && p.owner == owner)
                 .filter(|p| self.entities.settler(p.id).is_some_and(|s| s.stype == SETTLER_PIONEER))
                 .filter(|p| !self.veh.couriers.contains_key(&p.id) && self.may_board(p.id))

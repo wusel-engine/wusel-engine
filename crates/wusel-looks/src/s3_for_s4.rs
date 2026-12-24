@@ -8,12 +8,16 @@
 //! What a tribe of Settlers IV makes that no other one does (its drink, the crop for it, its
 //! special fighters) becomes what the people of Settlers III makes in its place. Where Settlers III
 //! has nothing at all there is a stand-in; [`stand_ins`] lists them.
+//!
+//! A people of Settlers III that is a tribe of Settlers IV itself has some things more, which are
+//! numbered after the original's ([`own`]).
 
 pub mod figures;
 
 use std::sync::LazyLock;
 use wusel_drawings::{self as drawings, Growth, Kind as Own, Manner, art};
 use wusel_formats::defines::{self, BUILDING_TYPES, GOODS, MAP_OBJECT_TYPES, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
+use wusel_formats::own;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_view_s3::look::{Crop, CropPhase, NatureInfo};
 
@@ -48,7 +52,7 @@ fn crop(people: People) -> (Building, Settler, Good) {
 /// ornaments, the houses of the Dark Tribe).
 pub fn building(btype: u16, people: People) -> Option<House> {
     use Building as B;
-    let name = defines::name(BUILDING_TYPES, i32::from(btype))?.strip_prefix("BUILDING_")?;
+    let name = own::name(BUILDING_TYPES, own::BUILDING_TYPES, i32::from(btype))?.strip_prefix("BUILDING_")?;
     let mut own = None;
     let kind = match name {
         "WOODCUTTERHUT" => B::Lumberjack,
@@ -111,6 +115,10 @@ pub fn building(btype: u16, people: People) -> Option<House> {
             own = matches!(people, People::Roman | People::Egyptian).then_some(Own::DrinkFarm);
             crop(people).0
         }
+        "BREWERY" => B::Brewery,
+        "RICEFARM" => B::RiceFarm,
+        "DISTILLERY" => B::Distillery,
+        "LABORATORY" => B::Laboratory,
         "RESIDENCESMALL" => B::SmallLivinghouse,
         "RESIDENCEMEDIUM" => B::MediumLivinghouse,
         "RESIDENCEBIG" => B::BigLivinghouse,
@@ -191,17 +199,21 @@ pub fn plant(object: u16, stage: u8, people: People) -> Option<Plant> {
     }
 }
 
+fn good_name(number: u8) -> Option<&'static str> {
+    own::name(GOODS, own::GOODS, i32::from(number))?.strip_prefix("GOOD_")
+}
+
 /// A good as it lies on a stack or is carried, by its number in Settlers IV.
 pub fn good(number: u8, people: People) -> Option<Good> {
-    let name = defines::name(GOODS, i32::from(number))?.strip_prefix("GOOD_")?;
-    good_named(name, people)
+    good_named(good_name(number)?, people)
 }
 
 /// The good that a people has in the place of one of Settlers IV, if it is another one: what they
 /// drink and what they make it of.
 pub fn other_good(number: u8, people: People) -> Option<Good> {
-    let name = defines::name(GOODS, i32::from(number))?.strip_prefix("GOOD_")?;
+    let name = good_name(number)?;
     let other = match name {
+        "BEER" | "RICE" | "LIQUOR" => true,
         "AGAVE" | "SUNFLOWER" | "HONEY" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" => true,
         "WINE" => people != People::Roman,
         "GOAT" | "SHEEP" | "GOOSE" => true,
@@ -216,8 +228,11 @@ fn good_named(name: &str, people: People) -> Option<Good> {
         // mead and honey belong together; whoever drinks something else has something else here
         "HONEY" => crop(people).2,
         "WINE" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" => drink(people).2,
-        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" => Good::GunPowder,
-        "ARMOR" | "BATTLEAXE" | "BLOWGUN" | "BACKPACKCATAPULT" => Good::Spear,
+        "BEER" => Good::Keg,
+        "RICE" => Good::Rice,
+        "LIQUOR" => Good::Liquor,
+        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" | "BOLT" => Good::GunPowder,
+        "ARMOR" | "BATTLEAXE" | "BLOWGUN" | "BACKPACKCATAPULT" | "SLING" | "FIRELANCE" | "NET" => Good::Spear,
         "AXE" => Good::Axe,
         "BOARD" => Good::Plank,
         "BOW" => Good::Bow,
@@ -251,7 +266,7 @@ fn good_named(name: &str, people: People) -> Option<Good> {
 /// the souls of the dead).
 pub fn settler(stype: u16, people: People) -> Option<Settler> {
     use Settler as S;
-    let name = defines::name(SETTLER_TYPES, i32::from(stype))?.strip_prefix("SETTLER_")?;
+    let name = own::name(SETTLER_TYPES, own::SETTLER_TYPES, i32::from(stype))?.strip_prefix("SETTLER_")?;
     Some(match name {
         "CARRIER" => S::Bearer,
         "DIGGER" => S::Digger,
@@ -293,6 +308,13 @@ pub fn settler(stype: u16, people: People) -> Option<Settler> {
         "MEDIC_01" | "AXEWARRIOR_01" | "BLOWGUNWARRIOR_01" | "BACKPACKCATAPULTIST_01" => S::PikemanL1,
         "MEDIC_02" | "AXEWARRIOR_02" | "BLOWGUNWARRIOR_02" | "BACKPACKCATAPULTIST_02" => S::PikemanL2,
         "MEDIC_03" | "AXEWARRIOR_03" | "BLOWGUNWARRIOR_03" | "BACKPACKCATAPULTIST_03" => S::PikemanL3,
+        "SLINGER_01" | "FIRELANCER_01" | "NETTHROWER_01" | "STANDARDBEARER_01" => S::PikemanL1,
+        "SLINGER_02" | "FIRELANCER_02" | "NETTHROWER_02" | "STANDARDBEARER_02" => S::PikemanL2,
+        "SLINGER_03" | "FIRELANCER_03" | "NETTHROWER_03" | "STANDARDBEARER_03" => S::PikemanL3,
+        "BREWER" => S::Brewer,
+        "RICEFARMER" => S::RiceFarmer,
+        "DISTILLER" => S::Distiller,
+        "ALCHEMIST" => S::Alchemist,
         "SQUADLEADER" => S::SwordsmanL3,
         "PRIEST" | "TEMPLE_SERVANT" => S::Mage,
         // who tears down what others built
@@ -554,7 +576,7 @@ mod tests {
     use super::*;
 
     fn number(list: &'static [(i32, &'static str)], name: &str) -> u16 {
-        defines::value(list, name).unwrap_or_else(|| panic!("{name}")) as u16
+        wusel_formats::defines::value(list, name).unwrap_or_else(|| panic!("{name}")) as u16
     }
 
     #[test]
@@ -570,6 +592,8 @@ mod tests {
                 assert_eq!(found.is_some(), drawn || !nothing.iter().any(|b| name.contains(b)), "{name}");
             }
         }
+        assert!(own::BUILDING_TYPES.iter().all(|b| building(b.0 as u16, People::Asian).is_some()));
+        assert!(own::SETTLER_TYPES.iter().all(|s| settler(s.0 as u16, People::Asian).is_some()));
         let of = |name, people| building(number(BUILDING_TYPES, name), people).unwrap().kind;
         assert_eq!(of("BUILDING_SHIPYARDC", People::Asian), Building::Dockyard);
         assert_eq!(of("BUILDING_PORT", People::Asian), Building::Harbor);
@@ -601,7 +625,7 @@ mod tests {
     #[test]
     fn every_good_lies_somewhere() {
         for people in People::ALL.iter().copied() {
-            for &(n, name) in GOODS.iter().filter(|g| g.0 > 0) {
+            for &(n, name) in GOODS.iter().chain(own::GOODS).filter(|g| g.0 > 0) {
                 let good = good(n as u8, people).unwrap_or_else(|| panic!("{name}"));
                 assert!(good.stack(1).is_some(), "{name}: {good:?} has no stack");
             }

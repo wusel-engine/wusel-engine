@@ -244,9 +244,9 @@ map-show-owners-help = Wem das Land zu Beginn gehört.
 # Mirror images
 
 map-symmetry-none = Kein Spiegel
-map-symmetry-diagonal = Über die eine Ecklinie
-map-symmetry-anti-diagonal = Über die andere Ecklinie
-map-symmetry-both-diagonals = Über beide Ecklinien
+map-symmetry-diagonal = Eine Diagonale
+map-symmetry-anti-diagonal = Die andere Diagonale
+map-symmetry-both-diagonals = Beide Diagonalen
 map-symmetry-half-turn = Halbe Drehung
 map-symmetry-left-right = Links und rechts
 map-symmetry-up-down = Oben und unten
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Gedreht in Dritteln
 map-symmetry-sixth-turns = Gedreht in Sechsteln
 map-symmetry-quarter-turns = Gedreht in Vierteln
 map-symmetry-parts = { $n } gleiche Teile
-map-symmetry-not = Auf dieser Karte nicht möglich
 map-why-slanted = Karten dieses Spiels sind schräg, dazu passt dieser Spiegel nicht.
 map-why-not-slanted = Nur für schräge Karten wie die von Siedler III und IV.
 map-why-six = Jede Stelle hat sechs Nachbarn, darum geht keine Vierteldrehung.
@@ -269,6 +268,27 @@ map-why-odd-width = Die Breite muss eine gerade Zahl sein.
 map-why-height-by-4 = Die Höhe muss durch vier teilbar sein.
 map-why-odd-height = Die Höhe muss eine gerade Zahl sein.
 map-why-no-room = Das passt nicht in eine Karte dieser Größe.
+map-symmetry-repeat = { $n } Mal dasselbe
+map-symmetry-how = Was du wählst
+map-symmetry-how-help = Beim Malen beibehalten: Alles, was du tust, erscheint in jedem Teil. Einmal: Der erste Teil wird jetzt auf die anderen kopiert.
+map-symmetry-how-keep = Beim Malen beibehalten
+map-symmetry-how-once = Einmal auf die ganze Karte anwenden
+map-tiles = Gleiche Teile
+map-tiles-across = Nebeneinander
+map-tiles-across-help = So viele Teile von links nach rechts.
+map-tiles-down = Untereinander
+map-tiles-down-help = So viele Teile von oben nach unten.
+map-tiles-fit = Größe auf { $size } ändern
+map-tiles-fit-help = Diese Karte lässt sich nicht in so viele gleiche Teile teilen. Das ist die nächste Größe, bei der es geht.
+map-tiles-never = So lässt sich keine Karte teilen
+map-enlarge-head = Karte vergrößern
+map-tiles-mirrored = Gespiegelt
+map-tiles-mirrored-help = Jede zweite Kopie ist ein Spiegelbild.
+map-enlarge = { $n } Mal wiederholen: { $size }
+map-enlarge-help = Die ganze Karte immer wieder auf größerem Land, jede Kopie mit eigenen Spielern. Skript und Texte entfallen. Lässt sich rückgängig machen.
+map-enlarge-not = So groß kann keine Karte sein
+map-enlarge-memory = Größere Karte { $n }: braucht etwa { $need } GB Speicher, dieses Gerät hat dafür { $have } GB
+map-why-unequal = Die Karte lässt sich nicht in so viele gleiche Teile teilen.
 
 # Questions
 

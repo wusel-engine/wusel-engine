@@ -421,6 +421,10 @@ fn buttons_of_the_interface() {
     press(&mut demo, &mut ui, "Text 88");
     assert_eq!(press(&mut demo, &mut ui, "Text 231"), [Action::Crush(7)]);
     assert_eq!(ui.page(), Some(Page::Build(0)));
+    // A game that is loaded is seen, not the list it was in.
+    let (mut demo, mut ui) = plain("saves");
+    assert_eq!(press(&mut demo, &mut ui, "Menu 213"), [Action::Load("Savegame 1".into())]);
+    assert_eq!(ui.page(), Some(Page::Build(0)));
     // Goods are moved in the chain.
     let (mut demo, mut ui) = plain("transport");
     let first = demo.transport[..3].to_vec();

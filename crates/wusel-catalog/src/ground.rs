@@ -109,10 +109,50 @@ pub struct Ground {
     pub relief: f32,
 }
 
-/// More cells than this is a damaged file; the largest maps have 1024 x 1024.
-pub const MAX_CELLS: usize = 2048 * 2048;
+/// More cells than this is a damaged file, or a land nobody has the memory for: the largest
+/// maps have 1024 x 1024, repeated ones as many as the device can bear.
+pub const MAX_CELLS: usize = 1 << 28;
 
 impl Ground {
+    /// Of a map that is read already, as it may have been changed since.
+    pub fn of(map: &wusel_match::setup::MapData) -> Result<Ground, String> {
+        crate::format::ground_of(map)
+    }
+
+    /// Land without an edge with another first column and row, in points of the map.
+    pub fn moved(&self, (right, down): (u16, u16)) -> Ground {
+        let each = if self.grid == Grid::Triangles { 2 } else { 1 };
+        let mut out = Ground { starts: Vec::new(), cells: self.cells.clone(), ..*self };
+        if self.width > 0 {
+            out.cells.rotate_right(usize::from(down) % self.height().max(1) * self.width);
+            out.cells.chunks_exact_mut(self.width).for_each(|row| row.rotate_right(usize::from(right) * each % self.width));
+        }
+        out
+    }
+
+    /// The land several times side by side, as a picture shows it: seams stay
+    /// as they are, and of land with more cells than `most` some are left out.
+    pub fn repeated(&self, across: u16, down: u16, mirrored: bool, most: usize) -> Ground {
+        // (two cells belong together where there are triangles)
+        let each = if self.grid == Grid::Triangles { 2 } else { 1 };
+        let (w, h) = (self.width / each, self.height());
+        let (across, down) = (usize::from(across.max(1)), usize::from(down.max(1)));
+        let all = w * across * h * down * each;
+        let step = (1..).find(|n| all / (n * n) <= most.max(1)).unwrap_or(1);
+        let (columns, rows) = ((w * across / step).max(1), (h * down / step).max(1));
+        let source = |n: usize, side: usize| {
+            let (copy, at) = (n * step / side, n * step % side);
+            if mirrored && copy % 2 == 1 { side - 1 - at } else { at }
+        };
+        let of_column: Vec<usize> = (0..columns).map(|x| source(x, w)).collect();
+        let mut cells = Vec::with_capacity(columns * rows * each);
+        for y in 0..rows {
+            let row = &self.cells[source(y, h) * self.width..][..self.width];
+            cells.extend(of_column.iter().flat_map(|x| row[x * each..][..each].iter().copied()));
+        }
+        Ground { width: columns * each, cells, grid: self.grid, starts: Vec::new(), shelf: self.shelf, relief: self.relief }
+    }
+
     pub fn height(&self) -> usize {
         self.cells.len() / self.width.max(1)
     }

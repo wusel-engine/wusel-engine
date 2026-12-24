@@ -39,7 +39,7 @@ impl Menu {
             let name = self.world.setup.as_ref().map_or_else(String::new, |s| self.tribe_at(s, x));
             let choice = self.world.setup.as_ref().is_some_and(|s| self.can_choose_tribe(s, x));
             tribe = if !choice { Cell::Note(name.into()) } else { cell(format!("tribe:{x}"), name, "tribe-help") };
-            colour = cell(format!("color:{x}"), self.t(&format!("color-{}", a.color)), "color-help");
+            colour = cell(format!("color:{x}"), self.color_name(a.color), "color-help");
             let name = if a.team == 0 { self.t("team-none") } else { self.tw("team", &[("n", &a.team.to_string())]) };
             team = if mission { Cell::Note(name.into()) } else { cell(format!("team:{x}"), name, "team-help") };
         } else if self.world.setup.is_some() {

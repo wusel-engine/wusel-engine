@@ -98,6 +98,13 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
     Ok(doc)
 }
 
+/// A map of Settlers II that has been read already.
+pub fn of_s2(map: &wusel_formats_s2::Map) -> Result<Document> {
+    let doc = s2::document(map)?;
+    doc.validate()?;
+    Ok(doc)
+}
+
 /// Opens a map file of any kind.
 pub fn open(path: &Path) -> Result<Document> {
     read(file::read_limited(path)?)
@@ -124,14 +131,16 @@ fn encode(doc: &Document, format: Format, packed: bool) -> Result<Vec<u8>> {
         }
         Format::Widelands => return Err(Error::Invalid("maps of Widelands cannot be written yet".into())),
     }
-    if let Some(l) = losses(doc, format).into_iter().find(|l| l.fatal) {
+    // this engine plays any size
+    let matters = |l: &Loss| l.fatal && (packed || !matches!(l.what, Lost::Size(..)));
+    if let Some(l) = losses(doc, format).into_iter().find(matters) {
         return Err(Error::Invalid(l.to_string()));
     }
     Ok(match format {
         Format::S4 if packed => s4::write(doc),
         Format::S4 => s4::write_unpacked(doc),
         Format::S3 => s3::write(doc, !packed),
-        _ => s2::write(doc),
+        _ => s2::write(doc, !packed),
     })
 }
 
@@ -306,7 +315,13 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
     out.many(Lost::Heights(255), doc.layer(Layer::Height).iter().filter(|&&h| h > 255).count());
 
     let info = doc.info();
-    let tribe = |t: &str| !t.is_empty() && (format == Format::S2 || names::tribe_number(game, t).is_none_or(|n| format == Format::S3 && n > 3));
+    // (the files of a game know its own tribes only)
+    let strange = |n: u32| match format {
+        Format::S3 => n > 3,
+        Format::S4 => names::S4_OWN_TRIBES.contains(&n),
+        _ => false,
+    };
+    let tribe = |t: &str| !t.is_empty() && (format == Format::S2 || names::tribe_number(game, t).is_none_or(strange));
     out.many(Lost::Tribes, info.players.iter().filter(|p| tribe(&p.tribe)).count());
     out.many(Lost::Places, info.places.len());
     match format {

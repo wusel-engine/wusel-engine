@@ -112,6 +112,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 frames(&mut h, size, &mut begun, |h| h.menu.world.setup.as_ref().is_some_and(|s| s.machines.len() > n))?;
             }
             "shot" => {
+                if h.is_drawing() {
+                    frames(&mut h, size, &mut begun, |h| !h.is_drawing())?;
+                }
                 h.take_fresh(&gpu, PATIENCE);
                 // (the desk's small pictures come when they are asked for, and fade in)
                 for _ in 0..if h.at_bench() || h.is_choosing() { 4 } else { 0 } {
@@ -191,7 +194,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                     On::Table(Box::new(t))
                 } else {
-                    let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?;
+                    let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
                     let mut hashes = Hashes::default();
                     for _ in 0..(seconds / FRAME) as u32 {
                         screen.advance(FRAME * 1000.0);
@@ -240,15 +243,20 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
             "settings" => {
-                let Some(On::Table(t)) = played.as_mut() else { bail!("no match at a table was played") };
+                let on = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
                     h.over_match();
                 }
                 frames(&mut h, size, &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);
-                t.finish(&gpu);
+                if let On::Table(t) = on {
+                    t.finish(&gpu);
+                }
                 shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| {
-                    t.render(&gpu, view, (w, x));
+                    match on {
+                        On::Table(t) => t.render(&gpu, view, (w, x)),
+                        On::Scene(s) => s.render(&gpu, view, w, x),
+                    }
                     h.render(&gpu, view, (w, x));
                 })?;
             }
@@ -264,6 +272,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("saved: {}", path.display());
                 // (in a window the pages are made anew after a match)
                 h.menu.world.saves = super::gather::saves(&[]);
+                super::gather::previews(&mut h.menu.world);
             }
             "result" => {
                 let saved = savegame::load(Path::new(rest), online::rulebook(false)?)?;

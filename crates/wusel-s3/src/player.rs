@@ -14,8 +14,8 @@ use crate::magic::Mana;
 use crate::read::Reader;
 use serde::{Deserialize, Serialize};
 
-/// Most players of a match.
-pub const MAX_PLAYERS: usize = 20;
+/// As many as a byte can tell apart: there is no limit of the rules.
+pub const MAX_PLAYERS: usize = wusel_players::MOST;
 
 /// Everybody in the match has an entry, so that numbers mean the same in all
 /// games of the match.

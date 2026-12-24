@@ -244,9 +244,9 @@ map-show-owners-help = À qui est la terre au début.
 # Mirror images
 
 map-symmetry-none = Pas de miroir
-map-symmetry-diagonal = Selon une diagonale
-map-symmetry-anti-diagonal = Selon l’autre diagonale
-map-symmetry-both-diagonals = Selon les deux diagonales
+map-symmetry-diagonal = Une diagonale
+map-symmetry-anti-diagonal = L’autre diagonale
+map-symmetry-both-diagonals = Les deux diagonales
 map-symmetry-half-turn = Demi-tour
 map-symmetry-left-right = Gauche et droite
 map-symmetry-up-down = Haut et bas
@@ -259,7 +259,6 @@ map-symmetry-third-turns = Tourné par tiers
 map-symmetry-sixth-turns = Tourné par sixièmes
 map-symmetry-quarter-turns = Tourné par quarts
 map-symmetry-parts = { $n } parties égales
-map-symmetry-not = Impossible sur cette carte
 map-why-slanted = Les cartes de ce jeu sont penchées : ce miroir ne leur va pas.
 map-why-not-slanted = Seulement pour les cartes penchées, comme celles de Settlers III et IV.
 map-why-six = Chaque endroit a six voisins : un quart de tour est impossible.
@@ -269,6 +268,27 @@ map-why-odd-width = La largeur doit être un nombre pair.
 map-why-height-by-4 = La hauteur doit être un multiple de quatre.
 map-why-odd-height = La hauteur doit être un nombre pair.
 map-why-no-room = Cela ne tient pas dans une carte de cette taille.
+map-symmetry-repeat = { $n } fois la même chose
+map-symmetry-how = Votre choix
+map-symmetry-how-help = Gardé en peignant : tout ce que vous faites apparaît dans chaque partie. Une fois : la première partie est copiée maintenant sur les autres.
+map-symmetry-how-keep = Garder en peignant
+map-symmetry-how-once = Appliquer une fois à toute la carte
+map-tiles = Parties égales
+map-tiles-across = Côte à côte
+map-tiles-across-help = Nombre de parties de gauche à droite.
+map-tiles-down = L’une sous l’autre
+map-tiles-down-help = Nombre de parties de haut en bas.
+map-tiles-fit = Passer à la taille { $size }
+map-tiles-fit-help = Cette carte ne se divise pas en autant de parties égales. C’est la taille la plus proche qui le permet.
+map-tiles-never = Aucune carte ne se divise ainsi
+map-enlarge-head = Agrandir la carte
+map-tiles-mirrored = En miroir
+map-tiles-mirrored-help = Une copie sur deux est une image miroir.
+map-enlarge = La répéter { $n } fois : { $size }
+map-enlarge-help = Toute la carte, encore et encore, sur un terrain plus grand, chaque copie avec ses propres joueurs. Le script et les textes sont omis. Peut être annulé.
+map-enlarge-not = Aucune carte ne peut être aussi grande
+map-enlarge-memory = Carte agrandie { $n } : demande environ { $need } Go de mémoire, cet appareil peut en donner { $have }
+map-why-unequal = La carte ne se divise pas en autant de parties égales.
 
 # Questions
 

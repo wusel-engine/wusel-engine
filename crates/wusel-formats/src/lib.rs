@@ -15,6 +15,7 @@ pub mod install;
 pub mod landtex;
 pub mod libarchive;
 pub mod map;
+pub mod own;
 pub mod reader;
 pub mod sound;
 mod sound_ids;

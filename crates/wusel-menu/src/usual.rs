@@ -23,7 +23,11 @@ use wusel_ui::{
 
 /// A skin that does not have to arrange everything: pages it leaves out, and
 /// those it leaves something out of, stand as this module says.
-pub struct Usual(pub Rc<dyn Skin>);
+///
+/// The second: where its pictures come from, if somebody keeps them.
+pub struct Usual(pub Rc<dyn Skin>, pub Option<Pictures>);
+
+pub type Pictures = Box<dyn Fn() -> Vec<(String, Image)>>;
 
 impl Skin for Usual {
     fn theme(&self) -> &Theme {
@@ -72,7 +76,7 @@ impl Skin for Usual {
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
-        self.0.pictures()
+        self.1.as_ref().map_or_else(|| self.0.pictures(), |kept| kept())
     }
 }
 

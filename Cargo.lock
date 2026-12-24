@@ -4625,7 +4625,6 @@ dependencies = [
  "arboard",
  "bincode",
  "bytemuck",
- "cpal",
  "encoding_rs",
  "env_logger",
  "flate2",
@@ -4676,6 +4675,8 @@ dependencies = [
  "wusel-play-s2",
  "wusel-play-s3",
  "wusel-play-wl",
+ "wusel-players",
+ "wusel-portraits",
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
@@ -4709,6 +4710,7 @@ dependencies = [
  "thiserror 2.0.21",
  "winreg",
  "wusel-lzhl",
+ "wusel-players",
 ]
 
 [[package]]
@@ -4746,6 +4748,7 @@ version = "0.5.0"
 dependencies = [
  "png",
  "thiserror 2.0.21",
+ "wusel-players",
 ]
 
 [[package]]
@@ -4771,6 +4774,7 @@ dependencies = [
  "thiserror 2.0.21",
  "wusel-formats",
  "wusel-layout",
+ "wusel-players",
  "wusel-script",
  "wusel-stats",
 ]
@@ -4878,6 +4882,7 @@ dependencies = [
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-lzhl",
+ "wusel-players",
 ]
 
 [[package]]
@@ -4913,6 +4918,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-map",
+ "wusel-players",
  "wusel-share",
 ]
 
@@ -4941,6 +4947,7 @@ dependencies = [
  "wusel-mind",
  "wusel-net",
  "wusel-options",
+ "wusel-players",
  "wusel-s2",
  "wusel-s3",
  "wusel-share",
@@ -5043,6 +5050,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",
+ "wusel-players",
  "wusel-s2",
  "wusel-ui-s2",
  "wusel-view-s2",
@@ -5063,6 +5071,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-looks",
+ "wusel-players",
  "wusel-s3",
  "wusel-sound",
  "wusel-ui-s3",
@@ -5081,9 +5090,38 @@ dependencies = [
  "wusel-formats-wl",
  "wusel-gpu",
  "wusel-input",
+ "wusel-players",
  "wusel-s2",
  "wusel-view-wl",
  "wusel-wl",
+]
+
+[[package]]
+name = "wusel-players"
+version = "0.5.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "wusel-portraits"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "png",
+ "wusel-drawings",
+ "wusel-formats",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-formats-wl",
+ "wusel-game",
+ "wusel-looks",
+ "wusel-match",
+ "wusel-s2",
+ "wusel-s3",
+ "wusel-view-s2",
+ "wusel-view-s3",
 ]
 
 [[package]]
@@ -5097,6 +5135,7 @@ dependencies = [
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-layout",
+ "wusel-players",
  "wusel-stats",
 ]
 
@@ -5110,6 +5149,7 @@ dependencies = [
  "thiserror 2.0.21",
  "wusel-formats-s3",
  "wusel-layout",
+ "wusel-players",
  "wusel-stats",
 ]
 
@@ -5224,6 +5264,7 @@ dependencies = [
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]
@@ -5250,6 +5291,7 @@ dependencies = [
  "wusel-drawings",
  "wusel-formats-s2",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]
@@ -5264,6 +5306,7 @@ dependencies = [
  "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]
@@ -5277,6 +5320,7 @@ dependencies = [
  "wgpu",
  "wusel-formats-wl",
  "wusel-gpu",
+ "wusel-players",
  "wusel-s2",
  "wusel-wl",
 ]

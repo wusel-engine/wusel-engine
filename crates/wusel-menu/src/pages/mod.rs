@@ -4,6 +4,7 @@
 
 mod campaigns;
 mod editor;
+mod everybody;
 mod files;
 pub(crate) mod free;
 mod generator;
@@ -19,6 +20,7 @@ mod rest;
 mod saves;
 mod sheets;
 mod start;
+mod repeat;
 mod starts;
 
 use crate::{
@@ -59,6 +61,8 @@ pub struct Pages {
     pub credits: List,
     /// Table of the statistics after a match.
     pub table: usize,
+    /// The players whose curves somebody picked out of a crowd.
+    pub curves: Option<Vec<u8>>,
 }
 
 /// A list with a search: what is chosen, and what somebody looks at.

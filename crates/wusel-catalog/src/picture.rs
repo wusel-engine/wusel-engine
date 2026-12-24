@@ -35,10 +35,16 @@ fn ground_of(path: &Path) -> Result<Ground, String> {
 /// The whole land without empty borders, its longer side so many pixels: a picture to point at
 /// ([`crate::Layout`]).
 pub fn whole(path: &Path, most: u32) -> Result<Picture, String> {
-    let ground = ground_of(path)?;
-    let (most, aspect) = (most.clamp(1, MAX_SIZE) as f32, ground.aspect());
-    let (w, h) = if aspect > 1.0 { (most, most / aspect) } else { (most * aspect, most) };
-    Ok(ground.picture(w.round() as u32, h.round() as u32))
+    Ok(ground_of(path)?.whole(most))
+}
+
+impl Ground {
+    /// All of it without empty borders, see [`whole`].
+    pub fn whole(&self, most: u32) -> Picture {
+        let (most, aspect) = (most.clamp(1, MAX_SIZE) as f32, self.aspect());
+        let (w, h) = if aspect > 1.0 { (most, most / aspect) } else { (most * aspect, most) };
+        self.picture(w.round() as u32, h.round() as u32)
+    }
 }
 
 type Rgb = [f32; 3];

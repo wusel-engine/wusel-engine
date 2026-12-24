@@ -191,7 +191,12 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
         people.push(1);
     } else {
         s.goods = 1 + rng.below(3) as u8;
-        let most = [1, 2, 4, 32][rng.below(4)];
+        // the map several times: more players than any map has
+        if rng.percent(20) && s.repeat.size.0.max(s.repeat.size.1) <= 256 {
+            s.set_repeat(1 + rng.below(4) as u16, 1 + rng.below(3) as u16, rng.percent(50));
+            text += &format!(" {} x {}", s.repeat.across, s.repeat.down);
+        }
+        let most = [1, 2, 4, 32, 250][rng.below(5)];
         for player in 1..=s.places.len() as u8 {
             if usize::from(player) > most && rng.percent(90) {
                 s.set_closed(player, true);
@@ -262,6 +267,7 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
     }
     let seed = rng.next();
     println!("{text}");
+    let map = if s.repeat.is_once() { map } else { map.repeated(&s.repeat)? };
     let game = s.begin(&map, Some(&path), &book, seed)?;
     Ok(Plan { text, game, book, people })
 }

@@ -2,7 +2,7 @@
 //! settler, ship or vehicle, or with a place, whatever the main view shows. Only windows
 //! that are high enough have it.
 
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::grid::Pos;
 
 use super::{landscape, vehicle_at, Camera, Gpu, Scene};
@@ -18,7 +18,7 @@ pub struct Window {
     pub at: [f32; 2],
     pub zoom: f32,
     /// Who it stays with: id and unique number.
-    pub follows: Option<(u16, u32)>,
+    pub follows: Option<(Id, u32)>,
     /// The next click on the map chooses what it shows.
     pub choosing: bool,
 }

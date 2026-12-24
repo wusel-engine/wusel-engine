@@ -81,7 +81,7 @@ impl Game {
             .count();
         let free = self
             .entities
-            .iter()
+            .of(owner)
             .filter(|e| {
                 e.alive
                     && e.owner == owner

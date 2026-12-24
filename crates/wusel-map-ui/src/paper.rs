@@ -137,6 +137,10 @@ impl Paper {
         options.into_iter().map(|o| o.0).filter(can).collect()
     }
 
+    pub fn symmetry(&self, word: &str) -> Option<Images> {
+        symmetry(&self.grid, word)
+    }
+
     pub fn set_mirror(&mut self, word: &'static str) {
         if let Some(images) = symmetry(&self.grid, word) {
             (self.mirror, self.images) = (word, images);

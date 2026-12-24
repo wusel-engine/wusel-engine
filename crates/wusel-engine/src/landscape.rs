@@ -174,11 +174,17 @@ fn vertex_colours(land: &Landscape, x: u32, y: u32) -> ([f32; 3], [f32; 3]) {
 /// Cells per chunk side.
 const CHUNK: u32 = 64;
 
+/// So many chunks are ready at once, as many as a map of 1024×1024 has (about
+/// a megabyte each). Larger land is built where somebody looks.
+const KEPT: usize = 256;
+
 struct Chunk {
-    vbuf: wgpu::Buffer,
-    count: u32,
+    /// The triangles and their number; `None`: not built, or put away.
+    mesh: Option<(wgpu::Buffer, u32)>,
     /// World-pixel bounds (x0, y0, x1, y1).
     bounds: [f32; 4],
+    /// When it was last in view, as [`LandscapeMesh::time`] counts.
+    seen: u64,
 }
 
 /// The landscape in 64×64-cell chunks: only changed chunks are rebuilt and
@@ -195,6 +201,21 @@ pub struct LandscapeMesh {
     dirty: Vec<bool>,
     /// Per chunk: scanned by the previous update (in or next to the view).
     near: Vec<bool>,
+    /// Counts the views.
+    time: u64,
+}
+
+/// What a chunk takes up, without its triangles.
+fn chunk_bounds(land: &Landscape, cx: u32, cy: u32) -> [f32; 4] {
+    let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    let end = |c: u32, side: u32| ((c + 1) * CHUNK).min(side.saturating_sub(1));
+    for y in cy * CHUNK..=end(cy, land.h) {
+        for x in cx * CHUNK..=end(cx, land.w) {
+            let [px, py] = point_pos(x, y, land.tile(x, y).height);
+            bounds = [bounds[0].min(px), bounds[1].min(py), bounds[2].max(px), bounds[3].max(py)];
+        }
+    }
+    bounds
 }
 
 fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chunk {
@@ -235,19 +256,21 @@ fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chun
         },
         usage: wgpu::BufferUsages::VERTEX,
     });
-    Chunk {
-        vbuf,
-        count: verts.len() as u32,
-        bounds,
-    }
+    Chunk { mesh: Some((vbuf, verts.len() as u32)), bounds, seen: 0 }
 }
 
 impl LandscapeMesh {
     pub fn new(device: &wgpu::Device, land: Landscape) -> Self {
         let per_row = land.w.div_ceil(CHUNK);
-        let chunks = (0..per_row * land.h.div_ceil(CHUNK))
-            .map(|i| chunk_mesh(device, &land, i % per_row, i / per_row))
-            .collect::<Vec<_>>();
+        let count = per_row * land.h.div_ceil(CHUNK);
+        let chunk = |i: u32| {
+            let (cx, cy) = (i % per_row, i / per_row);
+            match count as usize <= KEPT {
+                true => chunk_mesh(device, &land, cx, cy),
+                false => Chunk { mesh: None, bounds: chunk_bounds(&land, cx, cy), seen: 0 },
+            }
+        };
+        let chunks = (0..count).map(chunk).collect::<Vec<_>>();
         let n = chunks.len();
         Self {
             chunks,
@@ -256,6 +279,7 @@ impl LandscapeMesh {
             scanned: vec![UNSCANNED; n],
             dirty: vec![false; n],
             near: vec![false; n],
+            time: 0,
         }
     }
 
@@ -325,12 +349,21 @@ impl LandscapeMesh {
     }
 
     fn rebuild_these(&mut self, device: &wgpu::Device, which: &[bool]) {
-        for i in 0..self.chunks.len() {
-            if which[i] && self.dirty[i] {
+        self.time += 1;
+        for i in (0..self.chunks.len()).filter(|&i| which[i]) {
+            if self.dirty[i] || self.chunks[i].mesh.is_none() {
                 self.dirty[i] = false;
                 let (cx, cy) = (i as u32 % self.per_row, i as u32 / self.per_row);
                 self.chunks[i] = chunk_mesh(device, &self.land, cx, cy);
             }
+            self.chunks[i].seen = self.time;
+        }
+        let kept = self.chunks.iter().filter(|c| c.mesh.is_some()).count();
+        if kept > KEPT {
+            // those nobody has seen for the longest time go first
+            let mut old: Vec<usize> = (0..self.chunks.len()).filter(|&i| !which[i] && self.chunks[i].mesh.is_some()).collect();
+            old.sort_unstable_by_key(|&i| self.chunks[i].seen);
+            old.into_iter().take(kept - KEPT).for_each(|i| self.chunks[i].mesh = None);
         }
     }
 }
@@ -620,17 +653,9 @@ impl LandscapePipeline {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, self.fine.as_ref().map_or(&self.plain, |f| &f.1), &[]);
         for c in &mesh.chunks {
-            let b = c.bounds;
-            if c.count == 0
-                || b[2] < visible[0]
-                || b[0] > visible[2]
-                || b[3] < visible[1]
-                || b[1] > visible[3]
-            {
-                continue;
-            }
-            pass.set_vertex_buffer(0, c.vbuf.slice(..));
-            pass.draw(0..c.count, 0..1);
+            let Some((vbuf, count)) = c.mesh.as_ref().filter(|m| m.1 > 0 && overlaps(c.bounds, visible)) else { continue };
+            pass.set_vertex_buffer(0, vbuf.slice(..));
+            pass.draw(0..*count, 0..1);
         }
     }
 }

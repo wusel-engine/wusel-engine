@@ -297,6 +297,11 @@ pub(crate) enum VWalk {
     Failed,
 }
 
+/// Whether a tribe's war machines need no ammunition: each shot costs mana.
+pub fn shoots_with_mana(tribe: u8) -> bool {
+    tribe == 1 || crate::folk::get(tribe).is_some_and(|f| f.ammo.is_none())
+}
+
 fn is_water_cell(g: &Game, i: usize) -> bool {
     ground::is_water(g.world.ground[i]) && g.world.deco[i] == 0
 }
@@ -330,7 +335,7 @@ impl Game {
             0 => Some(crate::ids::good::AMMO),
             2 => Some(17), // GOOD_GUNPOWDER
             4 => Some(40), // GOOD_EXPLOSIVEARROW
-            _ => None,
+            _ => crate::folk::get(tribe)?.ammo,
         }
     }
 
@@ -349,7 +354,7 @@ impl Game {
         let Some(v) = self.entities.vehicle(id) else {
             return 0;
         };
-        if e.tribe == 1 {
+        if shoots_with_mana(e.tribe) {
             let mana = self
                 .players
                 .get(e.owner.saturating_sub(1) as usize)
@@ -557,7 +562,7 @@ impl Game {
                 if self.world.inside(c) {
                     let j = self.world.idx(c);
                     if self.world.map_obj[j] == 0 {
-                        self.world.map_obj[j] = d as u16 + 1;
+                        self.world.map_obj[j] = Id::from(d) + 1;
                     }
                 }
             }
@@ -577,7 +582,7 @@ impl Game {
                 let c = pos.step(d);
                 if self.world.inside(c) {
                     let j = self.world.idx(c);
-                    if self.world.map_obj[j] == d as u16 + 1 {
+                    if self.world.map_obj[j] == Id::from(d) + 1 {
                         self.world.map_obj[j] = 0;
                     }
                 }
@@ -1175,7 +1180,7 @@ impl Game {
             } else {
                 (15, "WheelerRepairRate")
             };
-            let near = self.entities.iter().any(|b| {
+            let near = self.entities.of(owner).any(|b| {
                 b.alive
                     && b.owner == owner
                     && b.pos.dist(pos) <= range
@@ -1206,7 +1211,7 @@ impl Game {
         let piles: Vec<Id> = if is_ship(v.vtype) {
             // the ammunition pile of an own shipyard of the same tribe within 20
             self.entities
-                .iter()
+                .of(owner)
                 .filter(|b| {
                     b.alive
                         && b.owner == owner
@@ -1436,12 +1441,12 @@ impl Game {
             2
         } else {
             match tribe {
-                0 => 5,
-                1 => 9,
+                0 | crate::folk::EGYPTIANS | crate::folk::ROMANS_3 => 5,
+                1 | crate::folk::AMAZONS => 9,
                 _ => 13,
             }
         };
-        if tribe == 1 {
+        if shoots_with_mana(tribe) {
             let cost = self.viking_shot_cost();
             if let Some(p) = self.player_mut(owner) {
                 p.mana = p.mana.saturating_sub(cost);
@@ -1449,7 +1454,7 @@ impl Game {
         }
         let tuid = self.entities.get(target).map_or(0, |t| t.uid);
         let vm = self.entities.vehicle_mut(id).unwrap();
-        if tribe != 1 {
+        if !shoots_with_mana(tribe) {
             vm.ammo = vm.ammo.saturating_sub(1);
         }
         let turn = if tpos != pos {

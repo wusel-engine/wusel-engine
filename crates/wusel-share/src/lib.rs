@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Presets, recipes of maps and player-made computer players as a line of text
-//! to paste into a chat: `WuselPreset2-…`, `WuselMap2-…`, `WuselAi2-…`.
+//! to paste into a chat: `WuselPreset3-…`, `WuselMap2-…`, `WuselAi2-…`.
 //!
 //! The text has a prefix that says what it is, and then in base64 (without
 //! padding: nothing that chats take for formatting) the length and checksum of
 //! what follows, and compressed JSON. Since version 2 the compression knows the usual words
-//! and values beforehand (`words/*-2.json`), so a code says little more than what is unusual in it.
+//! and values beforehand (`words/*.json`), so a code says little more than what is unusual in it.
 //!
 //! This crate knows nothing about the content. These rules keep old codes
 //! working while the engine changes. Follow them in whatever is shared:
@@ -19,7 +19,7 @@
 //!   it did not exist, not today's default.
 //! - A name that has to change stays readable (a table of old names).
 //! - The files in `words/` never change once a release has written codes with them. When they are far
-//!   behind what is shared, a new [`VERSION`] gets new ones, beside the old.
+//!   behind what is shared, a new version of that [`Kind`] gets new ones, beside the old.
 //!
 //! ```
 //! use serde_json::json;
@@ -57,20 +57,27 @@ impl Kind {
         }
     }
 
+    /// Of the packing, not of the content: raise it only if [`find`] could not
+    /// unpack the new one, or for new words.
+    fn version(self) -> u32 {
+        match self {
+            Kind::Preset => 3,
+            Kind::Map | Kind::Ai => 2,
+        }
+    }
+
     /// What the compression of a version knows beforehand.
     fn words(self, version: u32) -> &'static [u8] {
         match (version, self) {
             (0 | 1, _) => &[],
-            (_, Kind::Preset) => include_bytes!("../words/preset-2.json"),
+            (2, Kind::Preset) => include_bytes!("../words/preset-2.json"),
+            (_, Kind::Preset) => include_bytes!("../words/preset-3.json"),
             (_, Kind::Map) => include_bytes!("../words/map-2.json"),
             (_, Kind::Ai) => include_bytes!("../words/ai-2.json"),
         }
     }
 }
 
-/// Of the packing, not of the content: raise it only if [`find`] could not
-/// unpack the new one.
-const VERSION: u32 = 2;
 const NAME: &str = "Wusel";
 const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// Far more than anybody has settings.
@@ -111,11 +118,11 @@ impl std::error::Error for Error {}
 pub fn encode(kind: Kind, engine: &str, data: &impl Serialize) -> String {
     // what cannot be written as JSON is a mistake in the program, not in the data
     let data = serde_json::to_value(data).expect("settings are plain data");
-    let packed = pack(json!({ "engine": engine, "data": data }).to_string().as_bytes(), kind.words(VERSION));
+    let packed = pack(json!({ "engine": engine, "data": data }).to_string().as_bytes(), kind.words(kind.version()));
     let mut bytes = (packed.len() as u32).to_le_bytes().to_vec();
     bytes.extend(crc32(&packed).to_le_bytes());
     bytes.extend(packed);
-    format!("{NAME}{}{VERSION}-{}", kind.word(), base64(&bytes))
+    format!("{NAME}{}{}-{}", kind.word(), kind.version(), base64(&bytes))
 }
 
 /// The first code in a text, whatever stands around it. Line breaks and
@@ -147,7 +154,7 @@ fn read(rest: &str) -> Result<Shared, Error> {
     if word.is_empty() || word.len() > 20 {
         return Err(Error::None);
     }
-    let kind = Kind::ALL.into_iter().find(|k| k.word() == word).filter(|_| version <= VERSION).ok_or(Error::Newer)?;
+    let kind = Kind::ALL.into_iter().find(|k| k.word() == word).filter(|k| version <= k.version()).ok_or(Error::Newer)?;
 
     let mut letters = body
         .chars()
@@ -276,7 +283,7 @@ mod tests {
     #[test]
     fn in_a_chat() {
         let text = encode(Kind::Preset, "1", &sample(300));
-        assert!(text.starts_with("WuselPreset2-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
+        assert!(text.starts_with("WuselPreset3-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
         // broken into quoted lines, followed at once by more words
         let lines: Vec<String> = text.as_bytes().chunks(60).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
         let message = format!("Wusel Engine is fun, WuselBla-bla: ```\n{}``` have fun", lines.concat());
@@ -326,12 +333,13 @@ mod tests {
     fn the_words_stay() {
         let sums = Kind::ALL.map(|k| crc32(k.words(2)));
         assert_eq!(sums, [0x60e3_8a14, 0x0980_5bf2, 0xe94a_67c6], "{sums:x?}");
+        assert_eq!(crc32(Kind::Preset.words(3)), 0x3a39_1375);
     }
 
     #[test]
     fn known_words_cost_nothing() {
         for kind in Kind::ALL {
-            let words = kind.words(VERSION);
+            let words = kind.words(kind.version());
             assert!(words.len() < 32_000, "{kind:?}: nobody can look back farther");
             for text in [&words[words.len() / 3..], b"something else entirely", b""] {
                 assert_eq!(unpack(&pack(text, words), words).as_deref(), Some(text));

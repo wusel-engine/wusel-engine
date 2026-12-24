@@ -11,6 +11,7 @@
 use crate::look::{Ground, NatureInfo};
 use crate::scene::{Player, Edges, Fog, Land, Scene, What, neighbour};
 use wusel_formats_s2::bob::Direction;
+use wusel_players::Numbers;
 
 /// How much wider than the picture's pixels the small map is on the screen: a
 /// triangle is as wide as it is high in the picture, but not on the land.
@@ -24,11 +25,13 @@ pub struct Layers {
     /// Buildings.
     pub houses: bool,
     pub roads: bool,
+    /// Everybody's number in their country, if countries are shown.
+    pub numbers: bool,
 }
 
 impl Default for Layers {
     fn default() -> Self {
-        Self { territory: true, houses: true, roads: true }
+        Self { territory: true, houses: true, roads: true, numbers: false }
     }
 }
 
@@ -149,6 +152,8 @@ impl<'a> Painter<'a> {
 /// the edges of a leaning map is transparent.
 pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
     let land = &scene.land;
+    let (across, down) = size(land);
+    let mut numbers = Numbers::new(across, down, land.edges == Edges::Joined);
     let painter = Painter::new(scene, ground, layers);
     let (width, height) = (land.width as usize, land.height as usize);
     let margin = margin(land);
@@ -166,6 +171,9 @@ pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
                     }
                 };
                 let pixel = y * row + column;
+                if triangle == 0 && land.fog[y * width + x] != Fog::Unseen {
+                    numbers.add(land.owners[y * width + x], column as u32, y as u32);
+                }
                 let mut color = match painter.color(x, y, triangle, pixel) {
                     None => [0; 3],
                     Some((color, None)) => color,
@@ -181,7 +189,15 @@ pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
             }
         }
     }
+    if layers.numbers && layers.territory {
+        numbers.write(&mut out, |n| color_of(scene, n));
+    }
     out
+}
+
+fn color_of(scene: &Scene, player: u8) -> [u8; 3] {
+    let known = usize::from(player).checked_sub(1).and_then(|p| scene.players.get(p));
+    known.map_or([128; 3], |p| p.color)
 }
 
 /// The small map as the original draws it: stretched to `side` pixels in both directions, with
@@ -190,6 +206,7 @@ pub fn draw_square(scene: &Scene, ground: &Ground, layers: Layers, side: u32) ->
     let land = &scene.land;
     let painter = Painter::new(scene, ground, layers);
     let mut out = Vec::with_capacity((side * side * 4) as usize);
+    let mut numbers = Numbers::new(side, side, land.edges == Edges::Joined);
     for py in 0..side {
         for px in 0..side {
             let (x, y) = ((px * land.width as u32 / side) as usize, (py * land.height as u32 / side) as usize);
@@ -200,7 +217,14 @@ pub fn draw_square(scene: &Scene, ground: &Ground, layers: Layers, side: u32) ->
                 Some((color, _)) => color,
             };
             out.extend([color[0], color[1], color[2], 255]);
+            let node = land.index(x as u16, y as u16);
+            if land.fog[node] != Fog::Unseen {
+                numbers.add(land.owners[node], px, py);
+            }
         }
+    }
+    if layers.numbers && layers.territory {
+        numbers.write(&mut out, |n| color_of(scene, n));
     }
     out
 }

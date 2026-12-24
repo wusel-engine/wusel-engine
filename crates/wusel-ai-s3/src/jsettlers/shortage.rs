@@ -5,6 +5,7 @@
 //! The original goes through its list, whatever happens in the meantime. When its miners have
 //! nothing to eat, or when all picks are gone before the first mine, it never gets any weapons.
 
+use super::iron::best_food;
 use super::{EASY, Mind, Scene};
 use std::collections::BTreeMap;
 use wusel_ai::s3::Known;
@@ -49,6 +50,7 @@ impl Mind {
             match r.why_idle(b.id) {
                 Some(Idle::NoGoods(goods)) => lacks.extend(goods),
                 // the slaughterhouse needs too much for being the first
+                Some(Idle::Hungry(_)) if self.fixes.right_food => lacks.extend(self.missing_food(s, kind)),
                 Some(Idle::Hungry(_)) => lacks.extend([Good::Fish, Good::Bread]),
                 // it makes enough, or it will soon
                 Some(Idle::NoRoom(_) | Idle::NoWorker { .. } | Idle::NoOrders) => return,
@@ -87,6 +89,7 @@ impl Mind {
         let is_short = c.finished[Weaponsmith] == 0 || !shortage.is_empty();
         // they would take the corn or the food others need more
         let is_waste = match kind {
+            PigFarm if self.fixes.right_food => c.all[PigFarm] > 0 && shortage.contains(&Farm),
             PigFarm | Brewery => shortage.contains(&Farm) || is_hungry(s),
             GoldMine | GemsMine => is_short,
             _ => false,
@@ -120,7 +123,12 @@ impl Mind {
     /// building sites are fine: they come first.
     pub(super) fn share_alike(&self, s: &Scene, commands: &mut Vec<Command>) {
         let Some(partition) = s.v.reader().partition(s.census.base) else { return };
-        for &good in Good::droppable().iter().filter(|g| !matches!(g, Good::Plank | Good::Stone | Good::Trunk)) {
+        let is_shared = |good: &&Good| match good {
+            Good::Plank | Good::Stone | Good::Trunk => false,
+            Good::Bread | Good::Meat | Good::Fish => !self.fixes.right_food,
+            _ => true,
+        };
+        for &good in Good::droppable().iter().filter(is_shared) {
             let shares = partition.settings.distribution(good).into_iter().flat_map(|shares| shares.iter());
             let set = |(building, _)| Command::SetShare { at: s.census.center, good, building, share: FULL };
             commands.extend(shares.filter(|s| s.1 != FULL).map(set));
@@ -157,9 +165,9 @@ pub fn is_hungry(s: &Scene) -> bool {
 }
 
 /// Without a word a smith makes the tools most people wait for. But the mines come first, for
-/// without them there will be no iron for the next tool, and then what miners eat. `farms`: so many
-/// there may be.
-pub fn order_tools(s: &Scene, farms: u32, commands: &mut Vec<Command>) {
+/// without them there will be no iron for the next tool, and then what miners eat. `first_farms`: so
+/// many come before all food, `farms`: so many there may be.
+pub fn order_tools(s: &Scene, first_farms: u32, farms: u32, commands: &mut Vec<Command>) {
     let (c, r) = (s.census, s.v.reader());
     let Some(partition) = r.partition(c.base) else { return };
     let Some(smith) = c.of(Toolsmith).find(|b| b.is_occupied()) else { return };
@@ -170,6 +178,7 @@ pub fn order_tools(s: &Scene, farms: u32, commands: &mut Vec<Command>) {
     let wanted = [
         (Good::Pick, [CoalMine, IronMine].into_iter().any(|mine| waits(mine) || is_first(mine))),
         (Good::Hammer, waits(Weaponsmith)),
+        (Good::Scythe, c.all[Farm] < first_farms),
         (Good::FishingRod, hungry && (fishers > 0 || s.home.fish.len() > 100)),
         (Good::Scythe, hungry && c.all[Farm] < farms),
     ];

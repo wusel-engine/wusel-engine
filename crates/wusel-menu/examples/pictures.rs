@@ -12,7 +12,7 @@ use std::{error::Error, fs, path::PathBuf};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
 use wusel_menu::{KINDS, sample};
-use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer};
+use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer, ui::What};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     r.set(&gpu.device, &gpu.queue, id("live"), live.w, live.h, &live.rgba);
     // pages, and sheets over them; `mind` comes from outside
     let scenes = KINDS.into_iter().filter(|k| !["mind"].contains(k));
-    let scenes: Vec<&str> = scenes.chain(["seat", "tribe", "question", "typing"]).collect();
+    let scenes: Vec<&str> = scenes.chain(["seat", "tribe", "everybody", "curves", "question", "typing"]).collect();
     for (size, screen) in screens() {
         for (skin, language) in SKINS.iter().flat_map(|s| LANGUAGES.map(|l| (*s, l))) {
             let name = format!("choosing-land-{skin}-{size}-{language}");
@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 render_to_png(&gpu, format, size, &out.join(format!("{name}.png")), |view, _, _| draw(&gpu, &r, view))?;
             }
             for scene in &scenes {
-                for world in ["full", "empty", "room"] {
+                for world in ["full", "empty", "room", "crowd"] {
                     let name = format!("{scene}-{world}-{skin}-{size}-{language}");
                     if !filter.iter().all(|f| name.contains(f.as_str())) {
                         continue;
@@ -50,6 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let make = match world {
                         "full" => sample::full,
                         "empty" => sample::empty,
+                        "crowd" => sample::crowd_world,
                         _ => sample::room_world,
                     };
                     let mut d = Desk::new(skin, language, screen, make());
@@ -106,6 +107,14 @@ fn show(d: &mut Desk, scene: &str) {
         "seat" | "tribe" => {
             d.show("free");
             d.click(if scene == "seat" { "who:2" } else { "tribe:2" });
+        }
+        "everybody" => {
+            d.show("free");
+            behind(d, "everybody");
+        }
+        "curves" => {
+            d.show("result");
+            d.say("table", What::Choose(3));
         }
         "question" => {
             d.show("saves");

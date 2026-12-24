@@ -10,7 +10,7 @@ pub use wusel_layout::{History, Layout};
 
 /// The number of the layout that [`crate::state::State::save`] writes. Raise it when a stored type
 /// changes.
-pub const SAVE_FORMAT: u32 = 2;
+pub const SAVE_FORMAT: u32 = 3;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -22,15 +22,23 @@ macro_rules! layout {
 pub static HISTORY: History = History {
     root: "State",
     current: SAVE_FORMAT,
-    layouts: &[layout!(2, "0.4.350 –", "2.json"), layout!(1, "0.4.0 – 0.4.205", "1.json")],
+    layouts: &[
+        layout!(3, "0.5.0 –", "3.json"),
+        layout!(2, "0.4.350 – 0.4.357", "2.json"),
+        layout!(1, "0.4.0 – 0.4.205", "1.json"),
+    ],
     renames: &[],
 };
 
 /// Fix-ups of a converted state whose new fields need more than their zero value; `from` is the
 /// format it was written in. Keep each step, oldest first, so that a save of any age goes
 /// through all of them.
-pub fn upgrade(_state: &mut crate::state::State, from: u32) {
+pub fn upgrade(state: &mut crate::state::State, from: u32) {
     debug_assert!(from <= HISTORY.current);
+    if from < 3 {
+        // What the players know of the land is kept in pieces.
+        state.players.iter_mut().for_each(|p| p.into_pieces());
+    }
 }
 
 #[cfg(test)]

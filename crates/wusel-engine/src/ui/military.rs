@@ -3,7 +3,7 @@
 
 use super::{Context, Ui, UiEvent, guise::Shown, label_right, labels_below};
 use wusel_formats::guidat::Control;
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::military::{TowerOp, warrior_type, wt};
 
@@ -28,7 +28,7 @@ pub(super) fn soldier_of(tribe: u8, name: &str) -> Option<(u16, u8)> {
                 1 => 38,
                 2 => 41,
                 4 => 61,
-                _ => return None,
+                _ => wusel_game::folk::get(tribe)?.fighter,
             };
             (base, 6)
         }
@@ -210,7 +210,7 @@ impl Ui {
     /// the ground spots (swordsmen); per kind the occupants, then soldiers
     /// on the way (image 159), then wanted ones (158), the rest hidden.
     /// Bars 979–998 show the occupants' health.
-    pub(super) fn update_tower(&mut self, g: &Game, id: u16) {
+    pub(super) fn update_tower(&mut self, g: &Game, id: Id) {
         let tower = g.mil.towers.get(&id);
         let wish = tower.map_or([0u8; 2], |t| t.wish);
         // per kind (0 ground/swordsmen, 1 top/bowmen): occupants in spot order
@@ -274,7 +274,7 @@ impl Ui {
         self.snap.tower_wish = wish;
     }
 
-    pub(super) fn tower_action(&mut self, id: u16, k: &Control) -> Option<UiEvent> {
+    pub(super) fn tower_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {
         let op = match self.tname(k.tooltip) {
             "GUI_CT_FULL_TT" => TowerOp::Fill,
             "GUI_CT_EMPTY_TT" => TowerOp::ReleaseAllButOne,
@@ -369,7 +369,8 @@ mod tests {
 /// Occupant image of a soldier type on the military building page, by the
 /// local player's tribe.
 fn soldier_image(tribe: u8, stype: u16) -> Option<u16> {
-    let col = match tribe {
+    let stype = wusel_game::folk::moves_like(stype);
+    let col = match wusel_game::folk::kin(tribe) {
         0 => 0,
         1 => 1,
         2 => 2,

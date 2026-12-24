@@ -10,6 +10,7 @@ use crate::ids::good;
 use crate::military::{bt, level, warrior_type, wt};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Agents of a normal sector AI, in the order they are added.
 pub mod ag {
@@ -31,6 +32,9 @@ pub mod ag {
 const AGENT_DELAYS: [u32; 13] = [100, 5, 10, 100, 100, 37, 100, 100, 250, 100, 100, 100, 150];
 const AGENT_COST: u32 = 256;
 const BUDGET: u32 = 511;
+
+/// A unit on the land: where, whose, its weight and settler type.
+pub(crate) type UnitThere = (Pos, u8, i32, u16);
 
 const SQUAD_MIN_FIGHTERS: usize = 10;
 const SQUAD_MIN_EXTRA: usize = 2;
@@ -453,8 +457,12 @@ impl MilAi {
 
     // --------------------------------------------------------------- evaluation
 
-    /// All units as (pos, owner, weight, stype).
-    pub(super) fn units(g: &Game) -> Vec<(Pos, u8, i32, u16)> {
+    /// All units, for all computer players that ask in this tick.
+    pub(super) fn units(g: &Game) -> Arc<Vec<UnitThere>> {
+        g.ai.units.get_or_init(|| Arc::new(Self::look_for_units(g))).clone()
+    }
+
+    fn look_for_units(g: &Game) -> Vec<UnitThere> {
         let mut v = Vec::new();
         for (&id, u) in &g.mil.units {
             if u.inside || u.recruit.is_some() {
@@ -473,7 +481,7 @@ impl MilAi {
         v
     }
 
-    pub(super) fn influence(units: &[(Pos, u8, i32, u16)], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
+    pub(super) fn influence(units: &[UnitThere], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
         units
             .iter()
             .filter(|u| f(u.1))
@@ -487,14 +495,9 @@ impl MilAi {
     /// Defence evaluation, about 5 towers per run.
     fn defence_eval(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let sector = Self::sector(g, pa);
-        let towers: Vec<(Id, u32, Pos)> = g
-            .mil
-            .towers
-            .iter()
-            .filter_map(|(&id, t)| {
-                let e = g.entities.get(id)?;
-                (e.alive && e.owner == player && e.uid == t.uid).then_some((id, e.uid, e.pos))
-            })
+        let towers: Vec<(Id, u32, Pos)> = own_towers(g, player)
+            .into_iter()
+            .filter_map(|(id, uid)| Some((id, uid, g.entities.get(id)?.pos)))
             .filter(|&(id, _, _)| {
                 Self::ensign(g, id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector)
             })
@@ -1026,7 +1029,7 @@ impl MilAi {
         let mut special = 0;
         if pa.level != 1 && sw > 10 && (ev.specialists as i64) < (sw + bw) / 8 {
             special = (g.rng.next() & 3) as i64 + 1;
-            if tribe == 0 {
+            if matches!(tribe, 0 | crate::folk::ROMANS_3) {
                 swords += special;
                 special = 0;
                 self.want_specialists = true;
@@ -1120,11 +1123,11 @@ impl MilAi {
                 }
                 parity = !parity;
                 match tribe {
-                    1 | 2 | 4 => {
+                    _ if crate::production::special_weapon(tribe).is_some() => {
                         want[6] = 12;
                         want[7] = 4;
                     }
-                    0 if self.want_specialists => {
+                    0 | crate::folk::ROMANS_3 if self.want_specialists => {
                         want[6] = 1;
                         want[7] = 1;
                         want[8] = 1;
@@ -1577,6 +1580,77 @@ impl MilAi {
         }
     }
 
+    /// Where at least six own soldiers stand idle, too far from `at` to come in time: most of them.
+    fn help_from(g: &Game, player: u8, at: Pos) -> Option<Pos> {
+        let idle = g.mil.units.iter().filter(|(_, u)| !u.inside && u.recruit.is_none() && u.target == 0);
+        let far: Vec<Pos> = idle
+            .filter_map(|(&id, u)| g.entities.get(id).filter(|e| e.alive && e.uid == u.uid && e.owner == player))
+            .filter(|e| g.entities.settler(e.id).is_some_and(|s| is_fighter(s.stype)) && e.pos.dist(at) > 30)
+            .map(|e| e.pos)
+            .collect();
+        let around = |c: Pos| far.iter().filter(|p| p.dist(c) <= 8).count();
+        let best = far.iter().map(|&c| (around(c), std::cmp::Reverse((c.x, c.y)), c)).max_by_key(|b| (b.0, b.1))?;
+        (best.0 >= 6).then_some(best.2)
+    }
+
+    /// The spell of a priest whose tribe has a table: each of the three for
+    /// the fight that the mana is there for is as likely as the others and as
+    /// none, if there is somebody it is good for.
+    fn folk_spell(
+        g: &mut Game,
+        player: u8,
+        tribe: u8,
+        at: Pos,
+        units: &[(Id, Pos, u8, u16)],
+        allowed: [bool; 3],
+    ) -> Option<(u8, Pos)> {
+        use crate::folk::Effect;
+        use crate::magic::spell;
+        let foes: Vec<bool> = (0..=crate::MAX_PLAYERS as u8).map(|o| g.enemies(player, o)).collect();
+        let foe = |u: &(Id, Pos, u8, u16)| foes.get(u.2 as usize).copied().unwrap_or(false);
+        // who a spell is good for, and how many of them make it worth its price
+        let mut choices: Vec<(u8, Pos)> = Vec::new();
+        for (i, allowed) in allowed.into_iter().enumerate() {
+            let k = spell::DEFENCE + i as u8;
+            let what = crate::folk::effect(tribe, k);
+            let suits = |u: &&(Id, Pos, u8, u16)| match what {
+                Effect::Pioneers | Effect::NoArrows | Effect::Of(2, spell::ATTACK) => foe(u) && warrior_type(u.3) == wt::BOW,
+                Effect::Of(1, spell::ATTACK) => u.2 == player && warrior_type(u.3) != wt::BOW,
+                Effect::Of(0, spell::DEFENCE) | Effect::Of(2, spell::SOLDIERS) | Effect::Of(4, spell::ATTACK) => u.2 == player,
+                _ => foe(u),
+            };
+            if what == Effect::CallHelp {
+                // where most of the others stand together
+                if allowed {
+                    choices.extend(Self::help_from(g, player, at).map(|c| (k, c)));
+                }
+                continue;
+            }
+            let good = units.iter().filter(suits).count();
+            let place = units.iter().filter(suits).min_by_key(|u| (u.1.dist(at), u.0)).map(|u| u.1);
+            let enough = if matches!(what, Effect::Pioneers | Effect::NoArrows) { 4 } else { 6 };
+            if !allowed || good < enough {
+                continue;
+            }
+            if what == Effect::Of(2, spell::DEFENCE) {
+                // the enemies around the priest go far away
+                let (w, h) = (g.world.w.max(33) as u32, g.world.h.max(33) as u32);
+                let away = (0..5).find_map(|_| {
+                    let c = Pos::new((g.rng.next() % (w - 32) + 16) as i32, (g.rng.next() % (h - 32) + 16) as i32);
+                    (g.world.inside(c) && !g.world.blocked(c)).then_some(c)
+                });
+                choices.extend(away.map(|c| (k, c)));
+            } else {
+                choices.extend(place.map(|c| (k, c)));
+            }
+        }
+        if choices.is_empty() {
+            return None;
+        }
+        let pick = g.rng.next() as usize % (choices.len() + 1);
+        choices.get(pick).copied()
+    }
+
     /// Spell decision of one priest.
     fn choose_spell(&self, g: &mut Game, player: u8, pa: &PlayerAi, at: Pos) -> Option<(u8, Pos)> {
         use crate::magic::spell;
@@ -1604,7 +1678,7 @@ impl MilAi {
                     .then_some((id, e.pos, e.owner, s.stype))
             })
             .collect();
-        let foes: Vec<bool> = (0..=8u8).map(|o| g.enemies(player, o)).collect();
+        let foes: Vec<bool> = (0..=g.players.len() as u8).map(|o| g.enemies(player, o)).collect();
         let enemy = |o: u8| foes.get(o as usize).copied().unwrap_or(false);
         let enemies = units.iter().filter(|u| enemy(u.2)).count() as i64;
         let allies = units.iter().filter(|u| !enemy(u.2)).count() as i64;
@@ -1635,6 +1709,9 @@ impl MilAi {
         }
         if enemies < 5 && (g.rng.next() as i64) >= enemies * pct(20) as i64 {
             return None;
+        }
+        if crate::folk::get(tribe).is_some() {
+            return Self::folk_spell(g, player, tribe, at, &units, [a4, a5, a6]);
         }
         let mut w = [5i64, 5, 5, 5]; // spells 4, 5, 6, none
         match tribe {
@@ -1740,14 +1817,8 @@ impl MilAi {
 
 /// Own finished towers (id, uid).
 fn own_towers(g: &Game, player: u8) -> Vec<(Id, u32)> {
-    g.mil
-        .towers
-        .iter()
-        .filter_map(|(&id, t)| {
-            let e = g.entities.get(id)?;
-            (e.alive && e.uid == t.uid && e.owner == player).then_some((id, e.uid))
-        })
-        .collect()
+    let own = g.entities.of(player).filter(|e| e.alive);
+    own.filter(|e| g.mil.towers.get(&e.id).is_some_and(|t| t.uid == e.uid)).map(|e| (e.id, e.uid)).collect()
 }
 
 fn nearest_own_tower(g: &Game, player: u8, p: Pos) -> Option<(Id, u32)> {
@@ -1774,10 +1845,10 @@ fn territory_scores(g: &Game, player: u8, at: Pos) -> (i64, i64) {
                 1 => 4,
                 _ => 1,
             };
-            if s.owner[player as usize] > 0 {
+            if s.owned_by(player) > 0 {
                 o += w;
             }
-            if (1..s.owner.len()).any(|p| s.owner[p] > 0 && g.enemies(player, p as u8)) {
+            if s.owners().any(|p| g.enemies(player, p)) {
                 e += w;
             }
         }

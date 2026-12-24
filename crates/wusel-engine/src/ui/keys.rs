@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 
@@ -15,7 +15,7 @@ pub enum Jump {
     Window,
     To(Pos),
     /// A building, whose panel opens too.
-    Open(u16, Pos),
+    Open(Id, Pos),
 }
 
 /// The buildings last jumped to, by type.
@@ -65,7 +65,7 @@ impl Ui {
     /// Of the selected units, only the badly wounded stay selected, or only the others.
     pub fn keep_wounded(&mut self, wounded: bool) {
         let hurt = &self.snap.wounded;
-        let left: Vec<u16> = self.units.iter().copied().filter(|id| hurt.contains(id) == wounded).collect();
+        let left: Vec<wusel_game::entity::Id> = self.units.iter().copied().filter(|id| hurt.contains(id) == wounded).collect();
         if !left.is_empty() {
             self.units = left;
         }
@@ -81,7 +81,7 @@ impl Ui {
         }
         let btype = *self.build_buttons.get(&k.id)?;
         let same = |t: u16| wusel_game::ids::building::canonical(t) == wusel_game::ids::building::canonical(btype);
-        let mut own: Vec<(u32, u16, Pos)> = g
+        let mut own: Vec<(u32, Id, Pos)> = g
             .entities
             .iter()
             .filter(|e| e.alive && e.owner == self.player && matches!(&e.kind, Kind::Building(b) if same(b.btype)))

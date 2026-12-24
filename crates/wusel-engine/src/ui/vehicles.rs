@@ -44,6 +44,11 @@ const DARK_SLOTS: [&str; 5] = [
 impl Ui {
     /// Display name of a vehicle type.
     pub(super) fn vehicle_name(&self, tribe: u8, vtype: u8) -> String {
+        if vtype == vt::WARMACHINE
+            && let Some(name) = super::own_names::war_machine(tribe)
+        {
+            return name;
+        }
         let (name, fallback) = match vtype {
             vt::WARSHIP => ("GUI_SV_WARSHIP_TT", "Warship"),
             vt::FERRY => ("GUI_SV_FERRY_TT", "Ferry"),

@@ -8,6 +8,7 @@ use wusel_match::ai::{Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe, WL_TRIBES};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_wl::STEP_MS;
+use wusel_wl::state::What;
 
 const MINUTE: u32 = 60_000 / STEP_MS;
 
@@ -73,4 +74,24 @@ fn thinks_the_same_again() {
         assert_eq!(a.state_hash(), b.state_hash(), "minute {minute}");
     }
     assert_eq!(x.to_bytes(), y.to_bytes(), "what they remember");
+}
+
+/// Nobody looks through the whole map and at everybody's things: what is found instead is the same.
+#[test]
+fn own_things_and_land_are_found_without_the_others() {
+    wusel_ai_wl::register();
+    let Some(mut m) = begin([Some(1), Some(2)], 5) else { return };
+    let mut crew = Crew::default();
+    for minute in 0..15 {
+        play(&mut m, &mut crew, 1);
+        let s = m.wl().expect("a match of Widelands");
+        for player in 1..=2 {
+            let own = s.things().filter(|(_, t)| t.owner == player && matches!(t.what, What::Flag(_) | What::Building(_)));
+            let own: Vec<_> = own.map(|t| t.0.number).collect();
+            let found: Vec<_> = s.flags_and_buildings(player).iter().map(|t| t.0.number).collect();
+            assert!(own.len() > 1 && own == found, "minute {minute}, player {player}: {} things, {} found", own.len(), found.len());
+            let land: Vec<_> = s.ground.size.points().filter(|p| s.ground[*p].owner == player).collect();
+            assert!(land == s.land_of(player).collect::<Vec<_>>(), "minute {minute}, player {player}: {} nodes", land.len());
+        }
+    }
 }
