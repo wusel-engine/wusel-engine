@@ -8,7 +8,7 @@ use crate::topics;
 use wusel_s2::data::{BuildingType, Class, FRAME_MS, Good, Job, Nation, Product, Quality, Tool};
 use wusel_s2::first;
 use wusel_s2::numbers::{Numbers, SHIP};
-use wusel_s2::settings::Options;
+use wusel_s2::settings::{FirstPace, Options};
 
 /// All about the houses of Settlers II.
 pub fn economy(numbers: &Numbers, options: &Options, nation: Nation) -> Economy {
@@ -140,7 +140,9 @@ impl Reader<'_> {
             }
             B::GraniteMine | B::CoalMine | B::IronMine | B::GoldMine => {
                 let Product::Good(g) = info.product else { return Vec::new() };
-                let any = inputs.iter().map(|i| (self.good(i.0), 1)).collect();
+                // (in the first game a miner is hungry before one round of eight)
+                let lasts = if self.first && self.options.first_pace == FirstPace::Original { 8 } else { 1 };
+                let any = inputs.iter().map(|i| (self.good(i.0), lasts)).collect();
                 let count = inputs.first().map_or(0, |i| i.1.into());
                 vec![Recipe {
                     needs: if count > 0 { vec![Need { any, count }] } else { Vec::new() },

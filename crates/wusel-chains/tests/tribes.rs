@@ -174,6 +174,17 @@ fn options_are_in_force() {
     assert_eq!(more.houses.len(), usual.houses.len() + 7);
 }
 
+/// At the original's pace a miner of Settlers I is hungry before one round of eight.
+#[test]
+fn miners_of_settlers_i_eat_by_its_pace() {
+    let tribe = Tribe { game: GameId::S1, number: 0 };
+    let lasts = |pace: i32| {
+        let e = wusel_chains::economy(&Rulebook::default(), &[("first_pace".into(), pace)], &Default::default(), tribe).unwrap();
+        e.house("CoalMine").unwrap().recipes[0].needs[0].any.iter().map(|a| a.1).collect::<BTreeSet<_>>()
+    };
+    assert_eq!((lasts(0), lasts(1)), (BTreeSet::from([8]), BTreeSet::from([1])));
+}
+
 #[test]
 fn some_facts_of_settlers_iii() {
     let e = wusel_chains::usual(&Rulebook::default(), Tribe { game: GameId::S3, number: 0 }).unwrap();
