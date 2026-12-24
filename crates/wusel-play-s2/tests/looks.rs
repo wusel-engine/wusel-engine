@@ -17,10 +17,14 @@ use wusel_ui_s2::game::{Action, Point};
 use wusel_ui_s2::item::Act;
 use wusel_ui_s2::window::Window;
 
-/// Both games are here.
+/// Both games are here, and two people.
 fn desk(options: Options) -> Option<Desk> {
+    desk_of(&[Some(0), None], options)
+}
+
+fn desk_of(seats: &[Option<u8>], options: Options) -> Option<Desk> {
     let (s2, s4) = (folders().into_iter().next()?, folder4()?);
-    Some(Desk::with(gpu()?, s2, Some(s4), settlement(), &[Some(0), None], options, (1600, 700)))
+    Some(Desk::with(gpu()?, s2, Some(s4), settlement(), seats, options, (1600, 700)))
 }
 
 fn settlement() -> State {
@@ -116,7 +120,7 @@ fn a_mixture() {
 /// The key and the button ask for it, if the player wants them to.
 #[test]
 fn a_key_and_a_button() {
-    let Some(mut desk) = desk(options()) else { return };
+    let Some(mut desk) = desk_of(&[Some(0)], options()) else { return };
     let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::SwitchLook)).count();
     asked(&mut desk);
     desk.key(Key::F7);

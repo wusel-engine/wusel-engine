@@ -2101,7 +2101,7 @@ impl Ui {
                     self.set_pressed(36, 1169, true);
                 }
                 if crate::options::may_switch_pictures() {
-                    let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 150.0);
+                    let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 32.0);
                     self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
             }

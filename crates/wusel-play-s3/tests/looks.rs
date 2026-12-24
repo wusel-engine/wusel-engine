@@ -28,10 +28,14 @@ fn settlement() -> State {
     state
 }
 
-/// Both games are here.
+/// Both games are here, and two people.
 fn desk(options: Options, guises: &[Option<Guise>]) -> Option<Desk> {
+    desk_of(&[Some(0), None], options, guises)
+}
+
+fn desk_of(seats: &[Option<u8>], options: Options, guises: &[Option<Guise>]) -> Option<Desk> {
     let files = Files { s3: folder()?, s4: Some(folder4()?) };
-    Some(Desk::dressed(gpu()?, files, settlement(), &[Some(0), None], options, (1600, 700), guises))
+    Some(Desk::dressed(gpu()?, files, settlement(), seats, options, (1600, 700), guises))
 }
 
 fn options() -> Options {
@@ -102,7 +106,7 @@ fn with_a_guise() {
 /// The key and the button ask for it, if the player wants them to.
 #[test]
 fn a_key_and_a_button() {
-    let Some(mut desk) = desk(options(), &[]) else { return };
+    let Some(mut desk) = desk_of(&[Some(0)], options(), &[]) else { return };
     let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::SwitchLook)).count();
     asked(&mut desk);
     desk.key(Key::F7);
