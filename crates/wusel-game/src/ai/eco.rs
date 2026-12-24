@@ -342,6 +342,8 @@ fn chain(good_: u8, tribe: u8) -> Vec<u16> {
         good::STONE => vec![b::STONECUTTER],
         good::SWORD => vec![b::COALMINE, b::SMELTIRON, b::WEAPONSMITH],
         good::IRONBAR => vec![b::COALMINE, b::SMELTIRON],
+        // (what is made of the ore in stock, see `EcoAi::melts_stock`)
+        gd::IRONORE => vec![b::SMELTIRON, b::WEAPONSMITH],
         good::GOLDBAR => vec![b::GOLDMINE, b::SMELTGOLD],
         good::FISH => vec![b::FISHER],
         good::BREAD => vec![b::GRAINFARM, b::MILL, b::BAKERY],
@@ -1263,10 +1265,8 @@ impl EcoAi {
                     _ => None,
                 };
                 let target = key_type.and_then(|t| Self::mean_pos(pa, t));
-                *pending = Some(self.request(Goal::Chain {
-                    good: good_,
-                    target,
-                }));
+                let good = if good_ == good::SWORD && self.melts_stock(g, pa) { gd::IRONORE } else { good_ };
+                *pending = Some(self.request(Goal::Chain { good, target }));
             }
             3 | 4 => {
                 if self.expansion_running() {
@@ -1297,6 +1297,17 @@ impl EcoAi {
         false
     }
 
+    /// Coal may lie so far away that all soldiers sit in towers before it is reached, and then
+    /// there is no more land and no iron, ever. A sturdy computer player makes soldiers of the coal
+    /// and the ore it began with, without waiting for a mine.
+    fn melts_stock(&self, g: &Game, pa: &PlayerAi) -> bool {
+        const WORTH_IT: u32 = 4;
+        pa.sturdy(g)
+            && [b::COALMINE, b::IRONMINE, b::SMELTIRON, b::WEAPONSMITH].iter().all(|&t| self.count_all(pa, t) == 0)
+            && pa.census.stock(gd::IRONORE) >= WORTH_IT
+            && pa.census.stock(good::COAL) >= 2 * WORTH_IT
+    }
+
     /// A place for a tower is looked for (then no new expansion starts).
     fn expansion_running(&self) -> bool {
         self.entries.iter().any(|(_, e)| matches!(e, Entry::Expand(_)))
@@ -1316,9 +1327,11 @@ impl EcoAi {
     }
 
     /// No further tower for now. A sturdy computer player who has more than enough material goes
-    /// for the next one while the first is being built: raw materials may lie far away.
+    /// for the next one while the first is being built: raw materials may lie far away. But not
+    /// when soldiers become few, then every tower counts.
     fn has_towers_to_build(&self, g: &Game, pa: &PlayerAi) -> bool {
-        self.tower_sites().count() >= if pa.sturdy(g) && super::steer::has_plenty(pa) { 2 } else { 1 }
+        let has_plenty = || super::steer::has_plenty(pa) && super::steer::soldiers(pa) > 2 * pa.census.count(b::SMALLTOWER);
+        self.tower_sites().count() >= if pa.sturdy(g) && has_plenty() { 2 } else { 1 }
     }
 
     /// Either of the two.

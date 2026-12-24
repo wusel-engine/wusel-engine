@@ -110,6 +110,11 @@ pub(super) fn has_plenty(pa: &PlayerAi) -> bool {
     !begins(pa) && !is_scarce(pa)
 }
 
+/// All who can fight, in towers and outside.
+pub(super) fn soldiers(pa: &PlayerAi) -> usize {
+    (0u16..).zip(&pa.census.settlers).filter(|(t, _)| super::mil::weight(*t) > 0).map(|(_, n)| *n as usize).sum()
+}
+
 /// Building sites at the same time.
 pub(super) fn most_sites(g: &Game, pa: &PlayerAi) -> usize {
     let most = pa.dial(dial::SITES).unwrap_or(15) as usize;
@@ -508,7 +513,6 @@ impl EcoAi {
     /// would only take the material from each other.
     pub(super) fn enough_towers(&self, pa: &PlayerAi) -> bool {
         let c = &pa.census;
-        let soldiers: u32 = (0u16..).zip(&c.settlers).filter(|(t, _)| super::mil::weight(*t) > 0).map(|(_, n)| n).sum();
         let towers = || c.buildings.iter().filter(|x| x.btype == bt::SMALL_TOWER);
         let open = towers().filter(|x| !c.occupied.iter().any(|o| o.0 == x.id)).count();
         let most = match pa.dial(dial::EXPAND).unwrap_or(100) {
@@ -518,7 +522,7 @@ impl EcoAi {
             _ => 2,
         };
         let troop = pa.dial(dial::TROOP).unwrap_or(0) as usize;
-        self.alert != 0 || open >= most || towers().count() + 1 + troop >= soldiers as usize
+        self.alert != 0 || open >= most || towers().count() + 1 + troop >= soldiers(pa)
     }
 
     /// A building somebody wants need not wait until the usual order of things
