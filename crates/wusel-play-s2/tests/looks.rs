@@ -16,7 +16,9 @@ use wusel_looks::guise::Guise;
 use wusel_play_s2::options::Options;
 use wusel_play_s2::{Files, Out, Style};
 use wusel_s2::State;
+use wusel_s2::commands::Command;
 use wusel_s2::data::BuildingType;
+use wusel_s2::object::Kind;
 use wusel_s2::opening::build_near_headquarters;
 use wusel_ui_s2::game::{Action, Point};
 use wusel_ui_s2::item::Act;
@@ -177,6 +179,39 @@ fn conquered_houses() {
     };
     let (houses, people) = (changed_for(builder), changed_for(conqueror));
     assert!(houses > 60 && people < 20, "{houses} % for the builders, {people} % for the conquerors");
+}
+
+/// The fire of a house is nobody's: it burns as everything else in the land does, not in the
+/// manner of the first player.
+#[test]
+fn burning_houses() {
+    let Some((s2, s4)) = folders().into_iter().next().zip(folder4()) else { return };
+    let Some(gpu) = gpu() else { return };
+    let mut state = settlement();
+    let nation = state.players[0].nation;
+    let finished = |typ: BuildingType| {
+        let of_it = |k: &Kind| matches!(k, Kind::Building(b) if b.node.player == 0 && b.typ == typ);
+        state.objects().find(|(_, o)| of_it(&o.kind)).map(|(_, o)| o.pos)
+    };
+    let at = finished(BuildingType::Sawmill).or(finished(BuildingType::Woodcutter)).expect("a house to burn");
+    state.command(0, &Command::DestroyBuilding { at }).unwrap();
+    (0..200).for_each(|_| state.step());
+    let mut desk = Desk::with(gpu, s2, Some(s4), state, &[Some(0)], options(), (1600, 700));
+    desk.table.show_place(at.x, at.y);
+    let mut fire = |name, options| -> Vec<u8> {
+        desk.table.set_options(&desk.gpu, options);
+        desk.table.finish_looks(&desk.gpu);
+        let picture = desk.draw(name);
+        let (x, y) = desk.table.screen(0, at);
+        let (x, y) = (x as usize - 20, y as usize - 25);
+        picture.chunks(1600 * 4).skip(y).take(25).flat_map(|row| row[x * 4..(x + 40) * 4].to_vec()).collect()
+    };
+    let before = fire("burning", options());
+    let mut own = options();
+    own.guises[wusel_play_s2::names::nation(nation) as usize] = Some(Guise::Four(Tribe::Dark));
+    let people = change(&before, &fire("burning-people", own));
+    let all = change(&before, &fire("burning-all", all_four()));
+    assert!(people < 10 && all > 60, "{people} % for its builders, {all} % for everything");
 }
 
 /// Only what belongs to it changes; a mixture is possible.
