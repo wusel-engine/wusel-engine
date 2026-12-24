@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The way from a match back to the pages. What they show is read and drawn in a
-//! thread, which takes seconds on a phone; whoever has left sees at once that it
-//! worked, and the window goes on to answer the system.
+//! The way to the pages, from a match or when the program starts. What they show is
+//! read and drawn in a thread, which takes seconds on a phone; whoever waits sees at
+//! once that it worked, and the window goes on to answer the system.
 
 use super::{Home, Prepared, window};
+use crate::menu::LaunchIntent;
 use crate::notice::Notice;
 use crate::split::{Beside, View};
 use crate::{Running, scene::Scene, spmenu, table};
@@ -24,14 +25,23 @@ pub struct Old {
     pub beside: Option<Beside>,
 }
 
+/// What comes when the pages are ready.
+enum To {
+    /// The program has begun, maybe because a launcher asked for something.
+    Begin(Option<LaunchIntent>),
+    /// A match was left.
+    Back(Option<spmenu::GameResult>, Option<Outcome>),
+}
+
 pub struct Leaving {
     /// Goes when the notice is there: to take it down takes a moment as well.
     old: Option<Old>,
     notice: Option<Notice>,
     shown: bool,
+    /// Somebody has seen it.
+    seen: bool,
     pages: Option<Receiver<Prepared>>,
-    result: Option<spmenu::GameResult>,
-    outcome: Option<Outcome>,
+    to: To,
     since: Instant,
     stepped: Instant,
 }
@@ -41,29 +51,49 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
     if let Some(t) = &mut old.table {
         t.mute(true);
     }
-    let pages = window::wanted().then(|| {
-        let (to, from) = channel();
-        let size = (r.config.width, r.config.height);
-        std::thread::spawn(move || to.send(Home::prepare(size)));
-        from
-    });
-    let notice = Notice::new(&r.gpu, r.format, vec![tr!("leaving-match")]);
-    let notice = notice.inspect_err(|e| log::warn!("no notice: {e:#}")).ok();
+    wait(r, old, tr!("leaving-match"), To::Back(result, outcome));
+}
+
+/// The program begins: its name, until the menu is ready.
+pub(crate) fn start(r: &mut Running, intent: Option<LaunchIntent>) {
+    wait(r, Old::default(), "Wusel Engine".into(), To::Begin(intent));
+}
+
+fn wait(r: &mut Running, old: Old, text: String, to: To) {
+    // (what is drawn in the thread depends on it)
+    window::measure(&r.window);
+    let notice = Notice::new(&r.gpu, r.format, vec![text]);
+    let mut notice = notice.inspect_err(|e| log::warn!("no notice: {e:#}")).ok();
+    if let Some(n) = &mut notice {
+        n.ground = super::BEHIND;
+    }
     let now = Instant::now();
-    r.leaving = Some(Leaving { old: Some(old), notice, shown: false, pages, result, outcome, since: now, stepped: now });
+    r.leaving = Some(Leaving { old: Some(old), notice, shown: false, seen: false, pages: None, to, since: now, stepped: now });
     r.window.request_redraw();
+}
+
+/// Read and draw what the pages show, beside the window. Not before it has its picture: a phone
+/// is busy enough with that.
+fn prepare(size: (u32, u32)) -> Receiver<Prepared> {
+    let (to, from) = channel();
+    std::thread::spawn(move || to.send(Home::prepare(size)));
+    from
 }
 
 pub(crate) fn event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
     match event {
         WindowEvent::CloseRequested => crate::request_exit(r, el),
-        WindowEvent::Resized(s) => crate::resized(r, s),
+        WindowEvent::Resized(s) => {
+            crate::resized(r, s);
+            r.window.request_redraw();
+        }
         WindowEvent::RedrawRequested => {
             if let Some(frame) = crate::next_frame(r) {
                 let size = (r.config.width, r.config.height);
                 if let Some(n) = r.leaving.as_mut().and_then(|l| l.notice.as_mut()) {
                     n.render(&r.gpu, &frame.texture.create_view(&Default::default()), size.0, size.1);
                     crate::show(r, frame);
+                    first_seen(r);
                 }
             }
             step(r, el);
@@ -72,9 +102,16 @@ pub(crate) fn event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
     }
 }
 
-/// Without a picture of the window nothing asks for the next step.
+fn first_seen(r: &mut Running) {
+    if let Some(l) = r.leaving.as_mut().filter(|l| !l.seen) {
+        l.seen = true;
+        log::info!("the first picture after {:?}", l.since.elapsed());
+    }
+}
+
+/// The picture stays as it is, so nothing else asks for the next step.
 pub(crate) fn idle(r: &mut Running, el: &ActiveEventLoop) {
-    if r.leaving.as_ref().is_some_and(|l| l.stepped.elapsed() > Duration::from_millis(100)) {
+    if r.leaving.as_ref().is_some_and(|l| l.stepped.elapsed() > Duration::from_millis(40)) {
         step(r, el);
     }
 }
@@ -83,14 +120,12 @@ fn step(r: &mut Running, el: &ActiveEventLoop) {
     let Some(l) = r.leaving.as_mut() else { return };
     l.stepped = Instant::now();
     if !std::mem::replace(&mut l.shown, true) {
+        l.pages = window::wanted().then(|| prepare((r.config.width, r.config.height)));
         return r.window.request_redraw();
     }
     l.old = None;
     match l.pages.as_ref().map(Receiver::try_recv) {
-        Some(Err(TryRecvError::Empty)) => {
-            std::thread::sleep(Duration::from_millis(10));
-            r.window.request_redraw();
-        }
+        Some(Err(TryRecvError::Empty)) => {}
         Some(Ok(pages)) => finish(r, el, Some(pages)),
         // (the old menu, or the thread has failed: then here, with an error that is seen)
         Some(Err(TryRecvError::Disconnected)) | None => finish(r, el, None),
@@ -107,7 +142,22 @@ fn finish(r: &mut Running, el: &ActiveEventLoop, pages: Option<Prepared>) {
     let Some(l) = r.leaving.take() else { return };
     let ready = l.since.elapsed();
     r.prepared = pages;
-    crate::show_menu(r, el, l.result, l.outcome);
+    match l.to {
+        To::Begin(intent) => {
+            if let Err(e) = crate::first_pages(r, intent.as_ref()) {
+                r.failed = Some(e);
+                return el.exit();
+            }
+            log::info!("the menu is open after {:?}, {ready:?} of it for what it shows", l.since.elapsed());
+        }
+        To::Back(result, outcome) => {
+            crate::show_menu(r, el, result, outcome);
+            log::info!("back in the menu after {:?}, {ready:?} of it for what it shows", l.since.elapsed());
+        }
+    }
     r.prepared = None;
-    log::info!("back in the menu after {:?}, {ready:?} of it for what it shows", l.since.elapsed());
+    // (the player went elsewhere in the meantime, see `suspended`)
+    if let (None, Some(h)) = (&r.surface, r.home.as_mut()) {
+        h.mute(true);
+    }
 }

@@ -8,6 +8,7 @@
 //! The other games: folders `S1`, `S2` and `S3` in the same places.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use winit::platform::android::EventLoopBuilderExtAndroid;
 use winit::platform::android::activity::AndroidApp;
 use wusel_match::{GameId, files, folders};
@@ -69,6 +70,24 @@ pub fn exe_missing() -> Option<PathBuf> {
     wusel_formats::install::exe_path(&d).is_none().then_some(d)
 }
 
+/// The folders of the games and the player's own computer players are still to be read.
+static UNREAD: AtomicBool = AtomicBool::new(false);
+
+/// Read what `main` has left for later: until its event loop runs, the system waits.
+pub fn read_later() {
+    if UNREAD.swap(false, Ordering::Relaxed) {
+        read_places();
+    }
+}
+
+fn read_places() {
+    let begun = std::time::Instant::now();
+    locate_data();
+    crate::home::window::use_folders();
+    crate::home::minds::install();
+    log::info!("looked for the games in {:?}", begun.elapsed());
+}
+
 /// Run the game in the activity of `app` (a platform's own `android_main`
 /// installs its `Platform` first, then calls this).
 pub fn main(app: AndroidApp) {
@@ -82,6 +101,7 @@ pub fn main(app: AndroidApp) {
                     .build(),
             ),
     );
+    log::info!("the program begins");
     crate::crash::install();
     let _ = APP.set(app.clone());
     // SAFETY: still single-threaded here.
@@ -97,7 +117,12 @@ pub fn main(app: AndroidApp) {
     // the platform's start (a launcher's extras become arguments)
     let launch_args = crate::platform::get().android_start();
     crate::platform::get().init();
-    locate_data();
+    // (all pages can wait for the games; the original menu and a launcher's game cannot)
+    if launch_args.is_empty() && crate::options::value("menu") != 0 && crate::platform::get().menu_for_all_games() {
+        UNREAD.store(true, Ordering::Relaxed);
+    } else {
+        read_places();
+    }
     let el = match winit::event_loop::EventLoop::builder()
         .with_android_app(app)
         .build()
@@ -113,8 +138,6 @@ pub fn main(app: AndroidApp) {
     // a downloaded update goes to the system installer; then look for the next
     crate::updater::android_install();
     crate::updater::start();
-    crate::home::window::use_folders();
-    crate::home::minds::install();
     let args = match crate::parse_args_from(launch_args.into_iter()) {
         Ok(a) => a,
         Err(e) => {

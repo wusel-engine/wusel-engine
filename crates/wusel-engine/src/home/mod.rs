@@ -261,6 +261,8 @@ pub struct Prepared {
 impl Home {
     /// In any thread.
     pub fn prepare(size: (u32, u32)) -> Prepared {
+        #[cfg(target_os = "android")]
+        crate::android::read_later();
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let (world, pictures) = std::thread::scope(|s| {

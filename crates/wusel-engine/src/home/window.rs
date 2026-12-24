@@ -49,7 +49,7 @@ pub fn open(r: &mut Running) -> Result<()> {
 }
 
 /// How large things are on the screen of a phone.
-fn measure(window: &winit::window::Window) {
+pub(super) fn measure(window: &winit::window::Window) {
     if cfg!(target_os = "android") {
         // (Android counts in dots, 160 to the inch)
         super::folders::set_density(window.scale_factor() as f32 * 160.0 / 25.4);
