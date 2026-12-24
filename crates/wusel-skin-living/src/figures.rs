@@ -26,6 +26,44 @@ pub struct Cloth {
     pub color: Rgb,
 }
 
+/// The banner of somebody who plays, in units.
+pub const BANNER: (f32, f32) = (60.0, 58.0);
+
+/// `own`: only its cloth, white where the person's colour shall be. Else all
+/// but the cloth.
+pub fn banner(p: &mut Pen, own: bool) {
+    const FOOT: (f32, f32) = (9.0, 54.0);
+    let cloth = Cloth { top: 5.0, w: 45.0, h: 31.0, color: [255; 3] };
+    p.at(Put::at(FOOT.0, FOOT.1, 1.0), |p| {
+        if own {
+            // the pole that comes with it lies below the other one
+            flag(p, 48.0, Some(cloth), 0.55);
+        } else {
+            pole(p, 0.0, -48.0, 0.0, 0.62);
+            knob(p, 0.0, -48.0, 0.62);
+        }
+    });
+}
+
+/// A place nobody has: a pole and a rolled up cloth.
+pub fn bare(p: &mut Pen) {
+    p.at(Put::at(9.0, 54.0, 1.0), |p| {
+        flag(p, 48.0, None, 0.55);
+        let cloth = "M2 -42Q24 -48 44 -42Q24 -36 2 -38Z";
+        p.inked(cloth, CREAM, 2.0, INK);
+    });
+}
+
+pub const TENT: (f32, f32) = (46.0, 38.0);
+
+pub fn tent(p: &mut Pen) {
+    p.oval(23.0, 34.0, 22.0, 4.0, [28, 18, 8], 0.3);
+    p.line("M23 5V1", 2.6, INK, 1.0);
+    p.inked("M23 4C19 16 12 26 3 33H43C34 26 27 16 23 4Z", CREAM, 2.4, INK);
+    p.fill("M23 5C26 16 33 26 41 32H33C28 24 24 14 23 5Z", RED, 0.85);
+    p.inked("M23 12C21 21 18 28 16 33H29C27 28 25 21 23 12Z", LEATHER, 1.8, INK);
+}
+
 /// A pole in the ground at 0, 0; the cloth flies to the right (use
 /// `Put::flipped` for the other way).
 pub fn flag(p: &mut Pen, high: f32, cloth: Option<Cloth>, k: f32) {

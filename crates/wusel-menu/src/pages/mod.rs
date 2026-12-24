@@ -37,6 +37,8 @@ use wusel_ui::{
 pub struct Pages {
     /// The question about leaving a room has been answered.
     pub leaving: bool,
+    /// Machines whose people are not shown one by one.
+    pub folded: std::collections::BTreeSet<u32>,
     pub campaigns: List,
     pub campaign: campaigns::Open,
     pub free: free::Free,

@@ -519,6 +519,7 @@ pub fn door(slot: &str, b: &Body, w: f32) -> Node {
         }
         Body::Pick(k) => (Sign::Gear, k.names.get(k.at).map(|n| n.to_string()).unwrap_or_default()),
         Body::Search { hint, .. } => (Sign::Search, hint.to_string()),
+        Body::Party(p) => (Sign::Person, p.first()),
         Body::People(_) => (Sign::Person, String::new()),
         Body::Explain(_) | Body::Own(_) => (Sign::Star, String::new()),
     };

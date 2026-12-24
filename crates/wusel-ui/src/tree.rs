@@ -279,7 +279,9 @@ impl Lay<'_> {
             let mut p = n.pad.scaled(self.m.k);
             if let Some(s) = n.plate {
                 let l = self.th.look(s);
-                p = p.plus(Sides::of(l.pad_x, l.pad_y).scaled(self.m.k));
+                if !n.tight {
+                    p = p.plus(Sides::of(l.pad_x, l.pad_y).scaled(self.m.k));
+                }
                 p.bottom += self.m.px(l.depth);
             }
             if n.key.is_some() && !matches!(n.kind, Kind::Choice { .. }) && !self.t.only_sign(i) {
@@ -458,6 +460,7 @@ impl Lay<'_> {
                 kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max)
             }
             Kind::Grid { .. } => kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max),
+            Kind::Text(_) if self.t.items[i].node.whole => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
@@ -788,6 +791,7 @@ impl Lay<'_> {
                         laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, lines);
                     }
                 }
+                self.t.items[i].gone |= self.t.items[i].node.whole && (!laid.fits || laid.w > inner.w + 0.5);
                 self.t.items[i].laid = Some(laid);
             }
             Kind::Choice { open, .. } => {
