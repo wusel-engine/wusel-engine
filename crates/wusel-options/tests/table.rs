@@ -141,6 +141,7 @@ fn shared_or_personal() {
         "map_search",
         "destination_list",
         "save_name",
+        "keys",
         "wasd_scroll",
         "game_speed",
         "split_screen",

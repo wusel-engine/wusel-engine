@@ -2,12 +2,12 @@
 
 //! Which keys and buttons do what. The keys are those of the original, with
 //! some more for what it did not have; controllers have one of two layouts.
-//!
-//! The defaults of `wusel-input` have no keys for Settlers III yet, so they are
-//! set here.
+//! Whoever wants the same keys in every game gets them from
+//! [`wusel_input::alike`].
 
 use crate::options::PadStyle;
-use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::action::{Action, ActionInfo, Actions, Context, Use};
+use wusel_input::alike::{self, Layout};
 use wusel_input::bindings::Bindings;
 use wusel_input::chord::Chord;
 use wusel_input::controls::Controls;
@@ -176,6 +176,8 @@ pub struct Keys {
     pub actions: Actions,
     /// What the player changed.
     pub changes: Controls,
+    /// Which keys it begins with.
+    pub layout: Layout,
     own: [Action; OWN.len()],
     /// To place a building at once; none has a key of its own.
     houses: Vec<(House, Action)>,
@@ -196,11 +198,16 @@ impl Default for Keys {
             (house, actions.add(Context::Match, "s3-place", &format!("s3_place_{name}"), &label, Use::Press))
         };
         let houses = House::all().chain([House::STONE_MINE]).map(place).collect();
-        Self { actions, changes: Controls::default(), own, houses }
+        Self { actions, changes: Controls::default(), layout: Layout::default(), own, houses }
     }
 }
 
 impl Keys {
+    /// With what somebody has changed.
+    pub fn new(layout: Layout, changes: Controls) -> Self {
+        Self { layout, changes, ..Self::default() }
+    }
+
     pub fn action(&self, own: Own) -> Action {
         let place = OWN.iter().position(|o| o.0 == own).unwrap_or(0);
         self.own[place]
@@ -228,6 +235,13 @@ impl Keys {
     /// `more`: also keys the original does not have. `alone`: for somebody who
     /// has only the keyboard.
     pub fn bindings(&self, pad: PadStyle, more: bool, alone: bool) -> Bindings {
+        let off = |i: &ActionInfo| i.context == Context::Match && !self.has(i.action);
+        let own = |more| self.originals(pad, more, alone);
+        alike::bindings(own, more, &self.actions, self.layout, &self.changes, &off)
+    }
+
+    /// The keys of the table above.
+    fn originals(&self, pad: PadStyle, more: bool, alone: bool) -> Bindings {
         let profile = Profile { game: Game::S3, extras: more, pad, keyboard_alone: alone };
         let mut bindings = Bindings::new(profile, &self.actions);
         let all: Vec<Action> =
@@ -258,8 +272,6 @@ impl Keys {
         // While a page is open in a small view.
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
-        let mut bindings = bindings.as_defaults();
-        self.changes.apply(&mut bindings, &self.actions);
         bindings
     }
 
@@ -308,19 +320,64 @@ impl Keys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_input::key::Labels;
+    use wusel_input::key::{self, Labels};
     use wusel_ui_s3::input::tab_for_letter;
+
+    /// With the keys of the original, and with those that every game has.
+    fn all() -> impl Iterator<Item = Keys> {
+        let layouts = [(false, false), (false, true), (true, false), (true, true)];
+        layouts.into_iter().map(|(same, wasd)| Keys::new(Layout { same, wasd }, Controls::default()))
+    }
 
     #[test]
     fn no_key_does_two_things() {
-        let keys = Keys::default();
-        for pad in [PadStyle::Strategy, PadStyle::Mouse] {
-            for more in [false, true] {
-                for alone in [false, true] {
-                    let bindings = keys.bindings(pad, more, alone);
-                    assert_eq!(bindings.conflicts(&Labels::default()), [], "{pad:?} {more} {alone}");
+        let mut french = Labels::default();
+        for (key, ch) in [(key::Key::KeyQ, 'a'), (key::Key::KeyA, 'q'), (key::Key::KeyW, 'z'), (key::Key::KeyZ, 'w'), (key::Key::Semicolon, 'm'), (key::Key::KeyM, ',')] {
+            french.learn(key, ch);
+        }
+        let mut german = Labels::default();
+        german.learn(key::Key::KeyY, 'z');
+        german.learn(key::Key::KeyZ, 'y');
+        for keys in all() {
+            for pad in [PadStyle::Strategy, PadStyle::Mouse] {
+                for more in [false, true] {
+                    for alone in [false, true] {
+                        let bindings = keys.bindings(pad, more, alone);
+                        // (what is under the left hand is meant by its place)
+                        let known = [Some(Labels::default()), Some(german.clone()), (!keys.layout.wasd && !alone).then(|| french.clone())];
+                        let clashes: Vec<_> = known.iter().flatten().flat_map(|l| bindings.conflicts(l)).collect();
+                        assert_eq!(clashes, [], "{:?} {pad:?} {more} {alone}", keys.layout);
+                    }
                 }
             }
+        }
+    }
+
+    /// Whatever has a key or a button in the original's layout has one in the others.
+    #[test]
+    fn everything_keeps_a_key() {
+        use wusel_input::bindings::Slot;
+        for keys in all() {
+            for (pad, alone) in [(PadStyle::Strategy, false), (PadStyle::Strategy, true), (PadStyle::Mouse, false)] {
+                let (now, before) = (keys.bindings(pad, true, alone), Keys::default().bindings(pad, true, alone));
+                for i in keys.actions.list().iter().filter(|i| i.context == Context::Match) {
+                    for slot in [Slot::KeysAndMouse, Slot::Pad] {
+                        // (whoever has only the keyboard does without the mouse)
+                        let counts = |c: &Chord| Slot::of(c) == slot && !(alone && c.input.is_mouse());
+                        let has = |b: &Bindings| b.chords(i.context, i.action).iter().any(counts);
+                        assert!(has(&now) || !has(&before), "{} {slot:?} {:?} {pad:?} {alone}", i.id, keys.layout);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn f9_skips_a_minute() {
+        use wusel_input::{chord::Input, key::{Key, Mods}};
+        for keys in all() {
+            let f9 = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]);
+            assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{:?}", keys.layout);
         }
     }
 
