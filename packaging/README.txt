@@ -27,7 +27,8 @@ EVERYTHING IN ONE FOLDER (for a stick)
 
 Make a folder named "portable" beside the program. Your settings,
 savegames, replays and downloads are then kept in it. To take along what
-you have already: Options, General, "Keep everything beside the program".
+you have already: Options, Advanced, General, "Keep everything beside the
+program".
 
 Games in a folder "games" beside the program are found by themselves:
 
@@ -83,8 +84,8 @@ ALLES IN EINEM ORDNER (für einen Stick)
 
 Lege neben dem Programm einen Ordner "portable" an. Deine Einstellungen,
 Spielstände, Aufzeichnungen und Downloads liegen dann darin. Was du schon
-hast, nimmst du so mit: Einstellungen, Allgemein, "Alles neben dem Programm
-aufbewahren".
+hast, nimmst du so mit: Einstellungen, Erweitert, Allgemein, "Alles neben
+dem Programm aufbewahren".
 
 Spiele in einem Ordner "games" neben dem Programm werden von allein
 gefunden:

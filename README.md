@@ -170,9 +170,9 @@ want.
 
 Settings, savegames and downloads are kept in the usual place of your system. To
 have them beside the program instead, for example on a stick, make a folder named
-`portable` there (macOS: beside the app), or let the options do it: *General*, *Keep
-everything beside the program*. Games in a folder `games` beside the program are found
-by themselves. `--home <folder>` names another place for one start.
+`portable` there (macOS: beside the app), or let the options do it: *Advanced*,
+*General*, *Keep everything beside the program*. Games in a folder `games` beside the
+program are found by themselves. `--home <folder>` names another place for one start.
 
 The programs are not signed with a company certificate, so Windows and
 macOS warn the first time you start them; the
