@@ -47,7 +47,7 @@ impl Repeat {
 
     /// Whether the maps of a game can be repeated with mirror images.
     pub fn can_mirror(ground: Game) -> bool {
-        ground.has_triangles()
+        matches!(ground, Game::S2 | Game::Widelands)
     }
 
     /// The smallest repeat with room for so many copies, as square as it

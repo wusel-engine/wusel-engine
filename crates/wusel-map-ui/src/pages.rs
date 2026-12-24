@@ -143,6 +143,7 @@ fn fault_key(f: Fault) -> &'static str {
         Fault::HighWater => "high-water",
         Fault::Objects => "objects",
         Fault::Resources => "resources",
+        Fault::Ports => "ports",
         Fault::ThingsOfNobody => "things-of-nobody",
         Fault::ThingsInWater => "things-in-water",
         Fault::NoPlayers => "no-players",

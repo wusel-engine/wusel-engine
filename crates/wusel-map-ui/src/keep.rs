@@ -291,7 +291,7 @@ pub fn forget_copies(folder: &Path, title: &str) {
 
 /// Whether a map of this game can be tried in a match: its files can be written.
 pub fn can_try(game: Game) -> bool {
-    formats::Format::for_game(game).is_some_and(|f| f.can_write())
+    formats::Format::for_game(game).is_some()
 }
 
 #[cfg(test)]

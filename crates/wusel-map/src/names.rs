@@ -8,6 +8,7 @@
 
 use crate::doc::{Game, ThingKind};
 use crate::terrain::Kind;
+use crate::wl;
 use wusel_formats::defines;
 
 /// Settlers IV calls its things `OBJECT_TREE01A`; here it is `s4:tree01a`.
@@ -127,7 +128,12 @@ pub fn object(game: Game, id: u16) -> String {
                 _ => unnamed(game, id as u32),
             }
         }
-        Game::S1 | Game::Widelands => unnamed(game, id as u32),
+        Game::S1 => match crate::s1::name(id) {
+            Some(name) => format!("{p}:{name}"),
+            None => unnamed(game, id.into()),
+        },
+        // its maps have names, no numbers
+        Game::Widelands => unnamed(game, id as u32),
     }
 }
 
@@ -159,7 +165,8 @@ pub fn object_number(game: Game, name: &str) -> Option<u16> {
             (1..=count).contains(&n).then(|| first + n - 1)
         }),
         Game::S2 => s2_object_number(name),
-        Game::S1 | Game::Widelands => None,
+        Game::S1 => crate::s1::number(name),
+        Game::Widelands => None,
     };
     named.or_else(|| number(name)?.try_into().ok())
 }
@@ -195,6 +202,9 @@ pub fn thing(game: Game, kind: ThingKind, id: u16) -> String {
         (Game::S2, ThingKind::Animal) if (1..=6).contains(&id) => {
             format!("s2:{}", S2_ANIMALS[id as usize - 1])
         }
+        (Game::Widelands, ThingKind::Animal) if (1..=wl::CRITTERS.len()).contains(&id.into()) => {
+            wl::full(wl::CRITTERS[id as usize - 1])
+        }
         _ => unnamed(game, id as u32),
     }
 }
@@ -211,6 +221,10 @@ pub fn thing_number(game: Game, kind: ThingKind, name: &str) -> Option<u16> {
             let i = S2_ANIMALS.iter().position(|a| *a == name);
             return i.map(|i| i as u16 + 1).or_else(|| number(name)?.try_into().ok());
         }
+        (Game::Widelands, ThingKind::Animal) => {
+            let i = wl::CRITTERS.iter().position(|a| *a == name);
+            return i.map(|i| i as u16 + 1).or_else(|| number(name)?.try_into().ok());
+        }
         _ => return number(name)?.try_into().ok(),
     };
     in_list(list, name)
@@ -221,8 +235,11 @@ const S4_TRIBES: [&str; 9] = ["roman", "viking", "maya", "dark", "trojan", "egyp
 // (the last four are those of Settlers IV who live by the rules of III)
 const S3_TRIBES: [&str; 8] = ["roman", "egyptian", "asian", "amazon", "viking", "maya", "trojan", "roman_4"];
 
+const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
+
 fn tribes(game: Game) -> &'static [&'static str] {
     match game {
+        Game::Widelands => &WL_TRIBES,
         Game::S4 => &S4_TRIBES,
         Game::S3 => &S3_TRIBES,
         _ => &[],
@@ -292,9 +309,25 @@ const KINDS: &[(&str, ObjectKind)] = &[
     ("s3:small_plant", ObjectKind::Plant), ("s3:mushroom", ObjectKind::Plant),
     ("s3:flower", ObjectKind::Plant), ("s3:small_shrub", ObjectKind::Plant), ("s3:shrub", ObjectKind::Plant),
     ("s2:tree", ObjectKind::Tree), ("s2:granite", ObjectKind::Stone),
+    ("s1:tree", ObjectKind::Tree), ("s1:pine", ObjectKind::Tree), ("s1:stone", ObjectKind::Stone),
+    ("s1:water", ObjectKind::WaterPlant), ("s1:palm", ObjectKind::DesertPlant),
+    ("s1:cactus", ObjectKind::DesertPlant), ("s1:skeleton", ObjectKind::Skeleton),
+    ("wl:grass", ObjectKind::Plant), ("wl:bush", ObjectKind::Plant), ("wl:cactus", ObjectKind::DesertPlant),
+    // (the last two are seashells)
+    ("wl:skeleton2", ObjectKind::Shell), ("wl:skeleton4", ObjectKind::Shell),
+    ("wl:mushroom1", ObjectKind::Plant), ("wl:mushroom2", ObjectKind::Plant),
 ];
 
 pub fn object_kind(name: &str) -> ObjectKind {
+    if let Some(own) = name.strip_prefix("wl:") {
+        if wl::tree(own).is_some() {
+            return ObjectKind::Tree;
+        }
+        // `greenland_rocks3`; add-ons have names like these too
+        if own.rsplit_once("_rocks").is_some_and(|(_, n)| n.parse::<u8>().is_ok()) {
+            return ObjectKind::Stone;
+        }
+    }
     KINDS.iter().find(|k| name.starts_with(k.0)).map_or(ObjectKind::Other, |k| k.1)
 }
 

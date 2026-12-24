@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Reads every map of the installed games. Set `WUSEL_DATA` (Settlers IV),
-//! `WUSEL_DATA_S2` and `WUSEL_DATA_S3` to the game folders.
+//! `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3` and `WUSEL_DATA_WL` to the
+//! game folders.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -32,7 +33,8 @@ fn maps(variable: &str, folders: &[&str], endings: &[&str]) -> Vec<PathBuf> {
         for e in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = e.path();
             let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-            if path.is_dir() {
+            // (maps of Widelands may be folders themselves)
+            if path.is_dir() && ending.as_deref() != Some("wmf") {
                 todo.push(path);
             } else if ending.is_some_and(|e| endings.contains(&e.as_str())) {
                 found.push(path);
@@ -78,6 +80,10 @@ fn s2() -> Vec<PathBuf> {
     maps("WUSEL_DATA_S2", &["DATA/MAPS", "DATA/MAPS2", "DATA/MAPS3", "DATA/MAPS4"], &["swd", "wld"])
 }
 
+fn widelands() -> Vec<PathBuf> {
+    maps("WUSEL_DATA_WL", &["maps", "campaigns", "data/maps", "data/campaigns"], &["wmf"])
+}
+
 fn open(path: &Path) -> Result<Document, String> {
     formats::open(path).map_err(|e| e.to_string())
 }
@@ -110,6 +116,106 @@ fn s3_own_format() {
 #[test]
 fn s2_own_format() {
     all(&s2(), own_format);
+}
+
+#[test]
+fn widelands_own_format() {
+    all(&widelands(), own_format);
+}
+
+/// Everything a map of Widelands has comes back from the file, also what the
+/// editor knows nothing about.
+#[test]
+fn widelands_export() {
+    all(&widelands(), |path| {
+        let doc = open(path)?;
+        let bytes = formats::write(&doc, Format::Widelands).map_err(|e| e.to_string())?;
+        let again = formats::read(bytes.clone()).map_err(|e| e.to_string())?;
+        // the names of objects come in another order
+        let named = |d: &Document| -> Vec<String> {
+            let things = d.things().iter().map(|t| format!("{} {:?}", d.names().get(t.name), (t.kind, t.x, t.y, t.owner)));
+            let mut all: Vec<String> = things.collect();
+            all.sort();
+            all.extend(d.full_layer(Layer::Object).iter().map(|&n| d.names().get(n).to_owned()));
+            all
+        };
+        if named(&doc) != named(&again) {
+            return Err("other objects".into());
+        }
+        let layer = |&l: &Layer| l != Layer::Object && doc.full_layer(l) != again.full_layer(l);
+        if let Some(l) = Layer::ALL.into_iter().find(|l| layer(l)) {
+            return Err(format!("layer {l:?}"));
+        }
+        if doc.info() != again.info() {
+            return Err(format!("{:?}\n{:?}", doc.info(), again.info()));
+        }
+        // these three have what the editor changes
+        let files = |d: &Document| -> Vec<Vec<u8>> {
+            let all = d.original().parts.iter().filter_map(|p| p.data.clone());
+            all.filter(|f| !["elemental\0", "version\0", "player_names\0"].iter().any(|n| f.starts_with(n.as_bytes()))).collect()
+        };
+        if !files(&doc).iter().all(|f| files(&again).contains(f)) {
+            return Err("a file is missing".into());
+        }
+        if formats::write(&again, Format::Widelands).map_err(|e| e.to_string())? != bytes {
+            return Err("other bytes the second time".into());
+        }
+        // and the game reads the same from both
+        let mut files = wusel_formats_wl::Files::new();
+        let ok = files.mount("old", path).and_then(|()| files.mount_zip("new", bytes));
+        ok.map_err(|e| e.to_string())?;
+        let read = |f: &str| wusel_formats_wl::map::Map::read(&files, f).map_err(|e| e.to_string());
+        same_land(&read("old")?, &read("new")?)
+    });
+}
+
+/// The numbers of the names may differ.
+fn same_land(a: &wusel_formats_wl::map::Map, b: &wusel_formats_wl::map::Map) -> Result<(), String> {
+    use wusel_formats_wl::map::Map;
+    let terrains = |m: &Map| -> Vec<[String; 2]> {
+        m.terrains.iter().map(|t| t.map(|n| m.terrain_names[usize::from(n)].clone())).collect()
+    };
+    let resources = |m: &Map| -> Vec<Option<(String, u32)>> {
+        let name = |n: u16| m.resource_names[usize::from(n)].clone();
+        m.resources.iter().map(|d| d.as_ref().map(|d| (name(d.resource), d.amount))).collect()
+    };
+    let immovables = |m: &Map| {
+        let name = |n: u16| m.immovable_names[usize::from(n)].clone();
+        let mut all: Vec<_> = m.immovables.iter().map(|i| (i.place, name(i.kind), i.owner)).collect();
+        all.sort();
+        all
+    };
+    let critters = |m: &Map| {
+        let mut all: Vec<_> = m.critters.iter().map(|c| (c.1, m.critter_names[usize::from(c.0)].clone())).collect();
+        all.sort();
+        all
+    };
+    let sorted = |places: &[(u16, u16)]| {
+        let mut all = places.to_vec();
+        all.sort();
+        all
+    };
+    let checks = [
+        ("heights", a.heights == b.heights),
+        ("terrains", terrains(a) == terrains(b)),
+        ("resources", resources(a) == resources(b)),
+        ("immovables", immovables(a) == immovables(b)),
+        ("critters", critters(a) == critters(b)),
+        ("starts", a.starting_positions == b.starting_positions),
+        ("ports", sorted(&a.port_spaces) == sorted(&b.port_spaces)),
+        ("valuable places", sorted(&a.valuable_places) == sorted(&b.valuable_places)),
+        ("slopes", a.max_height_difference == b.max_height_difference),
+        ("waterways", a.waterway_max_length == b.waterway_max_length),
+    ];
+    let (one, two) = (format!("{:#?}", a.info), format!("{:#?}", b.info));
+    if one != two {
+        let other: Vec<_> = one.lines().zip(two.lines()).filter(|(a, b)| a != b).take(4).collect();
+        return Err(format!("other info: {other:?}"));
+    }
+    match checks.iter().find(|c| !c.1) {
+        Some(c) => Err(format!("other {}", c.0)),
+        None => Ok(()),
+    }
 }
 
 /// First difference of two layers or other parts of a map.
@@ -315,6 +421,11 @@ fn s2_no_errors() {
     all(&s2(), no_errors);
 }
 
+#[test]
+fn widelands_no_errors() {
+    all(&widelands(), no_errors);
+}
+
 /// Strokes on a shipped map leave no new faults, and undo brings back the
 /// very same map.
 fn edited(path: &Path) -> Result<(), String> {
@@ -326,7 +437,11 @@ fn edited(path: &Path) -> Result<(), String> {
     let table = Table::of(ground);
     let misfits = |d: &Document| table.map_or(Vec::new(), |t| rings::misfits(&grid, t, &d.full_layer(Layer::Ground)));
     let (odd, steep) = (misfits(&doc), heights::too_steep(&doc));
-    let object = format!("{}:{}", ground.prefix(), if ground == Game::S2 { "tree_1.0" } else { "tree_1" });
+    let object = format!("{}:{}", ground.prefix(), match ground {
+        Game::S2 => "tree_1.0",
+        Game::Widelands => "aspen_summer_sapling",
+        _ => "tree_1",
+    });
     for n in 0..60 {
         let terrain = match table {
             Some(t) => t.terrains[random.below(t.terrains.len() as u32) as usize].id,
@@ -369,6 +484,11 @@ fn edited_s4() {
 #[test]
 fn edited_s3() {
     all(&small(s3_maps(), 40), edited);
+}
+
+#[test]
+fn edited_widelands() {
+    all(&widelands(), edited);
 }
 
 #[test]
@@ -423,6 +543,11 @@ fn damaged_s4() {
 #[test]
 fn damaged_s3() {
     all(&small(s3_maps(), 60), damaged);
+}
+
+#[test]
+fn damaged_widelands() {
+    all(&small(widelands().into_iter().filter(|p| p.is_file()).collect(), 6), damaged);
 }
 
 #[test]

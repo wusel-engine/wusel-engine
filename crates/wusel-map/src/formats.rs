@@ -7,12 +7,15 @@ mod s2;
 mod s3;
 mod s4;
 mod text;
+mod widelands;
 
 pub use s2::areas as s2_areas;
 pub use s4::chunks as s4_chunks;
+pub(crate) use widelands::FLAGS as WIDELANDS_FLAGS;
+pub use widelands::for_playing as for_widelands;
 
 use crate::doc::{Document, Game, Layer, Resource, ThingKind};
-use crate::{Error, Result, file, names};
+use crate::{Error, Result, file, names, s1};
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +28,7 @@ pub enum Format {
     S3,
     /// Settlers II `.swd` and `.wld`.
     S2,
-    /// Widelands `.wmf`; neither read nor written so far.
+    /// Widelands `.wmf`.
     Widelands,
 }
 
@@ -48,11 +51,8 @@ impl Format {
         }
     }
 
-    pub fn can_write(self) -> bool {
-        self != Format::Widelands
-    }
-
-    /// The format of a game's own maps.
+    /// The format of a game's own maps. Settlers I has none: its worlds are
+    /// numbers, and maps of one's own stay in the editor's files.
     pub fn for_game(game: Game) -> Option<Format> {
         match game {
             Game::S2 => Some(Format::S2),
@@ -91,7 +91,7 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
         Some(Format::S4) => s4::read(data),
         Some(Format::S3) => s3::read(data),
         Some(Format::S2) => s2::read(&data),
-        Some(Format::Widelands) => Err(Error::Invalid("maps of Widelands cannot be read yet".into())),
+        Some(Format::Widelands) => widelands::read(data),
         None => Err(Error::Invalid("this is no map file".into())),
     }?;
     doc.validate()?;
@@ -105,8 +105,24 @@ pub fn of_s2(map: &wusel_formats_s2::Map) -> Result<Document> {
     Ok(doc)
 }
 
-/// Opens a map file of any kind.
+/// A numbered world of Settlers I, as a map that can be changed.
+pub fn of_s1(map: &wusel_formats_s1::map::Map) -> Result<Document> {
+    s1::document(map)
+}
+
+/// Opens a map file of any kind. Maps of Widelands can be folders, and a
+/// numbered world of Settlers I has a name instead of a file.
 pub fn open(path: &Path) -> Result<Document> {
+    if let Some(world) = wusel_formats_s1::map::World::from_path(path) {
+        let mut doc = s1::document(&world.map())?;
+        doc.info.title = world.number.to_string();
+        return Ok(doc);
+    }
+    if path.is_dir() {
+        let doc = widelands::read_folder(path)?;
+        doc.validate()?;
+        return Ok(doc);
+    }
     read(file::read_limited(path)?)
 }
 
@@ -118,18 +134,14 @@ pub fn write(doc: &Document, format: Format) -> Result<Vec<u8>> {
 /// The map as the file of its own game, for playing it at once: written as
 /// fast as possible, for this engine only.
 pub fn for_playing(doc: &Document) -> Result<Vec<u8>> {
-    let format = Format::for_game(doc.ground());
-    encode(doc, format.ok_or_else(|| Error::Invalid("maps of The Settlers cannot be played yet".into()))?, false)
+    encode(doc, Format::for_game(doc.ground()).unwrap_or(Format::Own), false)
 }
 
 fn encode(doc: &Document, format: Format, packed: bool) -> Result<Vec<u8>> {
     match format {
         Format::Own => return Ok(file::write(doc)),
-        Format::S4 | Format::S3 | Format::S2 if format.game() == Some(doc.ground()) => {}
-        Format::S4 | Format::S3 | Format::S2 => {
-            return Err(Error::Invalid("the map has the ground of another game".into()));
-        }
-        Format::Widelands => return Err(Error::Invalid("maps of Widelands cannot be written yet".into())),
+        _ if format.game() == Some(doc.ground()) => {}
+        _ => return Err(Error::Invalid("the map has the ground of another game".into())),
     }
     // this engine plays any size
     let matters = |l: &Loss| l.fatal && (packed || !matches!(l.what, Lost::Size(..)));
@@ -140,7 +152,8 @@ fn encode(doc: &Document, format: Format, packed: bool) -> Result<Vec<u8>> {
         Format::S4 if packed => s4::write(doc),
         Format::S4 => s4::write_unpacked(doc),
         Format::S3 => s3::write(doc, !packed),
-        _ => s2::write(doc, !packed),
+        Format::Widelands => widelands::write(doc)?,
+        Format::S2 | Format::Own => s2::write(doc, !packed),
     })
 }
 
@@ -269,7 +282,12 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
     // natural objects
     let known: Vec<Option<Game>> = std::iter::once(None)
         .chain(doc.names().iter().map(|(_, n)| {
-            let fits = names::object_number(game, n).is_some_and(|id| format != Format::S4 || id <= 255);
+            let fits = match format {
+                // (its maps have names instead of numbers)
+                Format::Widelands => Game::of(n) == Some(game),
+                Format::S4 => names::object_number(game, n).is_some_and(|id| id <= 255),
+                _ => names::object_number(game, n).is_some(),
+            };
             if fits { None } else { Some(Game::of(n).unwrap_or(game)) }
         }))
         .collect();
@@ -285,10 +303,15 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
             Format::S4 => t.kind != ThingKind::Animal,
             Format::S2 => t.kind == ThingKind::Animal,
             Format::S3 => !matches!(t.kind, ThingKind::Animal | ThingKind::Vehicle),
-            _ => true,
+            // (things of a player are read as goods)
+            Format::Widelands => matches!(t.kind, ThingKind::Animal | ThingKind::Goods),
+            Format::Own => true,
         };
-        let number = names::thing_number(game, t.kind, name).filter(|&n| n <= 255);
-        if !place || number.is_none() {
+        let is_known = match format {
+            Format::Widelands => Game::of(name) == Some(game),
+            _ => names::thing_number(game, t.kind, name).is_some_and(|n| n <= 255),
+        };
+        if !place || !is_known {
             out.add(Lost::Things(Game::of(name).unwrap_or(game), t.kind), Some((t.x, t.y)));
         }
     }
@@ -302,7 +325,8 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
             (&[Resource::Stone, Resource::Water], unused)
         }
         Format::S2 => (&[Resource::Sulfur, Resource::Gems], &[Layer::Owner, Layer::Dark, Layer::Blocked]),
-        _ => (&[], &[]),
+        Format::Widelands => (&[Resource::Sulfur, Resource::Gems], &[Layer::Dark, Layer::Blocked, Layer::Road]),
+        Format::Own => (&[], &[]),
     };
     for (i, &v) in doc.layer(Layer::Resource).iter().enumerate() {
         if let Some((r, _)) = Resource::read(v).filter(|r| missing.contains(&r.0)) {
@@ -321,14 +345,22 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
         Format::S4 => names::S4_OWN_TRIBES.contains(&n),
         _ => false,
     };
-    let tribe = |t: &str| !t.is_empty() && (format == Format::S2 || names::tribe_number(game, t).is_none_or(strange));
+    let tribe = |t: &str| {
+        let known = match format {
+            Format::S2 => false,
+            Format::Widelands => Game::of(t) == Some(game),
+            _ => names::tribe_number(game, t).is_some_and(|n| !strange(n)),
+        };
+        !t.is_empty() && !known
+    };
     out.many(Lost::Tribes, info.players.iter().filter(|p| tribe(&p.tribe)).count());
     out.many(Lost::Places, info.places.len());
     match format {
         Format::S4 => s4::losses(doc, &mut out),
         Format::S3 => s3::losses(doc, &mut out),
         Format::S2 => s2::losses(doc, &mut out),
-        _ => {}
+        Format::Widelands => widelands::losses(doc, &mut out),
+        Format::Own => {}
     }
     out.0
 }
