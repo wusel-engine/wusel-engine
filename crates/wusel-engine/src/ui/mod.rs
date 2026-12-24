@@ -95,6 +95,8 @@ pub(super) struct Extra {
     pub wrap: bool,
     /// A picture of the interface instead of a frame and ground.
     pub image: Option<u16>,
+    /// What the label at the pointer says about it.
+    pub tip: String,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -120,6 +122,9 @@ pub(super) enum Local {
     Free,
 }
 
+/// For `Label::moved`: beyond all controls and numbers.
+const EXTRAS: u64 = 1 << 48;
+
 impl Extra {
     pub fn label(rect: [f32; 4], text: impl Into<String>) -> Self {
         Extra {
@@ -134,6 +139,7 @@ impl Extra {
             center: false,
             wrap: false,
             image: None,
+            tip: String::new(),
         }
     }
 
@@ -943,6 +949,10 @@ impl Ui {
         if let Some((n, name)) = self.glance_tip(x, y) {
             (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(name))));
             return self.label.moved(Some(n), (x, y));
+        }
+        if let Some((n, e)) = self.extras.iter().enumerate().find(|(_, e)| !e.tip.is_empty() && e.contains(x, y)) {
+            (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(e.tip.clone()))));
+            return self.label.moved(Some(EXTRAS + n as u64), (x, y));
         }
         let hit = self.control_at(x, y);
         self.hover = hit
