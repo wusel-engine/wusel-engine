@@ -1218,7 +1218,7 @@ impl Menu {
             Room::Guest(g) => g.player,
         };
         let code = room.code().map(str::to_owned);
-        Some((room.setup().cloned().unwrap_or_default(), room.chat().to_vec(), me, room.is_host(), code))
+        Some((room.setup().cloned().unwrap_or_default(), room.said(), me, room.is_host(), code))
     }
 
     /// Text buttons of the secondary screens: (what, label, rect in design px).

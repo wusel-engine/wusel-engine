@@ -16,7 +16,7 @@ use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::HostLobby;
-use wusel_net::lockstep::GuestSession;
+use wusel_net::lockstep::{GuestSession, Line};
 use wusel_net::msg::Stand;
 use wusel_net::release::Other;
 use wusel_net::transport::{DynLink, LinkEvent, Transport};
@@ -48,12 +48,16 @@ impl Room {
         matches!(self, Room::Host { .. })
     }
 
-    /// Who and what, the newest last.
-    pub fn chat(&self) -> &[(String, String)] {
+    pub fn chat(&self) -> &[Line] {
         match self {
             Room::Host { lobby, .. } => &lobby.chat,
             Room::Guest(g) => &g.chat,
         }
+    }
+
+    /// Who and what, the newest last.
+    pub fn said(&self) -> Vec<(String, String)> {
+        self.chat().iter().map(|l| (l.from.clone(), l.text.clone())).collect()
     }
 
     /// Free text is allowed only where the service says so.

@@ -10,7 +10,7 @@
 //! 3. When [`HostLobby::chosen`] says so, the host calls [`HostLobby::settle`], makes the match
 //!    with `Setup::begin` and starts it as usual.
 
-use crate::lockstep::Host;
+use crate::lockstep::{Host, Line};
 use crate::msg::{Joiner, Msg, Stand, compress, decompress, frames, pack};
 use crate::release::{Other, Release};
 use crate::transport::{NetEvent, PeerId, Transport};
@@ -125,7 +125,7 @@ pub struct HostLobby<T: Transport> {
     guests: BTreeMap<PeerId, u32>,
     next_machine: u32,
     joiner: Joiner,
-    pub chat: Vec<(String, String)>,
+    pub chat: Vec<Line>,
     /// Guests may stay without a place and watch.
     pub watching: bool,
     /// Where people can begin on the map of the setup. Every `Wish::Start` is
@@ -332,7 +332,7 @@ impl<T: Transport> HostLobby<T> {
             return;
         }
         let from = self.name();
-        self.chat.push((from.clone(), text.to_string()));
+        self.chat.push(Line::for_all(from.clone(), text.to_string()));
         self.broadcast(&Msg::Chat { from, text: text.to_string() });
     }
 
@@ -398,7 +398,7 @@ impl<T: Transport> HostLobby<T> {
                         Some(Msg::Stand(s)) => self.watch.hear(machine, s, Instant::now()),
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
                             let from = self.setup.person(machine, 0).map(|p| p.name.clone()).unwrap_or_default();
-                            self.chat.push((from.clone(), text.clone()));
+                            self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         _ => {}

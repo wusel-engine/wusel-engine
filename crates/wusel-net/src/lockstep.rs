@@ -59,7 +59,7 @@ pub fn game_from_save(
     Ok((g, from))
 }
 
-/// A line of the chat in a match.
+/// A line of the chat, in the lobby or in a match.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Line {
     /// Whose it is, by name and, if it was not for everybody, by player.
@@ -71,7 +71,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn for_all(from: String, text: String) -> Line {
+    pub(crate) fn for_all(from: String, text: String) -> Line {
         Line { from, text, ..Line::default() }
     }
 
