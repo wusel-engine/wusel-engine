@@ -62,7 +62,9 @@ fn begin_on(data: &std::sync::Arc<Data>, map: &Map) -> State {
 fn all_maps() {
     let Some(data) = data() else { return };
     let mut chances: BTreeMap<(u8, u8), (u64, u64)> = BTreeMap::new();
+    let mut wrong: Vec<String> = Vec::new();
     for (name, from) in maps() {
+        let mut check = |fine: bool, what: String| if !fine { wrong.push(format!("{name}: {what}")) };
         let map = from_s2::convert(&from, &data, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
         let s = begin_on(&data, &map);
         let g = &s.ground;
@@ -73,7 +75,7 @@ fn all_maps() {
         let count = |f: &dyn Fn(Object) -> bool| nodes().filter(|p| from.object(p.x, p.y).is_some_and(f)).count();
         let (trees, rocks) = (count(&|o| matches!(o, Object::Tree { .. })), count(&|o| matches!(o, Object::Granite { .. })));
         let is = |part: &str| map.immovables.iter().filter(|i| map.immovable_names[usize::from(i.kind)].contains(part)).count();
-        assert_eq!((is("_old"), is("_rocks")), (trees, rocks), "{name}");
+        check((is("_old"), is("_rocks")) == (trees, rocks), format!("{trees} trees, {rocks} rocks"));
 
         // people walk where they walk in II, and houses fit where they fit there
         let allows = |t: u8| landscape.terrain(t).map_or(Property::Buildable, |t| t.property);
@@ -96,18 +98,18 @@ fn all_maps() {
             mines[usize::from(there) * 2 + usize::from(here)] += 1;
         }
 
-        // enough of everything lies in the ground
+        // everything lies in the ground, and as much of it as on the map
         let mut lies: BTreeMap<&str, u32> = BTreeMap::new();
         for p in nodes() {
             if let Some(r) = g[p].resource {
                 *lies.entry(data.resources[r.index()].name.trim_start_matches("resource_")).or_default() += u32::from(g[p].amount);
             }
         }
-        for ore in ["coal", "iron", "gold", "water"] {
-            assert!(lies.get(ore).is_some_and(|n| *n > 100), "{name}: {ore} {lies:?}");
+        check(lies.get("water").is_some_and(|n| *n > 100), format!("water {lies:?}"));
+        for (kind, ore) in [(Resource::Coal, "coal"), (Resource::Iron, "iron"), (Resource::Gold, "gold"), (Resource::Granite, "stones")] {
+            let there = nodes().filter_map(|p| from.resource(p.x, p.y)).filter(|r| r.0 == kind).map(|r| u32::from(r.1) * 286 / 100).sum::<u32>();
+            check(lies.get(ore).copied().unwrap_or(0) == there, format!("{there} {ore}, {lies:?}"));
         }
-        let there = |kind| nodes().filter(|p| from.resource(p.x, p.y).is_some_and(|r| r.0 == kind)).count() as u32;
-        assert!(lies["coal"] >= there(Resource::Coal) * 2 && lies["coal"] <= there(Resource::Coal) * 20, "{name}");
 
         // how well the trees of the map like their ground
         for i in &map.immovables {
@@ -124,14 +126,14 @@ fn all_maps() {
         for (n, (old, new)) in from.start_positions().iter().zip(&map.starting_positions).enumerate() {
             let (Some(old), Some(new)) = (old, new) else { continue };
             let (old, new) = (Pt::new(old.0, old.1), Pt::new(new.0, new.1));
-            assert!(g.distance(old, new) <= 3, "{name}: player {}", n + 1);
-            assert_eq!(g[new].max_caps & caps::SIZE, caps::BIG, "{name}: player {} at {old:?}", n + 1);
+            check(g.distance(old, new) <= 3, format!("player {} is far away", n + 1));
+            check(g[new].max_caps & caps::SIZE == caps::BIG, format!("no room for player {} at {old:?}", n + 1));
             if old != new {
                 moved.push((n + 1, g.distance(old, new)));
             }
             let land: Vec<Pt> = nodes().filter(|p| usize::from(g[*p].owner) == n + 1).collect();
             let room = land.iter().filter(|p| g[**p].caps & caps::SIZE != 0).count();
-            assert!(land.len() > 150 && room > 15, "{name}: player {} has {} nodes, {room} for houses", n + 1, land.len());
+            check(land.len() > 150 && room > 15, format!("player {} has {} nodes, {room} for houses", n + 1, land.len()));
         }
         println!(
             "{name:10} {:?} {}x{} {trees} trees, {rocks} rocks, {} other, {} animals, {} ports of {}; walk only II {} only here {} both {}; houses only II {} only here {} both {}; mines only II {} only here {} both {}; moved {moved:?}; {lies:?}",
@@ -153,14 +155,15 @@ fn all_maps() {
             mines[3],
         );
         let same = |n: [u32; 4]| n[1] + n[2] <= (n[1] + n[2] + n[3]) / 4;
-        assert!(same(walk), "{name}: walk {walk:?}");
+        check(same(walk), format!("walk {walk:?}"));
         // (the two do not agree about slopes)
         let enough = |n: [u32; 4]| (n[1] + n[3]) * 2 >= n[2] + n[3];
-        assert!(enough(build) && enough(mines), "{name}: houses {build:?}, mines {mines:?}");
+        check(enough(build) && enough(mines), format!("houses {build:?}, mines {mines:?}"));
     }
     for ((landscape, kind), (sum, n)) in chances {
         println!("{:?}: tree {kind}: {n}, grow with {} %", Landscape::ALL[usize::from(landscape)], sum * 100 / n / 1024);
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Where a map has too little stone in its mountains, some of the coal makes room.
