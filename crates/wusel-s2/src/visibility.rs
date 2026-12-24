@@ -251,6 +251,9 @@ impl State {
                 return true;
             }
         }
+        if self.lookouts.iter().any(|l| l.player == player && size.distance(p, l.at) <= u32::from(l.radius)) {
+            return true;
+        }
         let own = &self.players[usize::from(player)];
         for &id in &own.usual[BuildingType::LookoutTower] {
             if self.building(id).has_worker()

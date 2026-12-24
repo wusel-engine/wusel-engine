@@ -129,6 +129,7 @@ impl State {
         self.new_site(typ, p, player);
         self.update_quality_around(p);
         self.note(Note::NodeChanged { at: p });
+        self.note(Note::SitePlaced { player, at: p, building: typ });
         Ok(())
     }
 

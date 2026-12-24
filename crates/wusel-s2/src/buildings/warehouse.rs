@@ -18,6 +18,7 @@ use crate::figures::Role;
 use crate::figures::carrier::CarrierKind;
 use crate::first;
 use crate::geometry::Pt;
+use crate::notes::Note;
 use crate::object::Kind;
 use crate::player::Stock;
 use crate::roads::RoadKind;
@@ -871,6 +872,7 @@ impl State {
             self.warehouse_mut(id).change_goods(good, change);
             self.player_mut(player).change_goods(good, change);
         }
+        self.note(Note::Recruited { player, at: self.pos(id), count: recruits });
         self.try_recruiting(id);
         if self.warehouse(id).people(Job::Private) == recruits {
             self.refresh_reserve(id, 0);

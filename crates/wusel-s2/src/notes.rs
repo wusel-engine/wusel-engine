@@ -123,6 +123,12 @@ pub enum Note {
     Won { players: Players },
     /// Something has happened in a mission of a campaign: a text to show.
     Mission(crate::campaign::Page),
+    /// Somebody is about to build here.
+    SitePlaced { player: u8, at: Pt, building: BuildingType },
+    /// Helpers have become soldiers in the storehouse at this place.
+    Recruited { player: u8, at: Pt, count: u32 },
+    /// `by`: whose soldier has won the fight; nobody's: a stone hit him.
+    SoldierDied { player: u8, by: Option<u8>, rank: usize, at: Pt },
 }
 
 impl Note {
@@ -141,6 +147,9 @@ impl Note {
             | Self::ExpeditionWaits { player, .. }
             | Self::ColonyFounded { player, .. }
             | Self::ShipBuilt { player, .. }
+            | Self::SitePlaced { player, .. }
+            | Self::Recruited { player, .. }
+            | Self::SoldierDied { player, .. }
             | Self::Defeated { player } => Some(player),
             Self::Sound { .. }
             | Self::LandChanged { .. }
