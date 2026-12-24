@@ -122,6 +122,8 @@ impl Set {
         let shared: Vec<&alike::Function> = alike::TABLE.iter().filter(|f| in_games(f, games)).collect();
         for s in games.iter_mut() {
             s.common = s.lines.iter().filter(|i| shared.iter().any(|f| f.is(&i.id))).map(|i| i.id.clone()).collect();
+            // (what it shares comes last, in the order that the lines for all games have)
+            s.lines.sort_by_key(|i| shared.iter().position(|f| f.is(&i.id)).map_or(0, |n| n + 1));
         }
         let profile = Profile { pad: pad_style(), ..Profile::new(Game::S4) };
         let (actions, bindings) = alike::functions(profile, layout, changes);
