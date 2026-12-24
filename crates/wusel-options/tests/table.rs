@@ -313,5 +313,6 @@ fn peoples() {
         }
         assert_eq!(named.iter().collect::<BTreeSet<_>>().len(), named.len());
     }
-    assert_eq!(options, 5);
+    // (of I, four of II, five of Widelands)
+    assert_eq!(options, 10);
 }
