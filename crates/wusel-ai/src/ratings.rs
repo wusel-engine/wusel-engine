@@ -8,13 +8,14 @@
 //! same costs next to nothing.
 
 use crate::grid::Grid;
+use crate::sparse::Sparse;
 
 #[derive(Clone, Debug)]
 pub struct Ratings {
     radius: u32,
-    worth: Vec<i16>,
-    rating: Vec<i32>,
-    avoided: Vec<bool>,
+    worth: Sparse<i16>,
+    rating: Sparse<i32>,
+    avoided: Sparse<bool>,
     /// Where [`Ratings::sweep`] goes on.
     next: usize,
     /// Centre, radius and time of the last updates.
@@ -29,9 +30,9 @@ impl Ratings {
     pub fn new(places: usize, radius: u32) -> Self {
         Self {
             radius,
-            worth: vec![0; places],
-            rating: vec![0; places],
-            avoided: vec![false; places],
+            worth: Sparse::new(places),
+            rating: Sparse::new(places),
+            avoided: Sparse::new(places),
             next: 0,
             lately: Vec::new(),
         }
@@ -44,25 +45,26 @@ impl Ratings {
     /// The rating of a place, as far as it is up to date. 0 for one to be avoided.
     pub fn at<G: Grid>(&self, grid: G, p: G::Place) -> i32 {
         let i = grid.index(p);
-        if self.avoided[i] { 0 } else { self.rating[i] }
+        if self.avoided.get(i) { 0 } else { self.rating.get(i) }
     }
 
     /// This place turned out to be of no use: never again.
     pub fn avoid<G: Grid>(&mut self, grid: G, p: G::Place) {
-        self.avoided[grid.index(p)] = true;
+        self.avoided.set(grid.index(p), true);
     }
 
     pub fn avoided<G: Grid>(&self, grid: G) -> impl Iterator<Item = G::Place> {
-        self.avoided.iter().enumerate().filter(|(_, a)| **a).map(move |(i, _)| grid.place(i))
+        self.avoided.iter().map(move |(i, _)| grid.place(i))
     }
 
     fn set<G: Grid>(&mut self, grid: G, p: G::Place, worth: i16) {
         let i = grid.index(p);
-        let change = i32::from(worth) - i32::from(self.worth[i]);
+        let change = i32::from(worth) - i32::from(self.worth.get(i));
         if change != 0 {
-            self.worth[i] = worth;
+            self.worth.set(i, worth);
             for q in grid.disc(p, self.radius) {
-                self.rating[grid.index(q)] += change;
+                let i = grid.index(q);
+                self.rating.set(i, self.rating.get(i) + change);
             }
         }
     }

@@ -307,6 +307,9 @@ pub enum Symmetry {
     SixthTurns { centre: Hex, radius: i32 },
     /// Four parts by 90 degrees; no grid of six neighbours can do it.
     QuarterTurns,
+    /// So many equal parts side by side and below each other. A map with an
+    /// edge can have them too: there the outermost parts end at it.
+    Repeat { across: u16, down: u16 },
 }
 
 /// Why a symmetry cannot be had on a map.
@@ -330,6 +333,8 @@ pub enum WhyNot {
     OddHeight,
     #[error("the hexagon does not fit on the map")]
     DoesNotFit,
+    #[error("the map cannot be divided into so many equal parts")]
+    UnequalParts,
 }
 
 /// A symmetry worked out for one map.
@@ -340,11 +345,13 @@ pub struct Images {
     pub transforms: Vec<Transform>,
     /// Centre and radius of the hexagon it is limited to.
     limit: Option<(Hex, i32)>,
+    /// What leaves a map with an edge comes in on its other side.
+    over: bool,
 }
 
 impl Images {
     pub fn none() -> Self {
-        Images { symmetry: Symmetry::None, transforms: vec![Transform::NONE], limit: None }
+        Images { symmetry: Symmetry::None, transforms: vec![Transform::NONE], limit: None, over: false }
     }
 
     pub fn parts(&self) -> usize {
@@ -353,6 +360,50 @@ impl Images {
 
     fn applies(&self, p: Hex) -> bool {
         self.limit.is_none_or(|(centre, r)| (p - centre).steps() <= r)
+    }
+
+    fn at(&self, grid: &Grid, p: Hex) -> Option<usize> {
+        let p = if self.over { hex(p.a.rem_euclid(grid.w), p.b.rem_euclid(grid.h)) } else { p };
+        grid.at(p)
+    }
+
+    /// The lines between the parts and the points everything turns around, to
+    /// show them on the land. On a map without an edge of one round of it.
+    pub fn lines(&self, grid: &Grid) -> (Vec<(Hex, Hex)>, Vec<Hex>) {
+        use Symmetry::*;
+        let (w, h) = (grid.w, grid.h);
+        let below = if grid.wraps { grid.periods()[1] } else { hex(0, h) };
+        // a line down at this part of the width, one across at this part of the height
+        let column = |n: i32, of: i32| (hex(w * n / of, 0), hex(w * n / of, 0) + below);
+        let row = |n: i32, of: i32| {
+            let from = hex(below.a * n / of, h * n / of);
+            (from, from + hex(w, 0))
+        };
+        let inner = |of: i32| (if grid.wraps { 0 } else { 1 })..of;
+        let columns = |of: i32| inner(of).map(move |n| column(n, of));
+        let rows = |of: i32| inner(of).map(move |n| row(n, of));
+        let last = (w - 1).min(h - 1);
+        let diagonal = (hex(0, 0), hex(last, last));
+        let anti = (hex(last, 0), hex(0, last));
+        match self.symmetry {
+            None | QuarterTurns => (vec![], vec![]),
+            Diagonal => (vec![diagonal], vec![]),
+            AntiDiagonal => (vec![anti], vec![]),
+            BothDiagonals => (vec![diagonal, anti], vec![hex(last / 2, last / 2)]),
+            HalfTurn if grid.wraps => (vec![], vec![hex(0, 0), hex(w / 2, 0), hex(below.a / 2, h / 2), hex(below.a / 2 + w / 2, h / 2)]),
+            HalfTurn => (rows(2).collect(), vec![hex((w - 1) / 2, (h - 1) / 2)]),
+            LeftRight | RepeatAcross => (columns(2).collect(), vec![]),
+            UpDown | RepeatDown => (rows(2).collect(), vec![]),
+            LeftRightUpDown | RepeatBoth => (columns(2).chain(rows(2)).collect(), vec![]),
+            Eight => (columns(4).chain(rows(2)).collect(), vec![]),
+            Repeat { across, down } => (columns(across.into()).chain(rows(down.into())).collect(), vec![]),
+            ThirdTurns { centre, radius } | SixthTurns { centre, radius } => {
+                let corner = |n: usize| centre + hex(DIRS[n % 6].a * radius, DIRS[n % 6].b * radius);
+                let every = 6 / self.parts().clamp(1, 6);
+                let rays = (0..6).step_by(every).map(|n| (centre, corner(n)));
+                (rays.chain((0..6).map(|n| (corner(n), corner(n + 1)))).collect(), vec![centre])
+            }
+        }
     }
 
     /// The place of a point; of all its copies on a map without an edge the
@@ -371,7 +422,7 @@ impl Images {
         let mut out = vec![(i, 0)];
         if self.transforms.len() > 1 && self.applies(p) {
             for (n, t) in self.transforms.iter().enumerate().skip(1) {
-                if let Some(j) = grid.at(t.apply(p)) {
+                if let Some(j) = self.at(grid, t.apply(p)) {
                     if out.iter().all(|&(k, _)| k != j) {
                         out.push((j, n));
                     }
@@ -434,6 +485,9 @@ impl Grid {
     pub fn symmetry(&self, symmetry: Symmetry) -> Result<Images, WhyNot> {
         use Symmetry::*;
         let (w, h) = (self.w, self.h);
+        if let Repeat { across, down } = symmetry {
+            return self.repeat(across.into(), down.into());
+        }
         let slanted = self.rows == Rows::Slanted;
         let diagonal = Transform::linear([0, 1, 1, 0]);
         let anti = Transform::linear([0, -1, -1, 0]).moved(hex(h - 1, w - 1));
@@ -500,7 +554,7 @@ impl Grid {
                 all.extend(repeat(true, false)?);
                 all
             }
-            QuarterTurns => return Err(WhyNot::SixNeighbours),
+            QuarterTurns | Repeat { .. } => return Err(WhyNot::SixNeighbours),
             ThirdTurns { centre, .. } => vec![Transform::turn(2, false).about(centre)],
             SixthTurns { centre, .. } => vec![Transform::turn(1, false).about(centre)],
         };
@@ -521,7 +575,25 @@ impl Grid {
             }
             _ => Option::None,
         };
-        Ok(Images { symmetry, transforms: self.group(&generators, limit.is_some()), limit })
+        Ok(Images { symmetry, transforms: self.group(&generators, limit.is_some()), limit, over: false })
+    }
+
+    /// Whether the map can consist of so many equal parts: with rows that go to
+    /// and fro each part has to begin with the same kind of row.
+    pub fn divides(&self, across: i32, down: i32) -> bool {
+        let rows = if self.rows == Rows::Shifted { 2 } else { 1 };
+        across > 0 && down > 0 && self.w % across == 0 && self.h % (rows * down) == 0
+    }
+
+    fn repeat(&self, across: i32, down: i32) -> Result<Images, WhyNot> {
+        if !self.divides(across, down) {
+            return Err(WhyNot::UnequalParts);
+        }
+        let below = self.periods()[1];
+        let step = |x: i32, y: i32| hex(self.w / across * x + below.a / down * y, self.h / down * y);
+        let transforms = (0..down).flat_map(|y| (0..across).map(move |x| Transform::NONE.moved(step(x, y)))).collect();
+        let symmetry = Symmetry::Repeat { across: across as u16, down: down as u16 };
+        Ok(Images { symmetry, transforms, limit: None, over: !self.wraps })
     }
 
     /// Everything that can be put together from the given transforms.
@@ -637,6 +709,45 @@ mod tests {
             }
         }
         assert!(possible > 100, "{possible}");
+    }
+
+    /// Equal parts: a point has one image in each, at the same place of the
+    /// part, also on a map with an edge.
+    #[test]
+    fn equal_parts() {
+        for (g, w, h) in [(Game::S1, 24, 18), (Game::S2, 24, 24), (Game::S3, 24, 18), (Game::S4, 48, 24), (Game::Widelands, 24, 24)] {
+            let grid = Grid::new(g, w, h);
+            let images = grid.symmetry(Symmetry::Repeat { across: 3, down: 2 }).unwrap();
+            assert_eq!(images.parts(), 6);
+            let (pw, ph) = (w / 3, h / 2);
+            for i in 0..grid.len() {
+                let (x, y) = grid.xy(i);
+                let mut all: Vec<(u16, u16)> = images.of(&grid, i).into_iter().map(|p| grid.xy(p.0)).collect();
+                all.sort_unstable();
+                let mut want: Vec<(u16, u16)> = (0..3).flat_map(|a| (0..2).map(move |b| (a * pw + x % pw, b * ph + y % ph))).collect();
+                want.sort_unstable();
+                assert_eq!(all, want, "{g:?} {x} {y}");
+                // within a part neighbours stay neighbours
+                for n in grid.neighbours(i) {
+                    let (nx, ny) = grid.xy(n);
+                    if (nx / pw, ny / ph) != (x / pw, y / ph) {
+                        continue;
+                    }
+                    for ((a, p), (b, q)) in images.of(&grid, i).into_iter().zip(images.of(&grid, n)) {
+                        assert!(p == q && grid.distance(a, b) == 1);
+                    }
+                }
+                if g == Game::S2 {
+                    let all = images.of_triangle(&grid, i, true);
+                    assert!(all.len() == 6 && all.iter().all(|t| t.1));
+                }
+            }
+        }
+        let repeat = |g, w, h, across, down| Grid::new(g, w, h).symmetry(Symmetry::Repeat { across, down }).map(|i| i.parts());
+        assert_eq!(repeat(Game::S4, 64, 64, 3, 1), Err(WhyNot::UnequalParts));
+        assert_eq!(repeat(Game::S2, 64, 66, 1, 3), Ok(3));
+        assert_eq!(repeat(Game::S2, 64, 66, 1, 2), Err(WhyNot::UnequalParts));
+        assert_eq!(repeat(Game::S4, 1024, 1024, 16, 16), Ok(256));
     }
 
     #[test]

@@ -232,7 +232,7 @@ impl Scene {
             name: names.get(&p).cloned().unwrap_or_else(|| self.computer_name(p)),
             tribe: g.players[usize::from(p) - 1].tribe,
             team: g.alliance(p),
-            colour: p - 1,
+            colour: self.ui.worn.drawn(p - 1) as u8,
             won: winners.map(|w| g.alliance(p) == w),
             rows: rows(g, p, &account),
             account,

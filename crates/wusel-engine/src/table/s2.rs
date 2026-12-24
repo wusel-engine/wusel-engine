@@ -7,14 +7,14 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
@@ -384,6 +384,10 @@ impl Table for Screen {
         self.table.message(text);
     }
 
+    fn take_back(&mut self, text: &str) {
+        self.table.take_back(text);
+    }
+
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
     }
@@ -469,9 +473,9 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let n = m.color(player) as usize % PLAYER_COLORS.len();
+    let n = usize::from(m.color(player));
     let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
-    let color = own.map_or(PLAYER_COLORS[n], |c| c.1);
+    let color = own.map_or_else(|| player_color(n), |c| c.1);
     Who { name, color, ping: None }
 }
 
@@ -513,6 +517,8 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             thoughts: on("computer_thoughts"),
             // (Settlers I has only its own)
             look_switch: may_switch_pictures() && !state.world.land.steep(),
+            settings: may_open_settings(),
+            touch_settings: has_touch_buttons(),
             ..ui
         },
         language: language(),
@@ -546,6 +552,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             1 => Military::Building,
             _ => Military::Attack,
         },
+        numbers: super::numbers(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

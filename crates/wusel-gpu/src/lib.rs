@@ -2,6 +2,7 @@
 //! an instanced batch, text, the camera, scaling the finished picture, and
 //! rendering into a PNG without a window. Knows nothing about any game.
 
+pub mod ahead;
 pub mod among;
 pub mod camera;
 pub mod fine;

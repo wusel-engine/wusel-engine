@@ -9,6 +9,7 @@ pub mod tr;
 pub mod fps;
 pub mod replay;
 mod among;
+mod worn;
 mod guise;
 pub mod audio;
 pub mod campaign;
@@ -161,6 +162,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--ticks" => ticks = it.next().context("--ticks N")?.parse()?,
             "--wander" => wander = true,
             "--host" => host = true,
+            "--repeat" => online::set_repeat(&it.next().context("--repeat 2x3")?)?,
             "--fullscreen" => fullscreen = Some(true),
             "--windowed" => fullscreen = Some(false),
             "--replay" => replay = Some(PathBuf::from(it.next().context("--replay FILE")?)),
@@ -310,7 +312,7 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
         game.players.iter().map(|p| p.tribe).collect::<Vec<_>>()
     );
     let mut first = None;
-    let mut spawned: Vec<u16> = Vec::new();
+    let mut spawned: Vec<wusel_game::entity::Id> = Vec::new();
     for item in list.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let mut parts = item.split(':');
         let head = parts.next().unwrap_or("");
@@ -694,6 +696,12 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     // (the worlds of Settlers I are no files)
     if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
         return Ok(None);
+    }
+    // a repeated map is played like one of a lobby with somebody on every place
+    if online::is_repeated() {
+        let map = online::HostMap::open(&args.map)?;
+        let game = map.begin_open()?;
+        return Ok(Some((session::Session::local(game, 1), map.texture_set().into())));
     }
     let Some(game) = game.filter(|&g| g != wusel_match::GameId::S4) else { return Ok(None) };
     let title = args.map.file_stem().unwrap_or_default().to_string_lossy();
@@ -1230,6 +1238,9 @@ impl App {
         if r.table.is_some() || r.home.is_some() {
             return; // they read the devices themselves
         }
+        if home::over::is_open(r) {
+            return r.pad.drop_input(); // (and the pages do)
+        }
         if r.is_split() && r.scene.is_some() {
             self.poll_pads_split(el);
             return;
@@ -1610,7 +1621,10 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
         } else if home::over::is_open(r) {
             if now - r.last_frame > std::time::Duration::from_millis(100) {
-                home::over::step(r, &self.args, el);
+                let id = r.window.id();
+                for missed in home::over::step(r, &self.args, el) {
+                    self.window_event(el, id, missed);
+                }
             }
         } else if let Some(t) = r.table.as_mut() {
             if now - r.last_frame > std::time::Duration::from_millis(100) {
@@ -1637,6 +1651,7 @@ impl ApplicationHandler for App {
                 start_scene(r, &self.args, session, ts);
             }
         }
+        let Some(r) = self.run.as_mut() else { return };
         change_menu(r, el);
         #[cfg(not(target_os = "android"))]
         if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
@@ -1713,7 +1728,10 @@ impl ApplicationHandler for App {
             return;
         }
         if home::over::is_open(r) {
-            home::over::event(r, &self.args, el, event);
+            // (the match does not know what happened meanwhile)
+            for missed in home::over::event(r, &self.args, el, event) {
+                self.window_event(el, id, missed);
+            }
             return;
         }
         if r.table.is_some() {
@@ -2060,6 +2078,7 @@ impl ApplicationHandler for App {
                 r.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
+                home::over::look(r);
                 let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
@@ -2087,31 +2106,34 @@ impl ApplicationHandler for App {
                 if r.scene.is_none() {
                     return;
                 }
-                let view = frame.texture.create_view(&Default::default());
-                check_views(r);
-                if r.is_split() {
-                    let (w, h) = (r.config.width, r.config.height);
-                    split::render(&r.gpu, &view, w, h, r.scene.as_mut().unwrap(), &mut r.views, r.beside.as_mut());
-                } else if r.scale > 1.0 {
-                    let (w, h) = r.view_size();
-                    let up = r
-                        .upscale
-                        .get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
-                    let target = up.target(&r.gpu, (w, h));
-                    r.scene.as_mut().unwrap().render(&r.gpu, &target, w, h);
-                    up.present(&r.gpu, &view);
-                } else {
-                    r.scene
-                        .as_mut()
-                        .unwrap()
-                        .render(&r.gpu, &view, r.config.width, r.config.height);
-                }
+                draw_match(r, &frame.texture.create_view(&Default::default()));
                 show(r, frame);
                 r.fps.frame(interval, now.elapsed(), sim);
                 r.window.request_redraw();
             }
             _ => {}
         }
+    }
+}
+
+/// The match in the window, as all who share it see it.
+fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
+    let (w, h) = (r.config.width, r.config.height);
+    if let Some(t) = r.table.as_mut() {
+        return t.render(&r.gpu, view, (w, h));
+    }
+    check_views(r);
+    let (split, (vw, vh)) = (r.is_split(), r.view_size());
+    let Some(sc) = r.scene.as_mut() else { return };
+    if split {
+        split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
+    } else if r.scale > 1.0 {
+        let up = r.upscale.get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
+        let target = up.target(&r.gpu, (vw, vh));
+        sc.render(&r.gpu, &target, vw, vh);
+        up.present(&r.gpu, view);
+    } else {
+        sc.render(&r.gpu, view, w, h);
     }
 }
 
@@ -2335,7 +2357,13 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             Some(text) => text,
             None => return,
         },
-        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
+        table::Out::Settings => {
+            if !home::over::ask(r) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -2557,7 +2585,11 @@ pub fn run() -> Result<()> {
         let seats = table::people(&session);
         if table::wanted(&session, &seats) {
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
+            t.patient();
             t.run_ticks(args.ticks);
+            if let Some([x, y]) = args.center {
+                t.show_place(x as u16, y as u16);
+            }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
         }
@@ -2573,9 +2605,14 @@ pub fn run() -> Result<()> {
         }
         demo_builds(&mut scene, &args.build);
         if let Ok(p) = std::env::var("WUSEL_PLAYER") {
-            // view the game as another player (offscreen tests)
-            scene.player = p.parse().unwrap_or(1);
-            scene.mil = view_for(&scene);
+            // view the game as another player (offscreen tests); 0: without fog
+            match p.parse().unwrap_or(1) {
+                0 => scene.set_view(0),
+                n => {
+                    scene.player = n;
+                    scene.mil = view_for(&scene);
+                }
+            }
         }
         if let Some(mode) = std::env::var("WUSEL_DEBUG_MODE").ok().and_then(|m| m.parse().ok()) {
             // the mode of the match, as the menu would set it
@@ -3073,12 +3110,13 @@ fn update_cursor(r: &mut Running) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
-    let hidden = beside || over.map_or_else(table, |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let covered = over.is_some();
+    let hidden = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
     }
-    let id = r.scene.as_ref().map(|sc| {
+    let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
         let scrolling = r.drag.is_some()
             && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
         cursor::choose(
@@ -3447,6 +3485,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.ui.push_state(text);
             }
         }
+        ui::UiEvent::Settings => home::over::open(r),
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {

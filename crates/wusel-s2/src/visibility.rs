@@ -13,7 +13,7 @@ use crate::flags::FlagLook;
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
 use crate::settings::Exploration;
-use crate::world::RoadLook;
+use crate::world::{RoadLook, World};
 use serde::{Deserialize, Serialize};
 
 /// What a player knows of a node.
@@ -46,9 +46,110 @@ pub enum Seen {
     Granite { kind: u8, size: u8 },
 }
 
+/// What one player knows of the land, in pieces of [`Sight::PIECE`] nodes: with many players
+/// each of them never sees most of it, and that shall cost next to nothing.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Sight(Vec<Piece>);
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Piece {
+    Unseen,
+    /// As everybody remembers it from before the start (`World::first_look`).
+    First,
+    Visible,
+    Mixed(Vec<Fog>),
+}
+
+impl Sight {
+    const PIECE: usize = 32;
+
+    pub fn new(nodes: usize, visible: bool) -> Self {
+        Self(vec![if visible { Piece::Visible } else { Piece::Unseen }; nodes.div_ceil(Self::PIECE)])
+    }
+
+    /// From a list of all nodes.
+    pub fn of(nodes: &[Fog]) -> Self {
+        let piece = |nodes: &[Fog]| {
+            if nodes.iter().all(|f| *f == Fog::Unseen) {
+                return Piece::Unseen;
+            }
+            if nodes.iter().all(|f| *f == Fog::Visible) {
+                return Piece::Visible;
+            }
+            let mut nodes = nodes.to_vec();
+            nodes.resize(Self::PIECE, Fog::Unseen);
+            Piece::Mixed(nodes)
+        };
+        Self(nodes.chunks(Self::PIECE).map(piece).collect())
+    }
+
+    fn get<'a>(&'a self, node: usize, first: &'a [Fog]) -> &'a Fog {
+        match &self.0[node / Self::PIECE] {
+            Piece::Unseen => &Fog::Unseen,
+            Piece::First => &first[node],
+            Piece::Visible => &Fog::Visible,
+            Piece::Mixed(nodes) => &nodes[node % Self::PIECE],
+        }
+    }
+
+    fn set(&mut self, node: usize, fog: Fog, first: &[Fog]) {
+        let piece = &mut self.0[node / Self::PIECE];
+        let mut nodes = match piece {
+            Piece::Unseen => vec![Fog::Unseen; Self::PIECE],
+            Piece::Visible if fog == Fog::Visible => return,
+            Piece::Visible => vec![Fog::Visible; Self::PIECE],
+            Piece::First => {
+                let from = node - node % Self::PIECE;
+                let mut nodes = first[from..first.len().min(from + Self::PIECE)].to_vec();
+                nodes.resize(Self::PIECE, Fog::Unseen);
+                nodes
+            }
+            Piece::Mixed(nodes) => std::mem::take(nodes),
+        };
+        let place = &mut nodes[node % Self::PIECE];
+        let new = *place != fog;
+        *place = fog;
+        *piece = if new && nodes.iter().all(|f| *f == Fog::Visible) { Piece::Visible } else { Piece::Mixed(nodes) };
+    }
+
+    pub fn see_everything(&mut self) {
+        self.0.fill(Piece::Visible);
+    }
+
+    #[cfg(test)]
+    pub fn forget_everything(&mut self) {
+        self.0.fill(Piece::Unseen);
+    }
+
+    /// What was not seen up to now is remembered as it was at the start.
+    fn know_everything(&mut self, first: &[Fog]) {
+        for (piece, first) in self.0.iter_mut().zip(first.chunks(Self::PIECE)) {
+            match piece {
+                Piece::Mixed(nodes) => {
+                    for (node, first) in nodes.iter_mut().zip(first).filter(|(n, _)| **n != Fog::Visible) {
+                        node.clone_from(first);
+                    }
+                }
+                Piece::Unseen => *piece = Piece::First,
+                Piece::First | Piece::Visible => {}
+            }
+        }
+    }
+}
+
+impl World {
+    pub(crate) fn fog(&self, node: usize, player: usize) -> &Fog {
+        self.sight[player].get(node, &self.first_look)
+    }
+
+    pub(crate) fn set_fog(&mut self, node: usize, player: usize, fog: Fog) {
+        self.sight[player].set(node, fog, &self.first_look);
+    }
+}
+
 impl State {
     pub fn fog(&self, p: Pt, player: u8) -> &Fog {
-        &self.world.fog[usize::from(player)][self.world.index(p)]
+        self.world.fog(self.world.index(p), usize::from(player))
     }
 
     pub fn sees(&self, p: Pt, player: u8) -> bool {
@@ -82,7 +183,7 @@ impl State {
     pub(crate) fn make_visible(&mut self, p: Pt, player: u8) {
         self.mission_sees(p, player);
         let i = self.world.index(p);
-        self.world.fog[usize::from(player)][i] = Fog::Visible;
+        self.world.set_fog(i, usize::from(player), Fog::Visible);
     }
 
     pub(crate) fn make_visible_around(&mut self, p: Pt, radius: u32, player: u8) {
@@ -94,15 +195,11 @@ impl State {
 
     /// With explored fog of war the players remember the map as it is before the start.
     pub(crate) fn remember_all(&mut self) {
-        let count = self.world.size().count();
-        for i in 0..count {
-            let memory = Fog::Remembered(Box::new(self.remember(self.world.size().point(i))));
-            for fog in &mut self.world.fog {
-                if !matches!(fog[i], Fog::Visible) {
-                    fog[i] = memory.clone();
-                }
-            }
+        let first: Vec<_> = self.world.size().points().map(|p| Fog::Remembered(Box::new(self.remember(p)))).collect();
+        for sight in &mut self.world.sight {
+            sight.know_everything(&first);
         }
+        self.world.first_look = first;
     }
 
     /// Something that could see this node may be gone; `except` counts as gone already.
@@ -122,7 +219,7 @@ impl State {
         }
         let memory = self.remember(p);
         let i = self.world.index(p);
-        self.world.fog[usize::from(player)][i] = Fog::Remembered(Box::new(memory));
+        self.world.set_fog(i, usize::from(player), Fog::Remembered(Box::new(memory)));
     }
 
     pub(crate) fn recalc_visibility_around(&mut self, p: Pt, radius: u32, player: u8, except: Option<ObjId>) {
@@ -242,5 +339,48 @@ impl State {
             }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory(frame: u32) -> Fog {
+        Fog::Remembered(Box::new(Memory { seen_at: frame, ..Memory::default() }))
+    }
+
+    /// The pieces say the same as a plain list, whatever is done to them.
+    #[test]
+    fn pieces_are_like_a_list() {
+        const NODES: usize = 5 * Sight::PIECE + 7;
+        let mut rng = crate::rng::Rng::new(7);
+        for known in [false, true] {
+            let mut list = vec![Fog::Unseen; NODES];
+            let mut sight = Sight::new(NODES, false);
+            let mut first = Vec::new();
+            let mut turn = 0;
+            for around in [40, 100, 40, 170, 10] {
+                for _ in 0..600 {
+                    turn += 1;
+                    let node = (around + rng.rand(50) as usize) % NODES;
+                    let fog = if rng.rand(5) > 0 { Fog::Visible } else { memory(turn) };
+                    list[node] = fog.clone();
+                    sight.set(node, fog, &first);
+                }
+                if known && first.is_empty() {
+                    first = (0..NODES as u32).map(|i| memory(1000 + i)).collect();
+                    for (fog, first) in list.iter_mut().zip(&first).filter(|(f, _)| **f != Fog::Visible) {
+                        *fog = first.clone();
+                    }
+                    sight.know_everything(&first);
+                }
+                assert!((0..NODES).all(|i| *sight.get(i, &first) == list[i]), "{known} {around}");
+                let again = Sight::of(&list);
+                assert!((0..NODES).all(|i| *again.get(i, &first) == list[i]), "{known} {around}");
+            }
+            (0..NODES).for_each(|i| sight.set(i, Fog::Visible, &first));
+            assert!(sight.0[..5].iter().all(|p| *p == Piece::Visible), "a piece in full view needs no list");
+        }
     }
 }

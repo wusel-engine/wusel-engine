@@ -9,10 +9,11 @@
 use crate::session::Session;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use wusel_game::rules::Rules;
-use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish, is_campaign_map};
+use wusel_match::repeat::Repeat;
+use wusel_match::setup::{Device, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
@@ -265,6 +266,33 @@ pub struct HostMap {
     pub path: PathBuf,
     /// The name the match is listed under.
     pub title: String,
+    /// The land it is repeated to, as it was asked for last.
+    large: Arc<Mutex<Option<Large>>>,
+}
+
+/// How often, and what came of it.
+type Large = ((u16, u16, bool), Arc<MapData>);
+
+/// How often a match without a page to arrange it repeats its map (`--repeat 2x3`).
+static REPEAT: Mutex<(u16, u16, bool)> = Mutex::new((1, 1, false));
+
+/// `2x3`, or `2x3m`: every other copy mirrored.
+pub fn set_repeat(how: &str) -> Result<()> {
+    let (how, mirrored) = how.strip_suffix('m').map_or((how, false), |h| (h, true));
+    let (across, down) = how.split_once('x').context("--repeat 2x3")?;
+    *REPEAT.lock().unwrap_or_else(|e| e.into_inner()) = (across.parse()?, down.parse()?, mirrored);
+    Ok(())
+}
+
+/// Why this device refuses land that is too large for it (in MB).
+pub fn no_memory(need: u32, have: u32) -> String {
+    use wusel_match::repeat::gigabytes;
+    tr!("page-repeat-memory", need = &gigabytes(need), name = &tr!("page-this-device"), have = &gigabytes(have))
+}
+
+pub fn is_repeated() -> bool {
+    let (across, down, _) = *REPEAT.lock().unwrap_or_else(|e| e.into_inner());
+    across.max(1) * down.max(1) > 1
 }
 
 impl HostMap {
@@ -288,11 +316,32 @@ impl HostMap {
             "" => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             own => own.to_string(),
         };
-        Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title })
+        Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title, large: Arc::default() })
     }
 
     pub fn game(&self) -> GameId {
         self.data.game()
+    }
+
+    /// The land that is played on: the map, or the map as often as the setup
+    /// says. Takes a moment for a large one.
+    pub fn land(&self, repeat: &Repeat) -> Result<Arc<MapData>> {
+        if repeat.is_once() {
+            return Ok(self.data.clone());
+        }
+        let how = (repeat.across, repeat.down, repeat.mirrored);
+        // (whoever asks for the same meanwhile waits for it)
+        let mut large = self.large.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, land)) = large.as_ref().filter(|l| l.0 == how) {
+            return Ok(land.clone());
+        }
+        *large = None;
+        let begun = std::time::Instant::now();
+        let land = Arc::new(self.data.repeated(repeat).map_err(anyhow::Error::msg)?);
+        let (w, h) = land.sides();
+        log::info!("{} repeated {} × {}: {w} × {h} after {:?}", self.title, repeat.across, repeat.down, begun.elapsed());
+        *large = Some((how, land.clone()));
+        Ok(land)
     }
 
     /// Of the ground of Settlers IV (else 0).
@@ -323,6 +372,7 @@ impl HostMap {
             }
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(&[self.game()]));
+            setup.repeat_as_optioned();
         }
         Ok(setup)
     }
@@ -339,13 +389,19 @@ impl HostMap {
         if setup.options.is_empty() || setup.campaign {
             setup.options = crate::options::rules(&[self.game()]);
         }
-        setup.begin(&self.data, Some(&self.path), &rulebook(!setup.campaign)?, seed()).map_err(anyhow::Error::msg)
+        let land = self.land(&setup.repeat)?;
+        let begun = setup.begin(&*land, Some(&self.path), &rulebook(!setup.campaign)?, seed());
+        // (a large one is not kept beside the match, which has it, too)
+        self.large.lock().unwrap_or_else(|e| e.into_inner()).take();
+        begun.map_err(anyhow::Error::msg)
     }
 
     /// Begin without a lobby: every start position waits for somebody.
     pub fn begin_open(&self) -> Result<Match> {
+        let (across, down, mirrored) = *REPEAT.lock().unwrap_or_else(|e| e.into_inner());
+        let once = !is_repeated();
         let mut m = match &*self.data {
-            MapData::S4(map) => {
+            MapData::S4(map) if once => {
                 let rules = rulebook(true)?.s4.context("the files of Settlers IV are missing")?;
                 let rules = match is_campaign_map(&self.path) {
                     true => rules,
@@ -357,6 +413,11 @@ impl HostMap {
             }
             _ => {
                 let mut setup = self.setup("")?;
+                if !once && !setup.set_repeat(across, down, mirrored) {
+                    let large = Repeat { across, down, ..setup.repeat.clone() };
+                    let words = setup.too_large(&large).and_then(|p| if let Problem::Memory { need, have, .. } = p { Some(no_memory(need, have)) } else { None });
+                    anyhow::bail!("{across} × {down}: {}", words.unwrap_or_else(|| "this map cannot be repeated like that".into()));
+                }
                 for n in 0..setup.places.len() as u32 {
                     setup.add_machine(n, "");
                     setup.apply(n, Wish::Join { local: 0, name: String::new(), device: Device::Mouse });

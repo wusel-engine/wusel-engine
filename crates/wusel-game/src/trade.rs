@@ -569,7 +569,8 @@ impl Game {
     /// Units of `g` the economy around `b` offers.
     fn trade_offer(&self, b: Id, g: u8) -> u32 {
         let eco = self.entity_eco(b);
-        (self.entities.iter())
+        let owner = self.entities.get(b).map_or(0, |e| e.owner);
+        (self.entities.of(owner))
             .filter_map(|e| match &e.kind {
                 Kind::Pile(p) if e.alive && p.good == g => Some((e, p.available())),
                 _ => None,
@@ -649,7 +650,7 @@ impl Game {
         let near = |id: &Id| (self.entities.get(*id).map_or(i32::MAX, |e| e.pos.dist(at)), *id);
         let here = |id: Id| self.entities.get(id).is_some_and(|e| self.land_sector(e.pos) == sector);
         if by == Bearer::Donkey {
-            return (self.entities.iter())
+            return (self.entities.of(owner))
                 .filter(|e| e.alive && e.owner == owner)
                 .filter(|e| match &e.kind {
                     Kind::Settler(s) if s.stype == settler::DONKEY && !s.strike && s.carrying == 0 => {
@@ -1145,7 +1146,7 @@ impl Game {
             return false;
         };
         let (pos, uid) = (e.pos, e.uid);
-        let Some(src) = self.nearest_offered_pile(eco, g, pos, 0) else {
+        let Some(src) = self.nearest_offered_pile(owner, eco, g, pos, 0) else {
             return false;
         };
         let sp = self.entities.get(src).unwrap().pos;

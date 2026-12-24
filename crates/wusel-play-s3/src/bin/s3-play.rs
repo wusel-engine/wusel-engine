@@ -241,7 +241,7 @@ fn world(a: &Args) -> Result<State> {
         let all = if a.people.is_empty() { &all[..] } else { &a.people };
         // Somebody to look at, for each seat, and an enemy.
         let count = a.players.unwrap_or(a.people.len().max(a.seats).max(2));
-        let peoples: Vec<People> = all.iter().copied().cycle().take(count.clamp(1, 20)).collect();
+        let peoples: Vec<People> = all.iter().copied().cycle().take(count.clamp(1, wusel_s3::player::MAX_PLAYERS)).collect();
         return Ok(trial::meadow(pair(size, 'x')?, &peoples, rules));
     }
     let path = resolve(&a.data, &a.map);

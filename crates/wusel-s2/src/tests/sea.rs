@@ -199,7 +199,8 @@ fn news(state: &mut State) -> Vec<(Message, Option<Pt>)> {
 
 fn see(state: &mut State, player: usize, number: usize, visible: bool) {
     let node = state.world.index(place(state, number));
-    state.world.fog[player][node] = if visible { Fog::Visible } else { Fog::Remembered(Box::new(Memory::default())) };
+    let fog = if visible { Fog::Visible } else { Fog::Remembered(Box::new(Memory::default())) };
+    state.world.set_fog(node, player, fog);
 }
 
 fn ally(state: &mut State) {

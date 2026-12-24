@@ -7,6 +7,7 @@ mod common;
 
 use common::*;
 use std::time::Instant;
+use wusel_input::device::PadButton;
 use wusel_input::key::Key;
 use wusel_play_s3::options::{Options, Style};
 use wusel_play_s3::{Files, Guise, Out, trial};
@@ -90,6 +91,7 @@ fn to_and_fro(peoples: &[People], guises: &[Option<Guise>], name: &str) {
         let begun = Instant::now();
         desk.table.set_options(&state, options());
         let asked = begun.elapsed();
+        desk.table.finish_looks();
         eprintln!("{name}: and back: {asked:.1?} to ask, picture {:.1} ms", desk.milliseconds());
         assert!(desk.draw(&format!("{name}-back")) == before, "the way back leads elsewhere");
     }
@@ -113,6 +115,40 @@ fn with_a_guise() {
 #[test]
 fn with_a_guest() {
     to_and_fro(&[People::Roman, People::Viking, People::Asian, People::Trojan], &[], "guest");
+}
+
+/// In a window nobody waits for the pictures: the old ones stay until the others are there, and
+/// then those are complete.
+#[test]
+fn nothing_stands_still() {
+    let Some(mut desk) = desk(options(), &[]) else { return };
+    desk.table.place_mut(0).show(Page::Stock);
+    desk.wait(0.5);
+    let quiet = (0..20).map(|_| desk.milliseconds()).fold(0.0, f32::max);
+    let before = desk.draw("smooth-before");
+    let state = desk.state.clone();
+    for (way, options) in [("there", all_four()), ("back", options()), ("there again", all_four())] {
+        desk.table.set_options(&state, options);
+        let begun = Instant::now();
+        let mut longest = (0.0, 0);
+        let mut pictures = 0;
+        while desk.table.is_changing_looks() {
+            let took = desk.milliseconds();
+            pictures += 1;
+            if took > longest.0 {
+                longest = (took, pictures);
+            }
+            assert!(begun.elapsed().as_secs() < 30, "the others never come");
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let all = begun.elapsed();
+        let first = (0..3).map(|_| desk.milliseconds()).collect::<Vec<_>>();
+        eprintln!("{way}: {all:.1?}, {pictures} pictures, the longest {:.1} ms (number {}), with the others {first:.1?} ms; before {quiet:.1} ms", longest.0, longest.1);
+        let now = desk.draw("smooth-now");
+        desk.table.finish_looks();
+        assert!(desk.draw("smooth-complete") == now, "something was missing");
+        assert_eq!(change(&before, &now) > 40, way != "back");
+    }
 }
 
 /// The key and the button ask for it, if the player wants them to.
@@ -139,6 +175,61 @@ fn a_key_and_a_button() {
     assert!(!desk.has_control(0, button));
     desk.key(Key::F7);
     assert_eq!(asked(&mut desk), 0);
+}
+
+/// The way to the settings: a key and a button as the option says, for fingers the button.
+#[test]
+fn the_settings() {
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::Settings)).count();
+    let button = |act: &Act| matches!(act, Act::Game(Action::AllSettings));
+    let with = |settings, touch_settings| {
+        let mut options = options();
+        (options.ui.all_settings, options.ui.touch_settings) = (settings, touch_settings);
+        options
+    };
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(true, false));
+    asked(&mut desk);
+    desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.5);
+    let at = desk.at_control(0, button);
+    desk.draw("settings-menu");
+    desk.click(at);
+    assert_eq!(asked(&mut desk), 1);
+
+    // the choice of a controller comes by there, too
+    desk.plug(1);
+    let reached = (0..20).any(|n| {
+        (0..4).for_each(|_| desk.press(1, PadButton::East));
+        desk.table.place_mut(0).show(Page::System);
+        (0..n / 2).for_each(|_| desk.press(1, PadButton::Down));
+        (0..n % 2).for_each(|_| desk.press(1, PadButton::Right));
+        desk.press(1, PadButton::South);
+        desk.wait(0.1);
+        asked(&mut desk) == 1
+    });
+    assert!(reached, "not with a controller");
+    (0..4).for_each(|_| desk.press(1, PadButton::East));
+    desk.unplug(1);
+
+    desk.table.set_options(&state, with(false, true));
+    desk.wait(0.1);
+    assert!(!desk.has_control(0, button), "the mouse has no button of its own");
+    desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 0);
+    desk.tap((800.0, 650.0));
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.1);
+    let at = desk.at_control(0, button);
+    desk.tap(at);
+    assert_eq!(asked(&mut desk), 1);
+
+    desk.table.set_options(&state, with(false, false));
+    desk.wait(0.1);
+    assert!(!desk.has_control(0, button));
 }
 
 /// Other options apply at once, too.

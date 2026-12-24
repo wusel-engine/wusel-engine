@@ -204,6 +204,13 @@ impl BuildingData {
     }
 
     fn finish(&mut self) {
+        // The tiles of some smiths and bakers leave out a place where they work. If somebody planted
+        // a tree or built there, all that they make would be lost without a word.
+        for place in [self.oven.at, self.anvil.at, self.smith_drop] {
+            if !self.area.contains(&place) {
+                self.area.push(place);
+            }
+        }
         for &(x, y) in &self.area {
             for d in Dir::ALL {
                 let (dx, dy) = d.delta();
@@ -410,6 +417,9 @@ mod tests {
                 assert!(!b.area.is_empty() && !b.blocked.is_empty(), "{name}: no area");
                 assert!(b.area.contains(&(0, 0)), "{name}: does not stand on its own place");
                 assert!(b.blocked.iter().all(|p| b.area.contains(p)));
+                for place in [b.oven.at, b.anvil.at, b.smith_drop] {
+                    assert!(b.area.contains(&place), "{name}: somebody else could build at {place:?}");
+                }
                 if b.worker.is_some() || b.kind.is_military() {
                     assert!(!b.blocked.contains(&b.door), "{name}: door blocked");
                 }

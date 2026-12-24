@@ -85,8 +85,9 @@ used here under version 3 or later of the GNU General Public License (`LICENSE`)
 
 ## monogameSettlers — MIT License
 
-Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`) and the balancing in
-`crates/wusel-s3/src/mono.rs` are ported from monogameSettlers (monoSettlers),
+Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`), the balancing in
+`crates/wusel-s3/src/mono.rs` and the computer players in `crates/wusel-ai-s3/src/mono/`
+(with their texts in `crates/wusel-menu/i18n`) are ported from monogameSettlers (monoSettlers),
 https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the terms of the MIT
 License printed above. Some rules of `crates/wusel-s3` (prices of spells, promotions, offerings)
 were compared with the original game because its notes had other values.

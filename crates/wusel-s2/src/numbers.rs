@@ -366,9 +366,12 @@ pub fn stats(pace: Pace) -> Vec<Stat> {
 
 /// The same for the [first game](crate::first): what it has.
 pub fn first_stats() -> Vec<Stat> {
-    let known = |typ: BuildingType| crate::first::BUILDINGS.contains(&typ);
-    let unknown: Vec<String> =
-        BuildingType::ALL.into_iter().filter(|&t| !known(t)).map(|t| format!("{t:?}")).chain([SHIP.into()]).collect();
+    use crate::first::{BUILDINGS, TRANSPORT_ORDER};
+    let buildings = BuildingType::ALL.into_iter().filter(|t| !BUILDINGS.contains(t)).map(|t| format!("{t:?}"));
+    let goods = Good::ALL.into_iter().filter(|g| !TRANSPORT_ORDER.contains(g)).map(|g| format!("{g:?}"));
+    // (people have the names of their buildings, or are these)
+    let jobs = [Job::Brewer, Job::Scout, Job::PackDonkey].into_iter().chain(ADDED_JOBS).map(|j| format!("{j:?}"));
+    let unknown: Vec<String> = buildings.chain(goods).chain(jobs).chain([SHIP.into()]).collect();
     list(Numbers::usual_first(), |stat| !unknown.contains(&stat.of))
 }
 
@@ -733,20 +736,20 @@ fn starts_with_good(good: Good) -> bool {
     good.counted() == good && !matches!(good, G::WaterEmpty | G::Grapes | G::Wine | G::Skins | G::Leather | G::Armor)
 }
 
+/// People who only exist with an option.
+const ADDED_JOBS: [Job; 7] = [
+    Job::CharBurner,
+    Job::Winegrower,
+    Job::Vintner,
+    Job::TempleServant,
+    Job::Skinner,
+    Job::Tanner,
+    Job::LeatherWorker,
+];
+
 fn starts_with_job(job: Job) -> bool {
-    use Job as J;
     // A helper with a boat is a helper to the headquarters.
-    !matches!(
-        job,
-        J::BoatCarrier
-            | J::CharBurner
-            | J::Winegrower
-            | J::Vintner
-            | J::TempleServant
-            | J::Skinner
-            | J::Tanner
-            | J::LeatherWorker
-    )
+    job != Job::BoatCarrier && !ADDED_JOBS.contains(&job)
 }
 
 fn start(w: &mut Walk, n: &mut Numbers) {

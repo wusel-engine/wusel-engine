@@ -191,7 +191,7 @@ pub(crate) fn sound(table: &Tree) -> Res<Sound> {
 }
 
 /// The tables `animations` (one file per frame) and `spritesheets`.
-fn animations(table: &Tree) -> Res<Vec<Animation>> {
+pub fn animations(table: &Tree) -> Res<Vec<Animation>> {
     let folder = table.opt_str("animation_directory")?.unwrap_or_default();
     let mut out = Vec::new();
     for (key, sheet) in [("animations", false), ("spritesheets", true)] {

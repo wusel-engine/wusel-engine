@@ -11,6 +11,7 @@ use wusel_ai::grid::Grid;
 use wusel_ai::s2::worth::{Worth, worth};
 use wusel_ai::s2::{Stands, View};
 use wusel_ai::search::{best_near, first_near, percent_near};
+use wusel_ai::sparse::Sparse;
 use wusel_s2::data::{BuildingType, Quality};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::ResourceKind;
@@ -23,27 +24,27 @@ const FRESH: u32 = 20;
 
 /// Which nodes a road can lead to.
 pub struct Reach {
-    reached: Vec<bool>,
+    reached: Sparse<bool>,
     /// A road there has failed: so often the node is passed over.
-    penalty: Vec<u8>,
+    penalty: Sparse<u8>,
     todo: Vec<Pt>,
 }
 
 impl Reach {
     pub fn new(places: usize) -> Self {
-        Self { reached: vec![false; places], penalty: vec![0; places], todo: Vec::new() }
+        Self { reached: Sparse::new(places), penalty: Sparse::new(places), todo: Vec::new() }
     }
 
     pub fn is_reached(&self, v: View, p: Pt) -> bool {
-        self.reached[v.size().index(p)]
+        self.reached.get(v.size().index(p))
     }
 
     /// A road to this place turned out to be impossible.
     pub fn failed(&mut self, v: View, p: Pt) {
         const TIMES: u8 = 20;
         let i = v.size().index(p);
-        self.reached[i] = false;
-        self.penalty[i] = TIMES;
+        self.reached.set(i, false);
+        self.penalty.set(i, TIMES);
     }
 
     /// Looks again at everything around a place. Answers how many nodes that were.
@@ -52,7 +53,7 @@ impl Reach {
         self.todo.clear();
         for p in size.around(center, radius) {
             let flag = v.own_flag(p).is_some();
-            self.reached[size.index(p)] = flag;
+            self.reached.set(size.index(p), flag);
             if flag {
                 self.todo.push(p);
             }
@@ -62,17 +63,18 @@ impl Reach {
             next += 1;
             for p in size.neighbours(here) {
                 let i = size.index(p);
-                if self.reached[i]
+                if self.reached.get(i)
                     || !state.world.inside_territory(p, Some(v.me() + 1))
                     || !state.road_possible(p, false)
                 {
                     continue;
                 }
-                if self.penalty[i] == 0 {
-                    self.reached[i] = true;
+                let penalty = self.penalty.get(i);
+                if penalty == 0 {
+                    self.reached.set(i, true);
                     self.todo.push(p);
                 } else {
-                    self.penalty[i] -= 1;
+                    self.penalty.set(i, penalty - 1);
                 }
             }
         }
@@ -135,7 +137,7 @@ impl Mind {
     pub fn is_free(&self, v: View, p: Pt, needs: Quality) -> bool {
         v.is_own(p)
             && self.reach.is_reached(v, p)
-            && self.farmed[v.size().index(p)] == 0
+            && self.farmed.get(v.size().index(p)) == 0
             && v.quality(p).fits(needs)
             // Room for a harbour is rare.
             && (needs == Quality::Harbor || !self.is_harbor_place_near(v, p, 2, true))
@@ -229,8 +231,9 @@ impl Mind {
         // The fields, and a ring around them.
         let fields = v.state().numbers().house(BuildingType::Farm).radius + 1;
         for p in Grid::disc(self.size, farm, fields) {
-            let count = &mut self.farmed[self.size.index(p)];
-            *count = if on { count.saturating_add(1) } else { count.saturating_sub(1) };
+            let i = self.size.index(p);
+            let count = self.farmed.get(i);
+            self.farmed.set(i, if on { count.saturating_add(1) } else { count.saturating_sub(1) });
         }
     }
 

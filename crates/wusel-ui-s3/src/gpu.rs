@@ -14,6 +14,7 @@ use std::{collections::HashMap, sync::Arc};
 use wusel_formats_s3::picture::Picture;
 use wusel_gpu::{
     Camera,
+    ahead::{Ahead, deadline},
     sprite::{Atlas, Batch, SpritePipeline, SpriteRef},
 };
 
@@ -38,6 +39,8 @@ pub struct Renderer {
     sprites: HashMap<Pic, Option<SpriteRef>>,
     letters: HashMap<LetterKey, Option<Glyph>>,
     slots: Vec<Slot>,
+    /// Pictures of other looks that will be needed soon.
+    ahead: Ahead<Pic, Option<Picture>>,
 }
 
 impl Renderer {
@@ -53,12 +56,34 @@ impl Renderer {
             sprites: HashMap::new(),
             letters: HashMap::new(),
             slots: Vec::new(),
+            ahead: Ahead::default(),
         }
     }
 
     /// Who draws pictures of other looks from now on. Those that were there keep their numbers.
     pub fn lend(&mut self, lender: Lender) {
         self.art.lender = Some(lender);
+    }
+
+    /// Threads make ready the pictures of other looks that these will need. True: they are there.
+    pub fn look_ahead(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draws: &[Draw]) -> bool {
+        for (pic, image) in self.ahead.made(deadline()) {
+            let image = image.filter(|i| !i.is_empty());
+            let atlas = &mut self.atlas;
+            let place = || image.map(|i| atlas.add(device, queue, i.width, i.height, &i.rgba, [0.0; 2]));
+            self.sprites.entry(pic).or_insert_with(place);
+        }
+        let missing = draws.iter().filter_map(|d| match d {
+            Draw::Quad { pic: pic @ Pic::Lent { .. }, .. } if !self.sprites.contains_key(pic) => Some(*pic),
+            _ => None,
+        });
+        let missing: Vec<Pic> = missing.collect();
+        let Some(lender) = self.art.lender.clone().filter(|_| !missing.is_empty()) else { return true };
+        self.ahead.ask(missing, move |pic| match pic {
+            Pic::Lent { look, thing, w, h } => lender(look, thing, w as u32, h as u32),
+            _ => None,
+        });
+        false
     }
 
     /// Begins a new frame.

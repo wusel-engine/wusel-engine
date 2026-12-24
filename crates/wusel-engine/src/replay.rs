@@ -340,6 +340,8 @@ const COMMANDS: u8 = 2;
 const CHECKSUM: u8 = 3;
 
 fn slug(s: &str) -> String {
+    // ("Name 2 × 2")
+    let s = s.replace(" × ", "x");
     let s: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '-' }).take(40).collect();
     if s.is_empty() { "game".into() } else { s }
 }
@@ -1081,6 +1083,7 @@ mod tests {
         let p = Path::new("/x/1763550000-mp41-Big_Map-2.replay");
         assert_eq!(parse_name(p), Some((1763550000, true, 41, "Big_Map-2".into())));
         assert_eq!(slug("Römer & Co"), "R-mer---Co");
+        assert_eq!(slug("Rivers 2 × 2"), "Rivers-2x2");
         assert_eq!(clock(3725), "1:02:05");
         assert_eq!(clock(65), "1:05");
         assert_eq!(date_in(1763550000, jiff::tz::TimeZone::UTC), "2025-11-19 11:00");

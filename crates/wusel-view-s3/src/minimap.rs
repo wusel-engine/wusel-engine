@@ -9,6 +9,7 @@ use crate::{
     scene::{EXPLORED, Land, NOBODY, PlayerView, SceneData, UNEXPLORED, VISIBLE},
 };
 use wusel_formats_s3::contents::{Landscape, ui};
+use wusel_players::Numbers;
 
 /// What the buttons beside the small map choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub struct Options {
     pub only_soldiers: bool,
     /// The player who looks: the own border is white.
     pub viewer: u8,
+    /// Everybody's number in their country, if countries are shown.
+    pub numbers: bool,
 }
 
 impl Default for Options {
@@ -40,6 +43,7 @@ impl Default for Options {
             settlers: true,
             only_soldiers: false,
             viewer: NOBODY,
+            numbers: false,
         }
     }
 }
@@ -70,6 +74,7 @@ pub fn draw(scene: &SceneData, options: Options, width: u32, height: u32) -> Min
     ];
     // how far to look so that a border has no gaps: at least to the next pixel
     let look = reach.map(|r| r.ceil().max(1.0) as i32);
+    let mut numbers = Numbers::new(width, height, false);
     for py in 0..height {
         for px in 0..width {
             let Some((x, y)) = point_at(land, [px as f32 + 0.5, py as f32 + 0.5], width, height)
@@ -77,6 +82,10 @@ pub fn draw(scene: &SceneData, options: Options, width: u32, height: u32) -> Min
                 continue;
             };
             let color = color(land, &scene.players, options, x as i32, y as i32, look);
+            let owner = land.owner(x as i32, y as i32);
+            if owner != NOBODY && land.fog(x as i32, y as i32) != UNEXPLORED {
+                numbers.add(owner + 1, px, py);
+            }
             let i = (py * width + px) as usize * 4;
             map.rgba[i..i + 3].copy_from_slice(&color);
             map.rgba[i + 3] = 255;
@@ -98,6 +107,9 @@ pub fn draw(scene: &SceneData, options: Options, width: u32, height: u32) -> Min
                 dot(&mut map, land, (s.x, s.y), 0.5, reach, color);
             }
         }
+    }
+    if options.numbers && options.territory != Territory::Hidden {
+        numbers.write(&mut map.rgba, |n| player_color(&scene.players, n - 1));
     }
     map
 }

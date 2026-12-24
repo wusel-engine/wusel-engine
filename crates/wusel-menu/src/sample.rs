@@ -282,6 +282,10 @@ fn dials() -> Vec<Dial> {
     let name = |n: &str| Setting::Name(n.into());
     vec![
         dial("size", "gen-land", "Size", "Length of each side.", amount(128, 1024, 64, " "), Setting::Number(384)),
+        dial("symmetry", "gen-land", "Symmetry", "Makes parts of the map exactly equal.", choice(&["None", "Auto", "Half_turn", "Left_right", "Eight"]), name("none")),
+        dial("tiles_across", "gen-land", "Copies side by side", "How often the land is there.", amount(1, 250, 1, " "), Setting::Number(1)),
+        dial("tiles_down", "gen-land", "Copies below", "How often the land is there.", amount(1, 250, 1, " "), Setting::Number(1)),
+        dial("tiles_mirrored", "gen-land", "Mirrored", "Every other copy is a mirror image.", DialKind::Switch, Setting::On(false)),
         dial("water", "gen-land", "Water", "How much of the map is sea.", amount(0, 90, 5, " %"), Setting::Number(35)),
         dial("shape", "gen-land", "Shape", "What the land looks like from above.", choice(&["Mainland", "Islands", "Ring", "River", "By chance"]), name("mainland")),
         dial("mountains", "gen-land", "Mountains", "How much of the land is mountain.", amount(0, 60, 5, " %"), Setting::Number(20)),
@@ -392,7 +396,7 @@ pub fn full() -> World {
         network: n % 7 == 3,
         elsewhere: n % 11 == 5,
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
-        picture: n % 4 > 0,
+        picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -404,7 +408,7 @@ pub fn full() -> World {
         network: n % 2 == 0,
         players: vec!["Anna".into(), "Bruno".into(), "Bertha".into()],
         kept: n % 9 == 0,
-        picture: n % 3 > 0,
+        picture: (n % 3 > 0).then(|| Picture::Replay(format!("replay-{n}"))),
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };
@@ -594,7 +598,10 @@ pub fn setup(map: &MapEntry) -> Setup {
     let Words::Game(name) = &map.name else { return Setup::default() };
     let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
     let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
+    // (not what the machine has that makes the pictures)
+    s.machines[0].memory = 0;
     s.wl = (map.game == GameId::Wl).then(Default::default);
+    s.know_size((map.width as u16, map.height as u16));
     s
 }
 
@@ -617,7 +624,7 @@ pub fn room_world() -> World {
     s.machines[0].games = w.have();
     s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Controller });
     for (n, name, games) in [(1, "Bruno", vec![GameId::S4]), (2, "Clara with a rather long name", vec![GameId::S2])] {
-        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games });
+        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games, memory: 0 });
         s.apply(n, Wish::Join { local: 0, name: name.into(), device: Device::Mouse });
     }
     s.set_computer(4, Some(Computer::new("gudrun", 3)));
@@ -665,14 +672,14 @@ pub fn party(here: usize, houses: u32, name: impl Fn(usize) -> String) -> World 
     let mut s = setup(&map(4));
     let host = houses > 1;
     let own = if host { 0 } else { 1 };
-    s.machines = vec![wusel_match::setup::Machine { number: 0, name: name(0), games: vec![GameId::S4] }];
+    s.machines = vec![wusel_match::setup::Machine { number: 0, name: name(0), games: vec![GameId::S4], memory: 0 }];
     s.people.clear();
     let join = |s: &mut Setup, machine: u32, local: usize, name: String, device: Device| {
         s.apply(machine, Wish::Join { local: local as u8, name, device });
     };
     for n in 0..=houses {
         if n > 0 {
-            s.machines.push(wusel_match::setup::Machine { number: n, name: name(n as usize + 11), games: vec![GameId::S4] });
+            s.machines.push(wusel_match::setup::Machine { number: n, name: name(n as usize + 11), games: vec![GameId::S4], memory: 0 });
         }
         let people = if n == own { here } else { 1 + n as usize % 3 };
         for p in 0..people {
@@ -698,6 +705,37 @@ pub fn party(here: usize, houses: u32, name: impl Fn(usize) -> String) -> World 
 
 /// Numbers of people here and of other machines to try with [`party`].
 pub const PARTIES: ([usize; 6], [u32; 4]) = ([1, 2, 4, 5, 8, 12], [0, 1, 3, 30]);
+
+/// A match of a hundred on a map that is repeated, in teams of all sizes, and what the page
+/// after it says.
+pub fn crowd_world() -> World {
+    let mut w = room_world();
+    if let Some(s) = &mut w.setup {
+        s.set_repeat(6, 3, false);
+        s.fill(&Computer::new("bertha", 2));
+        s.share_teams(8);
+        s.set_computer(77, None);
+        s.set_closed(78, true);
+        s.set_computer(100, Some(Computer::new("gudrun", 3)));
+    }
+    if let Some(r) = &mut w.result {
+        r.text.clear();
+        let name = |n: u8| if n == 1 { "Anna".to_string() } else { format!("Bertha {n}") };
+        for t in &mut r.tables {
+            let values = t.rows[0].3.clone();
+            t.rows = (1..=100).map(|n| (n, name(n), n - 1, values.clone())).collect();
+        }
+        for c in &mut r.courses {
+            let old = std::mem::take(&mut c.lines);
+            let line = |n: u8| {
+                let points = old[usize::from(n) % old.len()].points.iter().map(|p| (p.0, p.1 * u32::from(n % 13 + 3) / 9)).collect();
+                Line { who: (n, name(n), n - 1), points }
+            };
+            c.lines = (1..=100).map(line).collect();
+        }
+    }
+    w
+}
 
 // ---- a client ----
 

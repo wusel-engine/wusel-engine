@@ -174,7 +174,7 @@ impl Game {
             swords += 5; // as the other tribes' computers
         }
         let own = |g: &Game| {
-            g.entities.iter().find_map(|e| match &e.kind {
+            g.entities.of(player).find_map(|e| match &e.kind {
                 Kind::Building(b) if e.owner == player && crate::military::bt::is_tower(b.btype) => Some(e.id),
                 _ => None,
             })
@@ -218,7 +218,7 @@ impl Game {
         let door = home.and_then(|id| self.door_of(id)).unwrap_or(start);
         let soldiers = self
             .entities
-            .iter()
+            .of(player)
             .any(|e| e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == SWORDSMAN && s.visible));
         let people = [
             (SLAVE, slaves),
@@ -416,7 +416,7 @@ impl Game {
     fn dark_poor(&mut self, player: u8) {
         let price = set::house(set::FARM).map_or(0, |h| h.mana);
         if self.players[usize::from(player) - 1].mana >= price
-            || self.entities.iter().any(|e| {
+            || self.entities.of(player).any(|e| {
                 e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == set::FARM)
             })
             || !self.dark_houses(player).iter().any(|h| crate::military::bt::is_tower(h.1))
@@ -432,7 +432,7 @@ impl Game {
     /// only with somebody in them; id order.
     pub fn dark_houses(&self, player: u8) -> Vec<(Id, u16, Pos)> {
         self.entities
-            .iter()
+            .of(player)
             .filter(|e| e.alive && e.owner == player && e.tribe == DARK_TRIBE)
             .filter_map(|e| match &e.kind {
                 Kind::Building(b) if b.site.is_none() => Some((e.id, b.btype, e.pos)),
@@ -751,7 +751,7 @@ impl Game {
         }
         let seats: BTreeSet<Id> = self.dark_seats(owner).into_iter().map(|h| h.0).collect();
         let mut best: Option<(u8, i32, Id)> = None;
-        for e in self.entities.iter().filter(|e| e.alive && e.owner == owner && e.tribe == DARK_TRIBE) {
+        for e in self.entities.of(owner).filter(|e| e.alive && e.owner == owner && e.tribe == DARK_TRIBE) {
             let Kind::Building(b) = &e.kind else { continue };
             let n = load.get(&e.id).copied().unwrap_or(0);
             let d = e.pos.dist(pos);

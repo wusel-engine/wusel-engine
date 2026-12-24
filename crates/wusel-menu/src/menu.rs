@@ -10,6 +10,8 @@ use crate::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use wusel_catalog::Description;
+use wusel_formats::gfx::player_color;
+use wusel_match::setup::COLORS;
 use wusel_input::{action::Action, draw::Image};
 use wusel_ui::{
     draw::Pic,
@@ -62,8 +64,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 28] = [
-    "start", "campaigns", "campaign", "free", "starts", "maps", "library", "generator", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 30] = [
+    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
@@ -124,6 +126,8 @@ pub(crate) enum Over {
     /// A short list next to a cell: its name (`tribe:3`), and who opened it.
     Choose(Rc<str>, usize),
     Seat(u8),
+    /// All places at once.
+    Everybody,
     Behind(String),
     Ask(Question, Then),
 }
@@ -217,8 +221,8 @@ impl Menu {
         if std::mem::replace(&mut self.colors, true) {
             return Vec::new();
         }
-        let plain = |c: &[u8; 3]| Image { w: 8, h: 8, rgba: [c[0], c[1], c[2], 255].repeat(64) };
-        PLAYER_COLORS.iter().enumerate().map(|(n, c)| (id(&format!("color:{n}")), plain(c))).collect()
+        let plain = |c: [u8; 3]| Image { w: 8, h: 8, rgba: [c[0], c[1], c[2], 255].repeat(64) };
+        (0..usize::from(COLORS)).map(|n| (id(&format!("color:{n}")), plain(player_color(n)))).collect()
     }
 
     // ---- pages ----
@@ -288,10 +292,10 @@ impl Menu {
     /// Before a page is made for the first time.
     fn arrive(&mut self, kind: &str) {
         match kind {
-            "free" | "starts" => self.first_map(),
+            "free" | "starts" | "repeat" => self.first_map(),
             "maps" => self.describe(),
             "files" => self.first_game(),
-            "generator" => self.start_generator(),
+            "generator" | "symmetry" => self.start_generator(),
             "online" => self.out(Out::Look(true)),
             "people" => {
                 self.first_map();
@@ -393,9 +397,11 @@ impl Menu {
             "campaign" => self.campaign(),
             "free" => self.free(),
             "starts" => self.starts(),
+            "repeat" => self.repeat(),
             "maps" => self.maps(),
             "library" => self.library(),
             "generator" => self.generator(),
+            "symmetry" => self.symmetry(),
             "online" => self.online(),
             "ranked" => self.ranked(),
             "saves" => self.saves(),
@@ -448,6 +454,7 @@ impl Menu {
         let name = match &over {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
             Over::Seat(_) => id("seat"),
+            Over::Everybody => id("everybody"),
             Over::Behind(_) => id("behind"),
             Over::Ask(..) => id("message"),
         };
@@ -467,6 +474,7 @@ impl Menu {
         let mut p = match &s.over {
             Over::Choose(cell, seat) => self.choose(cell, *seat)?,
             Over::Seat(place) => self.place_sheet(*place)?,
+            Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
@@ -574,6 +582,10 @@ impl Menu {
                 }
                 self.refresh(ui);
             }
+            Over::Everybody => {
+                self.on_all(e, name);
+                self.refresh(ui);
+            }
             Over::Behind(slot) => {
                 // it is the page's own; a button leads away from the sheet
                 let slot = slot.clone();
@@ -653,9 +665,11 @@ impl Menu {
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
+            "repeat" => self.on_repeat(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
+            "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
             "options" => self.on_options(ui, e, name),
@@ -739,7 +753,7 @@ impl Menu {
 
     pub(crate) fn pic(&self, p: Picture) -> Option<Pic> {
         // no frame that stays empty
-        if !p.is_made() {
+        if !p.is_made() || p.game().is_some_and(|g| !self.world.installed(g)) {
             return None;
         }
         let pic = id(&format!("{p:?}"));
@@ -788,8 +802,7 @@ impl Menu {
 
 /// One of the players' colours.
 pub(crate) fn color(n: u8) -> [u8; 4] {
-    let c = PLAYER_COLORS[n as usize % PLAYER_COLORS.len()];
-    [c[0], c[1], c[2], 255]
+    let [r, g, b] = player_color(n.into());
+    [r, g, b, 255]
 }
 
-pub(crate) use wusel_formats::gfx::PLAYER_COLORS;

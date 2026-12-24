@@ -13,10 +13,14 @@ use crate::{Error, Result, content::MapPicture, invalid, reader::Reader, terrain
 use std::path::Path;
 
 const MAX_PLAYERS: usize = 7;
+/// The last number of a player whose headquarters can stand on the land. The
+/// maps of the game have up to seven; land made by this engine has more.
+const MOST_ON_LAND: u8 = 249;
 const AREAS: usize = 250;
 const LAYERS: usize = 14;
-/// Larger maps than this are refused as damaged.
-const MAX_SIZE: u16 = 2048;
+/// Larger maps than this are refused as damaged: beyond it there are no numbers
+/// for places.
+const MAX_SIZE: u16 = i16::MAX as u16;
 /// Set in the first terrain layer where a harbour can be built.
 const HARBOR: u8 = 0x40;
 
@@ -121,7 +125,7 @@ impl Object {
         let unknown = Self::Unknown { kind, index };
         Some(match (kind, index) {
             (0, _) => return None,
-            (0x80, 0..=6) => Self::Headquarters { player: index },
+            (0x80, 0..=MOST_ON_LAND) => Self::Headquarters { player: index },
             (0xC4..=0xC6, _) => {
                 let tree = (kind - 0xC4) * 4 + (index >> 6);
                 let phase = index & 0x0F;
@@ -341,11 +345,15 @@ impl Map {
     /// Start positions by player number, from the objects on the map; the
     /// header has them too but is not used by Return to the Roots.
     pub fn start_positions(&self) -> Vec<Option<(u16, u16)>> {
-        let mut out = vec![None; MAX_PLAYERS];
+        // (more only on land made by this engine)
+        let most = MAX_PLAYERS.max(usize::from(self.header.players));
+        let mut out = vec![None; most];
         for y in 0..self.header.height {
             for x in 0..self.header.width {
                 if let Some(Object::Headquarters { player }) = self.object(x, y) {
-                    out[player as usize] = Some((x, y));
+                    if let Some(place) = out.get_mut(usize::from(player)) {
+                        *place = Some((x, y));
+                    }
                 }
             }
         }

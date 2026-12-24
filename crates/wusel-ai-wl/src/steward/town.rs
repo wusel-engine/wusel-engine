@@ -53,7 +53,8 @@ pub struct Town {
 }
 
 impl Town {
-    pub fn look(s: &State, player: u8, memory: &mut Memory) -> Town {
+    /// `before`: the own land of the last time.
+    pub fn look(s: &State, player: u8, memory: &mut Memory, before: Option<Vec<Pt>>) -> Town {
         let data = &s.data;
         let mut t = Town { wares: vec![0; data.wares.len()], men: vec![0; data.workers.len()], targets: vec![0; data.wares.len()], owed: vec![0; data.wares.len()], ..Town::default() };
         for (_, e) in s.economies(player) {
@@ -74,7 +75,7 @@ impl Town {
             }
         }
         let now = s.time / 1000;
-        for (id, thing) in s.things().filter(|t| t.1.owner == player) {
+        for (id, thing) in s.flags_and_buildings(player) {
             match &thing.what {
                 What::Flag(f) => {
                     t.flags.push((id, f.at));
@@ -120,7 +121,18 @@ impl Town {
                 _ => {}
             }
         }
-        t.land = s.ground.size.points().filter(|p| s.ground[*p].owner == player).collect();
+        let own = |p: &Pt| s.ground[*p].owner == player;
+        t.land = match before {
+            // (land without soldiers near is there from the beginning, or a script gives it)
+            Some(before) => {
+                let mut land: Vec<Pt> = s.land_of(player).collect();
+                land.extend(before.into_iter().filter(own));
+                land.sort_unstable_by_key(|p| s.ground.size.index(*p));
+                land.dedup();
+                land
+            }
+            None => s.ground.size.points().filter(own).collect(),
+        };
         t.large = t.land.iter().filter(|p| (2..=3).contains(&(s.ground[**p].caps & caps::SIZE))).count() as u32;
         t
     }

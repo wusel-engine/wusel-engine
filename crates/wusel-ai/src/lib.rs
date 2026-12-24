@@ -8,6 +8,7 @@
 //! |---|---|
 //! | [`grid::Grid`] | the little the rest has to know about a map |
 //! | [`ratings::Ratings`] | how good each place is for something, kept up to date bit by bit |
+//! | [`sparse::Sparse`] | a value per place that takes memory only where there is something |
 //! | [`search`] | the best or the first place around another one |
 //! | [`jobs::Jobs`] | what is to be done, one after the other, with waiting |
 //! | [`budget::Budget`] | how much to think in one tick |
@@ -33,3 +34,4 @@ pub mod ratings;
 pub mod s2;
 pub mod s3;
 pub mod search;
+pub mod sparse;

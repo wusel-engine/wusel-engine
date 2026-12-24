@@ -326,7 +326,7 @@ fn a_headquarters_falls() {
         let notes = war.state.take_notes();
         let has = |note: &Note| notes.contains(note);
         // The other one owns all the land now.
-        assert_eq!(has(&Note::Won { players: 1 }), objective == Objective::TotalDomination);
+        assert_eq!(has(&Note::Won { players: Players::one(0u8) }), objective == Objective::TotalDomination);
         let at = Some(war.hq[1]);
         assert!(has(&Note::Defeated { player: 1 }));
         assert!(has(&Note::Message { player: 1, message: Message::Destroyed(BuildingType::Headquarters), at }));
