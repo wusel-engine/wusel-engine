@@ -42,6 +42,7 @@ wusel-s3 = { path = "../wusel-s3" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-oak = { path = "../wusel-skin-oak" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
+wusel-skin-stone = { path = "../wusel-skin-stone" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-sound = { path = "../wusel-sound" }

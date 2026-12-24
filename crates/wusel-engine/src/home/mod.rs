@@ -55,6 +55,7 @@ use wusel_menu::{Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
+use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -253,7 +254,19 @@ fn fonts() -> Fonts {
 struct Look {
     chosen: i32,
     unit: f32,
+    /// Whose masons built it, for the look that follows the tribe.
+    folk: &'static str,
     skin: Rc<dyn Skin>,
+}
+
+/// The tribe somebody played last.
+fn played() -> String {
+    settings::get().last_tribe.clone().unwrap_or_default()
+}
+
+/// The people whose style the menu has: that of the tribe somebody played last.
+fn folk() -> &'static str {
+    wusel_skin_stone::folk_of(&played())
 }
 
 impl Look {
@@ -264,6 +277,7 @@ impl Look {
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
             4 => Rc::new(Village::new()),
             5 => Rc::new(Oak::new()),
+            6 => Rc::new(Stone::new(&played())),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -276,13 +290,13 @@ impl Look {
     }
 
     fn of(chosen: i32, unit: f32) -> Self {
-        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
+        Self { chosen, unit, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
         let chosen = options::value("menu");
-        (chosen != self.chosen && chosen != 0) || !(0.8..1.25).contains(&(unit / self.unit))
+        (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
 }
 

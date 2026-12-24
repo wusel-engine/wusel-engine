@@ -351,6 +351,7 @@ opt-menu-storybook = Libro de cuentos
 opt-menu-toybox = Caja de juguetes
 opt-menu-village = Aldea
 opt-menu-oak = Roble
+opt-menu-stone = Tallado en piedra
 opt-menu-match = Partida en el menú
 opt-menu-match-desc = Detrás del menú, jugadores IA construyen y luchan en uno de tus mapas; en la aldea, en el cuadro de la página de inicio mientras no haya nada que continuar. Desactivarlo ahorra energía y hasta 400 MB de memoria; los dispositivos con menos de 5 GB nunca la muestran.
 opt-menu-hour = Hora del día en el menú

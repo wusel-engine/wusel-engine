@@ -31,6 +31,8 @@ pub struct Page {
     /// The game and tribe somebody played last, such as `s4-1` for the Vikings;
     /// empty: nothing yet. For skins that show it.
     pub folk: Rc<str>,
+    /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
+    pub folks: Vec<(Id, Rc<str>)>,
 }
 
 /// The id of the button that leads back.

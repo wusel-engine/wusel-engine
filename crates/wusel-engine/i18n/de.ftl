@@ -350,6 +350,7 @@ opt-menu-storybook = Bilderbuch
 opt-menu-toybox = Spielzeugkiste
 opt-menu-village = Siedlung
 opt-menu-oak = Eichenholz
+opt-menu-stone = In Stein gehauen
 opt-menu-match = Partie im Menü
 opt-menu-match-desc = Hinter dem Menü bauen und kämpfen Computerspieler auf einer deiner Karten; in der Siedlung im Bild auf der Startseite, solange es nichts weiterzuspielen gibt. Aus spart Strom und bis zu 400 MB Speicher; Geräte mit weniger als 5 GB zeigen sie nie.
 opt-menu-hour = Tageszeit im Menü
