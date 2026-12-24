@@ -331,6 +331,7 @@ impl Ui {
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
         self.messages_frame();
+        self.news_frame(g);
         self.extras.clear();
         self.script.tick = g.tick;
         self.audio_cur = *audio;

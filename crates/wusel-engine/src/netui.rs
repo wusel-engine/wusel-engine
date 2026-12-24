@@ -8,6 +8,10 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 /// How long a chat line stays on screen.
 const SHOW: Duration = Duration::from_secs(15);
+/// Where they begin, how high each is, and how many there are at most.
+const CHAT: (f32, f32) = (280.0, 12.0);
+const LINE: f32 = 20.0;
+const LINES: usize = 6;
 
 #[derive(Default)]
 pub struct NetUi {
@@ -144,11 +148,30 @@ impl NetUi {
         self.local_paused && !session.is_multiplayer()
     }
 
-    /// Chat lines and the input line, top centre.
+    /// The numbers of the chat lines that are to be seen: the last ones, for a while.
+    pub fn shown(&mut self, session: &Session) -> Vec<usize> {
+        let n = session.chat().len();
+        while self.times.len() < n {
+            self.times.push(Instant::now());
+        }
+        let open = self.input.is_some();
+        let lines: Vec<usize> = (0..n).filter(|&i| open || self.times[i].elapsed() < SHOW).collect();
+        lines[lines.len().saturating_sub(LINES)..].to_vec()
+    }
+
+    /// Where `lines` of them and the one that is typed stand, if there are any.
+    pub fn chat_area(&self, lines: usize, w: u32) -> Option<[f32; 4]> {
+        let lines = lines + usize::from(self.input.is_some());
+        (lines > 0).then(|| [CHAT.0 - 8.0, CHAT.1 - 4.0, w as f32 - CHAT.0 - 4.0, lines as f32 * LINE + 8.0])
+    }
+
+    /// Chat lines (their numbers, and when they were said) and the input line, top centre; `None`:
+    /// they stand elsewhere.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         session: &Session,
+        heard: Option<&Vec<(usize, Option<String>)>>,
         text: &mut TextRenderer,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -157,35 +180,25 @@ impl NetUi {
         w: u32,
         h: u32,
     ) {
-        let chat = session.chat();
-        while self.times.len() < chat.len() {
-            self.times.push(Instant::now());
-        }
-        let open = self.input.is_some();
-        let lines: Vec<String> = chat
-            .iter()
-            .zip(&self.times)
-            .filter(|(_, t)| open || t.elapsed() < SHOW)
-            .map(|((from, msg), _)| format!("{from}: {msg}"))
-            .collect();
-        let (x, y0) = (280.0, 12.0);
-        let mut y = y0;
-        for l in lines.iter().rev().take(6).rev() {
+        let (x, mut y) = CHAT;
+        for (n, time) in heard.into_iter().flatten() {
+            let Some((from, said)) = session.chat().get(*n) else { continue };
+            let time = time.as_ref().map(|t| format!("{t}  ")).unwrap_or_default();
             text.draw(
                 device,
                 queue,
                 atlas,
                 batch,
-                l,
+                &format!("{time}{from}: {said}"),
                 9,
                 [x, y, w as f32 - x - 20.0, 20.0],
                 Align::Left,
                 true,
                 false,
             );
-            y += 20.0;
+            y += LINE;
         }
-        if let Some(line) = &self.input {
+        if let Some(line) = self.input.as_ref().filter(|_| heard.is_some()) {
             let s = tr!("chat-say", line = line.as_str()) + "_";
             text.draw(
                 device,

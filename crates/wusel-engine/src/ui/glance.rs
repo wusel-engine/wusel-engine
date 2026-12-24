@@ -573,6 +573,7 @@ impl Ui {
         if self.glance.open {
             // beside the panel, or below the bar and the buttons for fingers
             let top = if is_below { 4 } else { buttons.map_or(0, |b| (b[1] + b[3]) as i32).max(area[3]) + 4 };
+            let left = if is_below { super::edges::WIDTH } else { left };
             self.draw_list(gpu, cache, sets, batch, white, (left as i32 + 4, top), &mut drawn, pic);
         }
         if let Some(count) = pull.and_then(|p| shown.get(p.from)) {

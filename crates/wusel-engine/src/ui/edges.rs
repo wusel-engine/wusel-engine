@@ -11,6 +11,8 @@ use wusel_formats::guidat::Container;
 
 /// Surfaces of the side panel, from the small map down to the second view.
 const PANEL: [u16; 5] = [0, 2, 4, 5, 6];
+/// How wide it is below the small map.
+pub(super) const WIDTH: f32 = 210.0;
 /// So much of the frame around a box of the panel is its upper and its lower edge.
 const EDGE: f32 = 16.0;
 /// The window with the messages: its rows of text and the line for typing.
@@ -68,7 +70,7 @@ impl Ui {
         let panel = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| PANEL.contains(&c.slot));
         let end = f32::from(panel.map(|c| c.y + c.height).max()?);
         let left = self.screen.1 as f32 - end;
-        (left > 0.0).then_some([0.0, end, crate::minimap::W as f32, left])
+        (left > 0.0).then_some([0.0, end, WIDTH, left])
     }
 
     /// The panel goes on there.

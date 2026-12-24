@@ -14,6 +14,7 @@ mod history;
 pub mod keys;
 mod leaves;
 mod military;
+pub mod news;
 mod own_names;
 mod panels;
 mod reasons;
@@ -124,6 +125,7 @@ pub(super) enum Local {
 
 /// For `Label::moved`: beyond all controls and numbers.
 const EXTRAS: u64 = 1 << 48;
+const NEWS: u64 = 1 << 49;
 
 impl Extra {
     pub fn label(rect: [f32; 4], text: impl Into<String>) -> Self {
@@ -183,6 +185,10 @@ pub enum UiEvent {
     QuitToMenu,
     /// Centre the view on a map cell (message icon).
     GoTo(wusel_game::grid::Pos),
+    /// The same, and choose the building there.
+    Visit(wusel_game::grid::Pos, Option<Id>),
+    /// A line for the others.
+    Write,
     /// Tutorial window: "next" (script event COMMAND 1712).
     TutorialNext,
     /// Tutorial window's main text: "reset" (script event COMMAND 1711).
@@ -351,6 +357,7 @@ pub struct Ui {
     pub script: script::ScriptUi,
     /// What is counted below the panel or in the corner.
     glance: glance::Glance,
+    news: news::News,
     /// What is free of the goods.
     wares: wares::Wares,
     /// Load/save page.
@@ -561,6 +568,7 @@ impl Ui {
             pointer: (0.0, 0.0),
             script: Default::default(),
             glance: Default::default(),
+            news: Default::default(),
             wares: Default::default(),
             saves: Default::default(),
             spell: None,
@@ -929,7 +937,7 @@ impl Ui {
     pub fn covers(&self, x: f32, y: f32) -> bool {
         let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
         let rest = || self.rest().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
-        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
+        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.news.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -949,6 +957,11 @@ impl Ui {
         if let Some((n, name)) = self.glance_tip(x, y) {
             (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(name))));
             return self.label.moved(Some(n), (x, y));
+        }
+        if let Some((n, name)) = self.news.tip(x, y) {
+            (self.hover, self.about, self.tip) = (None, None, name.map(|name| (0xFFFF, 0xFFFF, Some(name))));
+            let on = self.tip.is_some().then_some(NEWS + n);
+            return self.label.moved(on, (x, y));
         }
         if let Some((n, e)) = self.extras.iter().enumerate().find(|(_, e)| !e.tip.is_empty() && e.contains(x, y)) {
             (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(e.tip.clone()))));
@@ -1000,6 +1013,9 @@ impl Ui {
         }
         if self.glance.click(x, y) {
             return Some(UiEvent::Clicked);
+        }
+        if let Some(event) = self.news_click(x, y) {
+            return Some(event);
         }
         if let Some(r) = self.autosave_rect() {
             if x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] {
@@ -1302,11 +1318,12 @@ impl Ui {
             if (60..=71).contains(&ci) {
                 // the message window's background is all shadow pixels: the
                 // original darkens the view behind it by a 50% dither
-                batch.push_rect(
-                    &white,
-                    [cx, cy, c.width as f32, c.height as f32],
-                    [0, 0, 0, 128],
-                );
+                let area = [cx, cy, c.width as f32, c.height as f32];
+                if news::with_time() && !news::see_through() {
+                    self.draw_ground((device, queue), cache, sets, batch, area);
+                } else {
+                    batch.push_rect(&white, area, [0, 0, 0, 128]);
+                }
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
                 if let Some(s) = cache.get(device, queue, gfx, c.background as usize, 0) {
@@ -1570,6 +1587,8 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.above_window = batch.len();
+        self.draw_waiting((device, queue), cache, batch);
+        self.draw_news((device, queue), cache, sets, batch, &white);
         self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
         self.draw_tooltip(device, queue, cache, batch, &white);
