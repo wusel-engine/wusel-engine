@@ -582,6 +582,7 @@ impl Place {
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
             Act::Settings => self.out.push(Out::Settings),
+            Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
         }
     }
@@ -1205,6 +1206,7 @@ impl Place {
             Do::GoodsMenu => Topic::Stock,
             Do::Statistics => Topic::Statistics,
             Do::QuickSave => return self.out.push(Out::Save),
+            Do::SwitchLook if !a.options.look_switch.is_empty() => return self.out.push(Out::SwitchLook),
             Do::QuickLoad if !a.mode.network => return self.out.push(Out::Load),
             other => match a.keys.own(other) {
                 Some(Own::LastPlace) => return self.eye.back(),

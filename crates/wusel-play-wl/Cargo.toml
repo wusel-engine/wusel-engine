@@ -11,10 +11,13 @@ fontdue = "0.9.4"
 log.workspace = true
 wgpu = "30.0.1"
 winit = "0.30.13"
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-input = { path = "../wusel-input" }
+wusel-looks = { path = "../wusel-looks" }
 wusel-players = { path = "../wusel-players" }
 wusel-s2 = { path = "../wusel-s2" }
+wusel-view-s2 = { path = "../wusel-view-s2" }
 wusel-view-wl = { path = "../wusel-view-wl" }
 wusel-wl = { path = "../wusel-wl" }
