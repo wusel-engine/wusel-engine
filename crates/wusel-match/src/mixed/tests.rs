@@ -152,3 +152,41 @@ fn without_towers_a_player_is_out_in_both() {
     let s2 = mixed.s2().unwrap();
     assert!(s2.players[1].defeated && mixed.s4.defeated(2) && !s2.players[0].defeated && !mixed.s4.defeated(1));
 }
+
+/// Soldiers of Settlers IV at a headquarters of Settlers II, in peace and after it.
+#[test]
+fn peace_holds_between_the_games() {
+    let Some((mut m, _)) = begin() else { return };
+    let mixed = parts(&mut m);
+    mixed.s4.tweaks.agreed.peace = 1;
+    mixed.s2.as_mut().unwrap().settings.options.peace = 1;
+    run(&mut m, 20);
+    let mixed = parts(&mut m);
+    let pair = *mixed.pairs().iter().find(|p| p.real_in_s2).unwrap();
+    let door = mixed.s4.entities.get(pair.s4).unwrap().pos;
+    let mut army = Vec::new();
+    for _ in 0..20 {
+        let at = mixed.s4.free_cell_near(door.offset(6, 12)).unwrap();
+        let id = mixed.s4.spawn_settler(2, 31, at).unwrap();
+        mixed.s4.make_unit(id);
+        army.push(id);
+    }
+    let march = [(2, Order::from(wusel_game::game::Command::MoveUnits { player: 2, ids: army, to: door.offset(1, 4), flags: 0 }))];
+    let troops = |m: &mut Match| parts(m).s2.as_ref().unwrap().troops_by_rank(pair.s2).iter().sum::<u32>();
+    let before = troops(&mut m);
+    assert!(before > 0);
+    m.step(&march);
+    while parts(&mut m).s4.peace_left() > 1 {
+        run(&mut m, 1);
+        assert_eq!(troops(&mut m), before, "somebody falls in tick {}", m.tick());
+    }
+    run(&mut m, 2);
+    m.step(&march);
+    for _ in 0..4000 {
+        run(&mut m, 1);
+        if !parts(&mut m).pairs().iter().any(|p| p.s2 == pair.s2 && p.owner == 1) || troops(&mut m) < before {
+            return;
+        }
+    }
+    panic!("they still do not fight");
+}
