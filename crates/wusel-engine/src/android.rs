@@ -152,7 +152,7 @@ pub fn main(app: AndroidApp) {
     };
     log::info!("vanilla mode: {}", crate::vanilla());
     // a downloaded update goes to the system installer; then look for the next
-    crate::updater::android_install();
+    crate::updater::android_install(false);
     crate::updater::start();
     let args = match crate::parse_args_from(launch_args.into_iter()) {
         Ok(a) => a,
