@@ -79,7 +79,7 @@ jobs:
           d=wusel-engine-$V-linux-x86_64
           mkdir -p "$d"
           cp target/release/wusel-engine target/release/wusel-tool "$d/"
-          cp LICENSE NOTICE.md README.md "$d/"
+          cp LICENSE NOTICE.md packaging/README.txt "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
           tar -czf "$d.tar.gz" "$d"
       - name: Package (Warpzone)
@@ -121,7 +121,10 @@ jobs:
         run: |
           $d = "wusel-engine-$env:V-windows-x86_64"
           New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md, README.md $d
+          Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md $d
+          # (Windows line ends and a mark for UTF-8, for every editor)
+          $text = (Get-Content -Raw -Encoding utf8 packaging/README.txt) -replace "`r?`n", "`r`n"
+          Set-Content -NoNewline -Encoding utf8BOM -Path "$d/README.txt" -Value $text
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
       - name: Fetch libwarpzone

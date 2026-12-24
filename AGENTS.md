@@ -424,6 +424,14 @@ patch or a distribution package:
   Settlers IV. A platform talks to whichever is open through
   `Running::front()` (`front.rs`): rooms, questions, savegames that are
   elsewhere. Accounts are `Platform::accounts` and `use_account`;
+- where the player's things are kept is decided in one place,
+  `wusel_formats::home`: `WUSEL_HOME` (or `--home <folder>`), else a folder
+  `portable` beside the program, else the system's usual place. A platform that
+  has its own rule calls `home::set_rule` in `Platform::init`. Folders in the
+  settings go through `home::written` and `home::read`, so that they move with a
+  portable program. Two running programs may share the folder: write files with
+  `home::replace`, and what has a fixed name with a name of `home::instance`.
+  Nothing is ever written into the folder of a game;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a match or a replay may need another release (above, "Who can play with
