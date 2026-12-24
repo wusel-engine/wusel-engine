@@ -58,6 +58,8 @@ These are plain links: nobody pays us for them.
   mana from mushroom farms, spreads dark land and makes slaves of its enemies.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
+- **Room for everybody.** Repeat any map side by side when you start a match: a
+  map for 4 becomes one for 16 with 2 × 2, or it grows by itself while people join.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
   and buildings, let it check whether the map is fair, and try it at once.
 - **A map generator** with many settings for Settlers I to IV. Draw a rough

@@ -997,3 +997,51 @@ fn guests_look_on() {
     assert_eq!(*setup(&d), before);
     assert!(d.at("suggest").is_none() && d.at("clear").is_none());
 }
+
+// ---- the map several times ----
+
+#[test]
+fn the_map_several_times() {
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.click("repeat");
+    assert_eq!(d.menu.page(), "repeat");
+    let of_map = setup(&d).places.len();
+    d.say("across", What::Choose(1));
+    d.say("down", What::Choose(2));
+    let r = &setup(&d).repeat;
+    assert_eq!((r.across, r.down, setup(&d).places.len()), (2, 3, of_map * 6));
+    assert!(d.reads(&format!("2 × 3: {} players", of_map * 6)), "it says how many have room");
+    let picture = d.menu.match_picture(setup(&d));
+    assert!(matches!(picture, Some(Picture::Repeated { across: 2, down: 3, .. })), "{picture:?}");
+    // everybody keeps the place on the first copy
+    assert_eq!(setup(&d).people[0].place, Some(1));
+    d.click("once");
+    assert!(setup(&d).repeat.is_once() && setup(&d).places.len() == of_map);
+
+    // the land grows with the computer players
+    d.say("as-needed", What::Switch(true));
+    for _ in 0..of_map * 2 {
+        d.click("one-more");
+        d.wait(0.1);
+    }
+    let s = setup(&d);
+    assert!(s.repeat.copies() >= 2 && s.players().len() > of_map, "{:?}", s.repeat);
+    assert!(s.players().iter().all(|n| usize::from(*n) <= s.places.len()));
+    d.click("done");
+    assert_eq!(d.menu.page(), "free");
+}
+
+#[test]
+fn guests_see_how_often() {
+    let mut d = desk(sample::room_world());
+    d.menu.world.setup.as_mut().unwrap().set_repeat(2, 2, false);
+    d.menu.world.machine = 1;
+    d.show("repeat");
+    let before = setup(&d).clone();
+    d.say("across", What::Choose(4));
+    d.say("as-needed", What::Switch(true));
+    assert_eq!(*setup(&d), before);
+    assert!(d.at("one-more").is_none() && d.at("once").is_none());
+    assert!(d.reads("2 × 2"));
+}
