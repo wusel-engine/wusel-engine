@@ -1,0 +1,49 @@
+name: Profile
+
+# (only while this branch is in the making: where a tick spends its time)
+on:
+  push:
+    branches: ['wip/many-threads']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+  RUSTFLAGS: -C force-frame-pointers=yes
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev linux-tools-common linux-tools-$(uname -r)
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p wusel-match --example crowd --test threads
+      - run: |
+          mkdir -p out; sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          cp target/release/examples/crowd out/; zstd -q -9 --rm out/crowd
+          one() { # <name> <game> <players> <ticks before> <ticks measured> <size>
+            n=$1; shift
+            timeout 600 perf record -q -e cpu-clock -F 499 --call-graph fp -o $n.data target/release/examples/crowd table "$@" $n.state > out/$n.txt 2>&1
+            perf report -i $n.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.self
+            perf report -i $n.data --children -g none --percent-limit 0.7 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.all
+          }
+          one s3 s3 100 1500 500 1024 &
+          one s2 s2 250 1500 500 1024 &
+          wait; ls -la out
+      - run: |
+          for g in settlers_1 settlers_2 settlers_3; do
+            (WUSEL_LONG=3 timeout 900 target/release/deps/threads-* $g --nocapture > out/threads-$g.txt 2>&1; echo "$g: $?" >> out/threads.txt) &
+          done; wait; cat out/threads.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: profile, path: out, retention-days: 2 }
