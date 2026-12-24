@@ -117,11 +117,11 @@ impl World<'_> {
         let hurt = rings(to, 0, numbers.radius).filter_map(|p| self.movable_at(p)).filter(|m| self.is_target(m));
         let hurt: Vec<MovableId> = hurt.map(|m| m.id).collect();
         for id in hurt {
-            self.hit_movable(id, Hit { strength: numbers.damage_people * HEALTH_UNIT, player, from, by: None });
+            self.hit_movable(id, Hit { strength: numbers.damage_people * HEALTH_UNIT, magic: 100, player, from, by: None });
         }
         if let Some(building) = self.building_at(to) {
             let strength = self.s.numbers.person(machine).damage * HEALTH_UNIT;
-            self.break_building(building, Hit { strength, player, from, by: None });
+            self.break_building(building, Hit { strength, magic: 100, player, from, by: None });
         }
     }
 

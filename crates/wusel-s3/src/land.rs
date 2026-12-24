@@ -57,8 +57,19 @@ pub(crate) const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
 pub(crate) const AGAVE: Growth = Growth { grow: 600, ripe: 240, dead: 120 };
 pub(crate) const SUNFLOWER: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
 const STONE_REST: u32 = 400;
-pub(crate) const HIVE_EMPTY: (i32, i32) = (90, 180);
-const HIVE_FILLING: (i32, i32) = (110, 180);
+
+// Measured in the original, nine huts with one to nineteen trees for an hour: a
+// hive is empty at first, then bees fly around it, then it is full, and each of
+// these ends by chance, the sooner the more trees stand around.
+/// So often it is seen whether the next stage begins.
+const HIVE_TRY: u32 = 6000;
+/// Every full-grown tree around is one chance in so many.
+const HIVE_CHANCES: u32 = 270;
+/// How far from the hive's own tree the others count, and how far the hives are
+/// from each other.
+const HIVE_REACH: i32 = 6;
+/// What it comes to with ten trees: milliseconds until a hive is full.
+pub(crate) const HIVE_TIME: u32 = 2 * HIVE_TRY * HIVE_CHANCES / 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NatureKind {
@@ -103,6 +114,9 @@ pub struct Nature {
 
 /// So many of the first kinds of trees are planted, see [`Nature::left`].
 const PLANTED_KINDS: u32 = 10;
+/// On which side of a hive its tree stands.
+const HIVE_TREE: Dir = Dir::NorthEast;
+
 /// What stands in two games of a match alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shared {
@@ -115,6 +129,10 @@ pub enum Shared {
 const STONE_TILES: [(i32, i32); 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (0, 1), (1, 0), (1, 1)];
 
 impl Nature {
+    fn is_grown_tree(&self) -> bool {
+        self.kind == NatureKind::Tree && self.stage == Stage::Ripe
+    }
+
     /// How far the stage has gone, 0 to 1000, for drawing.
     pub fn progress(&self, now: u32) -> u32 {
         match self.duration {
@@ -370,6 +388,9 @@ impl S3Ground {
         }
         let now = self.now;
         let Some(nature) = self.nature.get_mut(key) else { return };
+        if nature.kind == NatureKind::Hive {
+            return self.fill_hive(key);
+        }
         let ripe = match nature.kind {
             NatureKind::Corn => CORN.ripe,
             NatureKind::Wine => WINE.ripe,
@@ -379,12 +400,8 @@ impl S3Ground {
             _ => 0,
         };
         let (stage, duration) = match nature.stage {
-            Stage::Empty => {
-                // the time was planned together with this change
-                (Stage::Growing, nature.left as u32 * 1000)
-            }
             Stage::Growing => (Stage::Ripe, ripe * 1000),
-            Stage::Ripe if nature.kind != NatureKind::Hive => (Stage::Dead, 120_000),
+            Stage::Ripe => (Stage::Dead, 120_000),
             stage => (stage, nature.duration),
         };
         if stage != nature.stage {
@@ -453,16 +470,42 @@ impl S3Ground {
         true
     }
 
-    fn start_hive(&mut self, key: Key, time: u32) {
-        let empty = self.rng.range(HIVE_EMPTY.0, HIVE_EMPTY.1) as u32 * 10 * time;
-        let filling = self.rng.range(HIVE_FILLING.0, HIVE_FILLING.1) as u32;
+    /// Between two tries. Hives of older versions had other times there.
+    fn hive_period(hive: &Nature) -> u32 {
+        if (1..=10 * HIVE_TRY).contains(&hive.duration) { hive.duration } else { HIVE_TRY }
+    }
+
+    /// The bees begin again.
+    fn empty_hive(&mut self, key: Key) {
         let since = self.now;
-        if let Some(hive) = self.nature.get_mut(key) {
-            // a hive has no pieces; the field keeps the time of the next stage
-            *hive = Nature { stage: Stage::Empty, since, duration: empty, left: filling as u8, ..*hive };
+        let Some(hive) = self.nature.get_mut(key) else { return };
+        let duration = Self::hive_period(hive);
+        *hive = Nature { stage: Stage::Empty, since, duration, ..*hive };
+        self.plan(key, duration, Change::NextStage);
+    }
+
+    /// Perhaps the bees have found something.
+    fn fill_hive(&mut self, key: Key) {
+        let Some(&hive) = self.nature.get(key) else { return };
+        let next = match hive.stage {
+            Stage::Empty => Stage::Growing,
+            Stage::Growing => Stage::Ripe,
+            _ => return,
+        };
+        let Some(p) = self.nature.tile_of(key).map(|t| self.position(t)) else { return };
+        let around = Circle::new(p.step(HIVE_TREE), HIVE_REACH);
+        let trees = around.places().filter(|&p| self.has(p, Nature::is_grown_tree)).count() as u32;
+        let (duration, mut stage) = (Self::hive_period(&hive), hive.stage);
+        if self.rng.chance(trees, HIVE_CHANCES) {
+            stage = next;
+            let since = self.now;
+            if let Some(hive) = self.nature.get_mut(key) {
+                *hive = Nature { stage, since, duration, ..*hive };
+            }
         }
-        self.plan(key, empty, Change::NextStage);
-        self.plan(key, empty + filling * 1000, Change::NextStage);
+        if stage != Stage::Ripe {
+            self.plan(key, duration, Change::NextStage);
+        }
     }
 
     /// The closer a tree is to the fire, the more likely it burns, too.
@@ -500,14 +543,10 @@ impl S3Ground {
     }
 
     fn hive_fits(&self, p: Pos) -> bool {
-        let is_hive = |n: &Nature| n.kind == NatureKind::Hive;
-        let is_tree = |n: &Nature| n.kind == NatureKind::Tree && n.stage == Stage::Ripe;
-        if self.has(p, is_hive) || !self.is_area_of(p, 1, &[Landscape::Grass]) {
-            return false;
-        }
-        // one hive per tree
-        let tree = p.neighbours().find(|&n| self.has(n, is_tree));
-        tree.is_some_and(|t| !t.neighbours().any(|n| self.has(n, is_hive)))
+        let is_near = |q: &Pos| Circle::square(p, *q) < HIVE_REACH * HIVE_REACH;
+        self.has(p.step(HIVE_TREE), Nature::is_grown_tree)
+            && self.is_area_of(p, 1, &[Landscape::Grass])
+            && !Circle::new(p, HIVE_REACH).places().filter(is_near).any(|q| self.has(q, |n| n.kind == NatureKind::Hive))
     }
 
     fn find_crop(&self, p: Pos, crop: Crop) -> Option<Key> {
@@ -887,9 +926,10 @@ impl Ground for S3Ground {
                 self.put_stone(p, left)
             }
             Crop::Hive => {
-                let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration: 0, left: 0 };
+                let duration = (HIVE_TRY * time / 100).max(1);
+                let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration, left: 0 };
                 let key = self.put(p, hive);
-                key.inspect(|&key| self.start_hive(key, time)).is_some()
+                key.inspect(|&key| self.empty_hive(key)).is_some()
             }
         }
     }
@@ -909,7 +949,7 @@ impl Ground for S3Ground {
             Crop::Agave => AGAVE.dead,
             Crop::Sunflower => SUNFLOWER.dead,
             Crop::Hive => {
-                self.start_hive(key, 100);
+                self.empty_hive(key);
                 return true;
             }
             Crop::Stone => {
@@ -1077,13 +1117,71 @@ mod tests {
     fn hives_fill_again_and_again() {
         let mut land = meadow();
         land.put_tree(at(10, 10));
-        let p = at(11, 11);
+        let p = at(10, 11);
         assert!(land.can_plant(p, Crop::Hive) && !land.can_plant(at(20, 20), Crop::Hive));
         assert!(land.plant(p, Crop::Hive, 100));
-        assert!(!land.can_plant(at(10, 11), Crop::Hive), "one hive per tree");
+        // the next one is some way off
+        for (x, fits) in [(12, false), (15, false), (16, true)] {
+            assert!(land.put_tree(at(x, 10)));
+            assert_eq!(land.can_plant(at(x, 11), Crop::Hive), fits, "{x}");
+        }
         for _ in 0..3 {
             assert_eq!(stage(&land, p), Some(Stage::Empty));
-            run(&mut land, 361);
+            let mut stages = vec![Stage::Empty];
+            while stages.last() != Some(&Stage::Ripe) && land.now < 60 * 3_600_000 {
+                run(&mut land, 1);
+                let now = stage(&land, p).unwrap();
+                if stages.last() != Some(&now) {
+                    stages.push(now);
+                }
+            }
+            assert_eq!(stages, [Stage::Empty, Stage::Growing, Stage::Ripe]);
+            assert!(land.harvest(p, Crop::Hive));
+        }
+    }
+
+    /// As in the original: an hour with one tree, ten minutes with four, and
+    /// so on.
+    #[test]
+    fn hives_among_many_trees_are_full_sooner() {
+        let minutes = |trees: usize, time: u32| {
+            let mut land = S3Ground::new(40, 40, 3, |_| Tile::default());
+            let p = at(20, 20);
+            let places = [(0, 0), (2, 0), (4, 0), (-2, 0), (0, -2), (2, -2), (-2, -2), (0, -4), (-2, -4), (2, -4)];
+            for &by in &places[..trees] {
+                assert!(land.put_tree(p.step(HIVE_TREE).plus(by)));
+            }
+            assert!(land.plant(p, Crop::Hive, time));
+            let mut full = 0;
+            for _ in 0..200 * 60 {
+                run(&mut land, 10);
+                full += u32::from(land.harvest(p, Crop::Hive));
+            }
+            2000 / full
+        };
+        assert!((45..=65).contains(&minutes(1, 100)), "{}", minutes(1, 100));
+        assert!((11..=16).contains(&minutes(4, 100)), "{}", minutes(4, 100));
+        assert!((4..=7).contains(&minutes(10, 100)), "{}", minutes(10, 100));
+        assert!((9..=13).contains(&minutes(10, 200)), "{}", minutes(10, 200));
+    }
+
+    /// Hives of older versions have both changes planned already.
+    #[test]
+    fn hives_of_older_versions_go_on() {
+        let mut land = meadow();
+        land.put_tree(at(10, 10));
+        let p = at(11, 11);
+        let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration: 120_000, left: 150 };
+        let key = land.put(p, hive).unwrap();
+        land.plan(key, 120_000, Change::NextStage);
+        land.plan(key, 270_000, Change::NextStage);
+        for _ in 0..2 {
+            for _ in 0..1000 {
+                run(&mut land, 60);
+                if stage(&land, p) == Some(Stage::Ripe) {
+                    break;
+                }
+            }
             assert!(land.harvest(p, Crop::Hive));
         }
     }

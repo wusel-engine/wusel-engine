@@ -115,6 +115,9 @@ pub fn system(cx: &Ctx) -> Sheet {
         all.push((cx.look.texts.menu(213), Act::Show(Page::Saves), false));
         all.push((cx.word(Word::Settings), Act::Show(Page::Settings), false));
     }
+    if cx.options.look_switch {
+        all.push((cx.word(Word::OtherPictures), Act::Game(Action::SwitchLook), false));
+    }
     if cx.small {
         all.push((cx.t(144), Act::Show(Page::Players), false));
     }

@@ -201,11 +201,11 @@ fn random_numbers_are_playable() {
 
 #[test]
 fn a_saved_match_keeps_its_changes() {
-    let changes = changes(&[("tower.territory", 15), ("swordsmanl1.health", 250), ("0/tower.garrison.bowmen", 3)]);
+    let changes = changes(&[("tower.territory", 15), ("2/swordsmanl1.health", 250), ("0/tower.garrison.bowmen", 3)]);
     let mut s = varied_land(4, &changes);
     let loaded = State::load(&s.save()).unwrap();
     assert_eq!((loaded.numbers(), loaded.hash()), (s.numbers(), s.hash()));
-    assert_eq!(s.numbers().person(MovableKind::Swordsman1).health, 250 * HEALTH_UNIT);
+    assert_eq!(s.numbers().health(People::Asian, MovableKind::Swordsman1), 250 * HEALTH_UNIT);
     run(&mut s, 5);
     assert_ne!(varied_land(4, &Changes::default()).hash(), varied_land(4, &changes).hash());
 }
@@ -223,7 +223,7 @@ fn towers_hold_more_or_less_land_and_soldiers() {
         (land, t.places.len())
     };
     let (usual, places) = tiles(&[]);
-    assert_eq!(usual, 3505);
+    assert_eq!(usual, 3500);
     let (small, more) = tiles(&[("tower.territory", 15), ("0/tower.garrison.bowmen", 3), ("0/tower.garrison.infantry", 2)]);
     assert!(small * 3 < usual, "{small}");
     assert_eq!((places, more), (3, 5));
@@ -301,5 +301,5 @@ fn soldiers_are_as_strong_as_the_list_says() {
         s.movables.iter().next().unwrap().player
     };
     assert_eq!(winner(&[]), 1);
-    assert_eq!(winner(&[("swordsmanl1.health", 2000), ("swordsmanl1.damage", 50)]), 0);
+    assert_eq!(winner(&[("0/swordsmanl1.health", 2000), ("swordsmanl1.damage", 50)]), 0);
 }

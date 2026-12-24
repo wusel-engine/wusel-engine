@@ -1221,8 +1221,8 @@ impl Setup {
             // missions are made for the original numbers
             setup.options.without_bases();
         }
-        (setup.seed, setup.mission) = (seed, self.campaign);
         setup.numbers = self.changes_for(GameId::S3).cloned().unwrap_or_default();
+        (setup.seed, setup.mission) = (seed, self.campaign);
         if !self.campaign {
             setup.seats = (0..self.places.len()).map(seat).collect();
             setup.starts = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| wusel_s3::geo::at(x.into(), y.into()))).collect();

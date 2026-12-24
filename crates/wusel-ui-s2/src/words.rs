@@ -74,6 +74,7 @@ pub enum Word {
     Hidden,
     Thoughts,
     NoThoughts,
+    OtherPictures,
 }
 
 impl Word {
@@ -135,6 +136,7 @@ impl Word {
             Hidden => ["Not to be seen in this match", "In dieser Partie nicht einsehbar", "Caché dans cette partie"],
             Thoughts => ["Computer players", "Computerspieler", "Joueurs ordinateur"],
             NoThoughts => ["No computer player is calculated here.", "Hier wird kein Computerspieler berechnet.", "Aucun joueur ordinateur n'est calculé ici."],
+            OtherPictures => ["Other graphics, and back", "Andere Grafik und zurück", "Autres graphismes et retour"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

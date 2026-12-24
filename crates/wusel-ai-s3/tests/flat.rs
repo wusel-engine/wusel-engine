@@ -80,6 +80,12 @@ fn builds_an_economy_with_few_mistakes() {
         }
     }
     assert!(t.refusals() * 50 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
+    // whatever food there is, all mines get some of it
+    let r = t.m.s3().unwrap().read().unwrap();
+    let shares = |good| r.partitions_of(0).next().unwrap().1.settings.distribution(good).unwrap().clone();
+    for mine in [CoalMine, IronMine, GoldMine] {
+        assert_eq!([Good::Bread, Good::Meat, Good::Fish].map(|food| shares(food).get(mine)), [100; 3], "{mine:?}");
+    }
 }
 
 /// Who may not see everything has to send geologists.

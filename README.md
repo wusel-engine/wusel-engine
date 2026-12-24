@@ -53,7 +53,8 @@ These are plain links: nobody pays us for them.
 - **Tribe against tribe across the games.** Settlers II, III and IV on one map,
   each with their own economy, rules and screen: on maps of Settlers IV and of
   Settlers III. Or play one game with the graphics of another: Settlers II or III
-  with the buildings, people and land of Settlers IV.
+  with the buildings, people and land of Settlers IV, and switch back and forth
+  in the middle of a match.
 - **More tribes for Settlers III**: the Vikings, Mayans, Trojans and Romans of
   Settlers IV as tribes of their own, by the rules of III but with their own
   buildings, drinks, special fighters, war machines and spells.

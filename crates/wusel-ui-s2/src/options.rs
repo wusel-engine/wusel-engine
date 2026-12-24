@@ -60,6 +60,8 @@ pub struct Options {
     pub ranges: bool,
     /// A window with what the computer players think.
     pub thoughts: bool,
+    /// A button for the pictures of another game, and back.
+    pub look_switch: bool,
 }
 
 impl Options {
@@ -91,6 +93,7 @@ impl Options {
             soldier_health: false,
             ranges: false,
             thoughts: false,
+            look_switch: false,
         }
     }
 
@@ -130,6 +133,7 @@ impl Options {
             soldier_health: true,
             ranges: true,
             thoughts: true,
+            look_switch: true,
             ..Self::plus()
         }
     }

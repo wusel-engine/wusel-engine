@@ -86,6 +86,8 @@ pub(super) enum Local {
     VehView(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(u16),
+    /// Other pictures, or the original's again.
+    SwitchLook,
 }
 
 impl Extra {
@@ -155,6 +157,8 @@ pub enum UiEvent {
     /// Find-settler page: settler type (0 = none chosen) and mode 0 one
     /// unit, 1 visible on screen, 2 sector.
     FindSettler(u16, u8),
+    /// Other pictures, or the original's again ([`crate::pictures`]).
+    SwitchLook,
 }
 
 /// What the context panel shows.
@@ -921,6 +925,7 @@ impl Ui {
                     self.leave_modes();
                     self.trade_pick = on.then_some(id);
                 }
+                Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 None => {}
             }
             return Some(match e.goto {

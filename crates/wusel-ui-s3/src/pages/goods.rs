@@ -10,10 +10,14 @@ use crate::{
     game::{Action, Good, Setting},
     geom::rect,
     item::{Act, Item, Kind, button, text, title},
-    kinds::{GOODS, SHARED, TOOLS, WEAPONS, is_made_by, select_text},
+    kinds::{GOODS, House, SHARED, TOOLS, WEAPONS, is_made_by, select_text},
     layout::Sheet,
     look::Font,
 };
+use wusel_formats_s3::contents::Building;
+
+/// The text for all building sites together.
+const BUILDING_SITE: u16 = 0;
 
 pub fn stock(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(254));
@@ -76,7 +80,9 @@ pub fn shares(cx: &Ctx) -> Sheet {
     for (i, &(house, share)) in shares.iter().enumerate() {
         let g = s.group(38, 32 + step * i as i32, 121, 38);
         g.column = i == 0;
-        let name = cx.house_name(house, cx.game.people(), cx.game.guest());
+        // (the rules have the share of all building sites there)
+        let for_sites = house == House(Building::LookoutTower);
+        let name = if for_sites { cx.t(BUILDING_SITE) } else { cx.house_name(house, cx.game.people(), cx.game.guest()) };
         g.add(text(rect(0, 0, 121, 17), name).left());
         g.add(text(rect(3, 20, 37, 16), format!("{}%", (share * 100 + sum / 2) / sum)).left());
         let setting = Setting::Share(good, house);
