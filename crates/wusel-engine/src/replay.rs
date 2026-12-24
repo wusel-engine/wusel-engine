@@ -1053,7 +1053,7 @@ impl Viewer {
     /// To so many seconds after its beginning.
     pub fn go_to(&mut self, second: u64) {
         let Way::Film { clock, .. } = &self.way else { return };
-        let ticks = second * 1000 / u64::from(self.game().tick_ms());
+        let ticks = (second * 1000).div_ceil(self.game().tick_ms().into());
         let to = u64::from(clock.start()).saturating_add(ticks).min(clock.end().into());
         self.ask(Ask::Go(to as u32));
     }
