@@ -22,9 +22,9 @@ jobs:
       - run: |
           cargo test --release -p wusel-haul
           cargo build --release -p wusel-game --example haul
-          cargo test --release -p wusel-s3 --lib --no-run
+          cargo test --release -p wusel-s3 --lib --no-run 2>&1 | tee built.txt
           mkdir -p got; cp target/release/examples/haul got/
-          cp "$(ls -t target/release/deps/wusel_s3-* | grep -v '\.' | head -1)" got/s3
+          cp "$(sed -n 's/.*Executable unittests src.lib.rs (\(.*\))/\1/p' built.txt)" got/s3
       - uses: actions/upload-artifact@v7
         with: { name: haul, path: got, retention-days: 2 }
   s3:
