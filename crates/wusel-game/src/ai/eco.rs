@@ -2958,6 +2958,9 @@ impl EcoAi {
                     .map(|r| (r & 15) as i64)
                     .sum()
             }
+            // the original's computer players find no place good enough for sunflowers, and so
+            // never have oil or a temple's mana (seen in its own matches as well)
+            b::SUNFLOWERFARM if !s.sturdy => 0,
             _ => {
                 // land types: best over the list
                 let mut best = 0i64;
@@ -2966,7 +2969,7 @@ impl EcoAi {
                         let d = sq_center(sx, sy).dist(pos) as i64;
                         let v = 10 * a as i64 - if d > pr.max_dist as i64 { d } else { 0 };
                         // (the original means to take the best one, too, but takes the last)
-                        best = if s.sturdy || t == b::SUNFLOWERFARM { best.max(v) } else { v };
+                        best = if s.sturdy { best.max(v) } else { v };
                     }
                 }
                 if best == 0 {
