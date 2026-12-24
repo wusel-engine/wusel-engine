@@ -8,7 +8,7 @@ use std::sync::{Arc, Once};
 use wusel_map::doc::Game;
 use wusel_mapgen::Recipe;
 use wusel_match::setup::{MapData, Setup, Tribe};
-use wusel_match::starts::{Kind, Node};
+use wusel_match::starts::{Kind, Node, Spots};
 use wusel_match::{GameId, Match, Rulebook, ai, files};
 
 pub struct Crowd {
@@ -26,24 +26,26 @@ fn computers() {
     });
 }
 
-/// The largest map of Widelands there is (this engine cannot make any yet).
-fn largest(folder: &Path) -> Option<MapData> {
-    let (mut best, mut folders) = (None::<(u64, MapData)>, vec![folder.join("maps")]);
+/// The map of Widelands with the most room to begin among the largest ones (this engine cannot
+/// make any yet).
+fn roomiest(folder: &Path) -> Option<MapData> {
+    let (mut all, mut folders) = (Vec::new(), vec![folder.join("maps")]);
     while let Some(f) = folders.pop() {
         for p in std::fs::read_dir(&f).ok()?.flatten().map(|e| e.path()) {
             if p.extension().is_some_and(|e| e == "wmf") {
                 let Ok(map) = MapData::open(GameId::Wl, &p) else { continue };
                 let MapData::Wl(m) = &map else { continue };
-                let size = u64::from(m.info.width) * u64::from(m.info.height);
-                if best.as_ref().is_none_or(|b| b.0 < size) {
-                    best = Some((size, map));
-                }
+                all.push((u64::from(m.info.width) * u64::from(m.info.height), p, map));
             } else if p.is_dir() {
                 folders.push(p);
             }
         }
     }
-    best.map(|b| b.1)
+    all.sort_by(|a, b| (b.0, &a.1).cmp(&(a.0, &b.1)));
+    let room = |map: &MapData| Spots::of(map, &Rulebook::default()).map_or(0, |s| s.room.iter().filter(|r| **r).count());
+    let best = all.into_iter().take(6).max_by_key(|(_, _, map)| room(map))?;
+    eprintln!("{}", best.1.file_name().unwrap_or_default().display());
+    Some(best.2)
 }
 
 /// Land with as much room as `size` says (nodes along a side), from the generator where it
@@ -55,7 +57,7 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
             let world = (4..8).find(|n| 32 << (n / 2) >= size).unwrap_or(8);
             return MapData::open(game, &PathBuf::from(format!("8667715887436237-{world}.s1world"))).ok();
         }
-        GameId::Wl => return largest(&files::folder(game)?),
+        GameId::Wl => return roomiest(&files::folder(game)?),
         GameId::S2 => Game::S2,
         GameId::S3 => Game::S3,
         GameId::S4 => Game::S4,

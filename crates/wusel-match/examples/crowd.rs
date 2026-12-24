@@ -2,7 +2,7 @@
 
 //! How fast matches with many computer players run:
 //! `crowd <s1|s2|s3|s4|wl> [players, e.g. 8,32,64] [ticks] [size of the land]`.
-//! Prints how many ticks this machine does in a second (and how many the game needs), what the
+//! Prints how many ticks one core of this machine does in a second (and how many the game needs), what the
 //! computer players take of it, how large the match is and how long saving takes.
 
 #[path = "../tests/common/mod.rs"]
@@ -17,6 +17,14 @@ fn memory() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let line = status.lines().find(|l| l.starts_with("VmHWM")).unwrap_or_default();
     line.split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1024
+}
+
+/// The time this thread has been at work: what else runs on the machine does not count (where the
+/// system tells, else the time of the clock).
+fn worked() -> Duration {
+    thread_local!(static BEGAN: Instant = Instant::now());
+    let ns = std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split_whitespace().next()?.parse().ok());
+    ns.map_or_else(|| BEGAN.with(Instant::elapsed), Duration::from_nanos)
 }
 
 fn main() {
@@ -40,16 +48,19 @@ fn main() {
         let mut crew = Crew::default();
         let parts = 5;
         for part in 1..=parts {
-            let (mut thinking, mut slowest, begun, mut orders) = (Duration::ZERO, Duration::ZERO, Instant::now(), 0);
+            let (mut thinking, mut slowest, begun, mut orders) = (Duration::ZERO, Duration::ZERO, worked(), 0);
+            let mut t = begun;
             for _ in 0..ticks / parts {
-                let t = Instant::now();
                 let o = crew.think(&m);
-                thinking += t.elapsed();
+                let thought = worked();
+                thinking += thought - t;
                 orders += o.len();
                 m.step(&o);
-                slowest = slowest.max(t.elapsed());
+                let done = worked();
+                slowest = slowest.max(done - t);
+                t = done;
             }
-            let all = begun.elapsed();
+            let all = worked() - begun;
             let per_second = f64::from(ticks / parts) / all.as_secs_f64();
             let needed = 1000.0 / f64::from(m.tick_ms());
             println!(
