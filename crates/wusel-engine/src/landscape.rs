@@ -384,6 +384,8 @@ pub struct LandscapePipeline {
     /// and fro between two.
     before: Option<(ground::Look, Pages)>,
     coming: Option<Receiver<Option<Vec<Vec<u8>>>>>,
+    /// Levels of the HD ground's pages that are never seen, see `seen_at`.
+    leave_out: u32,
 }
 
 /// The pages of a ground on the card.
@@ -449,15 +451,18 @@ impl Pages {
 /// border pages, which lie side by side.
 const HD_LEVELS: u32 = 5;
 
-/// The HD ground's pages from the files, each with its smaller levels.
-fn hd_pages(look: ground::Look) -> Option<Vec<Vec<u8>>> {
+/// The HD ground's pages from the files, each with its smaller levels, but
+/// without the first `leave_out` of them.
+fn hd_pages(look: ground::Look, leave_out: u32) -> Option<Vec<Vec<u8>>> {
     let ground = ground::Ground::open(crate::hd::folder()?, look).map_err(|e| log::warn!("HD ground: {e}")).ok()?;
     let page = |n: usize| {
         let mut p = ground.page(n).map_err(|e| log::warn!("HD ground: {e}")).ok()?;
         ground::fill_gaps(n, &mut p);
         let mut bytes = Vec::new();
-        for _ in 0..HD_LEVELS {
-            bytes.extend_from_slice(&p.rgba);
+        for level in 0..HD_LEVELS {
+            if level >= leave_out {
+                bytes.extend_from_slice(&p.rgba);
+            }
             p = p.half();
         }
         Some(bytes)
@@ -549,7 +554,14 @@ impl LandscapePipeline {
             cache: None,
         });
         let plain = Pages::new(device, queue, tex.size, 1, &tex.pages).bind(device, &layout, &globals);
-        Self { pipeline, globals, layout, plain, texture_set, look: None, fine: None, version: 0, before: None, coming: None }
+        Self { pipeline, globals, layout, plain, texture_set, look: None, fine: None, version: 0, before: None, coming: None, leave_out: 0 }
+    }
+
+    /// It is never seen closer than this. A page has 64 pixels for a step of the map: whoever
+    /// shows at most half as many does without the first level, three quarters of the memory.
+    /// Before the first `update`.
+    pub fn seen_at(&mut self, zoom: f32) {
+        self.leave_out = u32::from(zoom * TILE_W * 8.0 <= (ground::PAGE / 2) as f32);
     }
 
     /// Once per frame: the HD ground, if the player wants it (`hd_ground`)
@@ -572,14 +584,15 @@ impl LandscapePipeline {
             self.show(device, known);
             self.coming = missing.and_then(|look| {
                 let (send, coming) = std::sync::mpsc::channel();
-                let load = move || drop(send.send(hd_pages(look)));
+                let leave_out = self.leave_out;
+                let load = move || drop(send.send(hd_pages(look, leave_out)));
                 std::thread::Builder::new().name("hd-ground".into()).spawn(load).ok().map(|_| coming)
             });
         }
         match self.coming.as_ref().map(|c| c.try_recv()) {
             None | Some(Err(TryRecvError::Empty)) => return,
             Some(Ok(Some(pages))) => {
-                self.show(device, Some(Pages::new(device, queue, ground::PAGE, HD_LEVELS, &pages)));
+                self.show(device, Some(Pages::new(device, queue, ground::PAGE >> self.leave_out, HD_LEVELS - self.leave_out, &pages)));
             }
             Some(_) => {}
         }

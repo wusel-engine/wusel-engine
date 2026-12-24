@@ -39,9 +39,13 @@ fn before(game: GameId) -> u32 {
 const PLACE: f64 = 24.0;
 const FADE: f64 = 1.2;
 const PLACES: usize = 5;
-/// The next match is prepared while so many places of this one are left. (Two
-/// at once are much for a phone.)
-const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 2 };
+/// The next match is prepared while so many places of this one are left: two at once need
+/// twice the memory. (A phone has none to spare.)
+const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 1 };
+/// Of a game's maps only the smallest part, one of so many, but at least a few are shown: only
+/// some houses are ever seen, while all of the land and everybody's pictures are in memory.
+const SMALLEST: usize = 4;
+const AT_LEAST: usize = 6;
 /// How fast the view glides, in points of the land's picture per second.
 const GLIDE: f32 = 14.0;
 /// So many seconds after somebody has gone to where it is not to be seen it is
@@ -230,7 +234,10 @@ impl Shell {
         }
         let game = games[self.dice.roll(games.len())];
         self.last = Some(game);
-        let all: Vec<&Path> = good.into_iter().filter(|m| m.game == game).filter_map(path).collect();
+        let mut all: Vec<&MapEntry> = good.into_iter().filter(|m| m.game == game).collect();
+        all.sort_by_key(|m| (m.width * m.height, m.players));
+        all.truncate((all.len() / SMALLEST).max(AT_LEAST));
+        let all: Vec<&Path> = all.into_iter().filter_map(path).collect();
         let path = all[self.dice.roll(all.len())].to_path_buf();
         let (send, coming) = channel();
         let (stop, gpu, format) = (self.stop.clone(), self.gpu.clone(), self.format);
@@ -365,7 +372,8 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         return Ok(Ready { what: Made::Other(Box::new(other)), places });
     };
     let places = choose(homes(s4))?;
-    let parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
+    let mut parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
+    parts.seen_at(zoom(GameId::S4, size));
     let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, size));
     scene.watch_only();
     tour(&places, &mut |center| {
