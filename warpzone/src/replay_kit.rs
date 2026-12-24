@@ -116,7 +116,7 @@ impl Store for KitStore {
         let header = ReplayHeader {
             game: GAME_ID.into(),
             game_version: env!("CARGO_PKG_VERSION").into(),
-            build: env!("CARGO_PKG_VERSION").into(),
+            build: crate::release::build(&h.rules),
             data_hash: None,
             lockfile: None,
             // what a spectator needs before the first keyframe
@@ -159,8 +159,9 @@ impl Store for KitStore {
                 let h = r.header();
                 let players = h.participants.iter().filter_map(|p| p.name.clone()).collect();
                 let seconds = r.duration_ticks() * MS_PER_TICK as u64 / 1000;
-                (h.game_version == env!("CARGO_PKG_VERSION") && seconds > 0)
-                    .then_some(Entry { path, map, multiplayer, started, players, seconds })
+                let rules = crate::release::rules_of(&h.game_version, &h.build);
+                let needs = (!wusel_engine::replay::is_ours(&h.game_version, &rules)).then(|| h.game_version.clone());
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs })
             })
             .collect()
     }
@@ -185,6 +186,8 @@ impl Store for KitStore {
             map,
             seats: h.seats.iter().filter(|s| s.seat > 0).map(|s| (s.seat as u8, names.get(&s.seat).cloned(), s.bot)).collect(),
             parent: h.parent.as_ref().map(|p| Parent { id: p.replay.clone(), tick: p.tick }),
+            games: Vec::new(),
+            rules: crate::release::rules_of(&h.game_version, &h.build),
         };
         Ok((header, Box::new(KitFile { player: ReplayPlayer::new(reader)?, id })))
     }
@@ -405,7 +408,8 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
             anyhow::bail!("the stream ended: {g}");
         }
         if let Some(h) = live.rx.header() {
-            anyhow::ensure!(h.game == GAME_ID && h.game_version == env!("CARGO_PKG_VERSION"), "this game runs another version of Wusel Engine");
+            let ours = wusel_engine::replay::is_ours(&h.game_version, &crate::release::rules_of(&h.game_version, &h.build));
+            anyhow::ensure!(h.game == GAME_ID && ours, "{}", tr!("mp-other-version", version = h.game_version.as_str(), mine = env!("CARGO_PKG_VERSION")));
             break h.seed as u32;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -418,6 +422,8 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
         map,
         seats: Vec::new(),
         parent: None,
+        games: Vec::new(),
+        rules: String::new(),
     };
     let v = wusel_engine::replay::Viewer::with_source(Box::new(live), &header)?;
     let ts = v.texture_set;
