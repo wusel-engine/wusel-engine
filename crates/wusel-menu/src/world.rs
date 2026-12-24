@@ -25,6 +25,7 @@ pub struct World {
     /// Of the texts in the catalogue.
     pub language: Language,
     pub can: Can,
+    pub power: Power,
     pub games: Vec<GameFiles>,
 
     pub campaigns: Vec<Campaign>,
@@ -94,6 +95,21 @@ pub struct World {
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+}
+
+/// What this machine can bear, for warnings only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Power {
+    /// Of all programs together, in MB; 0: not known.
+    pub memory: u32,
+    /// Of one core compared with a fast laptop, in per cent.
+    pub speed: u32,
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Power { memory: 0, speed: 100 }
+    }
 }
 
 /// What this build can do here. What it cannot is not shown.
@@ -709,6 +725,17 @@ pub enum Picture {
     /// Campaign, mission.
     Mission(String, String),
     Map(PathBuf),
+    /// The map of the match several times side by side, whole and without borders
+    /// (`wusel_catalog::Ground::whole`).
+    Repeated {
+        /// `Setup::map`
+        map: String,
+        /// Where this machine has it; `None`: it is the map that is open.
+        path: Option<PathBuf>,
+        across: u16,
+        down: u16,
+        mirrored: bool,
+    },
     /// The map that is open, whole and without borders (`wusel_catalog::whole`), as `Land::picture`
     /// counts them.
     Land(u64),

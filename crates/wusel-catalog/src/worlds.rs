@@ -72,8 +72,14 @@ pub(crate) fn head(path: &Path) -> Result<Head, String> {
 }
 
 pub(crate) fn ground(path: &Path, _details: bool) -> Result<Ground, String> {
-    let world = world(path)?;
+    ground_of(&world(path)?)
+}
+
+pub(crate) fn ground_of(world: &World) -> Result<Ground, String> {
     let (map, size) = (world.map(), world.size);
+    if size.cells() * 2 > crate::ground::MAX_CELLS {
+        return Err("impossible size".into());
+    }
     let surface = |kind: u8| match kind {
         0..=3 => Surface::Water,
         8..=10 => Surface::Desert,

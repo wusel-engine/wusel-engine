@@ -101,7 +101,7 @@ pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net
     let map = HostMap::open(map_path)?;
     let mut t = transport()?;
     login(&mut t)?;
-    let metadata = about(&map);
+    let metadata = about(&map.title, map.game());
     let lockfile = mod_lockfile_for(map_path);
     if let Some(h) = &lockfile {
         log::info!("hosting a mod map: room runs mod set {h}");
@@ -134,9 +134,8 @@ pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net
 }
 
 /// What the room list shows of a match.
-fn about(map: &HostMap) -> std::collections::BTreeMap<String, String> {
-    let game = map.game() as u8;
-    [("map".to_string(), map.title.clone()), ("game".to_string(), game.to_string())].into()
+pub fn about(title: &str, game: GameId) -> std::collections::BTreeMap<String, String> {
+    [("map".to_string(), title.to_string()), ("game".to_string(), (game as u8).to_string())].into()
 }
 
 /// Whose map a room plays. (Rooms of older versions do not say it.)
@@ -224,7 +223,7 @@ pub fn host(map_path: &std::path::Path) -> Result<(Session, u32)> {
     let players = game.players().max(1);
     let mut t = transport()?;
     login(&mut t)?;
-    let metadata = about(&map);
+    let metadata = about(&map.title, map.game());
     t.spectator_delay_s = std::env::var("WUSEL_SPECTATOR_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(10);
     t.client.host(HostOptions {
         max_players: players as u32,
@@ -640,7 +639,7 @@ pub fn ranked(
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        wz_of(&mut lobby.transport).client.set_metadata(about(&map));
+        wz_of(&mut lobby.transport).client.set_metadata(about(&map.title, map.game()));
         wz_of(&mut lobby.transport).client.set_closed(true);
         let game = map.begin(&lobby.setup)?;
         let texture_set = map.texture_set();

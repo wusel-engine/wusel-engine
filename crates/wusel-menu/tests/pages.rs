@@ -20,7 +20,7 @@ const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sa
 
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
-    KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people", "starts"].contains(k))).collect()
+    KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people", "starts", "repeat"].contains(k))).collect()
 }
 
 /// The sizes to try; `WUSEL_SIZES=phone,deck` for some of them.

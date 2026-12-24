@@ -926,8 +926,9 @@ impl Home {
         if setup.options.is_empty() {
             setup.options = crate::options::rules(&[map.game()]);
         }
-        let (data, ground, arranged) = (map.data.clone(), map.texture_set().into(), setup.clone());
+        let (map, ground, arranged) = (map.clone(), map.texture_set().into(), setup.clone());
         let land = move || -> Result<(Match, Spots)> {
+            let data = map.land(&arranged.repeat)?;
             let land = arranged.empty_land(&data, &online::rulebook(true)?).map_err(anyhow::Error::msg)?;
             let spots = Spots::of_land(&data, &land).map_err(anyhow::Error::msg)?;
             Ok((land, spots))
@@ -951,7 +952,7 @@ impl Home {
                 }
             } else if on && !here && let (Some(land), Some(spots)) = (&g.land, &g.spots) {
                 let (land, spots, ground) = (land.clone(), spots.clone(), g.texture_set.into());
-                let title = g.lobby.as_ref().map_or_else(String::new, |l| l.map.name.clone());
+                let title = g.lobby.as_ref().map_or_else(String::new, |l| l.title());
                 self.make_land(None, move || Ok((land, spots)), ground);
                 self.loading(title, None, true);
             }

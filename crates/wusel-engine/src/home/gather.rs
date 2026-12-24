@@ -77,6 +77,14 @@ pub fn can() -> Can {
     }
 }
 
+/// What this machine can bear, as far as the system tells.
+pub fn power() -> Power {
+    // (Linux and Android; elsewhere nobody is warned of too little memory)
+    let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let total = info.lines().find_map(|l| l.strip_prefix("MemTotal:")?.split_whitespace().next()?.parse::<u64>().ok());
+    Power { memory: total.map_or(0, |kb| (kb / 1024).min(u32::MAX.into()) as u32), speed: if super::folders::phone() { 40 } else { 100 } }
+}
+
 pub fn games() -> Vec<GameFiles> {
     // Widelands can be a download of ours
     files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));

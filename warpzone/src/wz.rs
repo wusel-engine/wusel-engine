@@ -51,6 +51,8 @@ pub struct WzTransport {
     pub warp_left: Vec<PeerId>,
     /// The room we host: id, join code, invite link (`RoomHosted`).
     pub hosted: Option<(String, Option<String>, String)>,
+    /// What the list of rooms says about ours: the map and whose it is.
+    announced: Option<(String, wusel_match::GameId)>,
     /// Host: spectators who came or went (`SpectatorJoined`/`SpectatorLeft`)
     /// since the game's stream last looked.
     pub spectator_events: Vec<Event>,
@@ -103,6 +105,7 @@ impl WzTransport {
             warp_inbox: Vec::new(),
             warp_left: Vec::new(),
             hosted: None,
+            announced: None,
             spectator_events: Vec::new(),
             spectator_delay_s: 0,
         })
@@ -379,6 +382,12 @@ impl Link for WzTransport {
     }
     fn answer_knock(&mut self, knock: &str, admit: bool) {
         self.client.answer_knock(knock, admit);
+    }
+    fn announce(&mut self, map: &str, game: wusel_match::GameId, _places: usize) {
+        if self.hosted.is_some() && self.announced.as_ref().is_none_or(|a| (a.0.as_str(), a.1) != (map, game)) {
+            self.client.set_metadata(crate::net::about(map, game));
+            self.announced = Some((map.into(), game));
+        }
     }
     fn set_code(&mut self, code: Option<String>) {
         if code.is_some() {

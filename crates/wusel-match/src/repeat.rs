@@ -32,6 +32,8 @@ pub struct Repeat {
     pub size: (u16, u16),
     /// The places of the map itself.
     pub places: Vec<OfMap>,
+    /// It has a script of its own, which only the map itself is played with.
+    pub script: bool,
 }
 
 /// What the map says about one of its places.
@@ -46,7 +48,7 @@ pub struct OfMap {
 
 impl Default for Repeat {
     fn default() -> Self {
-        Repeat { across: 1, down: 1, mirrored: false, as_needed: false, size: (0, 0), places: Vec::new() }
+        Repeat { across: 1, down: 1, mirrored: false, as_needed: false, size: (0, 0), places: Vec::new(), script: false }
     }
 }
 
@@ -132,6 +134,23 @@ impl MapData {
     }
 }
 
+/// Does the map do something by itself? (An empty script, as the editors of
+/// Settlers IV write it, does nothing.)
+fn has_script(map: &MapData) -> bool {
+    let empty = |line: &str| {
+        let line = line.split("--").next().unwrap_or("").trim();
+        line.is_empty() || line == "end" || line.starts_with("function ") && line.ends_with(')')
+    };
+    match map {
+        MapData::S4(m) => {
+            let script = wusel_game::script::GameSetup::from_map(m).script.unwrap_or_default();
+            !String::from_utf8_lossy(&script).lines().all(empty)
+        }
+        MapData::Wl(m) => !m.scripts.is_empty(),
+        _ => false,
+    }
+}
+
 /// A map of Widelands has no form in the editor yet, so it is repeated here.
 fn widelands(map: &WlMap, times: Times) -> Result<WlMap, String> {
     use wusel_map::doc::Game;
@@ -190,16 +209,47 @@ fn widelands(map: &WlMap, times: Times) -> Result<WlMap, String> {
     Ok(out)
 }
 
+/// What a match asks of a machine, roughly: enough to warn somebody whose land is getting out
+/// of hand. Measured with the example `crowd`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Cost {
+    /// In MB.
+    pub memory: u32,
+    /// Part of the time of one core of a fast laptop at the usual speed, in per cent.
+    pub load: u32,
+}
+
 impl Setup {
+    /// With everybody who plays now, once they have towns.
+    pub fn cost(&self) -> Cost {
+        let nodes = u64::from(self.repeat.size.0) * u64::from(self.repeat.size.1) * self.repeat.copies() as u64;
+        let players = self.players().len() as u64;
+        // bytes for each node; for a million nodes and for each player: thousandths of a core
+        let (bytes, land, player) = match self.map.game {
+            GameId::S1 | GameId::S2 => (200, 20, 8),
+            GameId::Wl => (200, 20, 8),
+            GameId::S3 => (120, 20, 10),
+            GameId::S4 => (120, 20, 10),
+        };
+        let load = (nodes * land / 1_000_000 + players * player) / 10;
+        Cost { memory: (nodes * bytes >> 20).min(u32::MAX.into()) as u32 + 300, load: load.min(u32::MAX.into()) as u32 }
+    }
+
     /// Notes what the map itself has, for [`Setup::set_repeat`]. Belongs to
     /// [`Setup::for_map`].
     pub(crate) fn know_map(&mut self, map: &MapData) {
-        let place = |p: &Place| OfMap { tribe: p.tribe.filter(|_| p.fixed), team: p.team, closed: p.closed };
-        self.repeat = Repeat { size: map.sides(), places: self.places.iter().map(place).collect(), ..Repeat::default() };
+        self.know_size(map.sides());
+        self.repeat.script = has_script(map);
         if let MapData::S1(world) = map {
             // the world itself may be a repeated one already
             debug_assert_eq!(self.places.len(), usize::from(s1_parties(world)));
         }
+    }
+
+    /// The same if only the size of the map is known; the places are there.
+    pub fn know_size(&mut self, size: (u16, u16)) {
+        let place = |p: &Place| OfMap { tribe: p.tribe.filter(|_| p.fixed), team: p.team, closed: p.closed };
+        self.repeat = Repeat { size, places: self.places.iter().map(place).collect(), ..Repeat::default() };
     }
 
     /// Campaigns and their missions are played on the one map they are made for.

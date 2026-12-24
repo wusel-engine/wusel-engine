@@ -120,8 +120,8 @@ impl Menu {
         }
     }
 
-    /// Another map is open.
-    pub(crate) fn forget_land(&mut self) {
+    /// Another map is open, or the same as often as it was not before.
+    pub fn forget_land(&mut self) {
         self.world.land = None;
         self.at.starts = Starts::default();
     }

@@ -11,6 +11,7 @@ use wusel_formats::{crypt::AraCrypt, map as s4};
 use wusel_formats_s2::{map as s2, terrain};
 use wusel_formats_s3::map as s3;
 use wusel_match::GameId;
+use wusel_match::setup::MapData;
 
 /// One kind of map file. Another source of maps is another value of this.
 #[derive(Debug, Clone, Copy)]
@@ -158,7 +159,10 @@ fn s2_surface(landscape: terrain::Landscape, id: u8) -> Surface {
 }
 
 fn s2_ground(path: &Path, _details: bool) -> Result<Ground, String> {
-    let map = s2::Map::open(path).map_err(text)?;
+    s2_ground_of(&s2::Map::open(path).map_err(text)?)
+}
+
+fn s2_ground_of(map: &s2::Map) -> Result<Ground, String> {
     let landscape = map.landscape().map_err(text)?;
     let (w, h) = (map.header.width, map.header.height);
     let surface: Vec<Surface> = (0..64).map(|id| s2_surface(landscape, id)).collect();
@@ -236,7 +240,10 @@ fn wl_surface(name: &str) -> Surface {
 fn wl_ground(path: &Path, _details: bool) -> Result<Ground, String> {
     let mut files = wusel_formats_wl::Files::new();
     files.mount("map", path).map_err(text)?;
-    let map = wusel_formats_wl::map::Map::read(&files, "map").map_err(text)?;
+    wl_ground_of(&wusel_formats_wl::map::Map::read(&files, "map").map_err(text)?)
+}
+
+fn wl_ground_of(map: &wusel_formats_wl::map::Map) -> Result<Ground, String> {
     let (w, h) = (usize::from(map.info.width), usize::from(map.info.height));
     let surface: Vec<Surface> = map.terrain_names.iter().map(|n| wl_surface(n)).collect();
     let of = |t: u16| surface.get(usize::from(t)).copied().unwrap_or_default();
@@ -358,8 +365,12 @@ fn s3_head(path: &Path) -> Result<Head, String> {
 }
 
 fn s3_ground(path: &Path, details: bool) -> Result<Ground, String> {
-    let map = s3::MapFile::open(path).map_err(text)?;
-    if map.size().map_err(text)? as usize > MAX_CELLS.isqrt() {
+    s3_ground_of(&s3::MapFile::open(path).map_err(text)?, details)
+}
+
+fn s3_ground_of(map: &s3::MapFile, details: bool) -> Result<Ground, String> {
+    let (w, h) = map.sides().map_err(text)?;
+    if w as usize * h as usize > MAX_CELLS {
         return Err("impossible size".into());
     }
     let area = map.area().map_err(text)?;
@@ -403,8 +414,8 @@ fn s4_head(path: &Path) -> Result<Head, String> {
     small.resize(small.len().max(100), 0);
     let map = s4::MapFile::parse(small).map_err(text)?;
     let g = map.general().map_err(text)?;
-    if g.size == 0 || g.size as usize > MAX_CELLS.isqrt() {
-        return Err(format!("impossible size {}", g.size));
+    if g.size == 0 || g.height == 0 || g.size as usize * g.height as usize > MAX_CELLS {
+        return Err(format!("impossible size {} × {}", g.size, g.height));
     }
     let players = map.players().map_err(text)?.len();
     let teams = map.chunk(kind::TEAMS).and_then(|c| map.unpack(c).ok()).unwrap_or_default();
@@ -412,7 +423,7 @@ fn s4_head(path: &Path) -> Result<Head, String> {
     let computer = |i: usize| teams.get(0x22 + 2 * i).copied().unwrap_or(2) == 2;
     Ok(Head {
         width: g.size,
-        height: g.size,
+        height: g.height,
         players: players.min(255) as u8,
         single_player: players <= 1 || g.game_type == 1 && (1..players).all(computer),
         coop: g.game_type & 2 != 0,
@@ -425,6 +436,17 @@ fn s4_head(path: &Path) -> Result<Head, String> {
         },
         ..Head::default()
     })
+}
+
+/// The land of a map that is read already.
+pub(crate) fn ground_of(map: &MapData) -> Result<Ground, String> {
+    match map {
+        MapData::S4(m) => s4_ground_of(m, true),
+        MapData::S3(m) => s3_ground_of(m, true),
+        MapData::S2(m) => s2_ground_of(m),
+        MapData::Wl(m) => wl_ground_of(m),
+        MapData::S1(world) => crate::worlds::ground_of(world),
+    }
 }
 
 /// A part of `n` bytes; the size in its header is checked before unpacking.

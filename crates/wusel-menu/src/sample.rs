@@ -595,6 +595,7 @@ pub fn setup(map: &MapEntry) -> Setup {
     let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
     let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
     s.wl = (map.game == GameId::Wl).then(Default::default);
+    s.know_size((map.width as u16, map.height as u16));
     s
 }
 

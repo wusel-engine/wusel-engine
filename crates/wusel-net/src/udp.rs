@@ -1056,6 +1056,17 @@ impl Link for UdpTransport {
         std::mem::take(&mut self.link_events)
     }
 
+    fn announce(&mut self, map: &str, game: wusel_match::GameId, places: usize) {
+        if let Role::Host(h) = &mut self.role
+            && let Some(a) = &mut h.advert
+        {
+            (a.game, a.max_players) = (game, places.min(u8::MAX.into()) as u8);
+            if a.map != map {
+                a.map = map.into();
+            }
+        }
+    }
+
     fn host_back(&mut self) {
         if let Role::Guest(g) = &mut self.role
             && g.host_peer.is_some()
