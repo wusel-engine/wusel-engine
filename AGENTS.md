@@ -12,7 +12,7 @@ game from the player's own installation.
 | `crates/wusel-formats` | Readers for the game's file formats (graphics, maps, saves, sounds, texts, videos) |
 | `crates/wusel-lzhl` | Reads and writes the compressed chunks of Settlers IV maps and savegames |
 | `crates/wusel-formats-s1`, `-s2`, `-s3` | The same for the older games (Settlers I with its map generator); their data tests read whole installations (`WUSEL_DATA_S1`, `_S2`, `_S3`). `s1-inspect`, `s2-inspect` and `s3-inspect` show what is in the files |
-| `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever copied or shipped. Drawn by `wusel-engine/src/hd.rs` and `landscape.rs`. `hd-inspect` lists and checks them |
+| `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever shipped; the player can hand over a folder or archive on the page "Games and add-ons". Drawn by `wusel-engine/src/hd.rs` and `landscape.rs`. `hd-inspect` lists and checks them |
 | `crates/wusel-formats-wl` | Reads the data files of Widelands (tribes, world, add-ons, maps, pictures) with an evaluator for the part of Lua they use. The tests that need the original files take them from `WUSEL_DATA_WL` (its `data` folder). `wl-inspect` shows what is in them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window. Settlers I is played by the same rules with its own differences on top: `src/first.rs` (settlers who are born one by one, knights, houses, costs, borders) and `src/first_land.rs` (its worlds); a player has `Player::first` then |
@@ -26,7 +26,7 @@ game from the player's own installation.
 | `crates/wusel-lua` | Lua 5.3 for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules. `adopted.rs` lists the tribes of one game that are full tribes of another |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds everywhere (`src/worlds.rs`; `cargo run --release -p wusel-match --example worlds` looks for good ones) |
-| `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release; at the moment it has only the data of Widelands (`Can::community` shows the page of maps). Nothing of another site is in this repository except small sketches of maps whose authors allow it |
+| `crates/wusel-library` | What others have made: `library/known-sources.toml` says what there is and where people get it; what they hand over is recognised by its contents, unpacked safely and kept (`hand.rs`, `recognise.rs`, `unpack.rs`, `kept.rs`). What has a free licence can be loaded with one press, from a signed list with previews, credits, licences and links (`built-in/` is that list as it was at the release). Nothing of another site is in this repository except small sketches of maps whose licence allows it |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Every rules crate and `wusel-match` has its own `save_layout.rs` |
 | `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |
 | `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
@@ -374,6 +374,33 @@ People may have thousands of presets. Each is one file in `presets/` of the play
 (`wusel_options::Store` says what else is there), and nothing on a page may take longer because
 there are many: `cargo test -p wusel-menu --test walks thousands` measures it, and
 `wusel_menu::sample::many` is a world like that for tests and pictures.
+
+## Maps, campaigns and graphics of other people
+
+The page "Games and add-ons" (`crates/wusel-menu/src/pages/sources.rs`, filled by
+`crates/wusel-engine/src/home/sources.rs`) says what exists, whose it is and where
+it is found, opens that page in the browser, and takes what the player loaded there.
+
+**Adding a source** needs no code: one entry in
+`crates/wusel-library/library/known-sources.toml`, whose first lines explain every
+field, then `cargo test -p wusel-library`. The rules, which that test checks as far
+as it can:
+
+- Name whose it is, or say that nobody knows. What the page says about a licence goes
+  into `licence`, else `not-stated`; "found on a site with the words public domain" is no
+  licence of the author.
+- Without a free licence or a yes of its author there is only the address of the
+  page, never of a file. `one_press` is for free licences alone.
+- No pages with the original games, their maps or cracks; no pages behind a login;
+  nobody who does not want it. Whoever asks to be removed is removed, without a reason.
+- `names`, `holds`, `parts` help to recognise the archive. They are a hint which source it is;
+  what is in it our readers find out, never the name of a file.
+- All six languages, in plain words, and only what we have seen ourselves.
+
+Everything handed over is a stranger's data: `unpack.rs` checks names, sizes, numbers
+and links before a byte is written, and nothing is ever started. The folders of the
+player and of the games are only read. A new kind of things (say, computer
+players) is a new `Sort` in `known.rs`, a new `What` in `recognise.rs` and a group on the page.
 
 ## Clean room
 

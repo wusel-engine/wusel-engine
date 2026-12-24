@@ -88,6 +88,11 @@ These are plain links: nobody pays us for them.
 - **HD graphics.** If you have the HD patch of
   [Settlers United](https://settlers-united.com/en/) in your Settlers IV
   folder, the engine draws its sharp settlers and buildings.
+- **Games and add-ons**: one page shows which games you have, and where to find
+  what players have made in more than 25 years: map packs, campaigns, other
+  graphics. It says who made each of them and opens their page. What you loaded
+  there you hand over as it is, also as a ZIP or 7z archive: the engine finds out
+  what it is, and its maps and missions stand beside those of the game.
 - **Gameplay helpers for Settlers IV, if you want them**: Transport+
   (carriers no longer jam on coal and other goods), a higher settler limit,
   selections of up to 2500 units, placing a building type several times in a
@@ -155,6 +160,8 @@ to IV: the **History Edition** (Ubisoft), or the edition from GOG, see
 [the links above](#the-games). On Windows and Linux an installed copy is
 usually found by itself. If not, the first page of the menu lists the games and
 lets you choose their folders; it can also download **Widelands**, which is free.
+Later the page **Games and add-ons** has all of that. If you have a game more than
+once, for example as the History Edition and from GOG, choose there which one is used.
 On Android, copy the game's folder from your computer to the device first, best
 into a folder named `WuselEngine`. On handhelds the wiki describes the place. The
 environment variables `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3` and
@@ -201,6 +208,12 @@ This engine stands on years of work by people who love these games.
 - **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
   and IV alive with fixes, a lobby and the HD graphics our engine can draw.
 - **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
+
+**And everybody who makes maps, campaigns and graphics.** The page "Games and
+add-ons" names them and leads to their pages. They have nothing to do with this
+project, and we don't pass on their work: you load it from them. You are one of
+them and something about you is wrong, or you don't want to be listed?
+[Tell us](https://github.com/wusel-engine/wusel-engine/issues), and we change it.
 
 **We build with** [Rust](https://www.rust-lang.org/),
 [wgpu](https://github.com/gfx-rs/wgpu),
