@@ -129,6 +129,7 @@ impl Set {
             name: name(info, titles),
             keys: of(Slot::KeysAndMouse),
             buttons: of(Slot::Pad),
+            only_pad: self.tag == "s4" && crate::keys::only_pad(info.action),
             changed: self.bindings.is_changed(info.context, info.action),
             clash: (!others.is_empty()).then(|| others.join(", ")),
         }

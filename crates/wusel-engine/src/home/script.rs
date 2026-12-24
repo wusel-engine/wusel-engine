@@ -29,7 +29,7 @@
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+N`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
-//! | `go <seconds> <file>` | `play` goes on, with another picture |
+//! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
@@ -67,7 +67,15 @@ impl On {
 
     /// As in a window, at its speed.
     fn go(&mut self, seconds: f32, size: (u32, u32)) {
-        for _ in 0..(seconds / FRAME) as u32 {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        while Instant::now() < end {
+            self.run(FRAME, size);
+            std::thread::sleep(Duration::from_secs_f32(FRAME));
+        }
+    }
+
+    fn run(&mut self, seconds: f32, size: (u32, u32)) {
+        for _ in 0..(seconds / FRAME).ceil() as u32 {
             match self {
                 On::Table(t) => {
                     t.frame(FRAME, size);
@@ -78,7 +86,6 @@ impl On {
                     s.scene.ui_frame();
                 }
             }
-            std::thread::sleep(Duration::from_secs_f32(FRAME));
         }
     }
 }
@@ -268,9 +275,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 }
                 on.go(0.1, size);
             }
-            "go" => {
+            "go" | "run" => {
                 let on = played.as_mut().context("no match was played")?;
-                on.go(first.parse()?, size);
+                let seconds = first.parse()?;
+                if what == "go" { on.go(seconds, size) } else { on.run(seconds, size) }
                 shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| match on {
                     On::Table(t) => t.render(&gpu, view, (w, x)),
                     On::Scene(s) => s.render(&gpu, view, w, x),

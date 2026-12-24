@@ -331,7 +331,7 @@ impl Menu {
         for (n, g) in groups.iter().enumerate().filter(|(n, _)| finding || *n == at) {
             let title = self.theirs(g);
             let of: Vec<Entry> =
-                w.controls.iter().filter(|x| x.group == **g && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
+                w.controls.iter().filter(|x| x.group == **g && (c.pad || !x.only_pad) && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
             if finding && !of.is_empty() {
                 entries.push(Entry::new(self.id(&format!("head:{n}")), &title, "", Value::Head));
             }

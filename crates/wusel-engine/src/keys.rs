@@ -269,6 +269,12 @@ pub struct Start {
     pub other: Vec<Action>,
 }
 
+/// The pointer goes where the mouse is; keys do not move it here.
+pub fn only_pad(action: Action) -> bool {
+    use Action::*;
+    matches!(action, PointerUp | PointerDown | PointerLeft | PointerRight)
+}
+
 /// Those that go on while a key is held: the system repeats it.
 pub fn repeats(action: Action) -> bool {
     use Action::*;

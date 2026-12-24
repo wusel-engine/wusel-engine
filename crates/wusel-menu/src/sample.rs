@@ -426,6 +426,7 @@ pub fn full() -> World {
             keys: vec![vec![Icon::Key(key, label.into())]],
             buttons: Vec::new(),
             changed: n % 8 == 1,
+            only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
         }
     };
