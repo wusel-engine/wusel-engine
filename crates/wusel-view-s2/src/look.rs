@@ -467,7 +467,7 @@ pub struct SettlerInfo {
     /// A soldier in armour (an addon) has a sign over his head.
     pub armored: bool,
     /// We have drawn somebody like that for The Settlers II, which does not know this trade. Its
-    /// look shows him so while he walks and stands; at work, and in other looks, he is `person`.
+    /// look shows him so; in other looks, and at work that we have not drawn, he is `person`.
     pub clothes: Option<Clothes>,
     /// Instead of `carrying`: a ware of Widelands that The Settlers II does not know and we have
     /// drawn. A look that shows it says so in [`Look::foreign_good`].
@@ -481,6 +481,10 @@ pub enum Clothes {
     Trade { trade: folk::Trade, tool: bool },
     /// Another pack animal than the donkey.
     Beast(folk::Beast),
+    /// Somebody at work in the land, whatever his `pose` says to other looks: the number of what
+    /// he does in [`folk::Work::all`], and the step. `mirrored`: he works to his other side, on
+    /// the right of the picture.
+    Busy { work: u8, step: u8, mirrored: bool },
 }
 
 /// Where a good is shown.

@@ -9,7 +9,8 @@
 
 use super::fights::{FIGHTERS, HIT};
 use super::*;
-use wusel_drawings::folk::{BEHIND, Beast, Part as Layer, Trade};
+use wusel_drawings::folk::{self, BEHIND, Beast, Part as Layer, Trade};
+use wusel_drawings::sheet::Cut;
 use wusel_formats_s2::content::Job;
 
 /// The step of a walking figure that looks like standing.
@@ -169,9 +170,69 @@ pub(super) fn clothes_image(number: usize) -> Option<Image> {
         Some(beast) => Beast::ALL.get(beast)?.sheet(),
         None => Trade::ALL.get(who)?.sheet([Layer::Dress, Layer::Tool][number >> 7 & 1]),
     };
-    let cut = sheet.frame(row, step).body;
+    drawn(sheet.frame(row, step).body)
+}
+
+fn drawn(cut: Cut) -> Option<Image> {
     let p = cut.pixels;
     (p.width > 0).then_some(Image { width: p.width, height: p.height, origin: cut.origin, rgba: p.rgba, player: None })
+}
+
+/// What lies behind somebody at work, the game's own picture of him, and what lies over that.
+const BACK: usize = 0;
+const BODY: usize = 1;
+const FRONT: usize = 2;
+
+const MIRRORED: usize = 1 << 16;
+
+/// `layer`: one of the three.
+fn busy_id(work: u8, step: u8, mirrored: bool, layer: usize) -> PictureId {
+    let side = if mirrored { MIRRORED } else { 0 };
+    id(OWN_WORK, side | usize::from(work) << 8 | usize::from(step) << 2 | layer)
+}
+
+/// `game`: a picture of the game's people at work.
+pub(super) fn busy_image(number: usize, game: impl Fn(usize) -> Option<Image>) -> Option<Image> {
+    let step = folk::Work::all().get(number >> 8 & 255)?.step(number >> 2 & 63);
+    let image = match number & 3 {
+        BACK => drawn(step.behind)?,
+        FRONT => drawn(step.over)?,
+        _ => {
+            let mut body = game(usize::from(step.picture))?;
+            let (width, [x, y]) = (body.width.max(1) as usize, body.origin);
+            let gone = |n: usize| step.gone.covers((n % width) as i32 - x, (n / width) as i32 - y);
+            for pixels in [Some(&mut body.rgba), body.player.as_mut()].into_iter().flatten() {
+                pixels.chunks_exact_mut(4).enumerate().filter(|(n, _)| gone(*n)).for_each(|(_, p)| p.fill(0));
+            }
+            body
+        }
+    };
+    Some(if number & MIRRORED != 0 { mirror(image) } else { image })
+}
+
+fn mirror(mut image: Image) -> Image {
+    let width = image.width.max(1) as usize;
+    for pixels in [Some(&mut image.rgba), image.player.as_mut()].into_iter().flatten() {
+        for row in pixels.chunks_exact_mut(width * 4) {
+            let (pixels, _) = row.as_chunks_mut::<4>();
+            pixels.reverse();
+        }
+    }
+    image.origin[0] = image.width as i32 - image.origin[0];
+    image
+}
+
+/// Somebody at work with what he wears and holds. He looks the same way always, as all who work
+/// in the land in this game, or the other way if what he works at is there.
+fn busy(work: u8, step: u8, mirrored: bool, out: &mut Parts) {
+    let Some(does) = folk::Work::all().get(usize::from(work)) else { return };
+    // Whoever stands on the road in the game has his shadow in a picture of its own.
+    if does.pictures.iter().any(|p| IDLE_THIN[1].contains(p)) {
+        out.shadow(map(content::map::figure_shadow(Direction::East, 0)));
+    }
+    for layer in [BACK, BODY, FRONT] {
+        out.push(busy_id(work, step, mirrored, layer));
+    }
 }
 
 /// The plain helper in the player's colour, with what he wears and carries behind and before him.
@@ -191,6 +252,9 @@ fn dressed(out: &mut Parts, trade: Trade, tool: bool, good: Option<Good>, dir: D
 }
 
 pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
+    if let Some(Clothes::Busy { work, step, mirrored }) = what.clothes {
+        return busy(work, step, mirrored, out);
+    }
     let dir = what.direction;
     let step = match what.pose {
         Pose::Walk { cycle } => (cycle.rem_euclid(1.0) * 8.0) as usize % 8,
@@ -230,7 +294,7 @@ fn walking(what: &SettlerInfo, dir: Direction, step: usize, out: &mut Parts) {
             }
             return;
         }
-        None => {}
+        Some(Clothes::Busy { .. }) | None => {}
     }
     match (what.person, what.carrying) {
         (Person::Donkey, good) => {
@@ -523,6 +587,45 @@ mod tests {
         what.clothes = Some(Clothes::Trade { trade: Trade::ClayDigger, tool: true });
         what.pose = Pose::Work(Work::Level, Progress::new(1, 2));
         assert_eq!(ours(what).count(), 0);
+    }
+
+    /// At our works he is one of the game's people between two layers of ours, whatever his pose;
+    /// what is gone from the game's picture is gone from the player's colour, too.
+    #[test]
+    fn works_of_our_own() {
+        let mut what = SettlerInfo {
+            person: Person::Worker(Job::Farmer),
+            nation: Nation::Romans,
+            carrying: None,
+            direction: Direction::East,
+            pose: Pose::Work(Work::Sow, Progress::new(1, 2)),
+            armored: false,
+            clothes: None,
+            load: None,
+        };
+        let square = |_| Some(Image { width: 40, height: 40, origin: [20, 35], rgba: vec![255; 6400], player: Some(vec![255; 6400]) });
+        for (n, does) in folk::Work::all().iter().enumerate() {
+            let digs = does.pictures[0] < 300;
+            for (step, mirrored) in (0..does.pictures.len()).flat_map(|n| [(n as u8, false), (n as u8, true)]) {
+                let does = format!("{} {step}", does.animation);
+                what.clothes = Some(Clothes::Busy { work: n as u8, step, mirrored });
+                let all = pictures(what);
+                assert_eq!(all.iter().filter(|p| p.1).count(), usize::from(!digs), "{does}");
+                let ours: Vec<u64> = all.iter().filter(|p| !p.1).map(|p| p.0).collect();
+                assert_eq!(ours, [BACK, BODY, FRONT].map(|layer| busy_id(n as u8, step, mirrored, layer).0));
+                assert!(busy_image(ours[2] as u32 as usize, square).is_some());
+                let body = busy_image(ours[1] as u32 as usize, square).unwrap();
+                let there = |p: &[u8]| p.chunks_exact(4).filter(|p| p[3] > 0).count();
+                assert_eq!(there(&body.rgba) < 1600, digs, "{does}");
+                assert_eq!(there(&body.rgba), there(body.player.as_ref().unwrap()));
+            }
+        }
+        // (a point at the left of his foot is as far to the right of it in the mirror)
+        let point = Image { width: 5, height: 1, origin: [4, 1], rgba: (0..20).collect(), player: None };
+        let turned = mirror(point);
+        assert_eq!((turned.origin, &turned.rgba[16..]), ([1, 1], &[0, 1, 2, 3][..]));
+        what.clothes = Some(Clothes::Busy { work: 255, step: 0, mirrored: false });
+        assert!(pictures(what).is_empty());
     }
 
     /// Whoever carries a ware that we have drawn has it once, over everything else.
