@@ -95,7 +95,7 @@ fn feet(l: &mut Layout, cx: &Ctx, h: &House) {
         // (soldiers can be sent home from the place above the other)
         let y = if matches!(h.inside, Inside::Soldiers(_)) { 83 } else { 115 };
         let act = game(Action::Chains(Some(h.kind)));
-        l.foot(16, y, 30, 32).add(icon(place(30), Grey, io::GOODS, cx.own(Word::Chains), act));
+        l.foot(16, y, 30, 32).add(icon(place(30), Grey, super::GOODS, cx.own(Word::Chains), act));
     }
     let go = game(Action::GoTo(h.at));
     l.foot(179, 147, 30, 32).add(icon(place(30), Grey, io::GO_TO_PLACE, cx.t(460), go));

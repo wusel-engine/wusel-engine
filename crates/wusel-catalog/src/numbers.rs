@@ -131,19 +131,20 @@ pub fn own_name(subject: Subject, of: &str, language: Language) -> Option<String
     title(&word).or_else(|| Some(format!("{} {}", title(kind_of)?, number()?)))
 }
 
-/// What the names of its numbers begin with.
+/// What the names of its numbers begin with ([`Stat::name`]), also if it has none.
 fn word_of(game: GameId, subject: Subject, of: &str) -> String {
-    use wusel_s2::data::Good as S2Good;
-    use wusel_s3::kinds::Good as S3Good;
-    let plain = || of.to_lowercase().replace('_', "");
-    match (game, subject) {
-        (GameId::S3, Subject::Good) => S3Good::from_name(of).map_or_else(plain, wusel_s3::numbers::good_word),
-        (GameId::S1 | GameId::S2, Subject::Good) => {
-            let good = S2Good::ALL.into_iter().find(|g| format!("{g:?}") == of);
-            good.map_or_else(plain, |g| wusel_s2::numbers::good_word(g).to_owned())
-        }
-        _ => plain(),
-    }
+    let word = of.to_lowercase().replace('_', "");
+    let other = match (game, subject, word.as_str()) {
+        (GameId::S3, Subject::Good, "plank") => "boards",
+        (GameId::S3, Subject::Good, "trunk") => "wood",
+        (GameId::S3, Subject::Good, "crop") => "grain",
+        (GameId::S1 | GameId::S2, Subject::Good, "stones") => "stone",
+        (GameId::S1 | GameId::S2, Subject::Good, "waterempty") => "bucket",
+        // (each nation has its own)
+        (GameId::S1 | GameId::S2, Subject::Good, w) if w.starts_with("shield") => "shield",
+        _ => return word,
+    };
+    other.to_string()
 }
 
 /// Our words, without `stat-` in front of the key.
@@ -260,6 +261,19 @@ mod tests {
         once.sort();
         once.dedup();
         assert_eq!(once.len(), english.len());
+    }
+
+    /// The word for a good is that of the numbers it has.
+    #[test]
+    fn goods_have_the_words_of_their_numbers() {
+        for game in [GameId::S1, GameId::S2, GameId::S3] {
+            let stats = stats(game, &Rulebook::default());
+            let goods: Vec<&Stat> = stats.iter().filter(|s| s.subject == Subject::Good).collect();
+            assert!(!goods.is_empty(), "{game:?}");
+            for s in goods {
+                assert_eq!(Some(word_of(game, s.subject, &s.of).as_str()), s.name.split('.').next(), "{game:?} {}", s.of);
+            }
+        }
     }
 
     /// Without the game's files, too: then a title is ours or the name from

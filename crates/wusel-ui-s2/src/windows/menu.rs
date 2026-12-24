@@ -13,9 +13,10 @@ use crate::{
     layout::Layout,
     look::Pic,
     window::{Ctx, Window, game},
+    windows::GOODS,
     words::Word,
 };
-use wusel_formats_s2::content::io::{self, ButtonColor::Grey, GOODS};
+use wusel_formats_s2::content::io::{self, ButtonColor::Grey};
 
 pub fn main(cx: &Ctx) -> Layout {
     let rules = cx.game.rules();

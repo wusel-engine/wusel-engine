@@ -134,6 +134,9 @@ fn recipe(c: &Card, w: f32) -> Node {
     column(vec![line(needs), line(makes)]).gap(2.0)
 }
 
+/// Between words and the frame of the board they stand on: not every skin leaves room there.
+const EDGE: f32 = 10.0;
+
 /// Height of a thing on a card, and what is between two.
 const THING: f32 = 34.0;
 const GAP: f32 = 4.0;
@@ -188,7 +191,7 @@ pub(crate) fn sections(id: Id, all: &[Section], room: &Room) -> Node {
         }
         kids.push(column(vec![head(&s.title), column(lines).gap(14.0)]).gap(8.0));
     }
-    scroll(id, column(kids).gap(26.0))
+    scroll(id, column(kids).gap(26.0).pad(EDGE, 0.0))
 }
 
 /// A line that leads to a house or a good.
@@ -288,5 +291,5 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         });
     }
     // a window of its own for each of them: the next one begins at its top
-    scroll(id(&format!("chains-tale:{}", t.name)), column(kids).gap(10.0).id(TALE))
+    scroll(id(&format!("chains-tale:{}", t.name)), column(kids).gap(10.0).pad(EDGE, 0.0).id(TALE))
 }

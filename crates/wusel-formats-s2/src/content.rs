@@ -734,8 +734,6 @@ pub mod io {
     pub const TAB_FLAG: usize = 70;
     pub const TAB_MINES: usize = 76;
     pub const NOTE: usize = 79;
-    /// A jug and other goods.
-    pub const GOODS: usize = 80;
     pub const BUILDING_HELP: usize = 83;
     pub const NEXT_PAGE: usize = 84;
     pub const BUILD_WATERWAY: usize = 95;

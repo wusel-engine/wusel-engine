@@ -445,8 +445,7 @@ fn building_word(typ: BuildingType) -> &'static str {
     }
 }
 
-/// What the names of its numbers begin with.
-pub fn good_word(good: Good) -> &'static str {
+fn good_word(good: Good) -> &'static str {
     use Good as G;
     match good {
         G::Beer => "beer",
