@@ -168,7 +168,7 @@ pub fn kept(screen: &Screen) -> usize {
 pub struct Files {
     all: HashMap<Pic, File>,
     reader: Reader,
-    pub(crate) changes: Vec<Change>,
+    changes: Vec<Change>,
     /// So many are being read, some of them for another size.
     awaited: usize,
     screen: (u32, u32),
@@ -180,9 +180,9 @@ impl Files {
     /// Those of a new skin. What was there before is removed. The answer: the
     /// tiny ones, which are there at once.
     pub fn put(&mut self, files: Vec<(String, Bytes)>) -> Vec<(Pic, wusel_input::draw::Image)> {
-        for (pic, f) in self.all.drain() {
+        for (pic, f) in std::mem::take(&mut self.all) {
             if matches!(f.at, At::There { .. }) {
-                self.changes.push(Change::Remove(pic));
+                self.change(Change::Remove(pic));
             }
         }
         (self.reader, self.awaited) = (Reader::default(), 0);
@@ -201,6 +201,16 @@ impl Files {
             self.all.insert(Pic::from(&*name), file);
         }
         tiny
+    }
+
+    /// Only the last change of each picture counts. Where nobody draws (in tests,
+    /// for example) they would pile up, twenty megabytes for every page.
+    pub(crate) fn change(&mut self, c: Change) {
+        let of = |c: &Change| match c {
+            Change::Set(pic, _) | Change::Remove(pic) => *pic,
+        };
+        self.changes.retain(|o| of(o) != of(&c));
+        self.changes.push(c);
     }
 
     pub fn has(&self, pic: Pic) -> bool {
@@ -265,7 +275,7 @@ impl Files {
     pub fn give(&mut self, pic: Pic, large: Large) {
         if let Some(f) = self.all.get_mut(&pic) {
             f.at = At::There { since: f64::NEG_INFINITY, seen: 0.0, bytes: large.bytes() };
-            self.changes.push(Change::Set(pic, large));
+            self.change(Change::Set(pic, large));
         }
     }
 
@@ -291,7 +301,7 @@ impl Files {
                     // (it may only be another size of what is there)
                     let since = if let At::There { since, .. } = f.at { since } else { now };
                     f.at = At::There { since, seen: now, bytes: large.bytes() };
-                    self.changes.push(Change::Set(pic, large));
+                    self.change(Change::Set(pic, large));
                 }
                 Err(e) => {
                     eprintln!("a picture of the menu cannot be read: {e}");
@@ -313,7 +323,7 @@ impl Files {
             if let Some(f) = self.all.get_mut(&pic) {
                 f.at = At::Rest;
             }
-            self.changes.push(Change::Remove(pic));
+            self.change(Change::Remove(pic));
             all -= bytes;
             new = true;
         }
@@ -368,9 +378,10 @@ mod tests {
         }
         f.pass(60.0, KEPT);
         let changes = f.take();
-        let set = changes.iter().filter(|c| matches!(c, Change::Set(..))).count();
-        // more than there is room for: the oldest went
-        assert_eq!(set, 6);
+        // more than there is room for: the oldest went, and nobody has taken anything until now:
+        // what waits is no more than that either
+        let set: usize = changes.iter().map(|c| if let Change::Set(_, l) = c { l.bytes() } else { 0 }).sum();
+        assert!(set > KEPT / 2 && set <= KEPT, "{set}");
         assert!(changes.contains(&Change::Remove(pic("a"))) && !changes.contains(&Change::Remove(pic("f"))));
         assert!(f.bytes() <= KEPT);
         assert_eq!(f.see(pic("a"), 61.0), None);

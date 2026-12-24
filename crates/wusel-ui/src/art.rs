@@ -197,7 +197,7 @@ impl Art {
             self.lent.remove(&pic);
             self.known.remove(&pic);
             self.asked.remove(&pic);
-            self.files.changes.push(Change::Remove(pic));
+            self.files.change(Change::Remove(pic));
         }
         all < before
     }
