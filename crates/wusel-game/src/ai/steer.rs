@@ -91,7 +91,7 @@ const STUCK: u32 = 14 * 60;
 const JAM: u32 = 14 * 8;
 /// With fewer boards or stones in stock than this only a few sites are open at a
 /// time: many of them would share the little there is, and none gets ready.
-const SCARCE: u32 = 12;
+pub(super) const SCARCE: u32 = 12;
 const SCARCE_SITES: usize = 5;
 /// What has to stand before anything else is worth its material.
 /// (Stones first: without them nothing can be built that brings new ones. The residence,

@@ -5,7 +5,7 @@
 
 use super::PlayerAi;
 use super::eco::{EXPAND_CODES, EcoAi, b, sq_amount};
-use super::steer::{begins, dial};
+use super::steer::{SCARCE, begins, dial};
 use crate::entity::{Entity, Id, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
@@ -31,8 +31,8 @@ const FOOD_AT_MINE: u32 = 2;
 /// Fish in the count of what the buildings can make, for every mine whose people eat.
 const FISH_EACH: i32 = 42;
 const MOST_FISH: i32 = 160;
-/// Boards it shall be able to make at least, whatever its tribe builds with: with the fewer that
-/// some are content with they wait for them all the time.
+/// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
+/// with.
 const BOARDS: i32 = 155;
 /// Ticks after which it wants to make ten more.
 const GROWS: u32 = 2000;
@@ -76,13 +76,15 @@ impl EcoAi {
     }
 
     /// What it shall be able to make of a good: `v` at first, and more and more as long as the
-    /// match goes on. The original's always stop at the same number.
+    /// match goes on, first what it is short of and with enough of that to build with for the
+    /// war. The original's always stop at the same number.
     pub(super) fn grown(pa: &PlayerAi, good_: u8, t: u32, v: i32) -> i32 {
         let later = |from: u32, most: i32| ((t.saturating_sub(from) / GROWS).min(100) as i32 * 10).min(most);
-        let war = Self::working(pa, b::BARRACKS) > 0;
+        let short = |k: u8| pa.census.stock(k) < SCARCE;
+        let war = Self::working(pa, b::BARRACKS) > 0 && !short(good::BOARD) && !short(good::STONE);
         match good_ {
-            good::BOARD => v.max(BOARDS) + later(6000, 100),
-            good::STONE => v + later(6000, 60),
+            good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
+            good::STONE if short(good::STONE) => v + later(6000, 60),
             good::SWORD if war => v + later(10_000, 200),
             good::GOLDBAR if war => v + later(16_000, 75),
             _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
