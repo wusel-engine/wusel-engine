@@ -1013,6 +1013,7 @@ page-credit-widelands = De ellos viene el lector de sus pueblos, mundos y mapas.
 page-credit-monosettlers = Sus jugadores de ordenador juegan a The Settlers III en nuestro motor, y algunos de nuestros mapas nuevos toman forma a su manera.
 page-credit-settlers-ts = De Thomas Zeugner. Nos abrió los archivos de Settlers IV.
 page-credit-settlers-united = Mantiene vivos Settlers III y IV con correcciones, una sala de partidas y los gráficos HD que nuestro motor sabe dibujar.
+page-credit-players-wiki = Años de recuentos y mediciones de jugadores de Settlers IV; con sus números comprobamos nuestras reglas.
 page-credit-freeserf = Enseñó al mundo cómo funciona el primer Settlers.
 page-credit-portmaster = Lleva juegos a consolas portátiles.
 page-credit-font = Una de las fuentes que estás leyendo.

@@ -1012,6 +1012,7 @@ page-credit-widelands = Von ihnen kommt der Leser für seine Völker, Welten und
 page-credit-monosettlers = Seine Computerspieler spielen Die Siedler III in unserer Engine, und manche unserer neuen Karten formen wir so wie dieses Projekt.
 page-credit-settlers-ts = Von Thomas Zeugner. Es hat uns die Dateien von Siedler IV geöffnet.
 page-credit-settlers-united = Hält Siedler III und IV am Leben, mit Fehlerbehebungen, einer Lobby und der HD-Grafik, die unsere Engine zeichnen kann.
+page-credit-players-wiki = Jahrelang haben Spieler von Siedler IV gezählt und gemessen; an ihren Zahlen prüfen wir unsere Regeln.
 page-credit-freeserf = Hat der Welt gezeigt, wie die ersten Siedler funktionieren.
 page-credit-portmaster = Bringt Spiele auf Handhelds.
 page-credit-font = Eine der Schriften, die du hier liest.
