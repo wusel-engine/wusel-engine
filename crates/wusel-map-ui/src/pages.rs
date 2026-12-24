@@ -1232,7 +1232,7 @@ impl Desk {
         let (least, most) = self.sketch_players();
         let of = self.words.fill("map-sketch-placed", &[("n", &placed.to_string()), ("all", &players.to_string())]);
 
-        let amount = |n: usize| Value::Slider { v: n as f32, from: least as f32, to: most as f32, step: 1.0, unit: "".into() };
+        let amount = |n: usize| Value::Slider { v: n as f32, from: least as f32, to: most as f32, step: 1.0, unit: " ".into() };
 
         let mut p = Page::new("land", "land", &self.words.say("map-sketch"));
         let mut pens = Vec::new();
@@ -1300,7 +1300,7 @@ impl Desk {
         if settings {
             let mut lines = Vec::new();
             if !small && matches!(pen, Pen::Brush | Pen::Line) {
-                let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: "".into() };
+                let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: " ".into() };
                 lines.push(self.entry("size", Do::SketchSet("wide"), v));
             }
             if pen != Pen::Start {
