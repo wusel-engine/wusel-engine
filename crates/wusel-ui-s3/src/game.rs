@@ -573,6 +573,8 @@ pub enum Action {
     /// After the match: watch on.
     KeepWatching,
     TogglePause,
+    /// The pictures of another game, or the original's again.
+    SwitchLook,
     SkipMinute,
     Play(Click),
 }

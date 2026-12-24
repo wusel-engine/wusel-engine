@@ -14,13 +14,14 @@ use crate::orders;
 use crate::out::Out;
 use crate::overlay;
 use crate::seat::{Around, Place, SENT, Seat, speed};
-use crate::shared::{Mode, Setup, Shared, Who};
+use crate::shared::{Mode, Setup, Shared, Tribes, Who};
 use crate::terrain::{Among, Terrain};
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s3::contents::{Building, People};
 use wusel_gpu::{Gpu, Other, WorldView};
 use wusel_input::action::Context;
@@ -72,31 +73,31 @@ pub fn ways(kind: Building, people: People) -> Option<Ways> {
     Some(Ways { door: land((x as f32, y as f32)), anvil: land((reach(stand.at.0, dx), reach(stand.at.1, dy))) })
 }
 
-/// The looks of all tribes that somebody of the match wears.
-fn tribes(
-    files: &Files,
-    original: &Arc<dyn Look>,
-    state: &State,
-    who: &[Who],
-    options: &Options,
-) -> Vec<(Tribe, Arc<dyn Look>)> {
+/// The tribes that somebody of the match wears.
+fn worn(state: &State, who: &[Who], options: &Options) -> Vec<Tribe> {
     let mut wanted: Vec<Tribe> = who.iter().filter_map(|w| w.guise).collect();
     if options.styles.contains(&Style::SettlersFour) {
         wanted.extend(state.players.iter().map(|p| tribe_for(names::people(p.people))));
     }
     wanted.sort_by_key(|&t| t as usize);
     wanted.dedup();
+    wanted
+}
+
+/// The looks of these tribes; none without the files.
+fn dresses(files: &Files, original: Arc<dyn Look>, wanted: &[Tribe]) -> Vec<(Tribe, Arc<S4Look>)> {
     let Some(root) = files.s4.as_ref().filter(|_| !wanted.is_empty()) else { return Vec::new() };
-    match Source::open(root, original.clone(), ways) {
-        Ok(source) => {
-            let look = |tribe| -> Arc<dyn Look> { Arc::new(S4Look::new(source.clone(), tribe)) };
-            wanted.into_iter().map(|tribe| (tribe, look(tribe))).collect()
-        }
+    match Source::open(root, original, ways) {
+        Ok(source) => wanted.iter().map(|&tribe| (tribe, Arc::new(S4Look::new(source.clone(), tribe)))).collect(),
         Err(error) => {
             log::warn!("no graphics of Settlers IV: {error:#}");
             Vec::new()
         }
     }
+}
+
+fn shared(dresses: Vec<(Tribe, Arc<S4Look>)>) -> Tribes {
+    dresses.into_iter().map(|(tribe, look)| (tribe, look as Arc<dyn Look>)).collect()
 }
 
 /// The folders of the games.
@@ -129,6 +130,11 @@ pub struct Table {
     events: Vec<(u64, [f32; 2], SoundEvent)>,
     happened: u64,
     out: Vec<Out>,
+    files: Files,
+    /// Tribes of Settlers IV that a thread opens while the match goes on.
+    coming: Option<Receiver<Tribes>>,
+    /// They have been there or were tried in vain.
+    has_four: bool,
 }
 
 impl Table {
@@ -145,10 +151,9 @@ impl Table {
         anyhow::ensure!(state.land().is_some(), "a state without its land cannot be shown");
         let folder = &files.s3;
         let look3: Arc<dyn Look> = Arc::new(S3Look::open(folder).context("graphics of Settlers III")?);
-        let tribes = tribes(files, &look3, state, &who, &options);
-        let mut art = Art::open(folder).context("interface of Settlers III")?;
-        let looks = std::iter::once(&look3).chain(tribes.iter().map(|t| &t.1)).cloned();
-        art.lender = Some(lender(looks.collect()));
+        let tribes = shared(dresses(files, look3.clone(), &worn(state, &who, &options)));
+        let has_four = options.styles.contains(&Style::SettlersFour);
+        let art = Art::open(folder).context("interface of Settlers III")?;
         let fonts = Fonts::built_in();
         let look = Arc::new(art.look(options.language, fonts.clone())?);
         let shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
@@ -156,11 +161,13 @@ impl Table {
         let bindings = shared.keys.bindings(options.pad, options.more_keys, false);
         let mut input = Input::new(Devices::simulated(), bindings, false);
         input.actions = shared.keys.actions.clone();
+        let mut renderer = Renderer::new(&gpu.device, format, art, fonts);
+        renderer.lend(lender(shared.looks()));
         let mut table = Self {
             shared,
             places: Vec::new(),
             input,
-            renderer: Renderer::new(&gpu.device, format, art, fonts),
+            renderer,
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
@@ -172,6 +179,9 @@ impl Table {
             events: Vec::new(),
             happened: 0,
             out: Vec::new(),
+            files: files.clone(),
+            coming: None,
+            has_four,
         };
         table.set_seats(state, seats)?;
         Ok(table)
@@ -187,6 +197,94 @@ impl Table {
             let bindings = self.shared.keys.bindings(options.pad, options.more_keys, place.alone);
             self.input.player_mut(i).bindings = bindings;
         }
+    }
+
+    /// Other options while the match goes on: pages, views and what people are doing stay as
+    /// they are. So does the language; the interface was made with it. The pictures of
+    /// Settlers IV are opened in a thread the first time they are wanted, and the others stay
+    /// until they are there (or [`Self::finish_looks`]).
+    pub fn set_options(&mut self, state: &State, options: Options) {
+        let options = Options { language: self.shared.options.language, ..options };
+        let old = std::mem::replace(&mut self.shared.options, options);
+        let new = &self.shared.options;
+        if old == *new {
+            return;
+        }
+        for (i, place) in self.places.iter_mut().enumerate() {
+            if (old.pad, old.more_keys) != (new.pad, new.more_keys) {
+                let bindings = self.shared.keys.bindings(new.pad, new.more_keys, place.alone);
+                self.input.player_mut(i).bindings = bindings;
+            }
+            place.ui.options = new.ui;
+            // (what somebody has set in the game's own settings stays, unless this is about it)
+            let own = &mut place.me.own;
+            if old.edge_scroll != new.edge_scroll {
+                own.edge_scroll = new.edge_scroll;
+            }
+            if old.scroll_speed != new.scroll_speed {
+                own.scroll_speed = new.scroll_speed;
+            }
+            if (old.zoom, old.free_zoom) != (new.zoom, new.free_zoom) {
+                place.me.eye.fit_zoom(new);
+            }
+        }
+        if new.styles.contains(&Style::SettlersFour) && !std::mem::replace(&mut self.has_four, true) {
+            self.open_four(state);
+        }
+        self.dress();
+    }
+
+    fn dress(&mut self) {
+        if let Err(error) = self.shared.dress((&self.device, &self.queue)) {
+            log::warn!("other pictures: {error:#}");
+        }
+    }
+
+    /// The tribes of Settlers IV that are not there yet, in a thread.
+    fn open_four(&mut self, state: &State) {
+        let mut wanted = worn(state, &self.shared.who, &self.shared.options);
+        wanted.retain(|&t| !self.shared.has_tribe(t));
+        if wanted.is_empty() || self.files.s4.is_none() {
+            return;
+        }
+        let peoples: Vec<People> = state.players.iter().map(|p| names::people(p.people)).collect();
+        let (files, original) = (self.files.clone(), self.shared.looks().swap_remove(0));
+        let (send, coming) = channel();
+        let open = move || {
+            let looks = dresses(&files, original, &wanted);
+            for (i, (tribe, look)) in looks.iter().enumerate() {
+                let is_theirs = |p: &People| peoples.contains(p) && tribe_for(*p) == *tribe;
+                let own: Vec<People> = People::ALL.iter().copied().filter(is_theirs).collect();
+                look.warm(&own, i == 0);
+            }
+            // (nobody waits any more if the match is over)
+            let _ = send.send(shared(looks));
+        };
+        match std::thread::Builder::new().name("looks".into()).spawn(open) {
+            Ok(_) => self.coming = Some(coming),
+            Err(error) => log::warn!("no graphics of Settlers IV: {error}"),
+        }
+    }
+
+    /// What a thread has opened since the last picture.
+    fn take_looks(&mut self, wait: bool) {
+        let Some(coming) = &self.coming else { return };
+        let tribes = match coming.try_recv() {
+            Err(TryRecvError::Empty) if wait => coming.recv().unwrap_or_default(),
+            Err(TryRecvError::Empty) => return,
+            other => other.unwrap_or_default(),
+        };
+        self.coming = None;
+        if !tribes.is_empty() {
+            self.shared.add_tribes(tribes);
+            self.renderer.lend(lender(self.shared.looks()));
+            self.dress();
+        }
+    }
+
+    /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
+    pub fn finish_looks(&mut self) {
+        self.take_looks(true);
     }
 
     /// The devices of this computer: `Devices::open(..)`. Until then only the
@@ -727,6 +825,7 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {
@@ -965,6 +1064,7 @@ impl Table {
             self.size = (size.0.max(1), size.1.max(1));
             self.arrange();
         }
+        self.take_looks(false);
         self.worlds(gpu, target, state, others);
         if self.shared.bare {
             return;

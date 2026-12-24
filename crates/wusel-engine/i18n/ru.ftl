@@ -697,6 +697,7 @@ opt-look-switch = Смена графики одной клавишей
 opt-look-switch-desc = F7 в любой момент игры показывает исходную графику вместо другой и обратно. В The Settlers IV это Shift+F7, потому что F7 там показывает часы. В The Settlers II и III другая графика — та, что выбрана здесь, иначе всё из The Settlers IV. В The Settlers IV это HD-графика, а без неё народы из The Settlers III. В окнах игры для этого тоже есть кнопка.
 opt-look-s4 = The Settlers IV
 opt-look-s3 = The Settlers III
+ui-other-pictures = Другая графика
 look-now-original = Графика: исходная
 look-now-other = Графика: { $game }
 look-now-mixed = Графика: ваш собственный набор

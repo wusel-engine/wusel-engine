@@ -696,6 +696,7 @@ opt-look-switch = Cambiar los gráficos con una tecla
 opt-look-switch-desc = F7 muestra en cualquier momento de la partida los gráficos originales en lugar de los otros, y al revés. En The Settlers IV es Mayús+F7, porque allí F7 muestra el reloj. En The Settlers II y III los otros gráficos son los que elegiste aquí o, si no, todo lo de The Settlers IV. En The Settlers IV son los gráficos HD o, sin ellos, los pueblos de The Settlers III. Las ventanas del juego también tienen un botón para ello.
 opt-look-s4 = The Settlers IV
 opt-look-s3 = The Settlers III
+ui-other-pictures = Otros gráficos
 look-now-original = Gráficos: originales
 look-now-other = Gráficos: { $game }
 look-now-mixed = Gráficos: tu propia mezcla

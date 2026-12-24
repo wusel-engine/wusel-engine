@@ -738,7 +738,12 @@ impl Looks {
 
     /// The ground of the first look that has one, and which look it is.
     pub fn ground(&self) -> Option<(usize, Ground)> {
-        self.order[Group::Ground as usize].iter().find_map(|&i| Some((i, self.looks[i].ground()?)))
+        self.grounds().find_map(|i| Some((i, self.looks[i].ground()?)))
+    }
+
+    /// The looks in the order in which they are asked for a ground.
+    pub(crate) fn grounds(&self) -> impl Iterator<Item = usize> {
+        self.order[Group::Ground as usize].iter().copied()
     }
 }
 

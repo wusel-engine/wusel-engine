@@ -148,6 +148,26 @@ impl Desk {
         pixels
     }
 
+    /// Milliseconds until a picture is drawn, without looking at it.
+    pub fn milliseconds(&mut self) -> f32 {
+        let (width, height) = self.size;
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let target = texture.create_view(&Default::default());
+        let begun = std::time::Instant::now();
+        self.table.render(&self.gpu, &target, self.size, &self.state);
+        self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        begun.elapsed().as_secs_f32() * 1000.0
+    }
+
     // --- What people aim at ---
 
     pub fn at_point(&self, seat: usize, p: Pos) -> (f32, f32) {

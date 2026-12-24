@@ -230,6 +230,11 @@ pub enum Pictures {
 const PICTURES: [Pictures; 3] = [Pictures::Lands, Pictures::Fine, Pictures::Tribes];
 
 impl Pictures {
+    /// Everything is from the other game now.
+    pub fn is_complete(self) -> bool {
+        self.options().iter().all(|&(key, _)| value(key) != 0)
+    }
+
     /// Its options, and the values with none of the originals' pictures.
     fn options(self) -> &'static [(&'static str, i32)] {
         match self {

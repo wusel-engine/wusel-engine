@@ -695,6 +695,7 @@ opt-look-switch = Grafik mit einer Taste wechseln
 opt-look-switch-desc = F7 zeigt jederzeit im Spiel statt der anderen Grafik die des Originals und wieder zurück. In Die Siedler IV ist es Umschalt+F7, weil F7 dort die Uhr zeigt. In Die Siedler II und III ist die andere Grafik die, die du hier gewählt hast, sonst alles aus Die Siedler IV. In Die Siedler IV ist es die HD-Grafik, ohne sie die Völker aus Die Siedler III. Auch die Fenster des Spiels haben einen Knopf dafür.
 opt-look-s4 = Die Siedler IV
 opt-look-s3 = Die Siedler III
+ui-other-pictures = Andere Grafik
 look-now-original = Grafik: Original
 look-now-other = Grafik: { $game }
 look-now-mixed = Grafik: deine eigene Mischung

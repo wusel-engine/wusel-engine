@@ -63,6 +63,9 @@ pub struct Desk {
     pub tally: Tally,
 }
 
+/// Looks of Settlers IV, one for each tribe.
+pub type Tribes = Vec<(Tribe, Arc<dyn Look>)>;
+
 /// The pictures of what one player, or somebody who watches, can see.
 pub struct Viewer {
     pub player: Option<u8>,
@@ -164,7 +167,7 @@ pub struct Shared {
     look3: Arc<dyn Look>,
     /// The tribes of Settlers IV that somebody looks like. Their numbers in a view's
     /// [`Looks`] follow that of Settlers III.
-    tribes: Vec<(Tribe, Arc<dyn Look>)>,
+    tribes: Tribes,
     colors: Vec<PlayerView>,
     /// Points of the map.
     size: (i32, i32),
@@ -188,10 +191,18 @@ pub struct Setup {
     pub who: Vec<Who>,
     pub look3: Arc<dyn Look>,
     /// Without the files of Settlers IV: none.
-    pub tribes: Vec<(Tribe, Arc<dyn Look>)>,
+    pub tribes: Tribes,
     pub format: wgpu::TextureFormat,
     pub options: Options,
     pub look: Arc<wusel_ui_s3::look::Look>,
+}
+
+/// What belongs to the land and not to a player.
+fn prefer(looks: &mut Looks, options: &Options) {
+    for group in [Group::Nature, Group::Ground] {
+        // (0: Settlers III, which is there in any case)
+        looks.prefer(group, usize::from(options.styles[group as usize] == Style::SettlersFour));
+    }
 }
 
 impl Shared {
@@ -315,12 +326,7 @@ impl Shared {
         for (_, look) in &self.tribes {
             looks.add(Box::new(Shares(look.clone())));
         }
-        // What belongs to the land and not to a player.
-        for group in [Group::Nature, Group::Ground] {
-            if self.options.styles[group as usize] == Style::SettlersFour && !self.tribes.is_empty() {
-                looks.prefer(group, 1);
-            }
-        }
+        prefer(&mut looks, &self.options);
         let mut view = View::new(device, queue, self.format, looks)?;
         view.among = self.among.is_some();
         let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
@@ -329,6 +335,41 @@ impl Shared {
         }
         self.viewers.push(Viewer { player, eyes, view, minis: Minis::default(), shows: None });
         Ok(self.viewers.len() - 1)
+    }
+
+    /// All looks by their numbers.
+    pub fn looks(&self) -> Vec<Arc<dyn Look>> {
+        std::iter::once(&self.look3).chain(self.tribes.iter().map(|t| &t.1)).cloned().collect()
+    }
+
+    pub fn has_tribe(&self, tribe: Tribe) -> bool {
+        self.tribes.iter().any(|t| t.0 == tribe)
+    }
+
+    /// More tribes; the numbers of the others stay.
+    pub fn add_tribes(&mut self, tribes: Tribes) {
+        self.tribes.extend(tribes);
+    }
+
+    /// The pictures that the options say, in all views that there are.
+    pub fn dress(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue)) -> anyhow::Result<()> {
+        for i in 0..self.colors.len() {
+            self.colors[i].looks = self.lent(self.who[i].guise, self.colors[i].people);
+        }
+        for viewer in &mut self.viewers {
+            for (player, own) in viewer.eyes.scene.players.iter_mut().zip(&self.colors) {
+                player.looks = own.looks;
+            }
+            viewer.view.change_looks(device, queue, |looks| {
+                for (_, look) in &self.tribes[looks.len() - 1..] {
+                    looks.add(Box::new(Shares(look.clone())));
+                }
+                prefer(looks, &self.options);
+            })?;
+            // (what was under a pointer was found among other pictures)
+            viewer.shows = None;
+        }
+        Ok(())
     }
 
     pub fn letters(&self, player: Option<u8>) -> &Letters {

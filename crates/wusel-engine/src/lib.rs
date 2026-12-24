@@ -39,6 +39,7 @@ pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
 pub mod painter;
+pub mod pictures;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
 pub mod split;
@@ -2170,6 +2171,10 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let table = r.table.take();
             return home::leave::begin(r, home::leave::Old { table, ..Default::default() }, None, outcome);
         }
+        table::Out::SwitchLook => match pictures::switch_lands() {
+            Some(text) => Ok(text),
+            None => return,
+        },
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
@@ -2238,6 +2243,10 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Leave => return leave_match(r, None),
+        table::Out::SwitchLook => match pictures::switch_lands() {
+            Some(text) => text,
+            None => return,
+        },
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
@@ -3338,6 +3347,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.find_settlers(t, m);
             }
         }
+        ui::UiEvent::SwitchLook => {
+            if let (Some(text), Some(sc)) = (pictures::switch_four(), r.scene.as_mut()) {
+                sc.ui.push_message(text, None, false);
+            }
+        }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {
@@ -4082,6 +4096,11 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
                 Err(e) => log::warn!("{e:#}"),
             }
             scene.ui.refresh_saves();
+        }
+        Some(ui::UiEvent::SwitchLook) => {
+            if let Some(text) = pictures::switch_four() {
+                scene.ui.push_message(text, None, false);
+            }
         }
         Some(ui::UiEvent::DeleteSave(p)) => {
             let _ = std::fs::remove_file(p);

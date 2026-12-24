@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Other options while a match runs, above all the pictures of another game: nothing else of the
+//! match changes, and the way back leads to where one was.
+
+mod common;
+
+use common::*;
+use std::time::Instant;
+use wusel_input::key::Key;
+use wusel_play_s3::options::{Options, Style};
+use wusel_play_s3::{Files, Guise, Out, trial};
+use wusel_s3::kinds::{BuildingKind, People};
+use wusel_s3::state::{Options as Rules, State};
+use wusel_ui_s3::game::Action;
+use wusel_ui_s3::item::Act;
+use wusel_ui_s3::pages::Page;
+
+fn settlement() -> State {
+    let peoples = [People::Roman, People::Egyptian, People::Asian, People::Amazon];
+    let mut state = trial::meadow((230, 180), &peoples, Rules::default());
+    let mut builders = trial::Builders::new(&mut state, 0);
+    while state.now < 6 * 60_000 {
+        builders.go_on(&mut state);
+        state.step();
+    }
+    state.take_notices();
+    state
+}
+
+/// Both games are here.
+fn desk(options: Options, guises: &[Option<Guise>]) -> Option<Desk> {
+    let files = Files { s3: folder()?, s4: Some(folder4()?) };
+    Some(Desk::dressed(gpu()?, files, settlement(), &[Some(0), None], options, (1600, 700), guises))
+}
+
+fn options() -> Options {
+    let mut options = Options::recommended();
+    options.ui.look_switch = true;
+    options
+}
+
+/// Everything from Settlers IV.
+fn all_four() -> Options {
+    use Style::*;
+    let mut options = options();
+    options.styles = [SettlersFour, SettlersFour, SettlersFour, SettlersFour, SettlersFour, SettlersThree];
+    options
+}
+
+/// How much of the picture is another one, in percent.
+fn change(a: &[u8], b: &[u8]) -> usize {
+    a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count() * 400 / a.len()
+}
+
+/// `guises`: some have a tribe of Settlers IV already.
+fn to_and_fro(guises: &[Option<Guise>], name: &str) {
+    let Some(mut desk) = desk(options(), guises) else { return };
+    let house = desk.state.buildings.iter().find(|b| b.player == 0 && b.kind != BuildingKind::Tower).map(|b| b.id);
+    assert!(house.is_some());
+    desk.table.place_mut(0).show(Page::Stock);
+    desk.wait(1.0);
+    let known = |desk: &Desk| [0, 1].map(|i| format!("{:?} {:?}", desk.table.place(i).me.eye, desk.table.place(i).ui.page()));
+    let (before, there) = (desk.draw(&format!("{name}-before")), known(&desk));
+    let state = desk.state.clone();
+    let mut last = Vec::new();
+    for round in 0..3 {
+        let begun = Instant::now();
+        desk.table.set_options(&state, all_four());
+        let asked = begun.elapsed();
+        desk.table.finish_looks();
+        let opened = begun.elapsed();
+        let (first, second) = (desk.milliseconds(), desk.milliseconds());
+        eprintln!("{name}: to Settlers IV, time {}: {asked:.1?} to ask, all there after {opened:.1?}, picture {first:.1} ms, the next {second:.1} ms", round + 1);
+        let four = desk.draw(&format!("{name}-four"));
+        assert!(change(&before, &four) > 40, "only {} % is different", change(&before, &four));
+        assert!(last.is_empty() || last == four, "the second time it looks different");
+        last = four;
+        assert!(known(&desk) == there, "a view or a page is not where it was");
+        let begun = Instant::now();
+        desk.table.set_options(&state, options());
+        let asked = begun.elapsed();
+        eprintln!("{name}: and back: {asked:.1?} to ask, picture {:.1} ms", desk.milliseconds());
+        assert!(desk.draw(&format!("{name}-back")) == before, "the way back leads elsewhere");
+    }
+    // The match goes on, and the old pictures are to be seen until the others are there.
+    desk.table.set_options(&state, all_four());
+    desk.wait(0.5);
+}
+
+#[test]
+fn to_settlers_four_and_back() {
+    to_and_fro(&[], "looks");
+}
+
+/// Whoever chose a tribe before the match keeps it, and the others follow the option.
+#[test]
+fn with_a_guise() {
+    to_and_fro(&[Some(Guise::Mayan), None, Some(Guise::Roman)], "guises");
+}
+
+/// The key and the button ask for it, if the player wants them to.
+#[test]
+fn a_key_and_a_button() {
+    let Some(mut desk) = desk(options(), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::SwitchLook)).count();
+    asked(&mut desk);
+    desk.key(Key::F7);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.5);
+    let button = |act: &Act| matches!(act, Act::Game(Action::SwitchLook));
+    let at = desk.at_control(0, button);
+    desk.click(at);
+    assert_eq!(asked(&mut desk), 1);
+    desk.draw("looks-menu");
+
+    let mut without = options();
+    without.ui.look_switch = false;
+    let state = desk.state.clone();
+    desk.table.set_options(&state, without);
+    desk.wait(0.1);
+    assert!(!desk.has_control(0, button));
+    desk.key(Key::F7);
+    assert_eq!(asked(&mut desk), 0);
+}
+
+/// Other options apply at once, too.
+#[test]
+fn everything_else() {
+    let Some(mut desk) = desk(options(), &[]) else { return };
+    let state = desk.state.clone();
+    desk.table.place_mut(0).me.eye.zoom = 0.4;
+    desk.table.place_mut(0).me.own.messages = 3;
+    desk.table.set_options(&state, Options::vanilla());
+    desk.wait(0.1);
+    let me = &desk.table.place(0).me;
+    assert_eq!(me.eye.zoom, 1.0, "the original knows one size");
+    assert_eq!(me.own.messages, 3, "what somebody set in the game's own window stays");
+    assert!(desk.table.shared().options == Options::vanilla());
+}

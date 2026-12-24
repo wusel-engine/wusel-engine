@@ -4,7 +4,7 @@
 //! all four tribe layouts.
 
 use super::tables;
-use super::{Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
+use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
@@ -2099,6 +2099,10 @@ impl Ui {
                 self.set_pressed(36, 1171, true);
                 if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
                     self.set_pressed(36, 1169, true);
+                }
+                if crate::options::may_switch_pictures() {
+                    let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 150.0);
+                    self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
             }
             37 => {

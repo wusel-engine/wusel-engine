@@ -695,6 +695,7 @@ opt-look-switch = 一键切换画面
 opt-look-switch-desc = 游戏中随时按 F7，可在原版画面与其他画面之间来回切换。在《The Settlers IV》中为 Shift+F7，因为那里的 F7 显示时钟。在《The Settlers II》和《The Settlers III》中，其他画面是你在这里选择的图像；若未选择，则全部来自《The Settlers IV》。在《The Settlers IV》中则是高清画面；没有高清画面时，是《The Settlers III》的部族。游戏自己的窗口中也有相应的按钮。
 opt-look-s4 = The Settlers IV
 opt-look-s3 = The Settlers III
+ui-other-pictures = 切换画面
 look-now-original = 画面：原版
 look-now-other = 画面：{ $game }
 look-now-mixed = 画面：自选组合

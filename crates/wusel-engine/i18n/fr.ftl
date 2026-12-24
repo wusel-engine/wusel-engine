@@ -696,6 +696,7 @@ opt-look-switch = Changer de graphismes avec une touche
 opt-look-switch-desc = F7 affiche à tout moment de la partie les graphismes d'origine à la place des autres, et inversement. Dans The Settlers IV, c'est Maj+F7, car F7 y affiche l'horloge. Dans The Settlers II et III, les autres graphismes sont ceux que tu as choisis ici, sinon tout vient de The Settlers IV. Dans The Settlers IV, ce sont les graphismes HD ou, sans eux, les peuples de The Settlers III. Les fenêtres du jeu ont aussi un bouton pour cela.
 opt-look-s4 = The Settlers IV
 opt-look-s3 = The Settlers III
+ui-other-pictures = Autres graphismes
 look-now-original = Graphismes : d'origine
 look-now-other = Graphismes : { $game }
 look-now-mixed = Graphismes : ton propre mélange

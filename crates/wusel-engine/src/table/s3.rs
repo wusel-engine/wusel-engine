@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{on, value};
+use crate::options::{may_switch_pictures, on, value};
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -74,6 +74,11 @@ pub(crate) fn open(
     }
     table.input.set_phone(crate::touch::is_phone());
     Ok(table)
+}
+
+/// The options may have changed.
+pub(crate) fn refresh(table: &mut s3::Table, state: &wusel_s3::state::State) {
+    table.set_options(state, options(state.options.treaties));
 }
 
 impl Land for s3::Table {
@@ -172,6 +177,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s3::Out::Settings => Out::Settings,
+            s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
             s3::Out::Leave => Out::Leave,
@@ -311,6 +317,21 @@ impl Table for Screen {
         self.listen();
     }
 
+    fn refresh(&mut self, _gpu: &Gpu, m: &Match) {
+        // (tests have the original keys)
+        if self.speaker.is_some() {
+            self.table.set_controls(crate::home::controls::read());
+        }
+        self.levels_in = 0.0;
+        if let Some(state) = m.s3() {
+            refresh(&mut self.table, state);
+        }
+    }
+
+    fn finish(&mut self, _gpu: &Gpu) {
+        self.table.finish_looks();
+    }
+
     fn views(&self) -> Vec<WorldView> {
         self.table.views()
     }
@@ -414,7 +435,7 @@ fn options(treaties: bool) -> s3::Options {
     let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersThree };
     let ui = if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() };
     s3::Options {
-        ui: wusel_ui_s3::Options { diplomacy: treaties, ..ui },
+        ui: wusel_ui_s3::Options { diplomacy: treaties, look_switch: may_switch_pictures(), ..ui },
         language: language(),
         // in the order of `wusel_view_s3::look::Group::ALL`; marks belong to the interface
         styles: [

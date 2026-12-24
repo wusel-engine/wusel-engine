@@ -695,6 +695,7 @@ opt-look-switch = Switch the graphics with one key
 opt-look-switch-desc = F7 shows the original graphics instead of the others and back again, at any time in a match. In The Settlers IV it is Shift+F7, because F7 shows the clock there. In The Settlers II and III the other graphics are those you chose here, or everything from The Settlers IV. In The Settlers IV they are the HD graphics, or without them the tribes of The Settlers III. The game's own windows have a button for it, too.
 opt-look-s4 = The Settlers IV
 opt-look-s3 = The Settlers III
+ui-other-pictures = Other graphics
 look-now-original = Graphics: original
 look-now-other = Graphics: { $game }
 look-now-mixed = Graphics: your own mixture
