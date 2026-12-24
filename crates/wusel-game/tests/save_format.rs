@@ -95,3 +95,57 @@ fn layout_codec_roundtrip() {
         assert!(back == body, "{map}: re-encoded state differs");
     }
 }
+
+/// A house that was stopped still is after loading, and goes on when it is told to.
+#[test]
+fn a_stopped_house_stays_stopped() {
+    use wusel_game::game::{Command, Game};
+    let Some(d) = wusel_formats::install::find() else {
+        return;
+    };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
+    let m = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
+    let mut g = Game::from_map(&m, rules.clone()).unwrap();
+    let mill = rules.names().g("BUILDING_SAWMILL") as u16;
+    let start = g.players[0].start;
+    let mut near = wusel_game::grid::Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let at = near.find(|&p| g.check_build(1, mill, p).is_some()).unwrap();
+    let id = g.place_finished_building(1, mill, at).unwrap();
+    let log = wusel_game::ids::good::LOG;
+    g.drop_goods(start, log, 16);
+    g.step(&[(1, Command::SetWorking { id, on: false })]);
+    let mut again: Game = bincode::deserialize(&bincode::serialize(&g).unwrap()).unwrap();
+    again.rebuild_derived(rules);
+    let working = |g: &Game| g.entities.building(id).unwrap().working;
+    let asks = |g: &Game| g.requests[usize::from(log)].contains(&id);
+    assert!(!working(&again));
+    for _ in 0..600 {
+        again.step(&[]);
+        assert!(!working(&again) && !asks(&again), "it stands still");
+    }
+    again.step(&[(1, Command::SetWorking { id, on: true })]);
+    let asked = (0..600).any(|_| {
+        again.step(&[]);
+        asks(&again)
+    });
+    assert!(working(&again) && asked, "it orders logs again");
+}
+
+/// Matches of releases that did not know these rules go on as they were: a blow always counted,
+/// and whoever had lost could still give orders.
+#[test]
+fn old_matches_keep_their_rules() {
+    let Some(d) = wusel_formats::install::find() else {
+        return;
+    };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
+    let m = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
+    let g = wusel_game::game::Game::from_map(&m, rules).unwrap();
+    let after = |from: u32| {
+        let mut g = g.clone();
+        wusel_game::save_layout::upgrade(&mut g, from);
+        (g.tweaks.blow_counts, g.tweaks.beaten_command)
+    };
+    assert_eq!(after(9), (true, true));
+    assert_eq!(after(10), (false, false));
+}

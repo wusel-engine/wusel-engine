@@ -251,6 +251,7 @@ impl Home {
         if let Some(b) = &mut self.bench {
             b.aside = false;
             b.desk.set_devices(std::mem::take(&mut self.input.devices));
+            b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
             b.desk.wear(self.look.skin.clone());
         }
     }

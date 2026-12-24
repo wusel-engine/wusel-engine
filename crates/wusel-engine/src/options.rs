@@ -28,9 +28,18 @@ pub fn store() -> Store {
     Store { dir: crate::paths::user_dir().join("presets") }
 }
 
-/// The name of a preset, in the current language for built-in ones.
+/// The name of a preset, in the current language for built-in ones and for those that are only
+/// changed for now.
 pub fn title(p: &Preset) -> String {
-    if p.custom { p.name.clone() } else { tr!(&format!("preset-{}", p.id)) }
+    match wusel_options::working(&p.id) {
+        Some(base) => changed_title(base),
+        None if p.custom => p.name.clone(),
+        None => tr!(&format!("preset-{}", p.id)),
+    }
+}
+
+fn changed_title(base: usize) -> String {
+    tr!("page-preset-own", name = tr!(&format!("preset-{}", BUILTIN[base])).as_str())
 }
 
 pub fn description(p: &Preset) -> String {
@@ -437,9 +446,15 @@ pub fn set(key: &str, v: i32) -> std::io::Result<()> {
         return Ok(());
     }
     if !p.custom {
-        p = store().copy(&p, &tr!("preset-copy-name", name = title(&p).as_str()))?;
+        p = store().working_copy(&p, &changed_title(p.base))?;
     }
     p.set(o, v);
+    if wusel_options::working(&p.id).is_some() && p.is_unchanged() {
+        // all that was changed is as it was: nobody needs another preset for that
+        _ = store().forget(&p.id);
+        set_active(Preset::builtin(p.base));
+        return Ok(());
+    }
     store().save(&p)?;
     set_active(p);
     Ok(())

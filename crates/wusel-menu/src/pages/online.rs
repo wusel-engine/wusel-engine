@@ -32,7 +32,13 @@ pub struct Online {
 impl Menu {
     fn room_note(&self, r: &Room) -> String {
         let players = format!("{}/{}", r.players, r.most);
-        let place = if r.lan { self.t("room-lan") } else if r.friends { self.t("room-friends") } else { String::new() };
+        // (which release it needs matters more than whose it is, and the line has no room for both)
+        let place = match r.needs {
+            Some(_) => String::new(),
+            None if r.lan => self.t("room-lan"),
+            None if r.friends => self.t("room-friends"),
+            None => String::new(),
+        };
         let running = if r.running { self.t("room-running") } else { String::new() };
         Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running])
     }

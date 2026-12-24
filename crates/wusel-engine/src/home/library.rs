@@ -4,7 +4,7 @@
 //! there is and where it comes from; this shows it on the page.
 
 use super::{Home, gather, maps_to_read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wusel_input::draw::Image;
@@ -119,6 +119,16 @@ fn why(e: &Error) -> String {
     }
 }
 
+/// A file with presets, random maps or computer players as text.
+fn text_with_codes(path: &Path) -> Option<String> {
+    const LONGEST: u64 = 32 << 20;
+    if std::fs::metadata(path).ok()?.len() > LONGEST {
+        return None;
+    }
+    let text = String::from_utf8(std::fs::read(path).ok()?).ok()?;
+    wusel_menu::shared::has_codes(&text).then_some(text)
+}
+
 impl Home {
     pub(super) fn download(&mut self, id: &str) {
         self.shelf.library.download(id);
@@ -135,9 +145,20 @@ impl Home {
     }
 
     /// A map or an archive somebody has loaded with a browser, or got from a
-    /// friend.
+    /// friend; or a text with codes.
     pub fn add_file(&mut self, path: PathBuf) {
-        self.shelf.library.add_file(path);
+        match text_with_codes(&path) {
+            // (several files at once are one text)
+            Some(text) => self.dropped = format!("{}{text}\n", self.dropped),
+            None => self.shelf.library.add_file(path),
+        }
+    }
+
+    pub(super) fn look_dropped(&mut self) {
+        if !self.dropped.is_empty() {
+            let text = std::mem::take(&mut self.dropped);
+            self.menu.pasted(&mut self.ui, &text);
+        }
     }
 
     /// What has come from the library. True if the page has to be drawn again.

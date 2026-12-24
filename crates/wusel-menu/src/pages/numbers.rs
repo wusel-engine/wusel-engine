@@ -258,13 +258,54 @@ impl Menu {
         }
     }
 
+    /// Go to the numbers of a game, only those that are changed.
+    pub(crate) fn show_changed_numbers(&mut self, ui: &mut Ui, tag: &str) {
+        self.at.numbers = Shown { list: List { game: tag.into(), ..List::default() }, only_changed: true, ..Shown::default() };
+        self.open(ui, "numbers");
+    }
+
+    /// What is not the same in two sets of changes, in words: at most `most` lines and one more.
+    pub(crate) fn number_differences(&self, game: &str, here: &Changes, there: &Changes, most: usize) -> Vec<String> {
+        let names: BTreeSet<&String> = here.0.keys().chain(there.0.keys()).filter(|n| here.0.get(*n) != there.0.get(*n)).collect();
+        let known = self.world.numbers.iter().find(|n| n.tag == game);
+        let line = |full: &String| {
+            let (tribe, name) = match full.split_once('/') {
+                Some((t, name)) if t.parse::<u8>().is_ok() => (t.parse().ok(), name),
+                _ => (None, full.as_str()),
+            };
+            let of = |c: &Changes| c.0.get(full).copied();
+            let stat = known.and_then(|n| {
+                let fits = |s: &&Stat| s.name == name || s.old.contains(&name);
+                let mut all = n.stats.iter().filter(fits);
+                Some((n, all.clone().find(|s| s.tribe == tribe).or_else(|| all.next())?))
+            });
+            let Some((n, s)) = stat else {
+                let value = |v: Option<i32>| v.map_or_else(|| self.t("original"), |v| v.to_string());
+                return Some(Menu::difference(name, &value(of(there)), &value(of(here))));
+            };
+            // (somebody may have changed it to what it is anyway)
+            if of(there).unwrap_or(s.original) == of(here).unwrap_or(s.original) {
+                return None;
+            }
+            let mut title = format!("{}, {}", self.subject_name(n, s), self.field_name(n, s));
+            if let Some(t) = tribe.filter(|_| n.tribes.len() > 1) {
+                title = format!("{} ({}), {}", self.subject_name(n, s), self.name_in(n, t), self.field_name(n, s));
+            }
+            let value = |v: Option<i32>| self.number_text(s, v.unwrap_or(s.original));
+            Some(Menu::difference(&title, &value(of(there)), &value(of(here))))
+        };
+        let most = most.max(1);
+        let mut lines: Vec<String> = names.iter().take(most).filter_map(|n| line(n)).collect();
+        if names.len() > most {
+            lines.push(format!("… (+{})", names.len() - most));
+        }
+        lines
+    }
+
     pub(crate) fn numbers(&self) -> Page {
         let shown = &self.at.numbers;
         let mut p = Page::new("numbers", "numbers", &self.t("numbers"));
         let Some(n) = self.numbers_of() else { return p.with("story", self.empty("numbers-none", "numbers-none-text")) };
-        if let Some(x) = self.world.presets.get(self.world.preset) {
-            p = p.note(&self.tw("numbers-of", &[("name", &self.preset_name(x))]));
-        }
         let items = self.subject_items(n);
         let changes = self.changes(&n.tag);
         let chosen = self.chosen_row(&items, &shown.list);
@@ -303,6 +344,7 @@ impl Menu {
             act.push(self.small("reset-all", "reset-all", None));
             p = p.with("act", Body::Items(Items::new("numbers-act", act)));
         }
+        p = self.with_preset(p);
         p.with("help", Body::Explain(3)).hint(Action::Details, &self.t("hint-type")).hint(Action::Search, &self.t("search"))
     }
 
@@ -318,8 +360,12 @@ impl Menu {
         }
         let Some(p) = self.own_preset(ui) else { return };
         let all = &mut self.world.presets[p].numbers;
-        if new.is_empty() { _ = all.remove(&game) } else { _ = all.insert(game, new) }
+        let back = new.is_empty();
+        if back { _ = all.remove(&game) } else { _ = all.insert(game, new) }
         self.save_preset(p);
+        if back {
+            self.tidy_preset();
+        }
     }
 
     /// `None`: the original.
@@ -373,6 +419,8 @@ impl Menu {
                 }
             }
             (What::Choose(n), "tribe") => self.at.numbers.tribe = *n,
+            (What::Choose(n), "preset") => self.step_preset(*n),
+            (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.numbers.list.text = t.clone(),
             (What::Switch(on), "filter:changed") => self.at.numbers.only_changed = *on,
             (What::Press, "reset-subject") => {
