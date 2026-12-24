@@ -262,6 +262,9 @@ pub struct Mind {
     books: Books,
     growth: Growth,
     wishes: VecDeque<BuildingKind>,
+    /// All of them at the beginning of the last round: only for [`Brain::plans`].
+    #[serde(skip)]
+    wanted: VecDeque<BuildingKind>,
     explorers: Explorers,
     /// Nobody could go into another tower.
     needs_soldiers: bool,
@@ -307,6 +310,7 @@ impl Mind {
             books: Books::default(),
             growth: Growth::default(),
             wishes: VecDeque::new(),
+            wanted: VecDeque::new(),
             explorers: Explorers::default(),
             needs_soldiers: false,
             catches: BTreeMap::new(),
@@ -408,6 +412,7 @@ impl Mind {
         self.phase = match self.phase {
             Phase::Wish => {
                 self.wishes = self.wish(s);
+                self.wanted.clone_from(&self.wishes);
                 if self.wishes.is_empty() { Phase::Expand } else { Phase::Build }
             }
             Phase::Build => {
@@ -458,8 +463,8 @@ impl Brain for Mind {
     fn plans(&self, m: &Match) -> Vec<String> {
         let Some(state) = m.s3() else { return Vec::new() };
         let mut lines = vec![format!("{}, {:?}", self.character.name, self.phase)];
-        if !self.wishes.is_empty() {
-            lines.push(format!("wants: {}", first_of(self.wishes.iter())));
+        if !self.wanted.is_empty() {
+            lines.push(format!("wants: {}", first_of(self.wanted.iter())));
         }
         if let Some(house) = self.books.wants_house {
             lines.push(format!("saves for: {house:?}"));
