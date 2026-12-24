@@ -63,7 +63,7 @@ fn width(all: &[Item], room: &Room) -> f32 {
     let one = |i: &Item| {
         let shown = if i.pic.is_none() && i.sign.is_none() { words(&i.name) } else { 38.0 };
         let badge = if i.badge.is_empty() { 0.0 } else { words(&i.badge) + 6.0 };
-        (shown + badge + 36.0).max(button_side(room).0 + 14.0) + NEAR
+        (shown + badge + 36.0).max(button_side(room).0) + NEAR
     };
     all.iter().map(one).sum()
 }
@@ -77,7 +77,8 @@ fn buttons(page: &Page, room: &Room, most: f32) -> Vec<Node> {
         Some(Body::People(p)) => p.rows.iter().map(|r| face(r, room)).collect(),
         _ => Vec::new(),
     };
-    let one = button_side(room).0 + 14.0 + NEAR;
+    // (a number in its colour, and the plate around it)
+    let one = button_side(room).0.max(80.0) + NEAR;
     let wide = |n: usize| n as f32 * one;
     let group = |kids: Vec<Node>| row(kids).gap(NEAR);
     let mut first = Vec::new();
