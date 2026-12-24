@@ -633,13 +633,13 @@ static S2_NUBIANS_SMOKERY: [Picture; 7] = [
 
 #[rustfmt::skip]
 static S2_NUBIANS_LIANACUTTER: [Picture; 7] = [
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-house.png"), [54, 71], false),
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-shadow.png"), [-25, 15], true),
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-frame.png"), [42, 52], false),
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-frameshadow.png"), [40, 13], true),
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-door.png"), [-7, 7], false),
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-winter.png"), [54, 71], false),
-    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-winterdoor.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-house.png"), [43, 53], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-shadow.png"), [-24, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-frame.png"), [43, 53], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-frameshadow.png"), [40, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-door.png"), [-7, 8], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-winter.png"), [43, 53], false),
+    Picture::new(include_bytes!("../pictures/s2-nubians/lianacutter-winterdoor.png"), [-7, 8], false),
 ];
 
 #[rustfmt::skip]

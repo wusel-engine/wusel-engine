@@ -11,7 +11,7 @@ import pixels
 import roman2
 from model import Model
 from pixels import Canvas, R, dice, pick, soft
-from viking2 import OAK, THATCH, UMBER, at, crag, grass, ivy
+from viking2 import OAK, UMBER, at, ivy
 
 TAN = [(55, 7, 0), (91, 47, 19), (115, 71, 35), (139, 99, 55), (167, 131, 83), (191, 163, 115), (219, 199, 151)]
 GOLD = [(55, 7, 0), (91, 47, 19), (123, 59, 19), (135, 71, 23), (147, 87, 31), (171, 119, 47), (183, 139, 55), (195, 159, 67), (207, 175, 75), (219, 195, 87), (231, 215, 99), (243, 235, 111)]
@@ -327,6 +327,20 @@ def leaves(c, x, y, w, h, seed, ramp=((0, 63, 23), (7, 87, 23), (15, 111, 19), (
             if 0 <= a < c.w and 0 <= b < c.h:
                 c.rgb[b, a] = pick(ramp, 2.6 - i / w * 1.5 - j / h * 1.7 + (dice(a, b, seed + 1) - .5) * 3)
                 c.solid[b, a], c.what[b, a] = True, "bush"
+
+
+def grass(c, spots):
+    """Blades of grass at the foot of the walls: each spot goes to the nearest picture in its row."""
+    for x, y in spots:
+        if not 0 <= y < c.h:
+            continue
+        near = [q for q in range(max(0, x - 16), min(c.w, x + 17)) if c.solid[y, q]]
+        if near:
+            q = min(near, key=lambda q: abs(q - x))
+            d = 1 if x > q else -1
+            for i in range(1, 4):
+                if dice(x, i) > .25:
+                    c.stamp(q + d * i, y - (dice(x, i, 4) > .5), ["L" if dice(i, y) > .6 else "M"], P, "bush")
 
 
 def mast(c, x, y, z, high):
@@ -927,41 +941,40 @@ def smokery():
 
 
 def lianacutter():
-    """A house of mud out of which a tree of the jungle grows: lianas hang from it over the roofs and the walls; coils of them on pegs."""
+    """A stepped house of mud with a round part under straw, overgrown with lianas that hang from its battlements; cut ones hang in coils on
+    the wall and lie before the arch, a knife with a curved blade beside the door."""
     m = Model()
-    block(m, 2, 10, 40, 38, 0, 23)
-    drum_house(m, (44, 26), 13, 0, 31, 5.4, 50, "gold", seed=1)
-    on_round(m, (44, 26), 12.6, .74, 22, 5, 6, "black"), on_round(m, (44, 26), 12.6, .88, 13, 3, 6, "black")
-    m.arch(False, 10, 6, 0, 12, 16, "black"), m.on_wall(False, 10, 25, 0, 7.4, 15, "door"), slots(m, True, 2, (15, 26), 12)
-    horn(m, 3, 11, 0, 32), horn(m, 3, 37, 0, 32)
-    m.tube([(14, 27, 18), (15, 27, 30), (11, 27, 42), (14, 26, 56)], 6.4, "trunk", 20, 1.0, 4.4)
-    for a, b in ((-8, -3), (7, -7), (8, 4)):         # its roots on the roof
-        m.tube([(14, 27, 27), (14 + a * .6, 27 + b * .6, 24.6), (14 + a, 27 + b, 22.6)], 2.6, "trunk", 10, 1.1, 1.2)
-    m.tube([(12, 27, 42), (24, 24, 50), (30, 22, 56)], 2.6, "trunk", 10, 1.1, 1.4), m.tube([(12, 27, 40), (2, 30, 48), (-4, 32, 53)], 2.4, "trunk", 10, 1.1, 1.4)
-    for a, b, z, r in ((-5, 32, 54, 12), (8, 24, 56, 13), (18, 32, 62, 14), (4, 30, 67, 13), (30, 22, 58, 11), (18, 24, 70, 12), (-12, 28, 48, 8)):
-        m.ball(a, b, z, r, "crown", .7, 28, 1.0, -.6)
-    m.frame_box(5, 20, 23, 34, 50, 23, False)
-    c = Canvas(m, 104, 116, (50, 98)).paint()
-    pins(c, True, 2.6, 12, 36, (20, 9), 6), pins(c, False, 10.6, 4, 34, (20,), 6), ring_pins(c, (44, 26), 12.6, [.6 + .05 * i for i in range(8)], (28, 11))
+    block(m, 0, 14, 42, 38, 0, 25)
+    block(m, 3, 21, 22, 37, 25, 43, .9, 5.4, 3), spire(m, 12.5, 29, 43, 6.4, 11)
+    slots(m, False, 21, (9,), 32), slots(m, True, 3, (28,), 32)
+    drum_house(m, (42, 30), 13, 0, 35, 5.4, 53, "tan", seed=1)
+    on_round(m, (42, 30), 12.6, .73, 26, 5, 7, "black"), on_round(m, (42, 30), 12.6, .86, 24, 3, 6, "black")
+    m.arch(False, 14, 4, 0, 13, 17, "black"), m.on_wall(False, 14, 28, 0, 7.4, 15, "door"), slots(m, True, 0, (19, 29), 12)
+    horn(m, 1, 15, 0, 34), horn(m, 1, 37, 0, 34), horn(m, 41, 15, 0, 33)
+    c = Canvas(m, 110, 104, (50, 88)).paint()
+    pins(c, True, .6, 17, 36, (21, 8), 6), pins(c, False, 14.6, 4, 40, (21,), 6), pins(c, True, 3.6, 23, 36, (39, 29), 5), pins(c, False, 21.6, 5, 21, (39, 29), 5)
+    ring_pins(c, (42, 30), 12.6, [.6 + .05 * i for i in range(8)], (32,))
 
-    def vine(u, v, n, k):
+    def vine(x, y, z, n, k):
+        """One that hangs down a wall, leaves at both sides, thinner to its end."""
+        u, v = at(c, x, y, z)
         for i in range(n):
-            w = u + round(1.1 * math.sin(i * .4 + k))
-            c.stamp(w, v + i, ["lM" if i % 5 == 2 else "LM" if i % 3 else "Mm"], P, "bush")
-            if i % 4 == k % 4:
-                c.stamp(w + (2 if i % 8 < 4 else -2), v + i, ["lL" if i % 8 < 4 else "LM", "M." if i % 8 < 4 else ".m"], P, "bush")
-            if i % 9 == 5:                           # flowers
-                c.stamp(w + 1, v + i, ["oO"], P, "bush")
-    for k, (x, y, z, n) in enumerate(((1.6, 33, 26, 14), (1.6, 27, 26, 21), (1.6, 21, 25, 12), (1.6, 15, 25, 17), (4, 9.6, 25, 12), (18, 9.6, 25, 16), (32.4, 9.6, 25, 13), (-12, 28, 43, 22), (-6, 32, 46, 18), (30, 20, 50, 15), (25, 22, 50, 20))):
-        vine(*at(c, x, y, z), n, k)
-    leaves(c, *at(c, 2, 28, 25), 8, 2, 4), leaves(c, *at(c, 14, 10, 25), 8, 2, 9), leaves(c, *at(c, 28, 10, 25), 6, 2, 5)
-    coil = [".lLLLM..", "lLMMMLM.", "LM.kk.Mm", "LMkkkkMm", "MLMMMMmm", ".MMMmmm."]
-    for x, y in ((12, 3), (19, 2), (16, -3)):
+            w = u + round(.9 * math.sin(i * .45 + k))
+            c.stamp(w, v + i, ["M" if i % 3 else "L"], P, "bush")
+            if i % 3 == k % 3:
+                left = (i // 3 + k) % 2
+                c.stamp(w - (2 if left else -1), v + i, ["lL" if i < n * .7 else ".L", "Mm"] if left else ["Ll", "mM"], P, "bush")
+    for x, y, z, w, h, seed in ((-.2, 32, 26, 6, 2, 4), (-.2, 21, 26, 4, 2, 7), (13, 13.6, 26, 6, 2, 9), (2.6, 32, 44, 4, 2, 3), (15, 20.6, 43, 4, 2, 6)):
+        leaves(c, *at(c, x, y, z), w, h, seed)
+    for k, q in enumerate(((-.2, 35, 25, 16), (-.2, 31.4, 25, 21), (-.2, 24.4, 25, 12), (-.2, 20.4, 25, 17), (8.6, 13.6, 25, 7), (18.6, 13.6, 25, 18), (2.6, 34, 43, 11), (17.6, 20.6, 42, 12))):
+        vine(*q, k)
+    coil = [".ccbD.", "cD..DK", "bDKKDK", "cDDDKK", ".DKKK."]
+    for x in (21.6, 38):                             # on pegs
+        u, v = at(c, x, 13.4, 13)
+        c.stamp(u - 1, v - 1, [".K.", "LbD", "bKD", "LKK", "bKD", ".D."], P)
+    for x, y in ((10, 7), (17, 6), (13, 3)):
         u, v = at(c, x, y)
-        c.stamp(u - 4, v - 5, coil, P, "bush")
-    u, v = at(c, 40, 5)                              # the knife in a block
-    c.stamp(u - 3, v - 10, ["..HHh..", ".H..hg.", ".....g.", "...hg..", "..aDba.", ".cbbad.", ".dDDdK.", ".dDKDK."], P)
-    grass(c, (at(c, 30, -4), at(c, -4, 6), at(c, 58, 8)))
+        c.stamp(u - 3, v - 4, coil, P), c.stamp(u - 2, v - 5, ["L.l"], P, "bush")
     return finish(c), {}
 
 
@@ -1138,7 +1151,7 @@ def trellis(p):
 
 LEAF = [(0, 47, 19), (0, 63, 23), (7, 87, 23), (15, 111, 19), (39, 135, 27), (75, 159, 43), (115, 183, 63), (143, 203, 79)]
 IVORY = [(135, 123, 107), (179, 167, 151), (219, 211, 199), (243, 235, 223), (255, 255, 255)]
-pixels.MATS.update(hatch=pixels.MATS["door"], carpet=carpet, lattice2=trellis, pool=pool, flame=flame, sooty=sooty, crown=leaf(LEAF),
+pixels.MATS.update(hatch=pixels.MATS["door"], carpet=carpet, lattice2=trellis, pool=pool, flame=flame, sooty=sooty,
                    band=lambda p: (BONE[5 - (p.shade > 0)], BLOOD[3], OCHRE[4], BLOOD[2])[(p.x // 2) % 4],
                    ivory=lambda p: pick(IVORY, .4 + p.tone * 4.6 + (dice(p.x, p.y) - .5) * .6),
                    crownblue=leaf([(0, 47, 19), (0, 63, 23), (7, 75, 51), (15, 95, 67), (39, 119, 83), (87, 151, 107)]),

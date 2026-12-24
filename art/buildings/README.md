@@ -106,6 +106,11 @@ Those of `empire2.py` among the Romans' houses: tavern, colosseum, arena, vineya
 yard 1.7, scout's house 2.3, weaving mill and deep mine 2.7, winery, sheep farm and barrier 3.0, barracks, training camp and armour
 smithy 3.3, outpost 3.7.
 
+Those of `amazon2.py` among the Nubians' houses: market, training camp and gamekeeper 1.0, tailor, gathering hall, cassava farm and garden
+of rare trees 1.3, gardening centre, fortress, initiation site, scout's tower and cutter of rare trees 1.7, ferry yard 2.0, liana cutter 2.3,
+charcoal kilns 2.7, cocoa farm 3.0, smokery and rope weaver 3.3. Shown all 18 pictures and all 18 names, a judge put every name to the right
+picture.
+
 `iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 
 `pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
