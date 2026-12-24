@@ -1436,3 +1436,15 @@ fn guests_see_how_often() {
     assert!(d.at("one-more").is_none() && d.at("once").is_none());
     assert!(d.reads("2 × 2"));
 }
+
+#[test]
+fn each_way_to_cheat_has_a_name() {
+    for lang in ["en", "de", "fr", "es", "ru", "zh-Hans"] {
+        let file = format!("{}/i18n/{lang}.ftl", env!("CARGO_MANIFEST_DIR"));
+        let texts = std::fs::read_to_string(file).unwrap();
+        for c in Cheat::ALL {
+            let key = format!("page-cheat-{} = ", c.name());
+            assert!(texts.lines().any(|l| l.starts_with(&key)), "{lang}: {key}");
+        }
+    }
+}

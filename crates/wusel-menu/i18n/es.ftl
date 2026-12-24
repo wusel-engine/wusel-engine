@@ -379,6 +379,7 @@ page-cheat-mines = sus minas nunca se agotan
 page-cheat-strength = sus soldados luchan mejor
 page-cheat-goods = recibe mercancías gratis
 page-cheat-soldiers = recibe soldados gratis
+page-cheat-settlers = recibe colonos gratis
 page-handicap = Hándicap
 page-handicap-help = Una ventaja o una carga para este jugador, para que la partida sea justa entre jugadores de distinto nivel. Todos lo ven.
 page-handicap-none = Ninguno

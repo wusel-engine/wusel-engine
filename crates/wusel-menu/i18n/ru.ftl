@@ -380,6 +380,7 @@ page-cheat-mines = его шахты никогда не истощаются
 page-cheat-strength = его солдаты сражаются лучше
 page-cheat-goods = получает товары даром
 page-cheat-soldiers = получает солдат даром
+page-cheat-settlers = получает поселенцев даром
 page-handicap = Гандикап
 page-handicap-help = Преимущество или помеха для этого игрока, чтобы игроки разной силы сражались на равных. Это видят все.
 page-handicap-none = Нет

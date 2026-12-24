@@ -379,6 +379,7 @@ page-cheat-mines = its mines never run dry
 page-cheat-strength = its soldiers fight better
 page-cheat-goods = gets goods for nothing
 page-cheat-soldiers = gets soldiers for nothing
+page-cheat-settlers = gets settlers for nothing
 page-handicap = Handicap
 page-handicap-help = An advantage or a burden for this player, so that people of different skill have an even match. Everybody sees it.
 page-handicap-none = None

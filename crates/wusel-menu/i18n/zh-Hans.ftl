@@ -378,6 +378,7 @@ page-cheat-mines = 它的矿山永不枯竭
 page-cheat-strength = 它的士兵更善战
 page-cheat-goods = 免费获得货物
 page-cheat-soldiers = 免费获得士兵
+page-cheat-settlers = 免费获得居民
 page-handicap = 让子
 page-handicap-help = 给这名玩家的优势或负担，让水平不同的玩家也能势均力敌。所有人都能看到。
 page-handicap-none = 无
