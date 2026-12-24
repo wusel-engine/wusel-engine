@@ -82,6 +82,18 @@ fn castles_of_the_missions() {
     assert_eq!((good, all), (56, 56));
 }
 
+/// What is kept about the land from one castle to the next does not change where they come.
+#[test]
+fn castles_one_after_the_other() {
+    let mut state = world(MISSIONS[0].map, &vec![None; 4], &vec![party(20, 20); 4]);
+    let mut places = wusel_s2::first_land::Places::new(&state);
+    for player in 0..4 {
+        let at = state.best_castle_of(&mut places).expect("a place");
+        assert_eq!(state.best_castle(), Some(at));
+        state.place_castle(player, at).expect("a good place");
+    }
+}
+
 #[test]
 fn a_castle_is_placed_once() {
     let mut state = world(MISSIONS[0].map, &[None, None], &[party(35, 30), party(5, 30)]);
