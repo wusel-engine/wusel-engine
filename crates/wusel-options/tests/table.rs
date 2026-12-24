@@ -274,6 +274,21 @@ fn texts_in_every_language() {
     }
 }
 
+/// The help of an option is read in passing: one or two sentences. The rest stands behind "Details".
+#[test]
+fn help_is_short() {
+    let english = catalog("en");
+    for lang in LANGUAGES {
+        let texts = catalog(lang);
+        for o in OPTIONS {
+            let (help, more) = (&texts[&o.desc_key()], o.desc_key().replace("-desc", "-more"));
+            let long = help.chars().count();
+            assert!(long <= 220, "{lang}: the help of {} has {long} letters; what goes beyond two short sentences is for {more}", o.key);
+            assert_eq!(texts.contains_key(&more), english.contains_key(&more), "{lang}: {more}");
+        }
+    }
+}
+
 #[test]
 fn search_and_filter() {
     let (en, de) = (catalog("en"), catalog("de"));
