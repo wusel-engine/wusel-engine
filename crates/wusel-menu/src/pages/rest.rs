@@ -108,26 +108,45 @@ impl Menu {
 
     pub(crate) fn news(&self) -> Page {
         let w = &self.world;
-        let mut text = Vec::new();
-        for (version, lines) in &w.news {
-            text.push(format!("*{}*", plain(version)));
-            text.extend(lines.iter().map(|l| format!("• {}", plain(l))));
-            text.push(String::new());
-        }
         let ready = matches!(w.update, Update::Ready(_));
-        let title = match &w.update {
+        let state = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
             Update::Loading(part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
-            Update::None if w.news.is_empty() => self.t("news-none"),
-            Update::None => self.tw("news-new", &[("version", &w.version)]),
+            Update::None => self.tw("news-now", &[("version", &w.version)]),
         };
         let act = if ready {
             vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)]
         } else {
             vec![self.main("ok", "ok", Some(Sign::Check))]
         };
-        Page::new("news", "news", &self.t("news"))
-            .with("story", Body::Story { title: title.into(), text: text.join("\n").trim().into(), pic: None })
+        // all versions, and above them everything since the last time if that is more than one
+        let new = w.news.iter().filter(|n| n.new).count();
+        let l = &self.at.news;
+        let items = self.kept("news-list", l, || {
+            let since = Item { sign: Some(Sign::Star), ..Item::new(self.id("news:new"), &self.t("news-since")) };
+            let one = |n: &News| Item {
+                sign: n.new.then_some(Sign::Star),
+                note: n.date.as_str().into(),
+                ..Item::new(self.id(&format!("news:{}", n.version)), &n.version)
+            };
+            (new > 1).then_some(since).into_iter().chain(w.news.iter().map(one)).collect()
+        });
+        let mut p = Page::new("news", "news", &self.t("news")).note(&state);
+        let seen = self.seen_row(&items, l);
+        let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
+        let lines = |n: &News| n.lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n");
+        let (title, text) = match (seen, seen.and_then(|v| w.news.iter().find(|n| n.version == v))) {
+            (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
+            (Some(_), None) => {
+                let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
+                (self.t("news-since"), all.collect::<Vec<_>>().join("\n\n"))
+            }
+            (None, None) => (state, String::new()),
+        };
+        if items.items.len() > 1 {
+            p = p.with("list", Body::Items(items));
+        }
+        p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None })
             .with("act", Body::Items(Items::new("news-act", act)))
             .first(if ready { "later" } else { "ok" })
     }
@@ -335,9 +354,11 @@ impl Menu {
                 }
             }
             ("honours", _) => self.at.honours.chosen = name.into(),
+            ("news", _) if name.starts_with("news:") => self.at.news.chosen = name.into(),
             ("news", "restart") => self.out(Out::RestartNow),
             ("news", "ok" | "later") => {
-                self.world.news.clear();
+                self.world.news.iter_mut().for_each(|n| n.new = false);
+                (self.at.news.chosen, self.at.news.seen) = Default::default();
                 self.out(Out::NewsSeen);
                 self.back(ui);
             }
