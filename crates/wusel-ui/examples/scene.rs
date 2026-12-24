@@ -8,7 +8,8 @@
 //! `<out>` there will be a PNG for each layout and for each size. Words:
 //! `1920x1080` (a size, several are possible; else that of each layout),
 //! `hour=21`, `at=play` (the focus is there; `at=all`: everything is lit),
-//! `plain` (nothing drawn in), `theme=<file>`.
+//! `plain` (nothing drawn in), `theme=<file>`, `measure` (no pictures: how long
+//! it takes until something and everything is there, and what a minute costs).
 //!
 //! Colours: areas and lines of boards yellow, boxes blue, places to stand and
 //! roads green, ways of the focus white (dashed: only from one side), paths of
@@ -168,6 +169,98 @@ fn draw_in(l: &Layout, pen: &mut Pen, ui: &Ui) {
     }
 }
 
+/// Seconds of work of this process so far, in all threads.
+fn worked() -> f64 {
+    let stat = fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let field = |n: usize| stat.rsplit(')').next().and_then(|s| s.split_whitespace().nth(n)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    (field(11) + field(12)) / 100.0
+}
+
+/// Draws as a program would, whenever something is due, into a picture.
+fn measure(gpu: &Gpu, shown: Shown, fonts: Fonts, (w, h): (f32, f32), hour: f32) -> Result<(), Box<dyn Error>> {
+    use std::time::{Duration, Instant};
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("measured"),
+        size: wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let begun = Instant::now();
+    let l = shown.scene.nearest(Rect::new(0.0, 0.0, w, h));
+    let content = page(&shown.scene.layouts[l]);
+    let mut steps = Vec::new();
+    let mut ui = Ui::new(Rc::new(shown), fonts, Screen::new(w, h));
+    ui.hour = hour;
+    steps.push(("toolkit", begun.elapsed()));
+    let mut r = Renderer::new(&gpu.device, format);
+    steps.push(("renderer", begun.elapsed()));
+    ui.open(content);
+    ui.join(0);
+    let mut frame = |ui: &mut Ui| -> (bool, f64) {
+        let now = begun.elapsed().as_secs_f64();
+        ui.tick(now);
+        r.take_from(&gpu.device, &gpu.queue, ui);
+        let f = ui.paint(now);
+        let (again, next, changed) = (f.again, f.next, f.changed);
+        if changed {
+            let mut list = List::default();
+            list.append(f.list);
+            r.prepare(&gpu.device, &gpu.queue, (w as u32, h as u32), &list, ui.fonts());
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("measured"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            r.draw(&mut pass);
+            drop(pass);
+            gpu.queue.submit([enc.finish()]);
+        }
+        (again, if again { 1.0 / 60.0 } else { next })
+    };
+    frame(&mut ui);
+    let first = begun.elapsed();
+    // everything is there when all large pictures have been read
+    while ui.large().1 && begun.elapsed().as_secs() < 10 {
+        std::thread::sleep(Duration::from_millis(4));
+        frame(&mut ui);
+    }
+    let all = begun.elapsed();
+    let settle = begun.elapsed().as_secs_f64() + 2.0;
+    while begun.elapsed().as_secs_f64() < settle {
+        let (_, next) = frame(&mut ui);
+        std::thread::sleep(Duration::from_secs_f64(next.clamp(0.004, 0.25)));
+    }
+    let mut costs = Vec::new();
+    for calm in [false, true] {
+        ui.calm = calm;
+        let (from, work, mut drawn) = (Instant::now(), worked(), 0);
+        while from.elapsed().as_secs() < 8 {
+            let (_, next) = frame(&mut ui);
+            drawn += 1;
+            std::thread::sleep(Duration::from_secs_f64(next.clamp(0.004, 0.25)));
+        }
+        costs.push((100.0 * (worked() - work) / from.elapsed().as_secs_f64(), f64::from(drawn) / from.elapsed().as_secs_f64()));
+    }
+    let mb = ui.large().0 as f64 / 1e6;
+    println!("{w}x{h}: first picture after {:.0} ms, everything after {:.0} ms, large pictures {mb:.0} MB", first.as_secs_f64() * 1e3, all.as_secs_f64() * 1e3);
+    let steps: Vec<String> = steps.iter().map(|(n, t)| format!("{n} ready at {:.0} ms", t.as_secs_f64() * 1e3)).collect();
+    println!("  {}", steps.join(", "));
+    println!("  moving: {:.1} % of a core, {:.0} looks a second; calm: {:.1} %, {:.0} looks a second", costs[0].0, costs[0].1, costs[1].0, costs[1].1);
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [file, folder, out, words @ ..] = &args[..] else { return Err("scene <file.scene> <pictures> <out> [1920x1080] [hour=21] [at=play] [plain] [theme=file]".into()) };
@@ -209,6 +302,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let asked: Vec<(f32, f32)> = words.iter().filter_map(|w| w.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).collect();
     let sizes: Vec<(f32, f32)> = if asked.is_empty() { scene.layouts.iter().map(|l| l.size).collect() } else { asked };
+    if words.iter().any(|w| w == "measure") {
+        for (w, h) in sizes {
+            // the same with nothing to read, to compare
+            let none = Shown { theme: theme.clone(), scene: scene.clone(), files: Vec::new(), small: small.clone() };
+            println!("without pictures:");
+            measure(&gpu, none, fonts()?, (w, h), hour)?;
+            let shown = Shown { theme: theme.clone(), scene: scene.clone(), files: files.clone(), small: small.clone() };
+            measure(&gpu, shown, fonts()?, (w, h), hour)?;
+        }
+        return Ok(());
+    }
     for (w, h) in sizes {
         let screen = Screen::new(w, h);
         let shown = Shown { theme: theme.clone(), scene: scene.clone(), files: files.clone(), small: small.clone() };

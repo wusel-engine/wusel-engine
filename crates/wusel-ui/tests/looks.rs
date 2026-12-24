@@ -33,6 +33,11 @@ button.over1_paint = true
 button.evening = 808080
 look.stone.picture = stone
 look.stone.letters = gilded
+look.sign = button
+look.sign.picture = plain
+look.sign.picture_focus =
+look.sign.picture_chosen = green
+look.sign.variants = 0
 look.chain.picture = chain
 look.chain.repeat = y
 letters.cut.bevel = 2
@@ -50,7 +55,7 @@ switch.frames = 5
 /// the focus.
 fn painted(hour: f32, nodes: impl Fn() -> Vec<Node> + 'static) -> (List, Vec<String>, Rect) {
     let one = || Image { w: 200, h: 100, rgba: vec![255; 80000] };
-    let names = ["plank.1", "plank.2", "plank.3", "lit", "rim", "stone", "chain", "ring", "lever"];
+    let names = ["plain", "green", "plank.1", "plank.2", "plank.3", "lit", "rim", "stone", "chain", "ring", "lever"];
     let skin = Plain::read(LOOKS, names.iter().map(|n| (n.to_string(), one())).collect()).unwrap();
     let mut fonts = Fonts::default();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
@@ -108,6 +113,14 @@ fn the_focus_has_its_picture_its_letters_and_its_ring() {
     assert_eq!(made.len(), 2, "small text stays plain");
     assert!(made[0].halo > 0.0 && made[0].ink[0] == [255; 4] && made[0].ink[1] == [255, 204, 0, 255]);
     assert!(made[1].halo == 0.0 && made[1].bevel == 2.0 && made[1].ink[0] == made[1].ink[2]);
+}
+
+/// Without a picture for the focus a box keeps the one of its state.
+#[test]
+fn chosen_and_in_focus_at_once() {
+    let (l, _, _) = painted(12.0, || vec![board("first").look("sign").chosen(true), board("other").look("sign")]);
+    let count = |n: &str| frames(&l).iter().filter(|f| f.0 == id(n)).count();
+    assert_eq!((count("green"), count("plain"), count("ring")), (1, 1, 1));
 }
 
 #[test]
