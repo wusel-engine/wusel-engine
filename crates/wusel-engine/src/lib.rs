@@ -2612,6 +2612,8 @@ pub fn run() -> Result<()> {
             scene.ui.screen = args.size;
             scene.ui.fit_window();
             scene.ui_frame();
+            // (played with a finger)
+            scene.finger |= std::env::var_os("WUSEL_DEBUG_TOUCH").is_some();
             for item in list.split(';').filter(|s| !s.is_empty()) {
                 if let Some(at) = item.strip_prefix('r') {
                     // "rX,Y": a click with the right button
@@ -2654,6 +2656,7 @@ pub fn run() -> Result<()> {
             scene.select_building(scene.ui.selected_building, args.size);
             if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
                 let (x, y) = xy(&h);
+                scene.cursor = (x, y);
                 scene.ui.mouse_move(x, y);
                 scene.ui.label.at_once();
             }
