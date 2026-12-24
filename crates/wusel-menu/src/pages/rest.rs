@@ -397,9 +397,9 @@ impl Menu {
         let id = self.id("chart");
         Body::Own(Rc::new(move |_| {
             let one = |(id, (number, name, colour), value): &(Id, (u8, String, u8), String)| {
-                let words = row(vec![note(name).lines(1), label(value).lines(1)]).gap(8.0).align(Align::Start, Align::Center);
-                let node = row(vec![disc(color(*colour), usize::from(*number)).width(Len::Units(30.0)).height(Len::Units(30.0)), words]).gap(8.0).align(Align::Start, Align::Center);
-                if many { press(*id, node.pad(6.0, 4.0)).plate(Plate::Tab).chosen(shown.contains(number)).help(&help) } else { node.wide() }
+                let words = row(vec![note(name).lines(1), label(value).lines(1)]).gap(8.0).align(Align::Center, Align::Start);
+                let node = row(vec![disc(color(*colour), usize::from(*number)).width(Len::Units(30.0)).height(Len::Units(30.0)), words]).gap(8.0).align(Align::Center, Align::Start);
+                if many { press(*id, node.pad(6.0, 4.0)).plate(Plate::Tab).chosen(shown.contains(number)).help(&help) } else { node }
             };
             let names = grid(190.0, 6, who.iter().map(one).collect()).gap(if many { 4.0 } else { 10.0 }).wide();
             let names = if many { scroll(node::id("curve-names"), names).height(Len::Units(150.0)) } else { names };
