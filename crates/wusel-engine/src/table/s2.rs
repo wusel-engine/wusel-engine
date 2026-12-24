@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -513,6 +513,8 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             thoughts: on("computer_thoughts"),
             // (Settlers I has only its own)
             look_switch: may_switch_pictures() && !state.world.land.steep(),
+            settings: may_open_settings(),
+            touch_settings: has_touch_buttons(),
             ..ui
         },
         language: language(),

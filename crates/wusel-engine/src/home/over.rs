@@ -2,8 +2,7 @@
 
 //! The pages with the settings over a match that runs: whoever changes something sees it at
 //! once behind them, and on closing them is back where they were. A match alone waits
-//! meanwhile, one with others goes on. Only for the games that have a table; the
-//! scene of Settlers IV has its own pages.
+//! meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
 use crate::{Args, Running, options};
@@ -19,25 +18,38 @@ pub struct Over {
     home: Option<Box<Home>>,
     /// The last movement of the mouse over them.
     mouse: Option<WindowEvent>,
+    /// The keys like Shift that are held, if that changed.
+    held: Option<WindowEvent>,
 }
 
-/// Somebody at the table asked for them.
+/// Somebody in the match asked for them.
 pub(crate) fn open(r: &mut Running) {
-    if r.over.is_some() {
+    if !ask(r) {
         return;
+    }
+    let text = tr!("settings-coming");
+    if let Some(t) = r.table.as_mut() {
+        t.message(&text);
+    } else if let Some(sc) = r.scene.as_mut() {
+        sc.ui.push_state(text);
+    }
+}
+
+/// The same for whoever says it themselves. False: they are open or will be soon.
+pub(crate) fn ask(r: &mut Running) -> bool {
+    if r.over.is_some() {
+        return false;
     }
     let (to, from) = channel();
     let size = (r.config.width, r.config.height);
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
-    r.over = Some(Over { coming: Some(from), home: None, mouse: None });
-    if let Some(t) = r.table.as_mut() {
-        t.message(&tr!("settings-coming"));
-    }
+    r.over = Some(Over { coming: Some(from), home: None, mouse: None, held: None });
+    true
 }
 
 /// They are there, and all events are theirs.
 pub(crate) fn is_open(r: &Running) -> bool {
-    r.table.is_some() && pages(r).is_some()
+    (r.table.is_some() || r.scene.is_some()) && pages(r).is_some()
 }
 
 pub(crate) fn pages(r: &Running) -> Option<&Home> {
@@ -51,10 +63,10 @@ pub(crate) fn pages_mut(r: &mut Running) -> Option<&mut Home> {
 /// Before each frame of a match: what was read may be there now.
 pub(crate) fn look(r: &mut Running) {
     let Some(o) = r.over.as_mut() else { return };
-    let Some(t) = r.table.as_mut() else {
+    if r.table.is_none() && r.scene.is_none() {
         r.over = None;
         return;
-    };
+    }
     let ready = match o.coming.as_ref().map(Receiver::try_recv) {
         Some(Ok(ready)) => ready,
         Some(Err(TryRecvError::Disconnected)) => {
@@ -68,9 +80,8 @@ pub(crate) fn look(r: &mut Running) {
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
             home.over_match();
-            // nothing stays pressed, and nothing is heard until they close
-            t.window_event(&WindowEvent::Focused(false));
             o.home = Some(Box::new(home));
+            let_go(r);
         }
         Err(e) => {
             log::warn!("no settings: {e:#}");
@@ -79,22 +90,71 @@ pub(crate) fn look(r: &mut Running) {
     }
 }
 
-fn close(r: &mut Running) {
-    let mouse = r.over.take().and_then(|o| o.mouse);
+/// Nothing in the match stays pressed, and it hears nothing until they close.
+fn let_go(r: &mut Running) {
+    let away = WindowEvent::Focused(false);
     if let Some(t) = r.table.as_mut() {
-        t.window_event(&WindowEvent::Focused(true));
-        // (the next click is where the mouse is now, not where it was before)
-        if let Some(moved) = mouse {
-            t.window_event(&moved);
-        }
+        t.window_event(&away);
+    }
+    if let Some(b) = r.beside.as_mut() {
+        b.play.window_event(&away);
+    }
+    (r.drag, r.press, r.right) = (None, None, None);
+    r.touch.let_go();
+    if let Some(sc) = r.scene.as_mut() {
+        sc.mil.drag_box = None;
+    }
+    for v in &mut r.views {
+        (v.input.drag, v.input.press, v.input.right) = (None, None, None);
+        v.scene.mil.drag_box = None;
     }
 }
 
-pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEvent) {
-    if let (WindowEvent::CursorMoved { .. }, Some(o)) = (&event, r.over.as_mut()) {
-        o.mouse = Some(event.clone());
+/// What the controllers did in the match until now was not for it.
+fn drop_input(r: &mut Running) {
+    let tables = [r.table.as_mut(), r.beside.as_mut().map(|b| &mut b.play)];
+    for devices in tables.into_iter().flatten().filter_map(crate::table::Play::devices) {
+        devices.poll();
     }
-    let Some(home) = pages_mut(r) else { return };
+    #[cfg(not(target_os = "android"))]
+    if r.scene.is_some() {
+        r.pad.drop_input();
+    }
+}
+
+/// The volumes of Settlers IV; a table reads them itself.
+fn listen(r: &mut Running) {
+    let Some(sc) = r.scene.as_mut() else { return };
+    let levels = crate::settings::get().audio(sc.audio.settings);
+    if levels != sc.audio.settings {
+        sc.audio.set_settings(levels);
+    }
+}
+
+/// What the match has to know of the time they were open.
+fn close(r: &mut Running) -> Vec<WindowEvent> {
+    drop_input(r);
+    listen(r);
+    let Some(over) = r.over.take() else { return Vec::new() };
+    let back = WindowEvent::Focused(true);
+    if let Some(t) = r.table.as_mut() {
+        t.window_event(&back);
+    }
+    if let Some(b) = r.beside.as_mut() {
+        b.play.window_event(&back);
+    }
+    // (the next click is where the mouse is now, not where it was before)
+    over.held.into_iter().chain(over.mouse).collect()
+}
+
+/// What comes back is for the match: they are closed now.
+pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEvent) -> Vec<WindowEvent> {
+    match (&event, r.over.as_mut()) {
+        (WindowEvent::CursorMoved { .. }, Some(o)) => o.mouse = Some(event.clone()),
+        (WindowEvent::ModifiersChanged(_), Some(o)) => o.held = Some(event.clone()),
+        _ => {}
+    }
+    let Some(home) = pages_mut(r) else { return Vec::new() };
     home.window_event(&event);
     match event {
         WindowEvent::CloseRequested => crate::request_exit(r, el),
@@ -115,40 +175,45 @@ pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: W
             crate::toggle_fullscreen(r);
         }
         WindowEvent::RedrawRequested => {
-            let Some(frame) = crate::next_frame(r) else { return };
-            step(r, args, el);
+            let Some(frame) = crate::next_frame(r) else { return Vec::new() };
+            let missed = step(r, args, el);
+            r.window.request_redraw();
+            if r.table.is_none() && r.scene.is_none() {
+                return Vec::new(); // the match ended meanwhile
+            }
             let size = (r.config.width, r.config.height);
             let view = frame.texture.create_view(&Default::default());
-            if let Some(t) = r.table.as_mut() {
-                t.render(&r.gpu, &view, size);
-            }
+            crate::draw_match(r, &view);
             if let Some(home) = r.over.as_mut().and_then(|o| o.home.as_deref_mut()) {
                 home.render(&r.gpu, &view, size);
             }
-            r.gpu.queue.present(frame);
-            r.window.request_redraw();
+            crate::show(r, frame);
+            return missed;
         }
         _ => r.window.request_redraw(),
     }
+    Vec::new()
 }
 
-/// Without a picture nothing asks for the next step.
-pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
+/// Without a picture nothing asks for the next step. What comes back: see [`event`].
+pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<WindowEvent> {
     let now = Instant::now();
     let dt = (now - r.last_frame).as_secs_f32();
     r.last_frame = now;
     let size = (r.config.width, r.config.height);
-    if let Some(t) = r.table.as_mut() {
-        if t.session.is_multiplayer() {
-            t.advance(dt * 1000.0);
-        }
-        // (what the controllers of the table did meanwhile was not for it)
-        if let Some(devices) = t.devices() {
-            devices.poll();
+    if let Some(t) = r.table.as_mut().filter(|t| t.session.is_multiplayer()) {
+        t.advance(dt * 1000.0);
+    }
+    if r.scene.as_ref().is_some_and(|sc| sc.session.is_multiplayer()) {
+        crate::advance_scene(r, dt * 1000.0);
+        if crate::game_housekeeping(r, el) {
+            r.over = None;
+            return Vec::new();
         }
     }
+    drop_input(r);
     window::follow(r);
-    let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return };
+    let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return Vec::new() };
     let acts = home.frame(dt.min(1.0), size);
     let done = home.is_done();
     // the client does what they ask for in the place where it knows them
@@ -162,7 +227,11 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
     }
     let home = std::mem::replace(&mut r.home, menu);
     match (&mut r.over, home) {
-        (Some(o), Some(home)) if !done => o.home = Some(Box::new(home)),
+        (Some(o), Some(home)) if !done => {
+            o.home = Some(Box::new(home));
+            listen(r);
+            Vec::new()
+        }
         _ => close(r),
     }
 }

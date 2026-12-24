@@ -529,7 +529,7 @@ impl Place {
             Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}
             Do::Cancel if self.touch || matches!(self.hints, Hints::Pad(_)) => self.leave_one(a),
             action => match a.shared.keys.own(action) {
-                Some(Mine::Settings) => self.out.push(Out::Settings),
+                Some(Mine::Settings) if a.shared.options.ui.all_settings => self.out.push(Out::Settings),
                 Some(Mine::LastPlace) => self.me.eye.back(),
                 Some(Mine::KeepGroup) => self.keep_group(),
                 Some(Mine::Page(main, tab)) => {

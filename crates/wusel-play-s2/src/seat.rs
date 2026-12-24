@@ -456,7 +456,9 @@ impl Place {
             }
             action if down => {
                 if a.shared.keys.own(action) == Some(crate::keys::Own::Settings) {
-                    self.out.push(Out::Settings);
+                    if a.shared.options.ui.settings {
+                        self.out.push(Out::Settings);
+                    }
                 } else if let Some(key) = a.shared.keys.ui_key(action) {
                     let taken = self.feed(a, Event::Key(key));
                     // Escape with nothing to close.

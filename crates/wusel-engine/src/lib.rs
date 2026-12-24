@@ -1200,6 +1200,9 @@ impl App {
         if r.table.is_some() || r.home.is_some() {
             return; // they read the devices themselves
         }
+        if home::over::is_open(r) {
+            return r.pad.drop_input(); // (and the pages do)
+        }
         if r.is_split() && r.scene.is_some() {
             self.poll_pads_split(el);
             return;
@@ -1559,7 +1562,10 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
         } else if home::over::is_open(r) {
             if now - r.last_frame > std::time::Duration::from_millis(100) {
-                home::over::step(r, &self.args, el);
+                let id = r.window.id();
+                for missed in home::over::step(r, &self.args, el) {
+                    self.window_event(el, id, missed);
+                }
             }
         } else if let Some(t) = r.table.as_mut() {
             if now - r.last_frame > std::time::Duration::from_millis(100) {
@@ -1585,6 +1591,7 @@ impl ApplicationHandler for App {
                 start_scene(r, &self.args, session, ts);
             }
         }
+        let Some(r) = self.run.as_mut() else { return };
         change_menu(r, el);
         #[cfg(not(target_os = "android"))]
         if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
@@ -1659,7 +1666,10 @@ impl ApplicationHandler for App {
             return;
         }
         if home::over::is_open(r) {
-            home::over::event(r, &self.args, el, event);
+            // (the match does not know what happened meanwhile)
+            for missed in home::over::event(r, &self.args, el, event) {
+                self.window_event(el, id, missed);
+            }
             return;
         }
         if r.table.is_some() {
@@ -2006,6 +2016,7 @@ impl ApplicationHandler for App {
                 r.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
+                home::over::look(r);
                 let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
@@ -2033,31 +2044,34 @@ impl ApplicationHandler for App {
                 if r.scene.is_none() {
                     return;
                 }
-                let view = frame.texture.create_view(&Default::default());
-                check_views(r);
-                if r.is_split() {
-                    let (w, h) = (r.config.width, r.config.height);
-                    split::render(&r.gpu, &view, w, h, r.scene.as_mut().unwrap(), &mut r.views, r.beside.as_mut());
-                } else if r.scale > 1.0 {
-                    let (w, h) = r.view_size();
-                    let up = r
-                        .upscale
-                        .get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
-                    let target = up.target(&r.gpu, (w, h));
-                    r.scene.as_mut().unwrap().render(&r.gpu, &target, w, h);
-                    up.present(&r.gpu, &view);
-                } else {
-                    r.scene
-                        .as_mut()
-                        .unwrap()
-                        .render(&r.gpu, &view, r.config.width, r.config.height);
-                }
+                draw_match(r, &frame.texture.create_view(&Default::default()));
                 show(r, frame);
                 r.fps.frame(interval, now.elapsed(), sim);
                 r.window.request_redraw();
             }
             _ => {}
         }
+    }
+}
+
+/// The match in the window, as all who share it see it.
+fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
+    let (w, h) = (r.config.width, r.config.height);
+    if let Some(t) = r.table.as_mut() {
+        return t.render(&r.gpu, view, (w, h));
+    }
+    check_views(r);
+    let (split, (vw, vh)) = (r.is_split(), r.view_size());
+    let Some(sc) = r.scene.as_mut() else { return };
+    if split {
+        split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
+    } else if r.scale > 1.0 {
+        let up = r.upscale.get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
+        let target = up.target(&r.gpu, (vw, vh));
+        sc.render(&r.gpu, &target, vw, vh);
+        up.present(&r.gpu, view);
+    } else {
+        sc.render(&r.gpu, view, w, h);
     }
 }
 
@@ -2279,7 +2293,13 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             Some(text) => text,
             None => return,
         },
-        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
+        table::Out::Settings => {
+            if !home::over::ask(r) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -3016,12 +3036,13 @@ fn update_cursor(r: &mut Running) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
-    let hidden = beside || over.map_or_else(table, |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let covered = over.is_some();
+    let hidden = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
     }
-    let id = r.scene.as_ref().map(|sc| {
+    let id = r.scene.as_ref().filter(|_| !covered).map(|sc| {
         let scrolling = r.drag.is_some()
             && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
         cursor::choose(
@@ -3388,6 +3409,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.ui.push_state(text);
             }
         }
+        ui::UiEvent::Settings => home::over::open(r),
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {

@@ -858,6 +858,7 @@ impl Table {
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::AllSettings => self.out.push(Out::Settings),
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {
@@ -1222,6 +1223,7 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        self.places[i].ui.touch = self.places[i].touch;
         let place = &self.places[i];
         let mut draws = place.ui.paint(&place.me.answers(a.shared, state));
         let mut above = Painter::new(&a.shared.look, Size::Small);

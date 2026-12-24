@@ -428,6 +428,7 @@ impl Ui {
                     {
                         self.set_text(34, k, t);
                     }
+                    self.settings_button(34, 32.0);
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -446,6 +447,16 @@ impl Ui {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The way to all settings, at the top of a page that is free there.
+    fn settings_button(&mut self, c: usize, y: f32) {
+        if !self.touch && !crate::options::may_open_settings() {
+            return;
+        }
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-all-settings"), Local::Settings));
         }
     }
 
@@ -2104,6 +2115,7 @@ impl Ui {
                     let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 32.0);
                     self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
+                self.settings_button(36, 62.0);
             }
             37 => {
                 let a = self.audio_cur;

@@ -85,6 +85,8 @@ pub(super) enum Local {
     TradePick(u16),
     /// Other pictures, or the original's again.
     SwitchLook,
+    /// All settings, over the match.
+    Settings,
 }
 
 impl Extra {
@@ -156,6 +158,8 @@ pub enum UiEvent {
     FindSettler(u16, u8),
     /// Other pictures, or the original's again ([`crate::pictures`]).
     SwitchLook,
+    /// All settings, over the match.
+    Settings,
 }
 
 /// What the context panel shows.
@@ -276,6 +280,8 @@ pub struct Ui {
     commands: Vec<Command>,
     audio: Option<crate::audio::Settings>,
     audio_cur: crate::audio::Settings,
+    /// Somebody plays with fingers.
+    pub touch: bool,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -461,6 +467,7 @@ impl Ui {
             commands: Vec::new(),
             audio: None,
             audio_cur: crate::audio::Settings::default(),
+            touch: false,
             audio_saved: (100, 100),
             player: 1,
             screen: (1600, 900),
@@ -899,6 +906,7 @@ impl Ui {
                     self.trade_pick = on.then_some(id);
                 }
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
+                Some(Local::Settings) => return Some(UiEvent::Settings),
                 None => {}
             }
             return Some(match e.goto {

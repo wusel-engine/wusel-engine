@@ -141,6 +141,46 @@ fn a_key_and_a_button() {
     assert_eq!(asked(&mut desk), 0);
 }
 
+/// The way to the settings: a key and a button as the option says, for fingers the button.
+#[test]
+fn the_settings() {
+    let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
+    let asked = |desk: &mut Desk| std::mem::take(&mut desk.outs).iter().filter(|o| matches!(o, Out::Settings)).count();
+    let button = |act: &Act| matches!(act, Act::Game(Action::AllSettings));
+    let with = |settings, touch_settings| {
+        let mut options = options();
+        (options.ui.all_settings, options.ui.touch_settings) = (settings, touch_settings);
+        options
+    };
+    let state = desk.state.clone();
+    desk.table.set_options(&state, with(true, false));
+    asked(&mut desk);
+    desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 1);
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.5);
+    let at = desk.at_control(0, button);
+    desk.draw("settings-menu");
+    desk.click(at);
+    assert_eq!(asked(&mut desk), 1);
+
+    desk.table.set_options(&state, with(false, true));
+    desk.wait(0.1);
+    assert!(!desk.has_control(0, button), "the mouse has no button of its own");
+    desk.key(Key::F11);
+    assert_eq!(asked(&mut desk), 0);
+    desk.tap((800.0, 650.0));
+    desk.table.place_mut(0).show(Page::System);
+    desk.wait(0.1);
+    let at = desk.at_control(0, button);
+    desk.tap(at);
+    assert_eq!(asked(&mut desk), 1);
+
+    desk.table.set_options(&state, with(false, false));
+    desk.wait(0.1);
+    assert!(!desk.has_control(0, button));
+}
+
 /// Other options apply at once, too.
 #[test]
 fn everything_else() {

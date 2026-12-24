@@ -812,6 +812,7 @@ impl Table {
             Action::ToggleProductivity => place.productivity = !place.productivity,
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
+            Action::Settings => self.out.push(Out::Settings),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
                 let now = self.shared.mode.speed;

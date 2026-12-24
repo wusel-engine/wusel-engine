@@ -117,6 +117,7 @@ fn shared_or_personal() {
         "hd_ground",
         "hd_memory",
         "soft_fog",
+        "match_settings",
         "touch_buttons",
         "replays",
         "repeat_build",

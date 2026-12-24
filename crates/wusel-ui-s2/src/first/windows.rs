@@ -1480,13 +1480,17 @@ fn options(s: &mut Sheet) -> usize {
         s.slider(4, y + 20, setting, value.min(100), 100);
     }
     s.press(6, 82, sign::LOAD, Act::Open(Window::Load));
-    if !s.cx.texts().keys.is_empty() {
-        s.add(Item::new(rect(16, 108, 96, 14), Kind::Button {
-            face: Face::Bare,
-            show: Show::Text(s.cx.t(182).to_string(), Font::Small),
-            on: false,
-        }))
-        .act = Act::Open(Window::Keyboard);
+    let keys = !s.cx.texts().keys.is_empty();
+    let ours = s.cx.has_settings();
+    for (_, y, name, act) in [
+        (keys, 108, s.cx.t(182), Act::Open(Window::Keyboard)),
+        (ours, 124, s.cx.own(Word::Settings), game(Action::Settings)),
+    ]
+    .into_iter()
+    .filter(|e| e.0)
+    {
+        let show = Show::Text(name.to_string(), Font::Small);
+        s.add(Item::new(rect(16, y, 96, 14), Kind::Button { face: Face::Bare, show, on: false })).act = act;
     }
     s.turn(0, Act::Open(Window::MainMenu));
     s.exit();
