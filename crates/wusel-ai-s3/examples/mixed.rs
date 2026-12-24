@@ -5,13 +5,14 @@
 //!
 //! ```text
 //! mixed <map> <seat,seat…> [--minutes 30] [--every 5] [--seed 1] [--check 100] [--goods 2]
-//!       [--list 1]
+//!       [--list 1] [--vanilla 1]
 //! ```
 //!
 //! A seat is `s3:0:jsettlers:4` (game, tribe, computer player, level); without a computer
 //! player it is `s4:1`, and the usual one of that game plays. `--check` looks every so many
 //! ticks whether the games agree. `--list 1` also prints what the tribes of Settlers III have
-//! ordered, and their buildings, people and goods in the end.
+//! ordered, and their buildings, people and goods in the end. Rules that can be switched are as
+//! in the recommended preset, with `--vanilla 1` as in the original games.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -42,7 +43,7 @@ fn seat(text: &str) -> Result<(Tribe, Computer), String> {
     if computer.is_possible() { Ok((tribe, computer)) } else { Err(format!("there is no computer player {text}")) }
 }
 
-fn show(m: &Match, players: &[u8]) {
+fn show(m: &Match, players: &[u8], list: bool) {
     let minute = m.tick() * m.tick_ms() / 60_000;
     let Some(mixed) = m.mixed() else { return };
     for &n in players {
@@ -54,6 +55,9 @@ fn show(m: &Match, players: &[u8]) {
             of_s4(&mixed.s4, n)
         };
         println!("{minute:3} min  player {n}  {text}{}", if m.defeated(n) { ", out" } else { "" });
+        if list && !mixed.plays_s2(n) && !mixed.plays_s3(n) {
+            list_s4(&mixed.s4, n);
+        }
     }
 }
 
@@ -83,6 +87,19 @@ fn of_s4(g: &Game, n: u8) -> String {
     let buildings = own().filter(|e| matches!(e.kind, Kind::Building(_))).count();
     let soldiers = own().filter(|e| matches!(&e.kind, Kind::Settler(s) if (29..=43).contains(&s.stype))).count();
     format!("IV   land {land:6}  soldiers {soldiers:3}  towers {} with {inside}  buildings {buildings}", towers.len())
+}
+
+/// What the computer player of Settlers IV has, by the numbers of its buildings.
+fn list_s4(g: &Game, n: u8) {
+    let census = &g.ai.players[usize::from(n) - 1].census;
+    let mut buildings = BTreeMap::<(u16, bool), u32>::new();
+    census.buildings.iter().for_each(|b| *buildings.entry((b.btype, b.built)).or_default() += 1);
+    let list = |built: bool| {
+        let all = buildings.iter().filter(|b| b.0.1 == built);
+        all.map(|(kind, count)| format!("{}:{count}", kind.0)).collect::<Vec<_>>().join(" ")
+    };
+    let goods: Vec<String> = (1..=42).map(|good| (good, census.stock(good))).filter(|s| s.1 > 0).map(|(good, count)| format!("{good}:{count}")).collect();
+    println!("{n}: built {} | sites {} | goods {}", list(true), list(false), goods.join(" "));
 }
 
 /// The buildings, people and goods of somebody who plays Settlers III.
@@ -134,6 +151,13 @@ fn run() -> Result<(), String> {
     let data = MapData::open(GameId::S4, path).or_else(|e| MapData::open(GameId::S3, path).map_err(|_| e))?;
     let mut setup = Setup::for_map(&data, map, "arena", games)?;
     setup.goods = number("goods", setup.goods.into()) as u8;
+    if number("vanilla", 0) == 0 {
+        // whoever is stuck does something about it, see `Tweaks::sturdy_computers`
+        let mut options = setup.options.clone();
+        options.retain(|o| o.0 != "sturdy_computers");
+        options.push(("sturdy_computers".into(), 1));
+        setup.set_options(options);
+    }
     let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         // (many maps would make them allies)
@@ -150,7 +174,8 @@ fn run() -> Result<(), String> {
     let begun = Instant::now();
     let mut m = setup.begin(&data, Some(path), &book, number("seed", 1).into())?;
     println!("begun after {:?}", begun.elapsed());
-    show(&m, &players);
+    let list = number("list", 0) > 0;
+    show(&m, &players, list);
     let mut crew = Crew::default();
     let (mut worst, mut sum) = (Duration::ZERO, Duration::ZERO);
     let (mut faults, every) = (0, number("every", 5) * 60_000 / m.tick_ms());
@@ -185,7 +210,7 @@ fn run() -> Result<(), String> {
         }
         let over = players.iter().filter(|&&p| !m.defeated(p)).count() < 2 && players.len() > 1;
         if (tick + 1) % every == 0 || over {
-            show(&m, &players);
+            show(&m, &players, list);
             println!("{:?} a tick, at most {worst:?}, {} + {} pairs", sum / every, m.mixed().map_or(0, |m| m.pairs().len()), m.mixed().map_or(0, |m| m.s3_pairs().len()));
             (worst, sum) = (Duration::ZERO, Duration::ZERO);
         }
@@ -194,7 +219,7 @@ fn run() -> Result<(), String> {
             break;
         }
     }
-    if let Some(g) = m.mixed().filter(|_| number("list", 0) > 0).and_then(|mixed| mixed.s3()) {
+    if let Some(g) = m.mixed().filter(|_| list).and_then(|mixed| mixed.s3()) {
         println!("orders {ordered:?}");
         players.iter().filter(|&&p| m.mixed().is_some_and(|mixed| mixed.plays_s3(p))).for_each(|&p| list_s3(g, p));
     }
