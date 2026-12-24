@@ -761,7 +761,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Generated(_) => true,
+            Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Subject(..) | Tribe(_) | Honour(_) | Game(_) => false,
         }
     }
