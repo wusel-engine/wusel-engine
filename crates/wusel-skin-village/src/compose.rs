@@ -76,17 +76,25 @@ impl Stand {
     }
 }
 
+/// How large the picture of a room is drawn: from the upper left corner on it
+/// covers all of the window.
+fn scale(room: &Room) -> f32 {
+    (room.w / 2400.0).max(room.h / 1080.0)
+}
+
 /// The boards in the room, and what hangs from the beam in front of them.
 pub fn standing(s: &Stand, boards: Node, beam: Vec<Node>) -> Node {
-    let all = column(vec![boards]).fill();
+    let all = column(vec![boards.fill()]).fill();
     let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
     stack(std::iter::once(all).chain(beam).collect()).fill()
 }
 
 /// A board with a frame, or paper for what is told, so high that it fits.
-fn board(paper: bool, (inside, high): (Node, f32), w: f32) -> Node {
+fn board(paper: bool, (inside, high): (Node, f32), w: f32, most: f32) -> Node {
     let n = column(vec![inside.fill()]).plate(if paper { Plate::Bar } else { Plate::Panel });
-    n.width(Len::Units(w)).height(Len::Units(high + EDGE))
+    // (sizes are rounded to whole pixels: one that takes all there is does not say how much)
+    let n = n.width(Len::Units(w));
+    if high >= most - 1.0 { n.tall() } else { n.height(Len::Units(high + EDGE)) }
 }
 
 pub struct Maker<'a> {
@@ -118,7 +126,24 @@ impl Piece<'_> {
 
 impl<'a> Maker<'a> {
     pub fn new(page: &'a Page, room: &'a Room) -> Maker<'a> {
-        Maker { page, room, stand: Stand::of(room) }
+        let mut stand = Stand::of(room);
+        if &*page.kind == "people" && stand.rack {
+            // whoever is here is seen at the table below
+            stand.h = stand.h.min(crate::party::TABLE.top * scale(room) - 14.0 - stand.top);
+            stand.low = stand.low.min(stand.h);
+        }
+        Maker { page, room, stand }
+    }
+
+    /// Everybody at this screen, at the long table of the inn.
+    fn guests(&self) -> Option<Node> {
+        let shown = &*self.page.kind == "people" && self.stand.rack;
+        let Some(Body::People(all)) = self.page.part("people").filter(|_| shown) else { return None };
+        let of = |p: &Person| {
+            let color = p.cells.iter().find_map(|c| if let Cell::Place { color, .. } = c { Some(*color) } else { None });
+            Some((p.seat.filter(|_| p.who == Who::Here)?, color?))
+        };
+        Some(crate::party::table(&all.rows.iter().filter_map(of).collect::<Vec<_>>(), self.room, scale(self.room)))
     }
 
     /// The tabs that decide what the page shows.
@@ -471,7 +496,8 @@ impl<'a> Maker<'a> {
         let least = parts.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(pick_w(k, self.room).0) } else { None }).fold(0.0, f32::max);
         let fold = if one_board { fold } else { fold.max(((least + 68.0) / s.w).min(0.5)) };
         let (wl, wr) = ((s.w - GAP) * fold, (s.w - GAP) * (1.0 - fold));
-        let (beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() });
+        let (mut beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() });
+        beam.extend(self.guests());
         let tiny = s.h < 500.0;
         let (mut left, mut right, mut act): (Vec<Piece>, Vec<Piece>, Option<(Node, f32)>) = Default::default();
         let line = s.t + 12.0;
@@ -527,6 +553,7 @@ impl<'a> Maker<'a> {
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
                     right.push(piece(people(x, iw), least, 5.0, 0).most(all + 20.0));
                 }
+                Body::Party(x) => left.push(piece(crate::party::area(x, iw, 104.0), 104.0, 0.0, 0)),
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_board { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, most: f32::MAX, rank: 0 });
@@ -639,8 +666,8 @@ impl<'a> Maker<'a> {
             left.extend(right);
             left.sort_by_key(place);
             // here the main thing comes first
-            let pages = board(false, self.fill(left, h, s.inner(s.w), act), s.w);
-            return standing(&s, pages, beam);
+            let pages = board(false, self.fill(left, h, s.inner(s.w), act), s.w, h);
+            return standing(&s, row(vec![pages]).align(Align::Start, Align::Start), beam);
         }
         // nothing for the right board: what is on the left goes there
         if right.is_empty() && act.is_some() {
@@ -656,9 +683,9 @@ impl<'a> Maker<'a> {
         }
         let mut boards = Vec::new();
         if !bare {
-            boards.push(board(false, self.fill(left, h, s.inner(wl), None), wl));
+            boards.push(board(false, self.fill(left, h, s.inner(wl), None), wl, h));
         }
-        boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr));
+        boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr, h));
         standing(&s, row(boards).gap(GAP).align(Align::Start, Align::Start), beam)
     }
 
@@ -763,6 +790,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
             Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
             Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
             Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
+            Body::Party(x) => rest.push(crate::party::area(x, part - 20.0, 84.0)),
             Body::Pick(k) => rest.push(pick(k, false)),
             Body::Search { .. } => rest.extend(search(&p.body)),
             Body::Options(o) => rest.push(column(o.iter().map(skin::entry).collect()).gap(6.0)),

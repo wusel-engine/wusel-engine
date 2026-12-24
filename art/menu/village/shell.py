@@ -53,7 +53,7 @@ def materials():
         material("straw", [(150, 88, 2), (248, 190, 22), (255, 240, 120)], (.4, .4, .12), 3, (.2, .6), 0, crevice=.45)
     material("oak_", [(74, 40, 18), (108, 62, 28), (140, 86, 42)], (.35, .35, .022), 7, (.25, .75), .5, .8, crevice=.5)
     material("pale_", [(188, 172, 138), (226, 214, 184), (242, 234, 210)], (.12, .12, .012), 6, (.22, .72), .3, .85, crevice=.35)
-    material("day_", [(250, 244, 220), (255, 252, 236)], (.1, .1, .1), 1, glow=3.2, crevice=0)
+    material("day_", [(168, 212, 236), (196, 228, 240)], (.1, .1, .1), 1, glow=1.15, crevice=0)
     material("sky_", [(130, 182, 226), (150, 198, 236)], (.004, .004, .012), 3, glow=1.15, crevice=0)
     material("cloud_", [(236, 240, 244), (255, 255, 252)], (.02, .02, .02), 3, glow=.95, crevice=0)
     material("paper_", [(206, 178, 124), (232, 210, 160), (246, 232, 196)], (.06, .06, .06), 7, (.25, .75), .15, .9, crevice=.2)
@@ -118,11 +118,12 @@ def shell(walls="lime", floor_="boards", window=(BACK - 126, BACK - 60), foot=Tr
         for (xa, za), (xb, zb) in (((k[0] - w, k[1] - w), (k[2] + w, k[1])), ((k[0] - w, k[3]), (k[2] + w, k[3] + w)), ((k[0] - w, k[1]), (k[0], k[3])), ((k[2], k[1]), (k[2] + w, k[3]))):
             box("beam", (xa, BACK - 5, za), (xb - xa, 0, 0), (0, 13, 0), (0, 0, zb - za), .8, .2, tint=(.85, .78, .72))
     # side walls: stones; the cut through them in front is lighter
-    win = lambda q, z: window and window[0] < q < window[1] and Z0 + 70 < z < Z0 + 170
     if left:
         ashlar("stone", (X0, 0), (X0, BACK), Z0, TOP + 6, high + 2, 20, 8, None, stones, bevel=1.5)
     if right:
-        ashlar("stone", (X1, BACK), (X1, 0), Z0, TOP + 6, high + 2, 20, 8, lambda q, z: win(BACK - q, z), stones, bevel=1.5)
+        y0, y1 = window or (0, 0)
+        for a_, b_, c_, d_ in [(0, BACK, Z0, Z0 + 66), (y1, BACK, Z0 + 66, Z0 + 174), (0, y0, Z0 + 66, Z0 + 174), (0, BACK, Z0 + 174, TOP + 6)] if window else [(0, BACK, Z0, TOP + 6)]:
+            ashlar("stone", (X1, b_), (X1, a_), c_, d_, high + 2, 20, 8, None, stones, bevel=1.5)
     for x, s in ((X0, -1),) * left + ((X1, 1),) * right:
         n = 34
         for i in range(n):

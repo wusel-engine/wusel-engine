@@ -15,7 +15,9 @@ macro_rules! files {
 pub static FRAMES: &[File] = files![
     "panel" "sheet" "slip" "slip-gold" "slip-red" "big" "big-red" "big-gold" "big-gold-red" "small" "small-red" "small-dark"
     "card" "card-gold" "card-red" "plank0" "plank1" "plank2" "plank3" "plank-gold" "plank-red" "groove" "frame" "bubble"
-    "seal" "plain" "knob" "post" "puff"
+    "seal" "plain" "knob" "post" "puff" "token" "token.rim" "place"
+    "folk0" "folk1" "folk2" "folk3" "folk4" "folk5" "folk6" "folk7" "folk8" "folk9" "folk10" "folk11" "folk12" "folk13"
+    "folk14" "folk15" "folk16" "folk17" "folk18" "folk19" "tent0" "tent1" "tent2" "tent3" "tent4" "tent5" "tent6" "tent7" "tent8" "tent9"
 ];
 
 /// The rooms, read when a page shows them. `.tiny`: shown until then.
@@ -23,5 +25,5 @@ pub static LARGE: &[File] = files![
     "start-tall" "start-tall.tiny" "start-wide" "start-wide.tiny" "start-phone" "start-phone.tiny"
     "harbour" "harbour.tiny" "hall" "hall.tiny" "armoury" "armoury.tiny" "inn" "inn.tiny" "store" "store.tiny"
     "tower" "tower.tiny" "terrace" "terrace.tiny" "stall" "stall.tiny" "lab" "lab.tiny" "toolmaker" "toolmaker.tiny"
-    "treasury" "treasury.tiny" "garden" "garden.tiny" "beach" "beach.tiny" "gate" "gate.tiny" "road" "road.tiny"
+    "treasury" "treasury.tiny" "garden" "garden.tiny" "beach" "beach.tiny" "gate" "gate.tiny" "road" "road.tiny" "fire"
 ];

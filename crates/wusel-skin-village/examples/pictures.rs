@@ -75,13 +75,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (size, screen) in screens() {
         for language in LANGUAGES {
             let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
-            for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
+            let crowds = CROWDS.iter().flat_map(|c| [(c.0, "start"), (c.0, "people")]);
+            for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))).chain(crowds) {
                 let name = format!("{world}-{page}-{size}-{language}");
                 // that one opens only from within another page
                 if page == "mind" || !filter.iter().all(|f| name.contains(f.as_str())) {
                     continue;
                 }
-                let content = if world == "menu" { sample::full() } else { sample::room_world() };
+                let crowd = CROWDS.iter().find(|c| c.0 == world);
+                let content = match crowd {
+                    Some((_, here, houses)) => sample::party(*here, *houses, name_of),
+                    None if world == "menu" => sample::full(),
+                    None => sample::room_world(),
+                };
                 let mut d = Desk::new(true, language, screen, content);
                 d.ui.hour = hour.unwrap_or(d.ui.hour);
                 d.plug_pad(1);
@@ -92,6 +98,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+/// So many people at this screen, so many other machines.
+const CROWDS: [(&str, usize, usize); 5] = [("four", 4, 0), ("seven", 7, 0), ("three-afar", 3, 1), ("nine-afar", 9, 3), ("all", 12, 30)];
+
+fn name_of(n: usize) -> String {
+    ["Anna", "Ben", "Clara", "David", "Emil", "Frieda", "Gustav", "Hannah", "Ida", "Jonas", "Klara", "Leo"].get(n % 12).copied().unwrap_or("Mia").into()
 }
 
 /// Something that lies over a page.

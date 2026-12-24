@@ -76,6 +76,14 @@ pub fn lines_of(s: &str, size: f32, w: f32) -> u16 {
     wrap(s, size, w, u16::MAX - 1).0
 }
 
+/// How wide a name is if it is put on two lines as evenly as it goes; `None`
+/// if it is one word.
+pub fn halved(s: &str, size: f32) -> Option<f32> {
+    let ends = s.char_indices().filter(|(at, c)| (BREAKS.contains(c) || chinese(*c)) && at + c.len_utf8() < s.len());
+    let one = |(at, c): (usize, char)| wide(s[..at + c.len_utf8()].trim_end(), size).max(wide(&s[at + c.len_utf8()..], size));
+    ends.map(one).reduce(f32::min)
+}
+
 /// A text that is too long for so many lines, up to where they end. Only for
 /// what can be read in full elsewhere.
 pub fn short(s: &str, size: f32, w: f32, lines: u16) -> String {

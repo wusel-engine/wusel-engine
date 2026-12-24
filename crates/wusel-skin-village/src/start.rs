@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The start page: the village itself, with a board before each house.
 
-use crate::{color::CREAM, pieces::*};
+use crate::{color::CREAM, measure::*, pieces::*};
 use std::rc::Rc;
 use wusel_ui::{
     node::*,
@@ -36,14 +36,23 @@ fn weight(i: &Item) -> Board {
 /// A board with its posts. What to do with it stands in its first child.
 fn board(i: &Item, l: &Layout, finger: f32) -> Node {
     let w = weight(i);
-    let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Note).lines(1).tone(Tone::Is(CREAM));
+    let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Note).tone(Tone::Is(CREAM));
+    // a long name is put on two lines, so that neighbours keep apart
+    let two = match w {
+        Board::Small if wide(&i.name, 30.0) > 190.0 => halved(&i.name, 30.0),
+        Board::Dark if wide(&i.name, 27.0) > 250.0 => halved(&i.name, 27.0),
+        _ => None,
+    };
     let name = match w {
         Board::Gold => label(&i.name).role(Role::Title),
         Board::Large => label(&i.name).role(Role::Head),
         Board::Small => label(&i.name),
         Board::Dark => small(&i.name),
     };
-    let mut words = vec![name.centered().lines(1)];
+    let mut words = vec![match two {
+        Some(w) => name.centered().lines(2).width(Len::Units(w * 1.05 + 4.0)),
+        None => name.centered().lines(1),
+    }];
     if w == Board::Gold && !i.note.is_empty() {
         words.push(note(&i.note).centered().lines(1).role(Role::Body));
     }
@@ -58,7 +67,7 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
         Board::Dark => (Plate::Bubble, false, 40.0, 2.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
-    b.h = Len::Units(high.max(finger));
+    b.h = Len::Units((high + if two.is_some() { 34.0 } else { 0.0 }).max(finger));
     (b.key, b.hold, b.first, b.off) = (i.key, i.hold, i.first, i.locked);
     // what the first one does stands on it
     if w != Board::Gold {
@@ -66,6 +75,10 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
     }
     let b = skin::led(b, l);
     let post = || picture("village.post", 11.0, legs).height(Len::Units(legs));
+    // those at the mast hang there
+    if w == Board::Dark && l.place(i.id).is_some_and(|p| p.line.is_none()) {
+        return b;
+    }
     let far = if w == Board::Gold { 46.0 } else { 26.0 };
     let posts = row(vec![post(), post()]).align(Align::Start, Align::Between).pad(far, 0.0).height(Len::Units(legs));
     column(vec![b, posts]).gap(0.0)
@@ -81,7 +94,12 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
         match &p.body {
             // it appears beside what it is about
             Body::Explain(_) => {}
-            Body::Items(all) if p.slot == "people" => kids.push((id("people"), people(all))),
+            Body::Party(x) => {
+                let b = l.boxes.iter().find(|b| b.0 == p.slot)?.1;
+                let k = (room.w / l.size.0).max(room.h / l.size.1);
+                let make = if b.w > 600.0 { crate::party::camp } else { crate::party::banner };
+                kids.push((id(p.slot), make(x, b.w * k, b.h * k)));
+            }
             Body::Items(all) => {
                 for i in all.items.iter() {
                     if l.place(i.id).is_none_or(|p| p.at.is_none()) {
@@ -114,14 +132,4 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
         kids.push((id("more"), b));
     }
     Some(on_scene(scene, n, kids))
-}
-
-/// Who is here, until there is a place of its own for it.
-fn people(l: &Items) -> Node {
-    let one = |i: &Item| {
-        let mut n = press(i.id, row(vec![label(&i.name)])).plate(Plate::Tab).help(&i.help);
-        n.first = i.first;
-        n
-    };
-    grid(170.0, 4, l.items.iter().map(one).collect()).gap(10.0)
 }

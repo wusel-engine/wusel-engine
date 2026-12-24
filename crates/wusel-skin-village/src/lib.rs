@@ -23,6 +23,7 @@
 //! | Module | What |
 //! |---|---|
 //! | [`start`] | the village: a board before each house |
+//! | [`party`] | the meeting place: everybody who plays together |
 //! | [`rooms`] | which page is in which house |
 //! | [`compose`], [`pieces`] | how any page is put on the boards of its room |
 //! | [`measure`] | how much room words need |
@@ -31,6 +32,7 @@
 pub mod color;
 pub mod compose;
 pub mod measure;
+pub mod party;
 mod pictures;
 pub mod pieces;
 pub mod rooms;

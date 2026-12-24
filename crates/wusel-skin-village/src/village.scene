@@ -38,17 +38,17 @@ stand = 556,650,132
 ways = right:continue up:replays down:saves
 
 [place free]
-at = 1236 626
+at = 1274 606
 pin = 0.5 0
 area = 1100,400 1240,170 1330,110 1420,170 1540,390 1480,560 1300,620 1100,520
 stand = 1330,730,148
 ways = left:continue right:ranked up:minds down:online
 
 [place ranked]
-at = 1672 716
+at = 1672 704
 pin = 0.5 0
-line = 1640 716 1700 716
-area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,716 1510,640
+line = 1640 704 1700 704
+area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,704 1510,640
 stand = 1490,770,155
 ways = left:free up:editor down:people
 
@@ -61,9 +61,9 @@ stand = 600,1010,203
 ways = left:news right:options up:campaigns
 
 [place options]
-at = 700 964
+at = 690 964
 pin = 0.5 0
-line = 670 964 716 964
+line = 660 964 706 964
 area = 640,900 700,790 840,800 830,950 640,960
 stand = 800,1040,209
 ways = left:saves right:online up:continue
@@ -109,27 +109,27 @@ stand = 1440,250,53
 ways = left:minds right:library down:ranked
 
 [place library]
-at = 1694 206
+at = 1688 202
 pin = 0.5 0
-line = 1650 206 1730 206
+line = 1650 202 1730 202
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
 stand = 1620,270,57
 ways = left:editor right:extra down:credits
 
 [place extra]
-at = 1838 250
+at = 1838 258
 pin = 0.5 0
 stand = 1740,300,63
 ways = left:library down:credits
 
 [place credits]
-at = 1838 297
+at = 1838 305
 pin = 0.5 0
 stand = 1650,380,79
 ways = left:library up:extra down:quit
 
 [place quit]
-at = 1838 344
+at = 1838 352
 pin = 0.5 0
 stand = 1770,420,87
 ways = up:credits
@@ -191,6 +191,14 @@ through = 1730,340,71
 [road credits quit]
 through = 1720,400,83
 
+[moving fire]
+picture = village.fire
+frames = 8
+size = 117.3 102
+pin = 0.4347 0.7794
+path = 1657,912,255
+pictures = 10
+
 [layout phone]
 picture = village.start-phone
 size = 2400 1080
@@ -216,7 +224,7 @@ stand = 1246,722,136
 ways = left:campaigns right:free down:saves
 
 [place campaigns]
-at = 268 794
+at = 268 706
 pin = 0.5 0
 area = 100,340 320,240 560,560 500,700 180,520 100,560
 stand = 566,772,143

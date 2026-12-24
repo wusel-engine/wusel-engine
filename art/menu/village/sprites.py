@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""All that moves on the village, twelve frames each, with its shadow: blender -b --python sprites.py -- SCENE.json OUT.png [samples] [evening] [ship]"""
+"""All that moves on the village, twelve frames each, with its shadow: blender -b --python sprites.py -- SCENE.json[,SCENE.json] OUT.png
+[samples] [evening] [ship]. Several scenes share one sheet, at the size of the largest."""
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from houses import *
 import people
 
 a = sys.argv[sys.argv.index("--") + 1:]
-where = json.load(open(a[0]))
+scenes = [json.load(open(f)) for f in a[0].split(",")]
+where = max(scenes, key=lambda w: w["scale"])
+where["movers"] = [m for w in scenes for m in w["movers"]]
 evening = "evening" in a
 scale = where["scale"]
-FOOT, SHIP_X = .24, .34                                   # where the feet and the middle of the ship are in their pictures
+FOOT, SHIP_X = .32, .34                                   # where the feet and the middle of the ship are in their pictures
 fresh()
 tribe(four.roman)
 
@@ -54,4 +57,4 @@ for j, (kind, move, head, team, size) in enumerate(rows):
 catcher()
 v.camera()
 render(a[1], v.w, v.h, int(a[2]), transparent=True)
-json.dump(dict(rows=rows, cell=[C, D], foot=[FOOT, .78], ship=[SHIP_X, .72]), open(a[1].rsplit(".", 1)[0] + ".json", "w"))
+json.dump(dict(rows=rows, cell=[C, D], foot=[FOOT, .78], ship=[SHIP_X, .72], scale=scale), open(a[1].rsplit(".", 1)[0] + ".json", "w"))

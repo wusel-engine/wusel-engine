@@ -10,8 +10,9 @@ use crate::{
 use wusel_ui::{
     draw::Color,
     node::*,
-    party::{Guest, House, Party, Stand},
-    theme::{Plate, Role, Theme, ink_on},
+    party::{self, Guest, House, Kit, Party, Stand},
+    screen::Room,
+    theme::{Plate, Role, ink_on},
 };
 
 /// The colours of which there is a figure, in the order of the pictures
@@ -26,10 +27,20 @@ const CELL: (f32, f32) = (117.3, 102.0);
 const FOOT: (f32, f32) = (51.0, 79.5);
 /// The middle of the banner's cloth, from the feet.
 const CLOTH: (f32, f32) = (-27.0, -26.0);
+/// Of the pictures of whoever sits at the table, and where the number is.
+const SEATED: (f32, f32) = (150.0, 200.0);
+const SEATED_BACK: f32 = 112.0;
 /// Letters of what stands below somebody.
 const NAME: f32 = 27.0;
 
-fn folk(c: Color) -> usize {
+/// The figure of somebody: in the colour they have chosen, else that of their
+/// place (`seat.…` in the theme file has the same ones).
+fn folk(g: &Guest) -> usize {
+    g.chosen.map_or(g.seat % 12, |(_, c)| nearest(c))
+}
+
+/// The figure whose colour is most like this one.
+fn nearest(c: Color) -> usize {
     let far = |f: &[u8; 3]| f.iter().zip(&c).map(|(a, b)| (i32::from(*a) - i32::from(*b)).pow(2)).sum::<i32>();
     (0..FOLK.len()).min_by_key(|i| far(&FOLK[*i])).unwrap_or(0)
 }
@@ -55,10 +66,10 @@ impl Ground {
     }
 
     /// Somebody at this screen, their number on the banner.
-    fn guest(&mut self, g: &Guest, theme: &Theme, x: f32, y: f32, k: f32) {
-        let color = g.color(theme);
-        self.stand(&format!("folk{}", folk(color)), x, y, k);
-        let [r, gr, b] = FOLK[folk(color)];
+    fn guest(&mut self, g: &Guest, x: f32, y: f32, k: f32) {
+        let n = folk(g);
+        self.stand(&format!("folk{n}"), x, y, k);
+        let [r, gr, b] = FOLK[n];
         let number = label(&(g.seat + 1).to_string()).role(Role::Note).tone(Tone::Is(ink_on([r, gr, b, 255]))).centered().lines(1);
         self.put(number.wide(), x + CLOTH.0 * k - 26.0, y + CLOTH.1 * k - 17.0, 52.0, 34.0);
     }
@@ -90,13 +101,13 @@ fn state(h: &House) -> Option<(Sign, Color)> {
 }
 
 /// The meeting place of the village, `w` by `h` units large.
-pub fn camp(p: &Party, theme: &Theme, w: f32, h: f32) -> Node {
+pub fn camp(p: &Party, w: f32, h: f32) -> Node {
     let mut g = Ground { w, h, kids: Vec::new() };
     let k = h / 266.0;
     if p.here.len() <= 4 && p.afar.is_empty() {
-        few(p, theme, &mut g, k);
+        few(p, &mut g, k);
     } else {
-        many(p, theme, &mut g, k);
+        many(p, &mut g, k);
     }
     whole(p, g)
 }
@@ -115,14 +126,15 @@ fn board(g: &mut Ground, text: &str, x: f32, y: f32, most: f32) {
 }
 
 /// Up to four, large and with their whole names, then a free place.
-fn few(p: &Party, theme: &Theme, g: &mut Ground, k: f32) {
-    let step = 150.0 * k;
-    let at = |i: usize| (74.0 * k + i as f32 * step, (150.0 + (i % 2) as f32 * 30.0) * k);
+fn few(p: &Party, g: &mut Ground, k: f32) {
+    // (the fire burns between the fourth and the fifth place)
+    let step = 140.0 * k;
+    let at = |i: usize| (104.0 * k + i as f32 * step, (150.0 + (i % 2) as f32 * 30.0) * k);
     let n = p.here.len();
     // whoever is in front is drawn last
     for even in [0, 1] {
         for (i, x) in p.here.iter().enumerate().filter(|x| x.0 % 2 == even) {
-            g.guest(x, theme, at(i).0, at(i).1, 1.34 * k);
+            g.guest(x, at(i).0, at(i).1, 1.34 * k);
         }
     }
     if n < p.places {
@@ -139,14 +151,14 @@ fn few(p: &Party, theme: &Theme, g: &mut Ground, k: f32) {
 }
 
 /// Twelve places in two rows that never move, and tents beside them.
-fn many(p: &Party, theme: &Theme, g: &mut Ground, k: f32) {
+fn many(p: &Party, g: &mut Ground, k: f32) {
     let (step, line) = (92.0 * k, 107.0 * k);
     let half = p.places.div_ceil(2).max(1);
     let at = |s: usize| ((48.0 * k) + (s % half) as f32 * step, 66.0 * k + (s / half) as f32 * line);
     for s in 0..p.places {
         let (x, y) = at(s);
         match p.at(s) {
-            Some(x_) => g.guest(x_, theme, x, y, k),
+            Some(x_) => g.guest(x_, x, y, k),
             None => g.stand("place", x, y, k),
         }
     }
@@ -183,12 +195,12 @@ fn many(p: &Party, theme: &Theme, g: &mut Ground, k: f32) {
 }
 
 /// One button for all of them, where there is no room for a place: a phone.
-pub fn banner(p: &Party, theme: &Theme, w: f32, h: f32) -> Node {
+pub fn banner(p: &Party, w: f32, h: f32) -> Node {
     let mut g = Ground { w, h, kids: Vec::new() };
     let k = (h / 190.0).min(1.7);
     let (x, y) = (62.0 * k, 104.0 * k);
     match p.here.first() {
-        Some(x_) => g.guest(x_, theme, x, y, k * 1.2),
+        Some(x_) => g.guest(x_, x, y, k * 1.2),
         None => g.stand("place", x, y, k * 1.2),
     }
     let left = 118.0 * k;
@@ -202,10 +214,53 @@ pub fn banner(p: &Party, theme: &Theme, w: f32, h: f32) -> Node {
     whole(p, g)
 }
 
+/// Where the places at the long table are in the picture of the inn
+/// (`art/menu/village/guests.py`).
+pub struct Table {
+    /// Above the heads.
+    pub top: f32,
+    /// The middle of the first stool, from one to the next.
+    first: f32,
+    step: f32,
+}
+
+pub const TABLE: Table = Table { top: 880.0, first: 454.0, step: 124.3 };
+
+/// Everybody at this screen (place and colour) at the table of the inn, which
+/// is drawn `k` as large as its picture: whoever is there sits with their back
+/// to us and wears their number.
+pub fn table(here: &[(usize, Color)], room: &Room, k: f32) -> Node {
+    let (w, h) = (SEATED.0 * k, SEATED.1 * k);
+    let mut g = Ground { w: room.w, h: room.h, kids: Vec::new() };
+    for s in 0..12 {
+        let x = (TABLE.first + s as f32 * TABLE.step) * k;
+        let who = here.iter().find(|p| p.0 == s);
+        let name = who.map_or("stool".to_string(), |p| format!("back{}", nearest(p.1)));
+        g.put(picture(&*format!("village.{name}"), w, h), x - w / 2.0, TABLE.top * k, w, h);
+        if let Some((_, c)) = who {
+            let [r, gr, b] = FOLK[nearest(*c)];
+            let number = label(&(s + 1).to_string()).role(Role::Note).tone(Tone::Is(ink_on([r, gr, b, 255]))).centered().lines(1);
+            g.put(number.wide(), x - 30.0, (TABLE.top + SEATED_BACK) * k - 17.0, 60.0, 34.0);
+        }
+    }
+    stack(g.kids).fill()
+}
+
 /// Somebody at this screen, for a row or a table.
-pub fn figure(g: &Guest, theme: &Theme, h: f32) -> Node {
+fn figure(g: &Guest, h: f32) -> Node {
     let k = h / CELL.1;
     let mut place = Ground { w: CELL.0 * k, h, kids: Vec::new() };
-    place.guest(g, theme, FOOT.0 * k, FOOT.1 * k, k);
+    place.guest(g, FOOT.0 * k, FOOT.1 * k, k);
     stack(place.kids).width(Len::Units(place.w)).height(Len::Units(h))
+}
+
+/// The usual area on a board, for windows without the village.
+pub fn area(p: &Party, w: f32, h: f32) -> Node {
+    let person = |g: &Guest, h: f32| if h < 40.0 { party::token(g, h) } else { figure(g, h.min(92.0)) };
+    let free = |s: usize, h: f32| party::empty(s, h);
+    let tent = |x: &House, h: f32| {
+        let n = x.name.chars().map(|c| c as usize).sum::<usize>() % 10;
+        picture(&*format!("village.tent{n}"), h * 1.15, h)
+    };
+    party::arrange(p, w, h, &Kit { figure: &person, free: &free, house: &tent, rim: 14.0, under: 0.0, ..Kit::default() })
 }

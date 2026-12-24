@@ -7,13 +7,14 @@ from PIL import Image
 scene, sheet, out, prefix, *more = sys.argv[1:]
 where, im, of = json.load(open(scene)), Image.open(sheet).convert("RGBA"), json.load(open(sheet[:-4] + ".json"))
 (C, D), (fx, fy), rows = of["cell"], of["foot"], [json.dumps(r) for r in of["rows"]]
+fit = where["scale"] / of["scale"]                         # the sheet is made for the largest scene
 near = lambda y: round(((y - 540) * 1.1106 / where["scale"] + 400) / 960 * 255) + 4
-total, done = 0, {}
+total, done = 0, set()
 
 
 def save(picture, name):
     global total
-    to = os.path.join(out, f"{prefix}{name}.webp")
+    to = os.path.join(out, f"{name}.webp")
     picture.save(to, quality=84, alpha_quality=90, method=6)
     total += os.path.getsize(to)
 
@@ -35,14 +36,14 @@ for m in where["movers"]:
         use = [rows.index(json.dumps([kind, move, h, team, size])) for h in there]
     else:
         use = [rows.index(json.dumps(m["row"]))]
-    key = tuple(use)
-    if key not in done:
+    strip_ = "mover" + "-".join(map(str, use))
+    if strip_ not in done:
         strip = Image.new("RGBA", (C * 12, D * len(use)))
         for j, r in enumerate(use):
             strip.paste(im.crop((0, r * D, C * 12, r * D + D)), (0, j * D))
-        done[key] = name
-        save(strip, name)
-    k = dict(picture=f"village.{prefix}{done[key]}", frames=12, size=f"{C} {D}", pin=f"{fx} {fy}", pictures=12)
+        done.add(strip_)
+        save(strip, strip_)
+    k = dict(picture=f"village.{strip_}", frames=12, size=f"{C * fit:.0f} {D * fit:.0f}", pin=f"{fx} {fy}", pictures=12)
     x, y = m["x"], m["y"]
     if m["go"]:
         long = m.get("stop", 170)
@@ -54,7 +55,7 @@ for m in where["movers"]:
     moving(name, **k)
 if more and more[0].endswith(".png"):
     ship = Image.open(more[0]).convert("RGBA")
-    save(ship, "ship")
+    save(ship, prefix + "ship")
     q = where["ship"]
     moving("ship", picture=f"village.{prefix}ship", size=f"{ship.width} {ship.height}", pin=f"{of['ship'][0]} {of['ship'][1]}", path=f"{q['x']},{q['y']},{near(q['y']) + 8}", bob="1.6 5.5")
 for n, (x, y, k) in enumerate(where.get("smoke", [])):

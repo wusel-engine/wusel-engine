@@ -175,6 +175,15 @@ bubble.shadow = 14
 bubble.pad_x = 12
 bubble.ink = fff3d6
 bubble.note = e2d3ae
+# (dark, for a name below somebody)
+page.fill = 1e1208cc
+page.radius = 9
+page.shadow = 0
+page.line = 0
+page.pad_x = 8
+page.pad_y = 0
+page.ink = fff3d6
+page.note = fff3d6
 groove.fill = 3a2412
 groove.radius = 99
 level.fill = 4f7a35
@@ -198,6 +207,29 @@ chosen.note = 5a412a
 down.fill = none
 down.ink = fff3d6
 down.note = ffe3b4
+
+# the colours a player can have in a match, so that a figure is the same in both
+seat.1 = f01515
+seat.2 = 453ed2
+seat.3 = 00c836
+seat.4 = faee00
+seat.5 = be4bff
+seat.6 = fda024
+seat.7 = 21c5b5
+seat.8 = e6ffff
+seat.9 = ff80be
+seat.10 = 925428
+seat.11 = a0de60
+seat.12 = 708090
+
+# with several people: a small flag for each on the upper edge of what they are at
+token.picture = village.token
+token.w = 29
+token.h = 30
+token.rise = 1
+token.along = 1
+token.row = 6
+token.number_y = 0.42
 
 sound.focus = wood-focus
 sound.press = wood-press
