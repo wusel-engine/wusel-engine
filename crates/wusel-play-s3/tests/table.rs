@@ -504,8 +504,9 @@ fn told_over_the_land() {
             desk.click(desk.at_control(0, |a| *a == aim));
             desk.mouse((760.0, 420.0));
             desk.wait(0.2);
-            assert_eq!(desk.table.place(0).dots.is_empty(), palette.is_none());
+            // (the sites are found for the picture)
             desk.draw(&format!("land-{what}-{i}"));
+            assert_eq!(desk.table.place(0).dots.is_empty(), palette.is_none());
         }
     }
 
