@@ -8,7 +8,7 @@
 
 use crate::{
     art::{self, Cut, Fade},
-    board::{self, Pieces, Stage},
+    board::{self, Ground, Pieces, Start},
 };
 use std::path::Path;
 use wusel_formats::gfx::GfxFile;
@@ -226,66 +226,20 @@ fn ring(from: &Image) -> Image {
     out
 }
 
-/// How the board lies on a screen.
-struct Board {
-    stage: Stage,
-    /// Units per pixel of the original.
-    z: f32,
-    /// Its width in those pixels, and where it begins, in units.
-    w: f32,
-    x: f32,
-    y: f32,
-    /// A screen on which every line counts.
-    low: bool,
+/// The board on a screen.
+fn ground(room: &Room) -> Ground {
+    // (the rocks above and below may leave a low one)
+    let mut b = Ground::new(room, (9.0, 13.0));
+    let (w, h) = (b.w, b.h);
+    b.repeated("iv.ground", (LEFT as f32, w - RIGHT as f32 + 60.0), TILE as f32, 0.0, h);
+    b.stretched("iv.left", 0.0, 0.0, LEFT as f32 + 1.0, h);
+    b.stretched("iv.right", w - RIGHT as f32, 0.0, RIGHT as f32, h);
+    b
 }
 
-impl Board {
-    fn new(room: &Room) -> Board {
-        let low = room.h < 820.0;
-        // there the rocks above and below may leave the screen
-        let cut = if low { (9.0, 13.0) } else { (0.0, 0.0) };
-        // (upright the board is stretched: it has to be wide enough for words)
-        let z = (room.screen.h / (600.0 - cut.0 - cut.1)).min(room.screen.w / 560.0);
-        let mut b = Board { stage: Stage::new(room), z, w: room.screen.w / z, x: room.screen.x, y: room.screen.y - cut.0 * z, low };
-        let high = (room.screen.h / z + cut.0 + cut.1).max(600.0);
-        let mut x = LEFT as f32;
-        while x < b.w - RIGHT as f32 + 60.0 {
-            b.ornament(space().look("iv.ground"), x, 0.0, TILE as f32 + 1.0, high);
-            x += TILE as f32;
-        }
-        b.ornament(space().look("iv.left"), 0.0, 0.0, LEFT as f32 + 1.0, high);
-        b.ornament(space().look("iv.right"), b.w - RIGHT as f32, 0.0, RIGHT as f32, high);
-        b
-    }
-
-    /// Places here are pixels of the original from its upper left.
-    fn piece(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
-        self.ornament(picture(id(name), 1.0, 1.0), x, y, w, h);
-    }
-
-    fn ornament(&mut self, n: Node, x: f32, y: f32, w: f32, h: f32) {
-        let z = self.z;
-        self.stage.ornament(n, self.x + x * z, self.y + y * z, w * z, h * z);
-    }
-
-    fn put(&mut self, n: Node, x: f32, y: f32, w: f32, h: f32) {
-        let z = self.z;
-        self.stage.put(n, self.x + x * z, self.y + y * z, w * z, h * z);
-    }
-
-    /// Something with two ends, so wide; `small`: of its size in the original.
-    fn in_three(&mut self, name: &str, (first, last): (u32, u32), x: f32, y: f32, w: f32, h: f32, small: f32) {
-        let (a, c) = (first as f32 * small, last as f32 * small);
-        // (the middle lies a little under both ends)
-        self.ornament(space().look(&format!("{name}-mid")), x + a - 0.4, y, w - a - c + 0.8, h);
-        self.piece(&format!("{name}-first"), x, y, a, h);
-        self.piece(&format!("{name}-last"), x + w - c, y, c, h);
-    }
-
-    fn figure(&mut self, name: &str) {
-        if let Some((_, _, c)) = FIGURES.iter().find(|f| f.0 == name) {
-            self.piece(name, c.0 as f32, c.1 as f32, c.2 as f32, c.3 as f32);
-        }
+fn stand(b: &mut Ground, name: &str) {
+    if let Some((_, _, c)) = FIGURES.iter().find(|f| f.0 == name) {
+        b.piece(name, c.0 as f32, c.1 as f32, c.2 as f32, c.3 as f32);
     }
 }
 
@@ -293,7 +247,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     if !board::has_a_ground(page) {
         return None;
     }
-    let mut b = Board::new(room);
+    let mut b = ground(room);
     if &*page.kind == "start" {
         return Some(start(page, room, b));
     }
@@ -311,7 +265,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         && !b.low
         && right - b.x - w * z >= enough
     {
-        b.figure(name);
+        stand(&mut b, name);
         left = b.x + w * z;
     }
 
@@ -363,66 +317,40 @@ fn figure(kind: &str) -> Option<(&'static str, f32)> {
 }
 
 /// The heroes, the name of the game, and its buttons one below the other.
-fn start(page: &Page, room: &Room, mut b: Board) -> Node {
+fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
     let z = b.z;
-    let mut all: Vec<&Item> = Vec::new();
-    let mut news = None;
-    let mut party = None;
-    for p in &page.parts {
-        match &p.body {
-            Body::Items(l) if p.slot == "news" => news = l.items.first(),
-            Body::Items(l) => all.extend(l.items.iter()),
-            Body::Party(p) => party = Some(p),
-            _ => {}
-        }
-    }
-    // as many next to each other as it takes, so that all can be seen
+    let s = Start::of(page);
     let high = (30.0 * z).max(room.finger).max(50.0);
     let gap = (5.0 * z).max(6.0);
     let broad = (161.0 * z).max(270.0);
     let from = b.y + z * if b.low { 104.0 } else { 122.0 };
-    let to = (b.y + z * 547.0).min(room.h);
-    let fit = (((to - from + gap) / (high + gap)).floor() as usize).max(1);
-    let columns = all.len().div_ceil(fit).max(1);
+    let to = (b.y + z * LOW).min(room.h);
     let right = (b.x + (b.w - 86.0) * z).min(room.w);
     let most = right - (b.x + SIDE * z).max(0.0);
-    let columns = columns.min((most / (broad + gap)).floor().max(1.0) as usize);
-    let wide = (broad + gap) * columns as f32 - gap;
+    let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
+    let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (most, to - from), dress);
     // the heroes are there if nothing would lie over them
     let free = (right - wide - b.x) / z;
     if free > 560.0 {
-        b.figure("iv.heroes");
+        stand(&mut b, "iv.heroes");
     }
     let logo = if b.low { 0.9 } else { 1.0 };
     let middle = (right - wide / 2.0 - b.x) / z;
     b.piece("iv.logo", middle - 75.5 * logo, if b.low { 30.0 } else { 43.0 }, 151.0 * logo, 66.0 * logo);
-
-    let button = |i: &&Item| {
-        let mut kids = vec![label(&i.name).lines(1).centered().wide()];
-        if let Some(p) = i.progress {
-            kids.push(progress(p).width(Len::Units(80.0)));
-        }
-        board::acts(i, press(i.id, row(kids)).plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button })).height(Len::Units(high))
-    };
-    let rows = all.len().div_ceil(columns);
-    let lines: Vec<Node> = all.chunks(rows.max(1)).map(|c| column(c.iter().map(button).collect()).gap(gap).wide()).collect();
-    let needed = (high + gap) * rows as f32 - gap;
-    let list = row(lines).gap(gap).align(Align::Start, Align::Start);
-    let list = if needed > to - from { scroll(page.id.at(1), list) } else { list };
-    b.stage.put(list, right - wide, from, wide, (to - from).min(needed));
+    b.stage.put(list, right - wide, from, wide, needed);
 
     // below the heroes: who is here, and what is new, as small as the game writes its version
     let mut below = Vec::new();
-    if let Some(p) = party {
-        below.push(party::arrange(p, (free * z - SIDE * z - 40.0).clamp(300.0, 620.0), 84.0, &Default::default()));
+    let room_there = (free * z - SIDE * z - 40.0).clamp(300.0, 620.0);
+    if let Some(p) = s.party {
+        below.push(party::arrange(p, room_there, 84.0, &Default::default()));
     }
-    if let Some(i) = news {
+    if let Some(i) = s.news {
         below.push(board::acts(i, press(i.id, label(&i.name).lines(1)).look("version")).own(Align::Start));
     }
     if !below.is_empty() {
-        let w = (free * z - SIDE * z - 40.0).clamp(300.0, 620.0);
-        let h = if party.is_some() { 170.0 } else { 0.0 } + if news.is_some() { high } else { 0.0 };
-        b.stage.put(column(below).gap(8.0).align(Align::Start, Align::End), (b.x + SIDE * z).max(0.0), to - h, w, h);
+        let h = if s.party.is_some() { 170.0 } else { 0.0 } + if s.news.is_some() { high } else { 0.0 };
+        b.stage.put(column(below).gap(8.0).align(Align::Start, Align::End), (b.x + SIDE * z).max(0.0), to - h, room_there, h);
     }
     b.stage.done()
 }

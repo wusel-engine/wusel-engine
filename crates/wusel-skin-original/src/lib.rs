@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The menus as the original games had them: every page of ours in the look of
-//! Settlers IV. Nothing of the games is in here: backgrounds, buttons and
+//! Settlers III or IV. Nothing of the games is in here: backgrounds, buttons and
 //! figures are cut out of the files of the player's own copy when the look is
 //! made ([`Skin::pictures`]), and pieces that repeat themselves make them as
 //! wide as any screen.
@@ -16,11 +16,12 @@
 //! |---|---|
 //! | [`art`] | cutting, joining and enlarging pictures |
 //! | [`board`] | what all games need: places on a page, the button of a page |
-//! | [`iv`] | Settlers IV |
+//! | [`iii`], [`iv`] | Settlers III and IV |
 #![forbid(unsafe_code)]
 
 pub mod art;
 pub mod board;
+pub mod iii;
 pub mod iv;
 
 use std::path::{Path, PathBuf};
@@ -29,7 +30,7 @@ use wusel_match::GameId;
 use wusel_ui::{node::Node, page::Page, screen::Room, skin::Skin, theme::Theme};
 
 /// The games whose menus are here.
-pub const GAMES: [GameId; 1] = [GameId::S4];
+pub const GAMES: [GameId; 2] = [GameId::S4, GameId::S3];
 
 pub struct Original {
     game: GameId,
@@ -48,6 +49,7 @@ impl Original {
     pub fn is_there(game: GameId, folder: &Path) -> bool {
         match game {
             GameId::S4 => iv::is_there(folder),
+            GameId::S3 => iii::is_there(folder),
             _ => false,
         }
     }
@@ -69,6 +71,7 @@ impl Original {
 pub fn theme_of(game: GameId) -> &'static str {
     match game {
         GameId::S4 => iv::THEME,
+        GameId::S3 => iii::THEME,
         _ => "",
     }
 }
@@ -77,6 +80,7 @@ pub fn theme_of(game: GameId) -> &'static str {
 pub fn preview(game: GameId, folder: &Path) -> Option<Image> {
     let made = match game {
         GameId::S4 => iv::preview(folder),
+        GameId::S3 => iii::preview(folder),
         _ => return None,
     };
     made.inspect_err(|e| log::info!("no picture of the menu of {game:?}: {e}")).ok()
@@ -85,6 +89,7 @@ pub fn preview(game: GameId, folder: &Path) -> Option<Image> {
 fn stretched(game: GameId) -> &'static [&'static str] {
     match game {
         GameId::S4 => &iv::STRETCHED,
+        GameId::S3 => &iii::STRETCHED,
         _ => &[],
     }
 }
@@ -97,13 +102,16 @@ impl Skin for Original {
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         match self.game {
             GameId::S4 => iv::arrange(page, room, &self.theme),
+            GameId::S3 => iii::arrange(page, room, &self.theme),
             _ => None,
         }
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
+        let german = self.language == "de";
         let made = match self.game {
-            GameId::S4 => iv::pictures(&self.folder, self.language == "de"),
+            GameId::S4 => iv::pictures(&self.folder, german),
+            GameId::S3 => iii::pictures(&self.folder, german),
             _ => Ok(Vec::new()),
         };
         made.unwrap_or_else(|e| {

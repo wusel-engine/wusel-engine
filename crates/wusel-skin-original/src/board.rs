@@ -79,6 +79,132 @@ impl Stage {
     }
 }
 
+/// A page of the original, 600 pixels high, on a screen: places are its pixels from the upper left.
+pub struct Ground {
+    pub stage: Stage,
+    /// Units per pixel of the original.
+    pub z: f32,
+    /// How large the screen is in those pixels.
+    pub w: f32,
+    pub h: f32,
+    /// Where it begins, in units.
+    pub x: f32,
+    pub y: f32,
+    /// A screen on which every line counts.
+    pub low: bool,
+}
+
+impl Ground {
+    /// `cut`: so many pixels above and below may leave a low screen.
+    pub fn new(room: &Room, cut: (f32, f32)) -> Ground {
+        let low = room.h < 820.0;
+        let cut = if low { cut } else { (0.0, 0.0) };
+        // (upright the page is stretched: it has to be wide enough for words)
+        let z = (room.screen.h / (600.0 - cut.0 - cut.1)).min(room.screen.w / 560.0);
+        let h = (room.screen.h / z + cut.0 + cut.1).max(600.0);
+        Ground { stage: Stage::new(room), z, w: room.screen.w / z, h, x: room.screen.x, y: room.screen.y - cut.0 * z, low }
+    }
+
+    pub fn piece(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
+        self.ornament(picture(id(name), 1.0, 1.0), x, y, w, h);
+    }
+
+    /// One of the pieces that may be stretched.
+    pub fn stretched(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32) {
+        self.ornament(space().look(name), x, y, w, h);
+    }
+
+    /// The same side by side, so wide each.
+    pub fn repeated(&mut self, name: &str, (from, to): (f32, f32), wide: f32, y: f32, h: f32) {
+        let mut x = from;
+        while x < to {
+            self.stretched(name, x, y, wide + 1.0, h);
+            x += wide;
+        }
+    }
+
+    pub fn ornament(&mut self, n: Node, x: f32, y: f32, w: f32, h: f32) {
+        let z = self.z;
+        self.stage.ornament(n, self.x + x * z, self.y + y * z, w * z, h * z);
+    }
+
+    pub fn put(&mut self, n: Node, x: f32, y: f32, w: f32, h: f32) {
+        let z = self.z;
+        self.stage.put(n, self.x + x * z, self.y + y * z, w * z, h * z);
+    }
+
+    /// Something with two ends, so wide; `small`: of its size in the original.
+    #[allow(clippy::too_many_arguments)]
+    pub fn in_three(&mut self, name: &str, (first, last): (u32, u32), x: f32, y: f32, w: f32, h: f32, small: f32) {
+        let (a, c) = (first as f32 * small, last as f32 * small);
+        // (the middle lies a little under both ends)
+        self.stretched(&format!("{name}-mid"), x + a - 0.4, y, w - a - c + 0.8, h);
+        self.piece(&format!("{name}-first"), x, y, a, h);
+        self.piece(&format!("{name}-last"), x + w - c, y, c, h);
+    }
+}
+
+/// What a start page has: its entries, and below or beside them who is here and what is new.
+pub struct Start<'a> {
+    pub all: Vec<&'a Item>,
+    pub news: Option<&'a Item>,
+    pub party: Option<&'a Party>,
+}
+
+impl<'a> Start<'a> {
+    pub fn of(page: &'a Page) -> Start<'a> {
+        let mut s = Start { all: Vec::new(), news: None, party: None };
+        for p in &page.parts {
+            match &p.body {
+                Body::Items(l) if p.slot == "news" => s.news = l.items.first(),
+                Body::Items(l) if p.slot == "main" => s.all.extend(l.items.iter()),
+                Body::Party(p) => s.party = Some(p),
+                _ => {}
+            }
+        }
+        s
+    }
+
+    /// The entries one below the other, each so large, in `room`: with as many columns as it
+    /// takes. `gap`: between them, and more of it between groups ([`starts_a_group`]). The answer: how large
+    /// all of that is.
+    pub fn entries(&self, id: Id, (broad, high): (f32, f32), gap: (f32, f32), room: (f32, f32), dress: impl Fn(&Item, Node) -> Node) -> (Node, f32, f32) {
+        let tall = |all: &[&Item], group: f32| {
+            let groups = all.iter().skip(1).filter(|i| starts_a_group(i)).count();
+            (high + gap.0) * all.len() as f32 - gap.0 + groups as f32 * group
+        };
+        // the gaps between groups are the first that go
+        let group = if tall(&self.all, gap.1) <= room.1 { gap.1 } else { 0.0 };
+        let fit = (((room.1 + gap.0) / (high + gap.0)).floor() as usize).max(1);
+        let columns = if group > 0.0 { 1 } else { self.all.len().div_ceil(fit).max(1) };
+        let columns = columns.min(((room.0 + gap.0) / (broad + gap.0)).floor().max(1.0) as usize);
+        let rows = self.all.len().div_ceil(columns).max(1);
+        let mut lines = Vec::new();
+        for some in self.all.chunks(rows) {
+            let mut kids = Vec::new();
+            for (n, i) in some.iter().enumerate() {
+                if n > 0 && group > 0.0 && starts_a_group(i) {
+                    kids.push(space().height(Len::Units(group - gap.0)));
+                }
+                let mut name = vec![label(&i.name).lines(1).centered().wide()];
+                name.extend(i.progress.map(|p| progress(p).width(Len::Units(80.0))));
+                kids.push(acts(i, dress(i, press(i.id, row(name)))).height(Len::Units(high)));
+            }
+            lines.push(column(kids).gap(gap.0).wide());
+        }
+        let w = (broad + gap.0) * columns as f32 - gap.0;
+        let h = if columns == 1 { tall(&self.all, group) } else { (high + gap.0) * rows as f32 - gap.0 };
+        let list = row(lines).gap(gap.0).align(Align::Start, Align::Start);
+        (if h > room.1 + 0.5 { scroll(id, list) } else { list }, w, h.min(room.1))
+    }
+}
+
+/// The original menus have some air above these: playing with others, loading, all the rest, the
+/// way out.
+pub fn starts_a_group(i: &Item) -> bool {
+    ["online", "saves", "options", "quit"].iter().any(|n| i.id == id(n))
+}
+
 /// About as wide as this is in letters of that kind.
 pub fn wide(s: &str, role: Role, theme: &Theme) -> f32 {
     let size = theme.texts[role as usize].size;

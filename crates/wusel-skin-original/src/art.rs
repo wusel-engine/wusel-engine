@@ -121,6 +121,67 @@ pub fn grey(i: &Image) -> Image {
     out
 }
 
+/// The same everywhere as bright as on the average, for patterns that repeat themselves: what
+/// is larger than this many pixels is levelled.
+pub fn even(i: &Image, over: u32) -> Image {
+    let (w, h) = (i.w as usize, i.h as usize);
+    let mut out = i.clone();
+    if w == 0 || h == 0 {
+        return out;
+    }
+    for c in 0..3 {
+        // sums of everything above and to the left
+        let mut sums = vec![0u64; (w + 1) * (h + 1)];
+        for y in 0..h {
+            let mut line = 0;
+            for x in 0..w {
+                line += u64::from(i.rgba[(y * w + x) * 4 + c]);
+                sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + line;
+            }
+        }
+        let mean = |x0: usize, y0: usize, x1: usize, y1: usize| {
+            let at = |x: usize, y: usize| sums[y * (w + 1) + x];
+            (at(x1, y1) + at(x0, y0) - at(x0, y1) - at(x1, y0)) as f32 / ((x1 - x0) * (y1 - y0)) as f32
+        };
+        let (all, r) = (mean(0, 0, w, h), over as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let here = mean(x.saturating_sub(r), y.saturating_sub(r), (x + r + 1).min(w), (y + r + 1).min(h));
+                let p = &mut out.rgba[(y * w + x) * 4 + c];
+                *p = (f32::from(*p) * all / here.max(1.0)).round().min(255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// A part of a picture that goes on in itself on all sides: what follows it there (so many
+/// pixels to the right and below) passes over into its beginning.
+pub fn endless(i: &Image, c: Cut, (over_x, over_y): (u32, u32)) -> Image {
+    let Cut(x, y, w, h) = c;
+    let mut across = empty(w, h + over_y);
+    lay(&mut across, i, Cut(x, y, w, h + over_y), (0, 0), Fade::NONE);
+    if over_x > 0 {
+        lay(&mut across, i, Cut(x + w as i32, y, over_x, h + over_y), (0, 0), Fade { right: over_x, ..Fade::NONE });
+    }
+    let mut out = crop(&across, Cut(0, 0, w, h));
+    if over_y > 0 {
+        lay(&mut out, &across, Cut(0, h as i32, w, over_y), (0, 0), Fade { bottom: over_y, ..Fade::NONE });
+    }
+    out
+}
+
+/// Lying on its left side.
+pub fn turned(i: &Image) -> Image {
+    let mut out = empty(i.h, i.w);
+    for y in 0..i.h as i32 {
+        for x in 0..i.w as i32 {
+            set(&mut out, y, i.w as i32 - 1 - x, pixel(i, x, y));
+        }
+    }
+    out
+}
+
 /// Pictures of the same size side by side.
 pub fn beside(all: &[&Image]) -> Image {
     let mut out = empty(all.iter().map(|i| i.w).sum(), all.iter().map(|i| i.h).max().unwrap_or(0));
@@ -220,5 +281,36 @@ mod tests {
         assert!(to.rgba[0] < 20 && to.rgba[36] > 180);
         let alone = faded(plain(10, 1, [200, 200, 200, 255]), Fade { right: 10, ..Fade::NONE });
         assert!(alone.rgba[3] > 230 && alone.rgba[39] < 20 && alone.rgba[36] == 200);
+    }
+
+    #[test]
+    fn light_and_shade_are_levelled() {
+        let mut i = plain(60, 20, [100, 100, 100, 255]);
+        for x in 0..60 {
+            for y in 0..20 {
+                set(&mut i, x, y, [40 + 2 * x as u8, 90, 60, 255]);
+            }
+        }
+        let e = even(&i, 6);
+        let (a, b) = (pixel(&e, 15, 10)[0], pixel(&e, 45, 10)[0]);
+        assert!(a.abs_diff(b) < 4, "{a} {b}");
+        assert_eq!(pixel(&e, 30, 10)[1..], [90, 60, 255]);
+    }
+
+    #[test]
+    fn an_endless_picture_has_no_seam() {
+        let mut i = empty(40, 40);
+        for x in 0..40 {
+            for y in 0..40 {
+                set(&mut i, x, y, [(x * 5) as u8, (y * 5) as u8, 0, 255]);
+            }
+        }
+        let e = endless(&i, Cut(0, 0, 28, 28), (12, 12));
+        assert_eq!((e.w, e.h), (28, 28));
+        // the first pixel is what follows the last one
+        let (last, first) = (pixel(&e, 27, 20), pixel(&e, 0, 20));
+        assert!(last[0].abs_diff(first[0]) < 12, "{last:?} {first:?}");
+        let (last, first) = (pixel(&e, 20, 27), pixel(&e, 20, 0));
+        assert!(last[1].abs_diff(first[1]) < 12, "{last:?} {first:?}");
     }
 }
