@@ -10,8 +10,8 @@ use wusel_input::device::PadButton as B;
 use wusel_ui::{node::id, screen::Screen, text::Fonts};
 
 thread_local! {
-    /// Tiny pictures: nobody looks at them here.
-    static KEPT: (Rc<Watched>, Fonts) = (Rc::new(Watched::new(0.06)), fonts());
+    /// Nobody looks at the pictures here.
+    static KEPT: (Rc<Watched>, Fonts) = (Rc::new(Watched::blind(0.06)), fonts());
 }
 
 fn desk(language: &str, screen: Screen, scene: &str, pad: bool) -> Desk {

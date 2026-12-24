@@ -7,7 +7,7 @@ mod desk;
 mod looks;
 
 use desk::{Desk, screens};
-use looks::{LOOKS, wear};
+use looks::{LOOKS, wear_all};
 use std::time::Instant;
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample};
@@ -38,11 +38,12 @@ fn sizes() -> [(&'static str, Screen); 2] {
 /// On every page, up and down in its lists.
 #[test]
 fn a_walk_through_all_pages() {
+    desk::WITH_PICTURES.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut wrong = Vec::new();
     for (size, screen) in sizes() {
         for look in LOOKS {
             let mut d = Desk::new("night", "en", screen, sample::full());
-            wear(&mut d, look, "en");
+            wear_all(&mut d, look, "en");
             d.plug_pad(1);
             let mut most = 0;
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {

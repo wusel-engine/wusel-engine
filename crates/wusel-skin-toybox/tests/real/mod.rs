@@ -2,7 +2,7 @@
 //! for the tests and for the program that makes pictures.
 #![allow(dead_code)]
 
-use std::{borrow::Cow, cell::RefCell, path::Path, rc::Rc};
+use std::{borrow::Cow, cell::RefCell, path::Path, rc::Rc, sync::OnceLock};
 use wusel_input::{
     action::Actions,
     bindings::Bindings,
@@ -15,9 +15,10 @@ use wusel_input::{
 use wusel_menu::{KINDS, Menu, sample, usual, words::Say, world::World};
 use wusel_skin_toybox::Toybox;
 use wusel_ui::{
-    draw::State,
+    draw::{Pic, State},
     geom::{Rect, Sides},
     node::{Node, id, space},
+    packed::{self, Picture},
     page::Page,
     screen::{Room, Screen},
     skin::{Go, Skin},
@@ -29,12 +30,21 @@ use wusel_ui::{
 
 pub const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
 
-/// The skin, and what its arrangements have left out.
-pub struct Watched(pub Toybox, RefCell<Vec<String>>, RefCell<Node>);
+/// The skin, and what its arrangements have left out; at last the sizes of its pictures, where
+/// nobody looks at them.
+pub struct Watched(pub Toybox, RefCell<Vec<String>>, RefCell<Node>, Option<Vec<(Pic, u32, u32)>>);
 
 impl Watched {
     pub fn new(detail: f32) -> Watched {
-        Watched(Toybox::new("Wusel Engine", detail), Default::default(), RefCell::new(space()))
+        Watched(Toybox::new("Wusel Engine", detail), Default::default(), RefCell::new(space()), None)
+    }
+
+    /// Its pictures are drawn once, and only their sizes are known then.
+    pub fn blind(detail: f32) -> Watched {
+        static SIZES: OnceLock<Vec<(Pic, u32, u32)>> = OnceLock::new();
+        let new = Watched::new(detail);
+        let sizes = SIZES.get_or_init(|| new.0.pictures().into_iter().map(|(name, i)| (id(&name), i.w, i.h)).collect());
+        Watched(new.0, new.1, new.2, Some(sizes.clone()))
     }
 }
 
@@ -67,6 +77,11 @@ impl Skin for Watched {
 
     fn pictures(&self) -> Vec<(String, Image)> {
         self.0.pictures()
+    }
+
+    fn packed(&self) -> Vec<(Pic, Picture)> {
+        let Some(sizes) = &self.3 else { return packed::all(&self.pictures(), 4) };
+        sizes.iter().map(|(pic, w, h)| (*pic, Picture::kept(*w, *h, Vec::new()).expect("a size"))).collect()
     }
 }
 

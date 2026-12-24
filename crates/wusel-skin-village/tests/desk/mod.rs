@@ -37,6 +37,8 @@ use wusel_ui::{
 
 thread_local! {
     static FONTS: Fonts = load_fonts();
+    /// One for all desks of a thread.
+    static BLIND: Rc<Blind> = Rc::new(Blind(Village::new()));
 }
 
 /// The files are there once for all threads.
@@ -125,7 +127,7 @@ pub struct Desk {
 impl Desk {
     /// `seen`: with its pictures; without them only their sizes are known.
     pub fn new(seen: bool, language: &str, screen: Screen, world: World) -> Desk {
-        let skin: Rc<dyn Skin> = if seen { Rc::new(Village::new()) } else { Rc::new(Blind(Village::new())) };
+        let skin: Rc<dyn Skin> = if seen { Rc::new(Village::new()) } else { BLIND.with(|b| b.clone()) };
         Desk::with(skin, seen, language, screen, world)
     }
 

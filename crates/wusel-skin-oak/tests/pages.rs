@@ -12,7 +12,7 @@ mod desk;
 #[allow(dead_code)]
 mod words;
 
-use desk::{Blind, Desk, every_one, screens};
+use desk::{Blind, Desk, blind, every_one, screens};
 use std::{
     rc::Rc,
     time::{Duration, Instant},
@@ -46,7 +46,7 @@ fn sizes() -> Vec<(&'static str, Screen)> {
 }
 
 fn desk(language: &str, screen: Screen) -> Desk {
-    Desk::new(Rc::new(Blind(Oak::new())), language, screen)
+    Desk::new(blind(), language, screen)
 }
 
 /// Every size: every page and language.

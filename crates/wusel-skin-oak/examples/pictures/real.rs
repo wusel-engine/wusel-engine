@@ -2,7 +2,7 @@
 //! The pages of the menu, with its made-up world, in this skin: at a desk with
 //! simulated devices and a client that answers at once.
 
-use super::desk::{Blind, FONTS, map_picture, sizes};
+use super::desk::{FONTS, blind, map_picture, sizes};
 use std::rc::Rc;
 use wusel_input::{
     action::Actions,
@@ -14,7 +14,6 @@ use wusel_input::{
     key::Key,
     draw::Image,
 };
-use wusel_skin_oak::Oak;
 use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
@@ -42,7 +41,7 @@ pub struct Desk {
 impl Desk {
     /// `skin`: to be seen; without one nobody looks.
     pub fn new(skin: Option<Rc<dyn Skin>>, language: &str, screen: Screen, world: World) -> Desk {
-        let skin = skin.unwrap_or_else(|| Rc::new(Blind(Oak::new())));
+        let skin = skin.unwrap_or_else(blind);
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         let mut ui = Ui::new(Rc::new(Usual(skin.clone(), None)), FONTS.with(|f| f.clone()), screen);
         sizes(&mut ui);

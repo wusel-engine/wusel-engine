@@ -130,6 +130,10 @@ pub fn walk(p: &mut Person, scene: &str) {
             p.choose(id("tribe:0"), 0);
         }
         "random" => {
+            if p.drawn.is_some() {
+                let small = recipe(p);
+                p.desk.set_recipe(small);
+            }
             tab(p, 5);
             p.choose(id("random"), 0);
             ready(p);
@@ -153,11 +157,17 @@ pub fn walk(p: &mut Person, scene: &str) {
         s if s.starts_with("sketch") || s == "four" => {
             // small maps: five are made on the way to the last page
             let game = p.desk.doc().ground();
-            let mut recipe = Recipe::new(game, "first");
-            recipe.set("size", p.sides[usize::from(game.has_rings())]).unwrap();
-            p.desk.begin_sketch(recipe, false);
+            let known = p.drawn.as_ref().and_then(|d| d.borrow().iter().find(|r| r.game() == game).cloned());
+            let draws = known.is_none() || s == "sketch";
+            let first = known.filter(|_| !draws).unwrap_or_else(|| recipe(p));
+            p.desk.begin_sketch(first, false);
             p.wait(0.5);
-            scribble(p, small);
+            if draws {
+                scribble(p, small);
+                if let (Some(d), Some(r)) = (&p.drawn, p.desk.recipe()) {
+                    d.borrow_mut().push(r.clone());
+                }
+            }
             match s {
                 "sketch-starts" => {
                     p.key(Key::Digit4);
@@ -204,6 +214,20 @@ pub fn walk(p: &mut Person, scene: &str) {
         _ => {}
     }
     p.wait(0.5);
+}
+
+/// For a small random map of the game that is open.
+fn recipe(p: &Person) -> Recipe {
+    let game = p.desk.doc().ground();
+    let mut r = Recipe::new(game, "first");
+    let side = match (game.has_rings(), p.drawn.is_some()) {
+        (false, false) => 96,
+        (false, true) => 64,
+        (true, false) => 256,
+        (true, true) => 128,
+    };
+    r.set("size", side).unwrap();
+    r
 }
 
 /// Land with a mountain, a wood and a river, as somebody draws it in a hurry.

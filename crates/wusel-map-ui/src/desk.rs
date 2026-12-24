@@ -1360,6 +1360,11 @@ impl Desk {
         self.recipe.as_deref()
     }
 
+    /// The next random map is made from this one.
+    pub fn set_recipe(&mut self, recipe: wusel_mapgen::Recipe) {
+        self.recipe = Some(Box::new(recipe));
+    }
+
     /// The sheet as it was left, or a new one.
     pub(crate) fn open_sheet(&mut self) {
         self.finish();

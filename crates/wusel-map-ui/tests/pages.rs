@@ -11,9 +11,10 @@ mod scenes;
 
 use person::{LANGUAGES, Person, island, screens, skin};
 use scenes::{SCENES, walk};
-use std::{collections::HashMap, rc::Rc, sync::Mutex};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Mutex};
 use wusel_input::key::Key;
 use wusel_map::doc::Game;
+use wusel_mapgen::Recipe;
 use wusel_menu::usual::Usual;
 use wusel_ui::{draw::Pic, node::id, packed::Picture, screen::Screen, skin::Skin};
 
@@ -37,6 +38,7 @@ fn blind(name: &'static str, (size, screen): (&'static str, Screen)) -> Rc<dyn S
 fn look(name: &'static str, languages: std::ops::Range<usize>) {
     let folder = std::env::temp_dir().join(format!("wusel-map-ui-{}-pages-{name}-{}", std::process::id(), languages.start));
     let mut bad = Vec::new();
+    let drawn: Rc<RefCell<Vec<Recipe>>> = Rc::default();
     let skins: Vec<_> = screens().into_iter().map(|s| blind(name, s)).collect();
     for language in &LANGUAGES[languages] {
         for ((size, screen), skin) in screens().into_iter().zip(&skins) {
@@ -44,7 +46,7 @@ fn look(name: &'static str, languages: std::ops::Range<usize>) {
             let mut p = Person::with(skin.clone(), language, screen, island(Game::S4, 64), &folder);
             p.step = 0.05;
             // (of the random maps only the pages are looked at)
-            p.sides = [64, 128];
+            p.drawn = Some(drawn.clone());
             for scene in SCENES {
                 // each game has pages of its own; which one is tried where changes
                 let games = [Game::S4, Game::S4, Game::S2, Game::S3];

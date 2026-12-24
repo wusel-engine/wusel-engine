@@ -4,6 +4,7 @@
 //! for the pictures and the tests.
 
 use std::{
+    cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -23,6 +24,7 @@ use wusel_map_ui::{
     Desk, Out, With, Words,
     canvas::{Canvas, plain::Plain},
 };
+use wusel_mapgen::Recipe;
 use wusel_menu::usual::Usual;
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
@@ -103,8 +105,9 @@ pub struct Person {
     pub words: Words,
     /// Seconds from one picture to the next.
     pub step: f64,
-    /// The side of the random maps they have made: in Settlers II and in the others.
-    pub sides: [i32; 2],
+    /// Set where nobody looks at random maps: they are small, and what was drawn for one of them
+    /// is kept here and taken again.
+    pub drawn: Option<Rc<RefCell<Vec<Recipe>>>>,
     pub desk: Desk,
     pub now: f64,
     pub screen: Screen,
@@ -150,7 +153,7 @@ impl Person {
             ..With::new(skin, FORMAT, canvas)
         };
         let words = Words::new(language, Rc::new(|_| None));
-        let mut p = Person { words, step: 1.0 / 60.0, sides: [96, 256], desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
+        let mut p = Person { words, step: 1.0 / 60.0, drawn: None, desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
         p.wait(0.5);
         p
     }

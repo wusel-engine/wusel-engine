@@ -15,6 +15,7 @@ use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
 use wusel_ui::{
     draw::Pic,
+    files::Large,
     node::{Id, Node},
     page::Page,
     screen::Room,
@@ -85,8 +86,16 @@ thread_local! {
     ];
 }
 
-/// Puts on a look and speaks a language.
+/// Puts on a look and speaks a language. Nobody looks at its large pictures: they count as read.
 pub fn wear(d: &mut Desk, look: &str, language: &str) {
+    wear_all(d, look, language);
+    for (name, _) in d.skin.files() {
+        d.ui.give(&name, Large { w: 1, h: 1, levels: Vec::new() });
+    }
+}
+
+/// The same, and what is in its files is read when it is seen.
+pub fn wear_all(d: &mut Desk, look: &str, language: &str) {
     if let Some(n) = LOOKS[2..].iter().position(|l| *l == look) {
         d.skin = OURS.with(|o| o[n].clone());
         d.ui.wear(d.skin.clone());

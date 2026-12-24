@@ -59,6 +59,14 @@ pub fn sizes(ui: &mut Ui) {
 /// The skin without the work of drawing its pictures: nobody looks.
 pub struct Blind(pub Oak);
 
+/// One for all desks of a thread.
+pub fn blind() -> Rc<dyn Skin> {
+    thread_local! {
+        static SKIN: Rc<Blind> = Rc::new(Blind(Oak::new()));
+    }
+    SKIN.with(|s| s.clone())
+}
+
 impl Skin for Blind {
     fn theme(&self) -> &wusel_ui::theme::Theme {
         self.0.theme()
