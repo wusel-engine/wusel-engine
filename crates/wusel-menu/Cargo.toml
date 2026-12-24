@@ -7,6 +7,7 @@ description = "Content and behaviour of every page outside a match, once for all
 
 [dependencies]
 wusel-catalog = { path = "../wusel-catalog" }
+wusel-chains = { path = "../wusel-chains" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-input = { path = "../wusel-input", default-features = false }
 wusel-match = { path = "../wusel-match" }

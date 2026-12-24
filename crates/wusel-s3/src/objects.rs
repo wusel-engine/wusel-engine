@@ -161,9 +161,16 @@ impl World<'_> {
     pub fn put_sign(&mut self, p: Pos) {
         let (resource, amount) = self.g.resource(p);
         let amount = amount.min(MAX_RESOURCE);
+        let sign = Object::Sign { resource, amount };
+        if self.s.options.signs_stay {
+            if let Some(tile) = self.tile(p) {
+                self.s.objects.things.add(tile, sign);
+            }
+            return;
+        }
         // four to nine minutes
         let duration = 240_000 + self.s.rng.below(300_000);
-        self.put_for(p, Object::Sign { resource, amount }, duration);
+        self.put_for(p, sign, duration);
     }
 
     pub fn remove_signs(&mut self, p: Pos) {

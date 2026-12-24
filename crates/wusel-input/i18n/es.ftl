@@ -58,6 +58,7 @@ action-match-zoom-in = Acercar
 action-match-zoom-out = Alejar
 action-match-zoom-reset = Zoom normal
 action-match-switch-look = Otros gráficos y vuelta
+action-match-chains = Cadenas de producción
 
 # Match: orders
 action-match-select = Elegir, trazar un marco
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Mismo tipo: parar o seguir
 action-match-demolish = Derribar
 action-match-work-area = Fijar el área de trabajo
 action-match-all-work-areas = Todas las áreas de trabajo
+action-match-all-signs = Todas las señales y alcances
 action-match-building-sites = Ver dónde se puede construir
 action-match-repeat-building = Construir otro igual
 

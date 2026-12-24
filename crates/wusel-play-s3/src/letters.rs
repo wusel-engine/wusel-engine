@@ -12,6 +12,7 @@
 use crate::names;
 use crate::words::Word;
 use serde::{Deserialize, Serialize};
+use wusel_players::marks::{self, ATTACK_LASTS, Mark};
 use wusel_s3::building::status::Idle;
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::{Arm, BuildingKind, Good, MovableKind, Resource};
@@ -185,6 +186,17 @@ pub struct Letters {
 impl Letters {
     pub fn list(&self) -> &[Letter] {
         &self.list
+    }
+
+    /// Where the player has been attacked just now, for the small map.
+    pub fn attacks(&self, now: u32) -> impl Iterator<Item = Mark> + '_ {
+        use News::{Attacked, BuildingAttacked, DonkeyAttacked, ShipAttacked};
+        self.list.iter().rev().filter_map(move |l| {
+            let is_attack = matches!(l.news, Attacked | BuildingAttacked | DonkeyAttacked | ShipAttacked);
+            let age = now.checked_sub(l.time)? as f32 / 1000.0;
+            let at = l.at.filter(|_| is_attack && age < ATTACK_LASTS)?;
+            Some(Mark { at, color: marks::ATTACK, age })
+        })
     }
 
     /// Those that are at least as important as `least`.
@@ -403,6 +415,19 @@ mod tests {
         assert_eq!(letters.messages(0).len(), 2);
         assert_eq!(letters.messages(9).len(), 1);
         assert_eq!(letters.messages(0)[0].text, Words::Game(212, vec![]));
+    }
+
+    #[test]
+    fn attacks_are_marked_for_a_while() {
+        let mut letters = Letters::default();
+        letters.write(1_000, News::Attacked, Some(Pos::new(3, 9)));
+        letters.write(2_000, News::NewPriest, Some(Pos::new(4, 9)));
+        letters.write(20_000, News::ShipAttacked, Some(Pos::new(5, 9)));
+        let at = |now: u32| letters.attacks(now).map(|m| (m.at, m.age)).collect::<Vec<_>>();
+        assert_eq!(at(21_000), [((5, 9), 1.0), ((3, 9), 20.0)]);
+        assert_eq!(at(31_000), [((5, 9), 11.0)]);
+        // a savegame from before it
+        assert_eq!(at(500), []);
     }
 
     #[test]
