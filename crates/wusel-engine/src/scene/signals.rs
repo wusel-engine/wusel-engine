@@ -139,7 +139,7 @@ impl Scene {
             Some(to_screen(&self.camera, w, h, at))
         };
         let all = self.signs.all.of(m, viewer).map(|s| (s, spot(s)));
-        pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32));
+        pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32), 0.0);
     }
 
     /// On the small map, under its frame.

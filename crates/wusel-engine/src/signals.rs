@@ -227,15 +227,15 @@ const PIN: f32 = 2.6;
 const TIP: f32 = 0.95;
 
 /// How a signal looks in a view. `at`: its place in the window; `open`: the part of the window
-/// where the view's land is seen; `k`: 1 for a small window; `edge_used`: where others are at the
-/// edge.
-fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32, edge_used: &mut Vec<[f32; 2]>) -> Vec<Stamp> {
+/// where the view's land is seen; `k`: 1 for a small window; `lines`: so high are the
+/// messages at the upper edge; `edge_used`: where others are at the edge.
+fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32, lines: f32, edge_used: &mut Vec<[f32; 2]>) -> Vec<Stamp> {
     let size = 30.0 * k;
     let fade = ((STAY - s.age) / FADE).clamp(0.0, 1.0);
     let tint = |[r, g, b]: [u8; 3], a: f32| [r, g, b, (255.0 * a * fade) as u8];
     let square = |c: [f32; 2], size: f32| [c[0] - size / 2.0, c[1] - size / 2.0, size, size];
     let edge = size * 1.1;
-    let [x0, y0] = [open[0] + edge, open[1] + edge];
+    let [x0, y0] = [open[0] + edge, open[1] + edge + lines];
     let [x1, y1] = [(open[0] + open[2] - edge).max(x0), (open[1] + open[3] - edge).max(y0)];
     let seen = at[0] >= open[0] && at[0] < open[0] + open[2] && at[1] >= open[1] && at[1] < open[1] + open[3];
     let mut out = Vec::new();
@@ -256,7 +256,7 @@ fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32, edge_used: &mut Vec<[f
         out.push(Stamp(PINS + WAYS / 4, square(middle, size * PIN), tint(s.color, 1.0)));
         middle
     } else {
-        let to = [open[0] + open[2] / 2.0, open[1] + open[3] / 2.0];
+        let to = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
         let (dx, dy) = (at[0] - to[0], at[1] - to[1]);
         // where the way there leaves the view
         let reach = |d: f32, half: f32| if d == 0.0 { f32::INFINITY } else { half / d.abs() };
@@ -285,6 +285,9 @@ fn beside(at: [f32; 2], [x0, y0, x1, y1]: [f32; 4], gap: f32, used: &[[f32; 2]])
     places.find(is_free).unwrap_or(at)
 }
 
+/// The other games than Settlers IV have their messages at the upper edge.
+const LINES: f32 = 45.0;
+
 /// How much larger everything is in a view of this height.
 pub fn scale(height: f32) -> f32 {
     (height / 800.0).clamp(0.8, 3.0)
@@ -311,10 +314,10 @@ impl Pictures {
     }
 
     /// Into the interface of a view: signals, and where their places are in the window.
-    pub fn draw<'a>(&self, batch: &mut Batch, all: impl Iterator<Item = (&'a Seen, Option<[f32; 2]>)>, open: [f32; 4], k: f32) {
+    pub fn draw<'a>(&self, batch: &mut Batch, all: impl Iterator<Item = (&'a Seen, Option<[f32; 2]>)>, open: [f32; 4], k: f32, lines: f32) {
         let mut edge_used = Vec::new();
         for (s, at) in all {
-            for Stamp(n, rect, tint) in at.map(|at| stamps(s, at, open, k, &mut edge_used)).unwrap_or_default() {
+            for Stamp(n, rect, tint) in at.map(|at| stamps(s, at, open, k, lines, &mut edge_used)).unwrap_or_default() {
                 batch.push_rect(&self.0[n], rect, tint);
             }
         }
@@ -556,7 +559,8 @@ impl Paint {
             if let Some(b) = buttons.get(i).filter(|_| e.button) {
                 self.pictures.draw_button(&mut self.batch, b, e.open);
             }
-            self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, scale(e.height));
+            let k = scale(e.height);
+            self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, k, LINES * k);
         }
         if self.batch.is_empty() {
             return;
@@ -593,13 +597,13 @@ mod tests {
     #[test]
     fn at_the_place_or_at_the_edge() {
         let open = [100.0, 0.0, 800.0, 600.0];
-        let here = stamps(&seen(3.0), [400.0, 300.0], open, 1.0, &mut Vec::new());
+        let here = stamps(&seen(3.0), [400.0, 300.0], open, 1.0, 0.0, &mut Vec::new());
         let pin = here.iter().find(|s| s.0 >= PINS).unwrap();
         assert_eq!(pin.0, PINS + WAYS / 4, "it points down");
         assert!((pin.1[0] + pin.1[2] / 2.0 - 400.0).abs() < 0.5);
         assert!(here.iter().any(|s| s.0 == RING));
         for (at, way) in [([5000.0, 300.0], 0), ([500.0, 9000.0], WAYS / 4), ([-900.0, 300.0], WAYS / 2), ([500.0, -9.0], WAYS * 3 / 4)] {
-            let there = stamps(&seen(3.0), at, open, 1.0, &mut Vec::new());
+            let there = stamps(&seen(3.0), at, open, 1.0, 0.0, &mut Vec::new());
             assert_eq!(there[0].0, PINS + way, "{at:?}");
             assert!(there.iter().all(|s| s.0 != RING));
             let [x, y, w, h] = there[1].1;
@@ -614,7 +618,7 @@ mod tests {
         for at in [[5000.0, 300.0], [400.0, 9000.0], [5000.0, 4000.0], [-900.0, -800.0]] {
             let mut used = Vec::new();
             for _ in 0..5 {
-                stamps(&seen(3.0), at, open, 1.0, &mut used);
+                stamps(&seen(3.0), at, open, 1.0, 0.0, &mut used);
             }
             for (n, a) in used.iter().enumerate() {
                 assert!(a[0] >= 0.0 && a[0] <= open[2] && a[1] >= 0.0 && a[1] <= open[3]);
@@ -625,7 +629,7 @@ mod tests {
 
     #[test]
     fn it_fades_away() {
-        let alpha = |age| stamps(&seen(age), [400.0, 300.0], [0.0, 0.0, 800.0, 600.0], 1.0, &mut Vec::new()).last().unwrap().2[3];
+        let alpha = |age| stamps(&seen(age), [400.0, 300.0], [0.0, 0.0, 800.0, 600.0], 1.0, 0.0, &mut Vec::new()).last().unwrap().2[3];
         assert_eq!((alpha(1.0), alpha(STAY)), (255, 0));
     }
 
