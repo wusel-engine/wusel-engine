@@ -6,6 +6,22 @@
 use crate::gpu::Gpu;
 use std::collections::BTreeMap;
 
+/// Before anything else. What is larger than half a megabyte (pictures, files) has pages
+/// of its own that go back when it is freed. Otherwise the C library learns from the first
+/// large picture to put all others between the small things, where they leave holes: the
+/// start page alone had 70 MB of them.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn begin() {
+    // SAFETY: only sets two numbers, and no other thread is there yet
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 512 << 10);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 8 << 20);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub fn begin() {}
+
 /// Memory that was freed goes back to the system. After much of it was needed for a
 /// moment (the pictures of the menu, the beginning of a match) more than a hundred MB
 /// would stay with the program on Linux. In a thread: it takes some milliseconds.
