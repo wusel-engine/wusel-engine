@@ -919,6 +919,9 @@ impl Game {
 
     /// One step toward `goal` (for vehicles).
     pub(crate) fn vehicle_walk(&mut self, id: Id, goal: Pos) -> VWalk {
+        if let Some(left) = self.step_left(id) {
+            return VWalk::Stepped(left);
+        }
         let Some(pos) = self.entities.get(id).map(|e| e.pos) else {
             return VWalk::Failed;
         };
@@ -1669,7 +1672,7 @@ impl Game {
                     v.target = 0;
                     v.path.clear();
                     v.path_goal = None;
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::VehicleAttack { player, ids, at } => {
@@ -1698,7 +1701,7 @@ impl Game {
                     let v = self.entities.vehicle_mut(id).unwrap();
                     v.order = Order::Attack { target: t, uid };
                     v.path.clear();
-                    self.sched.register(id, 1);
+                    self.heed(id);
                 }
             }
             Command::StopVehicles { player, ids } => {

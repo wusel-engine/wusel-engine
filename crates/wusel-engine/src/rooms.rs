@@ -148,7 +148,7 @@ impl Room {
                 let (title, watches) = (lobby.setup.title(), lobby.setup.show.is_some());
                 let places = if watches { online::WATCHERS } else { lobby.setup.places.len() };
                 lobby.transport.shows_replay(watches);
-                lobby.transport.announce(&title, lobby.setup.map.game, places);
+                lobby.transport.announce(&title, lobby.setup.rules(), places);
                 lobby.transport.plays(&lobby.setup.games());
                 for e in lobby.transport.take_events() {
                     match e {

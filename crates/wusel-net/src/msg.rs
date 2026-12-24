@@ -536,6 +536,7 @@ mod forms {
         s.changes.insert(GameId::S4, wusel_match::Changes([("b".to_string(), 2)].into()));
         s.mission = Some(("c".into(), "1".into()));
         s.wl = Some(WlGame::default());
+        s.rules = Some(GameId::Wl);
         s.show = Some(Show { games: vec![GameId::S4], length: 60, size: 5, checksum: u64::MAX, from: Some(7), token: 1, of: 9, ..Show::default() });
         s
     }

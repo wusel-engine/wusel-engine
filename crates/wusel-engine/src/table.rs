@@ -689,6 +689,12 @@ impl Play {
         }
     }
 
+    /// The match is somewhere else in time.
+    pub(crate) fn jumped(&mut self) {
+        self.acc = 0.0;
+        self.table.reset(self.session.running());
+    }
+
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
         let until = Instant::now() + SKIPPING;

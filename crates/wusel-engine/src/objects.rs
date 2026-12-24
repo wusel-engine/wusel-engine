@@ -37,13 +37,13 @@ impl SpriteCache {
         }
     }
 
-    /// With the HD graphics, if they are installed and wanted, or may be
-    /// wanted during the match. `gfx`: the folder with the original ones.
+    /// With the HD graphics, if they are installed: they may be wanted during
+    /// the match, too. `gfx`: the folder with the original ones.
     pub fn with_hd(gpu: &crate::gpu::Gpu, gfx: &std::path::Path) -> Self {
         let form = wusel_gpu::fine::Form::of(&gpu.device);
         // (until then they cost next to nothing: the store begins small, and
         // the threads sleep)
-        let wanted = crate::options::value("hd_graphics") > 0 || crate::options::may_switch_pictures();
+        let wanted = crate::options::on("hd_graphics") || crate::options::may_change_pictures() || crate::options::may_switch_pictures();
         match wanted.then(|| crate::hd::Hd::new(gfx, form)).flatten() {
             Some(hd) => {
                 let card = gpu.adapter.get_info().device_type;

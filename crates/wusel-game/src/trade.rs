@@ -790,7 +790,7 @@ impl Game {
             r.at = goal.unwrap_or(r.at);
         }
         v.path.clear();
-        self.sched.register(t.id, 1);
+        self.heed(t.id);
     }
 
     fn trade_goods_of(&self, id: Id) -> Vec<(u8, u8)> {

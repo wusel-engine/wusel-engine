@@ -319,8 +319,8 @@ fn three_watch_and_everybody_steers() {
     host.ask(Ask::Pause(true));
     play(&hub, &mut [&mut host, &mut a, &mut b], 10);
     assert!(settle(&mut [&mut host, &mut a, &mut b], &hub, &hashes) >= 6500);
-    let late = b.session().show.as_ref().unwrap();
-    assert!(late.shelf.has(6000) && !late.shelf.has(2000), "it took only the state it needed");
+    // (what lies before that it may have calculated itself meanwhile)
+    assert!(b.session().show.as_ref().unwrap().shelf.has(6000), "it took the state it needed");
 }
 
 /// The others do not wait for a machine that cannot keep up; it is told to be behind and comes
