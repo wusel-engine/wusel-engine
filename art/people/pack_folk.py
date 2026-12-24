@@ -2,7 +2,8 @@
 """Puts the sheets of `people2.py` and `animals2.py` into the crate `wusel-drawings`: pack_folk.py FOLDER_WITH_THE_SHEETS
 
 Writes `folk/` there and `src/folk_table.rs`. `pack_folk.py wares FOLDER` does the same with those of `wares2.py`: all of them on one
-sheet, a row for each, in `folk/wares.png`, and their names in `src/wares_table.rs`."""
+sheet, a row for each, in `folk/wares.png`, and their names in `src/wares_table.rs`. `pack_folk.py works FOLDER` puts the sheets of
+`works.py` there and writes `src/works_table.rs`."""
 import json
 import os
 import sys
@@ -62,5 +63,30 @@ def wares(src):
         f.write(f'];\n\npub static WARES: Sheet = Sheet::new(include_bytes!("../folk/wares.png"), [{len(names)}, 3], [{SIZE // 2}, {SIZE // 2}]);\n')
 
 
+def works(src):
+    import works as painter                          # it makes the cells of `people2` wider, so not at the top
+    with open(f"{src}/works.json") as f:
+        table = json.load(f)
+    with open(f"{CRATE}/src/works_table.rs", "w") as f:
+        f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/people/pack_folk.py`.\n\n"
+                "use crate::folk::{Trade, Work};\nuse crate::sheet::Sheet;\n\n")
+        f.write(f"/// In the order of the trades.\n#[rustfmt::skip]\npub static WORKS: [Work; {len(table)}] = [\n")
+        for trade, animation, program, pictures, ms in sorted(table, key=lambda w: list(PEOPLE).index(w[0])):
+            name = painter.name_of(trade, animation, program)
+            im = Image.open(f"{src}/{name}.png")
+            assert im.size == (len(pictures) * painter.W, 2 * H), name
+            im, more = small(im)
+            im.save(f"{CRATE}/folk/{name}.png", optimize=True, **more)
+            f.write(f'    Work {{\n        trade: Trade::{RUST[trade]},\n        animation: "{animation}",\n        program: "{program}",\n'
+                    f"        pictures: &{pictures},\n        step_ms: {ms},\n"
+                    f'        sheet: Sheet::new(include_bytes!("../folk/{name}.png"), [2, {len(pictures)}], [{painter.OX}, {OY}]),\n    }},\n')
+        f.write("];\n")
+
+
+# The names of the enum `Trade` where they are not just those of Widelands in another spelling.
+RUST = {name: "".join(part.capitalize() for part in name.split("_")) for name in PEOPLE}
+RUST |= dict(claydigger="ClayDigger", fishbreeder="FishBreeder")
+
+
 if __name__ == "__main__":
-    wares(sys.argv[2]) if sys.argv[1] == "wares" else main(sys.argv[1])
+    dict(wares=wares, works=works)[sys.argv[1]](sys.argv[2]) if len(sys.argv) > 2 else main(sys.argv[1])
