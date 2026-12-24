@@ -104,6 +104,8 @@ pub struct Table {
     part: f32,
     /// Milliseconds of the state that was looked at last.
     seen: u32,
+    /// Since the last picture.
+    land_changed: bool,
     muted: bool,
     /// Only the land, without an interface.
     bare: bool,
@@ -151,6 +153,7 @@ impl Table {
             area: None,
             part: 0.0,
             seen: state.time,
+            land_changed: false,
             muted: false,
             bare: false,
             clock: 0.0,
@@ -275,7 +278,7 @@ impl Table {
 
     /// The state was replaced: a savegame, or a match that was put right again.
     pub fn reset(&mut self, state: &State) {
-        self.seen = state.time;
+        (self.seen, self.land_changed) = (state.time, true);
         self.client.reset();
         for v in &mut self.viewers {
             v.eyes = Eyes::new(state, self.index.clone(), v.player);
@@ -684,7 +687,7 @@ impl Table {
                 let best = all.max_by(|a, b| a.volume.total_cmp(&b.volume));
                 self.out.extend(best.map(Out::Sound));
             }
-            Note::Land { .. } => {}
+            Note::Land { .. } => self.land_changed = true,
             Note::Wish(wish) => {
                 let one = matches!(wish, wusel_wl::script::screen::Wish::Speed(_) | wusel_wl::script::screen::Wish::Keep { .. });
                 for i in 0..self.places.len() {
@@ -738,6 +741,11 @@ impl Table {
             if !self.bare {
                 self.desks(state);
             }
+        }
+        if std::mem::take(&mut self.land_changed)
+            && let Err(e) = self.view.land_changed(gpu, state)
+        {
+            log::warn!("{e:#}");
         }
         let mut load = match self.area {
             Some(_) => wgpu::LoadOp::Load,
