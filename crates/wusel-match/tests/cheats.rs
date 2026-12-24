@@ -69,6 +69,26 @@ fn alone_they_work_once_they_are_on() {
     assert!(m.cheats().used() && !m.cheats().on(1));
 }
 
+/// The debug view shows somebody else's things: that is noted wherever cheats are allowed, and
+/// does nothing else.
+#[test]
+fn looking_at_others_is_noted() {
+    let look = || vec![order(1, Trick::Look)];
+    let (mut quiet, mut m) = (s2(), s2());
+    quiet.step(&[]);
+    m.step(&look());
+    assert_eq!((m.state_hash(), m.cheats().used()), (quiet.state_hash(), false), "nobody has agreed on it");
+    m.agree_on_cheats(true);
+    m.step(&look());
+    assert_eq!((m.cheats().used(), m.cheats().on(1), m.cheats().sees_all(1)), (true, false, false));
+    quiet.step(&[]);
+    assert_eq!(m.s2().unwrap().hash(), quiet.s2().unwrap().hash());
+    let mut alone = s2();
+    alone.play_alone(true);
+    alone.step(&look());
+    assert!(alone.cheats().used());
+}
+
 #[test]
 fn savegames_keep_them() {
     let mut m = s2();

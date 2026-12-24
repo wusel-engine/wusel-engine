@@ -30,6 +30,9 @@ pub enum Trick {
     /// A headquarters in nobody's land, with goods and people (Settlers II). As the only game of the
     /// match counts places.
     Headquarters { at: [u16; 2] },
+    /// Looks at what the others have and plan, with the debug view. That changes nothing, but the
+    /// match counts no longer. Nothing has to be switched on for it.
+    Look,
 }
 
 /// What a match knows of them.
@@ -97,7 +100,7 @@ impl Match {
             if let Order::Cheat(trick) = order
                 && *player > 0
                 && self.plays(*player)
-                && (matches!(trick, Trick::Switch(_)) || self.cheats.on.contains(*player))
+                && (matches!(trick, Trick::Switch(_) | Trick::Look) || self.cheats.on.contains(*player))
             {
                 self.cheat(*player, trick);
             }
@@ -113,6 +116,7 @@ impl Match {
                 // (whoever sees the whole map goes on seeing it, as in the originals)
                 self.tell_cheats();
             }
+            Trick::Look => self.cheats.used = true,
             Trick::Sight(true) => _ = self.cheats.sight.insert(player),
             Trick::Sight(false) => _ = self.cheats.sight.remove(player),
             Trick::Win => {

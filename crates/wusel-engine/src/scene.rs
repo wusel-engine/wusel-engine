@@ -3102,7 +3102,8 @@ impl Scene {
             // touch buttons: 1:1 zoom, pan / select mode
             let white = self.white(gpu);
             let labels = [tr!("touch-minute"), "1:1".into(), if self.select_mode { "Select".into() } else { "Scroll".into() }];
-            for (i, r) in Self::touch_buttons(w).iter().enumerate().filter(|(i, _)| *i > 0 || self.may_skip()) {
+            let first = usize::from(!self.may_skip());
+            for (i, r) in Self::touch_buttons(w).iter().enumerate().skip(first) {
                 let on = i == 2 && self.select_mode;
                 let bg = if on { [200, 160, 40, 220] } else { [20, 20, 20, 215] };
                 self.ui_batch.push_rect(&white, *r, bg);
