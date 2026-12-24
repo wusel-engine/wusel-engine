@@ -80,3 +80,13 @@ fn toybox_west() {
 fn toybox_east() {
     look("toybox", 3..6);
 }
+
+#[test]
+fn village_west() {
+    look("village", 0..3);
+}
+
+#[test]
+fn village_east() {
+    look("village", 3..6);
+}

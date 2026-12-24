@@ -198,7 +198,7 @@ impl S4Look {
         }
         let from = out.list.len();
         put(out, place, what, [0.0; 2]);
-        let rows = |id| pictures::rows(&self.files, id).map(|r| r.map(|v| v as f32));
+        let rows = |id| pictures::rows(self.files(), id).map(|r| r.map(|v| v as f32));
         let Some([top, bottom]) = rows(what.id()) else { return };
         let cut = bottom - (bottom - top) * visible.min(1.0);
         for p in &mut out.list[from..] {
@@ -284,7 +284,7 @@ impl S4Look {
     /// Somebody of the building's tribe, `at` in picture pixels.
     fn person(&self, m: &Model, job: u32, dir: u32, frame: u32, at: [f32; 2], out: &mut Parts) {
         let number = set::SETTLERS + m.tribe;
-        let frames = self.files.set(number).and_then(|s| s.frames(job, dir));
+        let frames = self.files().set(number).and_then(|s| s.frames(job, dir));
         if let Some(f) = frames {
             put(out, &m.place, Picture::new(number, f.first + frame.min(f.count - 1)), at);
         }
@@ -333,7 +333,7 @@ impl S4Look {
 
     fn smoke(&self, m: &Model, play: &Play, tick: u32, out: &mut Parts) {
         const RISE: u32 = 14;
-        let Some(effects) = self.files.set(set::EFFECTS_SMOOTH) else { return };
+        let Some(effects) = self.files().set(set::EFFECTS_SMOOTH) else { return };
         for s in play.smoke(tick, RISE) {
             let Some(f) = effects.frames(s.job, 0) else { continue };
             // Comes and goes softly.
@@ -398,7 +398,7 @@ impl S4Look {
         let dir = (RESTING + steps).rem_euclid(6) as u32;
         // The Dark Tribe has none; it borrows the hall anyway.
         let number_of_set = set::VEHICLES + m.tribe;
-        let Some(vehicles) = self.files.set(number_of_set) else { return };
+        let Some(vehicles) = self.files().set(number_of_set) else { return };
         let job = |name| number(defines::VEHICLE_GFX_JOBS, name);
         let frames = |name| job(name).and_then(|j| vehicles.frames(j, dir));
         let picture = match shot {
@@ -428,7 +428,7 @@ impl S4Look {
         }
         let effect = |name| {
             let job = number(defines::EFFECTS, name)?;
-            self.files.set(set::EFFECTS_SMOOTH)?.frames(job, 0)
+            self.files().set(set::EFFECTS_SMOOTH)?.frames(job, 0)
         };
         let (flame, smoke) = (effect("EFFECT_DARKFLAME")?, effect("EFFECT_SMALLSMOKE05")?);
         let strength = ((1.0 - part) * 2.2).min(1.0);

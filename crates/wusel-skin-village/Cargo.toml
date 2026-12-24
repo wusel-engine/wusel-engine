@@ -1,0 +1,19 @@
+[package]
+name = "wusel-skin-village"
+description = "A look for the menus: a settlement whose houses are the pages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wusel-input = { path = "../wusel-input", default-features = false }
+wusel-ui = { path = "../wusel-ui", default-features = false }
+
+[dev-dependencies]
+png.workspace = true
+wgpu = "30.0.1"
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-map = { path = "../wusel-map" }
+wusel-mapgen = { path = "../wusel-mapgen" }
+wusel-menu = { path = "../wusel-menu" }
+wusel-ui = { path = "../wusel-ui" }

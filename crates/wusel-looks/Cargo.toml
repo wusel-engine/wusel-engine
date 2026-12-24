@@ -16,5 +16,7 @@ png.workspace = true
 wusel-view-s2 = { path = "../wusel-view-s2" }
 wusel-view-s3 = { path = "../wusel-view-s3" }
 wusel-drawings = { path = "../wusel-drawings" }
+# Only for the ground plans: doors, and where craftsmen stand.
+wusel-s3 = { path = "../wusel-s3" }
 wusel-gpu = { path = "../wusel-gpu" }
 wgpu = "30.0.1"

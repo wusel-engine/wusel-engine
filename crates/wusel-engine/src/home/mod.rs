@@ -54,6 +54,7 @@ use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
+use wusel_skin_village::Village;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
 use wusel_ui::render::Renderer;
@@ -233,6 +234,7 @@ impl Look {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
+            4 => Rc::new(Village::new()),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))

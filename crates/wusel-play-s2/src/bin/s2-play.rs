@@ -133,7 +133,7 @@ fn args() -> Result<Args> {
         script: Vec::new(),
         wares: StartWares::Normal,
     };
-    let (mut style, mut language) = (Style::SettlersTwo, Language::English);
+    let (mut style, mut language) = (Style::Original, Language::English);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
@@ -161,8 +161,9 @@ fn args() -> Result<Args> {
             "--count" => a.count = value()?.parse()?,
             "--look" => {
                 style = match value()?.as_str() {
-                    "s2" => Style::SettlersTwo,
+                    "s2" => Style::Original,
                     "s4" => Style::SettlersFour,
+                    "s3" => Style::SettlersThree,
                     other => bail!("no such look: {other}"),
                 }
             }
@@ -421,7 +422,7 @@ impl Play {
             player: (!a.watch || i > 0).then_some((i % count) as u8),
             name: format!("Player {}", i + 1),
         });
-        let files = Files { s2: a.data.clone(), s4: a.data4.clone(), s1: first_folder("WUSEL_DATA_S1") };
+        let files = Files { s2: a.data.clone(), s3: first_folder("WUSEL_DATA_S3"), s4: a.data4.clone(), s1: first_folder("WUSEL_DATA_S1") };
         let beside = Beside { terrain, who, among: None };
         let table = Table::new(gpu, format, &files, &game.state, beside, seats.collect(), a.options.clone())?;
         Ok(Self { game, table })
