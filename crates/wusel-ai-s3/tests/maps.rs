@@ -167,7 +167,8 @@ fn romans_of_iv_win() {
     wins(7);
 }
 
-/// A long match of two: somebody attacks, and in the end there are fewer towers of the other.
+/// A long match of two: somebody attacks, and either wins or meets soldiers. (Whoever gets no iron
+/// early has none, and falls after a few blows.)
 #[test]
 fn two_fight_it_out() {
     fight_it_out(["jsettlers"; 2], true);
@@ -190,7 +191,8 @@ fn fight_it_out(ids: [&str; 2], sight: bool) {
     let kills = [1, 2].map(|player| t.player(player).statistics.kills);
     let trained = [1, 2].map(|player| t.player(player).statistics.soldiers);
     eprintln!("after {minutes} minutes: {kills:?} kills, {trained:?} soldiers trained");
-    assert!(kills.iter().sum::<u32>() >= 40, "hardly any fighting: {kills:?}");
+    let is_over = (1..=2).any(|player| t.m.defeated(player));
+    assert!(is_over || kills.iter().sum::<u32>() >= 40, "hardly any fighting: {kills:?}");
 }
 
 /// The computer players of a mission are as good as its difficulty says.

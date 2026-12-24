@@ -190,6 +190,7 @@ const ADOPTED_MILITARY: List = &[
     ("medicl1.armour", 50), ("medicl2.armour", 50), ("medicl3.armour", 50),
     ("medicl1.damage", 6), ("medicl2.damage", 8), ("medicl3.damage", 10),
     ("medicl1.attack.time", 1000), ("medicl2.attack.time", 1000), ("medicl3.attack.time", 1000),
+    ("medicl1.heal", 3), ("medicl2.heal", 4), ("medicl3.heal", 5),
     ("medicl1.step", 381), ("medicl2.step", 381), ("medicl3.step", 381),
     ("thorshammer.cost.boards", 8), ("thorshammer.cost.iron", 6), ("thorshammer.cost.gold", 2), ("thorshammer.time", 54_000),
     ("powderthrower.cost.boards", 8), ("powderthrower.cost.iron", 6), ("powderthrower.time", 51_000),

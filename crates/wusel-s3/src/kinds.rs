@@ -552,9 +552,9 @@ impl MovableKind {
     pub fn strength(self) -> i32 {
         let level = self.level() as usize;
         match self.arm() {
-            Some(_) if self.is_axe_warrior() => [22, 28, 36][level],
-            Some(_) if self.is_blowgunner() => [3, 4, 5][level],
-            Some(_) if self.is_backpack_catapultist() => [8, 9, 11][level],
+            Some(_) if self.is_axe_warrior() => [19, 26, 33][level],
+            Some(_) if self.is_blowgunner() => [5, 6, 7][level],
+            Some(_) if self.is_backpack_catapultist() => [10, 13, 17][level],
             Some(_) if self.is_medic() => [4, 5, 6][level],
             Some(Arm::Swordsman) => [10, 14, 20][self.level() as usize],
             Some(Arm::Pikeman) => [4, 5, 6][self.level() as usize],

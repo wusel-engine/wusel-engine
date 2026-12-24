@@ -158,9 +158,25 @@ const SHADOW: u64 = 1 << 40;
 /// And this one: a drawing of our own, `manner << 16 | kind << 8 | picture`.
 const OWN: u64 = 1 << 41;
 
-/// Our own drawing of a building that the game does not have.
+/// Our own drawing of a building that the game does not have, or not for this people.
 fn own(what: &BuildingInfo) -> Option<&'static Art> {
-    drawings::art(what.own?, manner(what.people))
+    let kind = what.own.or_else(|| {
+        let lacks = contents::building(what.people, what.kind).is_none();
+        lacks.then(|| for_others(what.kind)).flatten()
+    });
+    drawings::art(kind?, manner(what.people))
+}
+
+/// What we have drawn of a building that only some of the four peoples have.
+fn for_others(kind: Building) -> Option<Own> {
+    Some(match kind {
+        Building::CharcoalBurner => Own::Charburner,
+        Building::Gemsmine => Own::GemsMine,
+        Building::Laboratory => Own::Laboratory,
+        Building::PowderMaker => Own::AmmoMaker,
+        Building::Sulfurmine => Own::SulfurMine,
+        _ => return None,
+    })
 }
 
 fn own_id(art: &Art, picture: usize) -> PictureId {
@@ -368,7 +384,7 @@ impl Look for S3Look {
             drawn(art, what.stage, out);
             return true;
         }
-        // a building of a people that never had it: as others build it
+        // a building of a people that never had it and that we have not drawn: as others build it
         let pictures = std::iter::once(what.people)
             .chain(People::ALL.iter().copied())
             .find_map(|p| contents::building(p, what.kind));
@@ -790,6 +806,19 @@ mod tests {
                 let image = image.unwrap_or_else(|| panic!("{:?} {:?} {n}", art.kind, art.manner));
                 assert_eq!((image.origin, image.rgba.len()), (picture.origin, picture.get().rgba.len()));
             }
+        }
+    }
+
+    #[test]
+    fn what_a_people_lacks_is_drawn_in_its_manner() {
+        use Building as B;
+        for &people in People::ALL {
+            for kind in [B::CharcoalBurner, B::Gemsmine, B::Laboratory, B::PowderMaker, B::Sulfurmine] {
+                let ours = own(&BuildingInfo::new(kind, people));
+                assert_ne!(ours.is_some(), contents::building(people, kind).is_some(), "{people:?} {kind:?}");
+                assert!(ours.is_none_or(|a| a.manner == manner(people) && a.yard.is_some()));
+            }
+            assert!(own(&BuildingInfo::new(B::Farm, people)).is_none());
         }
     }
 

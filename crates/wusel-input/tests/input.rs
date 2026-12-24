@@ -381,6 +381,10 @@ fn a_phone_has_fingers_from_the_start() {
     assert!(!d.input.is_touch(0));
     d.input.set_phone(true);
     assert!(d.input.is_touch(0));
+    // the gesture for "back" does not mean that there are keys
+    d.key(Key::BrowserBack, true);
+    d.key(Key::BrowserBack, false);
+    assert!(hint_changes(&d.frame()).is_empty());
     // letters on the screen come like those of a keyboard
     d.key(Key::KeyA, true);
     d.key(Key::KeyA, false);
@@ -408,7 +412,7 @@ fn hints_follow_the_device_without_flicker() {
     // a shaking mouse changes nothing
     for i in 0..300 {
         d.cursor(100.0 + (i % 3) as f32 * 2.0, 100.0);
-        assert_eq!(hint_changes(&d.frame()), []);
+        assert!(hint_changes(&d.frame()).is_empty());
     }
     // moving it does
     let mut changes = Vec::new();
