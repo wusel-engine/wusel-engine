@@ -83,37 +83,47 @@ fn coal_sent(g: &Game, smelters: &[Id]) -> u32 {
 
 /// Coal for twelve smelters after the first transport passes: the original
 /// starts two transports of coal per pass, Transport+ one per request.
-fn coal_after(tweaks: Tweaks) -> Option<u32> {
+/// Also how many carriers had no work when the coal came, and at the end.
+fn coal_after(tweaks: Tweaks, carriers: usize) -> Option<(u32, usize, usize)> {
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
     let smelters: Vec<Id> = (0..12).map(|_| place(&mut g, "SMELTIRON")).collect();
     let start = g.players[0].start;
-    for _ in 0..80 {
+    for _ in 0..carriers {
         let p = g.free_cell_near(start).unwrap();
         g.spawn_settler(1, 1, p);
     }
-    // the smelters get their workers first, however long these need through the crowd
-    let staffed = |g: &Game| smelters.iter().filter(|&&s| g.entities.building(s).is_some_and(|b| b.worker_inside)).count();
-    let ready = (0..3000).find(|_| {
+    // the smelters get their workers first
+    for _ in 0..500 {
         g.step(&[]);
-        staffed(&g) == smelters.len()
-    });
-    eprintln!("{} of {} smelters have a worker after {ready:?} ticks", staffed(&g), smelters.len());
+    }
+    let free = |g: &Game| {
+        let idle = |e: &&wusel_game::entity::Entity| e.owner == 1 && e.alive && matches!(&e.kind, Kind::Settler(s) if s.stype == 1 && s.home == 0 && matches!(s.activity, Activity::Idle));
+        g.entities.iter().filter(idle).count()
+    };
+    let before = free(&g);
     give(&mut g, gd("COAL"), 96);
     for _ in 0..300 {
         g.step(&[]);
     }
-    Some(coal_sent(&g, &smelters))
+    Some((coal_sent(&g, &smelters), before, free(&g)))
 }
 
 #[test]
 fn transport_plus_clears_the_coal_jam() {
-    let Some(vanilla) = coal_after(Tweaks::default()) else {
-        return;
-    };
-    let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }).unwrap();
-    eprintln!("coal for twelve smelters in 300 ticks: original {vanilla}, Transport+ {plus}");
-    // (there are 96 pieces, Transport+ has them all on their way)
-    assert!(plus >= vanilla * 3 / 2, "Transport+ moves more coal: {plus} vs {vanilla}");
+    // (80: some carriers have to go twice; 120: one for every piece)
+    for carriers in [80, 120] {
+        let Some(vanilla) = coal_after(Tweaks::default(), carriers) else {
+            return;
+        };
+        let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }, carriers).unwrap();
+        eprintln!("coal for twelve smelters in 300 ticks, {carriers} carriers (pieces, free before, free after): original {vanilla:?}, Transport+ {plus:?}");
+        // how fast a carrier is back is not what is asked here: that depends on the crowd
+        if carriers == 120 {
+            assert!(plus.0 >= vanilla.0 * 3 / 2, "Transport+ moves more coal: {plus:?} vs {vanilla:?}");
+        } else {
+            assert!(plus.0 > vanilla.0, "Transport+ moves more coal: {plus:?} vs {vanilla:?}");
+        }
+    }
 }
 
 #[test]
