@@ -52,6 +52,23 @@ public class MainActivity extends NativeActivity {
         immersive();
     }
 
+    /**
+     * The system makes the activity anew, for example with other colours for all apps. The game
+     * runs once in a process and does not end with its activity: the system would wait for it and
+     * then close the app as "not responding". So end here and start again (the system would only
+     * close the app); a match was saved when its window went.
+     */
+    @Override
+    protected void onDestroy() {
+        if (isChangingConfigurations()) {
+            restartWithIntent();
+            // (Restarter ends this process before that)
+            android.os.SystemClock.sleep(3000);
+        }
+        if (!isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());
+        super.onDestroy();
+    }
+
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
