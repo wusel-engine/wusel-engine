@@ -318,18 +318,25 @@ pub struct Cost {
 
 impl Setup {
     /// With everybody who plays now, once they have towns.
+    ///
+    /// Measured with 64 computer players after 15 to 20 minutes, on 1024 nodes a side (III, IV)
+    /// and 512 (others), for each player: 2.9 thousandths of a core in III and IV, 1.0 in II,
+    /// 0.3 in I. Towns go on growing, so about twice as much is reckoned with.
     pub fn cost(&self) -> Cost {
         let nodes = u64::from(self.repeat.size.0) * u64::from(self.repeat.size.1) * self.repeat.copies() as u64;
         let players = self.players().len() as u64;
-        // bytes for each node; for a million nodes and for each player: thousandths of a core
-        let (bytes, land, player) = match self.map.game {
-            GameId::S1 | GameId::S2 => (200, 20, 8),
-            GameId::Wl => (200, 20, 8),
-            GameId::S3 => (120, 20, 10),
-            GameId::S4 => (120, 20, 10),
+        // bytes for each node; thousandths of a core for a million nodes; for each player: the
+        // same, KB of memory, and bytes for each node (what they know of the land)
+        let (bytes, land, player, kb, known) = match self.map.game {
+            GameId::S1 => (200, 4, 1, 4000, 4),
+            GameId::S2 => (200, 4, 3, 4000, 4),
+            GameId::Wl => (200, 4, 4, 1000, 11),
+            GameId::S3 => (120, 4, 6, 500, 0),
+            GameId::S4 => (90, 4, 6, 200, 0),
         };
         let load = (nodes * land / 1_000_000 + players * player) / 10;
-        Cost { memory: (nodes * bytes >> 20).min(u32::MAX.into()) as u32 + 300, load: load.min(u32::MAX.into()) as u32 }
+        let memory = 300 + (nodes * (bytes + players * known) >> 20) + (players * kb >> 10);
+        Cost { memory: memory.min(u32::MAX.into()) as u32, load: load.min(u32::MAX.into()) as u32 }
     }
 
     /// Notes what the map itself has, for [`Setup::set_repeat`]. Belongs to
