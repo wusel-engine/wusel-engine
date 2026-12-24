@@ -316,7 +316,7 @@ fn dials() -> Vec<Dial> {
 
 /// Two copies of one game, and one that lacks something.
 fn own_copy(tag: &str, bytes: u64, begun: u64, done: bool) -> OwnCopy {
-    OwnCopy { tag: tag.into(), bytes, begun, done, on: true, ..OwnCopy::default() }
+    OwnCopy { tag: tag.into(), bytes, begun, done, used: done, on: true, ..OwnCopy::default() }
 }
 
 fn copies() -> Vec<GameCopy> {

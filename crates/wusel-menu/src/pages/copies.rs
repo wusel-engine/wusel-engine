@@ -49,18 +49,21 @@ impl Menu {
         let sum = |rows: &[&OwnCopy]| Menu::megabytes(rows.iter().map(|r| r.left()).sum());
         let wanted: Vec<&OwnCopy> = c.wanted().collect();
         let there: Vec<&OwnCopy> = c.rows.iter().filter(|r| r.done || r.begun > 0).collect();
+        let used: Vec<&OwnCopy> = c.rows.iter().filter(|r| r.used).collect();
+        // (what is so now has two names)
+        let word = |way: &'static str| if way == "own-leave" && !used.is_empty() { "own-stay" } else { way };
         let kept = Menu::megabytes(there.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum());
 
-        let with = [("folder", c.folder.clone()), ("games", self.own_names(&there)), ("size", if at == "own-drop" { kept.clone() } else { sum(&wanted) })];
+        let with = [("folder", c.folder.clone()), ("games", self.own_names(if word(at) == "own-stay" { &used } else { &there })), ("size", if at == "own-drop" { kept.clone() } else { sum(&wanted) })];
         let with: Vec<(&str, &str)> = with.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        let item = |way: &&str| {
+        let item = |way: &&'static str| {
             let note = match *way {
-                "own-leave" => self.t("own-leave-note"),
+                "own-leave" => self.t(&format!("{}-note", word(way))),
                 "own-make" => sum(&c.rows.iter().filter(|r| !r.done).collect::<Vec<_>>()),
                 _ => kept.clone(),
             };
-            let item = Item::new(self.id(way), &self.t(way));
-            Item { help: self.tw(&format!("{way}-desc"), &with).into(), note: note.into(), first: *way == at, ..item }
+            let item = Item::new(self.id(way), &self.t(word(way)));
+            Item { help: self.tw(&format!("{}-desc", word(way)), &with).into(), note: note.into(), first: *way == at, ..item }
         };
         let chosen = ways.iter().position(|w| *w == at);
         let items = Items { chosen, ..Items::new("own-ways", ways.iter().map(item).collect()) };
@@ -69,7 +72,7 @@ impl Menu {
         if let Some(why) = &c.failed {
             parts.push(format!("*{}*", plain(&self.tw("own-failed", &[("why", why)]))));
         }
-        parts.push(plain(&self.tw(&format!("{at}-desc"), &with)));
+        parts.push(plain(&self.tw(&format!("{}-desc", word(at)), &with)));
         if at == "own-make" {
             let free = c.free.map(Menu::megabytes);
             let line = |key: &str, free: &str| self.tw(key, &[("size", &sum(&wanted)), ("free", free), ("folder", &c.folder)]);

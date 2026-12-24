@@ -277,6 +277,8 @@ pub struct OwnCopy {
     pub begun: u64,
     /// The copy is complete.
     pub done: bool,
+    /// And the game is read from it.
+    pub used: bool,
     /// The player wants one.
     pub on: bool,
     /// The folder it is from is not there any more.

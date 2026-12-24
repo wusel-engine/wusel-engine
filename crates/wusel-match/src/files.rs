@@ -249,8 +249,10 @@ fn look_in(folder: &Path, found: &mut Found) {
         std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     folders.sort();
     folders.insert(0, folder.to_path_buf());
+    // (I's folder `loca` alone would do as a copy of it: but it is a part of one)
+    let whole: Vec<GameId> = GameId::ALL.into_iter().filter(|g| g.is_in(folder)).collect();
     for p in &folders {
-        for game in GameId::ALL.into_iter().filter(|g| g.is_in(p)) {
+        for game in GameId::ALL.into_iter().filter(|g| g.is_in(p) && (p == folder || !whole.contains(g))) {
             add(found, game, p.clone());
         }
     }

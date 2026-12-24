@@ -93,8 +93,10 @@ fn our_copy(game: GameId) -> Option<PathBuf> {
 fn rows() -> Vec<OwnCopy> {
     let of = |tag: &str, copy: Option<PathBuf>| {
         let row = OwnCopy { tag: tag.into(), on: true, ..OwnCopy::default() };
-        if let Some(from) = copy.and_then(|c| carry::origin(&c)) {
-            return Some(OwnCopy { bytes: from.bytes, done: true, gone: !from.from.is_dir(), ..row });
+        if let Some((copy, from)) = copy.and_then(|c| carry::origin(&c).map(|o| (c, o))) {
+            // (the graphics are read with the game)
+            let used = files::folder(gather::game_of(tag).unwrap_or(GameId::S4)).is_some_and(|f| copy.starts_with(f));
+            return Some(OwnCopy { bytes: from.bytes, done: true, used, gone: !from.from.is_dir(), ..row });
         }
         let plan = plan(tag)?;
         Some(OwnCopy { bytes: plan.bytes(), begun: plan.begun(&home::copies(), title(tag)), ..row })

@@ -1364,6 +1364,10 @@ fn a_copy_of_the_games() {
         let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no text") };
         text.to_string()
     };
+    // what is so now: II is read from its copy
+    d.say("own-leave", What::Press);
+    assert!(story(&d).contains("The Settlers II: read from /home/anna/Wusel Engine/games"), "{}", story(&d));
+    d.say("own-make", What::Press);
     // IV was begun: it goes on. The graphics lie in its copy.
     assert!(story(&d).contains("340.0 MB are there"), "{}", story(&d));
     d.say("own:s4", What::Switch(false));
@@ -1391,8 +1395,9 @@ fn a_copy_of_the_games() {
     d.click("answer:1");
     assert_eq!(last(&mut d), Some(Drop));
     // nothing is copied for somebody who only looks
-    d.menu.world.own_copies.as_mut().unwrap().rows.iter_mut().for_each(|r| (r.begun, r.done) = (0, false));
+    d.menu.world.own_copies.as_mut().unwrap().rows.iter_mut().for_each(|r| (r.begun, r.done, r.used) = (0, false, false));
     d.say("own-leave", What::Press);
+    assert!(story(&d).contains("installed in"), "{}", story(&d));
     d.say("own-ok", What::Press);
     assert_eq!((last(&mut d), d.menu.page()), (None, "sources"));
 }

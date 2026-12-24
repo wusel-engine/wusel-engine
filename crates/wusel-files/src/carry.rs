@@ -32,6 +32,8 @@ struct Part {
 pub struct Plan {
     from: PathBuf,
     parts: Vec<Part>,
+    /// Folders with nothing in them: that they are there may be how a game is recognised.
+    empty: Vec<PathBuf>,
 }
 
 /// How far it is, for others to see, and whether it is to stop.
@@ -51,11 +53,25 @@ impl Watch {
 impl Plan {
     /// These files and folders of `from`, with everything in them.
     pub fn new(from: &Path, places: &[PathBuf]) -> Plan {
-        let mut parts = Vec::new();
-        places.iter().for_each(|p| gather(p, from, &mut parts, 0));
-        parts.sort_by(|a, b| a.path.cmp(&b.path));
-        parts.dedup_by(|a, b| a.path == b.path);
-        Plan { from: from.into(), parts }
+        let mut plan = Plan { from: from.into(), ..Plan::default() };
+        places.iter().for_each(|p| plan.gather(p, 0));
+        plan.parts.sort_by(|a, b| a.path.cmp(&b.path));
+        plan.parts.dedup_by(|a, b| a.path == b.path);
+        plan
+    }
+
+    fn gather(&mut self, path: &Path, deep: usize) {
+        let Ok(about) = std::fs::metadata(self.from.join(path)) else { return };
+        if about.is_dir() {
+            let Some(inside) = std::fs::read_dir(self.from.join(path)).ok().filter(|_| deep < DEEP) else { return };
+            let inside: Vec<_> = inside.flatten().collect();
+            if inside.is_empty() {
+                self.empty.push(path.into());
+            }
+            inside.iter().for_each(|e| self.gather(&path.join(e.file_name()), deep + 1));
+        } else if about.is_file() && path.file_name().is_some_and(|n| n != NOTE) {
+            self.parts.push(Part { path: path.into(), bytes: about.len(), when: about.modified().ok() });
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -80,6 +96,7 @@ impl Plan {
     pub fn carry(&self, copies: &Path, name: &str, place: &Path, watch: &Watch) -> Result<()> {
         let to = copies.join(UNFINISHED).join(name);
         std::fs::create_dir_all(&to)?;
+        self.empty.iter().try_for_each(|e| std::fs::create_dir_all(to.join(e)))?;
         for p in &self.parts {
             watch.go_on()?;
             if p.is_at(&to) {
@@ -135,19 +152,6 @@ impl Part {
         // (some sticks know the time only to two seconds)
         let near = |a: SystemTime, b: SystemTime| a.duration_since(b).unwrap_or_else(|e| e.duration()) <= Duration::from_secs(2);
         there.is_file() && there.len() == self.bytes && self.when.zip(there.modified().ok()).is_none_or(|(a, b)| near(a, b))
-    }
-}
-
-fn gather(path: &Path, from: &Path, out: &mut Vec<Part>, deep: usize) {
-    let at = from.join(path);
-    let Ok(about) = std::fs::metadata(&at) else { return };
-    if about.is_dir() {
-        if deep < DEEP {
-            let inside = std::fs::read_dir(&at).into_iter().flatten().flatten();
-            inside.for_each(|e| gather(&path.join(e.file_name()), from, out, deep + 1));
-        }
-    } else if about.is_file() && path.file_name().is_some_and(|n| n != NOTE) {
-        out.push(Part { path: path.into(), bytes: about.len(), when: about.modified().ok() });
     }
 }
 
@@ -247,6 +251,7 @@ mod tests {
         _ = std::fs::remove_dir_all(&top);
         let (from, copies) = (top.join("Spiele").join("Größe"), top.join("games"));
         write(&from, &[("Gfx/1.gfx", 1000), ("Gfx/2.gfx", 2000), ("Map/User/a.map", 30), ("setup.exe", 5000)]);
+        std::fs::create_dir_all(from.join("Map/Empty")).unwrap();
         let plan = Plan::new(&from, &["Gfx".into(), "Map".into(), "not there".into(), "Gfx/1.gfx".into()]);
         assert_eq!((plan.parts.len(), plan.bytes(), plan.begun(&copies, "IV")), (3, 3030, 0));
 
@@ -261,7 +266,7 @@ mod tests {
         let watch = Watch::default();
         plan.carry(&copies, "IV", &place, &watch).unwrap();
         assert_eq!(watch.done.into_inner(), 3030);
-        assert!(place.join("Map/User/a.map").is_file() && !place.join("setup.exe").exists() && !copies.join(UNFINISHED).exists());
+        assert!(place.join("Map/User/a.map").is_file() && place.join("Map/Empty").is_dir() && !place.join("setup.exe").exists() && !copies.join(UNFINISHED).exists());
         assert_eq!(all(&copies), [(place.clone(), Origin { from: from.clone(), bytes: 3030 })]);
         assert_eq!(std::fs::metadata(place.join("Gfx/2.gfx")).unwrap().modified().unwrap(), std::fs::metadata(from.join("Gfx/2.gfx")).unwrap().modified().unwrap());
         // what is there is not written over

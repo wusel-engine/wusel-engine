@@ -196,7 +196,10 @@ pub fn near() -> Vec<PathBuf> {
 /// Where copies of the games go if somebody wants them: beside a program that has a place of its
 /// own, else to our other data.
 pub fn copies() -> PathBuf {
-    let settled = |p: &PathBuf| variable("WUSEL_HOME").is_none() && (p.join(PORTABLE) == folder() || p.join(INSTALLED).is_file()) && can_write(p).is_ok();
+    // (asked often, and each time would write something)
+    static CAN: OnceLock<bool> = OnceLock::new();
+    let can = |p: &PathBuf| *CAN.get_or_init(|| can_write(p).is_ok());
+    let settled = |p: &PathBuf| variable("WUSEL_HOME").is_none() && (p.join(PORTABLE) == folder() || p.join(INSTALLED).is_file()) && can(p);
     program_folder().filter(settled).unwrap_or_else(|| large(folder())).join("games")
 }
 
