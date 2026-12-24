@@ -35,6 +35,16 @@ fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
     Some(c)
 }
 
+/// Does the same in every kind of match, and says at the end where it went wrong.
+fn in_all(test: impl Fn((GameId, GameId), Crowd)) {
+    let goes_wrong = |games: &(GameId, GameId)| {
+        let done = two(*games).map(|c| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(*games, c))));
+        done.is_some_and(|d| d.is_err())
+    };
+    let bad: Vec<_> = MATCHES.into_iter().filter(goes_wrong).collect();
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
 fn mode(name: &str, text: &str) -> Source {
     Source { kind: Kind::Mode, name: name.into(), text: text.into(), settings: Default::default() }
 }
@@ -70,6 +80,13 @@ fn until(m: &mut Match, seconds: u32, mut done: impl FnMut(&Match) -> bool) -> b
     false
 }
 
+/// What every player has of something.
+fn counts(m: &Match, what: &str) -> Vec<i64> {
+    let mut copy = Match::clone(m);
+    copy.begin_scripts(start(vec![mode("count", &format!("for _, p in ipairs(players) do print(p:count(\"{what}\")) end"))])).unwrap();
+    log(&copy).iter().filter_map(|l| l.split_once(": ")?.1.parse().ok()).collect()
+}
+
 fn has_won(m: &Match, player: u8) -> bool {
     match m.s4() {
         Some(g) => g.winner().is_some_and(|w| w == g.alliance(player)),
@@ -99,8 +116,7 @@ fn twice(c: &Crowd, begin: impl Fn(&mut Match), seconds: u32) -> Match {
 
 #[test]
 fn everything_works_in_every_game() {
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let mut m = c.begin(3);
         m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("everything", EVERYTHING) }])).unwrap();
         let mut notes = Vec::new();
@@ -113,31 +129,30 @@ fn everything_works_in_every_game() {
         assert!(log.last().is_some_and(|l| l.ends_with("done")), "{games:?}: {log:#?}");
         // one mistake was made on purpose
         assert_eq!(log.iter().filter(|l| l.starts_with("ERROR")).count(), 1, "{games:?}: {log:#?}");
+        assert!(!log.iter().any(|l| l.contains("WRONG")), "{games:?}: {log:#?}");
         let said: Vec<String> = notes.iter().filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|p| format!("P{p}"))) } else { None }).collect();
         assert_eq!(said, ["P1 hat 5 Bretter", "Hello!"], "{games:?}");
         assert!(notes.iter().any(|n| matches!(n, Note::Look { player: 1, .. })) && notes.iter().any(|n| matches!(n, Note::Error { .. })));
         assert!(has_won(&m, 1) && m.defeated(2) && !m.defeated(1));
-    }
+    });
 }
 
 #[test]
 fn everything_goes_the_same_way_after_loading() {
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let m = twice(&c, |m| m.begin_scripts(start(vec![mode("everything", EVERYTHING)])).unwrap(), 90);
         assert!(log(&m).last().is_some_and(|l| l.ends_with("done")), "{games:?}: {:#?}", log(&m));
-    }
+    });
 }
 
 #[test]
 fn only_bows() {
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let m = twice(&c, |m| m.begin_scripts(start(vec![mode("only bows", ONLY_BOWS)])).unwrap(), 120);
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{:?}", log(&m));
         let script = m.scripts().unwrap().all().next().unwrap();
         assert_eq!(script.settings["guards"], Setting::Switch(true));
-    }
+    });
 }
 
 /// What is forbidden can neither be ordered nor comes by itself; the rest does as always.
@@ -174,8 +189,7 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
             _ => 0,
         }
     };
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let mut m = c.begin(3);
         assert!(castles(&m) > 0, "{games:?}");
         m.begin_scripts(start(vec![mode("forbidden", TEXT)])).unwrap();
@@ -194,13 +208,12 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
         assert_eq!(log.len(), 2, "{games:?}: {log:?}");
         assert!(log[0].ends_with("trained\t4\t0") && log[1].ends_with("trained\t4\t4"), "{games:?}: {log:?}");
         assert!(castles(&m) > 0, "{games:?}: castles are allowed again");
-    }
+    });
 }
 
 #[test]
 fn king_of_the_hill() {
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let begin = |m: &mut Match| {
             // (the hill is where the second player lives)
             let at = common::first_house(m, 2).unwrap();
@@ -214,13 +227,12 @@ fn king_of_the_hill() {
         assert!(clocks.len() == 2 && clocks[0] == 60_000 && clocks[1] < 10_000, "{games:?}: {clocks:?} {:?}", log(&m));
         run(&mut m, 12);
         assert!(has_won(&m, 2) && !has_won(&m, 1), "{games:?}: {:?}", log(&m));
-    }
+    });
 }
 
 #[test]
 fn waves() {
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let begin = |m: &mut Match| {
             let settings = [("waves".to_owned(), Setting::Number(3))].into();
             let seats = [("raiders".to_owned(), 2)].into();
@@ -228,21 +240,20 @@ fn waves() {
         };
         let mut m = twice(&c, begin, 240);
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
-        assert!(until(&mut m, 2400, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: nobody won, {} raiders", m.players());
+        assert!(until(&mut m, 2400, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: nobody won: {:?}", counts(&m, "soldiers"));
         println!("{games:?}: after {} s, defenders {}", m.seconds(), has_won(&m, 1));
-    }
+    });
 }
 
 #[test]
 fn cup() {
-    for games in MATCHES {
-        let Some(c) = two(games) else { continue };
+    in_all(|games, c| {
         let begin = |m: &mut Match| m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("cup", &quick(CUP, 1)) }])).unwrap();
         let mut m = twice(&c, begin, 90);
         assert!(!has_won(&m, 1) && !has_won(&m, 2), "{games:?}: {:?}", log(&m));
         assert!(until(&mut m, 300, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: {:?}", log(&m));
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
-    }
+    });
 }
 
 #[test]

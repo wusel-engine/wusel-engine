@@ -62,8 +62,9 @@ impl Look<'_> {
         self.all.get(i).and_then(|w| w.0.name())
     }
 
+    /// A text that is all of a value: what `"bo" .. "at"` will be is not looked at.
     fn text(&self, i: usize) -> Option<&str> {
-        if let Some((Word::Text(t), _)) = self.all.get(i) { Some(t) } else { None }
+        if let Some((Word::Text(t), _)) = self.all.get(i).filter(|_| !self.sign(i + 1, "..")) { Some(t) } else { None }
     }
 
     fn error(&mut self, i: usize, text: String) {
@@ -259,6 +260,8 @@ mod tests {
         }
         let own = "local bag = { count = 0 }\nfunction bag:add(n) self.count = self.count + n end\nbag:add(3)\nlocal s = (\"x\"):rep(3)\nprint(s, area(\"hill\").radius)";
         assert_eq!(mistakes(own), Vec::<String>::new());
+        // (what comes out is seen when it runs)
+        assert_eq!(mistakes("print(player(1):count(\"iron\" .. \"_mine\"))"), Vec::<String>::new());
     }
 
     #[test]

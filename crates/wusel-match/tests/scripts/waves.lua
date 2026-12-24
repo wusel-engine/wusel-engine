@@ -10,6 +10,8 @@ mode{
 local raiders, defenders = seat("raiders"), players.people
 local coming = text{ en = "Wave {n} of {all}", de = "Welle {n} von {all}" }
 match.usual_end = false
+raiders:buildings():remove()     -- nobody lives there: they only come and fight
+raiders:units():remove()
 
 on("player_lost", function()
   for _, p in ipairs(defenders) do

@@ -768,7 +768,10 @@ impl Match {
         let at = usize::from(player).wrapping_sub(1);
         match &self.part {
             // (old savegames do not say)
-            Part::S4(g) => at < g.players.len() && g.script.setup.slots.get(at).is_none_or(|s| s.kind != 0),
+            Part::S4(g) => {
+                let slots = &g.script.setup.slots;
+                at < g.players.len() && (slots.is_empty() || slots.get(at).is_some_and(|s| s.kind != 0))
+            }
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.is_used()),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.playing),
             Part::Wl(g) => player > 0 && g.players.get(usize::from(player)).is_some_and(|p| p.plays),

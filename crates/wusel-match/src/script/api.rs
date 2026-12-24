@@ -267,7 +267,7 @@ rows! {
     }
     Player {
         "number" ("") Number "From 1." "print(player(1).number)" Read(|_, _, h| Ok((h.1 as i64).into()));
-        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\" …" "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
+        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
         "game" ("") Other "The game whose rules the player plays by, like \"s4\"." "print(player(1).game)" Read(|d, _, h| Ok(game_word(d.m.game_of(h.1 as u8)).into()));
         "team" ("") Other "The player's team at the beginning." "player(1).team:say(\"Hello!\")" Read(|d, _, h| {
             let n = d.shared.teams.iter().position(|t| t.contains(&(h.1 as u8)));
@@ -317,8 +317,8 @@ rows! {
             let Some(at) = d.at(lua, a.get(1))? else { return Err(Error::new("build wants to know where")) };
             let more = d.fields(lua, a.get(2), &["site"])?;
             let finished = !more.iter().any(|(_, v)| v.truthy());
-            lua.charge(2_000);
-            let house = d.m.create_house(p, &what, at, 8, finished);
+            lua.charge(10_000);
+            let house = d.m.create_house(p, &what, at, 20, finished);
             let house = house.map(|h| object(d.shared.house(d.m, h)));
             d.answer(p, "build", house)
         });
