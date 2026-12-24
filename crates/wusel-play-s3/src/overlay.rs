@@ -19,7 +19,7 @@ use wusel_input::ring::{self, Going, Order, Route};
 use wusel_s3::geo::Pos;
 use wusel_ui_s3::geom::{Rect, rect};
 use wusel_ui_s3::item::{self, Act, Touch};
-use wusel_ui_s3::look::Font;
+use wusel_ui_s3::look::{Font, Size};
 use wusel_ui_s3::paint::{Align, Painter, WHITE};
 
 /// Text on a dark strip in the middle.
@@ -151,7 +151,8 @@ pub fn ring(place: &Place, a: Around, p: &mut Painter) {
     for (w, h) in [(9, 1), (1, 9)] {
         p.fill(rect(x - w / 2, y - h / 2, w, h), [255, 255, 255, 255]);
     }
-    let size = place.ui.picture_size();
+    // (they lie over the match: one size smaller than the pages of a small view)
+    let size = if place.ui.is_small() { Size::Medium } else { place.ui.picture_size() };
     let middle = open.ring.middle;
     let buttons: Vec<_> = open.ring.buttons().collect();
     let from = |v: f32| (v / scale).round() as i32;
