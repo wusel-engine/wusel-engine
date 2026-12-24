@@ -23,8 +23,13 @@ impl Default for PerKind {
 }
 
 impl PerKind {
-    /// Whether it has a number for all kinds; a saved one may not.
-    pub fn is_sound(&self) -> bool {
+    /// Whether it has a number for every kind. A saved one of an older version gets a 0 for the
+    /// kinds that are new since then: they come last.
+    pub fn fits(&mut self) -> bool {
+        const OLDEST: usize = BuildingKind::StoneMine as usize;
+        if (OLDEST..BuildingKind::COUNT).contains(&self.0.len()) {
+            self.0.resize(BuildingKind::COUNT, 0);
+        }
         self.0.len() == BuildingKind::COUNT
     }
 
