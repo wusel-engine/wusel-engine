@@ -367,7 +367,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let below = room.h - bar - if b.low { 6.0 } else { 18.0 };
     let low = below - if b.low { 6.0 } else { 14.0 };
     let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| (board::wide(name, Role::Label, theme) * 1.15 + 70.0).clamp(230.0, (room.w - 2.0 * edge) * 0.45);
+    let wide = |name: &str| board::button_width(name, 1.15, theme).clamp(230.0, (room.w - 2.0 * edge) * 0.45);
     if let Some(word) = &page.back {
         b.stage.put(button(BACK, word).plate(Plate::Button).key(Action::Back), edge, below, wide(word), bar);
     }

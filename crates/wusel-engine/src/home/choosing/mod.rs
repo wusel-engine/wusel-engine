@@ -1025,13 +1025,14 @@ impl Home {
             lobby.poll(|_, _| None);
         }
         let wants = c.frame(&mut self.input, room, dt, self.size);
+        let noise = &mut self.noise;
         for w in &wants {
             match *w {
                 Want::Back => {}
                 Want::Fullscreen => self.acts.push(Act::Fullscreen),
                 Want::Screenshot => self.acts.push(Act::Screenshot),
                 Want::Pointer(x, y) => self.acts.push(Act::Pointer(x, y)),
-                Want::Click => self.click(),
+                Want::Click => noise.iter_mut().for_each(|n| n.click()),
             }
         }
         let back = wants.contains(&Want::Back);

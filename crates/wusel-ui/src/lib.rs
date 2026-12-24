@@ -124,6 +124,7 @@
 //! button.variants = 3
 //! button.edges = 40 14 40 14      # left top right bottom, not stretched
 //! button.repeat = x               # the middle is cut or repeated: x, y, both
+//! button.joint = 24               # over so many pixels its parts pass over into each other
 //! button.picture_focus = plank.lit
 //! button.over1 = rim              # up to two more pictures over it
 //! button.over1_paint = true       # in the colour of the entry (Node::paint)

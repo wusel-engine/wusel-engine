@@ -283,7 +283,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     // back on the left, on with it on the right, where the game has them
     let below = b.y + (line + 11.0) * z;
     let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| (board::wide(name, Role::Label, theme) + 70.0).clamp(230.0, (right - left) * 0.45);
+    let wide = |name: &str| board::button_width(name, 1.0, theme).clamp(230.0, (right - left) * 0.45);
     if let Some(word) = &page.back {
         b.stage.put(button(BACK, word).plate(Plate::Button).key(Action::Back), left, below, wide(word), bar);
     }

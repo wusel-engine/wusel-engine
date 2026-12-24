@@ -27,7 +27,7 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("online", "original-multi"),
             ("saves", "original-load"),
             ("options", "options"),
-            ("credits", "credits"),
+            ("credits", "original-credits"),
         ],
         GameId::S3 => &[
             ("continue", "continue"),
@@ -37,7 +37,7 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("online", "original-multi"),
             ("saves", "original-load"),
             ("options", "options"),
-            ("credits", "credits"),
+            ("credits", "original-credits"),
         ],
         GameId::S2 => &[
             ("each", ""),
@@ -47,7 +47,7 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("online", "original-multi"),
             ("options", "options"),
             ("editor", "editor"),
-            ("credits", "credits"),
+            ("credits", "original-credits"),
         ],
         _ => &[
             ("continue", "continue"),
@@ -57,7 +57,7 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("online", "original-multi"),
             ("saves", "original-load"),
             ("options", "options"),
-            ("credits", "credits"),
+            ("credits", "original-credits"),
         ],
     }
 }

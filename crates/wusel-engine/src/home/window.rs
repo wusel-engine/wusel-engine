@@ -179,7 +179,6 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             }
             Ok(())
         }
-        Act::Platform(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());

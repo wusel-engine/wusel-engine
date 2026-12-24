@@ -115,6 +115,8 @@ page-original-multi = 多人游戏
 page-original-multi-help = 局域网和在线对局。
 page-original-load = 载入游戏
 page-original-load-help = 你的存档。
+page-original-credits = 制作人员
+page-original-credits-help = 这个引擎要感谢的人。
 page-original-more = 更多
 page-original-more-help = 当年这个菜单里没有的东西。
 

@@ -115,6 +115,8 @@ page-original-multi = Multiplayer
 page-original-multi-help = Matches in your network and online.
 page-original-load = Load game
 page-original-load-help = Your savegames.
+page-original-credits = Credits
+page-original-credits-help = Whose work this engine is built on.
 page-original-more = More
 page-original-more-help = What this menu did not have in those days.
 

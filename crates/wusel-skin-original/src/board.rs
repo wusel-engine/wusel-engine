@@ -216,6 +216,12 @@ pub fn wide(s: &str, role: Role, theme: &Theme) -> f32 {
     s.chars().map(|c| if c as u32 > 0x2e80 { 1.02 } else if c.is_uppercase() { 0.72 } else { 0.56 }).sum::<f32>() * size
 }
 
+/// A button for this word: with room for the picture of its key. `letters`: how much wider those
+/// of the game are.
+pub fn button_width(s: &str, letters: f32, theme: &Theme) -> f32 {
+    wide(s, Role::Label, theme) * letters + 130.0
+}
+
 /// The first thing that can be done on a page: its own button.
 pub fn main_act(page: &Page) -> Option<&Item> {
     match page.part("act")? {

@@ -115,6 +115,8 @@ page-original-multi = Multijoueur
 page-original-multi-help = Parties sur ton réseau et en ligne.
 page-original-load = Charger
 page-original-load-help = Tes sauvegardes.
+page-original-credits = Crédits
+page-original-credits-help = Ceux à qui ce moteur doit tout.
 page-original-more = Plus
 page-original-more-help = Ce que ce menu n’avait pas à l’époque.
 

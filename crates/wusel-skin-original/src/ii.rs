@@ -149,11 +149,20 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
 
     let first = first_page(folder, language)?;
     let first = image(&first.picture, &first.palette);
-    p.add("ii.name", art::faded(art::crop(&first, NAME), Fade { right: 12, bottom: 12, ..Fade::NONE }));
-    // the sky goes on where the name was, as a mirror shows it
+    let name = art::crop(&first, NAME);
     let mut sea = first;
-    let sky = art::mirrored(&art::crop(&sea, Cut(NAME.2 as i32 - 6, 0, NAME.2, NAME.3)));
-    art::lay(&mut sea, &sky, Cut(0, 0, NAME.2, NAME.3), (-6, 0), Fade { bottom: 14, ..Fade::NONE });
+    // (the English and the French picture have none)
+    if name.rgba.chunks_exact(4).any(|c| c[0] > 180 && c[2] < 90) {
+        // the sky goes on where the name was, as a mirror shows it
+        let sky = art::mirrored(&art::crop(&sea, Cut(NAME.2 as i32 - 6, 0, NAME.2, NAME.3)));
+        art::lay(&mut sea, &sky, Cut(0, 0, NAME.2, NAME.3), (-6, 0), Fade { bottom: 14, ..Fade::NONE });
+        p.add("ii.name", art::faded(name, Fade { right: 12, bottom: 12, ..Fade::NONE }));
+    } else {
+        p.add("ii.name", art::empty(1, 1));
+    }
+    // its outermost column is a dark line
+    let second = art::crop(&sea, Cut(2, 0, 1, H));
+    (0..2).for_each(|x| art::put(&mut sea, &second, (x, 0)));
     p.add("ii.sky", art::onward(&sea, SKY, 330));
     p.add("ii.ship", sea);
     for (name, file) in PLACES {
@@ -286,7 +295,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let low = below - if b.low { 8.0 } else { 16.0 };
 
     let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| (board::wide(name, Role::Label, theme) + 70.0).clamp(200.0 * z.min(1.6), (room.w - 2.0 * edge) * 0.45);
+    let wide = |name: &str| board::button_width(name, 1.2, theme).clamp(200.0 * z.min(1.6), (room.w - 2.0 * edge) * 0.45);
     if let Some(word) = &page.back {
         b.stage.put(button(BACK, word).look("back").key(Action::Back), edge, below, wide(word), bar);
     }

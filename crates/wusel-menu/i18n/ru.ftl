@@ -115,6 +115,8 @@ page-original-multi = Сетевая игра
 page-original-multi-help = Партии в локальной сети и онлайн.
 page-original-load = Загрузить игру
 page-original-load-help = Твои сохранения.
+page-original-credits = Авторы
+page-original-credits-help = Кому этот движок обязан всем.
 page-original-more = Ещё
 page-original-more-help = Чего в этом меню раньше не было.
 

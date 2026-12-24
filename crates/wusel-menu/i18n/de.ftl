@@ -114,6 +114,8 @@ page-original-multi = Mehrspieler
 page-original-multi-help = Partien in deinem Netzwerk und online.
 page-original-load = Spiel laden
 page-original-load-help = Deine Spielstände.
+page-original-credits = Mitwirkende
+page-original-credits-help = Wem diese Engine alles verdankt.
 page-original-more = Mehr
 page-original-more-help = Was es in diesem Menü damals nicht gab.
 

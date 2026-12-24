@@ -361,6 +361,9 @@ pub fn inside(page: &Page, room: &Room, theme: &Theme, corner: Option<(f32, f32)
     if let Some(at) = p.parts.iter().position(|x| x.slot == "act")
         && let Body::Items(l) = &p.parts[at].body
     {
+        // the button itself shows its key
+        let key = l.items.first().and_then(|i| i.key);
+        p.hints.retain(|h| Some(h.0) != key);
         let rest = Items { items: l.items.iter().skip(1).cloned().collect(), chosen: None, ..l.clone() };
         match rest.items.is_empty() {
             true => _ = p.parts.remove(at),
