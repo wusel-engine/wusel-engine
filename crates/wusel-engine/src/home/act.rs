@@ -39,6 +39,10 @@ impl Home {
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::Start(setup) => self.start(*setup),
+            Out::Simulate(setup) => {
+                self.start(*setup);
+                self.simulating = true;
+            }
             Out::Setup(setup) => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
                     lobby.change(|s| *s = *setup);
@@ -126,6 +130,8 @@ impl Home {
             // ---- maps ----
             Out::Describe(path) => self.describe(path),
             Out::Economy(tribe) => self.cook(tribe),
+            Out::Duel { armies, place, runs } => self.fight(*armies, place, runs),
+            Out::EndDuel => self.stop_fighting(),
             Out::Generate(r) => self.generate(&r),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
             Out::OtherGame(r, game) => self.other_game(&r, game),
@@ -389,7 +395,7 @@ impl Home {
             _ => None,
         };
         self.loading(title, picture, false);
-        self.starting = Some((SHOWN, Box::new(setup)));
+        (self.starting, self.simulating) = (Some((SHOWN, Box::new(setup))), false);
     }
 
     /// Every frame.

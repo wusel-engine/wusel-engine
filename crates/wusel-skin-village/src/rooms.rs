@@ -11,7 +11,7 @@ use wusel_ui::screen::Room;
 const ROOMS: [(&str, &[&str]); 15] = [
     ("harbour", &["campaigns", "campaign"]),
     ("hall", &["free", "map", "maps", "starts", "repeat", "tribe"]),
-    ("armoury", &["ranked"]),
+    ("armoury", &["ranked", "duel"]),
     ("inn", &["people", "online", "seat"]),
     ("store", &["saves", "result", "chains"]),
     ("tower", &["replays"]),

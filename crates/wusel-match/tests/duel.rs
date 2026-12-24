@@ -7,7 +7,7 @@ mod common;
 
 use std::sync::Arc;
 use wusel_match::duel::{Army, Duel, Field, Outcome, Place, Runs, Tally, has_strength, soldiers};
-use wusel_match::setup::Tribe;
+use wusel_match::setup::{DARK_TRIBE, Tribe};
 use wusel_match::{GameId, Rulebook, files};
 
 fn book(game: GameId) -> Option<Rulebook> {
@@ -27,7 +27,8 @@ fn army(game: GameId, number: u8, men: &[(u16, u16)]) -> Army {
 
 fn tally(book: &Rulebook, armies: [Army; 2], place: Place, runs: u32) -> Tally {
     let title = format!("{armies:?} {place:?}");
-    let runs = Runs::start(Duel { armies, place, options: Vec::new(), changes: Default::default() }, book.clone(), runs);
+    let book = book.clone();
+    let runs = Runs::start(Duel { armies, place, options: Vec::new(), changes: Default::default() }, move || Ok(book), runs);
     let since = std::time::Instant::now();
     while !runs.is_over() {
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -85,6 +86,15 @@ fn settlers_iii() {
 #[test]
 fn settlers_iv() {
     all_of_it(GameId::S4, 24);
+}
+
+/// They have no leaders and nobody of a higher level, but they fight.
+#[test]
+fn the_dark_tribe() {
+    let Some(book) = book(GameId::S4) else { return };
+    let dark = |n| army(GameId::S4, DARK_TRIBE.number, &[(soldiers(DARK_TRIBE)[0].kind, n)]);
+    let t = tally(&book, [dark(24), army(GameId::S4, 0, &[(soldiers(Tribe { game: GameId::S4, number: 0 })[0].kind, 8)])], Place::Between, 8);
+    assert!(t.percent()[0] >= 75, "{t:?}");
 }
 
 #[test]

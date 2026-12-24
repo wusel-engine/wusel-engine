@@ -495,11 +495,12 @@ fn lock(tally: &Mutex<Tally>) -> MutexGuard<'_, Tally> {
 }
 
 impl Runs {
-    pub fn start(duel: Duel, book: Rulebook, all: u32) -> Runs {
+    /// `book`: reads what the rules need of the installed games, beside everything else, too.
+    pub fn start(duel: Duel, book: impl FnOnce() -> Result<Rulebook, String> + Send + 'static, all: u32) -> Runs {
         let runs = Runs { tally: Arc::default(), next: Arc::default(), all };
         let (tally, next) = (runs.tally.clone(), runs.next.clone());
         let begin = move || {
-            let field = match Field::new(duel, &book) {
+            let field = match book().and_then(|b| Field::new(duel, &b)) {
                 Ok(f) => f,
                 Err(e) => return lock(&tally).add(Err(e)),
             };

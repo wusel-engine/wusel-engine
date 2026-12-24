@@ -52,7 +52,7 @@ impl Table {
 
     /// Where somebody points, in pixels of the window.
     pub fn pointer(&self, seat: usize) -> Option<(f32, f32)> {
-        self.places.get(seat).map(|p| p.me.pointer)
+        self.places.get(seat).map(|p| p.pointer)
     }
 
     /// Somebody plays here with their fingers.

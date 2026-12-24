@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 32] = [
+pub const KINDS: [&str; 33] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+    "welcome", "loading", "result", "minds", "mind", "duel",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -307,6 +307,7 @@ impl Menu {
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
             "chains" => self.ask_economy(),
+            "duel" => self.first_armies(),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
             "people" => {
@@ -321,6 +322,10 @@ impl Menu {
         match kind {
             "online" => self.out(Out::Look(false)),
             "people" => self.out(Out::Joining(false)),
+            "duel" => {
+                self.world.duel = None;
+                self.out(Out::EndDuel);
+            }
             // back from the editor the next map is for a match again
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
@@ -435,6 +440,7 @@ impl Menu {
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
+            "duel" => self.duel(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
         // a skin may put any slot behind a button: see `behind`
@@ -703,6 +709,7 @@ impl Menu {
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
+            "duel" => self.on_duel(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }

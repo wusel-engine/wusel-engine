@@ -60,7 +60,7 @@ fn in_s2(g: &mut wusel_s2::State, player: u8, at: Pt, change: Change) -> bool {
     }
 }
 
-fn in_s3(g: &mut wusel_s3::State, player: u8, at: [u16; 2], change: Change) -> bool {
+fn in_s3(g: &mut wusel_s3::state::State, player: u8, at: [u16; 2], change: Change) -> bool {
     use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
     let Some(player) = player.checked_sub(1) else { return false };
     let at = wusel_s3::geo::at(at[0].into(), at[1].into());

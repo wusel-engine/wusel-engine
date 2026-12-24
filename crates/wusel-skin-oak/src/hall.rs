@@ -29,7 +29,7 @@ pub fn trade(kind: &str) -> Trade {
         "map" | "maps" => ("maps", HOUSE),
         "library" | "chains" => ("library", HOUSE),
         "generator" => ("generator", HOUSE),
-        "ranked" => ("ranked", ARMS),
+        "ranked" | "duel" => ("ranked", ARMS),
         "online" => ("online", SHIP),
         "honours" => ("honours", ARMS),
         "result" => ("result", ARMS),

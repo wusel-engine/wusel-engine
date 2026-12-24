@@ -1851,3 +1851,61 @@ fn another_release_in_a_room() {
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
 }
+
+/// Two armies: people are chosen, copied to the other side, and the fights begin, are told about
+/// and are forgotten as soon as an army is another one.
+#[test]
+fn who_wins() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("duel", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "duel");
+    let fights = |d: &Desk| {
+        let all = d.client.done.iter().filter_map(|o| if let Out::Duel { armies, runs, .. } = o { Some((armies.clone(), *runs)) } else { None });
+        all.collect::<Vec<_>>()
+    };
+    // somebody stands there already
+    d.click("fight");
+    d.wait(0.3);
+    let first = fights(&d);
+    assert_eq!(first.len(), 1);
+    let (armies, runs) = &first[0];
+    assert_eq!(*runs, 50);
+    assert!(armies.iter().all(|a| a.men.len() == 1 && a.men[0].1 == 10 && a.strength == 100), "{armies:?}");
+    assert!(d.reads("50 % : 25 %"));
+    // more of them, and the other army the same
+    let kind = armies[0].men[0].0;
+    d.say(&format!("men:{kind}"), What::Slide(25.0));
+    d.wait(0.3);
+    assert!(!d.reads("50 % : 25 %"));
+    d.say("same", What::Press);
+    d.say("runs", What::Choose(0));
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    let (armies, runs) = fights(&d).pop().unwrap();
+    assert_eq!((armies[0].clone(), runs), (armies[1].clone(), 10));
+    assert_eq!(armies[0].men, [(kind, 25)]);
+    // nobody cannot fight
+    d.say("nobody", What::Press);
+    d.say("fight", What::Press);
+    d.wait(0.3);
+    assert_eq!(fights(&d).len(), 2);
+    // whoever goes away wants to know no more
+    let before = d.asked(|o| *o == Out::EndDuel);
+    d.push(1, B::East);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert_eq!(d.asked(|o| *o == Out::EndDuel), before + 1);
+}
+
+/// The same match, with the panel for trying things.
+#[test]
+fn a_match_as_a_simulation() {
+    let mut d = desk(sample::full());
+    d.click("free");
+    d.say("simulate", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.asked(|o| matches!(o, Out::Simulate(_))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Start(_))), 0);
+}

@@ -10,7 +10,8 @@ use crate::moments::Moments;
 use crate::replay::{Control, Step, clock};
 use crate::session::Session;
 use wusel_input::action::{Action, Context};
-use wusel_match::{GameId, Match};
+use wusel_match::cheats::Trick;
+use wusel_match::{GameId, Match, Order};
 use wusel_match::ai::Crew;
 use wusel_net::show::{Live, Past, Way};
 use wusel_ui::node::Id;
@@ -35,13 +36,15 @@ pub struct Turn {
     pub lab: Lab,
     /// The match is to stand still now.
     stop: bool,
+    /// Somebody has asked for the panel in this match, whatever the options say.
+    wanted: bool,
 }
 
 impl Turn {
     pub fn new(game: &Match, crew: &Crew) -> Turn {
         // (half of what the machine has is what a match may take)
         let room = (wusel_map::memory::here() as usize / 16).clamp(LEAST, MOST);
-        Turn { past: Past::new(game, crew, room << 20), open: false, ways: false, ahead: 0, moments: Moments::default(), lab: Lab::default(), stop: false }
+        Turn { past: Past::new(game, crew, room << 20), open: false, ways: false, ahead: 0, moments: Moments::default(), lab: Lab::default(), stop: false, wanted: false }
     }
 
     /// After a tick that was played. True: somebody has waited for this, the match stands still now.
@@ -140,11 +143,28 @@ impl Session {
     pub fn keep_past(&mut self) {
         let Session::Local { game, crew, past, .. } = self else { return };
         let taught = game.s4().is_some_and(|g| g.script.setup.tutorial);
-        if crate::options::on("turn_back") && !taught {
+        let wanted = past.as_ref().is_some_and(|t| t.wanted);
+        if (crate::options::on("turn_back") || wanted) && !taught {
             past.get_or_insert_with(|| Box::new(Turn::new(game, crew))).moments.tend(game);
         } else if past.as_ref().is_some_and(|t| !t.past.is_back()) {
             *past = None;
         }
+    }
+
+    /// The panel for whoever tries things, in a match that is played alone. `from_now`: it counts
+    /// for nothing from now on, whatever is done.
+    pub fn try_things(&mut self, from_now: bool) {
+        let Session::Local { game, crew, past, pending, .. } = self else { return };
+        let turn = past.get_or_insert_with(|| Box::new(Turn::new(game, crew)));
+        (turn.wanted, turn.open, turn.lab.open, turn.ways) = (true, true, true, false);
+        if from_now {
+            pending.push((0, Order::Cheat(Trick::Turned)));
+        }
+    }
+
+    /// Somebody could try things in this match: they play it alone, and nobody teaches them.
+    pub fn can_try_things(&self) -> bool {
+        matches!(self, Session::Local { game, .. } if !game.s4().is_some_and(|g| g.script.setup.tutorial))
     }
 
     /// The bar for what is on the screen: of a replay, or of a match that can be turned back.
@@ -446,7 +466,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use wusel_game::game::{Command, Game};
-    use wusel_match::Order;
 
     /// The smallest match there is, or nothing without the game.
     fn small() -> Option<Match> {

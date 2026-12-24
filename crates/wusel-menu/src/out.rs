@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
+    duel::{Army, Place},
     setup::{Setup, Tribe, Wish},
 };
 
@@ -41,6 +42,13 @@ pub enum Out {
     Land,
     /// Begin. All tribes are drawn; `Setup::begin` can take it as it is.
     Start(Box<Setup>),
+    /// The same, with the panel for whoever tries things in it (alone).
+    Simulate(Box<Setup>),
+    /// Let these armies fight so many times by the rules in force, beside the pages: how it stands
+    /// goes to `World::duel`.
+    Duel { armies: Box<[Army; 2]>, place: Place, runs: u32 },
+    /// Nobody wants to know any more.
+    EndDuel,
     /// The host changed the match: tell the guests, and keep it for next time.
     Setup(Box<Setup>),
     /// A guest wants something: send it to the host.

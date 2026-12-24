@@ -4,6 +4,7 @@
 
 mod campaigns;
 mod chains;
+mod duel;
 mod editor;
 mod everybody;
 mod files;
@@ -60,6 +61,7 @@ pub struct Pages {
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub controls: options::Controls,
+    pub duel: duel::Armies,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,

@@ -85,6 +85,8 @@ pub struct World {
     pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
+    /// For the page `duel`; `None`: these armies have not met yet.
+    pub duel: Option<Fights>,
     pub controls: Vec<Control>,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
     pub other_keys: bool,
@@ -493,6 +495,15 @@ impl Numbers {
         self.on = on;
         true
     }
+}
+
+/// Two armies that fight many times.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fights {
+    pub tally: wusel_match::duel::Tally,
+    pub all: u32,
+    /// Nothing more comes.
+    pub over: bool,
 }
 
 /// For the page `chains`.
