@@ -14,7 +14,7 @@ use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
 use wusel_net::msg::compress;
 use wusel_net::release::{Release, Why};
-use wusel_net::show::{Ask, Did, Eye, Film, Point, SPEEDS, Screen, Shelf, Who};
+use wusel_net::show::{Ask, Clock, Did, Eye, Film, Point, SPEEDS, Screen, Shelf, Who};
 use wusel_net::transport::{Link, Transport};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 use wusel_net::udp::{UdpGuest, UdpHost, UdpTransport};
@@ -460,4 +460,43 @@ fn over_udp() {
     b.ask(Ask::Pause(true));
     live(&mut [&mut a, &mut b], second / 5);
     assert!((2500..2600).contains(&ready(&mut [&mut a, &mut b])));
+}
+
+/// Long ticks are calculated beside the picture, which gets one after the other and stands for a
+/// moment longer if one is late. What it shows is the same.
+#[test]
+fn long_ticks_do_not_hold_up_the_picture() {
+    wusel_threads::pool::set(4);
+    let (film, shelf, hashes) = film(1200);
+    let mut screen = Screen::new(film.clone(), shelf, Rulebook::default(), true).unwrap();
+    let mut clock = Clock::new(film.start, film.end, screen.game.tick_ms());
+    let (begin, mut jumps, mut in_a_row) = (Instant::now(), 0, 0);
+    while !clock.is_over() || screen.at() != Some(film.end) {
+        assert!(begin.elapsed().as_secs() < 60, "at {:?}, the clock at {}", screen.at(), clock.tick());
+        match (jumps, screen.at()) {
+            (0, Some(400..)) => clock.go(100),
+            (1, Some(300..)) => clock.go(700),
+            // (then the picture gets several ticks at once)
+            (2, Some(900..)) => clock.set_speed(4),
+            _ => {}
+        }
+        jumps = clock.jumps();
+        screen.game.suppose_long(Duration::from_millis(10));
+        // as the client does it
+        let mine = screen.at();
+        clock.waits = mine.is_none();
+        let most = mine.unwrap_or(clock.tick()) + clock.close();
+        clock.run(16.0, most);
+        let one_by_one = screen.game.is_slow() && clock.speed == 1 && mine.is_some_and(|t| clock.tick() <= t + clock.close());
+        let mut ticks = Vec::new();
+        let moved = screen.keep_up(&clock, FAST, |m| ticks.push((m.tick(), m.state_hash())));
+        assert_eq!(moved.ticks as usize, ticks.len());
+        assert!(!one_by_one || ticks.len() < 2, "{} ticks for one picture", ticks.len());
+        in_a_row += u32::from(one_by_one && ticks.len() == 1);
+        for (tick, hash) in ticks {
+            assert_eq!(hash, hashes[tick as usize], "tick {tick}");
+        }
+    }
+    assert_eq!((jumps, screen.differs), (2, 0));
+    assert!(in_a_row > 100, "only {in_a_row} ticks went that way");
 }

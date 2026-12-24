@@ -120,7 +120,7 @@ impl Screen {
                 self.reel.go(goal);
             }
             // (the picture does not wait for another thread, it stands for a moment longer)
-            Step::Run(_) if self.game.is_slow() && clock.ticks_in(PICTURE_MS) < 1.0 => {
+            Step::Run(ticks) if self.game.is_slow() && ticks <= clock.close() && clock.ticks_in(PICTURE_MS) < 1.0 => {
                 if !self.game.is_busy() && self.step() {
                     moved.ticks = 1;
                     on_tick(&self.game);

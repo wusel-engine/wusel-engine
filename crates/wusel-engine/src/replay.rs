@@ -1000,7 +1000,7 @@ impl Viewer {
                 } else {
                     // (as fast as this machine can)
                     clock.waits = mine.is_none();
-                    let most = mine.unwrap_or(clock.tick()) + clock.ticks_in(1000.0) as u32 + 4;
+                    let most = mine.unwrap_or(clock.tick()) + clock.close();
                     clock.run(ms, most);
                 }
                 self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;

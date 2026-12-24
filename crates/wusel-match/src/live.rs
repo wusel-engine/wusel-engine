@@ -130,6 +130,11 @@ impl Live {
         self.longest > LONG && pool::count() > 1 && !too_dear
     }
 
+    /// As if a tick had just taken so long, for tests of what follows from that.
+    pub fn suppose_long(&mut self, took: Duration) {
+        self.longest = self.longest.max(took);
+    }
+
     /// How long before its time a tick should be begun to be ready then.
     pub fn lead(&self) -> Duration {
         (self.longest + self.copy) * 3 / 2
