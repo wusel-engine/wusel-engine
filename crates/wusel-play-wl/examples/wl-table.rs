@@ -11,7 +11,7 @@ use wusel_gpu::shot::render_to_png;
 use wusel_looks::wardrobe::Folders;
 use wusel_play_wl::act::{Act, Subject, Switch, Topic};
 use wusel_play_wl::options::{Guise, Style};
-use wusel_play_wl::{Beside, Options, Out, Seat, Table, Who};
+use wusel_play_wl::{Beside, MapLook, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
 use wusel_wl::bob::{Bob, Job, Task};
@@ -48,6 +48,7 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
 
   --size WxH 1600x900   --language de   --player 1   --seats 1   --bare 1 without the interface
   --s2 --s3 --s4 FOLDER   of the other games
+  --map FILE              the map of Settlers II that the match is on
 ";
 
 /// Milliseconds that this thread has had a processor: the same on a busy machine.
@@ -115,7 +116,7 @@ fn main() -> Result<()> {
     let mut words = std::env::args().skip(1);
     let mut plain = Vec::new();
     let (mut size, mut language, mut player, mut seats) = ((1600u32, 900u32), String::new(), 1u8, 1usize);
-    let (mut others, mut bare) = (Folders::default(), false);
+    let (mut others, mut bare, mut map) = (Folders::default(), false, None);
     while let Some(w) = words.next() {
         let mut value = || words.next().with_context(|| format!("{w} needs a value"));
         match w.as_str() {
@@ -128,6 +129,7 @@ fn main() -> Result<()> {
             "--player" => player = value()?.parse()?,
             "--seats" => seats = value()?.parse()?,
             "--bare" => bare = value()? == "1",
+            "--map" => map = Some(MapLook::of(&wusel_formats_s2::Map::open(value()?.as_ref())?)?),
             "--s2" => others.two = Some(value()?.into()),
             "--s3" => others.three = Some(value()?.into()),
             "--s4" => others.four = Some(value()?.into()),
@@ -144,7 +146,7 @@ fn main() -> Result<()> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let who = (0..state.players.len() - 1).map(|n| Who { name: format!("Player {}", n + 1), color: wusel_view_wl::scene::color(n), computer: false });
-    let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect(), others };
+    let beside = Beside { files: Arc::new(files), texts: Arc::new(texts), folder: String::new(), who: who.collect(), others, map };
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
     let mut table = Table::new(&gpu, format, &state, beside, people.collect(), Options::recommended())?;
     table.patient(true);

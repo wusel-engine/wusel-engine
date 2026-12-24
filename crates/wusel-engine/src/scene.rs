@@ -18,8 +18,10 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
+mod area;
 mod extra;
 pub mod hand;
+mod marks;
 mod preview;
 mod signals;
 pub mod window;
@@ -40,6 +42,10 @@ pub(crate) struct Draw {
     pub fraction: f32,
     pub tint: [u8; 4],
 }
+
+/// The order of the pearls that mark places: above people, trees and houses, below the ships and
+/// what else the original draws after the land.
+const PEARLS: (u32, u32) = (u32::MAX, 1);
 
 /// Sprite tint for a fog value; None = not drawn.
 fn fog_tint(v: u8) -> Option<[u8; 4]> {
@@ -765,6 +771,7 @@ pub struct Scene {
     pub camera: Camera,
     pub session: Session,
     sprites: SpriteCache,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     sets: Sets,
     tree_falls: objects::TreeFalls,
     sprite_pipe: SpritePipeline,
@@ -1094,6 +1101,7 @@ impl Scene {
             world_version: u64::MAX,
             session,
             sprites,
+            sharpen: Default::default(),
             sets,
             tree_falls: Default::default(),
             sprite_pipe,
@@ -2097,7 +2105,7 @@ impl Scene {
                     out.push(Draw {
                         sprite,
                         at,
-                        order: (p.y as u32 * 4, p.x as u32),
+                        order: PEARLS,
                         fraction: 1.0,
                         tint: [255; 4],
                     });
@@ -2456,7 +2464,7 @@ impl Scene {
         }
     }
 
-    /// Health bars over the selected units.
+    /// The signs above the selected units.
     fn selection_marks(&mut self, gpu: &Gpu) {
         let g = self.session.game();
         let tick_f = self.tick_f();
@@ -2502,54 +2510,25 @@ impl Scene {
                 continue;
             };
             if let Kind::Vehicle(v) = &e.kind {
-                // accessory icons: health 0 (full).. 7 and, for armed
-                // vehicles, ammunition 1 (full).. 5
-                let ship = wusel_game::vehicle::is_ship(v.vtype);
                 let (at, _) = vehicle_at(g, e.pos, v, tick_f);
-                let max = g.vehicle_max_hp(e.tribe, v.vtype).max(1);
-                let f = (e.health.max(0) as f32 / max as f32).clamp(0.0, 1.0);
-                let health = ((1.0 - f) * 7.0).round() as usize;
-                let mut icons = vec![if ship { 81 } else { 65 } + health];
-                if wusel_game::vehicle::is_armed(v.vtype) {
-                    let shots = g.shots_left(id) as f32;
-                    let full = if wusel_game::vehicle::shoots_with_mana(e.tribe) {
-                        8.0
-                    } else {
-                        g.max_ammo(id).max(1) as f32
+                let hp = (e.health, g.vehicle_max_hp(e.tribe, v.vtype));
+                let ammo = wusel_game::vehicle::is_armed(v.vtype).then(|| {
+                    let full = match wusel_game::vehicle::shoots_with_mana(e.tribe) {
+                        true => 40,
+                        false => i32::from(g.max_ammo(id)),
                     };
-                    let a = ((1.0 - (shots / full).clamp(0.0, 1.0)) * 4.0).round() as usize;
-                    icons.push(if ship { 76 } else { 60 } + a);
-                }
-                let lift = if ship { 70.0 } else { 50.0 };
-                let n = icons.len() as f32;
-                if let Some(gfx) = self.sets.get(7) {
-                    for (k, img) in icons.into_iter().enumerate() {
-                        if let Some(sp) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
-                            let x = at[0] - n * 9.0 + k as f32 * 18.0 + 9.0 - sp.size[0] / 2.0;
-                            let y = at[1] - lift;
-                            self.batch
-                                .push(&sp, [x - sp.offset[0], y - sp.offset[1]], [255; 4]);
-                        }
-                    }
-                }
+                    (g.shots_left(id) as i32, full)
+                });
+                let (frame, ammo, health) = marks::vehicle(v.vtype, hp, ammo);
+                marks.push((at, Some(frame), ammo, health));
                 continue;
             }
             let Kind::Settler(s) = &e.kind else { continue };
             let at = settler_at(s, e.pos);
             // accessory icons at the settler's sprite anchor: the
             // selection frame by rank, then the health bar
-            let frame = match (s.stype, wusel_game::military::level(s.stype)) {
-                (44, _) => 95,
-                (45, _) => 94,
-                (_, 2) => 92,
-                (_, 3) => 93,
-                _ => 1,
-            };
-            let max = g.max_hp(e.tribe, s.stype);
-            let health = (max > 0).then(|| {
-                let hp = e.health.clamp(0, max);
-                (9 - (7 * hp / max)) as usize
-            });
+            let frame = marks::settler(s.stype);
+            let health = g.settler_hp(id).map(|(hp, max)| marks::left(hp, max, 7) + 2);
             let spell = g.mil.units.get(&id).and_then(|u| {
                 let t = g.tick;
                 [(u.bloodlust_until, 32), (u.shield_until, 35), (u.frightened_until, 33), (u.frozen_until, 34)]
@@ -2774,15 +2753,32 @@ impl Scene {
         self.prepare_in(gpu, [0, 0, gw, gh]);
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        {
-            let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-            let mut pass = pass(&mut enc, target, load);
+        let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+        let land = self.sharpen.land(gpu, target, crate::options::sharpen());
+        let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(rect[0], rect[1], w, h);
-            self.paint_world(gpu, &mut pass);
+        };
+        let interface = |pass: &mut wgpu::RenderPass| {
             let under = if windowed { self.ui.above_window.min(self.ui_batch.len()) } else { self.ui_batch.len() };
-            self.ui_pipe.draw_some(&mut pass, &self.sprites.atlas, &self.ui_batch, 0..under);
+            self.ui_pipe.draw_some(pass, &self.sprites.atlas, &self.ui_batch, 0..under);
+        };
+        {
+            let mut pass = pass(&mut enc, &land, load);
+            into_part(&mut pass);
+            self.paint_world(gpu, &mut pass);
+            if !self.sharpen.is_on() {
+                interface(&mut pass);
+            }
+        }
+        if self.sharpen.is_on() {
+            gpu.queue.submit([enc.finish()]);
+            self.sharpen.put(gpu, target, load, [rect]);
+            enc = gpu.device.create_command_encoder(&Default::default());
+            let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
+            into_part(&mut pass);
+            interface(&mut pass);
         }
         gpu.queue.submit([enc.finish()]);
         if windowed {
@@ -2966,6 +2962,7 @@ impl Scene {
         }
         self.border_stones(gpu, rows, &xmin, cols, &mut draws);
         self.effects(gpu, &mut draws);
+        self.work_area_rings(gpu, &mut draws);
         crate::fps::lap(2);
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;

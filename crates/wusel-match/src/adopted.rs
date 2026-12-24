@@ -112,7 +112,7 @@ impl Setup {
     /// The tribe of a place on another map: the same people if they can play there, best at home.
     pub(crate) fn moved(&self, tribe: Tribe) -> Option<Tribe> {
         let offered = self.offered();
-        let game = self.map.game;
+        let game = self.rules();
         [Some(tribe.home()), Some(tribe), tribe.in_game(game)].into_iter().flatten().find(|t| offered.contains(t))
     }
 }
