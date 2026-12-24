@@ -100,11 +100,13 @@ pub struct Numbers {
     pub half: u32,
     /// The way does not count.
     pub no_way: bool,
+    /// Waiting counts linearly (1), squared (2) or doubles the worth each time (3).
+    pub age: u32,
 }
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { first: 4, patience: 120, hands: 8, half: 8, no_way: false }
+        Numbers { first: 4, patience: 120, hands: 8, half: 8, no_way: false, age: 1 }
     }
 }
 
@@ -139,9 +141,18 @@ struct Ware {
 }
 
 fn score(n: &Numbers, j: &Job, way: i32) -> u64 {
-    let worth = u64::from(j.weight) * u64::from(j.need) * u64::from(n.patience + j.waited.min(4 * 3600)) / u64::from(n.patience);
+    let (patience, waited) = (u64::from(n.patience), u64::from(j.waited.min(4 * 3600)));
+    let worth = u64::from(j.weight) * u64::from(j.need) << 10;
+    let worth = match n.age {
+        1 => worth * (patience + waited) / patience,
+        2 => worth * (patience + waited) / patience * (patience + waited) / patience,
+        _ => match waited / patience {
+            times @ 0..20 => (worth * (patience + waited % patience) / patience) << times,
+            _ => worth << 20,
+        },
+    };
     let way = if n.no_way { 0 } else { way.max(0) as u64 };
-    (worth << 16) / (way + u64::from(n.hands))
+    (worth << 6) / (way + u64::from(n.hands))
 }
 
 /// Finds carriers for the jobs until there are no jobs, no goods or no carriers left. The carriers
@@ -315,7 +326,7 @@ mod tests {
         let sources = [source(1, (0, 0), 9), source(9, (0, 0), 9)];
         let one = |jobs: [Job; 2]| sent(&n, &jobs, &sources, &[(0, 0)])[0].job;
         assert_eq!(one([first, last(0)]), 0);
-        assert_eq!(one([first, last(16 * 30)]), 1);
+        assert_eq!(one([first, last(3600)]), 1);
     }
 
     #[test]

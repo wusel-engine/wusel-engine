@@ -30,14 +30,14 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3, 4, 5] }
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: haul, path: got }
       - run: |
           chmod +x got/s3
-          awk -v p=${{ matrix.part }} 'NF && !/^#/ && n++ % 6 == p' .github/haul-runs.txt |
+          awk -v p=${{ matrix.part }} 'NF && !/^#/ && n++ % 8 == p' .github/haul-runs.txt |
             xargs -P 3 -I{} sh -c '{} timeout 1500 got/s3 haul_bench --ignored --nocapture 2>&1 | grep -E "^s3 |panicked|assert" || true' > results.txt
           cat results.txt
       - uses: actions/upload-artifact@v7
