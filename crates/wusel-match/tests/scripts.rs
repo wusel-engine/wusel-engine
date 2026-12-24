@@ -152,7 +152,7 @@ fn everything_goes_the_same_way_after_loading() {
 
 #[test]
 fn only_bows() {
-    in_all(|games, c| {
+    in_all(|_, c| {
         let m = twice(&c, |m| m.begin_scripts(start(vec![mode("only bows", ONLY_BOWS)])).unwrap(), 120);
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{:?}", log(&m));
         let script = m.scripts().unwrap().all().next().unwrap();

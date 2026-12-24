@@ -32,7 +32,7 @@ impl Menu {
         said(words, self.world.language.tag())
     }
 
-    fn name_of_mode(&self, m: &Mode) -> String {
+    pub(crate) fn name_of_mode(&self, m: &Mode) -> String {
         if m.head.name.is_empty() { m.id.clone() } else { self.words_of(&m.head.name) }
     }
 
