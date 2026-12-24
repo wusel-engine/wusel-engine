@@ -35,7 +35,7 @@ const SEATED_BACK: f32 = 112.0;
 /// Letters of what stands below somebody, the smallest of them, how much narrower they are than
 /// [`wide`] says, and what is left free beside them.
 const NAME: f32 = 27.0;
-const LEAST: f32 = 24.0;
+const LEAST: f32 = 23.3;
 const NARROW: f32 = 0.98;
 const SIDE: f32 = 6.0;
 
@@ -111,7 +111,8 @@ impl Ground {
     /// Words on a small dark board, their middle here; `most` wide.
     fn words(&mut self, text: &str, before: Option<(Sign, Color)>, x: f32, y: f32, most: f32) {
         let extra = 2.0 * SIDE + if before.is_some() { 30.0 } else { 0.0 };
-        let text = short(text, self.size, (most - extra) / NARROW, 1);
+        // (names get smaller before they end early)
+        let text = short(text, if self.size > NAME { self.size } else { LEAST }, (most - extra) / NARROW, 1);
         let w = (wide(&text, self.size) * NARROW + extra).min(most);
         let mut kids: Vec<Node> = before.into_iter().map(|(s, c)| sign(s, 24.0).tone(Tone::Is(c))).collect();
         kids.push(note(&text).role(role(self.size)).tone(Tone::Is(CREAM)).centered().lines(1).wide());
@@ -208,6 +209,7 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
     let (step, line) = (92.0 * k, g.h - 80.0 - 93.0 * k);
     let half = p.places.div_ceil(2).max(1);
     let at = |s: usize| ((48.0 * k) + (s % half) as f32 * step, 80.0 * k + (s / half) as f32 * line);
+    let need = |name: &str, size: f32| wide(name, size) * NARROW + 2.0 * SIDE;
     for s in 0..p.places {
         let (x, y) = at(s);
         match p.at(s) {
@@ -217,9 +219,16 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
     }
     for x in &p.here {
         let (cx, y) = at(x.seat);
-        // all of a name or none of it: everybody has their number
-        if wide(&x.name, NAME) * NARROW + 2.0 * SIDE <= step - 1.0 {
-            g.words(&x.name, None, cx, y + 13.0 * k, step - 1.0);
+        // a name goes on into the room its neighbours leave, then it ends early; everybody has
+        // their number, so less than three letters say nothing
+        let beside = |s: usize| p.at(s).map_or(0.0, |x_| need(&x_.name, NAME).min(step - 1.0));
+        let left = if x.seat % half > 0 { beside(x.seat - 1) } else { 2.0 * (step - cx) };
+        let right = if x.seat % half + 1 < half { beside(x.seat + 1) } else { step - 12.0 };
+        // (a hair too wide is better than a name cut off)
+        let most = 2.0 * step - left.max(right) + 3.0;
+        let whole = need(&x.name, LEAST) <= most;
+        if whole || need("Mia…", NAME) <= step - 1.0 {
+            g.words(&x.name, None, cx, y + 13.0 * k, if whole { most } else { step - 1.0 });
         }
         g.put(small(x.sign, CREAM), cx + CLOTH.0 * k - 15.0, y - 10.0 * k, 30.0, 20.0);
     }
@@ -235,9 +244,8 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
             0 => String::new(),
             n => format!(" +{n}"),
         };
-        // (a hair too wide is better than a name cut off)
-        let whole = wide(&format!("{}{plus}", x.name), NAME) * NARROW + 2.0 * SIDE <= most + 6.0;
-        let name = if whole { x.name.to_string() } else { short(&x.name, NAME, (most - 2.0 * SIDE) / NARROW - wide(&plus, NAME), 1) };
+        let whole = need(&format!("{}{plus}", x.name), LEAST) <= most + 6.0;
+        let name = if whole { x.name.to_string() } else { short(&x.name, LEAST, (most - 2.0 * SIDE) / NARROW - wide(&plus, LEAST), 1) };
         g.words(&format!("{name}{plus}"), None, at.0, at.1 + 18.0 * k, if whole { most + 6.0 } else { most });
         if let Some((s, c)) = state(x) {
             g.put(small(s, c), at.0 - 48.0 * k, at.1 - 12.0 * k, 30.0, 20.0);

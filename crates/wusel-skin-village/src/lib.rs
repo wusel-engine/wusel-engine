@@ -166,7 +166,9 @@ impl Skin for Village {
         if &*page.kind == "files" && !compose::Stand::of(room).rack {
             return None;
         }
-        if matches!(&*page.kind, "choose" | "seat" | "message" | "behind") {
+        // (what is mirrored in the map editor lies over its map; in the menu it is a page)
+        let mirrors = &*page.kind == "symmetry" && page.part("story").is_none();
+        if mirrors || matches!(&*page.kind, "choose" | "seat" | "message" | "behind") {
             return Some(compose::sheet(page, room));
         }
         let start = if &*page.kind == "start" {

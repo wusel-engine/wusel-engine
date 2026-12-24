@@ -45,6 +45,7 @@ text.body.line = 1.24
 text.note.fonts = alegreya-sans, regular, chinese
 text.note.strong = alegreya-sans-bold, bold, chinese!
 text.note.size = 27
+text.note.min = 23
 text.note.line = 1.2
 text.table.fonts = alegreya-sans, regular, chinese
 text.table.strong = alegreya-sans-bold, bold, chinese!

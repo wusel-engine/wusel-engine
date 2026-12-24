@@ -877,7 +877,9 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
     let asks = |p: &Part| p.slot == "act" && matches!(p.body, Body::Items(_));
     // a list, and everything about the chosen one beside it
     let others = page.parts.iter().filter(|p| !long(p) && !asks(p) && !matches!(p.body, Body::Explain(_))).count();
-    let two = others > 1 && room.w >= 1100.0 && page.parts.iter().any(long);
+    // what is chosen by its picture
+    let drawn = &*page.kind == "symmetry";
+    let two = (others > 1 || drawn) && room.w >= 1100.0 && page.parts.iter().any(long);
     // the paper goes on around it
     let most = room.w - 168.0;
     let names = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { l.items.iter().take(40).map(|i| wide(&i.name, 28.0)).reduce(f32::max) } else { None }).fold(0.0, f32::max);
@@ -914,6 +916,9 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
     let (mut lists, mut rest) = (Vec::new(), Vec::new());
     for p in page.parts.iter().filter(|p| !asks(p)) {
         match &p.body {
+            Body::Items(l) if long(p) && drawn => {
+                lists.push(shelf(l, part, false, room.finger).height(Len::Units(shelf_h(l, part, room.finger).min(share))));
+            }
             Body::Items(l) if long(p) => {
                 let line = if l.items.iter().take(40).any(|i| i.note.chars().count() > 16) { 82.0f32 } else { 62.0 }.max(t) + 6.0;
                 lists.push(lines(l, part, room.finger).height(Len::Units((l.items.len() as f32 * line).min(share).max(line))));
