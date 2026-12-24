@@ -393,6 +393,12 @@ crate are good examples to begin with. For now maps of Settlers III and IV can h
 - **Work is counted in steps, not in time** (`lines.rs`). Whatever goes through many things costs steps
   (`Lua::charge`); `cargo run --release -p wusel-match --example script_speed` shows whether that is enough.
 - Changes there have a rules number of their own (`script`), which counts only for matches with a script.
+- **A mode** is a script that works on many maps and is chosen in the lobby. Ours are in `crates/wusel-match/modes`, those of
+  players in `modes/` of their folder. What it says about itself (`mode{…}`, `head.rs`) is read without a match; only that and
+  what the host has chosen travel in the lobby (`Setup::modes`), the script itself stays with the host until the match begins.
+  A mode of ours has its texts in all languages, and `our_own_modes_can_be_played` plays it.
+- **What a script asks** (`player:ask`) is answered with an order (`Order::Answer`), so it is in replays. The questions that are open
+  are in the state (`questions()`); a view shows the first one of its player: `told::asked`.
 
 ## Texts to share
 
