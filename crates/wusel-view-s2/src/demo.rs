@@ -6,6 +6,7 @@
 
 use crate::look::*;
 use crate::scene::*;
+use wusel_drawings::{Manner, all};
 use wusel_formats_s2::content::{Building, Job, MapPicture, Nation};
 use wusel_formats_s2::map::{self, Map, Object, Resource};
 use wusel_formats_s2::terrain::{Kind, Property, Terrain};
@@ -139,32 +140,45 @@ pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     meadow(scene, players, x, y);
     let mut b = Builder { scene, x, y };
     for player in 0..4 {
-        town(&mut b, player, &Building::ALL.map(|kind| (kind, None)));
+        let nation = Nation::ALL[player as usize];
+        town(&mut b, player, nation, &Building::ALL.map(|kind| (kind, None)));
     }
     people(&mut b, 0, 2 * TOWN);
     nature(&mut b, 0, 2 * TOWN + 16);
     owners(&mut b);
 }
 
-/// A town of the Romans in which our own buildings stand among the original ones, the last
-/// four of them half built.
+/// A town of each nation in which our own buildings stand among the original ones, the last of them half built.
 pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let y = y & !1;
     meadow(scene, players, x, y);
     let mut b = Builder { scene, x, y };
-    use Building as B;
-    let ours = [Own::Charburner, Own::Residence, Own::Healer, Own::Laboratory];
-    let theirs = [
-        [B::Sawmill, B::Woodcutter, B::Mill, B::Brewery],
-        [B::Bakery, B::Metalworks, B::Quarry, B::Armory],
-        [B::Hunter, B::Barracks, B::Mint, B::Guardhouse],
-    ];
-    let row = |r: usize| {
-        let turn = move |i: usize| ours[(i + 2 * r) % 4];
-        (0..4).flat_map(move |i| [(theirs[r][i], None), (B::Woodcutter, Some(turn(i)))])
-    };
-    town(&mut b, 0, &(0..3).flat_map(row).collect::<Vec<_>>());
+    town(&mut b, 0, Nation::Japanese, &drawn(Manner::S2Japanese));
+    town(&mut b, 1, Nation::Vikings, &drawn(Manner::S2Vikings));
+    town(&mut b, 2, Nation::Romans, &drawn(Manner::S2Romans));
+    town(&mut b, 3, Nation::Africans, &drawn(Manner::S2Nubians));
     owners(&mut b);
+}
+
+/// Ours one after the other, the newest first if there are too many, every fifth place for an original if there is room; then some of
+/// them again, half built.
+fn drawn(manner: Manner) -> Vec<(Building, Option<Own>)> {
+    use Building as B;
+    let mut drawn: Vec<Own> = all().iter().filter(|a| a.manner == manner).map(|a| a.kind).collect();
+    let gap = if drawn.len() > 20 { 24 } else { 5 };
+    if drawn.len() > 23 {
+        drawn.reverse();
+    }
+    let others = [B::Sawmill, B::Mill, B::Armory, B::Hunter];
+    (0..32)
+        .map(|i| match i {
+            0..24 if i % gap < gap - 1 => drawn.get(i - i / gap).copied(),
+            24.. => drawn.get((i - 24) * 2).copied(),
+            _ => None,
+        })
+        .enumerate()
+        .map(|(i, own)| (if own.is_some() { B::Woodcutter } else { others[i / 5 % 4] }, own))
+        .collect()
 }
 
 fn owners(b: &mut Builder) {
@@ -209,8 +223,7 @@ fn meadow(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
 }
 
 /// Buildings of a nation, eight in a row.
-fn town(b: &mut Builder, player: u8, kinds: &[(Building, Option<Own>)]) {
-    let nation = Nation::ALL[player as usize];
+fn town(b: &mut Builder, player: u8, nation: Nation, kinds: &[(Building, Option<Own>)]) {
     let (x0, y0) = (player as i32 % 2 * 34 + 2, player as i32 / 2 * TOWN + 5);
     for (i, &(kind, own)) in kinds.iter().enumerate() {
         let (x, y) = (x0 + i as i32 % 8 * 4, y0 + i as i32 / 8 * 5);
@@ -245,7 +258,7 @@ fn town(b: &mut Builder, player: u8, kinds: &[(Building, Option<Own>)]) {
             (now.saturating_sub(from) * 100 / (to - from)).min(100) as u8
         };
         if own.is_some() {
-            if i >= 16 {
+            if i >= [16, 24][player as usize % 2] {
                 let walls = [0, 40][i / 2 % 2];
                 info.stage = Stage::Construction { boards: 2, stones: 2, frame: 100, walls };
             }

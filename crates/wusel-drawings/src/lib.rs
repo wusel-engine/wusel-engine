@@ -10,10 +10,12 @@
 //! what the economy of The Settlers IV needs besides, and its twelve ornaments. What only some of
 //! them have in their game the others have here: the gems mine is drawn for the Romans and the
 //! Asians, the laboratory for all but the Amazons. The tribes of The Settlers IV also have what only
-//! The Settlers II knows: headquarters, a guard hut and a catapult.
+//! The Settlers II knows: headquarters, a guard hut and a catapult. The Vikings of The Settlers II have
+//! what the Barbarians of Widelands need besides, so that these can look like them.
 //!
-//! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
-//! ships.
+//! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
+//! [`people`] figures that move: people, carts and ships.
+//! [`folk`] the trades and pack animals of Widelands for The Settlers II, [`wares`] its wares.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -26,12 +28,18 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod folk;
+mod folk_table;
+pub mod land;
+mod land_table;
 pub mod people;
 mod people_table;
 pub mod sheet;
 pub mod small;
 mod small_table;
 mod table;
+pub mod wares;
+mod wares_table;
 
 use std::sync::OnceLock;
 
@@ -64,11 +72,101 @@ pub enum Kind {
     /// The emplacement of a catapult. The machine stands on [`Art::stand`], turns there and throws: it is a
     /// figure, [`people::Job::Catapult`].
     Catapult,
+    // What the tribes of Widelands build, and none of the other games:
+    /// Cuts reed for roofs.
+    ReedYard,
+    /// Burns lime, or bricks.
+    LimeKiln,
+    Tavern,
+    Inn,
+    /// The inn enlarged.
+    BigInn,
+    /// Makes soldiers; not the smallest military building of The Settlers II.
+    Barracks,
+    ScoutHouse,
+    /// Any mine that was dug deeper.
+    DeepMine,
+    /// The smaller training site.
+    Arena,
+    /// The larger training site.
+    TrainingCamp,
+    /// Makes helmets, or all armour.
+    ArmorSmithy,
+    /// Makes the better weapons.
+    WarMill,
+    /// Makes the stronger drink.
+    SecondBrewery,
+    WeavingMill,
+    /// Sets out game, as the forester does trees.
+    Gamekeeper,
+    FerryYard,
+    Market,
+    /// The largest castle, a fortress enlarged.
+    Citadel,
+    /// Grows grapes; its own house, whatever else may be grown for a drink is [`Self::DrinkFarm`].
+    Vineyard,
+    Winery,
+    SheepFarm,
+    /// Hews marble into columns.
+    Stonemason,
+    /// The arena enlarged.
+    Colosseum,
+    /// A small military building with two floors.
+    Outpost,
+    /// A gate between two towers.
+    Barrier,
+    /// Grows young trees and beds for other houses.
+    GardeningCentre,
+    /// Sews clothes and light armour.
+    Tailor,
+    /// Grows what else is eaten: the cassava of the Amazons, the black roots of the Atlanteans.
+    SecondCrop,
+    /// Smokes fish and meat.
+    Smokery,
+    /// Cuts lianas from tall trees.
+    LianaCutter,
+    /// Plants trees with precious wood.
+    RareTrees,
+    RareTreeCutter,
+    /// Keeps fish in a basin and sets them out.
+    FishBreeder,
+    /// Keeps spiders for their silk.
+    SpiderFarm,
+    /// Spins gold into thread.
+    GoldSpinner,
+    /// Digs clay.
+    ClayPit,
+    /// Keeps bees for honey.
+    Beekeeper,
+    /// Burns coal in clamps of earth, where the tribe has a kiln, [`Self::Charburner`], as well.
+    CoalBurner,
+    /// Sews clothes of fur, which others make better.
+    SewingRoom,
+    /// Plants berry bushes.
+    BerryFarm,
+    /// Gathers berries.
+    Collector,
+    /// Builds dikes against the sea.
+    Diker,
+    /// Bakes the better bread.
+    SecondBakery,
+    /// Takes worn weapons and armour apart.
+    RecyclingCentre,
+    /// A high tower with a wide view, for a few soldiers.
+    HighTower,
+    /// A small lookout for one or two soldiers.
+    Sentry,
+    /// Cooks for the whole tribe in the open.
+    Cook,
+    /// Melts gold, where iron has a furnace of its own.
+    GoldSmelter,
+    /// Makes tools and weapons of stone.
+    StoneWorkshop,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 75] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -95,6 +193,55 @@ impl Kind {
         Self::Headquarters,
         Self::GuardHut,
         Self::Catapult,
+        Self::ReedYard,
+        Self::LimeKiln,
+        Self::Tavern,
+        Self::Inn,
+        Self::BigInn,
+        Self::Barracks,
+        Self::ScoutHouse,
+        Self::DeepMine,
+        Self::Arena,
+        Self::TrainingCamp,
+        Self::ArmorSmithy,
+        Self::WarMill,
+        Self::SecondBrewery,
+        Self::WeavingMill,
+        Self::Gamekeeper,
+        Self::FerryYard,
+        Self::Market,
+        Self::Citadel,
+        Self::Vineyard,
+        Self::Winery,
+        Self::SheepFarm,
+        Self::Stonemason,
+        Self::Colosseum,
+        Self::Outpost,
+        Self::Barrier,
+        Self::GardeningCentre,
+        Self::Tailor,
+        Self::SecondCrop,
+        Self::Smokery,
+        Self::LianaCutter,
+        Self::RareTrees,
+        Self::RareTreeCutter,
+        Self::FishBreeder,
+        Self::SpiderFarm,
+        Self::GoldSpinner,
+        Self::ClayPit,
+        Self::Beekeeper,
+        Self::CoalBurner,
+        Self::SewingRoom,
+        Self::BerryFarm,
+        Self::Collector,
+        Self::Diker,
+        Self::SecondBakery,
+        Self::RecyclingCentre,
+        Self::HighTower,
+        Self::Sentry,
+        Self::Cook,
+        Self::GoldSmelter,
+        Self::StoneWorkshop,
     ];
 
     /// Its place in [`Self::ALL`].
@@ -111,6 +258,9 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Manner {
     S2Romans,
+    S2Vikings,
+    S2Nubians,
+    S2Japanese,
     S3Romans,
     S3Egyptians,
     S3Asians,
@@ -122,8 +272,11 @@ pub enum Manner {
 }
 
 impl Manner {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::S2Romans,
+        Self::S2Vikings,
+        Self::S2Nubians,
+        Self::S2Japanese,
         Self::S3Romans,
         Self::S3Egyptians,
         Self::S3Asians,
@@ -142,7 +295,7 @@ impl Manner {
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
-            Self::S2Romans => 64,
+            Self::S2Romans | Self::S2Vikings | Self::S2Nubians | Self::S2Japanese => 64,
             Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
             Self::S4Romans | Self::S4Vikings | Self::S4Mayans | Self::S4Trojans => 128,
         }
@@ -416,10 +569,10 @@ mod tests {
                 assert!(i.rgba.chunks(4).all(|c| c[3] == 0 || c[3] == full), "{what}");
                 assert!(i.rgba.chunks(4).any(|c| c[3] == full), "{what}");
             }
-            // The point lies in the lower half of the house, its door below it.
+            // The point lies in the lower part of the house, its door below it; a market has stalls before it.
             let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
             assert!(x > 0 && x < house.width as i32, "{:?}", a.kind);
-            assert!(y > house.height as i32 / 2 && y < house.height as i32, "{:?}", a.kind);
+            assert!(y > house.height as i32 * 2 / 5 && y < house.height as i32, "{:?}", a.kind);
             assert!(y + (a.door_y as i32) <= house.height as i32, "{:?}", a.kind);
         }
     }
@@ -428,7 +581,7 @@ mod tests {
     #[test]
     fn the_yard_belongs_to_the_house() {
         for a in all() {
-            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans || a.kind.is_ornament(), "{:?}", a.kind);
+            assert_eq!(a.yard.is_none(), a.manner.shadow() == 64 || a.kind.is_ornament(), "{:?}", a.kind);
             let Some(yard) = a.yard else { continue };
             let what = format!("{:?} {:?}", a.kind, a.manner);
             let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
