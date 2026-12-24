@@ -24,7 +24,7 @@ use wusel_game::ai::mil::weight;
 use wusel_game::entity::Kind;
 use wusel_game::folk;
 use wusel_game::game::Game;
-use wusel_game::ids::good;
+use wusel_game::ids::{good, settler};
 use wusel_game::military::{level, warrior_type, wt};
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
@@ -140,7 +140,13 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let houses: Vec<String> = houses.iter().map(|(t, n)| format!("{t}:{n}")).collect();
                 let stock = [("log", good::LOG), ("board", good::BOARD), ("stone", good::STONE), ("coal", good::COAL), ("ore", good::IRONORE), ("iron", good::IRONBAR), ("fish", good::FISH), ("meat", good::MEAT), ("bread", good::BREAD), ("grain", good::GRAIN)];
                 let stock: Vec<String> = stock.iter().map(|(name, good)| format!("{name} {}/{}", c.stock(*good), g.players[usize::from(p) - 1].produced[usize::from(*good)])).collect();
-                println!("  {now} min {} {}: {:?} {} | {} | {} sites", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), c.sites());
+                let sites: Vec<String> = c.buildings.iter().filter(|b| !b.built).map(|b| format!("{}:{}", b.btype, b.progress)).collect();
+                // (who has nothing to do, and all of them)
+                let people = [("carriers", settler::CARRIER), ("diggers", settler::DIGGER), ("builders", settler::BUILDER)].map(|(name, t)| {
+                    let all = || g.entities.iter().filter(|e| e.alive && e.owner == p).filter_map(|e| if let Kind::Settler(s) = &e.kind { Some(s) } else { None }).filter(|s| s.stype == t);
+                    format!("{name} {}/{}", all().filter(|s| s.is_idle()).count(), all().count())
+                });
+                println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), people.join(" "));
             }
         }
         if g.loss_rule(1) != g.loss_rule(2) {
