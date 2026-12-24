@@ -88,7 +88,7 @@ impl Home {
         // everything that is the player's is another one's now
         let w = &mut self.menu.world;
         (w.options, w.numbers, w.progress) = (gather::options(), gather::numbers(w.language), super::progress());
-        (w.presets, w.preset) = gather::presets();
+        gather::presets(w);
         w.campaign_preset = settings::get().campaign_preset.min(2).into();
         w.online.account = gather::account();
         if let Some(p) = w.people.iter_mut().find(|p| p.seat == 0) {

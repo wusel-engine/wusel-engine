@@ -8,7 +8,7 @@ use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
 use crate::{releases, replay, savegame, settings, spmenu, updater, whatsnew};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
@@ -189,44 +189,94 @@ pub fn options() -> Vec<Opt> {
     all
 }
 
-pub fn preset(p: &options::Preset) -> Preset {
-    let value = |(k, v): (&String, &i32)| (k.clone(), options::find(k).map_or(*v, |o| shown(o, *v)));
+/// A preset as the pages show it: only what is not as in its base, so that thousands need little.
+/// `offered`: the options there are here; what others say goes along unseen.
+fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bool)]) -> Preset {
+    let (mut values, mut unknown) = (BTreeMap::new(), p.unknown());
+    for (o, here) in offered {
+        let v = p.value(o);
+        if v == o.presets[p.base.min(options::RECOMMENDED)] {
+            continue;
+        }
+        if *here {
+            values.insert(o.key.to_string(), shown(o, v));
+        } else if let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+            all.insert(o.key.into(), p.written(o));
+        }
+    }
+    // (a game of a later version keeps its name)
+    let tag = |name: &String| Game::from_name(name).map_or(name.clone(), |g| tag_of(g).into());
     Preset {
         id: p.id.clone(),
         name: if p.custom { p.name.clone() } else { String::new() },
+        author: p.author.clone(),
+        description: p.description.clone(),
         built_in: !p.custom,
         base: p.base,
-        values: p.values.iter().map(value).collect(),
-        numbers: Game::ALL.iter().map(|g| (tag_of(*g).to_string(), p.numbers(*g).clone())).filter(|(_, c)| !c.is_empty()).collect(),
-        unknown: Default::default(),
+        values,
+        numbers: p.all_numbers().iter().map(|(name, c)| (tag(name), c.clone())).collect(),
+        unknown,
+        mark,
+        ..Preset::default()
     }
 }
 
-/// The three built in, the player's own, and which one counts.
-pub fn presets() -> (Vec<Preset>, usize) {
-    let all = options::store().list();
-    let active = options::effective().id;
-    let at = all.iter().position(|p| p.id == active).unwrap_or(options::RECOMMENDED);
-    (all.iter().map(preset).collect(), at)
-}
-
-/// Write what the page made of a preset. What the file had that this version
-/// does not know stays in it.
-pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
+/// The three built in, the player's own, which one counts, and what was deleted lately.
+pub fn presets(w: &mut World) {
+    let begun = std::time::Instant::now();
     let store = options::store();
-    let mut own = store.load(&p.id).unwrap_or_else(|| {
-        let mut new = options::Preset::own(&p.name, p.base);
-        new.id.clone_from(&p.id);
-        new
-    });
-    (own.name, own.base) = (options::clean_name(&p.name), p.base.min(2));
-    let value = |(k, v): (&String, &i32)| (k.clone(), options::find(k).map_or(*v, |o| o.clean(meant(o, *v))));
-    own.values = p.values.iter().map(value).collect();
-    for g in Game::ALL {
-        own.set_numbers(g, p.numbers.get(tag_of(g)).cloned().unwrap_or_default());
+    let (own, mut deleted, mut marks) = (store.own(), store.deleted(), store.marks());
+    if !own.broken.is_empty() {
+        log::warn!("no presets: {}", own.broken.join(", "));
     }
-    store.save(&own)?;
+    let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, options::offered(o))).collect();
+    let mut show = |p: &options::Preset, time: u64| {
+        let mut mark = marks.remove(&p.id).unwrap_or_default();
+        // (before there were marks the file is all that has a time)
+        if mark.added == 0 {
+            mark.added = time;
+        }
+        preset(p, mark, &offered)
+    };
+    let built_in = (0..=options::RECOMMENDED).map(|n| (options::Preset::builtin(n), 0));
+    w.presets = built_in.chain(own.presets).map(|(p, time)| show(&p, time)).collect();
+    deleted.sort_by(|a, b| b.1.cmp(&a.1));
+    w.deleted = deleted.iter().map(|(p, time)| show(p, *time)).collect();
+    let active = options::effective().id;
+    w.preset = w.presets.iter().position(|p| p.id == active).unwrap_or(options::RECOMMENDED);
+    log::info!("{} presets and {} deleted ones are read after {:?}", w.presets.len(), w.deleted.len(), begun.elapsed());
+}
+
+/// Write what the page made of a preset.
+pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
+    let own = kept_preset(p);
+    options::store().save(&own)?;
     Ok(own)
+}
+
+fn kept_preset(p: &Preset) -> options::Preset {
+    let mut own = options::Preset::own(&p.name, p.base);
+    own.id.clone_from(&p.id);
+    own.author.clone_from(&p.author);
+    own.description.clone_from(&p.description);
+    for (key, v) in &p.values {
+        if let Some(o) = options::find(key) {
+            own.set(o, meant(o, *v));
+        }
+    }
+    let name = |tag: &String| Game::ALL.into_iter().find(|g| tag_of(*g) == tag).map_or(tag.clone(), |g| g.name().into());
+    own.set_all_numbers(p.numbers.iter().map(|(tag, c)| (name(tag), c.clone())));
+    own.set_unknown(p.unknown.clone());
+    own
+}
+
+/// How the page with the options begins.
+pub fn options_view() -> String {
+    let s = settings::get();
+    match s.options_view.as_str() {
+        "" if s.first_launch_done => "everything".into(),
+        view => view.into(),
+    }
 }
 
 /// All campaigns, but those of a game that cannot be played as it is.
@@ -467,6 +517,38 @@ mod tests {
 
     fn map(game: GameId, name: &str, path: &str) -> MapEntry {
         MapEntry { name: Text::Game(name.into()), what: What::File(path.into()), ..wusel_catalog::random_maps(game) }
+    }
+
+    /// Everything a preset means, whatever is written down and whatever is as usual.
+    fn all_of(p: &options::Preset) -> (Vec<i32>, String) {
+        let values = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| p.value(o)).collect();
+        (values, format!("{} {} {} {} {:?} {:?}", p.name, p.base, p.author, p.description, p.all_numbers(), p.unknown()))
+    }
+
+    /// The menu reads codes with a table of its own: every code people have shared must give the same
+    /// preset there, and lose nothing on the way to its file and back.
+    #[test]
+    fn the_menu_reads_codes_like_everybody_else() {
+        let codes = include_str!("../../../wusel-options/tests/codes.txt");
+        let table = options();
+        let offered: Vec<_> = options::OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o, options::offered(o))).collect();
+        let mut n = 0;
+        for code in codes.lines().filter(|l| l.starts_with("WuselPreset")) {
+            let (right, _) = wusel_options::text::from_text(code).unwrap();
+            let read = wusel_menu::shared::presets(code, &table, &[]);
+            let p = &read.presets[0].preset;
+            let mut own = kept_preset(p);
+            assert_eq!(all_of(&own), all_of(&right), "{code}");
+            // and once more, as it comes from the file
+            own.id = "own-1".into();
+            let again = kept_preset(&preset(&own, Mark::default(), &offered));
+            assert_eq!(all_of(&again), all_of(&right), "{code}");
+            // what the menu shares is the same preset, too
+            let code = wusel_menu::shared::code(&preset(&own, Mark::default(), &offered), &table, "0");
+            assert_eq!(all_of(&wusel_options::text::from_text(&code).unwrap().0), all_of(&right), "{code}");
+            n += 1;
+        }
+        assert!(n >= 5, "only {n} codes");
     }
 
     #[test]
