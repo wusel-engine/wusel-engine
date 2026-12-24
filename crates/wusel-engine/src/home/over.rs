@@ -29,7 +29,7 @@ pub(crate) fn open(r: &mut Running) {
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
     r.over = Some(Over { coming: Some(from), home: None });
     if let Some(t) = r.table.as_mut() {
-        t.message(&tr!("settings-open"));
+        t.message(&tr!("settings-coming"));
     }
 }
 
