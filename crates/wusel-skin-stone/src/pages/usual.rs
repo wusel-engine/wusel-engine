@@ -506,7 +506,11 @@ impl Build<'_> {
         if !tools.is_empty() {
             body.push(turning(tools).gap(12.0));
         }
-        body.push(self.middle(middle));
+        let left = self.inner() - side_w - 20.0 - if blocks.is_some() { 330.0 } else { 0.0 };
+        body.push(match middle[..] {
+            [Part { body: Body::Items(l), .. }] if tale.is_some() && self.atlas_of(l, (left, body_h)) => self.atlas(l, (left, body_h)),
+            _ => self.middle(middle),
+        });
         let body = column(body).gap(12.0).fill();
         let body = if side.is_empty() {
             self.beside(blocks, body)
@@ -522,6 +526,33 @@ impl Build<'_> {
     pub(super) fn row_w(&self, p: &Part) -> f32 {
         let Body::Items(l) = &p.body else { return 0.0 };
         l.items.iter().map(|i| self.text_w(&i.name) * if i.rank == Rank::Main { 1.3 } else { 1.0 } + 130.0).sum()
+    }
+
+    /// Maps are told apart by their pictures: with enough room they get small plates in rows
+    /// instead of lines.
+    fn atlas_of(&self, l: &Items, (w, h): (f32, f32)) -> bool {
+        let maps = matches!(&*self.page.kind, "maps" | "library");
+        maps && !self.low() && w > 860.0 && h > 560.0 && l.items.iter().filter(|i| i.pic.is_some()).count() * 2 > l.items.len()
+    }
+
+    fn atlas(&self, l: &Items, (w, h): (f32, f32)) -> Node {
+        // beside them the bar and the first letters
+        let wide = w - 40.0 - 26.0 - if l.sorted { self.finger.max(48.0) } else { 0.0 };
+        let long = l.items.iter().map(|i| self.skin.wide(&i.note)).fold(0.0, f32::max) * 26.0 + EDGE;
+        let n = (wide / long.max(300.0)).floor().max(2.0);
+        let card = wide / n - 8.0;
+        // a name that is a little too long gets smaller before it needs another line
+        let one: Rc<[bool]> = l.items.iter().map(|i| self.skin.wide(&i.name) * 28.0 < card - EDGE).collect();
+        let most = if one.iter().all(|o| *o) { 1 } else { 2 };
+        let rows = ((h - 10.0) / (180.0 + most as f32 * LINE_H)).floor().max(1.0);
+        let high = (h - 10.0) / rows - 11.0;
+        let (items, chosen, drawn) = (l.items.clone(), l.chosen, &*self.page.kind == "maps");
+        let make = move |n: usize| map_tile(&items[n], chosen == Some(n), (one[n], most), drawn);
+        let mut all = cards(l.id, l.items.len(), card, high, make).gap(8.0);
+        if let (true, Kind::Rows(r)) = (l.sorted, &mut all.kind) {
+            r.letters = letters(l.items.iter().map(|i| &*i.name));
+        }
+        tray(vec![with_ids(all, l).tall()]).pad(-6.0, -6.0).tall()
     }
 
     /// The large things next to each other; a few buttons over a list.

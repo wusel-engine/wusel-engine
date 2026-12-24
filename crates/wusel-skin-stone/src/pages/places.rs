@@ -226,7 +226,7 @@ impl Build<'_> {
     /// The map, and what is played on it. `small`: with the names beside it.
     fn map_card(&self, i: &Item, small: bool) -> Node {
         let mut over = match i.pic {
-            Some(p) => plan(p, 1.0, 1.0).fill(),
+            Some(p) => land(p, &i.badge, 1.0, 1.0).fill(),
             None => column(vec![Mark::Own("maps").node(90.0)]).align(Align::Center, Align::Center).fill(),
         };
         let mut names: Vec<Node> = Vec::new();

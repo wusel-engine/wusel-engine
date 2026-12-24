@@ -248,6 +248,13 @@ fn plan(p: Pic, w: f32, h: f32) -> Node {
     n
 }
 
+/// The land of a map of the games with this badge. That of Settlers III and IV stands askew, 1.73
+/// times as wide as high, in pictures of 4 to 3: nothing is seen above and below it.
+fn land(p: Pic, badge: &str, w: f32, h: f32) -> Node {
+    let n = plan(p, w, h);
+    if matches!(badge, "III" | "IV") { n.part(0.0, 0.115, 1.0, 0.77) } else { n }
+}
+
 /// A picture in a line of a list.
 const THUMB: (f32, f32) = (88.0, 54.0);
 
@@ -336,6 +343,40 @@ fn tile(i: &Item, chosen: bool, head: Option<(&str, f32)>, noted: bool, (most, s
     n.pad = Sides { left: -2.0, right: -2.0, top: -2.0, bottom: -6.0 };
     let help = if i.help.is_empty() && !noted { &i.note } else { &i.help };
     if short && !noted { n.help(&format!("{}. {help}", i.name)) } else { n.help(help) }
+}
+
+/// What the frame of a tile takes of its width.
+const EDGE: f32 = 22.0;
+
+/// A map: its picture with nothing missing, its name (in one line, or in as many as all of them
+/// have room for), and how many can play. `drawn`: the picture was made here, see [`land`].
+fn map_tile(i: &Item, chosen: bool, (one, most): (bool, usize), drawn: bool) -> Node {
+    let mut over = Vec::new();
+    match i.pic {
+        Some(p) => over.push(land(p, if drawn { &i.badge } else { "" }, 1.0, 1.0).fill()),
+        None => over.push(Mark::Own("maps").node(72.0).anchor(0.5, 0.5)),
+    }
+    // (where maps of Settlers III and IV leave a corner free)
+    if !i.badge.is_empty() {
+        over.push(at_corner(row(coins(&i.badge, 40.0)).gap(2.0), 0.0));
+    }
+    if i.locked || i.sign.is_some() {
+        over.extend(mark_of(i).map(|m| at_corner(m.node(34.0), 1.0)));
+    }
+    if let Some(p) = i.progress {
+        over.push(column(vec![progress(p).wide()]).pad(6.0, 4.0).wide().anchor(0.0, 1.0));
+    }
+    // (what a short name leaves goes to the picture)
+    let lines = if one { 1 } else { most };
+    let name = label(&i.name).lines(lines as u16).centered().height(Len::Units(lines as f32 * LINE_H));
+    let mut kids = vec![stack(over).fill(), name];
+    if !i.note.is_empty() {
+        kids.push(note(&i.note).lines(1).centered());
+    }
+    let mut n = press(i.id, column(kids).gap(2.0)).plate(Plate::Card).chosen(chosen);
+    (n.hold, n.first, n.off) = (i.hold, i.first, i.locked);
+    n.pad = Sides { left: -6.0, right: -6.0, top: 0.0, bottom: -6.0 };
+    n.help(help_of(i))
 }
 
 /// A sign on a coin.
@@ -427,15 +468,26 @@ impl Build<'_> {
         let roomy = left > if pic.is_some() { 150.0 } else { 0.0 };
         let h = if roomy { (self.h * 0.26).min(280.0).min(left) } else { (high * 0.4).max(90.0) };
         let word = title.split([' ', '\u{ad}']).map(|t| self.skin.wide(t)).fold(0.0, f32::max) * 43.0;
+        // the name in one line over both, and a picture as large as that leaves
+        let below = high - 48.0 - 60.0;
+        let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w * 0.44).max(1)).sum();
+        let badge = self.page.parts.iter().find_map(|x| if let Body::Items(l) = &x.body { l.items.iter().find(|i| pic.is_some() && i.pic == pic) } else { None });
+        let badge = badge.filter(|_| &*self.page.kind == "maps").map_or("", |i| &i.badge);
+        if let Some(p) = pic.filter(|_| !roomy && below > 150.0 && w > 460.0 && self.lines_of(title, 41.0, w) == 1 && 38.0 * lines as f32 <= below + 1.0) {
+            let pic = land(p, badge, w * 0.52, 100.0).tall();
+            let words = column(vec![rich(text)]).width(Len::Fill(1.0)).tall().align(Align::Stretch, Align::Center);
+            let both = row(vec![pic, words]).gap(18.0).align(Align::Stretch, Align::Start).fill();
+            return column(vec![head(title), both]).gap(10.0).plate(Plate::Panel).pad(6.0, 0.0);
+        }
         if let Some(p) = pic.filter(|_| !roomy && w * 0.56 - 60.0 > word.max(200.0) && high > 200.0) {
             // low, but wide: the words beside the picture
             let mut words = vec![head(title).lines(2)];
             words.extend((!text.is_empty()).then(|| rich(text)));
             let words = scroll(name, column(words).gap(8.0).pad(4.0, 2.0)).width(Len::Fill(1.0)).tall();
-            let pic = plan(p, w * 0.44, 100.0).tall();
+            let pic = land(p, badge, w * 0.44, 100.0).tall();
             return column(vec![row(vec![pic, words]).gap(12.0).align(Align::Stretch, Align::Start).fill()]).plate(Plate::Panel).pad(-6.0, -4.0);
         }
-        let pic = pic.map(|p| plan(p, 100.0, h).wide());
+        let pic = pic.map(|p| land(p, badge, 100.0, h).wide());
         let mut kids = vec![head(title).lines(2)];
         if !roomy {
             kids.splice(0..0, pic);
