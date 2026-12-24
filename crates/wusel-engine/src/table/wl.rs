@@ -136,6 +136,7 @@ impl Screen {
                 Out::Load(path)
             }
             wl::Out::Settings => Out::Settings,
+            wl::Out::TryThings => Out::TryThings,
             wl::Out::Chains { player, house, area } => Out::Chains { player, house, area },
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
@@ -334,8 +335,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
-        self.table.mode(wl::Mode { paused, speed, network, chat, watches });
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, tries }: Mode) {
+        self.table.mode(wl::Mode { paused, speed, network, chat, watches, tries });
     }
 
     fn message(&mut self, text: &str) {
@@ -443,6 +444,7 @@ fn options() -> wl::Options {
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         chains: may_open_chains().then(|| tr!("ui-chains")),
+        try_things: Some(tr!("ui-simulation")),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),

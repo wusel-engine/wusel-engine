@@ -80,6 +80,8 @@ pub enum Word {
     Chains,
     /// The same in at most eleven letters: the first game's are wide.
     ChainsShort,
+    /// The panel for trying things in a match.
+    Simulation,
 }
 
 impl Word {
@@ -146,6 +148,7 @@ impl Word {
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
+            Simulation => ["Go on as a simulation", "Als Simulation weiter", "Continuer en simulation"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

@@ -29,6 +29,8 @@ pub enum Out {
     /// building, by its name in the data.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// Open the panel for trying things in the match.
+    TryThings,
     /// Other pictures, or back to its own ones; the client changes the options.
     SwitchLook,
     Fullscreen,

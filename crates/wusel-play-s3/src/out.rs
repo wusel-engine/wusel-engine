@@ -34,6 +34,8 @@ pub enum Out {
     /// building, by its name in the rules.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// Open the panel for trying things in the match.
+    TryThings,
     /// Other pictures instead of the original's, or those again: with
     /// [`crate::Table::set_options`].
     SwitchLook,

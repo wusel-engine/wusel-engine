@@ -129,6 +129,9 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.chains {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
+    if status.tries {
+        all.push((cx.word(Word::Simulation), Act::All(vec![Act::Game(Action::TryThings), Act::Close]), false));
+    }
     // (there is a key for it, too)
     if cx.touch && cx.options.touch_settings && status.alone {
         all.push((cx.word(Word::SkipMinute), Act::All(vec![Act::Game(Action::SkipMinute), Act::Close]), false));

@@ -27,7 +27,7 @@
 //!
 //! // With every event of the window: table.window_event(&event), and
 //! // table.device_event(id, &event). With every picture:
-//! table.mode(Mode { paused: false, speed: 1.0, network: false, chat: false });
+//! table.mode(Mode { speed: 2.0, ..Mode::default() });
 //! let news = state.take_notices();
 //! // Seconds since the last picture, and how much of the running game frame
 //! // (50 ms, two steps of the rules) is over.

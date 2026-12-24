@@ -912,6 +912,7 @@ impl Table {
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
+            Action::TryThings => self.out.push(Out::TryThings),
             Action::Chains(house) => {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];

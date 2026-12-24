@@ -963,6 +963,7 @@ ui-last-runs = Zuletzt: { $made }-mal etwas, { $nothing }-mal nichts gefunden
 ui-other-pictures = Andere Grafik
 ui-all-settings = Alle Einstellungen
 ui-chains = Warenketten
+ui-simulation = Als Simulation weiter
 ui-chains-house = Warenketten: wo dieses Gebäude hingehört
 look-now-original = Grafik: Original
 look-now-other = Grafik: { $game }

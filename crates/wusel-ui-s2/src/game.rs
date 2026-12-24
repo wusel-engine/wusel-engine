@@ -150,6 +150,8 @@ pub struct Rules {
     pub trade: bool,
     /// The match is won by collecting goods.
     pub economy: bool,
+    /// Whoever plays alone may try things in it ([`Action::TryThings`]).
+    pub tries: bool,
     /// [`Military::Defenders`] has no effect.
     pub fixed_defenders: bool,
     /// What can be ordered about the soldiers in a building.
@@ -943,6 +945,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     Settings,
+    /// The panel of the program for trying things in this match.
+    TryThings,
     /// What is made of what, from this kind of building.
     Chains(Option<Building>),
     TogglePause,

@@ -31,7 +31,7 @@
 //!
 //! // With every event of the window: table.window_event(&event), and
 //! // table.device_event(id, &event). With every picture:
-//! table.mode(Mode { paused: false, speed: 1.0, network: false, chat: false });
+//! table.mode(Mode { speed: 2.0, ..Mode::default() });
 //! let notes = state.take_notes();
 //! let (dt, part) = (1.0 / 60.0, 0.5);
 //! for out in table.frame(state, &notes, dt, part, size) {

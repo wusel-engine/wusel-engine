@@ -242,6 +242,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
+            s2::Out::TryThings => Out::TryThings,
             s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
@@ -462,9 +463,9 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, tries }: Mode) {
         self.watched = watches;
-        self.table.mode(s2::Mode { paused, speed, network, chat });
+        self.table.mode(s2::Mode { paused, speed, network, chat, tries });
     }
 
     fn message(&mut self, text: &str) {

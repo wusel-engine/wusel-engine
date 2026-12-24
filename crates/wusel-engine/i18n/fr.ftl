@@ -964,6 +964,7 @@ ui-last-runs = Derniers essais : { $made } réussis, { $nothing } sans rien
 ui-other-pictures = Autres graphismes
 ui-all-settings = Tous les réglages
 ui-chains = Chaînes de production
+ui-simulation = Continuer en simulation
 ui-chains-house = Chaînes de production : la place de ce bâtiment
 look-now-original = Graphismes : d'origine
 look-now-other = Graphismes : { $game }

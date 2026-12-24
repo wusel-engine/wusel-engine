@@ -965,6 +965,7 @@ ui-last-runs = Последние попытки: удачных { $made }, пу
 ui-other-pictures = Другая графика
 ui-all-settings = Все настройки
 ui-chains = Производственные цепочки
+ui-simulation = Дальше как симуляция
 ui-chains-house = Производственные цепочки: где место этого здания
 look-now-original = Графика: исходная
 look-now-other = Графика: { $game }

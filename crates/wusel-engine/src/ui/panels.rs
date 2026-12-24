@@ -466,6 +466,7 @@ impl Ui {
                     }
                     self.settings_button(34, 32.0);
                     self.chains_button(34, 62.0);
+                    self.simulation_button(34, 92.0);
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -531,6 +532,16 @@ impl Ui {
         }
         if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
             self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-chains"), Local::Chains(None)));
+        }
+    }
+
+    /// The way to the panel for trying things, below that.
+    fn simulation_button(&mut self, c: usize, y: f32) {
+        if !self.tries {
+            return;
+        }
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-simulation"), Local::TryThings));
         }
     }
 

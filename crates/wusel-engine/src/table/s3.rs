@@ -200,6 +200,7 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
+            s3::Out::TryThings => Out::TryThings,
             s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
@@ -432,8 +433,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn mode(&mut self, Mode { paused, speed, network, chat, tries, .. }: Mode) {
+        self.table.mode(s3::Mode { paused, speed, network, chat, tries });
         self.paused = paused;
         self.tell_world();
     }

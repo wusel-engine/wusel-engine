@@ -963,6 +963,7 @@ ui-last-runs = 最近：{ $made } 次有收获，{ $nothing } 次一无所获
 ui-other-pictures = 切换画面
 ui-all-settings = 全部设置
 ui-chains = 生产链
+ui-simulation = 作为模拟继续
 ui-chains-house = 生产链：这座建筑的位置
 look-now-original = 画面：原版
 look-now-other = 画面：{ $game }

@@ -2371,6 +2371,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::TryThings => return t.session.try_things(false),
         table::Out::Chains { player, house, area } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
             let goal = home::over::chains(t.session.running(), player, house, part);
@@ -2440,6 +2441,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             Some(text) => text,
             None => return,
         },
+        table::Out::TryThings => return sc.session.try_things(false),
         table::Out::Settings => {
             if !home::over::ask(r, home::over::Goal::Settings) {
                 return;
@@ -3607,6 +3609,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             }
         }
         ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::TryThings => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.session.try_things(false);
+            }
+        }
         ui::UiEvent::Chains(house) => {
             let Some(sc) = r.scene.as_ref() else { return false };
             let house = house.and_then(ui::rule_name);

@@ -963,6 +963,7 @@ ui-last-runs = Last runs: { $made } made, { $nothing } nothing found
 ui-other-pictures = Other graphics
 ui-all-settings = All settings
 ui-chains = Production chains
+ui-simulation = Go on as a simulation
 ui-chains-house = Production chains: where this building belongs
 look-now-original = Graphics: original
 look-now-other = Graphics: { $game }

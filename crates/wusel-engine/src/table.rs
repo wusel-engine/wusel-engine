@@ -83,6 +83,8 @@ pub struct Mode {
     pub chat: bool,
     /// Nobody plays here: a replay, a match of others, or somebody looks at another player.
     pub watches: bool,
+    /// Whoever plays here plays alone and may try things in the match.
+    pub tries: bool,
 }
 
 /// What the people at this screen want from the client.
@@ -104,6 +106,8 @@ pub enum Out {
     Load(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// The panel for trying things in the match ([`crate::lab`]).
+    TryThings,
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
     /// `area`: of the window (x, y, width and height), theirs who asked.
     Chains { player: u8, house: Option<String>, area: [u32; 4] },
@@ -1217,6 +1221,7 @@ impl Play {
             network: self.session.is_shared(),
             chat: self.session.chat_allowed(),
             watches: self.session.is_replay() || self.looked.is_some(),
+            tries: self.session.offers_things(),
         };
         if self.mode.replace(mode) != Some(mode) {
             self.table.mode(mode);

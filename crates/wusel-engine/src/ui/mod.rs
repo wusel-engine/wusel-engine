@@ -114,6 +114,8 @@ pub(super) enum Local {
     Sharper,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// The panel for trying things in the match.
+    TryThings,
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
     /// The good that the page with the goods in stock sets this for.
@@ -203,6 +205,8 @@ pub enum UiEvent {
     Settings,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
+    /// The panel for trying things in the match.
+    TryThings,
 }
 
 /// What the context panel shows.
@@ -336,6 +340,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// Whoever plays here plays alone and may try things in the match.
+    pub tries: bool,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -553,6 +559,7 @@ impl Ui {
             audio: None,
             audio_cur: crate::audio::Settings::default(),
             touch: false,
+            tries: false,
             audio_saved: (100, 100),
             player: 1,
             players: 0,
@@ -1042,6 +1049,7 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::TryThings) => return Some(UiEvent::TryThings),
                 None => {}
             }
             return Some(match e.goto {

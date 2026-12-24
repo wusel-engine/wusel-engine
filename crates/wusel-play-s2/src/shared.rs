@@ -46,11 +46,13 @@ pub struct Mode {
     pub network: bool,
     /// Somebody else can read what is written here.
     pub chat: bool,
+    /// Whoever plays here plays alone and may try things in the match ([`crate::Out::TryThings`]).
+    pub tries: bool,
 }
 
 impl Default for Mode {
     fn default() -> Self {
-        Self { paused: false, speed: 1.0, network: false, chat: false }
+        Self { paused: false, speed: 1.0, network: false, chat: false, tries: false }
     }
 }
 
@@ -224,6 +226,7 @@ impl Shared {
             state,
             player: player.unwrap_or(0),
             watches: player.is_none(),
+            tries: self.mode.tries,
             who: &self.who,
             numbers: self.numbers(),
             letters: player.map_or(&self.nobody, |p| &self.desks[p as usize].letters),

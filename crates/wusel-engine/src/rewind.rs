@@ -167,6 +167,11 @@ impl Session {
         matches!(self, Session::Local { game, .. } if !game.s4().is_some_and(|g| g.script.setup.tutorial))
     }
 
+    /// The game's own menu has a way to that panel.
+    pub fn offers_things(&self) -> bool {
+        crate::options::on("turn_back") && self.can_try_things()
+    }
+
     /// The bar for what is on the screen: of a replay, or of a match that can be turned back.
     /// `paused`: whether that one stands still.
     pub fn timeline<'a>(&'a mut self, paused: &'a mut bool) -> Option<Box<dyn Timeline + 'a>> {
