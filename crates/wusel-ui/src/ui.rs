@@ -723,6 +723,31 @@ impl Ui {
         }
     }
 
+    /// The page shows something else now (somebody searches): whatever nobody is in begins at its top.
+    pub fn to_top(&mut self) {
+        let Some(l) = self.layers.iter().rposition(|l| l.sheet.is_none()) else { return };
+        self.ready(l);
+        let on: Vec<bool> = (0..MAX_SEATS).map(|n| self.layer_of(n) == Some(l)).collect();
+        let layer = &mut self.layers[l];
+        let mut within = Vec::new();
+        for (here, on) in layer.memory.here.iter_mut().zip(on) {
+            let mut at = here.and_then(|s| layer.tree.find(s.id)).unwrap_or(NONE);
+            let mut some = Vec::new();
+            while at != NONE {
+                some.push(layer.tree.items[at].node.id);
+                at = layer.tree.items[at].window;
+            }
+            if on {
+                within.append(&mut some);
+            } else if some.iter().any(|id| layer.memory.scrolls.contains_key(id)) {
+                // whoever types on a sheet above it comes back to the beginning
+                *here = None;
+            }
+        }
+        layer.memory.scrolls.iter_mut().filter(|(id, _)| !within.contains(id)).for_each(|(_, s)| *s = Scroll::default());
+        self.stir();
+    }
+
     /// Take away the uppermost sheet, or else leave the page. Returns the
     /// page that is there now.
     pub fn back(&mut self) -> Option<Id> {
@@ -967,9 +992,17 @@ impl Ui {
         let mut node = match &layer.source {
             Source::Page(p) => {
                 // (on a phone without a controller their place would stay empty)
-                let bare = (self.screen.touch && !self.buttons && !p.hints.is_empty()).then(|| Page { hints: Vec::new(), ..p.clone() });
-                let p = bare.as_ref().unwrap_or(p);
-                self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th))
+                let bare = self.screen.touch && !self.buttons && !p.hints.is_empty();
+                let own = (bare || !p.opens.is_empty()).then(|| {
+                    let hints = if bare { Vec::new() } else { p.hints.clone() };
+                    Page { hints, ..p.clone() }.with_room_for_signs()
+                });
+                let p = own.as_ref().unwrap_or(p);
+                let mut node = self.skin.arrange(p, &room).unwrap_or_else(|| standard(p, &room, &self.th));
+                if !p.opens.is_empty() {
+                    node.open_with(&p.opens);
+                }
+                node
             }
             Source::Made(f) => f(&room, &self.th),
         };
@@ -1631,6 +1664,7 @@ impl Ui {
         let what = match (&it.node.kind, part) {
             (Kind::Switch(on), _) => What::Switch(!on),
             (Kind::Choice { .. }, Part::Option(n)) => What::Choose(n),
+            (Kind::Choice { .. }, Part::Whole) if it.node.opens => What::Press,
             (Kind::Choice { names, at, .. }, _) => {
                 let n = names.len().max(1);
                 What::Choose(if part == Part::Less { (at + n - 1) % n } else { (at + 1) % n })

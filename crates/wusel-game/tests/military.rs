@@ -747,3 +747,161 @@ fn explore_maps() {
         );
     }
 }
+
+/// What a soldier hears in the middle of his blow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Midway {
+    Nothing,
+    Go,
+    /// A place for afterwards, added to those he has.
+    GoThen,
+    IntoTower,
+}
+
+/// An open cell on the same land, at least `far` cells from both.
+fn open_away(g: &Game, a: Pos, b: Pos, far: i32) -> Pos {
+    let sector = g.tiling().sector(&g.world, a);
+    let around = Spiral::get().up_to(60).iter().map(|e| a.offset(e.dx as i32, e.dy as i32));
+    let free = |c: Pos| g.world.inside(c) && g.world.free(c) && g.tiling().sector(&g.world, c) == sector;
+    around.filter(|&c| c.dist(a) >= far && c.dist(b) >= far).find(|&c| free(c)).expect("an open cell far away")
+}
+
+/// The damage of the blow in which a swordsman gets this order, and how far he has gone 60
+/// ticks after it.
+fn blow(counts: bool, order: Midway) -> Option<(i32, i32)> {
+    let mut g = game(ISSOS)?;
+    g.tweaks.blow_counts = counts;
+    let a = open_cell(&g, g.players[0].start);
+    clear_units_near(&mut g, a, 40);
+    let sword = spawn(&mut g, 1, 31, a);
+    let enemy = spawn(&mut g, 2, 31, a.offset(3, 0));
+    g.mil.units.get_mut(&enemy).unwrap().frozen_until = 10_000;
+    g.entities.get_mut(enemy).unwrap().health = 10_000;
+    let far = open_away(&g, a, a, 14);
+    let go = |to, flags| Command::MoveUnits { player: 1, ids: vec![sword], to, flags };
+    // he is on his way past the enemy, so there is something to add a place to
+    let past = open_away(&g, a, far, 12);
+    g.step(&[(1, go(past, 0))]);
+    let busy = |g: &Game| g.unit(sword).unwrap().attack_until;
+    run_until(&mut g, 300, |g| busy(g) > g.tick + 3).expect("he strikes");
+    let (until, at) = (busy(&g), g.entities.get(sword).unwrap().pos);
+    let before = g.entities.get(enemy).unwrap().health;
+    match order {
+        Midway::Nothing => {}
+        Midway::Go => g.step(&[(1, go(far, wusel_game::orders::mv::FORCED))]),
+        Midway::GoThen => g.step(&[(1, go(far, wusel_game::orders::mv::APPEND))]),
+        Midway::IntoTower => {
+            let tower = towers_of(&g, 1)[0];
+            g.order_into(sword, tower);
+        }
+    }
+    while g.tick < until {
+        assert_eq!(busy(&g), until, "{order:?}: the blow goes on");
+        assert_eq!(g.entities.get(sword).unwrap().pos, at, "{order:?}: he stands until it is over");
+        g.step(&[]);
+    }
+    g.step(&[]);
+    let hurt = before - g.entities.get(enemy).unwrap().health;
+    run(&mut g, 60);
+    Some((hurt, g.entities.get(sword).unwrap().pos.dist(at)))
+}
+
+/// A blow that has begun is always played to its end. In the original nothing comes of it when
+/// the soldier has got something else to do; an order for afterwards does not matter.
+#[test]
+fn an_order_in_the_middle_of_a_blow() {
+    if install::find().is_none() {
+        return;
+    }
+    for counts in [false, true] {
+        let of = |order| blow(counts, order).unwrap();
+        let (plain, stays) = of(Midway::Nothing);
+        assert!(plain > 0 && stays == 0, "{counts}: {plain} {stays}");
+        let (then, stays) = of(Midway::GoThen);
+        assert!(then == plain && stays == 0, "{counts}, added: {then} {stays}");
+        for order in [Midway::Go, Midway::IntoTower] {
+            let (hurt, gone) = of(order);
+            assert_eq!(hurt, if counts { plain } else { 0 }, "{counts}, {order:?}");
+            assert!(gone >= 5, "{counts}, {order:?}: he goes at once, {gone}");
+        }
+    }
+}
+
+/// The same for a medic: in the original he heals nobody then, and keeps his charge.
+#[test]
+fn an_order_in_the_middle_of_healing() {
+    for counts in [false, true] {
+        let Some(mut g) = game(ISSOS) else { return };
+        g.tweaks.blow_counts = counts;
+        let a = open_cell(&g, g.players[0].start);
+        clear_units_near(&mut g, a, 40);
+        let medic = spawn(&mut g, 1, 35, a);
+        let friend = spawn(&mut g, 1, 31, a.offset(1, 0));
+        g.entities.get_mut(friend).unwrap().health = 10;
+        run_until(&mut g, 300, |g| g.unit(medic).unwrap().attack_until > g.tick + 3).expect("he heals");
+        let u = g.unit(medic).unwrap();
+        assert!(u.attack_heal);
+        let (until, charges) = (u.attack_until, u.heal_charges);
+        let before = g.entities.get(friend).unwrap().health;
+        let far = open_away(&g, a, a, 14);
+        g.step(&[(1, Command::MoveUnits { player: 1, ids: vec![medic], to: far, flags: 0 })]);
+        while g.tick <= until {
+            g.step(&[]);
+        }
+        let healed = g.entities.get(friend).unwrap().health - before;
+        assert_eq!(healed > 0, counts, "{healed}");
+        if !counts {
+            assert!(g.unit(medic).unwrap().heal_charges >= charges, "nothing used up");
+        }
+    }
+}
+
+/// Whoever has lost gives no more orders. His houses stop, but the towers that are being built
+/// are finished, as in the original.
+#[test]
+fn after_a_defeat() {
+    let Some(mut g) = game(ISSOS) else { return };
+    run(&mut g, 20);
+    let start = g.players[0].start;
+    let site = |g: &Game, btype: u16, not: Pos| {
+        (Spiral::get().up_to(40).iter())
+            .map(|e| start.offset(e.dx as i32, e.dy as i32))
+            .find(|&p| p.dist(not) > 12 && g.check_build(1, btype, p).is_some())
+            .expect("a site")
+    };
+    let build = |g: &mut Game, issuer: u8, btype: u16, at: Pos| {
+        g.step(&[(issuer, Command::Build { player: 1, btype, at })]);
+        Some(g.world.map_obj[g.world.idx(at)]).filter(|&id| g.entities.building(id).is_some())
+    };
+    let small = 46;
+    let house = rules().names().g("BUILDING_SAWMILL") as u16;
+    let at = site(&g, small, Pos::new(-99, -99));
+    let tower = build(&mut g, 1, small, at).expect("a tower");
+    let mill_at = site(&g, house, at);
+    let mill = build(&mut g, 1, house, mill_at).expect("a sawmill");
+    // (all it needs lies there)
+    for good in [wusel_game::ids::good::BOARD, wusel_game::ids::good::STONE] {
+        for _ in 0..3 {
+            g.drop_goods(at.offset(4, 4), good, 8);
+        }
+    }
+    g.mark_player_lost(1);
+    assert!(g.defeated(1));
+    let free = site(&g, house, at);
+    assert_eq!(build(&mut g, 1, house, free), None, "he orders nothing any more");
+    let soldier = spawn(&mut g, 1, 29, start);
+    let stands = g.unit(soldier).unwrap().dest;
+    let go = Command::MoveUnits { player: 1, ids: vec![soldier], to: open_cell(&g, start.offset(12, 0)), flags: 0 };
+    g.step(&[(1, go.clone())]);
+    assert_eq!(g.unit(soldier).unwrap().dest, stands);
+    g.step(&[(0, go)]);
+    assert_ne!(g.unit(soldier).unwrap().dest, stands, "scripts still do");
+    run_until(&mut g, 12_000, |g| g.entities.building(tower).is_none_or(|b| b.site.is_none())).expect("the tower is finished");
+    assert!(g.entities.building(tower).is_some_and(|b| b.site.is_none() && b.btype == small));
+    let b = g.entities.building(mill).unwrap();
+    assert!(b.site.is_some() && !b.working, "the sawmill is not");
+    // matches from before this rule go on as they were
+    g.tweaks.beaten_command = true;
+    let free = site(&g, house, at);
+    assert!(build(&mut g, 1, house, free).is_some());
+}

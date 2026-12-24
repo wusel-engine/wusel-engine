@@ -96,7 +96,7 @@ pub const TABLE: &[Function] = &[
     f("match.zoom_out", "WheelDown, PageDown", "PadLeftTrigger+PadRightStickDown", "PadLeftBumper").alone("PageDown"),
     f("match.zoom_reset", "NumpadDivide", "PadRightStick", "PadRightStick"),
     f("match.switch_look", "F7", "PadLeftTrigger+PadRight", ""),
-    f("match.minimap_view", "'m'", "PadView", ""),
+    f("match.minimap_view", "'m'", "PadView", "PadNorth+PadView"),
     f("match.go_home", "Home, 'h'", "PadDown", ""),
     f("match.last_place", "'b'", "PadRightTrigger+PadLeft", "PadNorth+PadLeft")
         .named(&["match.s2_last_place", "match.s3_last_place", "match.s4_last_place", "match.wl_last_place"]),
@@ -143,7 +143,7 @@ pub const TABLE: &[Function] = &[
         .named(&["match.s2_productivity", "match.wl_status"]),
     // pages and windows
     f("match.main_menu", "Shift+'m'", "PadNorth", "").named(&["match.s2_main_menu", "match.wl_main_menu"]),
-    f("match.bar", "F4", "PadLeftTrigger+PadNorth", "").named(&["match.s2_bar", "match.s3_bar"]),
+    f("match.bar", "F4", "PadLeftTrigger+PadNorth", "PadNorth+PadWest").named(&["match.s2_bar", "match.s3_bar"]),
     f("match.stock", "'i'", "PadRightTrigger+PadView", "")
         .named(&["match.goods_menu", "match.s3_stock", "match.s4_stock"]),
     f("match.build_basic", "KeyQ", "", "").alone("").named(&["match.s3_build_resources", "match.s4_build_basic"]),

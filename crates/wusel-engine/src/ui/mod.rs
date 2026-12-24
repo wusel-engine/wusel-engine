@@ -341,6 +341,8 @@ pub struct Ui {
     extras: Vec<Extra>,
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
+    /// The building clicked last cannot be that destination, and why.
+    pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
     pub shaman_cast: Option<u8>,
     /// The small second view of the map, and how much of the interface lies below it.
@@ -535,6 +537,7 @@ impl Ui {
             ai_names: load_ai_names(),
             extras: Vec::new(),
             trade_pick: None,
+            trade_refused: None,
             shaman_cast: None,
             window: Default::default(),
             visited: Default::default(),
