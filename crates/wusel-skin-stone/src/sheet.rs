@@ -41,7 +41,7 @@ macro_rules! folk {
     };
 }
 
-pub const FOLKS: [Folk; 3] = [folk!("roman"), folk!("viking"), folk!("mayan")];
+pub const FOLKS: [Folk; 4] = [folk!("roman"), folk!("viking"), folk!("mayan"), folk!("trojan")];
 
 /// Heads of settlers of all peoples, shared.
 const MEDALS: (&str, &[u8]) = (include_str!("../assets/medals.txt"), include_bytes!("../assets/roman-medals.webp"));

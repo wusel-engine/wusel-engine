@@ -6,13 +6,16 @@ import roman as R_
 from roman import *
 import outfits
 import workers
-from outfits import MAYA, figure as register, mayan4
+from outfits import MAYA, face, figure as register, hair, limbs, tunic
 from trades import SLIGHT4
 
 
 @register("s4-mayan-worker", "s4", SLIGHT4, {**MAYA, **workers.IRONMEN}, workers.work(13))
 def _(s, b, x):
-    mayan4(s, b, hairs="cap", tuft=False)
+    face(s, b, nose=1.1, eyes="slit")
+    hair(s, b, style="cap", ridge=.75, waves=13)
+    limbs(s, b, shoes="bare", cuffs="gold")
+    tunic(s, b, "team", low=-2.6)
     workers.craft(s, b, x)
 
 

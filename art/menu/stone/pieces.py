@@ -9,6 +9,7 @@ peoples). Several of them with `+` between (then OUT has the word
 KIND in its name) are made one after the other. Beside the picture a json file says where each piece
 lies on it: [x0, y0, x1, y1] of the piece itself and how far its shadow reaches beyond."""
 import json
+import os
 import sys
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from mason import *
@@ -355,7 +356,8 @@ def picture(kind, out):
     with open(out.rsplit(".", 1)[0] + ".json", "w") as f:
         json.dump(dict(size=list(SIZE), scale=SCALE / 100, border=border, at=AT), f)
     if KIND == "painted":
-        for n in ("campaigns", "free", "ranked"):
+        # (ONLY=free: one of them anew)
+        for n in os.environ.get("ONLY", "campaigns free ranked").split():
             a = RECTS[n + "-relief"]
             render(out[:-4] + f"-{n}.png", SAMPLES, SCALE, border=(a[0] - 8, a[1] - 8, a[2] + 8, a[3] + 8))
     else:

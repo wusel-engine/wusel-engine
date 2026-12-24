@@ -199,7 +199,7 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             words, much, lift = CALM.get(tribe, ((), 0, 1))
             if name in words:
                 piece = calm(piece, much, lift)
-            if name.endswith(".hot") and tribe == "roman":
+            if name.endswith(".hot") and tribe != "viking":
                 piece = polished(piece, .85)
             if kind_of[name] == "medals" and name.endswith(".lit"):
                 piece = fresh(piece)

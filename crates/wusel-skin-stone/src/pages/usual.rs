@@ -242,7 +242,17 @@ impl Build<'_> {
 
     /// Options, under each other.
     pub(super) fn entries(&self, slot: &str, all: &Rc<[Entry]>) -> Node {
-        let kids = all.iter().map(skin::entry).collect();
+        let told = self.told(all);
+        let line = |e: &Entry| {
+            let mut n = skin::entry(e);
+            if told {
+                let name = n.kids.remove(0);
+                n.kids.insert(0, column(vec![name, note(&e.help).lines(6)]).gap(0.0).wide());
+                return n.help("");
+            }
+            n
+        };
+        let kids = all.iter().map(line).collect();
         // room at the right for the sign of the button at the edge of a row
         let mut inside = column(kids).gap(4.0).pad(0.0, 2.0);
         inside.pad = Sides { left: 0.0, right: 10.0, top: 2.0, bottom: 10.0 };
@@ -632,6 +642,19 @@ impl Build<'_> {
         high + 80.0 < self.h * 0.45
     }
 
+    /// Whether so few options are there that each can say below its name what
+    /// it does.
+    fn told(&self, all: &[Entry]) -> bool {
+        // (elsewhere there is more on the page than the options)
+        if &*self.page.kind != "options" || self.low() || self.small() || !self.explains() {
+            return false;
+        }
+        // without the tabs beside them and what is set
+        let w = self.inner() - 860.0;
+        let high = |e: &Entry| 58.0 + self.lines_of(&e.help, 27.0, w) as f32 * 32.0;
+        w > 480.0 && all.iter().all(|e| !e.help.is_empty() && !matches!(e.value, Value::Head | Value::Keys { .. })) && all.iter().map(high).sum::<f32>() < self.h * 0.5
+    }
+
     /// Something large.
     pub(super) fn part(&self, slot: &'static str, b: &Body) -> Node {
         match b {
@@ -648,7 +671,7 @@ impl Build<'_> {
             }
             Body::Options(o) => {
                 let mut n = self.whole_entries(slot, o);
-                if self.short(b) {
+                if self.told(o) || self.short(b) {
                     n.kids.iter_mut().for_each(|k| k.h = Len::Fit);
                 }
                 n
