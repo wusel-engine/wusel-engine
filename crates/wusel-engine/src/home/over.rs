@@ -8,6 +8,7 @@ use super::{Act, Home, Prepared, window};
 use crate::{Args, Running, options};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
+use wusel_match::GameId;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
