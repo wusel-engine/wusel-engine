@@ -331,7 +331,7 @@ impl Play {
         let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
         play.session = session;
         if let Session::Replay(v) = &play.session {
-            (play.playback, play.view) = (Some(Playback::new(gpu, format)), v.view);
+            (play.playback, play.view) = (Some(Playback::new(gpu, format)), v.view());
         }
         play.tell_mode();
         play.remember();
@@ -605,18 +605,8 @@ impl Play {
     /// The bar of who watches: before the frame.
     fn watch(&mut self, dt: f32, size: (u32, u32)) {
         let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) else { return };
-        let tick = v.sim.game.tick();
         self.play_on |= p.frame(v, dt, size);
-        if v.sim.game.tick() != tick {
-            self.jumped();
-        }
         self.tell_mode();
-    }
-
-    /// The match is somewhere else in time.
-    fn jumped(&mut self) {
-        self.acc = 0.0;
-        self.table.reset(self.session.running());
     }
 
     /// The match alone, while nothing is drawn.
@@ -632,9 +622,10 @@ impl Play {
         self.look_up();
     }
 
-    /// The host has sent the match anew.
+    /// The host has sent the match anew, or a replay is somewhere else in time.
     fn look_up(&mut self) {
-        if self.session.resyncs() != self.resyncs {
+        let jumped = matches!(&mut self.session, Session::Replay(v) if v.take_jumped());
+        if jumped || self.session.resyncs() != self.resyncs {
             self.resyncs = self.session.resyncs();
             self.table.reset(self.session.running());
         }
@@ -684,7 +675,6 @@ impl Play {
                     if let Session::Replay(v) = &mut self.session {
                         v.jump((ms / 1000.0) as i64);
                     }
-                    self.jumped();
                 }
                 Out::Speed(speed) if !self.session.is_multiplayer() => {
                     self.speed = speed.clamp(0.25, 16.0);
@@ -764,9 +754,9 @@ impl Play {
             self.table.refresh(gpu, self.session.running());
         }
         if let Session::Replay(v) = &self.session
-            && v.view != self.view
+            && v.view() != self.view
         {
-            self.view = v.view;
+            self.view = v.view();
             let player = (self.view > 0).then_some(self.view);
             self.table.watch(gpu, self.session.running(), player);
             self.seats.iter_mut().for_each(|s| s.player = player);
@@ -868,7 +858,7 @@ impl Play {
 
     pub fn paused(&self) -> bool {
         match &self.session {
-            Session::Replay(v) => v.paused || v.ended,
+            Session::Replay(v) => v.paused() || v.ended(),
             _ => self.paused || self.session.paused_by() != 0,
         }
     }
@@ -880,7 +870,7 @@ impl Play {
                 self.session.toggle_pause();
             }
         } else if let Session::Replay(v) = &mut self.session {
-            v.paused = on;
+            v.set_paused(on);
         } else {
             (self.paused, self.skip) = (on, if on { 0.0 } else { self.skip });
         }
@@ -891,7 +881,7 @@ impl Play {
         let mode = Mode {
             paused: self.paused(),
             speed: match &self.session {
-                Session::Replay(v) => crate::replay::SPEEDS[v.speed],
+                Session::Replay(v) => v.speed(),
                 _ => self.speed,
             },
             network: self.session.is_multiplayer(),

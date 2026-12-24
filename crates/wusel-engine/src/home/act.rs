@@ -313,7 +313,7 @@ impl Home {
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
                 if let Some(Room::Host { map: hosted, .. }) = &mut self.rooms.room {
-                    *hosted = map.clone();
+                    *hosted = Some(map.clone());
                 }
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));

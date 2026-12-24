@@ -11,18 +11,26 @@
 //! Where replays live and how their files look is the `Store`'s business:
 //! the engine's own format (`FileStore`, below) unless the platform brings
 //! its own (`Platform::replays`, which may also stream a game to
-//! spectators: `Source` covers a live game as well as a file).
+//! spectators: `Source`).
+//!
+//! A [`Recording`] is what a store gives to the [`Viewer`]. How it is played, alone or by several
+//! people in a room, is in `wusel_net::show`.
 
+use crate::rooms::Room;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::collections::BTreeMap;
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
+use std::time::Duration;
 use winit::keyboard::KeyCode;
+use wusel_match::setup::{Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
+use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf};
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
@@ -223,38 +231,86 @@ pub trait Writer: Send {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 
-/// Where a viewer's ticks come from: a file, or a game being played
-/// elsewhere (a spectator's stream).
+/// A whole recording, to be watched.
+pub struct Recording {
+    pub header: Header,
+    /// For the [`Parent`] of a match that is played on from it.
+    pub id: Option<String>,
+    pub film: Arc<Film>,
+    pub shelf: Shelf,
+}
+
+/// What a [`Film`] says about itself, for those who get it from somebody else.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Head {
+    header: Header,
+    id: Option<String>,
+}
+
+/// Bytes for the states between the beginning and the end of a replay that is watched.
+#[cfg(not(target_os = "android"))]
+pub const SHELF: usize = 160 << 20;
+#[cfg(target_os = "android")]
+pub const SHELF: usize = 64 << 20;
+
+impl Recording {
+    /// From a file. (The film's own head is made here.)
+    pub fn new(header: Header, id: Option<String>, mut film: Film, shelf: Shelf) -> Result<Recording> {
+        film.head = serde_json::to_vec(&Head { header: header.clone(), id: id.clone() })?;
+        Ok(Recording { header, id, film: Arc::new(film), shelf })
+    }
+
+    /// From somebody else in the room.
+    pub fn received(film: Arc<Film>, shelf: Shelf) -> Result<Recording> {
+        let Head { header, id } = serde_json::from_slice(&film.head).context("the replay's header")?;
+        Ok(Recording { header, id, film, shelf })
+    }
+
+    /// What a room for it begins with: the settlements of its match, nobody's yet, and the person
+    /// `host`. Also how long a tick is, and the games in the match.
+    pub(crate) fn set_up(&self, host: &str) -> Result<(Setup, u32, Vec<GameId>)> {
+        let m = self.film.begin(&rulebook(&self.header)?).map_err(|e| anyhow::anyhow!("replay: {e}"))?;
+        let games = m.games();
+        let map = Map { game: games.first().copied().unwrap_or_default(), name: self.header.map.clone(), checksum: 0 };
+        let tribes = (1..=m.players()).map(|p| Some(m.tribe(p))).collect();
+        let mut setup = Setup::new(map, tribes, host, wusel_match::files::installed());
+        for (p, place) in (1..).zip(&mut setup.places) {
+            let first_ally = (1..p).find(|q| m.are_allies(p, *q));
+            (place.team, place.color) = (first_ally.unwrap_or(p), m.color(p));
+            (place.computer, place.closed) = (m.computer(p), !m.plays(p));
+        }
+        Ok((setup, m.tick_ms(), games))
+    }
+
+    fn at_the_beginning(&self) -> Result<Screen> {
+        // (what comes next is calculated beside it where there is a core for that)
+        let ahead = std::thread::available_parallelism().is_ok_and(|n| n.get() > 2);
+        let book = rulebook(&self.header)?;
+        Screen::new(self.film.clone(), self.shelf.clone(), book, ahead).map_err(|e| anyhow::anyhow!("replay: {e}"))
+    }
+}
+
+/// The rules a recording was played with. (Matches of other games do without Settlers IV.)
+pub fn rulebook(header: &Header) -> Result<Rulebook> {
+    Ok(match wusel_formats::install::find() {
+        Some(data) => Arc::new(Rules4::load(&data, header.network_values())?).into(),
+        None => Rulebook::default(),
+    })
+}
+
+/// A match that is being played elsewhere, as its stream comes in.
 pub trait Source: Send {
-    /// The first state (waits for it on a live game).
+    /// The first state (waits for it).
     fn first(&mut self, rules: Rulebook) -> Result<Sim>;
-    /// Run the next tick; false at the end (or when a live game has no
-    /// tick yet).
+    /// Run the next tick; false if there is none yet.
     fn step(&mut self, sim: &mut Sim) -> Result<bool>;
-    /// Go to `tick` (files).
-    fn seek(&mut self, _sim: &mut Sim, _tick: u64) -> Result<()> {
-        Ok(())
-    }
-    /// The tick shown.
-    fn tick(&self) -> u64;
-    fn start_tick(&self) -> u64;
-    fn end_tick(&self) -> u64;
-    /// Ticks where the game here differed from the recording's checksums.
+    /// Ticks where the game here differed from the stream's checksums.
     fn desyncs(&self) -> usize;
-    /// Its id, for the `Parent` of a game played on from here.
-    fn id(&self) -> Option<String>;
-    /// A game being played right now.
-    fn live(&self) -> bool {
-        false
-    }
-    /// Live: take what arrived; why it ended, once it did.
-    fn pump(&mut self) -> Option<String> {
-        None
-    }
-    /// Live: ticks the stream is ahead of what is shown.
-    fn behind(&self) -> u64 {
-        0
-    }
+    /// Take what arrived; why it ended, once it did.
+    fn pump(&mut self) -> Option<String>;
+    /// Ticks the stream is ahead of what is shown.
+    fn behind(&self) -> u64;
 }
 
 /// Where replays are kept and how they are written and read.
@@ -266,7 +322,7 @@ pub trait Store: Send + Sync {
     fn list(&self) -> Vec<Entry>;
     /// Any replay files at all (cheap: the main menu's button).
     fn any(&self) -> bool;
-    fn open(&self, path: &Path) -> Result<(Header, Box<dyn Source>)>;
+    fn open(&self, path: &Path) -> Result<Recording>;
 }
 
 /// The store in use: the platform's, else the engine's own files.
@@ -457,9 +513,8 @@ impl Store for FileStore {
         !self.files().is_empty()
     }
 
-    fn open(&self, path: &Path) -> Result<(Header, Box<dyn Source>)> {
-        let r = FileReader::open(path).with_context(|| format!("opening {}", path.display()))?;
-        Ok((r.header.clone(), Box::new(r)))
+    fn open(&self, path: &Path) -> Result<Recording> {
+        FileReader::open(path).and_then(FileReader::recording).with_context(|| format!("opening {}", path.display()))
     }
 }
 
@@ -529,15 +584,13 @@ impl Writer for FileWriter {
 /// A replay file, read whole.
 pub struct FileReader {
     pub header: Header,
-    id: String,
-    /// Keyframes: tick → compressed state.
-    keyframes: std::collections::BTreeMap<u64, Vec<u8>>,
-    commands: std::collections::BTreeMap<u64, Vec<u8>>,
-    checksums: std::collections::BTreeMap<u64, u64>,
-    start: u64,
-    end: u64,
-    tick: u64,
-    desyncs: usize,
+    path: PathBuf,
+    /// Where the packed states are in the file (from, bytes), by their tick.
+    keyframes: BTreeMap<u32, (u64, usize)>,
+    commands: BTreeMap<u32, Vec<u8>>,
+    checksums: BTreeMap<u32, u64>,
+    start: u32,
+    end: u32,
 }
 
 impl FileReader {
@@ -549,33 +602,32 @@ impl FileReader {
         let header: Header = serde_json::from_slice(data.get(12..12 + hl).context("replay header cut short")?)?;
         let mut r = FileReader {
             header,
-            id: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            path: path.to_path_buf(),
             keyframes: Default::default(),
             commands: Default::default(),
             checksums: Default::default(),
             start: 0,
             end: 0,
-            tick: 0,
-            desyncs: 0,
         };
         let mut i = 12 + hl;
         while i + 5 <= data.len() {
             let kind = data[i];
             let len = u32::from_le_bytes(data[i + 1..i + 5].try_into()?) as usize;
-            let Some(p) = data.get(i + 5..i + 5 + len) else { break };
-            i += 5 + len;
+            let from = i + 5;
+            let Some(p) = data.get(from..from + len) else { break };
+            i = from + len;
             if p.len() < 8 {
                 continue;
             }
-            let t = u64::from_le_bytes(p[..8].try_into()?);
-            if kind > CHECKSUM || t > u64::from(u32::MAX) {
+            let t = u32::try_from(u64::from_le_bytes(p[..8].try_into()?));
+            let (0..=CHECKSUM, Ok(t)) = (kind, t) else {
                 // damaged from here on
                 break;
-            }
+            };
             r.end = r.end.max(t);
             match kind {
                 KEYFRAME => {
-                    r.keyframes.insert(t, p[8..].to_vec());
+                    r.keyframes.insert(t, (from as u64 + 8, len - 8));
                 }
                 COMMANDS => {
                     r.commands.insert(t, p[8..].to_vec());
@@ -587,82 +639,32 @@ impl FileReader {
             }
         }
         r.start = *r.keyframes.keys().next().context("the replay is empty")?;
-        r.tick = r.start;
         Ok(r)
     }
 
-    fn state(&self, tick: u64) -> Result<Vec<u8>> {
-        let c = self.keyframes.get(&tick).context("no keyframe")?;
-        wusel_net::msg::decompress(c).context("the replay is damaged")
+    fn recording(self) -> Result<Recording> {
+        let FileReader { header, path, mut keyframes, commands, checksums, start, end } = self;
+        let first = keyframes.remove(&start).context("the replay is empty")?;
+        let first = part_of(&path, first)?;
+        let states: Vec<u32> = keyframes.keys().copied().collect();
+        let id = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+        let shelf = Shelf::of(SHELF, &states, move |tick| {
+            let state = part_of(&path, *keyframes.get(&tick)?);
+            state.map_err(|e| log::warn!("{}: {e:#}", path.display())).ok()
+        });
+        Recording::new(header, id, Film { head: Vec::new(), start, end, first, orders: commands, checksums, states }, shelf)
     }
 }
 
-impl Source for FileReader {
-    fn first(&mut self, rules: Rulebook) -> Result<Sim> {
-        self.tick = self.start;
-        Sim::from_state(&self.state(self.start)?, rules)
-    }
-
-    fn step(&mut self, sim: &mut Sim) -> Result<bool> {
-        if self.tick >= self.end {
-            return Ok(false);
-        }
-        let t = self.tick + 1;
-        sim.step(self.commands.get(&t).map_or(&[][..], |c| &c[..]));
-        self.tick = t;
-        if let Some(&c) = self.checksums.get(&t) {
-            if c != sim.checksum() {
-                if self.desyncs == 0 {
-                    log::debug!("replay differs from the recording at tick {t}");
-                }
-                self.desyncs += 1;
-            }
-        }
-        Ok(true)
-    }
-
-    fn seek(&mut self, sim: &mut Sim, tick: u64) -> Result<()> {
-        let tick = tick.clamp(self.start, self.end);
-        // from the keyframe at or before `tick`, unless we are already
-        // between it and the target
-        let kf = *self.keyframes.range(..=tick).next_back().map(|(t, _)| t).context("no keyframe")?;
-        if !(self.tick >= kf && self.tick <= tick) {
-            sim.restore(&self.state(kf)?)?;
-            self.tick = kf;
-        }
-        while self.tick < tick {
-            if !self.step(sim)? {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    fn tick(&self) -> u64 {
-        self.tick
-    }
-
-    fn start_tick(&self) -> u64 {
-        self.start
-    }
-
-    fn end_tick(&self) -> u64 {
-        self.end
-    }
-
-    fn desyncs(&self) -> usize {
-        self.desyncs.min(1)
-    }
-
-    fn id(&self) -> Option<String> {
-        Some(self.id.clone())
-    }
+fn part_of(path: &Path, (from, bytes): (u64, usize)) -> Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(std::io::SeekFrom::Start(from))?;
+    let mut data = vec![0; bytes];
+    file.read_exact(&mut data)?;
+    Ok(data)
 }
 
 // --------------------------------------------------------------- viewer
-
-/// Speeds the viewer steps through.
-pub const SPEEDS: [f32; 7] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
 
 /// Who plays a seat when a game goes on from a replay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -718,198 +720,346 @@ pub struct Resumed {
     pub open: Vec<u8>,
 }
 
+/// Where the match on the screen comes from.
+enum Way {
+    /// A replay.
+    Film { screen: Screen, clock: Clock },
+    /// A match that others play right now.
+    Live { src: Box<dyn Source>, sim: Sim, ended: bool },
+}
+
 /// A replay being watched, or a live game as a spectator.
 pub struct Viewer {
-    src: Box<dyn Source>,
-    pub sim: Sim,
-    /// Index into `SPEEDS`.
-    pub speed: usize,
-    pub paused: bool,
-    pub ended: bool,
-    /// Whose fog to show (0: the whole map).
-    pub view: u8,
+    way: Way,
+    /// The people who watch the same replay at other machines.
+    pub room: Option<Room>,
+    /// What everybody at this screen sees: what a player saw, or (0) the whole map.
+    pub views: Vec<u8>,
     pub texture_set: u32,
     pub map: String,
     /// Seats being chosen to play on from here (`resumed`).
     pub seats: Option<Vec<SeatChoice>>,
     /// Humans of the recording (player numbers), for the default seats.
     humans: Vec<u8>,
+    id: Option<String>,
+    jumped: bool,
+    /// So many milliseconds it has been on its way.
+    waited: f32,
+    /// The others are gone: why, and for how many more milliseconds that is said.
+    left: Option<(String, f32)>,
 }
+
+/// So long a frame may calculate.
+const FRAME: Duration = Duration::from_millis(40);
 
 impl Viewer {
     pub fn open(path: &Path) -> Result<Viewer> {
-        let (header, src) = store().open(path)?;
+        let recording = store().open(path)?;
+        let header = &recording.header;
         anyhow::ensure!(header.is_ours(), "{}", tr!("replay-other-release", version = header.version.as_str()));
-        Self::with_source(src, &header)
+        Self::of(recording)
     }
 
-    /// Watch `src` (a file or a live game) described by `header`.
-    pub fn with_source(mut src: Box<dyn Source>, header: &Header) -> Result<Viewer> {
-        // matches of other games do without Settlers IV
-        let book = match wusel_formats::install::find() {
-            Some(data) => Arc::new(Rules4::load(&data, header.network_values())?).into(),
-            None => Rulebook::default(),
-        };
-        let sim = src.first(book)?;
-        Ok(Viewer {
-            src,
-            sim,
-            speed: 1,
-            paused: false,
-            ended: false,
-            view: 0,
+    /// Watch a recording, alone at first.
+    pub fn of(recording: Recording) -> Result<Viewer> {
+        let screen = recording.at_the_beginning()?;
+        let film = screen.film();
+        let clock = Clock::new(film.start, film.end, screen.game.tick_ms());
+        Ok(Self::with(Way::Film { screen, clock }, &recording.header, recording.id))
+    }
+
+    /// Watch with the others in the room, whose replay is here.
+    pub fn together(mut room: Room) -> Result<Viewer> {
+        let (film, shelf) = room.film().context("the room has no replay")?;
+        let mut v = Self::of(Recording::received(film, shelf)?)?;
+        room.set_tick_ms(v.game().tick_ms());
+        let own = room.machine();
+        let here = room.setup().map_or(1, |s| s.people.iter().filter(|p| p.machine == own).count());
+        v.views = vec![0; here.max(1)];
+        v.room = Some(room);
+        Ok(v)
+    }
+
+    /// Watch `src`, a match that is being played, described by `header`.
+    pub fn live(mut src: Box<dyn Source>, header: &Header) -> Result<Viewer> {
+        let sim = src.first(rulebook(header)?)?;
+        Ok(Self::with(Way::Live { src, sim, ended: false }, header, None))
+    }
+
+    fn with(way: Way, header: &Header, id: Option<String>) -> Viewer {
+        Viewer {
+            way,
+            room: None,
+            views: vec![0],
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
             seats: None,
             humans: header.humans(),
-        })
+            id,
+            jumped: false,
+            waited: 0.0,
+            left: None,
+        }
     }
 
     pub fn is_live(&self) -> bool {
-        self.src.live()
+        matches!(self.way, Way::Live { .. })
+    }
+
+    /// The match as it is shown.
+    pub fn game(&self) -> &Match {
+        match &self.way {
+            Way::Film { screen, .. } => &screen.game,
+            Way::Live { sim, .. } => &sim.game,
+        }
+    }
+
+    pub fn game_mut(&mut self) -> &mut Match {
+        match &mut self.way {
+            Way::Film { screen, .. } => &mut screen.game,
+            Way::Live { sim, .. } => &mut sim.game,
+        }
     }
 
     /// Ticks where the game here differed from the recording's checksums.
     pub fn desyncs(&self) -> usize {
-        self.src.desyncs()
+        match &self.way {
+            Way::Film { screen, .. } => screen.differs,
+            Way::Live { src, .. } => src.desyncs(),
+        }
     }
 
     /// The tick shown.
-    pub fn tick(&self) -> u64 {
-        if self.src.live() { self.sim.game.tick() as u64 } else { self.src.tick() }
+    pub fn tick(&self) -> u32 {
+        self.game().tick()
     }
 
-    /// Run as many ticks as `ms` of wall-clock time at the chosen speed
-    /// cover; `on_tick` after each.
+    /// What the first of the people here sees.
+    pub fn view(&self) -> u8 {
+        self.views.first().copied().unwrap_or(0)
+    }
+
+    pub fn paused(&self) -> bool {
+        matches!(&self.way, Way::Film { clock, .. } if clock.paused)
+    }
+
+    pub fn ended(&self) -> bool {
+        match &self.way {
+            Way::Film { screen, clock } => clock.is_over() && screen.at() == Some(clock.end()),
+            Way::Live { ended, .. } => *ended,
+        }
+    }
+
+    /// How far a jump is that takes a while, in percent.
+    pub fn progress(&self) -> Option<u8> {
+        if let Way::Film { screen, .. } = &self.way { screen.progress() } else { None }
+    }
+
+    /// Times normal.
+    pub fn speed(&self) -> f32 {
+        if let Way::Film { clock, .. } = &self.way { SPEEDS[usize::from(clock.speed)] } else { 1.0 }
+    }
+
+    /// The match was at another time before: what follows it tick by tick begins anew. Once.
+    pub fn take_jumped(&mut self) -> bool {
+        std::mem::take(&mut self.jumped)
+    }
+
+    /// So many milliseconds of wall-clock time later. `acc`: what has passed of the next tick, in
+    /// milliseconds of the match; `on_tick` after each one.
     pub fn advance(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
-        let tick_ms = self.sim.game.tick_ms() as f32;
-        if self.src.live() {
-            if self.src.pump().is_some() {
-                self.ended = true;
-            }
-            // one tick per tick; catch up when far behind (after joining)
-            *acc += ms.min(250.0);
-            let mut n = (*acc / tick_ms) as u64;
-            let behind = self.src.behind();
-            if behind > 2 * TICK_RATE as u64 {
-                n = n.max(behind - TICK_RATE as u64);
-            }
-            let budget = std::time::Instant::now();
-            let mut ran = 0;
-            while ran < n {
-                match self.src.step(&mut self.sim) {
-                    Ok(true) => on_tick(&self.sim.game, &[]),
-                    Ok(false) => break,
-                    Err(e) => {
-                        log::warn!("spectating: {e:#}");
-                        self.ended = true;
+        let ms = ms.min(250.0);
+        match self.room.take().map(Room::tend) {
+            Some(Ok(room)) => self.room = Some(room),
+            // (everybody has the whole replay: whoever is left alone just goes on)
+            Some(Err(gone)) => self.left = Some((tr!("show-alone", reason = gone.why.as_str()), 8000.0)),
+            None => {}
+        }
+        self.left = self.left.take().map(|(why, left)| (why, left - ms)).filter(|l| l.1 > 0.0);
+        match &mut self.way {
+            Way::Live { src, sim, ended } => {
+                let tick_ms = sim.game.tick_ms() as f32;
+                if src.pump().is_some() {
+                    *ended = true;
+                }
+                // one tick per tick; catch up when far behind (after joining)
+                *acc += ms;
+                let mut n = (*acc / tick_ms) as u64;
+                let behind = src.behind();
+                if behind > 2 * TICK_RATE as u64 {
+                    n = n.max(behind - TICK_RATE as u64);
+                }
+                let budget = std::time::Instant::now();
+                let mut ran = 0;
+                while ran < n {
+                    match src.step(sim) {
+                        Ok(true) => on_tick(&sim.game, &[]),
+                        Ok(false) => break,
+                        Err(e) => {
+                            log::warn!("spectating: {e:#}");
+                            *ended = true;
+                            break;
+                        }
+                    }
+                    ran += 1;
+                    if budget.elapsed() > FRAME {
                         break;
                     }
                 }
-                ran += 1;
-                if budget.elapsed().as_millis() > 40 {
-                    break;
-                }
+                *acc = (*acc - ran as f32 * tick_ms).clamp(0.0, tick_ms);
             }
-            *acc = (*acc - ran as f32 * tick_ms).clamp(0.0, tick_ms);
-            return;
-        }
-        if self.paused || self.ended {
-            *acc = 0.0;
-            return;
-        }
-        *acc += ms.min(250.0) * SPEEDS[self.speed];
-        // keep a frame short even at high speed
-        let budget = std::time::Instant::now();
-        while *acc >= tick_ms {
-            *acc -= tick_ms;
-            match self.src.step(&mut self.sim) {
-                Ok(true) => on_tick(&self.sim.game, &[]),
-                Ok(false) => {
-                    self.ended = true;
-                    break;
+            Way::Film { screen, clock } => {
+                let mine = screen.at();
+                if let Some(room) = &mut self.room {
+                    room.run_show(ms, mine);
+                    if let Some(shared) = room.clock() {
+                        *clock = shared.clone();
+                    }
+                    if let Some(tick) = screen.lacks(clock) {
+                        room.want(tick);
+                    }
+                } else {
+                    // (as fast as this machine can)
+                    clock.waits = mine.is_none();
+                    let most = mine.unwrap_or(clock.tick()) + clock.ticks_in(1000.0) as u32 + 4;
+                    clock.run(ms, most);
                 }
-                Err(e) => {
-                    log::warn!("replay: {e:#}");
-                    self.ended = true;
-                    break;
-                }
-            }
-            if budget.elapsed().as_millis() > 40 {
-                *acc = 0.0;
-                break;
+                self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;
+                self.waited = if screen.at().is_none() || clock.waits && self.room.is_some() { self.waited + ms } else { 0.0 };
+                let there = screen.at() == Some(clock.tick()) && !clock.is_over();
+                *acc = if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 };
             }
         }
+    }
+
+    /// Whether the picture is where the clock is.
+    pub fn is_there(&self) -> bool {
+        match &self.way {
+            Way::Film { screen, clock } => screen.at() == Some(clock.tick()),
+            Way::Live { .. } => true,
+        }
+    }
+
+    /// Something worth a line on the screen: what it is waiting for.
+    pub fn banner(&self) -> Option<String> {
+        if let Some((why, _)) = &self.left {
+            return Some(why.clone());
+        }
+        let Way::Film { screen, clock } = &self.way else { return None };
+        if matches!(&self.room, Some(Room::Guest(g)) if g.host_lost) {
+            return Some(tr!("net-host-lost"));
+        }
+        if let Some(percent) = screen.progress() {
+            // (most jumps are there before anybody could read it)
+            return (percent < 100 && self.waited > 400.0).then(|| tr!("show-jumping", percent = u32::from(percent)));
+        }
+        let behind = clock.tick().saturating_sub(screen.game.tick());
+        let seconds = u64::from(behind) * u64::from(screen.game.tick_ms()) / 1000;
+        if self.room.is_some() && seconds >= 20 {
+            return Some(tr!("show-behind", time = self::clock(seconds)));
+        }
+        (clock.waits && self.waited > 400.0).then(|| tr!("show-waits"))
+    }
+
+    /// The first person here wants something. False if they may not.
+    pub fn ask(&mut self, ask: Ask) -> bool {
+        let Way::Film { clock, .. } = &mut self.way else { return false };
+        if let Some(room) = &mut self.room {
+            let may = room.ask(0, ask);
+            if let Some(shared) = room.clock() {
+                *clock = shared.clone();
+            }
+            return may;
+        }
+        match ask {
+            Ask::Pause(on) => clock.paused = on,
+            Ask::Speed(speed) => clock.set_speed(speed),
+            Ask::Go(tick) => clock.go(tick),
+        }
+        true
     }
 
     /// Jump by `seconds` of game time (backwards too).
     pub fn jump(&mut self, seconds: i64) {
-        if self.src.live() {
-            return;
-        }
-        let per_s = 1000 / self.sim.game.tick_ms() as i64;
-        let to = (self.src.tick() as i64 + seconds * per_s).clamp(self.src.start_tick() as i64, self.src.end_tick() as i64);
-        self.seek(to as u64);
+        let Way::Film { clock, .. } = &self.way else { return };
+        let ticks = seconds * 1000 / i64::from(self.game().tick_ms());
+        let to = (i64::from(clock.tick()) + ticks).clamp(clock.start().into(), clock.end().into());
+        self.ask(Ask::Go(to as u32));
     }
 
     /// To so many seconds after its beginning.
     pub fn go_to(&mut self, second: u64) {
-        self.seek(self.src.start_tick() + second * 1000 / u64::from(self.sim.game.tick_ms()));
+        let Way::Film { clock, .. } = &self.way else { return };
+        let ticks = second * 1000 / u64::from(self.game().tick_ms());
+        let to = u64::from(clock.start()).saturating_add(ticks).min(clock.end().into());
+        self.ask(Ask::Go(to as u32));
     }
 
-    /// Go to `tick`.
-    pub fn seek(&mut self, tick: u64) {
-        if self.src.live() {
-            return;
+    /// Show `tick` at once, however long it takes: for pictures and tests, not while others watch.
+    pub fn seek(&mut self, tick: u32) {
+        let Way::Film { screen, clock } = &mut self.way else { return };
+        clock.go(tick);
+        if let Err(e) = screen.set(clock.tick()) {
+            log::warn!("replay: {e}");
         }
-        let to = tick.clamp(self.src.start_tick(), self.src.end_tick());
-        if let Err(e) = self.src.seek(&mut self.sim, to) {
-            log::warn!("replay seek: {e:#}");
-        }
-        self.ended = self.src.tick() >= self.src.end_tick();
+        self.jumped = true;
     }
 
     /// Back to the start.
     pub fn restart(&mut self) {
-        let start = self.src.start_tick();
-        self.seek(start);
-        self.ended = false;
+        let Way::Film { clock, .. } = &self.way else { return };
+        let start = clock.start();
+        self.ask(Ask::Go(start));
+        self.ask(Ask::Pause(false));
     }
 
     /// (position, length) in seconds of game time.
     pub fn time(&self) -> (u64, u64) {
-        let s = |t: u64| t * self.sim.game.tick_ms() as u64 / 1000;
-        if self.src.live() {
-            let t = s(self.sim.game.tick() as u64);
-            return (t, t);
+        let s = |t: u32| u64::from(t) * u64::from(self.game().tick_ms()) / 1000;
+        match &self.way {
+            Way::Film { clock, .. } => (s(clock.tick() - clock.start()), s(clock.end() - clock.start())),
+            Way::Live { .. } => (s(self.tick()), s(self.tick())),
         }
-        let start = self.src.start_tick();
-        (s(self.src.tick() - start), s(self.src.end_tick() - start))
+    }
+
+    fn speed_by(&mut self, steps: i8) {
+        let Way::Film { clock, .. } = &self.way else { return };
+        let to = (clock.speed as i8 + steps).clamp(0, SPEEDS.len() as i8 - 1);
+        self.ask(Ask::Speed(to as u8));
     }
 
     pub fn faster(&mut self) {
-        self.speed = (self.speed + 1).min(SPEEDS.len() - 1);
+        self.speed_by(1);
+    }
+
+    pub fn slower(&mut self) {
+        self.speed_by(-1);
     }
 
     /// The nearest of the speeds there are.
     pub fn set_speed(&mut self, speed: f32) {
         let far = |s: f32| (s.log2() - speed.max(0.01).log2()).abs();
-        self.speed = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b]))).unwrap_or(1);
+        let nearest = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b])));
+        self.ask(Ask::Speed(nearest.unwrap_or(1) as u8));
     }
 
-    pub fn slower(&mut self) {
-        self.speed = self.speed.saturating_sub(1);
+    pub fn set_paused(&mut self, on: bool) {
+        self.ask(Ask::Pause(on));
     }
 
     /// The players of the game.
     pub fn players(&self) -> u8 {
-        self.sim.game.players()
+        self.game().players()
     }
 
-    /// Next view: the whole map, then each player's. (If several games are played on the map the
-    /// screen is that of Settlers IV, with what the player sees by the rules of his own.)
+    /// Next view of the first person here: the whole map, then each player's. (If several games are
+    /// played on the map the screen is that of Settlers IV, with what the player sees by the rules
+    /// of his own.)
     pub fn next_view(&mut self) {
-        self.view = if self.view < self.players() { self.view + 1 } else { 0 };
+        let next = if self.view() < self.players() { self.view() + 1 } else { 0 };
+        if let Some(view) = self.views.first_mut() {
+            *view = next;
+        }
     }
 
     /// What can be pressed now.
@@ -929,14 +1079,8 @@ impl Viewer {
             Control::Forward => self.jump(30),
             Control::Slower => self.slower(),
             Control::Faster => self.faster(),
-            Control::Pause => {
-                if self.ended {
-                    self.restart();
-                    self.paused = false;
-                } else {
-                    self.paused = !self.paused;
-                }
-            }
+            Control::Pause if self.ended() => self.restart(),
+            Control::Pause => self.set_paused(!self.paused()),
             Control::View => self.next_view(),
             Control::PlayOn => self.choose_seats(),
             Control::Seat(p) => self.cycle_seat(p),
@@ -967,8 +1111,8 @@ impl Viewer {
             Control::Forward => tr!("replay-forward"),
             Control::Slower => tr!("replay-slower"),
             Control::Faster => tr!("replay-faster"),
-            Control::Pause if self.ended => tr!("replay-again"),
-            Control::Pause if self.paused => tr!("replay-play"),
+            Control::Pause if self.ended() => tr!("replay-again"),
+            Control::Pause if self.paused() => tr!("replay-play"),
             Control::Pause => tr!("replay-pause"),
             Control::View => tr!("replay-view"),
             Control::PlayOn => tr!("replay-play-on"),
@@ -990,23 +1134,23 @@ impl Viewer {
     /// Map, time, speed and view in one line.
     pub fn status(&self) -> String {
         let (pos, len) = self.time();
-        let speed = SPEEDS[self.speed];
-        let state = if self.ended {
+        let speed = self.speed();
+        let state = if self.ended() {
             tr!("replay-ended")
-        } else if self.paused {
+        } else if self.paused() {
             tr!("replay-paused")
         } else if speed < 1.0 {
             "½×".to_string()
         } else {
             format!("{speed}×")
         };
-        let view = match self.view {
+        let view = match self.view() {
             0 => tr!("replay-view-all"),
             p => tr!("net-player", player = p as u32),
         };
         if self.is_live() {
             let line = tr!("watch-status", map = self.map.as_str(), time = clock(pos).as_str(), view = view.as_str());
-            return if self.ended { format!("{line} — {}", tr!("watch-ended")) } else { line };
+            return if self.ended() { format!("{line} — {}", tr!("watch-ended")) } else { line };
         }
         let line = tr!(
             "replay-status",
@@ -1023,8 +1167,8 @@ impl Viewer {
         if self.is_live() {
             return;
         }
-        self.paused = true;
-        let g = &self.sim.game;
+        self.set_paused(true);
+        let g = self.game();
         let me = self.humans.first().copied().unwrap_or(1);
         self.seats = Some(
             (1..=self.players())
@@ -1062,9 +1206,11 @@ impl Viewer {
     /// The game to play on from here with the chosen seats. The next
     /// recording names this replay as its parent.
     pub fn resumed(&mut self) -> Result<Resumed> {
-        anyhow::ensure!(!self.src.live(), "a live game cannot be played on");
         let seats = self.seats.clone().context("no seats chosen")?;
-        let mut game = self.sim.game.clone();
+        let Way::Film { screen, clock } = &mut self.way else { anyhow::bail!("a live game cannot be played on") };
+        // (a jump may be on its way)
+        screen.set(clock.tick()).map_err(|e| anyhow::anyhow!("replay: {e}"))?;
+        let mut game = screen.game.clone();
         let me = seats.iter().position(|&s| s == SeatChoice::Me).context("no seat for you")? as u8 + 1;
         let mut open = Vec::new();
         for (i, &c) in seats.iter().enumerate() {
@@ -1083,8 +1229,8 @@ impl Viewer {
                 open.push(p);
             }
         }
-        let tick = self.src.tick();
-        *NEXT_PARENT.lock().unwrap() = self.src.id().map(|id| Parent { id, tick });
+        let tick = u64::from(game.tick());
+        *NEXT_PARENT.lock().unwrap() = self.id.clone().map(|id| Parent { id, tick });
         Ok(Resumed { game, texture_set: self.texture_set, me, open })
     }
 }
@@ -1146,10 +1292,10 @@ mod tests {
         std::fs::write(&path, &file).unwrap();
         let r = FileReader::open(&path).unwrap();
         assert_eq!((r.start, r.end), (5, 14));
-        assert!(r.state(5).is_err());
+        assert!(r.recording().and_then(Viewer::of).is_err());
         for n in 0..file.len() {
             std::fs::write(&path, &file[..n]).unwrap();
-            let _ = FileReader::open(&path);
+            let _ = FileReader::open(&path).and_then(FileReader::recording);
         }
         std::fs::remove_file(&path).unwrap();
     }
@@ -1192,22 +1338,37 @@ mod tests {
         let l = store.list();
         assert_eq!(l.len(), 1, "{l:?}");
         assert_eq!(l[0].players, vec!["Tester".to_string()]);
-        let (header, src) = store.open(&path).unwrap();
-        let mut v = Viewer::with_source(src, &header).unwrap();
-        v.speed = SPEEDS.len() - 1;
-        let mut got = Vec::new();
+        let mut v = Viewer::of(store.open(&path).unwrap()).unwrap();
+        v.set_speed(8.0);
         let mut acc = 0.0;
-        while !v.ended {
-            v.advance(1000.0, &mut acc, |g, _| got.push(g.state_hash()));
+        let mut seen = 0;
+        while !v.ended() {
+            v.advance(1000.0, &mut acc, |g, _| {
+                seen += 1;
+                assert_eq!(g.state_hash(), hashes[g.tick() as usize - 1], "playback differs at {}", g.tick());
+            });
         }
-        assert_eq!(got.len(), hashes.len());
-        assert!(got == hashes, "playback differs");
+        assert!(v.tick() == n && seen > n / 2);
         assert_eq!(v.desyncs(), 0);
-        // jumps land on the same states as the first run
-        for back in [-10, -100, 30] {
-            v.jump(back);
+        // jumps land on the same states as the first run, at once or in the background
+        for back in [n - 150, 20, 700] {
+            v.seek(back);
+            assert_eq!((v.tick(), v.game().state_hash()), (back, hashes[back as usize - 1]));
+        }
+        v.set_paused(true);
+        for by in [-10, -45, 100, -1000, 95] {
+            v.jump(by);
+            let goal = v.time().0;
+            let begun = std::time::Instant::now();
+            v.advance(10.0, &mut acc, |_, _| {});
+            while !v.is_there() {
+                assert!(begun.elapsed().as_secs() < 60, "a jump by {by} s never ends");
+                std::thread::sleep(Duration::from_millis(5));
+                v.advance(5.0, &mut acc, |_, _| {});
+            }
             let t = v.tick() as usize;
-            assert_eq!(v.sim.game.state_hash(), hashes[t - 1], "after a jump to {t}");
+            assert_eq!(v.time().0, goal);
+            assert!(t == 0 || v.game().state_hash() == hashes[t - 1], "after a jump to {t}");
         }
         let (pos, len) = v.time();
         assert!(pos < len);
@@ -1219,8 +1380,8 @@ mod tests {
         let at = v.tick();
         let r = v.resumed().unwrap();
         assert_eq!((r.me, r.open.len()), (1, 0));
-        assert_eq!(r.game.tick() as u64, at);
-        assert!(NEXT_PARENT.lock().unwrap().take().is_some_and(|p| p.tick == at));
+        assert_eq!(r.game.tick(), at);
+        assert!(NEXT_PARENT.lock().unwrap().take().is_some_and(|p| p.tick == u64::from(at)));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1247,7 +1408,9 @@ mod tests {
         std::fs::write(&p, &d).unwrap();
         let r = FileReader::open(&p).unwrap();
         assert_eq!((r.start, r.end), (5, 9));
-        assert_eq!(r.state(5).unwrap(), b"state");
+        let film = r.recording().unwrap().film;
+        assert_eq!((film.start, film.end, film.orders.len()), (5, 9, 1));
+        assert_eq!(wusel_net::msg::decompress(&film.first).unwrap(), b"state");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

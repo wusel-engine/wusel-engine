@@ -178,7 +178,7 @@ impl Playback {
     fn show(&mut self, v: &Viewer) {
         let (at, length) = v.time();
         let at = self.goal.map_or(at, |(to, _)| to as u64);
-        if self.has_pointer() || v.paused || v.ended || v.seats.is_some() || self.ui.screen().touch {
+        if self.has_pointer() || v.paused() || v.ended() || v.seats.is_some() || self.ui.screen().touch {
             self.used = self.clock;
         }
         let open = self.clock - self.used < LINGER;

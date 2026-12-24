@@ -11,17 +11,21 @@
 //! commands are one input on seat 0 (bincode `Vec<(player, Command)>`).
 
 use anyhow::{Context, Result};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 use warpzone_kit::replay::{
     ReplayGame, ReplayHeader, ReplayOptions, ReplayParent, ReplayParticipant, ReplayPlayer, ReplayReader, ReplaySeat,
     ReplayWriter, SeatInput,
 };
 use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
-use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Sim, Source, Store, TICK_RATE, Writer, tick_bytes};
+use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
 use wusel_engine::session::Session;
 use wusel_game::game::MS_PER_TICK;
 use wusel_match::{Match, Order, Rulebook};
+use wusel_net::msg;
+use wusel_net::show::{Film, Shelf};
 
 pub const GAME_ID: &str = crate::wz::GAME_ID;
 
@@ -30,9 +34,9 @@ fn dir() -> PathBuf {
 }
 
 /// A game being recorded, as the kit's writer sees it.
-struct Recording<'a>(&'a Match);
+struct Recorded<'a>(&'a Match);
 
-impl ReplayGame for Recording<'_> {
+impl ReplayGame for Recorded<'_> {
     fn snapshot(&self) -> Vec<u8> {
         self.0.to_bytes()
     }
@@ -45,7 +49,7 @@ impl ReplayGame for Recording<'_> {
     }
 }
 
-/// The engine's simulation as the kit's player drives it.
+/// The engine's simulation as the kit's receiver drives it.
 struct Kit<'a>(&'a mut Sim);
 
 impl ReplayGame for Kit<'_> {
@@ -56,13 +60,7 @@ impl ReplayGame for Kit<'_> {
         self.0.restore(state).map_err(|e| warpzone_kit::Error::Other(format!("{e:#}")))
     }
     fn step(&mut self, _: u64, inputs: &[SeatInput<'_>]) {
-        let mut cmds: Vec<(u8, Order)> = Vec::new();
-        for i in inputs {
-            if let Ok(c) = bincode::deserialize::<Vec<(u8, Order)>>(i.data) {
-                cmds.extend(c);
-            }
-        }
-        self.0.game.step(&cmds);
+        self.0.game.step(&orders_in(inputs));
     }
     fn checksum(&self) -> u64 {
         self.0.checksum()
@@ -172,7 +170,7 @@ impl Store for KitStore {
             n += 1;
         }
         let options = ReplayOptions { keyframe_ticks: KEYFRAME_TICKS, stream, ..Default::default() };
-        let writer = ReplayWriter::create(&path, header, options, &Recording(game), None)
+        let writer = ReplayWriter::create(&path, header, options, &Recorded(game), None)
             .with_context(|| format!("recording {}", path.display()))?;
         Ok(Box::new(KitWriter { writer: Some(writer), path, feed: None, streaming: stream, delay_s: 0 }))
     }
@@ -197,13 +195,13 @@ impl Store for KitStore {
         !files().is_empty()
     }
 
-    fn open(&self, path: &Path) -> Result<(Header, Box<dyn Source>)> {
+    fn open(&self, path: &Path) -> Result<Recording> {
         let Name { started, multiplayer, network_values, texture_set, map } = parse_name(path).context("not a replay of this game")?;
         let mut reader = ReplayReader::open(path).with_context(|| format!("opening {}", path.display()))?;
         let id = reader.id().ok();
         anyhow::ensure!(reader.header().game == GAME_ID, "not a replay of this game");
         let h = reader.header();
-        let names: std::collections::BTreeMap<u32, String> =
+        let names: BTreeMap<u32, String> =
             h.participants.iter().filter_map(|p| p.name.clone().map(|n| (p.seat, n))).collect();
         let header = Header {
             version: h.game_version.clone(),
@@ -217,8 +215,76 @@ impl Store for KitStore {
             rules: crate::release::rules_of(&h.game_version, &h.build),
             network_values: Some(network_values),
         };
-        Ok((header, Box::new(KitFile { player: ReplayPlayer::new(reader)?, id })))
+        let mut player = ReplayPlayer::new(reader)?;
+        let film = film(&mut player, &header).with_context(|| format!("reading {}", path.display()))?;
+        // (the kit counts from the beginning of the file, the film as the match does)
+        let (first, start) = (player.start_tick(), film.start);
+        let (player, path) = (Mutex::new(player), path.to_path_buf());
+        let shelf = Shelf::of(SHELF, &film.states, move |tick| {
+            let mut player = player.lock().unwrap_or_else(|e| e.into_inner());
+            match player.reader().keyframe(first + u64::from(tick - start)) {
+                Ok(k) => Some(msg::compress(&k.state)),
+                Err(e) => {
+                    log::warn!("{}: {e}", path.display());
+                    None
+                }
+            }
+        });
+        Recording::new(header, id, film, shelf)
     }
+}
+
+/// Takes the orders out of a file, without playing them.
+struct Orders {
+    first: u64,
+    of: BTreeMap<u32, Vec<u8>>,
+}
+
+impl ReplayGame for Orders {
+    fn snapshot(&self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn restore(&mut self, _: &[u8]) -> warpzone_kit::Result<()> {
+        Ok(())
+    }
+    fn step(&mut self, tick: u64, inputs: &[SeatInput<'_>]) {
+        let orders = orders_in(inputs);
+        if !orders.is_empty() {
+            // (the film names a tick by what is there after it)
+            self.of.insert((tick - self.first) as u32 + 1, tick_bytes(&orders));
+        }
+    }
+    fn checksum(&self) -> u64 {
+        0
+    }
+}
+
+fn orders_in(inputs: &[SeatInput<'_>]) -> Vec<(u8, Order)> {
+    inputs.iter().filter_map(|i| bincode::deserialize::<Vec<(u8, Order)>>(i.data).ok()).flatten().collect()
+}
+
+/// Everything of a kit file but the states in between.
+fn film(player: &mut ReplayPlayer<std::fs::File>, header: &Header) -> Result<Film> {
+    let (from, to) = (player.start_tick(), player.end_tick());
+    anyhow::ensure!(to - from < u64::from(u32::MAX / 2), "it is too long");
+    let tick = |t: u64| (t - from) as u32;
+    let mut orders = Orders { first: from, of: BTreeMap::new() };
+    while player.step(&mut orders)? {}
+    let reader = player.reader();
+    let state = reader.keyframe(from)?.state;
+    let mut film = Film {
+        head: Vec::new(),
+        start: 0,
+        end: tick(to),
+        first: msg::compress(&state),
+        orders: orders.of,
+        checksums: reader.checksums()?.into_iter().filter(|c| c.0 > from).map(|(t, c)| (tick(t), c)).collect(),
+        states: reader.keyframe_ticks().into_iter().filter(|t| *t > from).map(tick).collect(),
+    };
+    // (a match that comes from a savegame does not begin at 0)
+    let begin = Match::from_bytes(&state, &wusel_engine::replay::rulebook(header)?).map_err(|e| anyhow::anyhow!("{e}"))?;
+    film.begin_at(begin.tick());
+    Ok(film)
 }
 
 impl Writer for KitWriter {
@@ -227,7 +293,7 @@ impl Writer for KitWriter {
         if !cmds.is_empty() {
             w.input(0, &tick_bytes(cmds))?;
         }
-        w.end_tick(&Recording(game), None)?;
+        w.end_tick(&Recorded(game), None)?;
         Ok(())
     }
 
@@ -269,44 +335,6 @@ pub fn serve(link: &mut wusel_net::transport::DynLink, rec: &mut wusel_engine::r
     let Some(w) = rec.writer_mut().and_then(|w| w.downcast_mut::<KitWriter>()) else { return };
     let events = std::mem::take(&mut t.spectator_events);
     w.serve(&mut t.client, events, t.spectator_delay_s);
-}
-
-/// A kit file being watched.
-struct KitFile {
-    player: ReplayPlayer<std::fs::File>,
-    /// The file's id (its hash), for a game played on from it.
-    id: Option<String>,
-}
-
-impl Source for KitFile {
-    fn first(&mut self, rules: Rulebook) -> Result<Sim> {
-        let first = self.player.reader().keyframe_ticks().first().copied().context("the replay is empty")?;
-        let kf = self.player.reader().keyframe(first)?;
-        let mut sim = Sim::from_state(&kf.state, rules)?;
-        self.player.start(&mut Kit(&mut sim))?;
-        Ok(sim)
-    }
-    fn step(&mut self, sim: &mut Sim) -> Result<bool> {
-        Ok(self.player.step(&mut Kit(sim))?)
-    }
-    fn seek(&mut self, sim: &mut Sim, tick: u64) -> Result<()> {
-        Ok(self.player.seek(&mut Kit(sim), tick)?)
-    }
-    fn tick(&self) -> u64 {
-        self.player.tick()
-    }
-    fn start_tick(&self) -> u64 {
-        self.player.start_tick()
-    }
-    fn end_tick(&self) -> u64 {
-        self.player.end_tick()
-    }
-    fn desyncs(&self) -> usize {
-        self.player.first_desync().map_or(0, |_| 1)
-    }
-    fn id(&self) -> Option<String> {
-        self.id.clone()
-    }
 }
 
 /// A live game watched as a spectator: the host's stream.
@@ -394,23 +422,8 @@ impl Source for Live {
             }
         }
     }
-    fn tick(&self) -> u64 {
-        self.rx.tick().unwrap_or(0)
-    }
-    fn start_tick(&self) -> u64 {
-        0
-    }
-    fn end_tick(&self) -> u64 {
-        self.rx.available_tick().unwrap_or(0)
-    }
     fn desyncs(&self) -> usize {
         self.rx.desyncs().len()
-    }
-    fn id(&self) -> Option<String> {
-        None
-    }
-    fn live(&self) -> bool {
-        true
     }
     fn pump(&mut self) -> Option<String> {
         self.pump_events();
@@ -455,7 +468,7 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
         rules: String::new(),
         network_values: Some(seed & OWN_VALUES == 0),
     };
-    let v = wusel_engine::replay::Viewer::with_source(Box::new(live), &header)?;
+    let v = Viewer::live(Box::new(live), &header)?;
     let ts = v.texture_set;
     Ok((Session::Replay(Box::new(v)), ts))
 }

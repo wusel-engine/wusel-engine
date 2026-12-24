@@ -1459,9 +1459,9 @@ impl Scene {
     /// The view the replay viewer asks for, if it changed.
     pub(crate) fn follow_view(&mut self) {
         if let Session::Replay(v) = &self.session
-            && v.view != self.shown_view
+            && v.view() != self.shown_view
         {
-            let view = v.view;
+            let view = v.view();
             self.set_view(view);
         }
     }

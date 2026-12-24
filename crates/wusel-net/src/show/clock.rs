@@ -32,6 +32,11 @@ impl Clock {
         self.at as u32
     }
 
+    /// How much of the next tick has passed, 0 to 1.
+    pub fn part(&self) -> f32 {
+        self.at.fract() as f32
+    }
+
     pub fn start(&self) -> u32 {
         self.start
     }

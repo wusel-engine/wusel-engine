@@ -598,7 +598,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Some(p) = &args.replay {
         let mut v = replay::Viewer::open(p)?;
         if let Some(t) = args.resume_tick {
-            v.seek(t);
+            v.seek(t as u32);
             v.choose_seats();
             // WUSEL_RESUME_SEATS=me,open,ai,idle: play on at once (tests)
             if let Ok(list) = std::env::var("WUSEL_RESUME_SEATS") {
@@ -1495,8 +1495,8 @@ impl App {
 /// People on other devices are in a match or a room with this one: it has to go on when nobody
 /// looks.
 fn others_wait(r: &Running) -> bool {
-    r.table.as_ref().is_some_and(|t| t.session.is_multiplayer())
-        || r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer())
+    r.table.as_ref().is_some_and(|t| t.session.is_shared())
+        || r.scene.as_ref().is_some_and(|s| s.session.is_shared())
         || r.home.as_ref().is_some_and(|h| h.in_room())
         || r.menu.as_ref().is_some_and(|m| m.in_lobby())
 }
@@ -1629,13 +1629,13 @@ impl ApplicationHandler for App {
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
             t.autosave_now(true);
-            if !t.session.is_multiplayer() && !t.paused() {
+            if !t.session.is_shared() && !t.paused() {
                 t.pause(true);
                 r.paused_by_suspend = true;
             }
         }
         if r.scene.is_some() {
-            if r.scene.as_ref().is_some_and(|s| !s.session.is_multiplayer()) {
+            if r.scene.as_ref().is_some_and(|s| !s.session.is_shared()) {
                 quick_save(r);
                 let sc = r.scene.as_mut().unwrap();
                 if !sc.net.local_paused {
