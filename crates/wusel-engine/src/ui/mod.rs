@@ -1788,13 +1788,19 @@ mod tests {
     /// also those of our own tribes (with the installed game only).
     #[test]
     fn the_chains_have_the_houses_of_the_build_menu() {
+        use wusel_game::ids::building;
         use wusel_match::{GameId, Rulebook, setup::Tribe};
         let Some(dir) = wusel_formats::install::find() else { return };
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         let book = Rulebook { s4: Some(rules.clone().into()), ..Rulebook::default() };
         for number in GameId::S4.all_tribes() {
             let word = |b: u16| {
-                let b = i32::from(wusel_game::ids::building::canonical(b));
+                // (the menu says "port" and "shipyard", whichever way they will face)
+                let b = i32::from(match b {
+                    31 => building::SHIPYARDA,
+                    32 => building::PORTA,
+                    b => building::canonical(b),
+                });
                 wusel_formats::own::name(wusel_formats::defines::BUILDING_TYPES, wusel_formats::own::BUILDING_TYPES, b).unwrap_or("?").to_owned()
             };
             let menu: std::collections::BTreeSet<String> = Ui::new(&dir, number, rules.names()).unwrap().build_buttons.values().map(|b| word(*b)).collect();

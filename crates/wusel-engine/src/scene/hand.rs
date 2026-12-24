@@ -538,7 +538,7 @@ impl Scene {
             Action::SwitchLook if crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
             Action::Chains if crate::options::may_open_chains() => {
                 let shown = self.ui.building_shown().and_then(|id| self.session.game().entities.building(id));
-                return Pressed::Event(UiEvent::Chains(shown.map(|b| wusel_game::ids::building::plain(b.btype))));
+                return Pressed::Event(UiEvent::Chains(shown.map(|b| wusel_game::ids::building::canonical(b.btype))));
             }
             Action::Ping | Action::PingAttack | Action::PingDefend => {
                 let at = self.cursor;
