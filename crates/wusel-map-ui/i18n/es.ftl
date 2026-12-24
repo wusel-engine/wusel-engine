@@ -287,6 +287,7 @@ map-tiles-mirrored-help = Una de cada dos copias es una imagen reflejada.
 map-enlarge = Repetirlo { $n } veces: { $size }
 map-enlarge-help = Todo el mapa una y otra vez en un terreno mayor, cada copia con sus propios jugadores. El guion y los textos se omiten. Se puede deshacer.
 map-enlarge-not = Ningún mapa puede ser tan grande
+map-enlarge-memory = Mapa más grande { $n }: necesita unos { $need } GB de memoria; este dispositivo puede dar { $have } GB
 map-why-unequal = El mapa no se puede dividir en tantas partes iguales.
 
 # Questions

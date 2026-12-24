@@ -997,6 +997,7 @@ impl<T: Transport> GuestSession<T> {
     fn hello(&mut self) {
         self.send(&Msg::Hello { protocol: PROTOCOL, game_version: self.game_version.clone() });
         self.wish(Wish::Files { games: wusel_match::files::installed() });
+        self.wish(Wish::Memory { mb: wusel_match::repeat::memory_here() });
     }
 
     /// Before the match: what a person at this machine wants.

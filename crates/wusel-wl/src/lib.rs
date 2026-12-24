@@ -54,6 +54,7 @@ pub mod immovable;
 pub mod market;
 pub mod military;
 pub mod order;
+mod pieces;
 pub mod player;
 pub mod production;
 pub mod road;

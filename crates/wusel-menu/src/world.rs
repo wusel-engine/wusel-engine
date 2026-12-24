@@ -100,7 +100,7 @@ pub struct World {
 /// What this machine can bear, for warnings only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Power {
-    /// Of all programs together, in MB; 0: not known.
+    /// What it can give to a match, in MB; 0: not known.
     pub memory: u32,
     /// Of one core compared with a fast laptop, in per cent.
     pub speed: u32,

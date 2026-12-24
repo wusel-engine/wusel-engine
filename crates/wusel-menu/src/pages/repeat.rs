@@ -6,7 +6,10 @@
 use crate::{menu::Menu, words::plain, world::*};
 use std::rc::Rc;
 use wusel_catalog::{Layout, MapEntry};
-use wusel_match::{repeat::Repeat, setup::Setup};
+use wusel_match::{
+    repeat::{Repeat, gigabytes},
+    setup::{Problem, Setup},
+};
 use wusel_ui::{
     draw::Color,
     node::{Field, Plot, Sign, plot},
@@ -42,16 +45,26 @@ impl Menu {
         if r.is_once() { players } else { format!("{} × {}: {players}", r.across, r.down) }
     }
 
-    /// Whether the match is more than this device can bear, in words. Only a hint: nothing is
-    /// refused because of it.
+    /// Whether the land is more than this device can bear, in words. Too much memory for one of
+    /// the machines is more than a hint: [`Problem::Memory`].
     pub(crate) fn too_large(&self, s: &Setup) -> Option<String> {
         let (cost, device) = (s.cost(), &self.world.power);
-        // (the system and the pictures need some of it, too)
-        if device.memory > 0 && cost.memory * 10 > device.memory * 6 {
-            let gb = |mb: u32| format!("{}.{}", mb / 1024, mb % 1024 * 10 / 1024);
-            return Some(self.tw("repeat-memory", &[("need", &gb(cost.memory)), ("have", &gb(device.memory))]));
+        if let Some(p) = s.too_large(&s.repeat) {
+            return self.memory_words(s, "repeat-memory", &p);
+        }
+        // (nearly all of it: other programs may have taken some)
+        if device.memory > 0 && u64::from(cost.memory) * 10 > u64::from(device.memory) * 8 {
+            let own = Problem::Memory { machine: self.world.machine, need: cost.memory, have: device.memory };
+            return self.memory_words(s, "repeat-memory", &own);
         }
         (cost.load * 100 > device.speed.max(1) * 60).then(|| self.t("repeat-slow"))
+    }
+
+    pub(crate) fn memory_words(&self, s: &Setup, key: &str, p: &Problem) -> Option<String> {
+        let Problem::Memory { machine, need, have } = p else { return None };
+        let other = s.machines.iter().find(|m| m.number == *machine && *machine != self.world.machine);
+        let name = other.map_or_else(|| self.t("this-device"), |m| m.name.clone());
+        Some(self.tw(key, &[("need", &gigabytes(*need)), ("name", &name), ("have", &gigabytes(*have))]))
     }
 
     fn repeat_plot(&self, s: &Setup) -> Plot {
@@ -81,7 +94,12 @@ impl Menu {
             note.extend(self.too_large(s));
             note.extend(r.script.then(|| self.t("repeat-script")));
         }
-        p = p.note(&note.join(". ").replace("..", "."));
+        // why the lists end where they do
+        if host && s.too_large(r).is_none() {
+            let more = [Repeat { across: r.across + 1, ..r.clone() }, Repeat { down: r.down + 1, ..r.clone() }];
+            note.extend(more.iter().find_map(|m| self.memory_words(s, "repeat-memory-end", &s.too_large(m)?)));
+        }
+        p = p.note(&note.join(". ").replace("..", ".").replace("。.", "。"));
         let (id, picture) = (self.id("land"), self.repeat_plot(s));
         p = p.with("main", Body::Own(Rc::new(move |_| plot(id, picture.clone()).fill())));
         let entry = |name: &str, key: &str, value: Value| {
@@ -89,9 +107,10 @@ impl Menu {
             let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
             Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
         };
-        // the list goes on as far as there are coordinates, a little beyond what is chosen
+        // the list goes on as far as there are coordinates and memory, a little beyond what is
+        // chosen
         let times = |now: u16, fits: &dyn Fn(u16) -> Repeat| {
-            let names = (1..=(now + 4).max(8)).take_while(|n| *n <= now || fits(*n).sides().is_some());
+            let names = (1..=(now + 4).max(8)).take_while(|n| *n <= now || s.can_be_repeated(&fits(*n)));
             Value::Choice { names: names.map(|n| n.to_string().into()).collect(), at: usize::from(now) - 1 }
         };
         let mut rules = vec![

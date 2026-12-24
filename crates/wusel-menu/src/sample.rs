@@ -598,6 +598,8 @@ pub fn setup(map: &MapEntry) -> Setup {
     let Words::Game(name) = &map.name else { return Setup::default() };
     let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
     let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
+    // (not what the machine has that makes the pictures)
+    s.machines[0].memory = 0;
     s.wl = (map.game == GameId::Wl).then(Default::default);
     s.know_size((map.width as u16, map.height as u16));
     s
@@ -622,7 +624,7 @@ pub fn room_world() -> World {
     s.machines[0].games = w.have();
     s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Controller });
     for (n, name, games) in [(1, "Bruno", vec![GameId::S4]), (2, "Clara with a rather long name", vec![GameId::S2])] {
-        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games });
+        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games, memory: 0 });
         s.apply(n, Wish::Join { local: 0, name: name.into(), device: Device::Mouse });
     }
     s.set_computer(4, Some(Computer::new("gudrun", 3)));

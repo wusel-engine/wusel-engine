@@ -287,6 +287,7 @@ map-tiles-mirrored-help = Every other copy is a mirror image.
 map-enlarge = Repeat it { $n } times: { $size }
 map-enlarge-help = The whole map again and again on larger land, each copy with players of its own. A script and texts are left out. Can be undone.
 map-enlarge-not = No map can be that large
+map-enlarge-memory = Larger map { $n }: needs about { $need } GB of memory, this device can give it { $have } GB
 map-why-unequal = The map cannot be divided into so many equal parts.
 
 # Questions

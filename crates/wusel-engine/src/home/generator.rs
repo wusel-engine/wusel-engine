@@ -123,6 +123,7 @@ fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
                     }
                     Made::Ready(Box::new(m))
                 }
+                Err(wusel_mapgen::Error::Map(wusel_map::Error::Memory { need, have })) => Made::Failed(crate::online::no_memory(need, have)),
                 Err(e) => Made::Failed(e.to_string()),
             });
         }
