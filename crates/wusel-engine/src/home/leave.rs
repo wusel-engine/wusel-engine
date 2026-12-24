@@ -41,6 +41,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
     if let Some(t) = &mut old.table {
         t.mute(true);
     }
+    r.over = None;
     let pages = window::wanted().then(|| {
         let (to, from) = channel();
         let size = (r.config.width, r.config.height);
@@ -63,7 +64,7 @@ pub(crate) fn event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
                 let size = (r.config.width, r.config.height);
                 if let Some(n) = r.leaving.as_mut().and_then(|l| l.notice.as_mut()) {
                     n.render(&r.gpu, &frame.texture.create_view(&Default::default()), size.0, size.1);
-                    r.gpu.queue.present(frame);
+                    crate::show(r, frame);
                 }
             }
             step(r, el);

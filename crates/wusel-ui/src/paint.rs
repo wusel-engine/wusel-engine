@@ -9,7 +9,7 @@ use crate::{
     screen::Measures,
     scroll::Scroll,
     text::{Fonts, Laid},
-    theme::{Look, Plate, Role, Theme, Tint, ink_on},
+    theme::{Look, Plate, Role, Theme, Tint, Token, ink_on},
     tree::{Lay, NONE, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -204,6 +204,7 @@ impl<'a> Painter<'a> {
     /// The colours of a box in its state.
     fn look(&self, l: &Look, focus: f32, chosen: bool, down: bool) -> Look {
         let mut l = l.clone();
+        let keeps = !l.picture_chosen.is_empty() && l.picture_focus.is_empty();
         if self.dusk > 0.0 {
             l.ink = Self::tint(l.ink, l.ink_evening, self.dusk);
             l.note = Self::tint(l.note, l.note_evening, self.dusk);
@@ -223,7 +224,8 @@ impl<'a> Painter<'a> {
         if chosen {
             apply(&self.th.chosen, 1.0);
         }
-        if focus > 0.0 {
+        // (what keeps its picture for "chosen" keeps its ink, too)
+        if focus > 0.0 && !(chosen && keeps) {
             apply(&self.th.focus, focus);
         }
         if down {
@@ -259,7 +261,9 @@ impl<'a> Painter<'a> {
         let th = self.th;
         // a state has its own picture or its colour
         let of = |name: &String, t: &Tint| if name.is_empty() { (l.picture.clone(), t.fill.unwrap_or(WHITE)) } else { (name.clone(), WHITE) };
-        let rest = if chosen { of(&l.picture_chosen, &th.chosen) } else { (l.picture.clone(), WHITE) };
+        // (a layer for it says enough)
+        let plain = !chosen || l.over.iter().any(|x| !x.picture.is_empty() && x.when == "chosen");
+        let rest = if plain { (l.picture.clone(), WHITE) } else { of(&l.picture_chosen, &th.chosen) };
         let mut all = vec![(rest, 1.0)];
         if down {
             all = vec![(of(&l.picture_down, &th.down), 1.0)];
@@ -269,7 +273,8 @@ impl<'a> Painter<'a> {
             if focus >= 1.0 {
                 all.remove(0);
             }
-        } else if focus > 0.5 {
+        } else if focus > 0.5 && (plain || l.picture_chosen.is_empty()) {
+            // (what has a picture for "chosen" keeps it)
             all = vec![(of(&l.picture_focus, &th.focus), 1.0)];
         }
         let dusk = l.evening.map_or(WHITE, |e| mixed(WHITE, e, self.dusk));
@@ -446,29 +451,11 @@ impl<'a> Painter<'a> {
         let (w, h) = self.token_size();
         let reach = if t.rise < 0.9 { h * t.rise } else { h * 2.0 + 2.0 };
         self.badges.clip(self.clip.grow(reach.max(m.px(24.0))));
-        // they may stick out a little at the ends
-        let row = (((at.w + 0.6 * w) / (w + 2.0)).floor() as usize).clamp(1, (t.row as usize).max(1));
-        let shown = if who.len() > 2 * row { 2 * row - 1 } else { who.len() };
-        let mut seats: Vec<Option<usize>> = who[..shown].iter().map(|h| Some(h.seat)).collect();
-        if shown < who.len() {
-            seats.push(None);
-        }
-        for (n, line) in seats.chunks(row).enumerate() {
-            let long = line.len() as f32 * (w + 2.0) - 2.0;
-            let x = at.x - 0.3 * w + (at.w + 0.6 * w - long) * t.along;
-            let y = match n {
-                0 => at.y - h * t.rise,
-                _ if t.rise < 0.9 => at.bottom() - h * (1.0 - t.rise),
-                _ => at.y - h * t.rise - h - 2.0,
-            };
-            let s = m.screen;
-            let (x, y) = (x.min(s.right() - long).max(s.x), y.min(s.bottom() - h).max(s.y));
-            for (i, seat) in line.iter().enumerate() {
-                let to = Rect::new(x + i as f32 * (w + 2.0), y, w, h);
-                match seat {
-                    Some(seat) => self.seat_badge(to, *seat),
-                    None => self.badge(to, [40, 40, 44, 255], WHITE, &format!("+{}", who.len() - shown)),
-                }
+        let (places, shown) = token_places(&t, (w, h), at, who.len(), m.screen);
+        for (n, to) in places.into_iter().enumerate() {
+            match who.get(n).filter(|_| n < shown) {
+                Some(h) => self.seat_badge(to, h.seat),
+                None => self.badge(to, [40, 40, 44, 255], WHITE, &format!("+{}", who.len() - shown)),
             }
         }
         self.badges.pop();
@@ -570,7 +557,12 @@ impl<'a> Painter<'a> {
         let seen = self.clip.cut(&at);
         if !seen.is_empty() {
             let x = at.x + (at.w - l.w).max(0.0) * ax;
-            let all = Rect::new(x, at.y + (at.h - l.h) * ay, l.w.min(at.w), l.h);
+            let mut all = Rect::new(x, at.y + (at.h - l.h) * ay, l.w.min(at.w), l.h);
+            if l.lines.len() == 1 {
+                // the letters themselves, from the highest to the lowest: lines of text may
+                // stand closer than usual
+                all = all.cut(&Rect::new(x, all.y + l.h / 2.0 - 0.42 * l.size, all.w, l.size));
+            }
             // above and below it is only scrolled away
             let whole = self.sideways || (all.x >= self.clip.x - 1.0 && all.right() <= self.clip.right() + 1.0);
             self.texts.push(Painted { text: text.clone(), at: all.cut(&self.clip), size: l.size, fits: fits && whole });
@@ -703,7 +695,12 @@ impl<'a> Painter<'a> {
             dy -= (self.th.lift * self.m.k * focus).round();
         }
         let rect = it.rect.shift(dx, dy);
+        if !it.node.id.is_none() {
+            self.out.places.push((it.node.id, rect));
+        }
         let mut radius = self.m.px(8.0);
+        self.floats(t, i, dx, dy, ink, false);
+        let it = &t.items[i];
         if let Some(p) = it.node.plate {
             let at = if it.node.bleed { self.bled(rect) } else { rect };
             let chosen = it.node.chosen;
@@ -721,7 +718,6 @@ impl<'a> Painter<'a> {
             self.out.fill(part, 0.0, faded(self.th.accent, 0.55));
             self.out.pop();
         }
-        self.floats(t, i, dx, dy, ink, false);
         self.content(t, i, dx, dy, ink, focus);
         self.floats(t, i, dx, dy, ink, true);
         if faint {
@@ -831,7 +827,7 @@ impl<'a> Painter<'a> {
                 let own = || self.th.seats[text.parse::<usize>().unwrap_or(1).max(1).wrapping_sub(1) % 12];
                 let (c, text) = (color.unwrap_or_else(own), text.clone());
                 let d = inner.w.min(inner.h);
-                self.disc(inner.anchor(d, d, 0.5, 0.5).snapped(), c, &text);
+                self.disc(inner.anchor(d, d, 0.5, 0.5).snapped(), c, &text, self.tone(Tone::Note, ink));
             }
             Kind::Chart(c) => {
                 let c = c.clone();
@@ -867,7 +863,7 @@ impl<'a> Painter<'a> {
                     self.words(&text, Role::Table, Rect::new(inner.right() - w, inner.y, w, inner.h), 1.0, ink.ink, 1);
                 }
             }
-            Kind::Choice { .. } => self.choice(t, i, dx, dy),
+            Kind::Choice { .. } => self.choice(t, i, dx, dy, ink),
             Kind::Field { .. } => self.field(t, i, inner, focus),
             Kind::Keys { chords, pad, waiting } => {
                 let (chords, pad, waiting) = (chords.clone(), *pad, waiting.clone());
@@ -962,12 +958,24 @@ impl<'a> Painter<'a> {
     // ---- controls ----
 
     /// A way with its filled part up to `x`.
-    fn disc(&mut self, at: Rect, color: Color, text: &Rc<str>) {
-        // a rim, so that a dark colour stands out from a dark ground
-        let on = ink_on(color);
-        self.out.fill(at.grow(1.5), at.w, [on[0], on[1], on[2], 130]);
-        self.out.fill(at, at.w, color);
-        self.words(text, Role::Label, at, 0.5, on, 1);
+    /// `ink`: of its rim and number if it has no colour.
+    fn disc(&mut self, at: Rect, color: Color, text: &Rc<str>, ink: Color) {
+        let on = if color[3] == 0 {
+            self.out.ring(at, at.w, (2.0 * self.m.k).round().max(1.0), faded(ink, 0.6));
+            ink
+        } else {
+            // a rim, so that a dark colour stands out from a dark ground
+            let on = ink_on(color);
+            self.out.fill(at.grow(1.5), at.w, [on[0], on[1], on[2], 130]);
+            self.out.fill(at, at.w, color);
+            on
+        };
+        // on a small one the number is smaller, too
+        let s = &self.m.styles[Role::Label as usize];
+        let size = s.size.min((at.h * if text.len() > 1 { 0.66 } else { 0.76 }).round());
+        let s = crate::text::Style { size, min: s.min.min((at.h * 0.4).round()), ..s.clone() };
+        let l = self.fonts.lay(text, false, &s, at.w, 1);
+        self.show(text, &l, at, 0.5, on, Role::Label, None);
     }
 
     fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) {
@@ -1032,7 +1040,7 @@ impl<'a> Painter<'a> {
             let y = y.min(most);
             most = y - apart;
             let x = area.right() + d * 0.4 + (i % columns as usize) as f32 * step;
-            self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text);
+            self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text, ink.note);
         }
     }
 
@@ -1093,7 +1101,7 @@ impl<'a> Painter<'a> {
                 self.out.ring(r.grow(line + 2.0), d, line + 1.0, [0, 0, 0, 160]);
                 self.out.ring(r.grow(line + 1.0), d, line, color);
             }
-            self.disc(r, s.color, &s.text);
+            self.disc(r, s.color, &s.text, s.color);
         }
         for (seat, _, c, down) in self.crosses.clone().into_iter().filter(|c| c.1 == id) {
             let (x, y) = place(c);
@@ -1141,7 +1149,7 @@ impl<'a> Painter<'a> {
         self.sign(s, knob.grow(-d * 0.2), if on { l.ink } else { faded(l.ink, 0.6) });
     }
 
-    fn choice(&mut self, t: &Tree, i: usize, dx: f32, dy: f32) {
+    fn choice(&mut self, t: &Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
         let m = self.m;
         let it = &t.items[i];
         let Kind::Choice { names, at, tabs, .. } = &it.node.kind else { return };
@@ -1159,7 +1167,11 @@ impl<'a> Painter<'a> {
                 self.out.picture(pic, Rect::new(x, body.y + (body.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
             }
         }
-        let l = self.plate(body, Plate::Strip, 0.0, false, false);
+        let mut l = self.plate(body, Plate::Strip, 0.0, false, false);
+        if l.fill[3] == 0 && l.picture.is_empty() {
+            // it is written on what is under it
+            l.ink = ink.ink;
+        }
         if !it.parts.is_empty() {
             for (n, name) in names.iter().enumerate() {
                 let r = parts::option(it, self.th, m, n).shift(dx, dy);
@@ -1409,5 +1421,61 @@ impl<'a> Painter<'a> {
         let _ = ink;
         let radius = m.px(self.th.look(Plate::Card).radius);
         self.rings(Rect::new(inner.center().0 - w / 2.0, inner.center().1 - h / 2.0, w, h).snapped(), radius, &who);
+    }
+}
+
+/// Where the tokens of so many people stand who are at `at`, and how many of
+/// them have one: if that is not everybody, the last place is for a number.
+fn token_places(t: &Token, (w, h): (f32, f32), at: Rect, who: usize, screen: Rect) -> (Vec<Rect>, usize) {
+    // they may stick out a little at the ends
+    let row = (((at.w + 0.6 * w) / (w + 2.0)).floor() as usize).clamp(1, (t.row as usize).max(1));
+    let shown = if who > 2 * row { 2 * row - 1 } else { who };
+    let all = shown + usize::from(shown < who);
+    let above = t.rise >= 0.9;
+    // both rows above the entry: down together at the edge of the screen
+    let top = at.y - h * t.rise;
+    let top = if above && all > row { top.max(screen.y + h + 2.0) } else { top };
+    let place = |n: usize| {
+        let (line, i) = (n / row, n % row);
+        let long = (all - line * row).min(row) as f32 * (w + 2.0) - 2.0;
+        let x = at.x - 0.3 * w + (at.w + 0.6 * w - long) * t.along;
+        let y = match line {
+            0 => top,
+            _ if above => top - h - 2.0,
+            _ => at.bottom() - h * (1.0 - t.rise),
+        };
+        let (x, y) = (x.min(screen.right() - long).max(screen.x), y.min(screen.bottom() - h).max(screen.y));
+        Rect::new(x + i as f32 * (w + 2.0), y, w, h)
+    };
+    ((0..all).map(place).collect(), shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Everybody on one entry, however small it is and wherever it stands.
+    #[test]
+    fn twelve_tokens_have_room() {
+        let screen = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+        for (rise, along) in [(0.62, 1.0), (0.5, 0.0), (1.0, 0.5)] {
+            let t = Token { rise, along, ..Token::default() };
+            for (w, h) in [(56.0, 56.0), (120.0, 60.0), (240.0, 64.0), (700.0, 90.0)] {
+                for x in [0.0, 300.0, 1920.0 - w] {
+                    for y in [0.0, 20.0, 500.0, 1080.0 - h] {
+                        for who in 1..=12 {
+                            let (all, shown) = token_places(&t, (34.0, 34.0), Rect::new(x, y, w, h), who, screen);
+                            assert!(all.iter().all(|r| screen.holds(r, 0.1)), "{x} {y} {w} {who}: {all:?}");
+                            for (n, a) in all.iter().enumerate() {
+                                assert!(all[n + 1..].iter().all(|b| !a.overlaps(b, 0.5)), "{x} {y} {w} {who} {rise}: {all:?}");
+                            }
+                            assert_eq!(all.len(), if shown < who { shown + 1 } else { who });
+                            // an entry with a name on it has room for everybody
+                            assert!(w < 200.0 || shown == who);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

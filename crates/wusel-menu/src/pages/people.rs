@@ -42,8 +42,13 @@ impl Menu {
             press: self.t("press-to-join").into(),
             count: self.afar_count(&afar).into(),
             more: Rc::new(move |n| more.replace('\u{1}', &n.to_string()).into()),
-            says: self.host_chooses().or_else(|| (w.host() && self.others()).then(|| self.t("party-open"))).unwrap_or_default().into(),
-            help: self.t(if w.can.people > 1 { "people-add-help" } else { "person-help" }).into(),
+            says: self.host_chooses().unwrap_or_default().into(),
+            help: match () {
+                _ if w.host() && self.others() => self.t("party-open"),
+                _ if w.can.people > 1 => self.t("people-add-help"),
+                _ => self.t("person-help"),
+            }
+            .into(),
             afar,
         }
     }
@@ -111,12 +116,13 @@ impl Menu {
             None => Cell::Sign(Sign::Person),
         };
         let mut rows = Vec::new();
+        let home = self.id(&format!("home:{number}"));
         if let [p] = all[..] {
             let [tribe, colour, team] = plays(p);
-            rows.push(Person { id: h.id.at(1), seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands] });
+            rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands] });
             return rows;
         }
-        rows.push(Person { id: h.id.at(1), seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands] });
+        rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands] });
         if self.at.folded.contains(&number) {
             return rows;
         }
@@ -191,7 +197,7 @@ impl Menu {
         } else {
             self.tw("people-count", &[("n", &here.to_string())])
         };
-        let more = [self.afar_count(&houses), self.host_chooses().unwrap_or_default()];
+        let more = [self.host_chooses().unwrap_or_else(|| self.afar_count(&houses))];
         let note = std::iter::once(note).chain(more).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         let mut act = vec![Item { hold: 0.6, ..self.main("begin", "people-done", Some(Sign::Right)) }];
         if here > 1 {

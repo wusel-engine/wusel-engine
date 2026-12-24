@@ -45,7 +45,7 @@ impl Maker<'_> {
         }
         // a slip with two lines of text
         let t = self.stand.t.max(72.0);
-        let tiles = more.len() <= 4 && room.h > 900.0;
+        let tiles = more.len() <= 4 && room.h > 900.0 && (party.is_none() || going.is_empty());
         // more to show: a larger book
         let w = if tiles { BOOK.0.min(room.w - 40.0) } else { (room.w - 40.0).min(1800.0) };
         let inside = w * 0.875;
@@ -124,6 +124,9 @@ impl Maker<'_> {
         let x = (room.w - inside) / 2.0;
         if middle {
             let mut half = Vec::new();
+            // what those who play along get of the row
+            let free = inside - 44.0 * going.len() as f32;
+            let part = free * [1.0, 0.5, 0.4][going.len().min(2)];
             for i in &going {
                 half.push(self.going_on(i, middle_h).width(Len::Fill(1.0)));
             }
@@ -132,11 +135,11 @@ impl Maker<'_> {
                 beside.extend(more.iter().map(|i| tile(i, middle_h)));
             }
             if let Some(p) = party {
-                let w = if going.is_empty() { inside } else { (inside - 44.0) / 2.0 } - beside.len() as f32 * 150.0;
+                let w = part - beside.len() as f32 * 150.0;
                 beside.push(crate::party::area(p, w, middle_h).width(Len::Units(w)));
             }
             if !beside.is_empty() {
-                half.push(row(beside).gap(12.0).align(Align::Center, Align::Start).width(Len::Fill(1.0)));
+                half.push(row(beside).gap(12.0).align(Align::Center, Align::Start).width(if party.is_some() { Len::Units(part) } else { Len::Fill(1.0) }));
             }
             layers.push(put(row(half).gap(44.0), x, y, inside, middle_h, all));
             y += middle_h + gap;

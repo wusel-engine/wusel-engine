@@ -694,7 +694,7 @@ impl Ui {
 
     /// The application has to draw what is behind the page.
     pub fn live(&self) -> bool {
-        let live = |l: &Layer| !matches!(self.backdrop(l), Backdrop::Picture(_));
+        let live = |l: &Layer| matches!(self.backdrop(l), Backdrop::Live | Backdrop::Clear);
         self.layers.iter().rev().find(|l| l.sheet.is_none()).is_none_or(live) || self.leaving.as_ref().is_some_and(|l| live(&l.0))
     }
 
@@ -2663,8 +2663,8 @@ impl Ui {
         let n = chosen.unwrap_or_else(|| s.nearest(self.m.screen));
         let Some(l) = s.layouts.get(n) else { return };
         let (screen, c, evening) = (self.m.screen, l.cover(self.m.screen), self.dimmed);
-        let (w, h) = (l.size.0 * c.k, l.size.1 * c.k);
-        let of = |r: Rect| Rect::new((r.x - c.x) / w, (r.y - c.y) / h, r.w / w, r.h / h);
+        let file = self.art.files.size(id(&l.picture));
+        let of = |r: Rect| l.part_of(Rect::new((r.x - c.x) / c.k, (r.y - c.y) / c.k, r.w / c.k, r.h / c.k), file);
         let dusk = mixed(WHITE, [l.dusk[0], l.dusk[1], l.dusk[2], 255], evening);
         self.out.push(State { alpha, ..State::default() });
         let fade = self.fade();
@@ -2734,8 +2734,7 @@ impl Ui {
             self.moves |= (light != f32::from(here)) || (press != f32::from(down));
             for (x, t) in [(&p.locked, f32::from(off)), (&p.lit, light), (&p.pressed, press)] {
                 let Some(x) = x.as_ref().filter(|_| t > 0.0) else { continue };
-                let (sw, sh) = l.size;
-                let part = if x.part { Rect::new(x.at.x / sw, x.at.y / sh, x.at.w / sw, x.at.h / sh) } else { Rect::new(0.0, 0.0, 1.0, 1.0) };
+                let part = if x.part { l.part_of(x.at, self.art.files.size(id(&l.picture))) } else { Rect::new(0.0, 0.0, 1.0, 1.0) };
                 let d = Drawn { picture: id(&x.picture), at: x.at, part, near: 255.0, alpha: t, light: x.light };
                 self.sprite(&d, c.rect(x.at), WHITE, None);
             }
@@ -2975,9 +2974,15 @@ impl Ui {
             self.out.push(state);
             let list = std::mem::take(&mut self.layers[l].list);
             self.out.append(&list);
+            if l + 1 == self.layers.len() && state == State::default() {
+                self.out.places.clone_from(&list.places);
+            }
             self.layers[l].list = list;
             self.out.pop();
         }
+        self.out.hour = self.hour;
+        let (at, on) = (self.focused(self.last), self.layer_of(self.last));
+        self.out.focus = at.and_then(|s| Some((s.id, self.spot_rect(on?, s)?)));
         self.leaving = leaving.filter(|(_, c)| self.part_of(c) < 1.0);
         if let Some(l) = base.filter(|_| self.th.marker.side != "none") {
             let mut all = Vec::new();

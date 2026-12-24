@@ -15,6 +15,7 @@ mod generator;
 mod ground;
 pub(crate) mod leave;
 mod library;
+pub(crate) mod over;
 mod pictures;
 mod platform;
 pub mod playback;
@@ -182,6 +183,9 @@ pub struct Home {
     lively: f64,
     /// When somebody touched something last.
     touched: f64,
+    /// The settings over a match ([`over`]), and the page under them: whoever goes back
+    /// to it is done.
+    below: Option<&'static str>,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -214,9 +218,14 @@ struct Look {
     skin: Rc<dyn Skin>,
 }
 
+/// The tribe somebody played last.
+fn played() -> String {
+    settings::get().last_tribe.clone().unwrap_or_default()
+}
+
 /// The people whose style the menu has: that of the tribe somebody played last.
 fn folk() -> &'static str {
-    wusel_skin_stone::folk_of(&settings::get().last_tribe)
+    wusel_skin_stone::folk_of(&played())
 }
 
 impl Look {
@@ -225,7 +234,7 @@ impl Look {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
-            4 => Rc::new(Stone::new(&settings::get().last_tribe)),
+            4 => Rc::new(Stone::new(&played())),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -286,36 +295,65 @@ struct Drawn {
 
 /// The hour of the day the skins show.
 fn hour() -> f32 {
-    12.0
+    match options::value("menu_hour") {
+        0 => 12.0,
+        2 => 21.0,
+        _ => {
+            let now = jiff::ZonedDateTime::now();
+            f32::from(now.hour()) + f32::from(now.minute()) / 60.0
+        }
+    }
 }
 
 impl Home {
     /// In any thread.
     pub fn prepare(size: (u32, u32)) -> Prepared {
+        Self::prepare_with(size, Self::world)
+    }
+
+    /// For the settings over a match ([`Home::over_match`]): whoever waits for them does
+    /// not wait for campaigns and savegames, too.
+    pub fn prepare_settings(size: (u32, u32)) -> Prepared {
+        Self::prepare_with(size, Self::settings)
+    }
+
+    fn prepare_with(size: (u32, u32), world: fn() -> World) -> Prepared {
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let (world, pictures) = std::thread::scope(|s| {
             let pictures = s.spawn(|| (Look::pictures(size), begun.elapsed()));
-            (Self::world(), pictures.join())
+            (world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         Prepared { world, look: (options::value("menu"), unit), pictures }
     }
 
+    /// What the pages with the options need. (The numbers of buildings and units belong to
+    /// a match from its beginning.)
+    fn settings() -> World {
+        let (presets, preset) = gather::presets();
+        World {
+            version: online::VERSION.into(),
+            language: gather::language(),
+            can: gather::can(),
+            games: gather::games(),
+            no_access: folders::no_access(),
+            campaign_preset: settings::get().campaign_preset.min(2) as usize,
+            options: gather::options(),
+            presets,
+            preset,
+            update: gather::update(),
+            ..World::default()
+        }
+    }
+
     fn world() -> World {
         let language = gather::language();
         let mut world = World {
-            version: online::VERSION.into(),
-            language,
-            can: gather::can(),
-            games: gather::games(),
             first: !settings::first_launch_done(),
-            no_access: folders::no_access(),
             campaigns: gather::campaigns(language),
             progress: progress(),
-            campaign_preset: settings::get().campaign_preset.min(2) as usize,
-            options: gather::options(),
             numbers: gather::numbers(language),
             generator: generator::world(Default::default()),
             last: None,
@@ -323,14 +361,12 @@ impl Home {
             replays: gather::replays(),
             minds: minds::all(),
             recent: bench::recent(),
-            update: gather::update(),
             extra: crate::platform::get().main_button(),
             setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
-            ..World::default()
+            ..Self::settings()
         };
         world.last = gather::last(&world.saves);
         world.online.account = gather::account();
-        (world.presets, world.preset) = gather::presets();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
         if settings::changelog_on() {
@@ -338,7 +374,9 @@ impl Home {
             world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
         }
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
-        world.last_map = world.setup.as_ref().and(settings::get().last_map.clone());
+        let kept = settings::get();
+        world.last_map = world.setup.as_ref().and(kept.last_map);
+        world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }
 
@@ -410,6 +448,7 @@ impl Home {
             awake: false,
             lively: 0.0,
             touched: 0.0,
+            below: None,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -444,6 +483,20 @@ impl Home {
             a.menu_music();
             self.audio = Some(a);
         }
+    }
+
+    /// The settings, over a match that runs. (It has the music, so no [`Home::wake`].)
+    pub fn over_match(&mut self) {
+        self.input.devices.set_pads(settings::get().controller);
+        self.below = Some(self.menu.page());
+        // a mission has the options of its campaign
+        self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
+        self.open("options");
+    }
+
+    /// Whoever came for the settings has left them.
+    pub fn is_done(&self) -> bool {
+        self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
 
     /// The first page, and nothing going on.
@@ -543,6 +596,7 @@ impl Home {
                 b.desk.wear(self.look.skin.clone());
             }
         }
+        self.ui.hour = hour();
         if self.at_bench() {
             self.look();
             self.work(dt);
@@ -622,7 +676,7 @@ impl Home {
     /// The look leaves room for a match behind the pages, and the player wants
     /// one. (Not while another one begins: that needs all there is.)
     fn shows_match(&self) -> bool {
-        options::on("menu_match") && self.ui.live() && self.starting.is_none()
+        self.below.is_none() && options::on("menu_match") && self.ui.live() && self.starting.is_none()
     }
 
     /// What has come from the threads and the network.
@@ -797,18 +851,15 @@ impl Home {
             (None, Some(s)) => (s.map.name.clone(), None),
             _ => Default::default(),
         };
+        // (a tribe by chance leaves no trace)
+        let own = setup.as_ref().and_then(|s| s.place(s.person(machine, 0)?.place?)?.tribe);
+        if let Some(t) = own.map(wusel_menu::world::tribe_tag) {
+            settings::update(|s| s.last_tribe = Some(t));
+        }
         // those with a place first, in the order they sat down
         let people = setup.iter().flat_map(|s| &s.people).filter(|p| p.machine == machine);
         let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);
         let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
-        // the tribe of whoever sits here first: the menu may follow it
-        let first = setup.iter().flat_map(|s| s.people.iter().filter(|p| p.machine == machine).map(move |p| (s, p.place))).find_map(|(s, place)| place.and_then(|n| s.places.get(usize::from(n).checked_sub(1)?)?.tribe));
-        if let Some(t) = first {
-            let tribe = format!("{}-{}", wusel_menu::world::tag(t.game), t.number);
-            if settings::get().last_tribe != tribe {
-                settings::update(|s| s.last_tribe = tribe.clone());
-            }
-        }
         let mission = self.mission.take();
         (self.choosing, self.preparing) = (None, None);
         if machine == 0 {
@@ -844,8 +895,14 @@ impl Home {
         // shall not stop the picture
         self.take_fresh(gpu, UPLOAD);
         let mut list = List::default();
-        let behind = self.shows_match() && self.shell.render(target, size);
-        if behind {
+        let own = self.shows_match() && self.shell.render(target, size);
+        // (that of the player is drawn already)
+        let behind = own || self.below.is_some();
+        if !own && behind {
+            let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
+            list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, 120]);
+        }
+        if own {
             // it comes out of the dark and goes back there
             let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
             let dark = ((1.0 - self.shell.light()) * 255.0) as u8;

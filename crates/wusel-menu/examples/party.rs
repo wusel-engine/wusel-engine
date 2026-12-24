@@ -92,11 +92,19 @@ fn show(d: &mut Desk, page: &str, here: usize) {
     (d.input.seats.single, d.input.seats.open) = (false, true);
     for n in 1..=here as u64 {
         d.plug_pad(n);
-        d.frame();
-        d.push(n, B::Up);
+    }
+    d.frame();
+    for n in 1..=here as u64 {
+        d.push(n, B::South);
+    }
+    while d.menu.page() != "start" {
+        d.push(1, B::East);
+        d.wait(0.5);
     }
     for seat in 0..here {
         d.ui.focus(seat, "options", 0);
+        // the first push only shows where somebody is
+        d.push(seat as u64 + 1, B::Down);
     }
     d.wait(1.0);
 }

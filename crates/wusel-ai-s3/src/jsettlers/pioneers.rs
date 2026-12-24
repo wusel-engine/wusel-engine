@@ -31,6 +31,8 @@ const FOR_RESOURCES: usize = 20;
 const TO_BROADEN: usize = 40;
 /// So many carriers stay without work, and ten times as many tenths for each building.
 const IDLE_BEARERS: u32 = 10;
+/// Whoever has as many should have had a coal mine long ago.
+const MANY_BUILDINGS: u32 = 25;
 /// A place this close to the last one is no new one.
 const SAME_PLACE: i32 = 6;
 /// Trees and stones this far from the border are close by.
@@ -111,7 +113,12 @@ impl Mind {
             }
         }
         let bearers = c.movables(MovableKind::Bearer).saturating_sub(IDLE_BEARERS);
-        let keep = IDLE_BEARERS.max(c.all.sum() * 6 / 5);
+        let mut keep = IDLE_BEARERS.max(c.all.sum() * 6 / 5);
+        // Without coal there are never any weapons, and without weapons there are no more houses
+        // while so many have nothing to do: then these go and look for some.
+        if self.fixes.measured_building && c.all[CoalMine] == 0 && c.all.sum() >= MANY_BUILDINGS {
+            keep = keep.min(2 * IDLE_BEARERS);
+        }
         let mut most = FOR_RESOURCES + TO_BROADEN;
         if self.fixes.measured_building {
             most = most.min(4 + (c.movables(MovableKind::Bearer) as usize + pioneers.len()) / 4);

@@ -57,6 +57,7 @@ action-match-drag-map = Drag the map
 action-match-zoom-in = Zoom in
 action-match-zoom-out = Zoom out
 action-match-zoom-reset = Normal zoom
+action-match-switch-look = Other graphics, and back
 
 # Match: orders
 action-match-select = Select, drag for a box

@@ -239,6 +239,12 @@ pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
 /// What finds neither place nor box is missing; the menu notices this
 /// (`usual::forgotten`) and takes the usual arrangement.
 pub fn scene(s: &Rc<Scene>, page: &Page, room: &Room, theme: &Theme, board: impl Fn(&Item) -> Node) -> Option<Node> {
+    scene_with(s, page, room, theme, board, |_, _| None)
+}
+
+/// The same with parts of the skin's own: `own` gets each part that has a box
+/// and the size of that box in units; `None`: the usual one.
+pub fn scene_with(s: &Rc<Scene>, page: &Page, room: &Room, theme: &Theme, board: impl Fn(&Item) -> Node, own: impl Fn(&Part, &Room) -> Option<Node>) -> Option<Node> {
     let n = s.choose(room)?;
     let l = &s.layouts[n];
     let k = l.cover(room.screen).k;
@@ -247,7 +253,12 @@ pub fn scene(s: &Rc<Scene>, page: &Page, room: &Room, theme: &Theme, board: impl
     let mut rest = Page { parts: Vec::new(), hints: Vec::new(), ..page.clone() };
     for p in &page.parts {
         if let Some(r) = l.room_for(id(p.slot)) {
-            kids.push((id(p.slot), part(&p.body, &within(r))));
+            let of = within(r);
+            let n = own(p, &of).unwrap_or_else(|| match &p.body {
+                Body::Party(x) => crate::party::arrange(x, of.w, of.h, &Default::default()),
+                b => part(b, &of),
+            });
+            kids.push((id(p.slot), n));
             continue;
         }
         let Body::Items(all) = &p.body else {

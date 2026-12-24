@@ -14,6 +14,7 @@ use crate::{
     geom::Sides,
     node::Node,
 };
+use wusel_input::draw::Image;
 
 /// What a text is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -661,6 +662,21 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// How well this ink can be read on a picture: on its darkest and on its
+/// lightest tenth, whichever is worse. `rim`: pixels at the edges where nothing
+/// is written. For the tests of a skin: 4.5 is enough for small text, 3 for
+/// letters from 32 units on.
+pub fn legible(ink: Color, on: &Image, rim: Sides) -> f32 {
+    let (x0, x1) = (rim.left as u32, on.w.saturating_sub(rim.right as u32));
+    let (y0, y1) = (rim.top as u32, on.h.saturating_sub(rim.bottom as u32));
+    let mut all: Vec<Color> = (y0..y1).flat_map(|y| (x0..x1).map(move |x| ((y * on.w + x) * 4) as usize)).filter_map(|i| on.rgba.get(i..i + 4)?.try_into().ok()).collect();
+    all.retain(|c| c[3] > 200);
+    all.sort_by_key(|c| c[0] as u32 * 2126 + c[1] as u32 * 7152 + c[2] as u32 * 722);
+    let tenth = all.len().div_ceil(10);
+    let mean = |some: &[Color]| std::array::from_fn(|i| if i == 3 { 255 } else { (some.iter().map(|c| c[i] as u32).sum::<u32>() / some.len().max(1) as u32) as u8 });
+    contrast(ink, mean(&all[..tenth])).min(contrast(ink, mean(&all[all.len() - tenth..])))
+}
+
 impl Look {
     fn fields(&mut self, g: &mut dyn FnMut(&str, Field)) {
         use Field as F;
@@ -1000,6 +1016,16 @@ mod tests {
         assert!(t.read("accent = ääääää").is_err());
         assert!(t.read("off").is_err());
         assert!(t.read("look.x = nothing").is_err() && t.read("button.edges = 1 2").is_err() && t.read("letters.x.y = 1").is_err());
+    }
+
+    #[test]
+    fn a_text_on_a_picture_is_as_good_as_on_its_worst_tenth() {
+        // brown wood, a tenth of it nearly black, with a black rim
+        let of = |x: u32, y: u32| if x == 0 || y == 0 { [0, 0, 0, 255] } else if x <= 2 { [30, 20, 10, 255] } else { [200, 150, 90, 255] };
+        let wood = Image { w: 21, h: 11, rgba: (0..11).flat_map(|y| (0..21).flat_map(move |x| of(x, y))).collect() };
+        let (ink, rim) = ([20, 10, 0, 255], Sides { left: 1.0, top: 1.0, ..Sides::default() });
+        assert!(contrast(ink, [200, 150, 90, 255]) > 7.0 && legible(ink, &wood, rim) < 1.5);
+        assert!(legible(ink, &wood, Sides { left: 3.0, ..rim }) > 7.0);
     }
 
     #[test]

@@ -80,6 +80,9 @@ pub struct Layout {
     /// How near each pixel is, for what moves behind things.
     pub near: String,
     pub size: (f32, f32),
+    /// The layout has only a part of its pictures, that begins at this pixel; all
+    /// numbers count from there.
+    pub from: Option<(f32, f32)>,
     pub keep: Rect,
     pub anchor: (f32, f32),
     /// Units the window must have at least.
@@ -263,6 +266,13 @@ impl Layout {
             x: along(screen.x, w, screen.w, self.anchor.0, (keep.x, keep.right())),
             y: along(screen.y, h, screen.h, self.anchor.1, (keep.y, keep.bottom())),
         }
+    }
+
+    /// Which part of its pictures, 0 to 1, a rectangle of the layout is. `file`: how large
+    /// `picture` is in its file.
+    pub fn part_of(&self, r: Rect, file: Option<(f32, f32)>) -> Rect {
+        let (from, (w, h)) = self.from.map_or(((0.0, 0.0), self.size), |f| (f, file.unwrap_or(self.size)));
+        Rect::new((from.0 + r.x) / w, (from.1 + r.y) / h, r.w / w, r.h / h)
     }
 
     /// The part of itself that is seen, 0 to 1; `None` if it does not suit
@@ -567,6 +577,11 @@ impl Scene {
                 l.size = pair(value).ok_or_else(bad)?;
                 l.keep = Rect::new(0.0, 0.0, l.size.0, l.size.1);
             }
+            ("layout", "part") => {
+                let r = rect(value).ok_or_else(bad)?;
+                (l.from, l.size) = (Some((r.x, r.y)), (r.w, r.h));
+                l.keep = Rect::new(0.0, 0.0, r.w, r.h);
+            }
             ("layout", "keep") => l.keep = rect(value).ok_or_else(bad)?,
             ("layout", "anchor") => l.anchor = pair(value).ok_or_else(bad)?,
             ("layout", "least") => l.least = pair(value).ok_or_else(bad)?,
@@ -713,12 +728,13 @@ pub fn part_boards(boards: &mut [Board], fixed: &[Rect], area: Rect, gap: f32) {
     for _ in 0..400 {
         let mut moved = false;
         for a in 0..boards.len() {
-            for b in 0..boards.len() + fixed.len() {
+            // both of a pair move in the same step: else one between two others only goes to and fro
+            for b in a + 1..boards.len() + fixed.len() {
                 let other = if b < boards.len() { boards[b].at } else { fixed[b - boards.len()] };
-                if a == b || !boards[a].at.grow(gap / 2.0).overlaps(&other.grow(gap / 2.0), 0.1) {
+                if !boards[a].at.grow(gap / 2.0).overlaps(&other.grow(gap / 2.0), 0.1) {
                     continue;
                 }
-                // the one that has to go the shorter way moves a little
+                // each a little, to the side where it gets away
                 let (p, q) = (boards[a].at.center(), other.center());
                 let step = |n: usize, away: (f32, f32), of: &Board| {
                     [-0.02f32, 0.02].into_iter().filter_map(|d| {
@@ -730,9 +746,13 @@ pub fn part_boards(boards: &mut [Board], fixed: &[Rect], area: Rect, gap: f32) {
                     }).max_by(|a, b| a.0.total_cmp(&b.0))
                 };
                 let away = (p.0 - q.0 + 0.01 * (a as f32 - b as f32), p.1 - q.1);
-                if let Some((_, t, r)) = step(a, away, &boards[a]) {
-                    (far[a], boards[a].at) = (t, r);
-                    moved = true;
+                let one = step(a, away, &boards[a]);
+                let two = boards.get(b).and_then(|x| step(b, (-away.0, -away.1), x));
+                for (n, to) in [(a, one), (b, two)] {
+                    if let Some((_, t, r)) = to {
+                        (far[n], boards[n].at) = (t, r);
+                        moved = true;
+                    }
                 }
             }
         }
@@ -758,6 +778,19 @@ mod tests {
 
     fn room(w: f32, h: f32) -> Room {
         Room { w, h, touch: false, finger: 0.0, screen: Rect::new(0.0, 0.0, w, h) }
+    }
+
+    /// The one in the middle has to give way to the right and pushes the left one on.
+    #[test]
+    fn a_row_of_boards_makes_room() {
+        let board = |x: f32, w: f32, from: f32, to: f32| Board { at: Rect::new(x, 960.0, w, 60.0), line: [(from, 0.0), (to, 0.0)] };
+        let mut all = [board(255.0, 102.0, -40.0, 26.0), board(357.0, 181.0, -28.0, 22.0), board(532.0, 170.0, -24.0, 22.0)];
+        let fixed = [Rect::new(707.0, 940.0, 300.0, 100.0)];
+        part_boards(&mut all, &fixed, Rect::new(0.0, 0.0, 1920.0, 1080.0), 6.0);
+        for (n, a) in all.iter().enumerate() {
+            let others = all[n + 1..].iter().map(|b| b.at).chain(fixed);
+            assert!(others.into_iter().all(|b| !a.at.grow(3.0).overlaps(&b.grow(3.0), 0.2)), "{all:?}");
+        }
     }
 
     const TWO: &str = "
@@ -788,6 +821,16 @@ mod tests {
         [place one]
         at = 400 300
     ";
+
+    #[test]
+    fn a_layout_may_have_a_part_of_its_picture() {
+        let s = Scene::read("x", "[layout a]\npicture = p\npart = 320 100 1920 1080\n[layout b]\npicture = p\nsize = 1920 1080").unwrap();
+        let (r, file) = (Rect::new(0.0, 0.0, 960.0, 540.0), Some((2560.0, 1440.0)));
+        assert_eq!(s.layouts[0].part_of(r, file), Rect::new(0.125, 100.0 / 1440.0, 0.375, 0.375));
+        assert_eq!(s.layouts[0].keep, Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        // without a part the picture may be larger or smaller in its file
+        assert_eq!(s.layouts[1].part_of(r, file), Rect::new(0.0, 0.0, 0.5, 0.5));
+    }
 
     #[test]
     fn the_layout_that_shows_the_most() {

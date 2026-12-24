@@ -13,8 +13,9 @@ mod units;
 use crate::{
     game::{Action, Color, Game, Good, Hearers, Id, People, Setting, Settler, UNLIMITED},
     geom::{Rect, rect},
+    guest::Guest,
     item::{Act, Item, button},
-    kinds::{House, Miracle, settler_icon},
+    kinds::{Arm, House, Miracle, is_made_by, settler_icon},
     layout::Sheet,
     look::{Look, Pic, Size, Thing, fill},
     options::Options,
@@ -147,7 +148,25 @@ impl Ctx<'_> {
     }
 
     pub fn good_pic(&self, good: Good) -> Pic {
-        self.of_player(good.icon().map_or(Pic::White, |i| self.pic(i)), Thing::Good(good))
+        let usual = good.icon().map_or(Pic::White, |i| self.pic(i));
+        // A tribe has one picture for all drinks: only its own looks like that.
+        let is_own = is_made_by(good, self.game.people(), self.game.guest());
+        if is_own { self.of_player(usual, Thing::Good(good)) } else { usual }
+    }
+
+    /// Of a building that somebody of the people, or a guest like them, has built.
+    pub fn house_name(&self, house: House, people: People, guest: Option<Guest>) -> &str {
+        use wusel_formats_s3::contents::Building::{BigTemple, Temple};
+        let own = guest.and_then(|g| g.building_name(house.0, self.look.language));
+        // Theirs are neither pyramids nor pagodas.
+        let plain = guest.is_some() && matches!(house.0, Temple | BigTemple);
+        own.unwrap_or_else(|| self.t(house.name(if plain { People::Roman } else { people })))
+    }
+
+    /// `usual`: number of the text for a people of the game itself.
+    pub fn arm_tip(&self, arm: Arm, usual: u16) -> &str {
+        let own = self.game.guest().and_then(|g| g.soldiers(arm, self.look.language));
+        own.unwrap_or_else(|| self.t(usual))
     }
 
     /// The button in the building menus.
@@ -157,6 +176,13 @@ impl Ctx<'_> {
 
     pub fn settler_pic(&self, kind: Settler, people: People) -> Pic {
         self.of_player(self.pic(settler_icon(people, kind)), Thing::Settler(kind, people, self.color()))
+    }
+
+    /// The machine of a people; that of a guest as it is on the map.
+    pub fn machine_pic(&self, usual: PictureRef, people: People, guest: Option<Guest>) -> Pic {
+        let kind = [Settler::Catapult, Settler::Ballista, Settler::Cannon, Settler::Gong][people as usize];
+        let thing = Thing::Settler(kind, people, self.color());
+        if guest.is_some() { self.of_player(self.pic(usual), thing) } else { self.pic(usual) }
     }
 
     /// The colour of the player whose interface this is.
@@ -191,7 +217,8 @@ impl Ctx<'_> {
 
     /// The original has no names for most goods.
     fn good_tip(&self, good: Good) -> &'static str {
-        if self.options.goods_names { good_name(good, self.look.language) } else { "" }
+        let own = self.game.guest().and_then(|g| g.good_name(good, self.look.language));
+        if self.options.goods_names { own.unwrap_or(good_name(good, self.look.language)) } else { "" }
     }
 
     /// A number as the player has set it, even if the game does not know yet.
@@ -279,14 +306,16 @@ pub(crate) fn tab_tip(look: &Look, options: Options, main: usize, tab: usize) ->
 fn build(cx: &Ctx, tab: u8) -> Sheet {
     let title = if cx.small { cx.t(TAB_TIPS[0][tab.min(3) as usize]) } else { "" };
     let mut s = Sheet::new(title);
-    let people = cx.game.people();
-    for (r, row) in House::menu(tab as usize, people).chunks(2).enumerate() {
+    let (people, guest) = (cx.game.people(), cx.game.guest());
+    for (r, row) in House::menu(tab as usize, people, guest).chunks(2).enumerate() {
         let g = s.group(0, 48 * r as i32, 157, 48);
         for (i, &house) in row.iter().enumerate() {
             let mode = Mode::Build(house);
             let chosen = cx.state.mode == Some(mode);
             let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
-            let mut b = button(rect(79 * i as i32, 0, 78, 48), cx.house_pic(house, people), cx.t(house.name(people)), act);
+            let whose = house.whose(people, guest).unwrap_or(people);
+            let name = cx.house_name(house, whose, guest);
+            let mut b = button(rect(79 * i as i32, 0, 78, 48), cx.house_pic(house, whose), name, act);
             if cx.options.building_counts {
                 let (done, sites) = cx.game.count(house);
                 b = b.note(match (done, sites) {

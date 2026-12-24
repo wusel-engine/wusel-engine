@@ -16,7 +16,7 @@ use wusel_s3::command::Command;
 use wusel_s3::geo::{Pos, at};
 use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::*;
-use wusel_s3::kinds::{Arm, Good, MovableKind, SoldierClass};
+use wusel_s3::kinds::{Arm, MovableKind, SoldierClass};
 use wusel_s3::movable::units::Mode;
 use wusel_s3::movable::{Job, Movable, soldier::Duty};
 
@@ -62,8 +62,8 @@ fn is_infantry(kind: MovableKind) -> bool {
     kind.soldier_class() == Some(SoldierClass::Infantry)
 }
 
-fn count(c: &Census, arm: Arm) -> u32 {
-    (0..3).map(|level| c.movables(MovableKind::soldier(arm, level))).sum()
+fn count(s: &Scene, arm: Arm) -> u32 {
+    (0..3).map(|level| s.census.movables(s.v.people().soldier(arm, level))).sum()
 }
 
 impl Mind {
@@ -107,9 +107,9 @@ impl Mind {
     /// Swords to begin with, for only swordsmen can hold towers in the beginning.
     fn order_weapons(&self, s: &Scene, commands: &mut Vec<Command>) {
         let c = s.census;
-        let missing = |arm, enough: u32| enough.saturating_sub(count(c, arm));
+        let missing = |arm, enough: u32| enough.saturating_sub(count(s, arm));
         let (swords, spears) = (missing(Arm::Swordsman, 10), missing(Arm::Pikeman, 20));
-        let bowmen = count(c, Arm::Bowman) * self.strength(s) / 1000;
+        let bowmen = count(s, Arm::Bowman) * self.strength(s) / 1000;
         // numbers to make first, and then shares, of swords, spears and bows
         let (orders, shares) = if self.fixes.mixed_army {
             ([swords, 0, 0], [1000, 300, 700])
@@ -125,7 +125,7 @@ impl Mind {
         let Some(partition) = s.v.reader().partition(c.base) else { return };
         let now = &partition.settings.production;
         let at = c.center;
-        for ((good, amount), share) in [Good::Sword, Good::Spear, Good::Bow].into_iter().zip(orders).zip(shares) {
+        for ((good, amount), share) in s.v.people().weapons().into_iter().zip(orders).zip(shares) {
             if now.ordered(good) != amount {
                 commands.push(Command::OrderGoods { at, good, amount });
             }
@@ -169,11 +169,11 @@ impl Mind {
         let target = enemies.iter().find_map(|&(soldiers, p)| Some((soldiers, self.target(s, p, troops)?)));
         let Some((soldiers, door)) = target else { return };
         let is_deadly = {
-            let bowmen = s.v.enemy_soldiers().filter(|m| m.kind.arm() == Some(Arm::Bowman));
+            let bowmen = s.v.enemy_soldiers().filter(|m| m.kind.shoots());
             bowmen.count() as u32 > DEADLY_BOWMEN
         };
         if is_deadly && !self.fixes.mixed_army {
-            troops.free.retain(|m| m.kind.arm() == Some(Arm::Bowman));
+            troops.free.retain(|m| m.kind.shoots());
         }
         // in thousandths
         let effective = troops.free.len() as u32 * self.strength(s);

@@ -658,7 +658,8 @@ impl Node {
     }
 
     /// An ornament: `pin` of it hangs at `at` of what contains it, moved by so
-    /// many units, under everything else there.
+    /// many units, under its plate: a chain begins behind a board. Whatever
+    /// comes later on the page lies over it.
     pub fn hangs(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
         self.float = Some(Float { at, pin, by, over: false });
         self
@@ -869,6 +870,11 @@ pub fn picture(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
 pub fn disc(color: Color, number: usize) -> Node {
     let n = Node::new(Kind::Disc { color: Some(color), text: number.to_string().into() });
     n.width(Len::Units(44.0)).height(Len::Units(44.0))
+}
+
+/// A place nobody has: its number in a ring, without a colour.
+pub fn hollow(number: usize) -> Node {
+    disc([0; 4], number)
 }
 
 /// The number of somebody at this screen, from 0, in their colour.

@@ -119,7 +119,7 @@ pub(crate) fn employ(w: &mut World<'_>, id: MovableId, building: BuildingId) {
 
 /// A time of the building somebody works in.
 pub(super) fn time_of(time: fn(&House) -> u32) -> impl Fn(&mut World<'_>, MovableId) -> u32 + Copy + Send + Sync {
-    move |w, id| home(w, id).map_or(0, |b| time(w.s.numbers.house(b.kind)))
+    move |w, id| home(w, id).map_or(0, |b| time(w.s.numbers.house_of(b.people, b.kind)))
 }
 
 /// Pieces of a good somebody takes from a stack at once.
@@ -269,7 +269,7 @@ pub(super) enum Choice {
 pub(super) fn search_quietly(choice: Choice, goal: Goal) -> Node {
     test(move |w, id| {
         let Some(b) = home(w, id) else { return false };
-        let (center, radius) = (b.work_center, w.s.numbers.house(b.kind).radius);
+        let (center, radius) = (b.work_center, w.s.numbers.house_of(b.people, b.kind).radius);
         let found = match choice {
             Choice::Nearest => w.plan_near(id, center, radius, goal),
             Choice::Any => w.plan_around(id, center, radius, goal),

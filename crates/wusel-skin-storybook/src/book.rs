@@ -378,7 +378,7 @@ impl<'a> Maker<'a> {
             return (first.wide(), high);
         }
         if beside {
-            let mut kids = vec![first.width(Len::Units(first_w))];
+            let mut kids = vec![first.wide()];
             for i in rest {
                 let w = Self::need(i) * room / names;
                 kids.push(slip(i, w).width(Len::Units(w)).height(Len::Units(high)));
@@ -519,7 +519,10 @@ impl<'a> Maker<'a> {
                     to.push(piece(if here || one_leaf { pick(k, above) } else { on_slip(pick(k, above)) }, h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
-                Body::Party(x) => left.push(piece(crate::party::area(x, iw, 104.0), 104.0, 0.0, 0)),
+                Body::Party(x) => {
+                    let h = if s.h < 460.0 { 84.0 } else { 104.0 };
+                    left.push(piece(crate::party::area(x, iw, h), h, 0.0, 0));
+                }
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_leaf { &mut right } else { &mut left };

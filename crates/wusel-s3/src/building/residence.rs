@@ -34,13 +34,14 @@ pub fn room(kind: BuildingKind) -> u8 {
 }
 
 pub(super) fn finished(w: &World<'_>, id: BuildingId) -> Option<u32> {
-    Some(w.s.numbers.house(w.s.buildings.get(id)?.kind).pause)
+    w.s.buildings.get(id).map(|b| w.s.numbers.house_of(b.people, b.kind).pause)
 }
 
 pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     let b = w.s.buildings.get(id)?;
     let (door, player) = (b.door(), b.player);
-    let (room, pause) = (w.s.numbers.house(b.kind).residents, w.s.numbers.house(b.kind).pause);
+    let house = w.s.numbers.house_of(b.people, b.kind);
+    let (room, pause) = (house.residents, house.pause);
     let Part::Residence(residence) = &b.part else { return None };
     if residence.settlers >= room {
         return None;

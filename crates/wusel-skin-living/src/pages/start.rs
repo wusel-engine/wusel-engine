@@ -83,7 +83,14 @@ pub fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let ground = room.h - 90.0 - lines as f32 * finger - says;
     let wishes = main.iter().enumerate().map(|(n, i)| (i.place.unwrap_or_else(|| spot(main.len(), n)), across(i)));
     let ways = clear(&wishes.collect::<Vec<_>>(), (room.w, ground), (wide, high));
-    let at = main.iter().zip(ways).map(|(i, at)| (at, place(i))).collect();
+    // what lies right below the area leads up to it, also past others on the map
+    let below = |n: &usize| ways[*n].0 * room.w + across(main[*n]) > room.w - wide;
+    let below = (0..main.len()).filter(below).min_by(|a, b| ways[*a].1.total_cmp(&ways[*b].1));
+    let up = |n: usize| match party {
+        Some(p) if Some(n) == below => place(main[n]).way(wusel_ui::geom::Dir::Up, p.id),
+        _ => place(main[n]),
+    };
+    let at = ways.iter().enumerate().map(|(n, at)| (*at, up(n))).collect();
     let mut map = places(page.id.at(1), at).tall();
     if let Kind::Places(p) = &mut map.kind {
         // the frames reach further than the places themselves

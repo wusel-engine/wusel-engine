@@ -28,6 +28,9 @@ pub struct Page {
     pub hints: Vec<(Action, Rc<str>)>,
     /// Where the focus begins, if no item says so.
     pub first: Id,
+    /// The game and tribe somebody played last, such as `s4-1` for the Vikings;
+    /// empty: nothing yet. For skins that show it.
+    pub folk: Rc<str>,
 }
 
 /// The id of the button that leads back.

@@ -63,9 +63,8 @@ pub struct Settings {
     pub campaign_preset: u8,
     /// The map of the last free game.
     pub last_map: Option<PathBuf>,
-    /// The tribe somebody played last, game and number (`s4-1`): a look of the
-    /// menu follows it.
-    pub last_tribe: String,
+    /// The tribe played last (`s4-1`), for looks of the menu that show it.
+    pub last_tribe: Option<String>,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
 }
@@ -96,7 +95,7 @@ impl Default for Settings {
             first_launch_done: false,
             campaign_preset: crate::options::RECOMMENDED as u8,
             last_map: None,
-            last_tribe: String::new(),
+            last_tribe: None,
             folders: BTreeMap::new(),
         }
     }
@@ -240,7 +239,7 @@ impl Settings {
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
                 "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
                 "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
-                "last_tribe" => s.last_tribe = v.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(8).collect(),
+                "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
                         s.folders.insert(tag.into(), v.into());
@@ -300,8 +299,8 @@ impl Settings {
         if let Some(v) = self.last_map.as_ref().and_then(line) {
             kv("last_map", v);
         }
-        if !self.last_tribe.is_empty() {
-            kv("last_tribe", self.last_tribe.clone());
+        if let Some(v) = &self.last_tribe {
+            kv("last_tribe", v.clone());
         }
         for (tag, folder) in &self.folders {
             if let Some(v) = line(folder) {
@@ -482,6 +481,7 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
         return;
     }
     *CURRENT.lock().unwrap() = Some(s.clone());
+    crate::options::changed();
     let files = [
         (path(), "# Wusel Engine settings of this machine\n", false),
         (account_path(), "# Wusel Engine options of this player\n", true),
@@ -562,7 +562,7 @@ mod tests {
             first_launch_done: true,
             campaign_preset: 0,
             last_map: Some("/maps/two words = one.swd".into()),
-            last_tribe: "s4-1".into(),
+            last_tribe: Some("s4-1".into()),
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
