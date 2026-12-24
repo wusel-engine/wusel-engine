@@ -52,6 +52,8 @@ if __name__ == "__main__":
                 more = dict(headings=[paint.HEADINGS[k] for k in (1, 3, 5)])
             if F[name]["build"].get("wide"):  # long weapons need room
                 more.update(cell=dict(s3=(96, 80), s4=(132, 112))[manner], point=dict(s3=(46, 54), s4=(64, 76))[manner])
+                if move == "die" and manner == "s3":  # a standard reaches far when he lies there
+                    more.update(cell=(128, 108), point=(62, 68))
             q = time.time()
             body, grey, fallen = paint.sheet(shapes, looks, manner, f"{out}/{name}-{move}", times, **more)
             np.savez_compressed(f"{out}/{name}-{move}{'-draft' if draft else ''}.npz", body=body, grey=grey, shadow=fallen, point=more.get("point", paint.MANNERS[manner]["point"]))

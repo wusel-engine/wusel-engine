@@ -100,10 +100,32 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             if let Some(since) = opened {
                 log::info!("the first page is seen {:?} after that", since.elapsed());
             }
-            r.window.request_redraw();
+            draw_soon(r);
         }
         _ => r.window.request_redraw(),
     }
+}
+
+/// Ask for the next picture if it is another one. (The pages rest most of the time: that is what
+/// makes a battery last.)
+fn draw_soon(r: &mut Running) {
+    let seen = !r.unseen && r.window.is_minimized() != Some(true);
+    if seen && r.home.as_ref().is_some_and(|h| h.due() <= 0.0) {
+        r.window.request_redraw();
+    }
+}
+
+/// Between the pictures: go on with everything else. The answer: how long the program may sleep.
+pub fn idle(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> std::time::Duration {
+    let rest = |r: &Running| r.home.as_ref().map_or(0.05, Home::rest);
+    let least = std::time::Duration::from_secs_f64(rest(r));
+    if r.last_frame.elapsed() >= least {
+        // (while pictures are drawn, each makes this step; it is due if they fail to come)
+        advance(r, args, el);
+        draw_soon(r);
+    }
+    let due = r.home.as_ref().map_or(0.0, Home::due);
+    std::time::Duration::from_secs_f64(if due > 0.0 { due.min(rest(r)) } else { rest(r) })
 }
 
 /// One step of the pages; also without a picture of them (a hidden window

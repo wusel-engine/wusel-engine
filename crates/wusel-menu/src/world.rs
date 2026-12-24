@@ -19,6 +19,7 @@ use wusel_match::{
     starts::Spots,
 };
 use wusel_stats::{Changes, Stat, Subject};
+pub use wusel_ui::page::Stand;
 
 #[derive(Default)]
 pub struct World {
@@ -40,6 +41,8 @@ pub struct World {
     pub maps_done: bool,
     /// The map a new match begins with.
     pub last_map: Option<PathBuf>,
+    /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
+    pub last_tribe: String,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host
@@ -261,6 +264,12 @@ pub struct Lobby {
     /// Name and line, the newest last.
     pub chat: Vec<(String, String)>,
     pub may_chat: bool,
+    /// How it is with the other machines, by their number in the setup;
+    /// whoever is missing is there.
+    pub stands: Vec<(u32, Stand)>,
+    /// The host has left the page of the match to look for something else to
+    /// play. The room stays open meanwhile.
+    pub chooses: bool,
 }
 
 /// How far something with a network behind it is.
@@ -824,6 +833,12 @@ pub fn tag(g: GameId) -> &'static str {
         GameId::S4 => "s4",
         GameId::Wl => "wl",
     }
+}
+
+/// `s4-1`: the Vikings of Settlers IV.
+pub fn tribe_tag(t: wusel_match::setup::Tribe) -> String {
+    let t = t.home();
+    format!("{}-{}", tag(t.game), t.number)
 }
 
 pub fn badge(tag: &str) -> &'static str {

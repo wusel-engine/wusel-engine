@@ -66,14 +66,10 @@ impl Menu {
         let all = self.tribe_choices(s, n);
         let make = |(i, p): (usize, &Played)| {
             let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{i}")), "") };
-            // the pictures of another game: whose economy goes with them stands beside, and in
-            // the name, since a narrow list leaves out notes
+            // the pictures of another game: whose economy goes with them stands in the name (no
+            // note says it again: a narrow list needs the room for the picture)
             let item = match (p.guise, p.tribe) {
-                (Some(_), Some(t)) => Item {
-                    note: self.tw("guise-note", &[("tribe", &self.tribe_name(t))]).into(),
-                    help: self.t("guise-help").into(),
-                    ..item
-                },
+                (Some(_), Some(_)) => Item { help: self.t("guise-help").into(), ..item },
                 _ => item,
             };
             match &p.guise.or(p.tribe) {
@@ -360,6 +356,25 @@ impl Menu {
 
     // ---- answers ----
 
+    fn leave_room(&mut self) {
+        self.out(Out::Door(Door::Here));
+        (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+    }
+
+    /// Leave the room or close it, if people say so, and then do `all`.
+    pub(crate) fn ask_apart(&mut self, ui: &mut Ui, all: Vec<Out>) {
+        let q = match self.world.host() {
+            true => self.question("ask-close", "ask-close-text", &["no", "ask-close-yes"]),
+            false => self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-yes"]),
+        };
+        self.over(ui, None, wusel_ui::ui::Place::Center, crate::menu::Over::Ask(q, Then::Apart(all)));
+    }
+
+    /// Something that those in the room cannot take part in.
+    pub(crate) fn out_alone(&mut self, ui: &mut Ui, out: Out) {
+        if self.world.together() && self.others() { self.ask_apart(ui, vec![out]) } else { self.out(out) }
+    }
+
     pub(crate) fn answered(&mut self, ui: &mut Ui, q: Question, then: Then, answer: usize) {
         let text = q.input.map(|i| i.0).unwrap_or_default();
         if then == Then::Client {
@@ -375,9 +390,15 @@ impl Menu {
             Then::Open(kind) => self.open(ui, kind),
             Then::Leave => {
                 self.at.leaving = true;
-                self.out(Out::Door(Door::Here));
-                (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+                if answer > 1 {
+                    self.leave_room();
+                }
                 self.back(ui);
+            }
+            Then::Apart(all) => {
+                self.leave_room();
+                all.into_iter().for_each(|o| self.out(o));
+                self.refresh(ui);
             }
             Then::Rename(..) if typed.is_empty() => {}
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),

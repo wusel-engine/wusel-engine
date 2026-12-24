@@ -937,6 +937,11 @@ impl Parts {
         parts.ui.worn = parts.sprites.worn.clone();
         Ok(Self { guests: crate::among::Guests::of(gpu, format, m, but)?, ..parts })
     }
+
+    /// The land will never be seen closer than this.
+    pub fn seen_at(&mut self, zoom: f32) {
+        self.land_pipe.seen_at(zoom);
+    }
 }
 
 /// A menu of the platform's drawn over the game.
@@ -1316,7 +1321,7 @@ impl Scene {
         self.net.paused(&self.session) || self.session.paused_by() != 0
     }
 
-    /// What a savegame remembers of this screen (not one of Settlers IV alone).
+    /// What a savegame remembers of this screen (one of Settlers IV alone: the map).
     pub fn desk(&self) -> crate::savegame::Desk {
         let known = || self.session.player_names().remove(&self.player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
@@ -2101,6 +2106,7 @@ impl Scene {
     /// Missiles (small marks on an arc) and angels rising from the dead.
     fn effects(&mut self, gpu: &Gpu, out: &mut Vec<Draw>) {
         let white = self.white(gpu);
+        let whose = Whose::of(self.session.running(), &mut self.sprites);
         let g = self.session.game();
         let tick_f = self.tick_f();
         let w = &g.world;
@@ -2125,6 +2131,14 @@ impl Scene {
                 age
             }
             .min(fl.n as f32);
+            let order = (m.to.y.max(m.from.y) as u32 * 4 + 3, u32::MAX);
+            if guise::throws_nets(whose.get(m.owner), m.missile) {
+                let spot = Spot { at: fl.at(t), order, tint: [255; 4], color: 0 };
+                let brush = Brush::new(&mut self.sprites, gpu, out);
+                if brush.is_some_and(|mut b| b.net(spot, t / fl.n.max(1) as f32)) {
+                    continue;
+                }
+            }
             let (set, job) = if look.effect >= 100 {
                 (37, look.effect as usize - 100)
             } else {
@@ -2144,10 +2158,37 @@ impl Scene {
             out.push(Draw {
                 sprite,
                 at: fl.at(t),
-                order: (m.to.y.max(m.from.y) as u32 * 4 + 3, u32::MAX),
+                order,
                 fraction: 1.0,
                 tint: [255; 4],
             });
+        }
+        // our own fighters fall; under the angel
+        for f in &self.mil.fallen {
+            if !w.inside(f.at) || self.mil.fog_at(f.at) >= 3 {
+                continue;
+            }
+            let Some(people) = whose.get(f.owner) else { continue };
+            let (done, seen) = f.look(tick_f);
+            let Some(shot) = wusel_looks::s3_for_s4::figures::dying(f.stype, f.dir, people, done) else { continue };
+            let order = (f.at.y as u32 * 4, f.at.x as u32);
+            let spot = Spot { at: hpos(f.at), order, tint: [255, 255, 255, (seen * 255.0) as u8], color: f.owner.saturating_sub(1) };
+            if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
+                b.figure(spot, &shot, 1.0);
+            }
+        }
+        // nets over those who cannot move
+        for n in &self.mil.nets {
+            let Some((since, e)) = n.since.zip(g.entities.get(n.over).filter(|e| e.alive)) else { continue };
+            let Kind::Settler(s) = &e.kind else { continue };
+            if !s.visible || self.mil.fog_at(e.pos) >= 3 || !guise::throws_nets(whose.get(n.owner), wusel_game::military::missile::DART) {
+                continue;
+            }
+            let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
+            let spot = Spot { at: hpos(s.vpos.unwrap_or(e.pos)), order, tint: [255; 4], color: 0 };
+            if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
+                b.caught(spot, (tick_f - since as f32).max(0.0) as u32);
+            }
         }
         // impact / destruction animations (effect set 6, job = effect id;
         // add-on effects 100.. from set 37)

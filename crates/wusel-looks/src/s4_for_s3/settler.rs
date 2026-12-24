@@ -11,9 +11,10 @@ use super::{S4Look, SCALE, direction, on_point, picture_id, put, tint_from};
 use crate::equals::Tribe;
 use crate::s4::files::{Frames, set};
 use crate::s4::number;
-use crate::s4::pictures::{Paint, Picture};
+use crate::s4::pictures::{Paint, Picture, own_small};
 use crate::s4::place::Place;
 use crate::s4::play::{TICK, walk_frame};
+use wusel_drawings::small::{self, Small, Ware};
 use wusel_formats::defines::{self, SETTLER_JOB_PARTS_ANIMATIONS as ANIMATIONS};
 use wusel_formats_s3::contents::{Action, Good, Settler};
 use wusel_view_s3::look::*;
@@ -220,8 +221,17 @@ impl S4Look {
         Some(())
     }
 
+    /// There is a drawing of our own of what he carries, to be laid on his picture. The miners
+    /// bring gems in a cart of their own.
+    fn is_laid_on(&self, good: Good, name: &str) -> bool {
+        self.ware(good).is_some_and(|w| name == "C" || w != Ware::Gems)
+    }
+
     /// Somebody with something in the hands, if there are such pictures.
     fn loaded(&self, what: &SettlerInfo, name: &str, tribe: Tribe, dir: u32) -> Option<Frames> {
+        if self.is_laid_on(what.good, name) {
+            return None;
+        }
         let second = matches!(what.kind, Settler::RiceFarmer | Settler::Beekeeper);
         let tool = tool(what.kind, what.good)
             .or_else(|| farm_tool(tribe, what.good).filter(|_| second));
@@ -269,7 +279,8 @@ impl S4Look {
         out: &mut Parts,
     ) -> Option<()> {
         let set = self.files().set(set::SETTLERS + tribe as u8)?;
-        let good = table::good(what.good, tribe).map(|good| trade_name(name, good));
+        let good = table::good(what.good, tribe).filter(|_| !self.is_laid_on(what.good, name));
+        let good = good.map(|good| trade_name(name, good));
         let own = good.and_then(|good| {
             set.frames(number(ANIMATIONS, &format!("{name}_PICKUP_{good}"))?, dir)
         });
@@ -306,7 +317,11 @@ impl S4Look {
         let bucket = what.good == Good::EmptyBucket;
         // Tools stay invisible where there are no pictures of them.
         let carries = !shown && !bucket && !matches!(what.good, Good::Blade | Good::Scythe);
-        let ware = table::good(what.good, tribe).filter(|_| carries).and_then(|g| self.pile(g, 1));
+        // Our own lie on the back until the hands take them.
+        let ours = self.ware(what.good).filter(|_| carries);
+        let back = ours.and_then(|w| small::find(Small::Carried(w))).filter(|_| down < 0.4);
+        let theirs = || Some(self.pile(table::good(what.good, tribe)?, 1)?.paint(table::paint(what.good)));
+        let ware = self.own_pile(what.good, 1).or_else(theirs).filter(|_| carries && back.is_none());
         let [x, y] = HANDS[dir as usize];
         // Small, or it would hide the settler.
         let hands = place.at(x * (1.0 + down * 0.5), y * (1.0 - down * 0.8));
@@ -316,7 +331,7 @@ impl S4Look {
         let hold = |out: &mut Parts| {
             if let Some(ware) = ware {
                 out.scale = held.scale;
-                out.push(picture_id(ware.paint(paint))).at = held.origin;
+                out.push(picture_id(ware)).at = held.origin;
             }
         };
         if behind {
@@ -325,6 +340,11 @@ impl S4Look {
         put(out, &place, if shown { body.paint(paint) } else { body }, [0.0; 2]);
         if !behind {
             hold(out);
+        }
+        if let Some((sheet, _)) = back {
+            out.scale = place.scale;
+            let bent = place.at(x * down, 16.0 * down);
+            out.push(picture_id(own_small(sheet, dir, 0))).at = bent;
         }
     }
 

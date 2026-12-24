@@ -177,7 +177,7 @@ pub fn priest(cx: &Ctx) -> Sheet {
             _ => Act::Nothing,
         };
         let name = miracle.own_name(cx.look.language).unwrap_or(cx.t(miracle.text()));
-        g.add(button(rect(7, 0, 48, 32), cx.pic(miracle.icon()), name, act).dark_if(chosen));
+        g.add(button(rect(7, 0, 48, 32), cx.miracle_pic(miracle), name, act).dark_if(chosen));
         g.add(Item::new(rect(59, 7, 85, 17), Kind::Meter { percent }).tip(name));
     }
     s

@@ -178,7 +178,7 @@ impl Menu {
                 let mut cells = vec![Cell::Place { number: *number as usize, color: color(*colour) }, Cell::Name(name.as_str().into())];
                 let value = |n: usize| values.get(n).map_or(Cell::Empty, |v| Cell::Number(v.as_str().into()));
                 cells.extend((0..t.columns.len()).map(value));
-                Person { id: self.id(&format!("score:{number}")), seat: None, cells }
+                Person { id: self.id(&format!("score:{number}")), seat: None, who: Who::Here, cells }
             };
             p = p.with("people", Body::People(People { id: self.id("scores"), columns, rows: t.rows.iter().map(row).collect() }));
         }

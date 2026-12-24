@@ -24,8 +24,9 @@ use wusel_s3::magic::Influence;
 use wusel_s3::movable::Movable;
 use wusel_s3::objects::{Effect, Object};
 use wusel_s3::read::Reader;
+use wusel_s3::siege::Shot;
 use wusel_view_s3::grid::{Rows, Visible};
-use wusel_view_s3::look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase};
+use wusel_view_s3::look::{BLOW_LANDS, Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase};
 use wusel_view_s3::View;
 use wusel_view_s3::scene::*;
 
@@ -166,6 +167,47 @@ struct Passing {
     until: u32,
 }
 
+/// Somebody who died, for as long as his soul rises.
+#[derive(Clone, Copy)]
+struct Fallen {
+    at: Pos,
+    since: u32,
+    until: u32,
+    what: EffectInfo,
+}
+
+/// The blow of a machine that lives on mana: nothing flies, it is seen where it lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Blow {
+    at: Pos,
+    player: u8,
+    lands: u32,
+}
+
+/// How long a blow is seen (100 milliseconds for each of its eight pictures), and how much of that
+/// before it hits.
+const BLOW: u32 = 800;
+const COMES: u32 = BLOW * BLOW_LANDS as u32 / 8;
+
+impl Blow {
+    /// Takes in what is on its way now, and leaves out what is over (or was in a game before this one).
+    fn look<'a>(blows: &mut Vec<Self>, shots: impl Iterator<Item = &'a Shot>, now: u32) {
+        blows.retain(|b| now < b.lands + BLOW - COMES && b.lands < now + 60_000);
+        for s in shots.filter(|s| s.machine.takes_mana()) {
+            let blow = Blow { at: s.to, player: s.player, lands: s.lands };
+            if !blows.contains(&blow) {
+                blows.push(blow);
+            }
+        }
+    }
+
+    /// `None`: it is still to come.
+    fn progress(&self, now: Now) -> Option<f32> {
+        let since = self.lands.saturating_sub(COMES);
+        (now.0 >= since as f64).then(|| now.share(since, BLOW)).filter(|&p| p < 1.0)
+    }
+}
+
 pub struct Eyes {
     /// Nothing: sees everything.
     pub player: Option<u8>,
@@ -190,6 +232,9 @@ pub struct Eyes {
     /// Buildings as they were when they were last seen.
     known: BTreeMap<u32, BuildingView>,
     passing: Vec<Passing>,
+    /// Those whose souls rise now, as they were last seen.
+    fallen: Vec<Fallen>,
+    blows: Vec<Blow>,
     /// Time and place of what is in the lists that change only with the state.
     listed: Option<(u32, Visible)>,
     /// On the land of another game. Then trees, stones and what belongs to its
@@ -236,6 +281,8 @@ impl Eyes {
             views: Vec::new(),
             known: BTreeMap::new(),
             passing: Vec::new(),
+            fallen: Vec::new(),
+            blows: Vec::new(),
             listed: None,
             among: false,
             seen: None,
@@ -465,12 +512,26 @@ impl Eyes {
                 });
             }
         }
+        Blow::look(&mut self.blows, state.war.shots.iter().map(|(_, s)| s), state.now);
+        for b in &self.blows {
+            let at = names::point(b.at);
+            let (x, y) = (at.x as i32, at.y as i32);
+            if let Some(progress) = b.progress(now).filter(|_| frame.far.contains(x, y) && scene.land.fog(x, y) >= VISIBLE) {
+                scene.effects.push(EffectView { x: at.x, y: at.y, what: EffectInfo::Blow, progress, player: b.player });
+            }
+        }
         for e in &self.passing {
             let at = names::point(e.at);
             let what = match e.what {
                 Effect::Dust => EffectInfo::Collapse,
                 Effect::Puff => EffectInfo::Smoke { fire: false },
-                Effect::Ghost => EffectInfo::Ghost,
+                Effect::Ghost => {
+                    if let Some(f) = self.fallen.iter().find(|f| (f.at, f.since) == (e.at, e.since)) {
+                        let progress = now.share(e.since, e.until.saturating_sub(e.since));
+                        scene.effects.push(EffectView { x: at.x, y: at.y, what: f.what, progress, player: e.player });
+                    }
+                    EffectInfo::Ghost
+                }
                 // It belongs to the pictures of the building.
                 Effect::Smoke | Effect::SmokeWithFire => continue,
                 Effect::Arrow(dir) => {
@@ -483,9 +544,10 @@ impl Eyes {
                     });
                     continue;
                 }
-                Effect::Spell(spell) => match spell.animation() {
-                    Some(sequence) => EffectInfo::Spell(sequence),
-                    None => continue,
+                Effect::Spell(spell) => match (names::own_miracle(spell), spell.animation()) {
+                    (Some(miracle), _) => EffectInfo::Miracle(miracle),
+                    (None, Some(sequence)) => EffectInfo::Spell(sequence),
+                    (None, None) => continue,
                 },
             };
             let progress = now.share(e.since, e.until.saturating_sub(e.since));
@@ -500,6 +562,7 @@ impl Eyes {
         scene.nature.clear();
         scene.stacks.clear();
         self.passing.clear();
+        self.fallen.retain(|f| state.now < f.until);
         let (width, height) = state.size();
         for y in (*visible.rows().start()).max(0)..=(*visible.rows().end()).min(height - 1) {
             let columns = visible.columns(y);
@@ -540,6 +603,13 @@ impl Eyes {
                             scene.nature.push(NatureView { x: at.x, y: at.y, what });
                         }
                         Object::Effect { effect, player, since, until } => {
+                            let is_new = effect == Effect::Ghost && !self.fallen.iter().any(|f| (f.at, f.since) == (p, since));
+                            // (these are the settlers of the last picture)
+                            let mut there = scene.settlers.iter().filter(|s| (s.x, s.y, s.player) == (at.x, at.y, player));
+                            if let Some(s) = there.next().filter(|_| is_new) {
+                                let what = EffectInfo::Dying { kind: s.kind, people: s.people, direction: s.direction };
+                                self.fallen.push(Fallen { at: p, since, until, what });
+                            }
                             self.passing.push(Passing { at: p, what: effect, player, since, until });
                         }
                     }
@@ -838,6 +908,25 @@ mod tests {
     use wusel_s3::command::Command;
     use wusel_s3::kinds::People;
     use wusel_s3::state::Options;
+
+    /// The flash of Thor's hammer comes down when the blow lands, and once only.
+    #[test]
+    fn a_blow_is_seen_where_it_lands() {
+        let shot = |machine| Shot { machine, player: 1, from: Pos::new(9, 9), to: Pos::new(30, 9), since: 1000, lands: 3000 };
+        let shots = [shot(MovableKind::ThorsHammer), shot(MovableKind::Catapult), shot(MovableKind::Gong)];
+        let mut blows = Vec::new();
+        for now in (1000..5000).step_by(25) {
+            // (it is out of the state as soon as it has landed)
+            Blow::look(&mut blows, shots.iter().filter(|s| now < s.lands), now);
+            let seen: Vec<f32> = blows.iter().filter_map(|b| b.progress(Now(now as f64))).collect();
+            let is_there = (3000 - COMES..3000 - COMES + BLOW).contains(&now);
+            assert_eq!(seen.len(), usize::from(is_there), "{now}");
+            if now == 3000 {
+                assert_eq!((seen[0] * 8.0) as usize, BLOW_LANDS);
+            }
+        }
+        assert!(blows.is_empty());
+    }
 
     /// Even if a fast match goes many game frames on from one picture to the
     /// next, each row in a view has its turn, and the view hears about it.

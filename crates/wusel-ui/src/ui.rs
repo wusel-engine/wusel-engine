@@ -2,20 +2,23 @@
 //! they do. The application gives pages and gets events.
 
 use crate::{
-    art::{Art, HintSet},
+    art::{self, Art, HintSet},
     board::{self, Do},
-    draw::{Cmd, Color, List, Pic, State, WHITE, faded},
+    draw::{Behind, Cmd, Color, List, Pic, State, WHITE, faded, mixed},
+    files::{self, Large},
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
+    packed::Picture,
     page::Page,
-    paint::{Held, Here, Painted, Painter, Typed},
+    scene::{self, Cover, Drawn, Point, Scene},
+    paint::{Held, Here, Painted, Painter, Typed, token_reach},
     parts::{self, Part},
     screen::{Measures, Room, Screen},
     scroll::Scroll,
     skin::{Backdrop, Go, Skin, standard},
     text::Fonts,
-    theme::{Plate, Role, Theme},
+    theme::{Marker, Plate, Role, Theme, ink_on},
     tree::{Lay, NONE, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -131,14 +134,38 @@ pub struct Work {
     pub painted: u32,
 }
 
+/// Bytes on the card and waiting for it, without the pages with letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnCard {
+    /// Pictures the skin draws itself: small ones, and others that were seen lately.
+    pub drawn: usize,
+    /// All of the others, in the usual memory.
+    pub packed: usize,
+    /// Its large ones from files.
+    pub large: usize,
+    /// What the application lent: small versions of maps, for example.
+    pub lent: usize,
+    /// How many letters have been read from the fonts (in the usual memory, a
+    /// few hundred bytes to some thousand each).
+    pub letters: usize,
+}
+
+impl OnCard {
+    pub fn all(&self) -> usize {
+        self.drawn + self.packed + self.large + self.lent
+    }
+}
+
 /// A picture of the interface.
 pub struct Frame<'a> {
     pub list: &'a List,
     /// Not the same as last time.
     pub changed: bool,
     /// Something moves: call `paint` again for the next picture. Otherwise
-    /// only after an event.
+    /// only after an event, or after `next` seconds.
     pub again: bool,
+    /// When something moves by itself the next time. `INFINITY`: never.
+    pub next: f64,
 }
 
 /// What stays of a page when it is made anew or left.
@@ -265,6 +292,20 @@ struct Seat {
     flick: (f64, f32, usize),
 }
 
+/// The marker of a person (`theme::Marker`) and where it is.
+#[derive(Clone, Default)]
+struct Walk {
+    /// On which scene and layout its way lies; `None`: on the screen.
+    on: Option<(Id, usize)>,
+    /// Page and entry it goes to.
+    to: (Id, Id),
+    way: Vec<Point>,
+    since: f64,
+    seconds: f32,
+    /// Which way it looks.
+    heading: (f32, f32),
+}
+
 struct Note {
     text: Rc<str>,
     since: f64,
@@ -291,8 +332,27 @@ pub struct Ui {
     painted_at: f64,
     out: List,
     fresh: bool,
+    /// What was behind the last page that had everything.
+    before: Option<Backdrop>,
+    /// Something behind the pages moves.
+    moves: bool,
+    /// How far the places of a scene are lit and pressed, 0 to 1.
+    lights: HashMap<(Id, Id), (f32, f32)>,
+    walks: Vec<Walk>,
+    /// See [`Ui::set_colors`].
+    colors: [Option<Color>; MAX_SEATS],
+    /// Something on the scene moves all the time, and which of its pictures
+    /// was drawn last.
+    lively: bool,
+    ticked: i64,
+    /// Seconds since the last picture.
+    dt: f32,
+    /// How much of the evening was shown.
+    dimmed: f32,
     /// Help was shown in the last picture.
-    tipped: bool,
+    tipped: Option<(Rc<str>, Rect)>,
+    /// Nothing moved after the last picture: the next movement begins now.
+    rested: bool,
     /// The texts of help and messages.
     floating: Vec<Painted>,
     notes: Vec<Note>,
@@ -302,6 +362,8 @@ pub struct Ui {
     pub work: Work,
     /// No movements, only changes.
     pub calm: bool,
+    /// The hour of the day on scenes, 0 to 24.
+    pub hour: f32,
     /// Draw a pointer for each mouse.
     pub pointers: bool,
     /// The same for whoever moves a pointer with a controller or with keys.
@@ -325,12 +387,13 @@ const CROSS_SPEED: f32 = 0.55;
 
 impl Ui {
     pub fn new(skin: Rc<dyn Skin>, fonts: Fonts, screen: Screen) -> Ui {
-        let pictures = skin.pictures();
+        let pictures = skin.packed();
         Self::with_pictures(skin, pictures, fonts, screen)
     }
 
-    /// `pictures`: those of the skin, made before, as in another thread.
-    pub fn with_pictures(skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>, mut fonts: Fonts, screen: Screen) -> Ui {
+    /// `pictures`: those of the skin, made before, as in another thread. More
+    /// can follow (`bring`).
+    pub fn with_pictures(skin: Rc<dyn Skin>, pictures: Vec<(Pic, Picture)>, mut fonts: Fonts, screen: Screen) -> Ui {
         let th = skin.theme().clone();
         let m = Measures::new(&screen, &th, &mut fonts);
         let mut ui = Ui {
@@ -351,7 +414,17 @@ impl Ui {
             painted_at: 0.0,
             out: List::default(),
             fresh: true,
-            tipped: false,
+            before: None,
+            moves: false,
+            lights: HashMap::new(),
+            walks: vec![Walk::default(); MAX_SEATS],
+            colors: [None; MAX_SEATS],
+            lively: false,
+            ticked: 0,
+            dt: 0.0,
+            dimmed: 0.0,
+            tipped: None,
+            rested: true,
             floating: Vec::new(),
             notes: Vec::new(),
             events: Vec::new(),
@@ -359,6 +432,7 @@ impl Ui {
             heard: Vec::new(),
             work: Work::default(),
             calm: false,
+            hour: 12.0,
             pointers: false,
             pad_pointers: false,
             system_keyboard: false,
@@ -374,25 +448,51 @@ impl Ui {
 
     /// Put on another skin, at any time.
     pub fn wear(&mut self, skin: Rc<dyn Skin>) {
-        let pictures = skin.pictures();
+        let pictures = skin.packed();
         self.put_on(skin, pictures);
     }
 
-    /// The same with its pictures, drawn before: that can take seconds.
-    pub fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
+    /// The same with its pictures, drawn before: that can take seconds. More can
+    /// follow (`bring`).
+    pub fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(Pic, Picture)>) {
         for (name, bytes) in skin.fonts() {
             if !self.fonts.has(&name) {
                 self.fonts.add(&name, bytes);
             }
         }
-        for (name, image) in pictures {
-            let pic = id(&name);
-            self.art.known.insert(pic, (image.w as f32, image.h as f32, f64::NEG_INFINITY));
-            self.art.fresh.push((pic, image));
+        // those of the skin before
+        let small: Vec<_> = self.art.small.drain().map(|s| s.0).collect();
+        for pic in small.into_iter().chain(self.art.packed.clear()) {
+            self.art.known.remove(&pic);
+            self.art.files.change(files::Change::Remove(pic));
         }
+        for (pic, i) in self.art.files.put(skin.files()) {
+            self.art.known.insert(pic, (i.w as f32, i.h as f32, f64::NEG_INFINITY));
+            self.art.fresh.push((pic, i));
+        }
+        self.bring(pictures, true);
         self.th = skin.theme().clone();
         self.skin = skin;
+        self.before = None;
+        self.color_seats();
         self.renew();
+    }
+
+    /// The colours people have chosen for the match, by seat: their tokens and
+    /// rings have them, too. Whoever has none keeps that of the skin.
+    pub fn set_colors(&mut self, chosen: [Option<Color>; MAX_SEATS]) {
+        if chosen != self.colors {
+            self.colors = chosen;
+            self.color_seats();
+            self.fresh = true;
+        }
+    }
+
+    fn color_seats(&mut self) {
+        let of = self.skin.theme();
+        for (n, own) in self.colors.iter().enumerate() {
+            (self.th.seats[n], self.th.seat_inks[n]) = own.map_or((of.seats[n], of.seat_inks[n]), |c| (c, ink_on(c)));
+        }
     }
 
     pub fn theme(&self) -> &Theme {
@@ -411,6 +511,7 @@ impl Ui {
     }
 
     fn renew(&mut self) {
+        self.art.files.set_screen((self.screen.w as u32, self.screen.h as u32));
         self.m = Measures::new(&self.screen, &self.th, &mut self.fonts);
         for l in &mut self.layers {
             l.arranged = false;
@@ -420,8 +521,7 @@ impl Ui {
     }
 
     pub fn room(&self) -> Room {
-        let (a, k) = (self.m.area, self.m.k);
-        Room { w: a.w / k, h: a.h / k, touch: self.screen.touch, finger: if self.screen.touch { self.m.target / k } else { 0.0 } }
+        self.screen.room(&self.th)
     }
 
     pub fn measures(&self) -> &Measures {
@@ -430,13 +530,39 @@ impl Ui {
 
     /// A picture of the application is there now, `w` by `h` pixels.
     pub fn picture(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
-        self.art.known.insert(pic.into(), (w, h, self.now));
+        let pic = pic.into();
+        self.art.packed.forget(pic, (w, h));
+        self.art.known.insert(pic, (w, h, self.now));
         self.stir();
     }
 
-    /// The same for one that was there before the page: it does not fade in.
-    pub fn picture_at_once(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
-        self.art.known.insert(pic.into(), (w, h, f64::NEG_INFINITY));
+    /// The same for one that the application can make again, such as the small
+    /// version of a map: people scroll through hundreds of them. When nobody has
+    /// seen it for a while and there are many it is taken away (`take_large`), and
+    /// asked for once more when somebody comes back to it (`take_wanted`).
+    pub fn lend(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
+        let pic = pic.into();
+        self.art.lent.insert(pic, (art::on_the_card(w, h), self.now));
+        self.picture(pic, w, h);
+    }
+
+    /// Pictures of the skin that were not ready when it was put on. They fade
+    /// in, but not `at_once`.
+    pub fn bring(&mut self, pictures: Vec<(Pic, Picture)>, at_once: bool) {
+        let since = if at_once { f64::NEG_INFINITY } else { self.now };
+        for (pic, p) in pictures {
+            let (w, h) = p.size();
+            self.art.known.insert(pic, (w as f32, h as f32, since));
+            if !p.is_small() {
+                self.art.packed.add(pic, p);
+                continue;
+            }
+            self.art.small.insert(pic, (w * h * 4) as usize);
+            // (one without pixels is known to the renderer already)
+            if let Some(l) = p.unpacked() {
+                self.art.files.change(files::Change::Set(pic, l));
+            }
+        }
         self.stir();
     }
 
@@ -449,6 +575,31 @@ impl Ui {
     /// Pictures the renderer has to know: signs, buttons, those of the skin.
     pub fn take_pictures(&mut self) -> Vec<(Pic, Image)> {
         std::mem::take(&mut self.art.fresh)
+    }
+
+    /// Large pictures that were read since the last time, and those nobody
+    /// needs any more. `Renderer::take_from` does all this.
+    pub fn take_large(&mut self) -> Vec<files::Change> {
+        self.art.files.take()
+    }
+
+    /// A large picture of the skin that was read before (`files::read`), as in
+    /// another thread while the program starts.
+    pub fn give(&mut self, name: &str, picture: Large) {
+        self.art.files.give(id(name), picture);
+    }
+
+    /// What this interface has on the card.
+    pub fn memory(&self) -> OnCard {
+        let lent = self.art.lent.values().map(|l| l.0).sum();
+        let (seen, packed) = self.art.packed.bytes();
+        let drawn = self.art.small.values().sum::<usize>() + seen;
+        OnCard { drawn, packed, large: self.art.files.bytes(), lent, letters: self.fonts.letters() }
+    }
+
+    /// Bytes of large pictures the renderer holds, and whether one is being read.
+    pub fn large(&self) -> (usize, bool) {
+        (self.art.files.bytes(), self.art.files.busy())
     }
 
     /// The keys people pressed when asked for one (`Input::listen`).
@@ -639,7 +790,7 @@ impl Ui {
 
     /// The application has to draw what is behind the page.
     pub fn live(&self) -> bool {
-        let live = |l: &Layer| !matches!(self.backdrop(l), Backdrop::Picture(_));
+        let live = |l: &Layer| matches!(self.backdrop(l), Backdrop::Live | Backdrop::Clear);
         self.layers.iter().rev().find(|l| l.sheet.is_none()).is_none_or(live) || self.leaving.as_ref().is_some_and(|l| live(&l.0))
     }
 
@@ -823,11 +974,17 @@ impl Ui {
         let area = self.m.area;
         let place = self.layers[l].sheet;
         let mut tree = std::mem::take(&mut self.layers[l].tree);
+        // a page that fills the window by itself, shown as a sheet: only the
+        // paper around it is too much, and that can go
+        if place.is_some() && self.too_high(&mut tree, true) {
+            let mut node = self.arrange(l);
+            let (rim, depth) = self.th.box_of(&node).map_or((0.0, 0.0), |b| (if node.tight { 0.0 } else { b.pad_y }, b.depth));
+            (node.pad.top, node.pad.bottom) = (node.pad.top - rim, node.pad.bottom - rim - depth);
+            tree = Tree::new(node);
+        }
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
-        let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
-        let w = lay.wanted((area.w, area.h)).0;
-        if lay.height(0, if place.is_some() { w } else { area.w }) > area.h + 0.5 {
+        if self.too_high(&mut tree, place.is_some()) {
             let mut node = self.arrange(l);
             let plate = node.plate.take();
             let mut all = column(vec![scroll("all of it", node).height(Len::Fill(1.0))]).fill();
@@ -861,6 +1018,14 @@ impl Ui {
             }
         }
         self.mend(l);
+    }
+
+    /// It needs more height than the window has.
+    fn too_high(&mut self, tree: &mut Tree, sheet: bool) -> bool {
+        let area = self.m.area;
+        let mut lay = Lay { t: tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
+        let w = lay.wanted((area.w, area.h)).0;
+        lay.height(0, if sheet { w } else { area.w }) > area.h + 0.5
     }
 
     fn sheet_at(&self, l: usize, p: Place, w: f32, h: f32) -> Rect {
@@ -1143,11 +1308,49 @@ impl Ui {
         }
     }
 
+    /// Where the page itself says that a push leads (`Node::ways`). Over things
+    /// that cannot be used now it goes on in the same direction.
+    fn led(&self, l: usize, seat: usize, from: Spot, rect: Rect, dir: Dir) -> Option<Spot> {
+        let t = &self.layers[l].tree;
+        let n = DIRS.iter().position(|d| *d == dir)?;
+        let mut at = t.find(from.id)?;
+        for _ in 0..t.items.len() {
+            let to = t.items[at].node.ways[n];
+            if to.is_none() {
+                return None;
+            }
+            if let Some(i) = t.find(to).filter(|i| self.allowed(l, *i, seat)) {
+                return Some(self.enter(l, i, seat, rect)).filter(|s| *s != from);
+            }
+            if let Some(s) = self.named(l, seat, to) {
+                return Some(s).filter(|s| *s != from);
+            }
+            if let Some(b) = self.box_of(l, to) {
+                let all = self.candidates(l, seat, NONE).into_iter().filter(|c| t.is_inside(c.0, b));
+                return focus::nearest(rect, all).map(|i| self.enter(l, i, seat, rect));
+            }
+            // (nobody can go there now: on, the same way)
+            at = t.find(to)?;
+        }
+        None
+    }
+
+    /// What stands in this box of the scene.
+    fn box_of(&self, l: usize, name: Id) -> Option<usize> {
+        self.layers[l].tree.items.iter().find_map(|it| match &it.node.kind {
+            Kind::Scene(s) => it.kids.get(s.at.iter().position(|a| *a == name)?).copied(),
+            _ => None,
+        })
+    }
+
     /// Where a push in this direction leads.
     pub fn neighbour(&self, l: usize, seat: usize, from: Spot, dir: Dir, repeated: bool) -> Option<Spot> {
         let t = &self.layers[l].tree;
         let i = t.find(from.id)?;
         let rect = self.spot_rect(l, from)?;
+        if let Some(to) = self.led(l, seat, from, rect, dir) {
+            return Some(to);
+        }
         let aim = self.seats[seat].aim.filter(|a| a.0 == matches!(dir, Dir::Up | Dir::Down)).map(|a| a.1);
         if let Kind::Rows(r) = &t.items[i].node.kind {
             let (n, cols) = (from.index, t.items[i].cols.max(1));
@@ -1547,8 +1750,10 @@ impl Ui {
                 }
             }
         }
+        // on a scene the house belongs to its board
+        let house = || (0..t.items.len()).rev().find(|i| scene::inside(&t.items[*i].area, (x, y)) && self.allowed(l, *i, seat));
         if near.is_none_or(|n| n.0 > 0.0)
-            && let Some(i) = self.meant(l, seat, x, y)
+            && let Some(i) = self.meant(l, seat, x, y).or_else(|| near.is_none().then(house)?)
         {
             return Some((Spot { id: t.items[i].node.id, index: 0 }, Part::Whole));
         }
@@ -2393,6 +2598,14 @@ impl Ui {
         self.now = now;
         let dt = (now - self.painted_at).clamp(0.0, 0.1) as f32;
         self.painted_at = now;
+        self.dt = if self.rested { dt.min(1.0 / 60.0) } else { dt };
+        let most = files::kept(&self.screen);
+        if self.art.files.pass(now, most) | self.art.tidy(now, most) {
+            self.stir();
+        }
+        for pic in self.art.packed.tidy(self.art.shown.iter(), now, self.screen.touch) {
+            self.art.files.change(files::Change::Remove(pic));
+        }
         self.ready_all();
         let mut again = false;
         for l in 0..self.layers.len() {
@@ -2419,14 +2632,61 @@ impl Ui {
         }
         self.notes.retain(|n| n.until > now);
         let tip = self.tip();
+        // what moves by itself does so a few times a second
+        let tick = (now * scene::PICTURES).floor() as i64;
+        let stirs = self.lively && !self.calm && tick != self.ticked;
+        self.ticked = tick;
+        let dimmed = scene::dusk(self.hour);
+        let stirs = stirs || (dimmed - self.dimmed).abs() > 0.004;
+        if (dimmed - self.dimmed).abs() > 0.004 {
+            // (the next picture has their colours of the evening)
+            self.layers.iter_mut().for_each(|l| l.painted = false);
+        }
+        self.dimmed = if stirs { dimmed } else { self.dimmed };
         let moving = self.leaving.is_some() || self.layers.iter().any(|l| l.enter.is_some());
-        if changed || moving || !self.notes.is_empty() || tip.is_some() || self.tipped {
+        if changed || moving || stirs || self.moves || !self.notes.is_empty() || tip != self.tipped {
+            self.moves = false;
             self.compose(tip);
             changed = true;
+            if !self.art.files.is_empty() {
+                self.art.files.seen(self.out.pictures());
+            }
+            self.art.shown.clear();
+            self.art.shown.extend(self.out.pictures());
+            for (pic, large) in self.art.packed.show(self.art.shown.iter(), now) {
+                self.art.files.change(files::Change::Set(pic, large));
+            }
         }
-        again |= moving || !self.notes.is_empty() || self.tip_soon();
+        again |= moving || self.moves || self.art.files.busy() || !self.notes.is_empty() || self.tip_soon();
         self.fresh = false;
-        Frame { list: &self.out, changed, again }
+        self.rested = !again;
+        let next = match (again, self.lively && !self.calm) {
+            (true, _) => 0.0,
+            (_, true) => ((tick + 1) as f64 / scene::PICTURES - now).max(0.001),
+            _ => f64::INFINITY,
+        };
+        Frame { list: &self.out, changed, again, next }
+    }
+
+    /// Seconds until `paint` has something new to show; 0: now. After `tick`,
+    /// for a program that draws only when it has to.
+    pub fn due(&self) -> f64 {
+        let seen = |l: usize| self.is_seen(l) && (!self.layers[l].painted || self.layers[l].again || self.layers[l].enter.is_some());
+        let near = if self.calm { 0.0 } else { f64::from(self.th.quick) } + 0.05;
+        let now = self.fresh
+            || self.moves
+            || self.leaving.is_some()
+            || !self.notes.is_empty()
+            || self.art.files.busy()
+            || (0..self.layers.len()).any(seen)
+            || self.seats.iter().any(|s| s.used && s.shown && self.now - s.since < near)
+            || (scene::dusk(self.hour) - self.dimmed).abs() > 0.004
+            || self.tip_soon();
+        match (now, self.lively && !self.calm) {
+            (true, _) => 0.0,
+            (_, true) => ((self.ticked + 1) as f64 / scene::PICTURES - self.now).max(0.0),
+            _ => f64::INFINITY,
+        }
     }
 
     /// Windows of a page move on.
@@ -2495,6 +2755,7 @@ impl Ui {
         (p.here, p.held, p.typed, p.help, p.crosses) = (here, held, typed, help, crosses);
         (p.several, p.hint_seat, p.dt, p.calm) = (several, self.hint_seat, dt, self.calm);
         p.typing = (0..MAX_SEATS).any(|s| layer.id == BOARD.at(s));
+        p.dusk = scene::dusk(self.hour);
         p.out.clear();
         p.run(&mut tree);
         let (list, again, texts, unexplained) = (p.out, p.again, p.texts, p.unexplained);
@@ -2563,18 +2824,279 @@ impl Ui {
         self.out.pop();
     }
 
-    fn behind(&mut self, b: &Backdrop, alpha: f32) {
+    /// Seconds in which a picture comes that was read from its file.
+    fn fade(&self) -> f32 {
+        if self.calm { 0.0 } else { 2.0 * self.th.quick }
+    }
+
+    /// What is behind a page is not there yet, not even roughly.
+    fn is_missing(&mut self, b: &Backdrop) -> bool {
+        let names: Vec<String> = match b {
+            Backdrop::Picture(name) => vec![name.clone()],
+            Backdrop::Scene(s) => {
+                let n = s.choose(&self.room()).unwrap_or_else(|| s.nearest(self.m.screen));
+                s.layouts[n].files(self.dimmed).into_iter().map(String::from).collect()
+            }
+            _ => return false,
+        };
+        names.iter().any(|n| self.art.files.has(id(n)) && self.art.look(id(n), self.now, 0.0).is_none())
+    }
+
+    /// A scene, laid over the whole screen, with everything that is lit and
+    /// moves on it. `page`: the one that is on it, unless that goes away.
+    fn stage(&mut self, s: &Rc<Scene>, alpha: f32, page: Option<usize>) {
+        let chosen = s.choose(&self.room());
+        let n = chosen.unwrap_or_else(|| s.nearest(self.m.screen));
+        let Some(l) = s.layouts.get(n) else { return };
+        let (screen, c, evening) = (self.m.screen, l.cover(self.m.screen), self.dimmed);
+        let file = self.art.files.size(id(&l.picture));
+        let of = |r: Rect| l.part_of(Rect::new((r.x - c.x) / c.k, (r.y - c.y) / c.k, r.w / c.k, r.h / c.k), file);
+        let dusk = mixed(WHITE, [l.dusk[0], l.dusk[1], l.dusk[2], 255], evening);
+        self.out.push(State { alpha, ..State::default() });
+        let fade = self.fade();
+        for (i, name) in l.files(evening).into_iter().enumerate() {
+            let over = if i == 0 { 1.0 } else { evening };
+            let tint = if l.evening.is_empty() { dusk } else { WHITE };
+            let Some(seen) = self.art.look(id(name), self.now, fade) else { continue };
+            self.moves |= seen.moves();
+            for (pic, t) in seen.of {
+                self.out.cmds.push(Cmd::Picture { pic, at: screen, part: of(screen), radius: 0.0, tint: faded(tint, t * over) });
+            }
+        }
+        // (nobody waits for them)
+        let lamps = Some(id(&l.lamps)).filter(|_| evening > 0.0 && !l.lamps.is_empty());
+        if let Some(seen) = lamps.and_then(|n| self.art.look(n, self.now, fade)) {
+            self.moves |= seen.moves();
+            for (pic, t) in seen.of {
+                self.out.cmds.push(Cmd::Sprite { pic, at: screen, part: of(screen), tint: faded(WHITE, t * evening), light: true, behind: None });
+            }
+        }
+        if chosen.is_none() {
+            // the usual arrangement lies over it
+            let veil = self.th.veil;
+            self.out.fill(screen, 0.0, veil);
+        } else {
+            self.lit(s, l, c, page);
+            let t = if self.calm { 10.0 } else { (self.now * scene::PICTURES).floor() / scene::PICTURES };
+            let mut all: Vec<(Drawn, Color)> = l.moving(t).into_iter().map(|d| (d, dusk)).collect();
+            self.lively |= !l.moving.is_empty();
+            if let Some(p) = page {
+                self.walkers(p, Some((s, n, c)), &mut all);
+            }
+            all.sort_by(|a, b| a.0.near.total_cmp(&b.0.near));
+            let near = Some(id(&l.near)).filter(|_| !l.near.is_empty());
+            for (d, tint) in all {
+                let at = c.rect(d.at);
+                let behind = near.filter(|_| d.near < 255.0).map(|pic| Behind { pic, part: of(at), near: d.near });
+                self.sprite(&d, at, tint, behind);
+            }
+        }
+        self.out.pop();
+    }
+
+    fn sprite(&mut self, d: &Drawn, at: Rect, tint: Color, behind: Option<Behind>) {
+        if let Some(b) = behind {
+            // (without it nothing would hide what is behind)
+            self.art.look(b.pic, self.now, 0.0);
+        }
+        let Some(seen) = self.art.look(d.picture, self.now, 0.0) else { return };
+        for (pic, t) in seen.of {
+            self.out.cmds.push(Cmd::Sprite { pic, at, part: d.part, tint: faded(tint, t * d.alpha), light: d.light, behind });
+        }
+    }
+
+    /// The places somebody is at or presses, on their way to be lit or back.
+    fn lit(&mut self, s: &Scene, l: &scene::Layout, c: Cover, page: Option<usize>) {
+        for p in l.places.iter().filter(|p| p.lit.is_some() || p.pressed.is_some() || p.locked.is_some()) {
+            let name = id(&p.name);
+            let (mut here, mut down, mut off) = (false, false, false);
+            if let Some(x) = page.map(|p| &self.layers[p]) {
+                off = x.tree.find(name).is_some_and(|i| x.tree.items[i].off);
+                for (seat, who) in self.seats.iter().enumerate().filter(|s| s.1.used) {
+                    here |= who.shown && x.memory.here[seat].is_some_and(|h| h.id == name) && x.owner.is_none_or(|o| o == seat);
+                    down |= who.press.is_some_and(|p| p.page == x.id && p.spot.id == name && !p.done);
+                }
+            }
+            let now = self.lights.entry((id(&s.name), name)).or_default();
+            let step = |v: f32, on: bool, (up, back): (f32, f32)| {
+                let (to, seconds) = if on { (1.0, up) } else { (0.0f32, back) };
+                let by = if self.calm || seconds <= 0.0 { 1.0 } else { self.dt / seconds };
+                if to > v { (v + by).min(to) } else { (v - by).max(to) }
+            };
+            *now = (step(now.0, here, l.fade), step(now.1, down, (0.05, 0.12)));
+            let (light, press) = *now;
+            self.moves |= (light != f32::from(here)) || (press != f32::from(down));
+            for (x, t) in [(&p.locked, f32::from(off)), (&p.lit, light), (&p.pressed, press)] {
+                let Some(x) = x.as_ref().filter(|_| t > 0.0) else { continue };
+                let part = if x.part { l.part_of(x.at, self.art.files.size(id(&l.picture))) } else { Rect::new(0.0, 0.0, 1.0, 1.0) };
+                let d = Drawn { picture: id(&x.picture), at: x.at, part, near: 255.0, alpha: t, light: x.light };
+                self.sprite(&d, c.rect(x.at), WHITE, None);
+            }
+        }
+    }
+
+    /// Who has a marker now.
+    fn marked(&self) -> Vec<usize> {
+        let m = &self.th.marker;
+        if m.picture.is_empty() {
+            return Vec::new();
+        }
+        let all: Vec<usize> = (0..MAX_SEATS).filter(|s| self.seats[*s].used).collect();
+        if all.len() as f32 <= m.people { all } else { vec![if self.seats[self.last].used { self.last } else { all[0] }] }
+    }
+
+    /// The markers of page `l` where they are now: those that stand on the
+    /// scene behind it, or (`None`) those beside what somebody is at.
+    fn walkers(&mut self, l: usize, on: Option<(&Rc<Scene>, usize, Cover)>, all: &mut Vec<(Drawn, Color)>) {
+        let m = self.th.marker.clone();
+        for seat in self.marked() {
+            let Some(spot) = self.layers[l].memory.here[seat] else { continue };
+            let backdrop = self.backdrop(&self.layers[l]);
+            let stands = match &backdrop {
+                Backdrop::Scene(s) => s.choose(&self.room()).and_then(|n| s.layouts[n].place(spot.id)?.stand.map(|p| (n, p))),
+                _ => None,
+            };
+            let place = self.layers[l].memory.item[seat];
+            let to = (self.layers[l].id, if place.is_none() { spot.id.at(spot.index) } else { place });
+            let k = self.m.k;
+            let before = std::mem::take(&mut self.walks[seat]);
+            let mut w = before.clone();
+            let goal: Option<(Option<(Id, usize)>, Point)> = match (on, stands) {
+                (Some((s, n, _)), Some((_, p))) => Some((Some((id(&s.name), n)), p)),
+                (None, None) if m.side != "none" && self.seats[seat].shown => {
+                    self.beside(l, spot, &m).map(|p| (None, (p.0, p.1, 255.0)))
+                }
+                _ => None,
+            };
+            let Some((ground, goal)) = goal else {
+                // it waits where it was, as long as that is the same ground
+                let same = on.is_some_and(|(s, n, _)| before.on == Some((id(&s.name), n)));
+                if same && stands.is_none() && m.side == "none" && !before.way.is_empty() {
+                    self.show_marker(seat, &before, on.map(|o| o.2), &m, all);
+                }
+                self.walks[seat] = before;
+                continue;
+            };
+            let speed = if let Some((.., c)) = on { m.speed * k / c.k } else { m.speed * k };
+            if w.on != ground || w.way.is_empty() || self.calm {
+                w = Walk { on: ground, to, way: vec![goal], since: self.now, seconds: 0.0, heading: (0.0, 1.0) };
+            } else if w.to != to {
+                // the rest of the way it is on, then on from there
+                let t = self.way_of(&w);
+                let (at, _) = scene::along(&w.way, scene::length(&w.way) * t);
+                let mut way = vec![at];
+                if let Some((s, n, _)) = on
+                    && let Some(more) = s.layouts[n].walk(before.to.1, to.1)
+                {
+                    if t < 1.0 {
+                        way.extend(w.way.last());
+                    }
+                    way.extend(more);
+                } else {
+                    way.push(goal);
+                }
+                way.dedup();
+                let seconds = (scene::length(&way) / speed.max(1.0)).min(m.seconds);
+                w = Walk { way, to, since: self.now, seconds, ..w };
+            } else if let Some(end) = w.way.last_mut() {
+                // (what it hangs at may be scrolled)
+                *end = goal;
+            }
+            let (_, d) = scene::along(&w.way, scene::length(&w.way) * self.way_of(&w));
+            if w.way.len() > 1 {
+                w.heading = d;
+            }
+            self.show_marker(seat, &w, on.map(|o| o.2), &m, all);
+            self.walks[seat] = w;
+        }
+    }
+
+    /// How much of its way a marker has gone.
+    fn way_of(&self, w: &Walk) -> f32 {
+        if w.seconds <= 0.0 { 1.0 } else { ((self.now - w.since) as f32 / w.seconds).clamp(0.0, 1.0) }
+    }
+
+    /// Where the middle of a marker hangs beside something, inside the screen.
+    fn beside(&self, l: usize, spot: Spot, m: &Marker) -> Option<(f32, f32)> {
+        let r = self.spot_rect(l, spot)?;
+        let (w, h, gap) = (self.m.px(m.w), self.m.px(m.h), self.m.px(m.gap));
+        let (x, y) = r.center();
+        let (x, y) = match &*m.side {
+            "left" => (r.x - gap - w / 2.0, y),
+            "right" => (r.right() + gap + w / 2.0, y),
+            "above" => (x, r.y - gap - h / 2.0),
+            _ => (x, r.bottom() + gap + h / 2.0),
+        };
+        let s = self.m.screen;
+        Some((x.min(s.right() - w / 2.0).max(s.x + w / 2.0), y.min(s.bottom() - h / 2.0).max(s.y + h / 2.0)))
+    }
+
+    /// The pictures of one marker. On a scene its feet are at the place, on the
+    /// screen its middle.
+    fn show_marker(&mut self, seat: usize, w: &Walk, on: Option<Cover>, m: &Marker, all: &mut Vec<(Drawn, Color)>) {
+        let t = self.way_of(w);
+        // it comes to rest softly
+        let eased = if on.is_some() { t } else { 1.0 - (1.0 - t).powi(3) };
+        let ((x, y, near), _) = scene::along(&w.way, scene::length(&w.way) * eased);
+        let k = on.map_or(1.0, |c| c.k);
+        let (mw, mh) = (self.m.px(m.w) / k, self.m.px(m.h) / k);
+        let (frames, rows) = (m.frames.max(1.0) as usize, m.rows.max(1.0) as usize);
+        let gone = (self.now - w.since) as f32;
+        self.moves |= t < 1.0;
+        let col = if m.swings {
+            // once there it swings out
+            let after = gone - w.seconds;
+            let still = self.calm || w.way.len() < 2 || after > 1.2;
+            self.moves |= !still;
+            let side = if w.heading.0 < 0.0 { 1.0 } else { -1.0 };
+            let far = match still {
+                true => 0.0,
+                false if after < 0.0 => t * side,
+                false => side * (1.0 - after / 1.2).powi(2) * (after * 9.0).cos(),
+            };
+            let middle = (frames - 1) as f32 / 2.0;
+            (middle + far * middle).round().max(0.0) as usize
+        } else if t < 1.0 {
+            (gone * 12.0) as usize % frames
+        } else {
+            0
+        };
+        let row = if rows > 1 { scene::heading(w.heading, rows) } else { 0 };
+        let part = scene::cell(col.min(frames - 1), frames, row, rows);
+        let feet = if on.is_some() { 1.0 } else { 0.5 };
+        let at = Rect::new(x - mw / 2.0, y - mh * feet, mw, mh);
+        let one = |picture: &str, at, part, light| Drawn { picture: id(picture), at, part, near, alpha: 1.0, light };
+        if !m.glow.is_empty() {
+            let d = self.m.px(m.glow_w) / k;
+            let c = at.center();
+            all.push((one(&m.glow, Rect::new(c.0 - d / 2.0, c.1 - d / 2.0, d, d), Rect::new(0.0, 0.0, 1.0, 1.0), true), WHITE));
+        }
+        all.push((one(&m.picture, at, part, false), WHITE));
+        let seat_pic = format!("{}.seat", m.picture);
+        if self.art.known.contains_key(&id(&seat_pic)) || self.art.files.has(id(&seat_pic)) {
+            all.push((one(&seat_pic, at, part, false), self.th.seats[seat % 12]));
+        }
+    }
+
+    fn behind(&mut self, b: &Backdrop, alpha: f32, page: Option<usize>) {
+        if alpha <= 0.0 {
+            return;
+        }
+        if let Backdrop::Scene(s) = b {
+            return self.stage(s, alpha, page);
+        }
         let screen = self.m.screen;
         self.out.push(State { alpha, ..State::default() });
         if let Backdrop::Picture(name) = b {
-            let pic = id(name);
-            if let Some(&(w, h, _)) = self.art.known.get(&pic) {
+            if let Some(seen) = self.art.look(id(name), self.now, self.fade()) {
+                let (w, h) = seen.size;
                 let k = (screen.w / w.max(1.0)).max(screen.h / h.max(1.0));
                 let (pw, ph) = (screen.w / (w * k), screen.h / (h * k));
                 let part = Rect::new((1.0 - pw) / 2.0, (1.0 - ph) / 2.0, pw, ph);
-                self.out.cmds.push(crate::draw::Cmd::Picture { pic, at: screen, part, radius: 0.0, tint: WHITE });
-            } else {
-                self.art.want(pic);
+                self.moves |= seen.moves();
+                for (pic, t) in seen.of {
+                    self.out.cmds.push(Cmd::Picture { pic, at: screen, part, radius: 0.0, tint: faded(WHITE, t) });
+                }
             }
         }
         if *b != Backdrop::Clear {
@@ -2587,20 +3109,31 @@ impl Ui {
     fn compose(&mut self, tip: Option<(Rc<str>, Rect)>) {
         self.out.clear();
         self.floating.clear();
+        self.lively = false;
         let screen = self.m.screen;
         let skin = self.skin.clone();
         let base = self.layers.iter().rposition(|l| l.sheet.is_none());
-        let new = base.map(|b| self.backdrop(&self.layers[b]));
+        let mut new = base.map(|b| self.backdrop(&self.layers[b]));
+        // until it is read, what was there before stays
+        if let Some(b) = &new {
+            if !self.is_missing(b) {
+                self.before = new.clone();
+            } else if self.before.is_some() {
+                new = self.before.clone();
+            }
+        }
         // pages that change, with what is behind them
         let leaving = self.leaving.take();
         if let Some((old, c)) = &leaving {
             let t = self.part_of(c);
             let was = self.backdrop(old);
             if Some(&was) != new.as_ref() {
-                self.behind(&was, 1.0 - t);
+                // a scene covers what was there before
+                let covered = matches!(new, Some(Backdrop::Scene(_)));
+                self.behind(&was, if covered { 1.0 } else { 1.0 - t }, None);
             }
             if let Some(b) = &new {
-                self.behind(b, if *b == was { 1.0 } else { t });
+                self.behind(b, if *b == was { 1.0 } else { t }, base);
             }
             if t < 1.0 {
                 self.out.push(skin.motion(c.go, t, true, c.back, screen));
@@ -2608,7 +3141,7 @@ impl Ui {
                 self.out.pop();
             }
         } else if let Some(b) = &new {
-            self.behind(b, 1.0);
+            self.behind(b, 1.0, base);
         }
         if new != Some(Backdrop::Clear) {
             self.page_plate();
@@ -2635,13 +3168,31 @@ impl Ui {
             self.out.push(state);
             let list = std::mem::take(&mut self.layers[l].list);
             self.out.append(&list);
+            if l + 1 == self.layers.len() && state == State::default() {
+                self.out.places.clone_from(&list.places);
+            }
             self.layers[l].list = list;
             self.out.pop();
         }
+        self.out.hour = self.hour;
+        let (at, on) = (self.focused(self.last), self.layer_of(self.last));
+        self.out.focus = at.and_then(|s| Some((s.id, self.spot_rect(on?, s)?)));
         self.leaving = leaving.filter(|(_, c)| self.part_of(c) < 1.0);
-        self.tipped = tip.is_some();
-        if let Some((text, r)) = tip {
+        if let Some(l) = base.filter(|_| self.th.marker.side != "none") {
+            let mut all = Vec::new();
+            self.walkers(self.layer_of(self.last).filter(|x| *x >= l).unwrap_or(l), None, &mut all);
+            for (d, tint) in all {
+                self.sprite(&d, d.at, tint, None);
+            }
+        }
+        self.tipped.clone_from(&tip);
+        if let Some((text, mut r)) = tip {
             let gap = self.m.px(10.0);
+            if self.several() {
+                // it does not cover who else is there
+                let (up, down) = token_reach(&self.th.token, &self.m, self.seats.iter().filter(|s| s.used).count());
+                r = Rect::new(r.x, r.y - up, r.w, r.h + up + down);
+            }
             let node = column(vec![crate::node::text(&text)]).most(720.0, 0.0).plate(Plate::Bubble);
             // on the side where it covers the least of what can be pressed
             let others: Vec<Rect> = self.layer_of(self.last).map_or(Vec::new(), |l| self.candidates(l, self.last, NONE).into_iter().map(|c| c.1).collect());
@@ -2755,6 +3306,7 @@ impl Ui {
             }
             if let Some(p) = t.items.get(it.parent)
                 && !p.is_window()
+                && it.node.float.is_none()
                 && it.rect.w > 0.0
                 && !p.rect.holds(&it.rect, 1.5)
             {

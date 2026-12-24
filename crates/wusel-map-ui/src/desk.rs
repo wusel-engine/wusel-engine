@@ -1670,13 +1670,14 @@ impl Desk {
         let first = self.renderer.is_none();
         let renderer = self.renderer.get_or_insert_with(|| Renderer::new(d, self.format));
         let mut new = first;
-        for (pic, i) in self.images.drain(..).chain(self.ui.take_pictures()) {
+        for (pic, i) in self.images.drain(..) {
             renderer.set(d, q, pic, i.w, i.h, &i.rgba);
             new = true;
         }
-        let frame = self.ui.paint(self.now);
-        if new || frame.changed || std::mem::take(&mut self.stale) {
-            let list = frame.list.clone();
+        new |= self.ui.paint(self.now).changed;
+        new |= renderer.take_from(d, q, &mut self.ui);
+        if new || std::mem::take(&mut self.stale) {
+            let list = self.ui.paint(self.now).list.clone();
             renderer.prepare(d, q, self.size, &list, self.ui.fonts());
         }
         let marks = self.mini_marks();

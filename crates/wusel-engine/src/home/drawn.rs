@@ -3,26 +3,29 @@
 //! The pictures of a look. The program draws them itself, which takes seconds on a phone, so
 //! they are kept on the disk: until the program is another one, and for this size of the screen.
 //! They come in parts, those of the first page first, and nobody waits for the others.
+//! On the disk they are as the interface wants them, packed: only what is seen is unpacked.
 
-use super::Look;
+use super::{Look, hour};
 use crate::{online, paths, settings};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Mutex, OnceLock};
-use wusel_input::draw::Image;
 use wusel_skin_storybook::Storybook;
-use wusel_ui::{draw::Pic, node::id};
+use wusel_ui::{
+    draw::Pic,
+    files::{self, Large},
+    node::Id,
+    packed::{self, Picture},
+    page::Page,
+    screen::Screen,
+};
 
-type Pictures = Vec<(String, Image)>;
-/// As the card gets them.
-pub type Ready = Vec<(Pic, wusel_ui::render::Ready)>;
+pub type Ready = Vec<(Pic, Picture)>;
 
 /// So many files are kept: three looks or sizes.
 const KEPT: usize = 9;
 /// The first bytes of a file: another number when its form changes.
-const FORM: &[u8; 8] = b"WPICS\0\0\x01";
+const FORM: &[u8; 8] = b"WPICS\0\0\x02";
 /// No picture is wider or higher. (A damaged file shall not ask for all the memory.)
 const LARGEST: u32 = 8192;
 
@@ -30,17 +33,24 @@ const LARGEST: u32 = 8192;
 #[derive(Default)]
 pub struct Drawn {
     pub now: Ready,
+    /// The large ones from files behind the first page.
+    pub first: Vec<(String, Large)>,
     pub later: Option<Receiver<Ready>>,
 }
 
 /// In any thread.
-pub fn begin(chosen: i32, unit: f32) -> Drawn {
+pub fn begin(chosen: i32, screen: Screen) -> Drawn {
+    let unit = screen.unit();
+    let first = std::thread::spawn(move || {
+        let page = Page::new("start", "start", "");
+        files::behind(&*Look::skin(chosen, screen.unit()), &page, &screen, hour())
+    });
     // (whoever is here for the first time is welcomed on the pages of a book)
     let at_once = if settings::first_launch_done() { 1 } else { 2 }.min(parts(chosen));
     let (mut now, mut new) = (Vec::new(), Vec::new());
     for n in 0..at_once {
         let (some, kept) = part(chosen, unit, n, processors());
-        now.extend(ready(&some));
+        now.extend(some.iter().cloned());
         if !kept {
             new.push((n, some));
         }
@@ -54,17 +64,17 @@ pub fn begin(chosen: i32, unit: f32) -> Drawn {
             // (the first page is there now, and shall be quick)
             let (some, kept) = part(chosen, unit, n, processors().div_ceil(2));
             // (nobody may wait for them any more: they are kept all the same)
-            let _ = to.send(ready(&some));
+            let _ = to.send(some.clone());
             if !kept {
                 keep(&file(chosen, unit, n), &some);
             }
         }
     });
-    Drawn { now, later: Some(later) }
+    Drawn { now, first: first.join().unwrap_or_default(), later: Some(later) }
 }
 
 /// All of them at once, for whoever shows this look, too.
-pub fn all(chosen: i32, unit: f32) -> Pictures {
+pub fn all(chosen: i32, unit: f32) -> Ready {
     let one = |n| {
         let (some, kept) = part(chosen, unit, n, processors());
         if !kept {
@@ -73,10 +83,6 @@ pub fn all(chosen: i32, unit: f32) -> Pictures {
         some
     };
     (0..parts(chosen)).flat_map(one).collect()
-}
-
-fn ready(all: &[(String, Image)]) -> Ready {
-    each(all, |(name, i)| (id(name), wusel_ui::render::Ready::new(i.w, i.h, &i.rgba)))
 }
 
 /// How many parts the pictures of a look have.
@@ -96,7 +102,7 @@ fn part_of(name: &str) -> usize {
 }
 
 /// From the disk (then `true`), or drawn.
-fn part(chosen: i32, unit: f32, n: usize, threads: usize) -> (Pictures, bool) {
+fn part(chosen: i32, unit: f32, n: usize, threads: usize) -> (Ready, bool) {
     if let Some(kept) = read(&file(chosen, unit, n)) {
         return (kept, true);
     }
@@ -104,7 +110,7 @@ fn part(chosen: i32, unit: f32, n: usize, threads: usize) -> (Pictures, bool) {
         2 => Storybook::new(unit).some(|name| part_of(name) == n, threads),
         _ => Look::skin(chosen, unit).pictures(),
     };
-    (drawn, false)
+    (packed::all(&drawn, threads.min(8)), false)
 }
 
 fn folder() -> PathBuf {
@@ -129,7 +135,7 @@ fn file(chosen: i32, unit: f32, part: usize) -> PathBuf {
     folder().join(format!("{}{chosen}-{:08x}-{part}.pictures", program(), unit.to_bits()))
 }
 
-fn read(file: &Path) -> Option<Pictures> {
+fn read(file: &Path) -> Option<Ready> {
     let all = unpack(&std::fs::read(file).ok()?);
     if all.is_none() {
         log::warn!("the kept pictures of the menu are damaged and are drawn again");
@@ -138,12 +144,12 @@ fn read(file: &Path) -> Option<Pictures> {
 }
 
 /// Written beside it first: what is half written when the program ends is never read.
-fn keep(file: &Path, all: &[(String, Image)]) {
+fn keep(file: &Path, all: &[(Pic, Picture)]) {
     let write = || -> std::io::Result<()> {
         let dir = file.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;
         let new = file.with_extension(format!("{}.new", std::process::id()));
-        std::fs::write(&new, pack(all)?)?;
+        std::fs::write(&new, pack(all))?;
         std::fs::rename(&new, file)?;
         // those of older versions go, and the oldest sizes
         let mut others: Vec<_> = std::fs::read_dir(dir)?.flatten().filter(|e| e.path() != file).collect();
@@ -171,51 +177,36 @@ fn processors() -> usize {
     std::thread::available_parallelism().map_or(2, |n| n.get())
 }
 
-/// `f` of each, on as many processors as there are, in the order of `all`.
-fn each<T: Sync, R: Send>(all: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
-    let work = || {
-        loop {
-            let n = next.fetch_add(1, Ordering::Relaxed);
-            let Some(x) = all.get(n) else { return };
-            let r = f(x);
-            done.lock().unwrap_or_else(|e| e.into_inner()).push((n, r));
-        }
-    };
-    std::thread::scope(|s| {
-        for _ in 1..processors().min(all.len()).min(8) {
-            s.spawn(work);
-        }
-        work();
-    });
-    let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());
-    done.sort_by_key(|d| d.0);
-    done.into_iter().map(|d| d.1).collect()
-}
-
-/// How many there are; then of each: its name, width, height and its points, packed by
-/// themselves, so that every processor can unpack some. (zlib: with a sum that shows damage.)
-fn pack(all: &[(String, Image)]) -> std::io::Result<Vec<u8>> {
-    let packed = each(all, |(_, i)| {
-        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-        z.write_all(&i.rgba).and_then(|()| z.finish())
-    });
+/// How many there are; then of each its name, its width and height, how many sizes of it, and
+/// each of them with its length. At last a sum that shows damage.
+fn pack(all: &[(Pic, Picture)]) -> Vec<u8> {
     let mut to = FORM.to_vec();
     let number = |to: &mut Vec<u8>, n: usize| to.extend((n as u32).to_le_bytes());
     number(&mut to, all.len());
-    for ((name, i), bytes) in all.iter().zip(packed) {
-        let bytes = bytes?;
-        for n in [name.len(), i.w as usize, i.h as usize, bytes.len()] {
+    for (pic, p) in all {
+        to.extend(pic.0.to_le_bytes());
+        let (w, h) = p.size();
+        for n in [w as usize, h as usize, p.levels().len()] {
             number(&mut to, n);
         }
-        to.extend(name.as_bytes());
-        to.extend(bytes);
+        for l in p.levels() {
+            number(&mut to, l.len());
+            to.extend(l);
+        }
     }
-    Ok(to)
+    let sum = sum(&to);
+    to.extend(sum.to_le_bytes());
+    to
+}
+
+fn sum(of: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(of);
+    crc.sum()
 }
 
 /// Nothing if anything about it is wrong.
-fn unpack(from: &[u8]) -> Option<Pictures> {
+fn unpack(from: &[u8]) -> Option<Ready> {
     fn bytes<'a>(from: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
         let (a, b) = from.split_at_checked(n)?;
         *from = b;
@@ -224,48 +215,48 @@ fn unpack(from: &[u8]) -> Option<Pictures> {
     fn number(from: &mut &[u8]) -> Option<u32> {
         Some(u32::from_le_bytes(bytes(from, 4)?.try_into().ok()?))
     }
-    let from = &mut from.strip_prefix(FORM)?;
-    let count = number(from)?;
-    let mut all = Vec::new();
-    for _ in 0..count {
-        let (name, w, h, long) = (number(from)?, number(from)?, number(from)?, number(from)?);
-        if w > LARGEST || h > LARGEST {
-            return None;
-        }
-        let name = String::from_utf8(bytes(from, name as usize)?.to_vec()).ok()?;
-        all.push((name, w, h, bytes(from, long as usize)?));
-    }
-    if !from.is_empty() {
+    let (all, kept) = from.split_last_chunk::<4>()?;
+    let from = &mut all.strip_prefix(FORM)?;
+    if sum(all) != u32::from_le_bytes(*kept) {
         return None;
     }
-    let points = each(&all, |(_, w, h, packed)| {
-        let size = *w as usize * *h as usize * 4;
-        let mut rgba = Vec::with_capacity(size);
-        // (one more than there may be)
-        let read = flate2::read::ZlibDecoder::new(*packed).take(size as u64 + 1).read_to_end(&mut rgba);
-        (read.is_ok() && rgba.len() == size).then_some(rgba)
-    });
-    all.into_iter().zip(points).map(|((name, w, h, _), rgba)| Some((name, Image { w, h, rgba: rgba? }))).collect()
+    let mut out = Vec::new();
+    for _ in 0..number(from)? {
+        let name = Id(u64::from_le_bytes(bytes(from, 8)?.try_into().ok()?));
+        let (w, h, levels) = (number(from)?, number(from)?, number(from)?);
+        if w > LARGEST || h > LARGEST || levels > 32 {
+            return None;
+        }
+        let mut one = Vec::new();
+        for _ in 0..levels {
+            let long = number(from)?;
+            one.push(bytes(from, long as usize)?.to_vec());
+        }
+        out.push((name, Picture::kept(w, h, one)?));
+    }
+    from.is_empty().then_some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_input::draw::Image;
+    use wusel_ui::node::id;
 
-    fn some() -> Pictures {
-        let image = |w: u32, h: u32| Image { w, h, rgba: (0..w * h * 4).map(|n| (n * 7 % 251) as u8).collect() };
-        vec![("a".into(), image(40, 30)), ("nothing".into(), image(0, 0)), ("ground".into(), image(3, 200))]
+    fn some() -> Ready {
+        let image = |w: u32, h: u32| Picture::new(&Image { w, h, rgba: (0..w * h * 4).map(|n| (n * 7 % 251) as u8).collect() });
+        vec![(id("a"), image(40, 30)), (id("nothing"), image(0, 0)), (id("ground"), image(3, 200))]
     }
 
     #[test]
     fn kept_pictures_come_back() {
-        assert_eq!(unpack(&pack(&some()).unwrap()), Some(some()));
-        assert_eq!(unpack(&pack(&Vec::new()).unwrap()), Some(Vec::new()));
+        assert_eq!(unpack(&pack(&some())), Some(some()));
+        assert_eq!(unpack(&pack(&[])), Some(Vec::new()));
     }
 
     #[test]
     fn half_a_file_and_a_damaged_one_are_nothing() {
-        let good = pack(&some()).unwrap();
+        let good = pack(&some());
         for n in 0..good.len() {
             assert_eq!(unpack(&good[..n]), None, "the first {n} bytes");
         }
@@ -273,10 +264,7 @@ mod tests {
         for n in 0..good.len() {
             let mut bad = good.clone();
             bad[n] ^= 0x55;
-            // (a name may be another one now: then its picture is missing, and that is all)
-            if let Some(all) = unpack(&bad) {
-                assert_eq!(all.len(), 3, "byte {n}");
-            }
+            assert_eq!(unpack(&bad), None, "byte {n}");
         }
     }
 

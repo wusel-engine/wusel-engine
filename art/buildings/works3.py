@@ -64,17 +64,16 @@ def boarded_door(x0, x1, high, mat, wood, y=-1.0, posts_=True):
     boards(((x0, y, 0), (x1, y, 0), (x1, y, high), (x0, y, high)), 4, mat, 1.2)
     if posts_:
         for x in (x0 - 1.4, x1 + 1.4):
-            beam((x, y - 1.2, 0), (x, y - 1.2, high + 1), 3.2, wood)
+            upright((x, y - 1.2, 0), (x, y - 1.2, high + 1), 3.2, wood)
         beam((x0 - 4, y - 1.6, high + 1.6), (x1 + 4, y - 1.6, high + 1.6), 3.4, wood)
 
 
 # ---- makers of ammunition ---------------------------------------------------------------------------------------------
 
 def ammo_roman():
-    """Bolts for the ballista: a joiner's house of stone with red tiles; the bolts lie on trestles before it and stand in a barrel."""
+    """Round stones for the catapult: a mason's house of stone with red tiles; the balls lie in a heap before it, a catapult
+    stands beside the door."""
     walls, clay, ridge, brick, slate, red = rome()
-    pale = material("ash", [(150, 96, 30), (222, 166, 76), (255, 218, 136)], (.7, .7, .06), detail=4, bump=.4)
-    crimson = material("crimson", [(120, 4, 4), (204, 20, 14), (244, 70, 44)], (.5, .5, .5))
     W, D, H, R = 42, 54, 35, 23
     hole = (15, 38, 6, 26)
     a, b = gabled(0, 0, W, D, H, R, walls, clay, ridge, "y", 6, 7, 9, 17,
@@ -87,26 +86,118 @@ def ammo_roman():
         beam((-1.8, y0 - 4, z), (-1.8, y1 + 4, z), 3, M["beam"])
     boarded_door(14, 29, 25, red, M["beam"])
     for x in (-1, W + 1):
-        beam((x, -1.6, 0), (x, -1.6, H), 3.2, M["beam"])
-    beam((-1, D + 1, 0), (-1, D + 1, H), 3.2, M["beam"])
+        upright((x, -.6, 0), (x, -.6, H), 3.2, M["beam"])
+    upright((-1, D + 1, 0), (-1, D + 1, H), 3.2, M["beam"])
     chimney((W / 2 + 9, D * .68, H + R - 12), 20, brick, slate)
     planks((10, -26, 0), M["plank"], 4)
-    # the trestles with the bolts
-    x0, x1 = -28, -9
-    for y in (13, 41):
-        beam((x0 - 2, y, 9), (x1 + 2, y, 9), 3.4, M["beam"])
-        for x in (x0, x1):
-            beam((x - 2, y, 0), (x + 1, y, 9), 3, M["beam"])
-            beam((x, y, 9), (x + (-2 if x == x0 else 2), y, 20), 2.6, M["beam"])
-    for k, n in enumerate((4, 3, 2)):
-        for i in range(n):
-            x = (x0 + x1) / 2 + (i - (n - 1) / 2) * 5.0
-            j = rnd.random() * 3
-            bolt((x, 53 - j, 12 + k * 4.0), (x, 0 - j, 12 + k * 4.0), pale, crimson, 1.4, 10, 3.0, 9)
-    # a barrel full of them beside the door
-    cask((40, -14, 0), 6.4, 15, (M["plank"], M["beam"]), M["iron"])
-    for i, (u, v) in enumerate(((-2.6, -1.6), (2.4, -2.6), (0, 2.6), (3.0, 1.6), (-2.8, 2.2))):
-        bolt((40 + u * .6, -14 + v * .6, 4), (40 + u * 1.8, -14 + v * 1.8, 36 + 3 * (i % 3)), pale, crimson, 1.25, 9, 2.8, 0.1)
+    # the balls: a heap on slabs between timbers, one that comes out of its block
+    balls = material("ballstone", [(84, 84, 76), (156, 156, 142), (236, 234, 216)], (.16, .16, .16), detail=5, bump=.6, contrast=(.2, .8))
+    pave(-37, 9, -5, 47, greystone())
+    for p, q in (((-38, 7), (-38, 49)), ((-4, 7), (-4, 49)), ((-40, 7), (-2, 7))):
+        beam((*p, 2.4), (*q, 2.4), 4.4, M["beam"])
+    heap((-21, 28), 1.6, 12.0, 5.5, balls)
+    catapult((53, -17), balls, [M["plank"], M["beam"]], walls, trim())
+    freshly((-21, -7), balls, 0)
+
+
+def pave(x0, y0, x1, y1, mats, size=8.0):
+    """Flat slabs on the ground."""
+    nx, ny = round((x1 - x0) / size), round((y1 - y0) / size)
+    for i in range(nx):
+        for j in range(ny):
+            if few(.4):
+                box((x0 + (i + .5) * (x1 - x0) / nx, y0 + (j + .5) * (y1 - y0) / ny, 0), (size - .7, size - .7, 1.6), mats[(i * 2 + j) % len(mats)], wear=.6)
+
+
+def heap(at, z, step, r_, mat, rows=3):
+    """Stone balls laid in a pyramid."""
+    r = random.Random(4)
+    for k in range(rows if not framed() else 0):
+        for i in range(rows - k):
+            for j in range(rows - k):
+                m = (rows - k - 1) / 2
+                hewn((at[0] + (i - m) * step, at[1] + (j - m) * step, z + r_ + k * step * .69), r_ + r.random(), mat, 7 * i + 3 * j + 31 * k)
+
+
+def catapult(at, ball, wood, weight, rim):
+    """A frame on the ground, the arm drawn up, a ball in its cup, a box of stones as its weight."""
+    if framed():
+        return
+    x, y = at
+    for v in (8, -8):
+        beam((x - 15, y + v, 3), (x + 15, y + v, 3), 5.6, wood[0])
+        beam((x - 10, y + v, 4), (x, y + v, 25), 4.6, wood[1])
+        beam((x + 10, y + v, 4), (x, y + v, 25), 4.6, wood[1])
+    for u in (-14, 14):
+        beam((x + u, y + 11, 3), (x + u, y - 11, 3), 5, wood[1])
+    stick((x, y + 12, 25), (x, y - 12, 25), 2.6, M["beam"], cut=M["cut"])
+    f, t = Vector((x + 8, y, 14)), Vector((x - 16, y, 45))
+    beam(f, t, 5.4, wood[0])
+    box((x + 9, y, 5), (10, 10, 11), weight[0] if isinstance(weight, (list, tuple)) else weight, .1, .2, 1)
+    lathe(t + Vector((-1, 0, -2)), [(1, 0), (5, 1.4), (6.6, 4), (6.8, 6), (5, 5), (.2, 4.6)], M["beam"], 18, .5)
+    hoop((t.x - 1, t.y), 6.8, t.z + 1.6, .8, rim, 18)
+    hewn(t + Vector((-1, 0, 4.4)), 5.6, ball, 77)
+    for k in (.5, .62, .74):
+        p = f.lerp(t, k)
+        for h in (-1, 0, 1):
+            hoop((p.x, p.y), 3.6, p.z + h, .8, M["rope"], 10)
+
+
+def freshly(at, ball, seed):
+    """A ball that comes out of its block, mallet and chips."""
+    if framed():
+        return
+    r = random.Random(seed)
+    pale_ = material("freshstone", [(120, 112, 90), (212, 200, 168), (255, 250, 224)], (.3, .3, .3), detail=5, bump=.6)
+    x, y = at
+    box((x, y, 0), (15, 15, 8), pale_, .5, 0, 1.6)
+    hewn((x, y, 8.6), 6.6, ball, 95)
+    p = Vector((x + 12, y - 9, 1.6))
+    stick(p, p + Vector((11, 5, 1.4)), 1.3, M["plank"], n=7)
+    stick(p + Vector((9, 0, 2)), p + Vector((12.4, 8, 2.4)), 3, M["cut"], 3, .04, 12)
+    for i in range(12):
+        stone((x - 9 + r.random() * 24, y - 14 + r.random() * 9, .5), 1 + 1.1 * r.random(), pale_, .7, i)
+
+
+def ballista(at, wood, ash, fletch, iron, rim):
+    """A great crossbow on a stand of beams, drawn, with a bolt in its groove; it looks to the left."""
+    if framed():
+        return
+    x, y = at
+    for u in (-13, 13):
+        beam((x + u, y - 13, 3), (x + u, y + 13, 3), 5, wood[1])
+    beam((x - 17, y, 3), (x + 17, y, 3), 5.6, wood[0])
+    for u in (-11, 11):
+        beam((x + u, y, 4), (x + u * .25, y, 23), 4.8, wood[1])
+        for v in (-10, 10):
+            beam((x + u, y + v, 4), (x + u * .5, y, 19), 3.4, wood[1])
+    tail, nose = Vector((x + 20, y, 22)), Vector((x - 21, y, 31))
+    d = (nose - tail).normalized()
+    beam(tail, nose, 5.6, wood[0])
+    up = Vector((d.z, 0, -d.x)) if d.x < 0 else Vector((-d.z, 0, d.x))
+    head = nose - d * 5 + up * 1
+    # two bundles of rope in frames of wood, an arm out of each, the string back to the lock
+    ends = []
+    for v in (-1, 1):
+        q = head + Vector((0, v * 6.4, 0))
+        stick(q - up * 6, q + up * 8, 3.0, M["rope"], n=12)
+        for h in (-7, 8):
+            box(q + up * h - Vector((0, 0, 1.4)), (8.4, 8.4, 3), rim, 0, 0, .2)
+        a, b = q + up * 1, q + Vector((9, v * 17, 2))
+        stick(a, b, 2.2, wood[0], 1.4, n=9)
+        ends.append(b)
+    lock = tail + d * 11 + up * 4
+    for b in ends:
+        stick(b, lock, .7, M["rope"], n=5)
+    box(lock - Vector((0, 0, 2)), (5, 5, 4), iron, 0, 0, .2)
+    bolt(lock - d * 2, nose + d * 9 + up * 4, ash, fletch, 1.6, 10, 3.2, 9)
+    # the winch behind
+    stick(tail + d * 3 + Vector((0, -8, 1)), tail + d * 3 + Vector((0, 8, 1)), 1.7, M["beam"], cut=M["cut"])
+    for v in (-8, 8):
+        for w in (0, math.pi / 2):
+            c = tail + d * 3 + Vector((0, v, 1))
+            e = Vector((math.cos(w + .5), 0, math.sin(w + .5))) * 6
+            stick(c - e, c + e, .9, M["plank"], n=6)
 
 
 def teals():
@@ -233,9 +324,10 @@ def hewn(at, r, mat, seed):
 
 
 def ammo_egypt():
-    """Round stones for the catapult: a stepped house of golden blocks, a walled yard full of balls beside it, a catapult that tries them."""
+    """Bolts for the ballista: a stepped house of golden blocks, a walled yard full of bolts beside it, a ballista that tries them."""
     mats, trim, teeth = egypt()
-    granite = material("ballstone", [(104, 76, 44), (176, 142, 96), (238, 208, 154)], (.16, .16, .16), detail=5, bump=.6, contrast=(.2, .8))
+    pale = material("ash", [(150, 96, 30), (222, 166, 76), (255, 218, 136)], (.7, .7, .06), detail=4, bump=.4)
+    crimson = material("crimson", [(120, 4, 4), (204, 20, 14), (244, 70, 44)], (.5, .5, .5))
     teal = teals()
     bands = [teal[0], trim, teal[2], trim]
     W, D, H, I = 54, 54, 32, 6
@@ -258,42 +350,14 @@ def ammo_egypt():
                 box((x, 40, k * 5), (4.6, 5, min(5, z - k * 5) - .3), mats[0][(i + k) % 2], wear=.6)
         if few(.3):
             box((x, 40, z), (4.8, 6.6, 2.4), trim, 0, 0, .2)
-    r = random.Random(4)
-    rows = 3 if not framed() else 0
-    for k in range(rows):
-        for i in range(rows - k):
-            for j in range(rows - k):
-                e = 12.2
-                hewn((-19 + (i - (rows - k - 1) / 2) * e, 18.5 + (j - (rows - k - 1) / 2) * e, 9 + 5.6 + k * 8.4), 5.5 + r.random(), granite, 7 * i + 3 * j + 31 * k)
-    # the catapult: a frame on the ground, the arm drawn up, a ball in its cup, a box of stones as its weight
-    if not framed():
-        wood = [M["plank"], M["beam"]]
-        for y in (-9, -25):
-            beam((38, y, 3), (68, y, 3), 5.6, wood[0])
-            beam((43, y, 4), (53, y, 25), 4.6, wood[1])
-            beam((63, y, 4), (53, y, 25), 4.6, wood[1])
-        for x in (39, 67):
-            beam((x, -6, 3), (x, -28, 3), 5, wood[1])
-        stick((53, -5, 25), (53, -29, 25), 2.6, M["beam"], cut=M["cut"])
-        f, t = Vector((61, -17, 14)), Vector((37, -17, 45))
-        beam(f, t, 5.4, wood[0])
-        box((62, -17, 5), (10, 10, 11), mats[2], .1, .2, 1)
-        lathe(t + Vector((-1, 0, -2)), [(1, 0), (5, 1.4), (6.6, 4), (6.8, 6), (5, 5), (.2, 4.6)], M["beam"], 18, .5)
-        hoop((t.x - 1, t.y), 6.8, t.z + 1.6, .8, trim, 18)
-        hewn(t + Vector((-1, 0, 4.4)), 5.6, granite, 77)
-        for k in (.5, .62, .74):
-            p = f.lerp(t, k)
-            for h in (-1, 0, 1):
-                hoop((p.x, p.y), 3.6, p.z + h, .8, M["rope"], 10)
-        # a ball that comes out of its block, mallet and chips
-        pale_ = material("freshstone", [(120, 90, 50), (212, 178, 122), (255, 240, 198)], (.3, .3, .3), detail=5, bump=.6)
-        box((-7, -20, 0), (17, 17, 9), pale_, .5, 0, 1.6)
-        hewn((-7, -20, 9.4), 7.4, granite, 95)
-        p = Vector((9, -31, 1.6))
-        stick(p, p + Vector((13, 5, 1.4)), 1.3, wood[0], n=7)
-        stick(p + Vector((10.8, 0, 2)), p + Vector((14.4, 9, 2.4)), 3.3, M["cut"], 3.3, .04, 12)
-        for i in range(16):
-            stone((-19 + r.random() * 28, -36 + r.random() * 13, .5), 1.1 + 1.2 * r.random(), pale_, .7, i)
+    # the bolts on two timbers, crosswise in three rows
+    for y in (9, 30):
+        beam((-35, y, 10.4), (-4, y, 10.4), 3.6, M["beam"])
+    for k, n in enumerate((5, 4, 3)):
+        for i in range(n):
+            x, j = -19.5 + (i - (n - 1) / 2) * 5.8, rnd.random() * 3
+            bolt((x, 40 - j, 14 + k * 4.6), (x, -6 - j, 14 + k * 4.6), pale, crimson, 1.6, 11, 3.4, 10)
+    ballista((52, -21), [M["plank"], M["beam"]], pale, crimson, M["iron"], trim)
 
 
 def footing():

@@ -12,7 +12,7 @@ mod desk;
 #[allow(dead_code)]
 mod words;
 
-use desk::{Blind, Desk, screens};
+use desk::{Desk, Worn, screens};
 use std::{
     rc::Rc,
     time::{Duration, Instant},
@@ -32,7 +32,7 @@ use wusel_ui::{
 const LANGUAGES: [&str; 4] = ["de", "en", "ru", "zh-Hans"];
 
 fn desk(language: &str, screen: Screen) -> Desk {
-    Desk::new(Rc::new(Blind(Storybook::new(screen.unit()))), language, screen)
+    Desk::new(Worn::blind(screen.unit()), language, screen)
 }
 
 /// One size per thread: every page and language.
@@ -213,7 +213,7 @@ fn a_page_takes_less_than_a_millisecond() {
         best
     };
     for kind in app::KINDS {
-        let (plain, best) = (time(Rc::new(Plain::default()), kind), time(Rc::new(Blind(Storybook::new(1.0))), kind));
+        let (plain, best) = (time(Rc::new(Plain::default()), kind), time(Worn::blind(1.0), kind));
         println!("{kind}: {best:.0?}, {plain:.0?} in a skin without anything");
         assert!(best < Duration::from_millis(1).max(plain * 3 / 2), "{kind}: {best:?}");
     }

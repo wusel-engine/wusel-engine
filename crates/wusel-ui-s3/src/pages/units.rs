@@ -88,7 +88,7 @@ fn machines(cx: &Ctx, count: u32, ammo: u32) -> Sheet {
     one(if loads { 0 } else { 34 }, cx.machine_pic(machine.normal, people, guest), count);
     let mut all = vec![(283, Action::Do(Task::HoldPosition), false)];
     if loads {
-        one(65, cx.pic(ammunition.normal), ammo);
+        one(65, cx.ammunition_pic(ammunition, people, guest, false), ammo);
         all.insert(0, (280, Action::Do(Task::CollectAmmunition), false));
     }
     tasks(cx, &mut s, all);

@@ -7,8 +7,9 @@
 use crate::{
     geom::{Rect, Sides},
     node::{Align, Id, Kind, Len, Node, Rows},
+    scene::{Board, part_boards},
     screen::Measures,
-    text::{Fonts, Laid},
+    text::{Fonts, Laid, Style},
     theme::{Plate, Role, Theme},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -19,6 +20,8 @@ pub struct Item {
     pub node: Node,
     pub parent: usize,
     pub kids: Vec<usize>,
+    /// Ornaments, which need no room.
+    pub floats: Vec<usize>,
     pub rect: Rect,
     pub pad: Sides,
     /// Left out: there was no room for its column.
@@ -36,6 +39,8 @@ pub struct Item {
     /// Of windows: the visible part and how large the whole is.
     pub view: Rect,
     pub size: (f32, f32),
+    /// On a scene: what else belongs to it, polygons on the screen.
+    pub area: Vec<(f32, f32)>,
     /// Of open choices: where each option begins, and the end.
     pub parts: Vec<f32>,
     /// Of `Rows`: next to each other, distance of rows, the rows in view.
@@ -130,6 +135,7 @@ impl Tree {
             node,
             parent,
             kids: Vec::with_capacity(kids.len()),
+            floats: Vec::new(),
             rect: Rect::default(),
             pad: Sides::default(),
             gone: false,
@@ -142,6 +148,7 @@ impl Tree {
             laid: None,
             view: Rect::default(),
             size: (0.0, 0.0),
+            area: Vec::new(),
             parts: Vec::new(),
             cols: 1,
             step: (0.0, 0.0),
@@ -151,8 +158,10 @@ impl Tree {
             heights: [(f32::NAN, 0.0); 2],
         });
         for k in kids {
+            let floats = k.float.is_some();
             let j = self.add(k, i);
-            self.items[i].kids.push(j);
+            let it = &mut self.items[i];
+            if floats { it.floats.push(j) } else { it.kids.push(j) }
         }
         i
     }
@@ -160,7 +169,7 @@ impl Tree {
     /// An item and everything in it: they follow each other.
     pub fn inside(&self, i: usize) -> std::ops::RangeInclusive<usize> {
         let mut last = i;
-        while let Some(k) = self.items[last].kids.last() {
+        while let Some(k) = self.items[last].kids.last().max(self.items[last].floats.last()) {
             last = *k;
         }
         i..=last
@@ -256,6 +265,8 @@ pub struct Lay<'a> {
 
 /// A paragraph is not wider than this if nobody asks for it.
 const PARAGRAPH: f32 = 720.0;
+/// How high a line has to be at least, by the size of its letters.
+const TIGHT: f32 = 1.1;
 
 impl Lay<'_> {
     fn kids(&self, i: usize) -> Vec<usize> {
@@ -273,9 +284,10 @@ impl Lay<'_> {
             let it = &self.t.items[i];
             let n = &it.node;
             let mut p = n.pad.scaled(self.m.k);
-            if let Some(s) = n.plate {
-                let l = self.th.look(s);
-                p = p.plus(Sides::of(l.pad_x, l.pad_y).scaled(self.m.k));
+            if let Some(l) = self.th.box_of(n) {
+                if !n.tight {
+                    p = p.plus(Sides::of(l.pad_x, l.pad_y).scaled(self.m.k));
+                }
                 p.bottom += self.m.px(l.depth);
             }
             if n.key.is_some() && !matches!(n.kind, Kind::Choice { .. }) && !self.t.only_sign(i) {
@@ -351,7 +363,7 @@ impl Lay<'_> {
     fn control(&mut self, i: usize) -> (f32, f32) {
         let m = self.m;
         match &self.t.items[i].node.kind {
-            Kind::Switch(_) => (m.px(84.0).max(m.finger), m.px(84.0).max(m.finger)),
+            Kind::Switch(_) => (m.px(self.th.switch.w).max(m.finger), m.px(self.th.switch.w).max(m.finger)),
             Kind::Slider { unit, .. } => {
                 let number = if unit.is_empty() { 0.0 } else { m.px(110.0) };
                 (m.px(170.0) + number, m.px(300.0) + number)
@@ -415,6 +427,7 @@ impl Lay<'_> {
             }
             Kind::Carousel { .. } => m.px(900.0),
             Kind::Places(_) => m.px(600.0),
+            Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
                 let cols = self.columns(i);
                 cols.iter().map(|c| c.1).sum::<f32>() + self.table_rim(i)
@@ -453,11 +466,14 @@ impl Lay<'_> {
                 kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max)
             }
             Kind::Grid { .. } => kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max),
+            Kind::Text(_) if self.t.items[i].node.whole => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let w = if x.lines == 1 { self.fonts.width(&x.text, x.rich, &s) } else { self.fonts.word(&x.text, x.rich, &s) };
-                (w * s.min / s.size).ceil() + 1.0
+                let w = (w * s.min / s.size).ceil() + 1.0;
+                // it moves past if there is less
+                if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
             }
             Kind::Hint { .. } => self.natural_in(i),
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
@@ -468,6 +484,7 @@ impl Lay<'_> {
             Kind::Rows(r) => m.px(if r.card_w > 0.0 { r.card_w } else { 240.0 }),
             Kind::Carousel { .. } => m.px(320.0),
             Kind::Places(_) => m.px(240.0),
+            Kind::Scene(_) => m.area.w,
             Kind::Table(_) => {
                 let cols = self.columns(i);
                 let Kind::Table(c) = &self.t.items[i].node.kind else { return 0.0 };
@@ -624,11 +641,12 @@ impl Lay<'_> {
             Kind::Rows(_) => self.rows_size(i, w).1,
             Kind::Carousel { .. } => m.px(320.0),
             Kind::Places(_) => m.px(260.0),
+            Kind::Scene(_) => m.area.h,
             Kind::Table(_) => {
                 let rows = kids.len().saturating_sub(1).min(2) as f32;
                 (rows + 1.0) * m.target
             }
-            Kind::Switch(_) => m.px(44.0),
+            Kind::Switch(_) => m.px(self.th.switch.h),
             // inside a row it leaves room for the row's edge
             _ if self.t.items[i].target != i => (m.target - self.t.items[self.t.items[i].target].pad.high()).max(m.px(46.0)),
             _ => m.target,
@@ -673,6 +691,29 @@ impl Lay<'_> {
     pub fn place(&mut self, i: usize, at: Rect) {
         let at = at.snapped();
         self.t.items[i].rect = at;
+        self.place_kids(i);
+        for k in self.t.items[i].floats.clone() {
+            let Some(f) = self.t.items[k].node.float else { continue };
+            let (w, h) = (self.t.items[k].node.w, self.t.items[k].node.h);
+            let w = match w {
+                Len::Units(u) => self.m.px(u),
+                Len::Part(p) => at.w * p,
+                Len::Fill(_) => at.w,
+                Len::Fit => self.natural(k),
+            };
+            let h = match h {
+                Len::Units(u) => self.m.px(u),
+                Len::Part(p) => at.h * p,
+                Len::Fill(_) => at.h,
+                Len::Fit => self.height(k, w),
+            };
+            let x = at.x + at.w * f.at.0 - w * f.pin.0 + f.by.0 * self.m.k;
+            let y = at.y + at.h * f.at.1 - h * f.pin.1 + f.by.1 * self.m.k;
+            self.place(k, Rect::new(x, y, w, h));
+        }
+    }
+
+    fn place_kids(&mut self, i: usize) {
         let inner = self.t.items[i].inner();
         let kids = self.kids(i);
         let turned = self.turned(i, inner.w);
@@ -764,10 +805,16 @@ impl Lay<'_> {
             }
             Kind::Table(_) => self.place_table(i, inner),
             Kind::Places(_) => self.place_places(i, inner),
+            Kind::Scene(_) => self.place_scene(i, inner),
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let mut laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, x.lines);
+                if x.lines == 1 && laid.size * TIGHT > inner.h && laid.size > s.min {
+                    // a line lower than the letters are high: smaller letters
+                    let size = (inner.h / TIGHT).floor().clamp(s.min, laid.size);
+                    laid = self.fonts.lay(&x.text, x.rich, &Style { size, ..s }, inner.w, 1);
+                }
                 if x.lines != 1 && laid.h > inner.h + 1.0 {
                     // smaller, until the height is enough as well
                     let mut s = s;
@@ -780,6 +827,7 @@ impl Lay<'_> {
                         laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, lines);
                     }
                 }
+                self.t.items[i].gone |= self.t.items[i].node.whole && (!laid.fits || laid.w > inner.w + 0.5);
                 self.t.items[i].laid = Some(laid);
             }
             Kind::Choice { open, .. } => {
@@ -822,6 +870,8 @@ impl Lay<'_> {
                 // a turned row's children keep their own height
                 Len::Fill(g) if matches!(self.t.items[i].node.kind, Kind::Column) => (h, h, g, most),
                 Len::Part(p) => (inner.h * p, inner.h * p, 0.0, most),
+                // a window is as high as what is in it, and lower where others need the room
+                Len::Fit if matches!(n.kind, Kind::Scroll { across: false }) => (h.min(2.0 * self.m.target), h, 0.0, most),
                 _ => (h, h, 0.0, most),
             });
             ws.push(w);
@@ -989,6 +1039,44 @@ impl Lay<'_> {
         }
         let it = &mut self.t.items[i];
         (it.view, it.size) = (inner, size);
+    }
+}
+
+impl Lay<'_> {
+    fn place_scene(&mut self, i: usize, inner: Rect) {
+        let Kind::Scene(set) = &self.t.items[i].node.kind else { return };
+        let set = set.clone();
+        let Some(l) = set.scene.layouts.get(set.layout) else { return };
+        let c = l.cover(self.m.screen);
+        let (mut boards, mut whose, mut fixed) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, name) in self.kids(i).into_iter().zip(&set.at) {
+            let shown = l.places.iter().find(|p| crate::node::id(&p.name).at(1) == *name).and_then(|p| p.shows);
+            if let Some(r) = shown.or_else(|| l.room_for(*name)) {
+                let at = c.rect(r).cut(&inner).snapped();
+                if shown.is_none() {
+                    fixed.push(at);
+                }
+                self.place(k, at);
+                continue;
+            }
+            let Some((p, at)) = l.place(*name).and_then(|p| Some((p, p.at?))) else { continue };
+            let most = if p.most > 0.0 { self.m.px(p.most) } else { inner.w * 0.6 };
+            let w = self.natural(k).min(most).max(self.least(k).min(inner.w));
+            let h = self.height(k, w).min(inner.h);
+            let (x, y) = c.point(at);
+            let away = |e: usize| p.line.map_or((0.0, 0.0), |l| ((l[e].0 - at.0) * c.k, (l[e].1 - at.1) * c.k));
+            boards.push(Board { at: Rect::new(x - p.pin.0 * w, y - p.pin.1 * h, w, h), line: [away(0), away(1)] });
+            whose.push(k);
+            let shows = p.shows.filter(|_| p.area.is_empty()).map(|r| vec![(r.x, r.y), (r.right(), r.y), (r.right(), r.bottom()), (r.x, r.bottom())]);
+            let area = shows.unwrap_or_else(|| p.area.clone()).into_iter().map(|a| c.point(a)).collect();
+            if let Some(j) = self.t.inside(k).find(|j| self.t.items[*j].node.press || is_control(&self.t.items[*j].node.kind)) {
+                self.t.items[j].area = area;
+            }
+        }
+        part_boards(&mut boards, &fixed, inner, self.m.px(8.0));
+        for (k, b) in whose.into_iter().zip(boards) {
+            self.place(k, b.at);
+        }
     }
 }
 

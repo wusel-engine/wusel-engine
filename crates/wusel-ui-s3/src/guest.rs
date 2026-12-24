@@ -25,7 +25,8 @@ type Name = &'static str;
 
 struct Data {
     like: People,
-    /// What it builds and those do not, with the people whose pictures show it.
+    /// What it builds and those do not, with the people whose pictures show it. Where that people
+    /// did not build it either, the picture is a drawing of our own.
     more: &'static [(Building, People)],
     /// What those build and it does not.
     less: &'static [Building],
@@ -46,7 +47,7 @@ const HALL: Name = "Kriegsmaschinenbauer|War machine workshop|Officina di macchi
 
 static VIKING: Data = Data {
     like: People::Amazon,
-    more: &[(Building::CharcoalBurner, People::Roman)],
+    more: &[(Building::CharcoalBurner, People::Amazon)],
     less: &[Building::Gemsmine, Building::Laboratory, Building::Sulfurmine],
     buildings: &[],
     makes: &[Good::Mead, Good::Honey],
@@ -79,7 +80,7 @@ static MAYAN: Data = Data {
 
 static TROJAN: Data = Data {
     like: People::Egyptian,
-    more: &[(Building::RiceFarm, People::Asian), (Building::Sulfurmine, People::Asian)],
+    more: &[(Building::RiceFarm, People::Asian), (Building::Sulfurmine, People::Egyptian)],
     less: &[Building::Gemsmine],
     buildings: &[
         (Building::RiceFarm, "Sonnenblumenfarm|Sunflower farm|Piantagione di girasoli|Plantation de tournesols|Plantacja słoneczników|Plantación de girasoles|해바라기 농장|ヒマワリ畑"),
@@ -229,7 +230,7 @@ mod tests {
 
     #[test]
     fn what_they_have() {
-        assert_eq!(Guest::Viking.whose(Building::CharcoalBurner), Some(People::Roman));
+        assert_eq!(Guest::Viking.whose(Building::CharcoalBurner), Some(People::Amazon));
         assert_eq!(Guest::Viking.whose(Building::Laboratory), None);
         assert_eq!(Guest::Trojan.whose(Building::RiceFarm), Some(People::Asian));
         assert_eq!(Guest::Trojan.whose(Building::Brewery), Some(People::Egyptian));

@@ -44,7 +44,9 @@ fn fs(i: VsOut) -> @location(0) vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     if (i.layer == ORDINARY) {
-        let c = textureSampleGrad(tex, samp, i.uv, dx, dy) * i.tint;
+        // (a page may not have all its rows yet, see `Atlas`)
+        let k = 4096.0 / vec2<f32>(textureDimensions(tex));
+        let c = textureSampleGrad(tex, samp, i.uv * k, dx * k, dy * k) * i.tint;
         if (c.a <= 0.0) { discard; }
         return c;
     }

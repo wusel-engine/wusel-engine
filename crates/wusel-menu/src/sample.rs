@@ -94,13 +94,13 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("stat-work-time", "Time for one round of work", "Zeit für einen Arbeitsgang"),
 ];
 
-/// The texts of this crate and of the client above; `de` or English.
+/// The texts of this crate and of the client above, for which there are only `de` and English.
 pub fn say(language: &str) -> Say {
     let de = language == "de";
-    let own = if de { words::GERMAN } else { words::ENGLISH };
+    let own = if de { words::GERMAN } else { words::OTHERS.iter().find(|o| o.0 == language).map_or(words::ENGLISH, |o| o.1) };
     let mut all: HashMap<&str, &str> = words::lines(own).collect();
     all.extend(TEXTS.iter().map(|t| (t.0, if de { t.2 } else { t.1 })));
-    let of = if de { "de" } else { "en" };
+    let of = wusel_catalog::messages::CATALOGS.iter().map(|c| c.0).find(|c| *c == language).unwrap_or("en");
     Rc::new(move |key, with| match all.get(key) {
         Some(t) => Some(words::fill(t, with)),
         None => {
@@ -647,10 +647,64 @@ pub fn room_world() -> World {
         address: Some("192.0.2.7:47625".into()),
         chat: vec![("Bruno".into(), "Hello! Give me a minute.".into()), ("Clara with a rather long name".into(), "Which tribe do you take?".into())],
         may_chat: true,
+        ..Lobby::default()
     };
     w.setup = Some(s);
     w
 }
+
+/// Names of people, for pictures.
+pub const PEOPLE: [&str; 16] =
+    ["Anna", "Bruno", "Chiara", "Dimitri", "Élodie", "Finn", "Greta", "Haruto", "Иван", "Jasper", "Kata Szabó", "小明", "Ben", "Lisa", "Tom", "Mia"];
+
+/// So many people at this screen and so many other machines, for the area of the start page and the
+/// page `people`; `name` says what the `n`th is called. Machines have one to three people and are
+/// in all states; a guest's host is choosing something else.
+pub fn party(here: usize, houses: u32, name: impl Fn(usize) -> String) -> World {
+    const DEVICES: [Device; 3] = [Device::Mouse, Device::Controller, Device::Touch];
+    let mut w = empty();
+    w.can = Can { people: 12, public: true, ..Can::default() };
+    w.games = vec![GameFiles { tag: "s4".into(), folder: Some("/games/settlers4".into()), ..GameFiles::default() }];
+    w.people = (0..here).map(|n| Local { seat: n, name: name(n), device: if here == 1 { Device::Mouse } else { DEVICES[n.min(1)] } }).collect();
+    if houses == 0 {
+        return w;
+    }
+    let mut s = setup(&map(4));
+    let host = houses > 1;
+    let own = if host { 0 } else { 1 };
+    s.machines = vec![wusel_match::setup::Machine { number: 0, name: name(0), games: vec![GameId::S4], memory: 0 }];
+    s.people.clear();
+    let join = |s: &mut Setup, machine: u32, local: usize, name: String, device: Device| {
+        s.apply(machine, Wish::Join { local: local as u8, name, device });
+    };
+    for n in 0..=houses {
+        if n > 0 {
+            s.machines.push(wusel_match::setup::Machine { number: n, name: name(n as usize + 11), games: vec![GameId::S4], memory: 0 });
+        }
+        let people = if n == own { here } else { 1 + n as usize % 3 };
+        for p in 0..people {
+            let name = if n == own { name(p) } else { name(n as usize + 11 + p) };
+            join(&mut s, n, p, name, DEVICES[(n as usize + p) % 3]);
+        }
+    }
+    for p in s.people.iter_mut().filter(|p| p.machine % 5 == 4) {
+        p.ready = true;
+    }
+    w.machine = own;
+    let stands = [Stand::There, Stand::Loading, Stand::Away, Stand::Lost, Stand::There];
+    w.lobby = Lobby {
+        door: Door::Public,
+        code: Some("K7PQ".into()),
+        stands: (0..=houses).filter(|n| *n != own).map(|n| (n, stands[n as usize % 5])).collect(),
+        chooses: true,
+        ..Lobby::default()
+    };
+    w.setup = Some(s);
+    w
+}
+
+/// Numbers of people here and of other machines to try with [`party`].
+pub const PARTIES: ([usize; 6], [u32; 4]) = ([1, 2, 4, 5, 8, 12], [0, 1, 3, 30]);
 
 /// A match of a hundred on a map that is repeated, in teams of all sizes, and what the page
 /// after it says.

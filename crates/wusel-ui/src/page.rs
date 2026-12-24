@@ -9,6 +9,7 @@ use crate::{
     node::{Column, Id, Node, Sign},
     screen::Room,
 };
+pub use crate::party::{Guest, House, Party, Stand};
 use std::rc::Rc;
 use wusel_input::{action::Action, icon::Icon, kind::PadKind};
 
@@ -27,6 +28,9 @@ pub struct Page {
     pub hints: Vec<(Action, Rc<str>)>,
     /// Where the focus begins, if no item says so.
     pub first: Id,
+    /// The game and tribe somebody played last, such as `s4-1` for the Vikings;
+    /// empty: nothing yet. For skins that show it.
+    pub folk: Rc<str>,
 }
 
 /// The id of the button that leads back.
@@ -54,6 +58,8 @@ pub enum Body {
     Options(Rc<[Entry]>),
     Search { id: Id, text: Rc<str>, hint: Rc<str> },
     People(People),
+    /// Everybody who plays together, as an area that opens the page with them.
+    Party(Party),
     Story { title: Rc<str>, text: Rc<str>, pic: Option<Pic> },
     /// Room for the help of what somebody is at, in lines.
     Explain(u16),
@@ -156,7 +162,22 @@ pub struct Person {
     pub id: Id,
     /// Whose place at this screen it is.
     pub seat: Option<usize>,
+    pub who: Who,
     pub cells: Vec<Cell>,
+}
+
+/// What a row of people is about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Who {
+    /// Somebody at this screen, or a place of the match.
+    #[default]
+    Here,
+    /// A place at this screen nobody has.
+    Free,
+    /// Another machine: those at it follow.
+    House(Stand),
+    /// Somebody there.
+    Afar,
 }
 
 #[derive(Clone)]

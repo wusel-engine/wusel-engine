@@ -33,6 +33,9 @@ impl Gpu {
                 // for finer pictures (fine.rs), where the card has it
                 required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
                 required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+                // (otherwise it takes 200 MB before there is anything, and more in such steps; and
+                // with `MemoryUsage` still 64 MB for the next small picture)
+                memory_hints: wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 8 << 20..16 << 20 },
                 ..Default::default()
             }))?;
         Ok(Self {

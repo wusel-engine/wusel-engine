@@ -271,6 +271,7 @@ impl<'a> Reader<'a> {
             let p = pos.plus(o);
             self.g.inside(p)
                 && !self.g.is_protected(p)
+                && !self.g.is_blocked(p)
                 && self.partition_at(p) == home
                 // goods lie in the way until somebody needs them
                 && self.stacks_at(p).next().is_none()
@@ -629,6 +630,9 @@ impl World<'_> {
         }
         b.work_center = center;
         b.cannot_work = false;
+        if let Some(worker) = b.worker {
+            crate::movable::worker::forget_vain_searches(self, worker);
+        }
         true
     }
 

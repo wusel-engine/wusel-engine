@@ -3,7 +3,12 @@
 //! devices: what a real program does every frame, for the pictures and tests.
 
 use super::{app::App, words};
-use std::{borrow::Cow, rc::Rc};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    rc::Rc,
+    sync::{Arc, Mutex},
+};
 use wusel_skin_storybook::{Storybook, land};
 use wusel_input::{
     action::Actions,
@@ -38,26 +43,36 @@ fn load_fonts() -> Fonts {
     f
 }
 
-/// Tells the pages how large the skin's pictures are. They are drawn once for
-/// every size of screen.
-pub fn sizes(ui: &mut Ui, screen: Screen) {
-    type Sizes = std::collections::HashMap<u32, std::sync::Arc<Vec<(String, u32, u32)>>>;
-    static KEPT: std::sync::Mutex<Option<Sizes>> = std::sync::Mutex::new(None);
-    let key = screen.unit().to_bits();
-    let known = KEPT.lock().unwrap().get_or_insert_default().get(&key).cloned();
-    let known = known.unwrap_or_else(|| {
-        let made = Storybook::new(screen.unit()).pictures().into_iter().map(|(name, i)| (name, i.w, i.h)).collect();
-        KEPT.lock().unwrap().get_or_insert_default().entry(key).or_insert_with(|| std::sync::Arc::new(made)).clone()
-    });
-    for (name, w, h) in known.iter() {
-        ui.picture(id(name), *w as f32, *h as f32);
+type Pictures = Arc<Vec<(String, Image)>>;
+
+/// The skin with pictures that are drawn once for every size of screen.
+pub struct Worn(Storybook, Pictures);
+
+impl Worn {
+    /// To be seen. Keep `pictures` (of the same unit) for the next one.
+    #[allow(dead_code)]
+    pub fn seen(unit: f32, pictures: &mut Option<(f32, Pictures)>) -> Rc<dyn Skin> {
+        let skin = Storybook::new(unit);
+        if pictures.as_ref().is_none_or(|p| p.0 != unit) {
+            *pictures = Some((unit, Arc::new(skin.pictures())));
+        }
+        Rc::new(Worn(skin, pictures.as_ref().expect("made just now").1.clone()))
+    }
+
+    /// Nobody looks: only how large its pictures are.
+    pub fn blind(unit: f32) -> Rc<dyn Skin> {
+        static KEPT: Mutex<BTreeMap<u32, Pictures>> = Mutex::new(BTreeMap::new());
+        let skin = Storybook::new(unit);
+        let known = KEPT.lock().unwrap().get(&unit.to_bits()).cloned();
+        let known = known.unwrap_or_else(|| {
+            let made = skin.pictures().into_iter().map(|(name, i)| (name, Image { rgba: Vec::new(), ..i })).collect();
+            KEPT.lock().unwrap().entry(unit.to_bits()).or_insert_with(|| Arc::new(made)).clone()
+        });
+        Rc::new(Worn(skin, known))
     }
 }
 
-/// The skin without the work of drawing its pictures: nobody looks.
-pub struct Blind(pub Storybook);
-
-impl Skin for Blind {
+impl Skin for Worn {
     fn theme(&self) -> &wusel_ui::theme::Theme {
         self.0.theme()
     }
@@ -72,6 +87,9 @@ impl Skin for Blind {
     }
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
         self.0.fonts()
+    }
+    fn pictures(&self) -> Vec<(String, Image)> {
+        self.1.to_vec()
     }
 }
 
@@ -109,7 +127,6 @@ impl Desk {
     pub fn new(skin: Rc<dyn Skin>, language: &str, screen: Screen) -> Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         let mut ui = Ui::new(skin, FONTS.with(|f| f.clone()), screen);
-        sizes(&mut ui, screen);
         ui.language = language.into();
         let app = App::new(language);
         ui.done_word = app.words.get("settings-ok").into();

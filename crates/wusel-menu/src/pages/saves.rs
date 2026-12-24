@@ -103,7 +103,7 @@ impl Menu {
         let (l, items) = (&self.at.saves, self.save_items());
         let mut p = self.list_page("saves", l, &items, |t| self.world.saves.iter().any(|s| of_game(&s.games, t)), self.world.saves.len());
         if let Some(s) = self.seen_row(&items, l).and_then(|n| self.save_named(&n)) {
-            // (those of Settlers IV do not say how long)
+            // (those of Settlers IV made by 0.5.0 and older do not say how long)
             let time = if s.seconds > 0 { self.tw("played", &[("time", &clock(s.seconds))]) } else { String::new() };
             let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), time];
             for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere")] {
@@ -206,10 +206,10 @@ impl Menu {
         match what {
             "" | "load" if !s.elsewhere => match s.broken {
                 Some(why) => self.error(ui, &why),
-                None => self.out(Out::Load(s.id)),
+                None => self.out_alone(ui, Out::Load(s.id)),
             },
             "" | "download" if s.elsewhere => self.out(Out::FetchSave(s.id)),
-            "host" => self.out(Out::HostSave(s.id)),
+            "host" => self.out_alone(ui, Out::HostSave(s.id)),
             "rename" => self.rename(ui, "save", &s.id, &s.name),
             "delete" => self.ask_delete(ui, &s.name, Then::Do(vec![Out::DeleteSave(s.id)])),
             _ => {}
@@ -219,7 +219,7 @@ impl Menu {
     fn with_replay(&mut self, ui: &mut Ui, items: &Items, what: &str) {
         let Some(r) = self.chosen_row(items, &self.at.replays).and_then(|n| self.replay_named(&n)).cloned() else { return };
         match what {
-            "" | "watch" => self.out(Out::WatchReplay(r.id)),
+            "" | "watch" => self.out_alone(ui, Out::WatchReplay(r.id)),
             "keep" => {
                 if let Some(x) = self.world.replays.iter_mut().find(|x| x.id == r.id) {
                     x.kept = !r.kept;

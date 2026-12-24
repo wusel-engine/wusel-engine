@@ -20,6 +20,7 @@
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
 //! | `look <x> <y> <zoom>` | on the land: at which part of it, from 0 to 1; the zoom 1 shows all of it |
+//! | `memory` | how much there is of it, and what for |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
@@ -66,11 +67,17 @@ impl On {
 pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let steps = || script.split(';').map(str::trim).filter(|s| !s.is_empty());
+    // (not two of them after each other)
+    let phone = steps().next().and_then(|s| s.strip_prefix("phone "));
+    if let Some(n) = phone {
+        super::folders::set_density(n.trim().parse()?);
+    }
     let mut h = Home::new(&gpu, format, size, false)?;
     let mut begun = Vec::new();
     let mut played = None;
     let mut seat = 0;
-    for step in script.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    for step in steps().skip(usize::from(phone.is_some())) {
         let (what, rest) = step.split_once(' ').unwrap_or((step, ""));
         let rest = rest.trim();
         let (first, second) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -160,6 +167,12 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 }
             }
             "check" => check(&mut h, size, &mut begun, rest)?,
+            "memory" => {
+                let (m, (letters, large)) = (h.ui.memory(), h.paint.pages());
+                let mb = |b: usize| b >> 20;
+                println!("{}", crate::memory::report(&gpu));
+                println!("the pages: {} MB drawn, {} packed, {} large ones, {} maps, {} letters and small ones; {large} pictures; {} letters read", mb(m.drawn), mb(m.packed), mb(m.large), mb(m.lent), mb(letters), m.letters);
+            }
             "times" => times(&mut h, &gpu, format, size, rest.parse()?)?,
             "play" => {
                 if begun.is_empty() {
