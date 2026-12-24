@@ -70,6 +70,9 @@ KINDS += ["ClayPit", "Beekeeper", "CoalBurner", "SewingRoom", "BerryFarm", "Coll
 KINDS += ["Cook", "GoldSmelter", "StoneWorkshop"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
+# What lies on the land, with the number of stages, in the order of `land::Thing` (land2.py).
+LAND = dict(blackroot=5, cassava=5, cocoa=4, pond=3, dike=1, blueberry=4, currantblack=4, currantred=4, hackberry=4, juniper=4, raspberry=4,
+            seabuckthorn=4, stinktree=4, strawberry=4)
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
 
 PLACES = ["door", "takes", "gives", "works"]        # of a ground plan
@@ -254,6 +257,25 @@ def fields(src):
         f.write("\n")
 
 
+def land(src):
+    """Plants, ponds and dikes on the land, and the table of them."""
+    folder, about = f"{CRATE}/pictures/land", {}
+    os.makedirs(folder, exist_ok=True)
+    for name in [f"{thing}{stage}" for thing, stages in LAND.items() for stage in range(stages)]:
+        with open(f"{src}/{name}.json") as f:
+            about[name] = json.load(f)
+        for what in ("", "-shadow"):
+            im, extra = small(Image.open(f"{src}/{name}{what}.png"))
+            im.save(f"{folder}/{name}{what}.png", optimize=True, **extra)
+    rows = "".join("    &[\n" + "".join(
+        f"        Picture::new(include_bytes!(\"../pictures/land/{thing}{stage}{what}.png\"), "
+        f"[{', '.join(map(str, about[f'{thing}{stage}'][key]))}], {str(bool(what)).lower()}),\n"
+        for stage in range(stages) for what, key in (("", "plant"), ("-shadow", "shadow"))) + "    ],\n" for thing, stages in LAND.items())
+    with open(f"{CRATE}/src/land_table.rs", "w") as f:
+        f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\nuse crate::Picture;\n\n"
+                f"/// For each thing its stages, each with its shadow.\n#[rustfmt::skip]\npub static LAND: [&[Picture]; {len(LAND)}] = [\n{rows}];\n")
+
+
 def rust(kind):
     return re.sub(r"^Ornament(\d+)$", r"Ornament(\1)", kind)
 
@@ -305,4 +327,7 @@ if __name__ == "__main__":
     if src != "-" and (names and "fields" in names or not names and glob.glob(f"{src}/field-*-ripe.png")):
         fields(src)
         print("fields")
+    if src != "-" and (names and "land" in names or not names and os.path.exists(f"{src}/blackroot0.png")):
+        land(src)
+        print("land")
     table()

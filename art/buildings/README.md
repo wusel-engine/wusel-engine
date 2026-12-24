@@ -17,6 +17,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `amazon2.py` | What the Amazons of Widelands need, among the Nubians of The Settlers II: charcoal kilns, gardening centre, training camp, gathering hall, tailor, rope weaver, fortress, market, initiation site, cocoa farm, scout's tower, cassava farm, smokery, liana cutter, garden of rare trees, their cutter, ferry yard, gamekeeper, cook, chocolate brewery, gold furnace, stone workshop, observation tower and treetop sentry |
 | `atlantean2.py` | What the Atlanteans of Widelands need, among the Japanese of The Settlers II: market, barracks, blackroot farm, charcoal kiln, ferry yard, fish breeder, gold spinning mill, scout's house, smokery, spider farm, weaving mill, armour smithy, labyrinth and dungeon, the two training sites, guard hall and high tower. Roofs that hang through come from `roof`, walls with posts and a roof from `house` |
 | `frisian2.py` | What the Frisians of Widelands need, among the Vikings of The Settlers II, with walls of brick: outpost, clay pit, smokery, beekeeper, charcoal burner, sewing room, aqua farm, berry farm, collector, dike builder, honey bread bakery, recycling centre, tailor, tower and wooden tower. Gables with steps come from `steps` |
+| `land2.py` | What grows and lies on the land of Widelands, in the manner of The Settlers II: fields of blackroot and cassava, cocoa trees, ponds, a dike and nine kinds of berry bushes, each in all its stages |
 | `stage.py`, `hunter3.py`, `finish.py` | The hunter's hut for the Romans of The Settlers III: modelled and rendered with Blender, then made small |
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
@@ -41,6 +42,7 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     python3 amazon2.py OUT
     python3 atlantean2.py OUT
     python3 frisian2.py OUT
+    python3 land2.py OUT                                          # or with names: cocoa pond ...; `pack.py OUT land` packs them
     blender -b --python hunter3.py -- OUT house 4 40
     blender -b --python hunter3.py -- OUT frame 4 40
     python3 finish.py OUT/hunter3-house-x4.png OUT/hunter3-house-shadow.npy OUT/hunter3-house 4 1.1
@@ -122,6 +124,11 @@ all 14 names, a judge put every name to the right picture.
 Those of `frisian2.py` among the Vikings' houses: tower, tailor, charcoal burner, berry farm and honey bread bakery 1.0, wooden tower,
 beekeeper, collector and recycling centre 1.7, smokery, dike builder and sewing room 2.0, clay pit and aqua farm 2.7, outpost 3.3. Shown all
 15 pictures and all 15 names, a judge put every name to the right picture.
+
+The things of `land2.py`, when ripe, each among eleven fields, bushes, rushes, cactuses and young trees of The Settlers II, three judges:
+pond 1.3, raspberries 1.7, dike and sea buckthorn 2.7, cocoa tree 3.7, blueberries and blackcurrants 4.7, redcurrants 5.7, hackberries, juniper
+and stink trees 7.3, strawberries, blackroot and cassava 7.7. Judges put flat plants behind trees: on the same sheets the game's own trees came
+to 2.9, its bushes and rushes to 7.8, its fields to 9.2. Shown 17 pictures and their names, a judge put every name to the right picture.
 
 `iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 
