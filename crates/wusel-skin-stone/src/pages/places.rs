@@ -203,7 +203,11 @@ impl Build<'_> {
         }
         let mut inside = column(inside).gap(4.0);
         inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
-        let seats = scroll(table.id, inside).width(Len::Fill(1.0));
+        let seats = match self.page.part(slot) {
+            // a crowd stands in a list, not on chairs
+            Some(b) if here.len() > CROWD && room > LINE => self.part(slot, b),
+            _ => scroll(table.id, inside),
+        }.width(Len::Fill(1.0));
         let mut body = vec![match below {
             Some(rules) => column(vec![seats.height(Len::Units(taken)), rules]).gap(8.0).width(Len::Fill(1.0)).tall(),
             None => seats.tall(),
@@ -337,6 +341,10 @@ impl Build<'_> {
                 Some(head) => sized(&format!("medal.{head}.lit"), d, d),
                 None => die(d * 0.84),
             }.anchor(0.5, 0.5));
+        } else if matches!(s.who, Some(Cell::Press { .. })) {
+            // a place for somebody
+            let disc = tinted(sized("coin", d * 0.8, d * 0.8), [0xd6, 0xc4, 0x9a, 255]).anchor(0.5, 0.5);
+            face.extend([disc, sign(Sign::Plus, d * 0.4).tone(Tone::Note).anchor(0.5, 0.5)]);
         }
         // (its number at the shoulder, not over the face)
         face.push(coin(&s.number.to_string(), s.color, 42.0).anchor(0.0, 1.0));
@@ -391,7 +399,11 @@ impl Build<'_> {
 /// A map with its names beside it.
 const MAP_LOW: f32 = 180.0;
 /// Units of a place's card that are not for the name: the head, and what is around both.
-const SEAT_REST: f32 = 226.0;
+const SEAT_REST: f32 = 244.0;
+/// More places than anybody looks at one by one.
+const CROWD: usize = 20;
+/// Units one line of that list needs.
+const LINE: f32 = 800.0;
 const FREE_NAME: f32 = 0.62;
 
 /// The same for all cards of a row.

@@ -178,6 +178,9 @@ impl Build<'_> {
     /// of this height, for a hall that ends below its reliefs.
     fn building(&self, p: &Parts, g: Plan, hall: Plan, all: (f32, f32), plates: Option<f32>) -> Vec<Node> {
         let mut kids = Vec::new();
+        // whatever goes on out there is seen through the arch
+        let way = g.of(156.0, 280.0, 516.0, 662.0);
+        self.skin.gate.set(Some(((way.0 + way.2 / 2.0) / all.0, (way.1 + way.3 / 2.0) / all.1)));
         let (x0, y0, x1, y1) = self.drawn("hall");
         kids.push(at(piece("hall"), hall.of(x0, y0, x1, if plates.is_some() { 652.0 } else { y1 }), all));
         // the saved match, seen through the arch

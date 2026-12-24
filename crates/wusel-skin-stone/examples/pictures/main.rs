@@ -146,7 +146,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         s.take(&mut d.ui, d.now, &name, screen)?;
                     }
                 }
-                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k))).chain(KINDS.iter().map(|k| ("empty", *k)));
+                let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people", "starts", "repeat"].map(|k| ("room", k))).chain(["free", "starts", "repeat", "result"].map(|k| ("crowd", k))).chain(KINDS.iter().map(|k| ("empty", *k)));
                 for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                     let name = format!("{world}-{page}-{size}-{language}-{input}");
                     // that one opens only from within another page
@@ -156,6 +156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let mut content = match world {
                         "menu" => sample::full(),
                         "empty" => sample::empty(),
+                        "crowd" => sample::crowd_world(),
                         _ => sample::room_world(),
                     };
                     if let Some((here, houses)) = std::env::var("PARTY").ok().and_then(|p| p.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {

@@ -248,16 +248,22 @@ fn plan(p: Pic, w: f32, h: f32) -> Node {
     n
 }
 
+/// A picture in a line of a list.
+const THUMB: (f32, f32) = (88.0, 54.0);
+
 /// An item as one line. `marks`: something in this list is chosen, so all
-/// lines keep a place for its sign. `turns`: its name may go on below.
-fn line(i: &Item, chosen: bool, marks: bool, turns: bool) -> Node {
+/// lines keep a place for its sign. `pics`: others have a picture, so the names of all begin at
+/// the same place. `turns`: its name may go on below.
+fn line(i: &Item, chosen: bool, marks: bool, pics: bool, turns: bool) -> Node {
     let mut kids: Vec<Node> = Vec::new();
     if marks {
         kids.push(if chosen { sign(Sign::Check, 26.0) } else { space().width(Len::Units(26.0)).height(Len::Units(26.0)) });
     }
     kids.extend(coins_of(i, 44.0));
     if let Some(p) = i.pic {
-        kids.push(framed(p, 74.0, 46.0).spare());
+        kids.push(framed(p, THUMB.0, THUMB.1).spare());
+    } else if pics {
+        kids.push(space().width(Len::Units(THUMB.0)).height(Len::Units(THUMB.1)).spare());
     }
     kids.push(label(&i.name).lines(if turns { 2 } else { 1 }).wide());
     if let Some(p) = i.progress {
@@ -277,7 +283,8 @@ fn line(i: &Item, chosen: bool, marks: bool, turns: bool) -> Node {
 
 fn lines(l: &Items) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    let mut n = rows(l.id, items.len(), 72.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some(), false)).gap(4.0);
+    let pics = items.iter().any(|i| i.pic.is_some());
+    let mut n = rows(l.id, items.len(), 72.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some(), pics, false)).gap(4.0);
     if let (true, Kind::Rows(r)) = (l.sorted, &mut n.kind) {
         r.letters = letters(l.items.iter().map(|i| &*i.name));
     }
@@ -318,7 +325,8 @@ fn tile(i: &Item, chosen: bool, head: Option<&str>, noted: bool, (most, short): 
         Some(Sign::Check) => over.push(at_corner(seal(Sign::Check, ok), 1.0)),
         _ => {}
     }
-    if let Some(p) = i.progress.filter(|_| !locked) {
+    // (an empty groove says nothing)
+    if let Some(p) = i.progress.filter(|p| !locked && *p > 0.0) {
         over.push(column(vec![progress(p).wide()]).pad(6.0, 4.0).wide().anchor(0.0, 1.0));
     }
     let name = label(named).lines(most as u16).centered().height(Len::Units(most as f32 * LINE_H));

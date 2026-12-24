@@ -150,6 +150,18 @@ def polished(im, much):
     return out
 
 
+def golden(im, color=(255, 214, 134)):
+    """The plate of what a page is for is of yellow marble, so that it is found among the pale ones."""
+    a = im.getchannel("A")
+    rgb = im.convert("RGB")
+    x0, y0, x1, y1 = a.point(lambda v: 255 if v >= 246 else 0).getbbox()
+    inner = Image.new("L", im.size)
+    inner.paste(255, (x0 + 20, y0 + 20, x1 - 20, y1 - 20))
+    out = Image.composite(ImageChops.multiply(rgb, Image.new("RGB", im.size, color)), rgb, inner.filter(ImageFilter.GaussianBlur(3)))
+    out.putalpha(a)
+    return out
+
+
 def fresh(im):
     """A painted head is small on the pages: more light, and less orange."""
     a = im.getchannel("A")
@@ -199,6 +211,8 @@ def sheet(folder, tribe, kinds, lines, quality=76):
             words, much, lift = CALM.get(tribe, ((), 0, 1))
             if name in words:
                 piece = calm(piece, much, lift)
+            if name == "main":
+                piece = golden(piece)
             if name.endswith(".hot") and tribe != "viking":
                 piece = polished(piece, .85)
             if kind_of[name] == "medals" and name.endswith(".lit"):

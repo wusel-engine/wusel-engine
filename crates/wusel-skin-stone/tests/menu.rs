@@ -23,11 +23,18 @@ use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_ui::{node::id, screen::Screen};
 
-const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
+const WORLDS: [(&str, fn() -> World); 4] =
+    [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
+/// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {
-    KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people"].contains(k))).collect()
+    let some: &[&str] = match world {
+        "room" => &["free", "people", "starts", "repeat"],
+        "crowd" => &["free", "starts", "repeat", "result"],
+        _ => &KINDS,
+    };
+    KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
 }
 
 /// One thread per size, one page after the other.

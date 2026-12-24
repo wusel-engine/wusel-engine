@@ -417,15 +417,24 @@ impl Build<'_> {
         // as much of it as there is room for, the rest behind the last button
         let mut acts = act.and_then(|p| if let Body::Items(l) = &p.body { Some(l.clone()) } else { None });
         if let (Some(p), Some(l), Some(_)) = (act, &mut acts, tale) {
-            let mut some = l.items.to_vec();
-            while self.buttons_h(l, side_w) + 8.0 + self.story_least() > body_h
-                && let Some(n) = some.iter().rposition(|i| i.rank != Rank::Main)
-            {
-                some.remove(n);
-                l.items = some.clone().into();
+            // single buttons go with them, two beside each other: more room for the words
+            let more = rest.take(|p| matches!(&p.body, Body::Items(l) if only_buttons(l) && l.items.len() <= 2));
+            let mut some: Vec<(&Part, Item)> = Vec::new();
+            for p in [p].into_iter().chain(more) {
+                if let Body::Items(l) = &p.body {
+                    some.extend(l.items.iter().map(|i| (p, i.clone())));
+                }
             }
-            if let Body::Items(all) = &p.body && all.items.len() > some.len() {
-                dropped.push(p);
+            loop {
+                l.items = some.iter().map(|s| s.1.clone()).collect();
+                if self.buttons_h(l, side_w) + 8.0 + self.story_least() <= body_h {
+                    break;
+                }
+                let Some(n) = some.iter().rposition(|s| s.1.rank != Rank::Main) else { break };
+                let (p, _) = some.remove(n);
+                if !dropped.iter().any(|d| std::ptr::eq(*d, p)) {
+                    dropped.push(p);
+                }
             }
         }
         let act_h = match &acts {
@@ -577,7 +586,13 @@ impl Build<'_> {
             }
         }
         let list = middle.iter().find(|p| p.slot == "list").filter(|_| middle.len() > 1);
-        for p in &middle {
+        // there is no height for a picture above what can be set: beside it
+        let own = middle.iter().find(|p| matches!(p.body, Body::Own(_))).filter(|_| tiny && options && middle.len() == 2);
+        if let (Some(l), Some(o)) = (list, own) {
+            let part = |p: &Part, share: f32| self.part(p.slot, &p.body).width(Len::Fill(share)).tall();
+            kids.push(row(vec![part(l, 1.6), part(o, 1.0)]).align(Align::Stretch, Align::Start).gap(8.0).fill());
+        }
+        for p in middle.iter().filter(|_| list.is_none() || own.is_none()) {
             match (&p.body, list) {
                 // both have to be seen: the list becomes a button
                 (Body::Items(l), Some(q)) if std::ptr::eq(*q, *p) && options => {
@@ -921,7 +936,7 @@ impl Build<'_> {
     fn choice(&self, i: &Item, chosen: bool, marks: bool) -> Node {
         // a long name beside the token of a game, such as a tribe with the economy of another
         let turns = !i.badge.is_empty() && i.name.chars().count() > 12;
-        let mut n = line(i, chosen, marks, turns);
+        let mut n = line(i, chosen, marks, false, turns);
         n.least_h = 70.0;
         n
     }

@@ -34,7 +34,7 @@ pub mod sheet;
 
 use chisel::Chisel;
 use sheet::{FOLKS, Folk, Table};
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell};
 use wusel_input::draw::Image;
 use wusel_ui::{
     draw::{List, Pic},
@@ -83,23 +83,26 @@ pub struct Stone {
     chisel: Chisel,
     /// How wide letters of the text on buttons are, in parts of their size.
     letters: Vec<f32>,
+    /// The way through the gate, as parts of the screen.
+    gate: Cell<Option<(f32, f32)>>,
 }
 
 /// The people whose masons build for whoever last played this tribe: its game
 /// and number (`s4-1`) or a name (`viking`). Without pictures of their own the
 /// nearest ones.
 pub fn folk_of(played: &str) -> &'static str {
-    const NEAREST: [(&str, &[&str]); 5] = [
+    const NEAREST: [(&str, &[&str]); 6] = [
         // the Vikings of both games, Barbarians and Frisians
         ("viking", &["s4-1", "s2-1", "wl-0", "wl-3"]),
-        // the Dark Tribe has no masons of its own; Widelands' Amazons live in the jungle, too
-        ("mayan", &["s4-2", "s4-3", "wl-4"]),
-        // Amazons and Atlanteans
-        ("trojan", &["s4-4", "s3-3", "wl-2"]),
+        // the Dark Tribe has no masons of its own
+        ("mayan", &["s4-2", "s4-3"]),
+        // Atlanteans
+        ("trojan", &["s4-4", "wl-2"]),
         // Nubians
         ("egyptian", &["s3-1", "s2-3"]),
         // Japanese
         ("asian", &["s3-2", "s2-2"]),
+        ("amazon", &["s3-3", "wl-4"]),
     ];
     let name = NEAREST.iter().find(|n| n.0 == played || n.1.contains(&played)).map_or("roman", |n| n.0);
     FOLKS.iter().find(|f| f.name == name).map_or("roman", |f| f.name)
@@ -128,7 +131,7 @@ impl Stone {
             l.evening = Some(chisel::EVENING);
         }
         let chisel = Chisel::new(folk, &table);
-        Stone { folk, theme, looks: looks::Medals::new(), chisel, letters: advances(SMALL_CAPS), table }
+        Stone { folk, theme, looks: looks::Medals::new(), chisel, letters: advances(SMALL_CAPS), gate: Cell::new(None), table }
     }
 
     /// Which people's stones these are.
@@ -169,6 +172,10 @@ impl Skin for Stone {
 
     fn go(&self, _from: &str, _to: &str) -> Go {
         Go::Fade
+    }
+
+    fn window(&self) -> Option<(f32, f32)> {
+        self.gate.get()
     }
 
     fn alive(&self, list: &mut List, now: f64, calm: bool) -> f64 {

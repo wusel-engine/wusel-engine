@@ -46,11 +46,19 @@ impl Build<'_> {
         let told = tale.is_some();
         let most = self.name_lines(l, wide - 40.0, told);
         let make = move |n: usize| tile(&items[n], chosen == Some(n), Some(heads[n]), told, most);
+        let mut high = 172.0 + most.0 as f32 * LINE_H;
+        // no row that is half in sight, if a little more or less makes them fit
+        let room = self.body_h(0.0) + 8.0 - if tools.is_empty() { 0.0 } else { BLOCK.max(self.finger) + 24.0 };
+        let rows = (room / (high + 8.0) + 0.3).floor().max(1.0);
+        let whole = room / rows - 8.0 - 1.0;
+        if (high * 0.86..high * 1.2).contains(&whole) {
+            high = whole;
+        }
         let mut body = Vec::new();
         if !tools.is_empty() {
             body.push(turning(tools).gap(12.0));
         }
-        body.push(with_ids(cards(l.id, l.items.len(), wide, 172.0 + most.0 as f32 * LINE_H, make).gap(8.0), l));
+        body.push(with_ids(cards(l.id, l.items.len(), wide, high, make).gap(8.0), l));
         let mut main = column(body).fill();
         if let Some((title, text, pic)) = tale {
             let item = l.items.iter().find(|i| i.pic.is_some() && i.pic == pic);
@@ -80,7 +88,7 @@ impl Build<'_> {
             if !i.note.is_empty() {
                 words.push(note(&i.note));
             }
-            words.extend(i.progress.map(|p| progress(p).wide()));
+            words.extend(i.progress.filter(|p| *p > 0.0).map(|p| progress(p).wide()));
         }
         let inside = if self.low() {
             // all of it moves: a text of its own would be too small, and hard to
