@@ -89,8 +89,11 @@ impl Tree {
         let mut t = Tree::default();
         t.add(root, NONE);
         for i in 0..t.items.len() {
+            // (why a control cannot be used is said by its row)
+            let says = !t.items[i].node.help.is_empty();
+            let belongs = |it: &Item| it.can_focus() || says && !it.gone && (it.node.press || is_control(&it.node.kind));
             if t.items[i].node.holds
-                && let Some(j) = t.inside(i).find(|j| *j != i && t.items[*j].can_focus())
+                && let Some(j) = t.inside(i).find(|j| *j != i && belongs(&t.items[*j]))
             {
                 t.items[j].target = i;
                 if t.items[j].node.help.is_empty() {
@@ -1144,6 +1147,18 @@ mod tests {
         assert_eq!(whole(vec![33.4; 5]).iter().sum::<f32>(), 167.0);
         assert_eq!([0, 1, 2].map(|n| cell(n, 3, 100.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 28.0)]);
         assert_eq!([0, 1, 2].map(|n| cell(n, 3, 101.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 29.0)]);
+    }
+
+    /// What cannot be used is pressed with its row as well, and its row says why.
+    #[test]
+    fn a_locked_switch_belongs_to_its_row() {
+        use crate::page::{Entry, Value};
+        for (off, help) in [(false, ""), (false, "why"), (true, "why")] {
+            let e = Entry { off, ..Entry::new(crate::node::id("crashes"), "Report crashes", help, Value::Switch(true)) };
+            let t = Tree::new(crate::skin::entry(&e));
+            let i = t.find(crate::node::id("crashes")).unwrap();
+            assert_eq!((t.items[i].target, &*t.items[i].node.help, t.items[i].can_focus()), (0, help, true));
+        }
     }
 
     #[test]
