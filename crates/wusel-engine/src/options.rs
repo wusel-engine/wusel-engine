@@ -695,7 +695,7 @@ mod tests {
         let walk = |changes: &[(&str, i32)], steps: usize| -> Vec<[i32; 3]> {
             let mut preset = Preset::own("Mine", 2);
             changes.iter().for_each(|(key, v)| preset.set(find(key).unwrap(), *v));
-            let mut a = Active { preset, session: None, campaign: None, shown: Default::default() };
+            let mut a = Active::new(preset);
             let step = |_| {
                 a.shown[0] = Some(stage.next(&a));
                 ["look_buildings", "look_ground", "look_nubians"].map(|key| ask(&a, key))
@@ -721,7 +721,7 @@ mod tests {
         // (somebody of Settlers II plays no part here)
         preset.set(find("look_nubians").unwrap(), 7);
         let walk = |preset: &Preset| -> Vec<Shown> {
-            let mut a = Active { preset: preset.clone(), session: None, campaign: None, shown: Default::default() };
+            let mut a = Active::new(preset.clone());
             (0..5).map(|_| *a.shown[0].insert(stage.next(&a))).collect()
         };
         let [two, three, four] = [3, 2, 1].map(Shown::Game);
