@@ -15,6 +15,8 @@ use wusel_view_s2::look::{
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sizes {
     pub buildings: f32,
+    /// The castle, which is larger there beside the other houses.
+    pub castle: f32,
     /// With their goods, flags and ships.
     pub people: f32,
     pub nature: f32,
@@ -22,8 +24,9 @@ pub struct Sizes {
 }
 
 impl Sizes {
-    /// On the land of Settlers I a field is 32 land pixels wide and 20 high, not 56 and 28.
-    pub const FIRST: Self = Self { buildings: 0.72, people: 0.8, nature: 0.72, ground: 0.6 };
+    /// On the land of Settlers I a field is 32 land pixels wide and 20 high, not 56 and 28. Its
+    /// own trees and huts are about half as large as those of the others, its people a bit more.
+    pub const FIRST: Self = Self { buildings: 0.6, castle: 0.76, people: 0.66, nature: 0.5, ground: 0.6 };
 }
 
 /// For each kind of ground of Settlers I the one of Settlers II that is most like it: four
@@ -75,13 +78,17 @@ impl Fitted {
         self.sizes.as_ref().map_or(1.0, of)
     }
 
+    fn house(&self, kind: Building) -> f32 {
+        self.size(|s| if kind == Building::Headquarters { s.castle } else { s.buildings })
+    }
+
     fn building_info(&self, what: &BuildingInfo) -> BuildingInfo {
-        let size = self.size(|s| s.buildings);
+        let size = self.house(what.kind);
         BuildingInfo { nation: self.who(what.nation), flag: what.flag.map(|v| v / size), ..*what }
     }
 
-    fn door_at(&self, door: Door) -> Door {
-        let size = self.size(|s| s.buildings);
+    fn door_at(&self, kind: Building, door: Door) -> Door {
+        let size = self.house(kind);
         match door {
             Door::OnWay { y } => Door::OnWay { y: y * size },
             Door::At(at) => Door::At(at.map(|v| v * size)),
@@ -140,16 +147,17 @@ impl Look for Fitted {
     }
 
     fn building(&self, what: &BuildingInfo, at: Moment, out: &mut Parts) -> bool {
+        let size = self.house(what.kind);
         let what = self.building_info(what);
-        sized(out, self.size(|s| s.buildings), |out| self.look.building(&what, at, out))
+        sized(out, size, |out| self.look.building(&what, at, out))
     }
 
     fn door(&self, kind: Building, nation: Nation) -> Door {
-        self.door_at(self.look.door(kind, self.who(nation)))
+        self.door_at(kind, self.look.door(kind, self.who(nation)))
     }
 
     fn door_of(&self, what: &BuildingInfo) -> Door {
-        self.door_at(self.look.door_of(&self.building_info(what)))
+        self.door_at(what.kind, self.look.door_of(&self.building_info(what)))
     }
 
     fn fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> bool {

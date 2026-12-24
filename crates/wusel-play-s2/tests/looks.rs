@@ -133,7 +133,7 @@ fn peoples() {
         Guise::Four(Tribe::Dark),
         Guise::Four(Tribe::Trojan),
         Guise::Three(People::Amazon),
-        Guise::Three(People::Egyptian),
+        Guise::Three(People::Roman),
         Guise::Two(Nation::Japanese),
     ];
     for style in [Style::Original, Style::SettlersFour, Style::SettlersThree] {
