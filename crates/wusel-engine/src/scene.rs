@@ -18,6 +18,7 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
+mod extra;
 pub mod hand;
 pub mod window;
 
@@ -1411,6 +1412,14 @@ impl Scene {
         }
         self.speed = if faster { (self.speed + 1).min(MAX_SPEED) } else { self.speed.saturating_sub(1).max(1) };
         true
+    }
+
+    pub fn normal_speed(&mut self) -> bool {
+        let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
+        if may {
+            self.speed = 1;
+        }
+        may
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
@@ -2992,6 +3001,7 @@ impl Scene {
             &mut self.sets,
             &mut self.ui_batch,
         );
+        self.draw_work_areas(gpu, (w, h));
         // tutorial marker / world cursor: a pulsing frame on the cell
         let pulse = (self.session.game().tick % 16) as f32 / 16.0;
         let marks = self.marker_points(w, h);

@@ -62,6 +62,55 @@ impl Ui {
         self.open_tab(5, 2)
     }
 
+    /// The building whose panel is open.
+    pub fn building_shown(&self) -> Option<Id> {
+        match self.context {
+            super::Context::Building { id } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// As a click on a button of the building's panel, by the button's name.
+    pub fn press_on_panel(&mut self, names: &[&str]) -> Option<UiEvent> {
+        self.building_shown()?;
+        let c = self.snap.ctx.container;
+        let button = names.iter().find_map(|n| self.by_tip(c, n))?;
+        if !self.is_open(c) || self.ctl_ref(c, button.id).is_some_and(|s| s.disabled || s.hidden) {
+            return None;
+        }
+        self.action(c, &button)
+    }
+
+    pub fn tribe(&self) -> u8 {
+        self.tribe
+    }
+
+    /// Begin to place this building, with the page of the panel that has it. Nothing if
+    /// the player's people do not build it.
+    pub fn choose_house(&mut self, btype: u16) -> Option<UiEvent> {
+        let own = |k: &super::Control| self.build_buttons.get(&k.id) == Some(&btype);
+        let pages = self.dat.containers.iter().flatten().filter(|c| (9..=13).contains(&c.index) || c.index == tables::ORNAMENTS);
+        let (page, button) = pages.filter_map(|c| Some((c.index, c.controls.iter().find(|k| own(k))?.clone()))).next()?;
+        if self.script.tutorial_game && !self.control_allowed(page, button.kind, button.id) {
+            return None;
+        }
+        if self.selected_building != Some(btype) {
+            let tab = if page == tables::ORNAMENTS { 12 } else { page };
+            let (name, bar, _) = *tables::MAIN_TABS.first()?;
+            let main = self.by_tip(0, name)?;
+            self.action(0, &main);
+            let tip = tables::SUB_TABS.iter().find(|t| t.1 == tab)?.0;
+            if let Some(tab) = self.by_tip(bar, tip) {
+                self.action(bar, &tab);
+            }
+            if page == tables::ORNAMENTS {
+                self.open_container(page);
+            }
+            return self.action(page, &button);
+        }
+        Some(UiEvent::PlaceBuilding(Some(btype)))
+    }
+
     /// Of the selected units, only the badly wounded stay selected, or only the others.
     pub fn keep_wounded(&mut self, wounded: bool) {
         let hurt = &self.snap.wounded;

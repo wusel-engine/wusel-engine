@@ -76,22 +76,44 @@ impl Set {
         Self { tag: "s3", group: "keys-s3", bindings, actions: keys.actions, lines }
     }
 
-    fn control(&self, info: &ActionInfo, labels: &Labels, pad: PadKind) -> Control {
+    fn s4(changes: &Controls) -> Self {
+        let keys = crate::keys::Keys::new(crate::keys::Rules::now(true), changes);
+        let here = |i: &&ActionInfo| i.context == Context::Match && keys.has(i.action);
+        let lines = keys.actions.list().iter().filter(here).cloned().collect();
+        Self { tag: "s4", group: "keys-s4", bindings: keys.bindings, actions: keys.actions, lines }
+    }
+
+    fn wl(changes: &Controls) -> Self {
+        let mut keys = wusel_play_wl::keys::Keys::default();
+        keys.changes = changes.clone();
+        let on = |key: &str| options::value(key) != 0;
+        let pad = if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse };
+        let bindings = keys.bindings(pad, on("quick_orders"), false);
+        let lines = keys.actions.list().iter().filter(|i| i.context == Context::Match && keys.has(i.action)).cloned().collect();
+        Self { tag: "wl", group: "keys-wl", bindings, actions: keys.actions, lines }
+    }
+
+    /// Its heading; there are many buildings, and they have one of their own.
+    fn group(&self, info: &ActionInfo) -> &'static str {
+        if info.group == "s4-place" { "keys-s4-place" } else { self.group }
+    }
+
+    fn control(&self, info: &ActionInfo, titles: &Titles, labels: &Labels, pad: PadKind) -> Control {
         let all = self.bindings.chords(info.context, info.action);
         let of = |slot| all.iter().filter(|c| Slot::of(c) == slot).map(|c| icon::icons(c, labels, &|_| None)).collect();
         let mut others: Vec<String> = Vec::new();
         for c in all.iter().flat_map(|c| self.bindings.clashes(info.context, info.action, *c, labels)) {
             // (a page's keys do not count in a match, and the other way round)
             let Some(other) = self.actions.get(c.other.0, c.other.1).filter(|o| self.lines.contains(o)) else { continue };
-            let text = format!("{}: {}", c.chord.label(labels, pad), name(other));
+            let text = format!("{}: {}", c.chord.label(labels, pad), name(other, titles));
             if !others.contains(&text) {
                 others.push(text);
             }
         }
         Control {
             id: format!("{}:{}", self.tag, info.id),
-            group: self.group.into(),
-            name: name(info),
+            group: self.group(info).into(),
+            name: name(info, titles),
             keys: of(Slot::KeysAndMouse),
             buttons: of(Slot::Pad),
             changed: self.bindings.is_changed(info.context, info.action),
@@ -100,7 +122,13 @@ impl Set {
     }
 }
 
-fn name(info: &ActionInfo) -> String {
+/// What Settlers IV calls its buildings, by their names in its files.
+type Titles = std::collections::HashMap<String, String>;
+
+fn name(info: &ActionInfo, titles: &Titles) -> String {
+    if let Some((_, house)) = info.id.split_once("s4_place_") {
+        return titles.get(&format!("BUILDING_{}", house.to_uppercase())).unwrap_or(&info.label).clone();
+    }
     let key = info.text_key();
     if tr::has(&key) { tr::text(&key) } else { info.label.clone() }
 }
@@ -108,6 +136,8 @@ fn name(info: &ActionInfo) -> String {
 pub(super) struct Keys {
     pub changes: Controls,
     sets: Vec<Set>,
+    /// Read once somebody looks at the page.
+    titles: Option<Titles>,
     /// Which line waits, and for what.
     waiting: Option<(usize, usize, Slot, usize)>,
     /// The page has been left since the list was made.
@@ -116,7 +146,7 @@ pub(super) struct Keys {
 
 impl Keys {
     pub fn new() -> Self {
-        Self { changes: read(), sets: Vec::new(), waiting: None, old: true }
+        Self { changes: read(), sets: Vec::new(), titles: None, waiting: None, old: true }
     }
 
     fn gather(&mut self) {
@@ -126,6 +156,13 @@ impl Keys {
         }
         if files::folder(GameId::S3).is_some() {
             self.sets.push(Set::s3(&self.changes));
+        }
+        if let Some(folder) = files::folder(GameId::S4) {
+            self.sets.push(Set::s4(&self.changes));
+            self.titles.get_or_insert_with(|| crate::ui::tables::titles(&folder));
+        }
+        if files::folder(GameId::Wl).is_some() {
+            self.sets.push(Set::wl(&self.changes));
         }
     }
 
@@ -186,8 +223,10 @@ impl Home {
     fn show_keys(&mut self) {
         let labels = self.input.devices.labels();
         let pad = self.menu.world.pad;
+        let none = Titles::default();
+        let titles = self.keys.titles.as_ref().unwrap_or(&none);
         self.menu.world.controls =
-            self.keys.sets.iter().flat_map(|s| s.lines.iter().map(move |i| s.control(i, labels, pad))).collect();
+            self.keys.sets.iter().flat_map(|s| s.lines.iter().map(move |i| s.control(i, titles, labels, pad))).collect();
     }
 
     fn keys_changed(&mut self, set: usize) {
@@ -251,9 +290,11 @@ impl Home {
     pub(super) fn reset_keys(&mut self, group: Option<&str>) {
         for s in 0..self.keys.sets.len() {
             let set = &mut self.keys.sets[s];
-            if group.is_none_or(|g| g == set.group) {
-                for i in &set.lines {
-                    set.bindings.reset(i.context, i.action);
+            let here = |set: &Set, i: &ActionInfo| group.is_none_or(|g| g == set.group(i));
+            let lines: Vec<_> = set.lines.iter().filter(|i| here(set, i)).map(|i| (i.context, i.action)).collect();
+            if !lines.is_empty() {
+                for (context, action) in lines {
+                    set.bindings.reset(context, action);
                 }
                 self.keys_changed(s);
             }
@@ -268,8 +309,8 @@ mod tests {
 
     fn keys() -> Keys {
         let changes = Controls::default();
-        let sets = vec![Set::pages(&changes), Set::s2(&changes)];
-        Keys { changes, sets, waiting: None, old: false }
+        let sets = vec![Set::pages(&changes), Set::s2(&changes), Set::s3(&changes), Set::s4(&changes), Set::wl(&changes)];
+        Keys { changes, sets, titles: None, waiting: None, old: false }
     }
 
     fn chord(s: &str) -> Chord {
@@ -295,6 +336,30 @@ mod tests {
         assert_eq!(k.changes.text().lines().count(), 2, "{}", k.changes.text());
     }
 
+    /// The same for Settlers IV, whose matches read the keys in another way.
+    #[test]
+    fn a_new_key_counts_in_settlers_iv() {
+        let mut k = keys();
+        for (id, slot, new) in [
+            ("s4:match.pause", Slot::KeysAndMouse, "KeyV"),
+            ("s4:match.order", Slot::KeysAndMouse, "MouseMiddle"),
+            ("s4:match.s4_place_bakery", Slot::KeysAndMouse, "Ctrl+KeyB"),
+            ("s4:match.game_menu", Slot::Pad, "PadLeftStick"),
+        ] {
+            let line = k.find(id).unwrap_or_else(|| panic!("{id}"));
+            assert!(k.give(line, slot, Some(chord(new))), "{id}");
+        }
+        let s = k.sets.iter().position(|s| s.tag == "s4").unwrap();
+        k.changes.store(&k.sets[s].bindings, &k.sets[s].actions);
+        let read = Controls::parse(&k.changes.text());
+        let keys = crate::keys::Keys::new(crate::keys::Rules::default(), &read);
+        let now = |a| keys.bindings.chords(Context::Match, a).to_vec();
+        assert_eq!(now(Action::Pause), [chord("KeyV")]);
+        assert_eq!(now(Action::Order), [chord("MouseMiddle"), chord("PadEast"), chord("PadLeftTrigger")]);
+        assert_eq!(now(Action::GameMenu), [chord("Escape"), chord("BrowserBack"), chord("PadLeftStick")]);
+        assert_eq!(k.changes.text().lines().count(), 5, "{}", k.changes.text());
+    }
+
     #[test]
     fn nobody_locks_themselves_out() {
         let mut k = keys();
@@ -310,7 +375,7 @@ mod tests {
         for set in &keys().sets {
             let mut names = std::collections::BTreeSet::new();
             for i in &set.lines {
-                let c = set.control(i, &Labels::default(), PadKind::Xbox);
+                let c = set.control(i, &Titles::new(), &Labels::default(), PadKind::Xbox);
                 assert!(c.clash.is_none() && !c.changed, "{}: {:?}", c.id, c.clash);
                 assert!(names.insert((i.context, c.name.clone())), "{}: {} twice", c.id, c.name);
             }

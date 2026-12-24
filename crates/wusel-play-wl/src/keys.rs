@@ -185,6 +185,14 @@ impl Keys {
         self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
     }
 
+    /// It does something in this game.
+    pub fn has(&self, action: Action) -> bool {
+        TABLE.iter().any(|line| match line.0 {
+            Row::A(a) => a == action,
+            Row::O(own) => self.action(own) == action,
+        })
+    }
+
     /// `extras`: also keys the original does not have. `alone`: for somebody
     /// who has only the keyboard.
     pub fn bindings(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {

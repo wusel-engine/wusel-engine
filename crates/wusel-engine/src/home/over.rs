@@ -114,12 +114,14 @@ fn let_go(r: &mut Running) {
         b.play.window_event(&away);
     }
     (r.drag, r.press, r.right) = (None, None, None);
+    r.begun.clear();
     r.touch.let_go();
     if let Some(sc) = r.scene.as_mut() {
         sc.mil.drag_box = None;
     }
     for v in &mut r.views {
         (v.input.drag, v.input.press, v.input.right) = (None, None, None);
+        v.input.begun.clear();
         v.scene.mil.drag_box = None;
     }
 }
