@@ -52,6 +52,8 @@ struct Mini {
 /// Milliseconds of the game until a small map is drawn again: people move all
 /// the time.
 const MINI_AGE: u32 = 1000;
+/// The same if it shall always be up to date.
+const LIVE_AGE: u32 = 100;
 /// Small maps of different sizes and layers that are kept.
 const MINIS: usize = 6;
 
@@ -60,12 +62,13 @@ impl Minis {
         self.list.borrow_mut().clear();
     }
 
-    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool) -> Arc<Picture> {
+    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool, live: bool) -> Arc<Picture> {
         let mut list = self.list.borrow_mut();
         let now = state.now;
+        let age = if live { LIVE_AGE } else { MINI_AGE };
         if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
             mini.used = now;
-            if (mini.drawn..mini.drawn + MINI_AGE).contains(&now) {
+            if (mini.drawn..mini.drawn + age).contains(&now) {
                 return mini.image.clone();
             }
         }
@@ -99,7 +102,7 @@ impl Minis {
             rgba: drawn.rgba,
         });
         // Not all people's maps are due in the same picture.
-        let early = eyes.player.map_or(0, |p| p as u32 * 130 % MINI_AGE);
+        let early = eyes.player.map_or(0, |p| p as u32 * 130 % age);
         let drawn = if is_new { now.saturating_sub(early) } else { now };
         list.push(Mini { show, size, drawn, used: now, image: image.clone() });
         image
@@ -138,11 +141,13 @@ pub struct ClientInfo {
     pub counters: Option<Vec<ui::Counted>>,
     /// Numbers at the small map.
     pub numbers: Vec<String>,
+    /// It is always up to date.
+    pub live_map: bool,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None, numbers: Vec::new() }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None, numbers: Vec::new(), live_map: false }
     }
 }
 
@@ -504,7 +509,7 @@ impl ui::Game for Answers<'_> {
         if width == 0 || height == 0 {
             return None;
         }
-        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
+        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers, self.client.live_map);
         let attacks: Vec<Mark> = if self.attacks { self.letters.attacks(self.state.now).collect() } else { Vec::new() };
         let image = self.minis.marked(image, &self.eyes.scene.land, &attacks);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);

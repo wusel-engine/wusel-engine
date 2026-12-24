@@ -430,7 +430,8 @@ impl Table for Screen {
     }
 
     fn pulse(&mut self, pulse: Pulse) {
-        self.table.client().numbers = pulse.lines();
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
     }
 
     fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
