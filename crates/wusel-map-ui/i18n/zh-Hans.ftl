@@ -33,8 +33,8 @@ map-tool-things = 建筑与居民
 map-tool-things-help = 放置建筑、居民和货物。
 map-tool-areas = 区域
 map-tool-areas-help = 土地归谁所有，以及与地点有关的其他内容。
-map-tool-select = 复制
-map-tool-select-help = 选取地图的一部分，放到别处。
+map-tool-select = 选择
+map-tool-select-help = 查看和修改已有内容、移动，或复制地图的一部分。
 
 # Buttons over the land
 
@@ -61,8 +61,17 @@ map-paint = 绘制
 map-erase = 擦除
 map-pick = 拾取
 map-height-is = 高度 { $n }
-map-paste-how = 点击放下，完成后按 Esc。
+map-paste-how = 点击要放置的位置，完成后按 Esc。
 map-paste-finger = 点击要放置的位置。
+map-do-choose = 选择
+map-do-lower = 降低
+map-do-away = 放下
+map-do-map = 移动地图
+map-do-zoom = 缩放
+map-finger-looks = 轻触任何东西即可查看和修改。单指移动地图。
+map-finger-works = 单指操作，双指移动地图。
+map-select-how = 点击任何东西即可查看和修改。拖出方框可复制一部分。
+map-select-finger = 轻触即可查看和修改。按住并拖出方框可复制一部分。
 
 # What undo takes back
 
@@ -95,7 +104,7 @@ map-did-random = 随机地图
 # What a tool can do
 
 map-heights-raise = 抬高
-map-heights-raise-help = 按住抬高土地；另一个键降低。
+map-heights-raise-help = 按住抬高土地；橡皮或按住 Ctrl 点击可降低。
 map-heights-level = 拉平
 map-heights-level-help = 把土地变为同一高度。
 map-heights-smooth = 平滑
@@ -208,10 +217,56 @@ map-turn = 旋转
 map-turn-help = 将复制的部分旋转六分之一圈。
 map-mirror = 镜像
 map-mirror-help = 将复制的部分左右翻转。
-map-nothing-selected = 请先用“复制”工具选取地图的一部分。
+map-nothing-selected = 请先用“选择”工具在地图上拖出方框。
 map-nothing-copied = 尚未复制任何内容。
 map-was-cut = 已剪切
 map-was-copied = 已复制
+map-this-place = 此处
+map-move-it = 移动
+map-move-it-help = 跟随指针移动，点击目标位置即可放下。
+map-another = 再来一个
+map-another-help = 拿起相同的东西，以便继续放置。
+map-take-off = 移除
+map-take-off-help = 从地图上移除，可以撤销。
+map-empty-it = 清空
+map-empty-it-help = 移除此处生长和放置的一切。
+map-all-players = 所有玩家
+map-all-players-help = 民族、队伍和参与者。
+map-soldiers = 驻守士兵
+map-soldiers-help = 有士兵驻守的一方拥有周围的领土。
+map-one-soldier = 必须留下一名士兵，否则无人守住领土。
+map-nothing-there = 无
+map-its-ground = 地面
+map-its-ground-help = 此处的地面类型。
+map-its-height = 高度
+map-its-height-help = 此处的地势高度。过陡时周围会随之调整。
+map-its-object = 此处的植物或物体
+map-its-object-help = 树木、石头、灌木或空无一物。
+map-its-resource = 地下或水中
+map-its-resource-help = 此处的矿石、石料或鱼。
+map-its-amount = 数量
+map-its-amount-help = 可以采集的次数。
+map-its-land = 所属领土
+map-its-land-help = 开局时此处属于谁。
+map-its-dark = 黑暗之地
+map-its-dark-help = 黑暗族已占领此处。
+map-its-harbour = 港口位置
+map-its-harbour-help = 此处可以建造港口。
+map-its-animal = 动物
+map-its-animal-help = 开局时栖息于此的动物。
+map-no-place-edge = 离地图边缘太近。
+map-no-place-tribe = 并非该玩家可选的每个民族都能建造。请指定能建造的民族。
+map-no-place-shore = 必须建在岸边，前方有开阔水面。
+map-no-place-mountain = 必须建在山地上。
+map-no-place-ground = 这种地面无法建造。
+map-no-place-taken = 那里已被占用。
+map-no-place-nobody = 这片土地无主。请先放置岗哨，或将土地划给玩家。
+map-no-place-foreign = 这片土地属于其他玩家。
+map-no-place-steep = 此处太陡。
+map-no-place-water = 不能放在水中。
+map-no-place-land = 船只必须放在水中。
+map-no-player = 还没有玩家。请先放置一个起点。
+map-not-everywhere = 其他对称位置并非都有足够空间。
 
 # Ore and fish
 
@@ -391,6 +446,7 @@ map-add-player-help = 为地图增加一位玩家。
 map-remove-player = 减少一位
 map-remove-player-help = 移除地图上的最后一位玩家。
 map-tribe = 种族
+map-tribe-help = 该玩家开局时的民族。
 map-tribe-any = 自由选择
 
 # Checks
@@ -599,6 +655,7 @@ map-sketch-now-set = 点击玩家 { $n } 开始的地方。拖动旗帜可以移
 map-sketch-all-set = 拖动旗帜可以移动。
 map-sketch-rub = 橡皮可以移除。
 map-sketch-right = 鼠标右键可以移除。
+map-sketch-ctrl = 按住 Ctrl 并点击鼠标左键可以移除。
 map-sketch-more = 增加玩家
 map-sketch-more-help = 增加玩家，他们也会有起始位置。
 map-sketch-take = 移除旗帜

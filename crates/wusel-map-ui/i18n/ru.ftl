@@ -33,8 +33,8 @@ map-tool-things = Здания и поселенцы
 map-tool-things-help = Расставляй здания, поселенцев и товары.
 map-tool-areas = Области
 map-tool-areas-help = Чья это земля и что ещё связано с местом.
-map-tool-select = Копия
-map-tool-select-help = Выбери часть карты и поставь её в другом месте.
+map-tool-select = Выбор
+map-tool-select-help = Посмотреть и изменить, что есть, передвинуть или скопировать часть карты.
 
 # Buttons over the land
 
@@ -61,8 +61,17 @@ map-paint = Рисовать
 map-erase = Убрать
 map-pick = Взять
 map-height-is = Высота { $n }
-map-paste-how = Нажми, чтобы поставить. Escape, когда закончишь.
+map-paste-how = Нажми, куда поставить. Escape, когда закончишь.
 map-paste-finger = Коснись места, куда это поставить.
+map-do-choose = Выбрать
+map-do-lower = Опустить
+map-do-away = Убрать
+map-do-map = Двигать карту
+map-do-zoom = Ближе, дальше
+map-finger-looks = Коснись чего-нибудь, чтобы посмотреть и изменить. Один палец двигает карту.
+map-finger-works = Один палец работает, два двигают карту.
+map-select-how = Нажми на что-нибудь, чтобы посмотреть и изменить. Обведи рамкой, чтобы скопировать часть.
+map-select-finger = Коснись чего-нибудь, чтобы посмотреть и изменить. Удерживай и обведи рамкой, чтобы скопировать часть.
 
 # What undo takes back
 
@@ -95,7 +104,7 @@ map-did-random = случайная карта
 # What a tool can do
 
 map-heights-raise = Поднять
-map-heights-raise-help = Поднимает землю, пока держишь; другая кнопка опускает.
+map-heights-raise-help = Поднимает землю, пока держишь; ластик или Ctrl с мышью опускает.
 map-heights-level = Выровнять
 map-heights-level-help = Приводит землю к одной высоте.
 map-heights-smooth = Сгладить
@@ -208,10 +217,56 @@ map-turn = Повернуть
 map-turn-help = Поворачивает скопированную часть на шестую оборота.
 map-mirror = Отразить
 map-mirror-help = Отражает скопированную часть.
-map-nothing-selected = Сначала выбери часть карты инструментом «Копия».
+map-nothing-selected = Сначала обведи рамкой часть карты инструментом «Выбор».
 map-nothing-copied = Ещё ничего не скопировано.
 map-was-cut = Вырезано
 map-was-copied = Скопировано
+map-this-place = Это место
+map-move-it = Передвинуть
+map-move-it-help = Идёт за указателем, пока ты не нажмёшь на нужное место.
+map-another = Ещё один
+map-another-help = Берёт в руку такое же, чтобы поставить ещё.
+map-take-off = Убрать
+map-take-off-help = Убирает с карты. Отмена вернёт обратно.
+map-empty-it = Очистить
+map-empty-it-help = Убирает всё, что здесь растёт и лежит.
+map-all-players = Все игроки
+map-all-players-help = Народы, команды и кто играет.
+map-soldiers = Солдаты внутри
+map-soldiers-help = Кто держит в нём солдат, тому принадлежит земля вокруг.
+map-one-soldier = Один солдат должен остаться, иначе землю никто не удержит.
+map-nothing-there = Ничего
+map-its-ground = Земля
+map-its-ground-help = Какая здесь земля.
+map-its-height = Высота
+map-its-height-help = Высота земли здесь. Соседние места подтянутся, если станет слишком круто.
+map-its-object = Растёт или стоит здесь
+map-its-object-help = Дерево, камень, куст или ничего.
+map-its-resource = В земле или воде
+map-its-resource-help = Руда, камень или рыба в этом месте.
+map-its-amount = Сколько
+map-its-amount-help = Сколько раз отсюда можно взять.
+map-its-land = Чья земля
+map-its-land-help = Кому это место принадлежит в начале игры.
+map-its-dark = Тёмная земля
+map-its-dark-help = Её уже захватило Тёмное племя.
+map-its-harbour = Место для порта
+map-its-harbour-help = Здесь можно построить порт.
+map-its-animal = Животное
+map-its-animal-help = Кто живёт здесь в начале игры.
+map-no-place-edge = Слишком близко к краю карты.
+map-no-place-tribe = Не каждый возможный народ этого игрока строит это. Дай ему подходящий народ.
+map-no-place-shore = Это строят на берегу, со свободной водой перед ним.
+map-no-place-mountain = Это строят на горе.
+map-no-place-ground = На такой земле строить нельзя.
+map-no-place-taken = Там уже что-то есть.
+map-no-place-nobody = Эта земля ничья. Сначала поставь сторожевой дом или отдай землю игроку.
+map-no-place-foreign = Эта земля принадлежит другому игроку.
+map-no-place-steep = Здесь слишком круто.
+map-no-place-water = Не в воде.
+map-no-place-land = Кораблям место в воде.
+map-no-player = Игроков пока нет. Сначала поставь место старта.
+map-not-everywhere = На других сторонах места хватило не везде.
 
 # Ore and fish
 
@@ -391,6 +446,7 @@ map-add-player-help = Добавляет игрока на карту.
 map-remove-player = Убрать одного
 map-remove-player-help = Убирает последнего игрока с карты.
 map-tribe = Народ
+map-tribe-help = Народ этого игрока в начале игры.
 map-tribe-any = На выбор
 
 # Checks
@@ -599,6 +655,7 @@ map-sketch-now-set = Нажми туда, где начинает игрок { $
 map-sketch-all-set = Флаг можно перетащить.
 map-sketch-rub = Ластик его убирает.
 map-sketch-right = Правая кнопка мыши его убирает.
+map-sketch-ctrl = Ctrl и левая кнопка мыши его убирают.
 map-sketch-more = Больше игроков
 map-sketch-more-help = Добавляет игроков, и они тоже получают место.
 map-sketch-take = Убрать флаг

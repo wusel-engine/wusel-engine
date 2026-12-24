@@ -9,6 +9,7 @@ use wusel_formats_s3::map::types::map_object;
 use wusel_input::draw::Image;
 use wusel_map::{
     doc::{Document, Game, Resource, ThingKind},
+    houses,
     names::{self, ObjectKind, object_kind},
     picture, s1,
     terrain::{Kind, Table},
@@ -286,8 +287,15 @@ pub fn things(game: Game, kind: ThingKind) -> Vec<String> {
     if !matches!(game, Game::S3 | Game::S4) || kind == ThingKind::Animal {
         return Vec::new();
     }
-    let all = (0..200).map(|id| names::thing(game, kind, id));
-    all.filter(|n| !is_never_seen(n) && !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect()
+    let all = (0..200).map(|id| match names::thing(game, kind, id) {
+        // one port for all, which turns to the water by itself
+        n if houses::family(&n) != n => houses::family(&n).to_string(),
+        n if is_never_seen(&n) => format!("{n}#"),
+        n => n,
+    });
+    let mut seen = Vec::new();
+    let all = all.filter(|n| !seen.contains(n) && { seen.push(n.clone()); true });
+    all.filter(|n| !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect()
 }
 
 /// The animals that can be set out on maps of a game, by the number in the map (from 1).

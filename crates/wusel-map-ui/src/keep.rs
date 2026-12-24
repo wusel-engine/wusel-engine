@@ -19,7 +19,9 @@ use wusel_map::{
     fair::{self, Fairness},
     file,
     formats::{self, Loss},
-    heights, land,
+    heights,
+    houses::Houses,
+    land,
     picture::{Layout, Picture, render},
 };
 use wusel_mapgen::{Generator, Recipe, sketch::Trouble};
@@ -45,7 +47,7 @@ pub enum Task {
     Save { doc: Arc<Document>, path: PathBuf, state: u64, auto: bool },
     /// The map in the format of its game.
     Export { doc: Arc<Document>, path: PathBuf },
-    Study { doc: Arc<Document>, state: u64 },
+    Study { doc: Arc<Document>, state: u64, houses: Option<Arc<dyn Houses>> },
     /// The map as a file for a match.
     Try { doc: Arc<Document> },
     /// A random map; `picture`: only show what it would be. Of those for the same `place` only the
@@ -167,7 +169,7 @@ fn work(asked: &Receiver<Task>, send: &Sender<Done>) {
                 Ok(()) => Done::Exported(path),
                 Err(e) => Done::Failed { path, why: e.to_string(), auto: false },
             },
-            Task::Study { doc, state } => Done::Study(Box::new(study_of(&doc, state))),
+            Task::Study { doc, state, houses } => Done::Study(Box::new(study_of(&doc, state, houses.as_deref()))),
             Task::Try { doc } => match formats::for_playing(&doc) {
                 Ok(bytes) => Done::Try(bytes),
                 Err(e) => Done::NoTry(e.to_string()),
@@ -189,7 +191,7 @@ fn export(doc: &Document, path: &Path) -> wusel_map::Result<()> {
     file::save_bytes(&bytes, path)
 }
 
-pub fn study_of(doc: &Document, state: u64) -> Study {
+pub fn study_of(doc: &Document, state: u64, houses: Option<&dyn Houses>) -> Study {
     let grid = doc.grid();
     let lands = land::Lands::of(doc);
     let players = doc.info().players.iter().zip(1..=u8::MAX);
@@ -198,7 +200,7 @@ pub fn study_of(doc: &Document, state: u64) -> Study {
     let losses = formats::Format::for_game(doc.ground()).map_or(Vec::new(), |f| formats::losses(doc, f));
     Study {
         state,
-        problems: check::check(doc),
+        problems: check::check_with(doc, houses),
         fair: fair::fairness(doc),
         lands: lands.number,
         sizes: lands.sizes,
@@ -315,7 +317,7 @@ mod tests {
         let doc = Arc::new(Document::new(Game::S4, 0, 64, 64).unwrap());
         let keeper = Keeper::default();
         for n in 0..5 {
-            keeper.ask(Task::Study { doc: doc.clone(), state: n });
+            keeper.ask(Task::Study { doc: doc.clone(), state: n, houses: None });
         }
         let first = autosave_path(&folder, "Test");
         keeper.ask(Task::Save { doc: doc.clone(), path: first.clone(), state: 1, auto: true });

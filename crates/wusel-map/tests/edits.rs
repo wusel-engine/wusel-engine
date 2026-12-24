@@ -98,7 +98,7 @@ fn many_edits(ground: Game, symmetry: Symmetry, seed: u64) {
                 };
                 e.place_thing("s2:bakery", thing).unwrap();
             }
-            2 => e.erase_things(r.below(len) as usize, 6),
+            2 => e.erase_things(None, r.below(len) as usize, 6),
             3 => {
                 let from = r.below(len) as usize;
                 let clip = copy(e.doc(), &e.grid().around(from, 5), from);

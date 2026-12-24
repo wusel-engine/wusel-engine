@@ -33,8 +33,8 @@ map-tool-things = Bâtiments et colons
 map-tool-things-help = Pose des bâtiments, des colons et des marchandises.
 map-tool-areas = Zones
 map-tool-areas-help = À qui est la terre, et ce qui est lié à un lieu.
-map-tool-select = Copier
-map-tool-select-help = Choisis une partie de la carte et pose-la ailleurs.
+map-tool-select = Sélection
+map-tool-select-help = Voir et changer ce qui est là, le déplacer ou copier une partie de la carte.
 
 # Buttons over the land
 
@@ -61,8 +61,17 @@ map-paint = Peindre
 map-erase = Enlever
 map-pick = Prélever
 map-height-is = Hauteur { $n }
-map-paste-how = Appuie pour le poser. Échap quand tu as fini.
+map-paste-how = Appuie là où il doit aller. Échap quand tu as fini.
 map-paste-finger = Touche l’endroit où il doit aller.
+map-do-choose = Choisir
+map-do-lower = Abaisser
+map-do-away = Ranger
+map-do-map = Bouger la carte
+map-do-zoom = Plus près, plus loin
+map-finger-looks = Touche quelque chose pour le voir et le changer. Un doigt déplace la carte.
+map-finger-works = Un doigt travaille, deux déplacent la carte.
+map-select-how = Clique sur quelque chose pour le voir et le changer. Trace un cadre pour copier une partie.
+map-select-finger = Touche quelque chose pour le voir et le changer. Maintiens et trace un cadre pour copier une partie.
 
 # What undo takes back
 
@@ -95,7 +104,7 @@ map-did-random = carte au hasard
 # What a tool can do
 
 map-heights-raise = Élever
-map-heights-raise-help = Élève le terrain tant que tu tiens ; l’autre bouton l’abaisse.
+map-heights-raise-help = Élève le terrain tant que tu tiens ; la gomme, ou Ctrl avec la souris, l’abaisse.
 map-heights-level = Niveler
 map-heights-level-help = Met le terrain à une même hauteur.
 map-heights-smooth = Lisser
@@ -208,10 +217,56 @@ map-turn = Tourner
 map-turn-help = Tourne la partie copiée d’un sixième.
 map-mirror = Retourner
 map-mirror-help = Retourne la partie copiée comme dans un miroir.
-map-nothing-selected = Choisis d’abord une partie de la carte avec l’outil « Copier ».
+map-nothing-selected = Trace d’abord un cadre autour d’une partie de la carte avec l’outil « Sélection ».
 map-nothing-copied = Rien n’est encore copié.
 map-was-cut = Coupé
 map-was-copied = Copié
+map-this-place = Cet endroit
+map-move-it = Déplacer
+map-move-it-help = Suit le pointeur jusqu’à ce que tu appuies là où il doit aller.
+map-another = Un autre
+map-another-help = Prend la même chose en main pour en poser d’autres.
+map-take-off = Enlever
+map-take-off-help = L’enlève de la carte. Annuler le ramène.
+map-empty-it = Vider
+map-empty-it-help = Enlève ce qui pousse et se trouve ici.
+map-all-players = Tous les joueurs
+map-all-players-help = Peuples, équipes et qui joue.
+map-soldiers = Soldats à l’intérieur
+map-soldiers-help = Celui qui y a des soldats tient le terrain autour.
+map-one-soldier = Un soldat doit rester, sinon personne ne tient le terrain.
+map-nothing-there = Rien
+map-its-ground = Sol
+map-its-ground-help = Ce qu’est le terrain ici.
+map-its-height = Hauteur
+map-its-height-help = La hauteur du terrain ici. Les alentours suivent si la pente devient trop raide.
+map-its-object = Pousse ou se trouve ici
+map-its-object-help = Un arbre, une pierre, un buisson ou rien.
+map-its-resource = Dans le sol ou l’eau
+map-its-resource-help = Minerai, pierre ou poissons à cet endroit.
+map-its-amount = Quantité
+map-its-amount-help = Combien de fois on peut en prendre.
+map-its-land = À qui est ce terrain
+map-its-land-help = À qui appartient cet endroit au début.
+map-its-dark = Terre sombre
+map-its-dark-help = Le Peuple sombre l’a déjà prise.
+map-its-harbour = Emplacement de port
+map-its-harbour-help = Un port peut être construit ici.
+map-its-animal = Animal
+map-its-animal-help = Ce qui vit ici au début.
+map-no-place-edge = Trop près du bord de la carte.
+map-no-place-tribe = Tous les peuples possibles de ce joueur ne construisent pas cela. Donne-lui un peuple qui le fait.
+map-no-place-shore = Cela se construit au bord de l’eau, avec de l’eau libre devant.
+map-no-place-mountain = Cela se construit sur une montagne.
+map-no-place-ground = On ne peut pas construire sur ce sol.
+map-no-place-taken = Il y a déjà autre chose.
+map-no-place-nobody = Ce terrain n’est à personne. Pose d’abord un poste de garde, ou donne le terrain au joueur.
+map-no-place-foreign = Ce terrain appartient à un autre joueur.
+map-no-place-steep = C’est trop raide ici.
+map-no-place-water = Pas dans l’eau.
+map-no-place-land = Les bateaux vont dans l’eau.
+map-no-player = Il n’y a pas encore de joueur. Pose d’abord un départ.
+map-not-everywhere = Il n’y avait pas partout assez de place des autres côtés.
 
 # Ore and fish
 
@@ -391,6 +446,7 @@ map-add-player-help = Ajoute un joueur à la carte.
 map-remove-player = Un de moins
 map-remove-player-help = Enlève le dernier joueur de la carte.
 map-tribe = Peuple
+map-tribe-help = Le peuple de ce joueur au début de la partie.
 map-tribe-any = Au choix
 
 # Checks
@@ -599,6 +655,7 @@ map-sketch-now-set = Appuie là où le joueur { $n } commence. Fais glisser un d
 map-sketch-all-set = Fais glisser un drapeau pour le déplacer.
 map-sketch-rub = La gomme l’enlève.
 map-sketch-right = Le bouton droit de la souris l’enlève.
+map-sketch-ctrl = Ctrl et le bouton gauche de la souris l’enlèvent.
 map-sketch-more = Plus de joueurs
 map-sketch-more-help = Ajoute des joueurs, qui reçoivent alors aussi une place.
 map-sketch-take = Enlever le drapeau

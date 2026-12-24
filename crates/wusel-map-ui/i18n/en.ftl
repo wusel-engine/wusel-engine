@@ -33,8 +33,8 @@ map-tool-things = Buildings and settlers
 map-tool-things-help = Put down buildings, settlers and goods.
 map-tool-areas = Areas
 map-tool-areas-help = Whose land it is, and other things that belong to a place.
-map-tool-select = Copy
-map-tool-select-help = Choose a part of the map and put it down again elsewhere.
+map-tool-select = Select
+map-tool-select-help = See and change what is there, move it, or copy a part of the map.
 
 # Buttons over the land
 
@@ -61,8 +61,17 @@ map-paint = Paint
 map-erase = Take away
 map-pick = Pick up
 map-height-is = Height { $n }
-map-paste-how = Press to put it down. Escape when you are done.
+map-paste-how = Press where it should go. Escape when you are done.
 map-paste-finger = Touch the place where it should go.
+map-do-choose = Choose
+map-do-lower = Lower
+map-do-away = Put away
+map-do-map = Move the map
+map-do-zoom = Closer, farther
+map-finger-looks = Touch something to see and change it. One finger moves the map.
+map-finger-works = One finger works, two move the map.
+map-select-how = Press something to see and change it. Draw a box to copy a part.
+map-select-finger = Touch something to see and change it. Hold and draw a box to copy a part.
 
 # What undo takes back
 
@@ -95,7 +104,7 @@ map-did-random = random map
 # What a tool can do
 
 map-heights-raise = Raise
-map-heights-raise-help = Raises the land while you hold; the other button lowers it.
+map-heights-raise-help = Raises the land while you hold; the rubber, or Ctrl with the mouse, lowers it.
 map-heights-level = Level
 map-heights-level-help = Brings the land to one height.
 map-heights-smooth = Smooth
@@ -208,10 +217,56 @@ map-turn = Turn
 map-turn-help = Turns the copied part by a sixth.
 map-mirror = Mirror
 map-mirror-help = Turns the copied part over.
-map-nothing-selected = First choose a part of the map with the tool "Copy".
+map-nothing-selected = First draw a box around a part of the map with the tool "Select".
 map-nothing-copied = Nothing has been copied yet.
 map-was-cut = Cut out
 map-was-copied = Copied
+map-this-place = This place
+map-move-it = Move
+map-move-it-help = Goes along with the pointer until you press where it should be.
+map-another = One more
+map-another-help = Takes the same into the hand, to put down more of it.
+map-take-off = Take away
+map-take-off-help = Takes it off the map. Undo brings it back.
+map-empty-it = Empty
+map-empty-it-help = Takes away what grows and lies here.
+map-all-players = All players
+map-all-players-help = Tribes, teams and who plays.
+map-soldiers = Soldiers inside
+map-soldiers-help = Whoever has soldiers in it holds the land around it.
+map-one-soldier = One soldier has to stay, or nobody holds the land.
+map-nothing-there = Nothing
+map-its-ground = Ground
+map-its-ground-help = What the land is here.
+map-its-height = Height
+map-its-height-help = How high the land is here. Places around it follow if it gets too steep.
+map-its-object = Grows or stands here
+map-its-object-help = A tree, a stone, a bush or nothing.
+map-its-resource = In the ground or water
+map-its-resource-help = Ore, stone or fish at this place.
+map-its-amount = How much of it
+map-its-amount-help = How often somebody can take from it.
+map-its-land = Whose land
+map-its-land-help = Whose this place is when the game begins.
+map-its-dark = Dark land
+map-its-dark-help = The Dark Tribe has already taken it.
+map-its-harbour = Harbour place
+map-its-harbour-help = A harbour can be built here.
+map-its-animal = Animal
+map-its-animal-help = What lives here when the game begins.
+map-no-place-edge = Too close to the edge of the map.
+map-no-place-tribe = Not every tribe this player can have builds this. Give the player a tribe that does.
+map-no-place-shore = This belongs at the shore, with free water in front of it.
+map-no-place-mountain = This belongs on a mountain.
+map-no-place-ground = Nobody can build on this ground.
+map-no-place-taken = Something else is there.
+map-no-place-nobody = This land is nobody's. First put down a guard house, or give the land to the player.
+map-no-place-foreign = This land is another player's.
+map-no-place-steep = Too steep here.
+map-no-place-water = Not in the water.
+map-no-place-land = Ships belong in the water.
+map-no-player = There is no player yet. First put down a start.
+map-not-everywhere = On the other sides there was not enough room everywhere.
 
 # Ore and fish
 
@@ -391,6 +446,7 @@ map-add-player-help = Adds a player to the map.
 map-remove-player = One less
 map-remove-player-help = Takes the last player off the map.
 map-tribe = Tribe
+map-tribe-help = The tribe this player has when the game begins.
 map-tribe-any = Free choice
 
 # Checks
@@ -599,6 +655,7 @@ map-sketch-now-set = Press where player { $n } begins. Drag a flag to move it.
 map-sketch-all-set = Drag a flag to move it.
 map-sketch-rub = The rubber takes it away.
 map-sketch-right = The right mouse button takes it away.
+map-sketch-ctrl = Ctrl and the left mouse button take it away.
 map-sketch-more = More players
 map-sketch-more-help = Adds players, who then get a place as well.
 map-sketch-take = Take the flag away

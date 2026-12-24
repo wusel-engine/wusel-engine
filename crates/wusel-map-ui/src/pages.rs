@@ -10,6 +10,7 @@ use crate::{
     look::{self, Stock, owner_color, resource_color},
     marks::Show,
     paper::{Pen, WIDEST},
+    picked::obstacle_key,
 };
 use std::rc::Rc;
 use wusel_input::action::Action;
@@ -19,6 +20,7 @@ use wusel_map::{
     fair::Good,
     formats::{Loss, Lost},
     grid::{Symmetry, WhyNot},
+    houses,
     memory, names, repeat, whole,
 };
 use wusel_mapgen::sketch::{Close, Paint, Wrong};
@@ -37,6 +39,9 @@ pub(crate) enum Sheet {
     More(bool),
     Layers,
     Symmetry,
+    /// Everything that can be the ground of the chosen place, or (first `true`) grow there; a page
+    /// of its own on a small screen.
+    There(bool, bool),
     Tribe(usize),
     /// The random map, by group of settings.
     Random(usize),
@@ -67,6 +72,7 @@ impl Sheet {
             Sheet::More(_) => "more",
             Sheet::Layers => "layers",
             Sheet::Symmetry => "symmetry",
+            Sheet::There(..) => "there",
             Sheet::Tribe(_) => "tribe",
             Sheet::Random(_) => "random",
             Sheet::Four => "four",
@@ -76,7 +82,7 @@ impl Sheet {
 
     /// It is a page of its own and not a sheet.
     pub fn is_page(&self) -> bool {
-        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::More(true))
+        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::More(true) | Sheet::There(_, true))
     }
 
     /// It shows what only a look at the whole map tells.
@@ -177,14 +183,14 @@ fn items(name: &str, all: Vec<Item>) -> Body {
 
 impl Desk {
     /// Remembers what an item does and gives it its name.
-    fn does(&mut self, name: &str, d: Do) -> Id {
+    pub(crate) fn does(&mut self, name: &str, d: Do) -> Id {
         let id = id(name);
         self.acts.insert(id, d);
         id
     }
 
     /// A button with the texts `map-<key>` and `map-<key>-help`.
-    fn item(&mut self, key: &str, sign: Option<Sign>, d: Do) -> Item {
+    pub(crate) fn item(&mut self, key: &str, sign: Option<Sign>, d: Do) -> Item {
         let id = self.does(key, d);
         let help = self.words.say(&format!("map-{key}-help"));
         Item { sign, help: help.into(), ..Item::new(id, &self.words.say(&format!("map-{key}"))) }
@@ -196,12 +202,12 @@ impl Desk {
         Item { help: format!("{}. {}", i.name, i.help).into(), ..i }
     }
 
-    fn entry(&mut self, key: &str, d: Do, value: Value) -> Entry {
+    pub(crate) fn entry(&mut self, key: &str, d: Do, value: Value) -> Entry {
         let id = self.does(key, d);
         Entry::new(id, &self.words.say(&format!("map-{key}")), &self.words.say(&format!("map-{key}-help")), value)
     }
 
-    fn head(&self, key: &str) -> Entry {
+    pub(crate) fn head(&self, key: &str) -> Entry {
         Entry::new(id(key).at(1), &self.words.say(&format!("map-{key}")), "", Value::Head)
     }
 
@@ -236,10 +242,10 @@ impl Desk {
         let mut p = Page::new("land", "land", &self.words.say(&key));
         let kits = Kit::of(self.ed.doc().ground());
         let mut tools: Vec<Item> = Vec::new();
-        for (n, k) in kits.iter().enumerate() {
+        for k in &kits {
             let mut i = self.sign(&format!("tool-{}", k.key()), k.sign(), Do::Kit(*k));
             if !small {
-                i.help = format!("{} [{}]", i.help, n + 1).into();
+                i.help = format!("{} [{}]", i.help, k.number()).into();
             }
             tools.push(i);
         }
@@ -250,7 +256,7 @@ impl Desk {
             let mut now = self.sign("tools", kit.sign(), Do::Drawer(Drawer::Tools));
             now.first = true;
             let set = self.sign("settings", Sign::Gear, Do::Drawer(Drawer::Settings));
-            let rubber = self.sign("eraser", Sign::Rubber, Do::Eraser);
+            let rubber = Item { locked: kit == Kit::Select, ..self.sign("eraser", Sign::Rubber, Do::Eraser) };
             let chosen = match self.drawer {
                 _ if self.erasing => Some(2),
                 Some(Drawer::Tools) => Some(0),
@@ -288,7 +294,7 @@ impl Desk {
         }
         if !small {
             if self.uses_fingers() {
-                quick.push(self.sign("eraser", Sign::Rubber, Do::Eraser));
+                quick.push(Item { locked: kit == Kit::Select, ..self.sign("eraser", Sign::Rubber, Do::Eraser) });
             }
             quick.push(picks);
             quick.push(self.sign("layers", Sign::Layers, Do::Layers));
@@ -323,12 +329,41 @@ impl Desk {
             let chosen = r.chosen().map(|c| c.1);
             let w = *w;
             p = p.with("wheel", self.wheel_items(w, chosen));
-        } else if self.uses_pad() && self.sheets.is_empty() {
-            for (a, key) in [(Action::Paint, "paint"), (Action::Erase, "erase"), (Action::Pick, "pick"), (Action::ToolWheel, "tools"), (Action::GameMenu, "menu")] {
+        } else if self.sheets.is_empty() && (self.uses_pad() || self.uses_mouse()) {
+            for (a, key) in self.button_words() {
                 p = p.hint(a, &self.words.say(&format!("map-{key}")));
             }
         }
         p
+    }
+
+    /// What the buttons do now.
+    fn button_words(&self) -> Vec<(Action, &'static str)> {
+        let pad = self.uses_pad();
+        let away = if pad { Action::Cancel } else { Action::DropTool };
+        if self.pasting || self.carry {
+            return vec![(Action::Paint, "paste"), (away, "do-away")];
+        }
+        let (does, other) = match self.hand.kit {
+            Kit::Select => ("do-choose", None),
+            Kit::Height => (["heights-raise", "heights-level", "heights-flatten", "heights-smooth", "heights-rough", "heights-site"][self.hand.heights as usize], Some("do-lower")),
+            Kit::Starts | Kit::Things => ("paste", Some("erase")),
+            _ => ("paint", Some("erase")),
+        };
+        let mut all = vec![(Action::Paint, does)];
+        all.extend(other.map(|o| (Action::Erase, o)));
+        let has_tool = self.hand.kit != self.hand.rest;
+        if has_tool {
+            all.push((away, "do-away"));
+        }
+        match pad {
+            true => all.extend([(Action::Pick, "pick"), (Action::ToolWheel, "tools"), (Action::GameMenu, "menu")]),
+            false => all.push((Action::DragMap, "do-map")),
+        }
+        if !pad && !has_tool {
+            all.push((Action::ZoomIn, "do-zoom"));
+        }
+        all
     }
 
     fn uses_fingers(&self) -> bool {
@@ -346,7 +381,14 @@ impl Desk {
         if small || self.uses_pad() {
             return None;
         }
+        if self.carry {
+            let why = self.site.as_ref().and_then(|s| s.done.err()).map(|o| format!("map-no-place-{}", obstacle_key(o)));
+            return Some((self.words.say("map-move-it"), self.words.say(&why.unwrap_or("map-paste-how".into()))));
+        }
         let i = self.under()?;
+        if let Some(why) = self.site.as_ref().and_then(|s| s.done.err()) {
+            return Some((String::new(), self.words.say(&format!("map-no-place-{}", obstacle_key(why)))));
+        }
         let doc = self.ed.doc();
         let (x, y) = self.ed.grid().xy(i);
         let mut parts = vec![self.words.fill("map-height-is", &[("n", &doc.get(Layer::Height, i).to_string())])];
@@ -359,8 +401,8 @@ impl Desk {
         if let Some((r, n)) = Resource::read(doc.get(Layer::Resource, i)).filter(|r| r.1 > 0 && r.0 != Resource::Water) {
             parts.push(format!("{} {n}", self.words.say(&format!("map-resource-{}", resource_key(r)))));
         }
-        if let Some(t) = doc.things().iter().find(|t| self.ed.grid().index(t.x, t.y) == Some(i)) {
-            parts.push(format!("{} ({})", self.words.name(doc.names().get(t.name)), self.player_name(t.owner)));
+        if let Some(t) = self.thing_under(i).and_then(|n| doc.things().get(n)) {
+            parts.push(self.thing_words(t));
         }
         Some((format!("{x}, {y}"), parts.join(" · ")))
     }
@@ -368,6 +410,12 @@ impl Desk {
     /// The panel of the tool.
     fn settings(&mut self, mut p: Page) -> Page {
         let kit = self.hand.kit;
+        if self.picked.is_some() {
+            return self.picked_panel(p);
+        }
+        if kit == Kit::Select && self.selection.is_empty() && !self.pasting {
+            p.note = self.words.say(if self.uses_fingers() { "map-select-finger" } else { "map-select-how" }).into();
+        }
         // the kinds of work this tool can do
         let mut modes: Vec<(Item, bool)> = Vec::new();
         match kit {
@@ -424,10 +472,12 @@ impl Desk {
         }
         if kit == Kit::Things && look::KINDS[self.hand.kind].1 != "goods" {
             let n = self.ed.doc().info().players.len();
-            let names = (0..=n as u8).map(|o| self.player_name(o).into()).collect();
-            lines.push(self.entry("owner", Do::OwnerChoice, Value::Choice { names, at: self.hand.owner.into() }));
+            let names = (1..=n.max(1) as u8).map(|o| self.player_name(o).into()).collect();
+            lines.push(self.entry("owner", Do::OwnerChoice, Value::Choice { names, at: usize::from(self.hand.master()) - 1 }));
         }
-        for s in self.hand.settings(self.ed.doc()) {
+        // (what is copied matters once there is something to copy)
+        let idle = kit == Kit::Select && self.selection.is_empty() && self.clip.is_none();
+        for s in self.hand.settings(self.ed.doc()).into_iter().filter(|_| !idle) {
             let value = match s.value {
                 Set::Switch(on) => Value::Switch(on),
                 Set::Choice(names, at) => self.choice(s.key, &names, at),
@@ -453,7 +503,9 @@ impl Desk {
                 ("turn", Sign::Turn, Do::Turn(1), self.clip.is_some()),
                 ("mirror", Sign::Mirror, Do::Mirror, self.clip.is_some()),
             ] {
-                acts.push(Item { locked: !on, ..self.item(key, Some(sign), d) });
+                if on || !idle {
+                    acts.push(Item { locked: !on, ..self.item(key, Some(sign), d) });
+                }
             }
         }
         if !acts.is_empty() {
@@ -520,7 +572,11 @@ impl Desk {
             }
             Kit::Things => {
                 let kind = self.hand.kind.min(3);
-                let all = look::things(game, look::KINDS[kind].0);
+                let all = self.things_of(kind);
+                // (another tribe does not have the one from before)
+                if let Some(first) = all.first().filter(|_| !all.contains(&self.hand.things[kind])) {
+                    self.hand.things[kind] = first.clone();
+                }
                 let now = self.hand.things[kind].clone();
                 let mut list: Vec<String> = all.iter().take(most).cloned().collect();
                 for t in std::iter::once(now.clone()).chain(self.recent.things.iter().filter(|t| all.contains(t)).cloned()) {
@@ -555,7 +611,18 @@ impl Desk {
         out
     }
 
-    fn ground_item(&mut self, g: &look::Ground) -> Item {
+    /// What can be put down of a kind: only buildings the player's tribe has, if that is known.
+    fn things_of(&self, kind: usize) -> Vec<String> {
+        let doc = self.ed.doc();
+        let mut all = look::things(doc.ground(), look::KINDS[kind].0);
+        if let (0, Some(h)) = (kind, self.rules()) {
+            let tribes = houses::tribes(doc, self.hand.master());
+            all.retain(|n| tribes.iter().all(|t| h.plan(doc.ground(), t, &houses::turned(n)[0]).is_some()));
+        }
+        all
+    }
+
+    pub(crate) fn ground_item(&mut self, g: &look::Ground) -> Item {
         let pic = match g.name.contains(':') {
             true => self.small_picture(&format!("ground {}", g.name), Small::Ground(g.name.clone(), g.color)),
             false => self.small_picture(&format!("ground {:?}", g.color), Small::Patch(g.color)),
@@ -563,7 +630,7 @@ impl Desk {
         Item { pic: Some(pic), ..Item::new("", &self.words.name(&g.name)) }
     }
 
-    fn stock_item(&mut self, s: &Stock) -> Item {
+    pub(crate) fn stock_item(&mut self, s: &Stock) -> Item {
         let one = if s.name.starts_with("mix:") { s.name.clone() } else { s.mix[0].0.clone() };
         let pic = self.small_picture(&one, Small::Growth(one.clone(), s.kind));
         let name = match s.name.strip_prefix("mix:") {
@@ -575,7 +642,8 @@ impl Desk {
 
     fn thing_item(&mut self, name: &str) -> Item {
         // without pictures of the game the name says more than any sign
-        let pic = self.canvas.has_pictures().then(|| self.small_picture(name, Small::Thing(name.into())));
+        // (a port stands in the files once for every side the water can be on)
+        let pic = self.canvas.has_pictures().then(|| self.small_picture(name, Small::Thing(houses::turned(name).swap_remove(0))));
         Item { pic, ..Item::new("", &self.words.name(name)) }
     }
 
@@ -625,6 +693,7 @@ impl Desk {
             Sheet::More(page) => self.more_page(*page),
             Sheet::Layers => self.layers_page(),
             Sheet::Symmetry => self.symmetry_page(),
+            Sheet::There(grows, whole) => self.there_page(*grows, *whole),
             Sheet::Tribe(p) => self.tribe_page(*p),
             Sheet::Random(g) => self.random_page(*g),
             Sheet::Four => self.four_page(),
@@ -650,7 +719,7 @@ impl Desk {
             }
             Kit::Things => {
                 let kind = self.hand.kind.min(3);
-                for t in look::things(game, look::KINDS[kind].0) {
+                for t in self.things_of(kind) {
                     let on = self.hand.things[kind] == t;
                     all.push((self.thing_item(&t), Do::Thing(t), on));
                 }
@@ -1376,7 +1445,7 @@ impl Desk {
                 let mut text = self.words.fill(key, &[("n", &(player + 1).to_string())]);
                 // (a controller has its hints below)
                 if placed > 0 && !self.uses_pad() {
-                    text = format!("{text} {}", self.words.say(if self.uses_fingers() { "map-sketch-rub" } else { "map-sketch-right" }));
+                    text = format!("{text} {}", self.words.say(if self.uses_fingers() { "map-sketch-rub" } else if self.uses_mouse() { "map-sketch-ctrl" } else { "map-sketch-right" }));
                 }
                 Some((of, text))
             }
@@ -1395,6 +1464,10 @@ impl Desk {
             let chosen = r.chosen().map(|c| c.1);
             let w = *w;
             p = p.with("wheel", self.wheel_items(w, chosen));
+        } else if self.uses_mouse() && self.sheets.is_empty() {
+            for (a, key) in [(Action::Paint, "paint"), (Action::Erase, "erase"), (Action::DragMap, "do-map")] {
+                p = p.hint(a, &self.words.say(&format!("map-{key}")));
+            }
         } else if self.uses_pad() && self.sheets.is_empty() {
             for (a, key) in [(Action::Paint, "paint"), (Action::Erase, "erase"), (Action::Pick, "pick"), (Action::ToolWheel, "tools"), (Action::TerrainWheel, "paints"), (Action::GameMenu, "menu")] {
                 p = p.hint(a, &self.words.say(&format!("map-{key}")));

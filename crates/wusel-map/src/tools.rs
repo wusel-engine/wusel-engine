@@ -3,9 +3,10 @@
 //! What the brushes do.
 
 use crate::brush::{Brush, Spot, noise, spots_of};
-use crate::doc::{Game, Layer, Player, Resource, Thing};
+use crate::doc::{Game, Layer, Player, Resource, Thing, ThingKind};
 use crate::edit::Editor;
 use crate::grid::Hex;
+use crate::houses::{self, Houses};
 use crate::rings::{self, Grow};
 use crate::sheet::Sheet;
 use crate::terrain::{Kind, Table, kinds, layer_of};
@@ -464,26 +465,36 @@ impl Editor {
             let name = e.name(name)?;
             for (i, n) in all {
                 let (x, y) = grid.xy(i);
-                let owner = crate::houses::image_owner(thing.owner, n, parts);
+                let owner = houses::image_owner(thing.owner, n, parts);
                 e.add_thing(Thing { name, x, y, owner, ..thing.clone() })?;
             }
             Ok(())
         })
     }
 
-    /// Removes all things at most `radius` steps away, and their images.
-    pub fn erase_things(&mut self, at: usize, radius: i32) {
+    /// Removes all things at most `radius` steps away, and their images. With `houses` a building
+    /// is hit wherever it stands, and takes the land with it that only it has held.
+    pub fn erase_things(&mut self, houses: Option<&dyn Houses>, at: usize, radius: i32) {
         let near: Vec<usize> = self.grid().around(at, radius);
-        let near = spots_of(self.grid(), self.images(), &near, 0);
-        self.step("remove", |e| {
-            for n in (0..e.doc().things().len()).rev() {
-                let t = &e.doc().things()[n];
-                let i = e.grid().index(t.x, t.y).unwrap_or(usize::MAX);
-                if near.binary_search_by_key(&i, |s| s.at).is_ok() {
-                    e.remove_thing(n);
-                }
+        let near: Vec<usize> = spots_of(self.grid(), self.images(), &near, 0).into_iter().map(|s| s.at).collect();
+        self.step("remove", |e| e.remove_things_on(houses, &near, true));
+    }
+
+    /// `cells` must be sorted. `whole`: a building is there with every point it takes up.
+    pub(crate) fn remove_things_on(&mut self, houses: Option<&dyn Houses>, cells: &[usize], whole: bool) {
+        let grid = *self.grid();
+        let hit = |i: usize| cells.binary_search(&i).is_ok();
+        for n in (0..self.doc().things().len()).rev() {
+            let t = &self.doc().things()[n];
+            let Some(at) = grid.index(t.x, t.y) else { continue };
+            let house = houses.filter(|_| t.kind == ThingKind::Building);
+            let there = hit(at) || whole && house.is_some_and(|h| houses::floor_of(self.doc(), h, t).into_iter().any(hit));
+            match house {
+                _ if !there => {}
+                Some(h) => self.pull_down(h, n),
+                None => self.remove_thing(n),
             }
-        });
+        }
     }
 }
 

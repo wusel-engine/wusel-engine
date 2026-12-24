@@ -14,7 +14,7 @@ use wusel_map::{
 };
 use wusel_ui::node::Sign;
 
-/// The tools of the bar. The numbers 1 to 8 choose them.
+/// The tools of the bar. Each has the same number in every game, see [`Kit::number`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kit {
     Ground,
@@ -28,7 +28,13 @@ pub enum Kit {
 }
 
 impl Kit {
-    pub const ALL: [Kit; 8] = [Kit::Ground, Kit::Height, Kit::Nature, Kit::Resources, Kit::Starts, Kit::Things, Kit::Areas, Kit::Select];
+    /// As they stand in the bar: what changes nothing comes first.
+    pub const ALL: [Kit; 8] = [Kit::Select, Kit::Ground, Kit::Height, Kit::Nature, Kit::Resources, Kit::Starts, Kit::Things, Kit::Areas];
+
+    /// The key that chooses it, 1 to 8.
+    pub fn number(self) -> u8 {
+        self as u8 + 1
+    }
 
     /// For texts: `map-tool-<key>`.
     pub fn key(self) -> &'static str {
@@ -51,7 +57,7 @@ impl Kit {
 
     /// It works with a brush that has a size.
     pub fn has_brush(self) -> bool {
-        !matches!(self, Kit::Starts | Kit::Select)
+        !matches!(self, Kit::Starts | Kit::Things | Kit::Select)
     }
 }
 
@@ -105,6 +111,8 @@ pub enum Value {
 
 pub struct Hand {
     pub kit: Kit,
+    /// What it is when no tool is chosen: selecting, or painting as in the editors of the originals.
+    pub rest: Kit,
     /// By tool: each remembers its own.
     pub brushes: [Brush; 8],
     /// Terrains with their shares, the first is the one chosen last.
@@ -135,6 +143,8 @@ pub struct Hand {
     /// By kind: `s4:bakery`.
     pub things: [String; 4],
     pub count: u8,
+    /// Soldiers for the next guard house, by name; `None`: one simple one.
+    pub men: Option<Vec<(String, u8)>>,
     pub areas: Areas,
     /// Whose land and whose things, from 1; 0 nobody.
     pub owner: u8,
@@ -157,6 +167,8 @@ fn at<T: PartialEq + Copy>(list: &[(T, &'static str)], v: T) -> Value {
     Value::Choice(list.iter().map(|x| x.1).collect(), list.iter().position(|x| x.0 == v).unwrap_or(0))
 }
 
+/// No pile is higher than this.
+pub const PILE: i32 = 8;
 /// The slider goes to here; larger brushes with the keys.
 const USUAL_RADIUS: i32 = 40;
 
@@ -164,7 +176,8 @@ impl Hand {
     pub fn new(doc: &Document) -> Hand {
         let brush = |r: u16, edge: Edge, density: u8| Brush { radius: r, edge, density, ..Brush::default() };
         let mut hand = Hand {
-            kit: Kit::Ground,
+            kit: Kit::Select,
+            rest: Kit::Select,
             brushes: [
                 brush(3, Edge::Ragged, 100),
                 brush(4, Edge::Sharp, 100),
@@ -195,6 +208,7 @@ impl Hand {
             kind: 0,
             things: Default::default(),
             count: 1,
+            men: None,
             areas: Areas::Owner,
             owner: 1,
             animal: 1,
@@ -234,7 +248,7 @@ impl Hand {
             self.areas = areas(game).first().copied().unwrap_or(Areas::Owner);
         }
         if !Kit::of(game).contains(&self.kit) {
-            self.kit = Kit::Ground;
+            self.kit = self.rest;
         }
         self.kind = self.kind.min(look::kinds(game).end.saturating_sub(1));
         self.level = self.level.clamp(0, height_limits(game).top);
@@ -346,6 +360,11 @@ impl Hand {
         }
     }
 
+    /// Whose the next building or settler is: somebody always has them.
+    pub fn master(&self) -> u8 {
+        self.owner.max(1)
+    }
+
     pub fn thing_kind(&self) -> ThingKind {
         look::KINDS[self.kind.min(3)].0
     }
@@ -409,9 +428,8 @@ impl Hand {
             Kit::Starts => {}
             Kit::Things => {
                 if self.thing_kind() == ThingKind::Goods {
-                    add("count", Value::Slider(self.count.into(), 1, 16, 1, " "));
+                    add("count", Value::Slider(self.count.into(), 1, PILE, 1, " "));
                 }
-                add("size", radius(b));
             }
             Kit::Areas => {
                 add("size", radius(b));
@@ -451,7 +469,7 @@ impl Hand {
             "age" => self.age = index.min(AGES.len() - 1) as u8,
             "amount" => self.amount = n.clamp(1, most(doc.ground(), self.resource)),
             "add" => self.add = on,
-            "count" => self.count = n.clamp(1, 255) as u8,
+            "count" => self.count = n.clamp(1, PILE) as u8,
             "what-ground" => self.what.ground = on,
             "what-heights" => self.what.heights = on,
             "what-objects" => self.what.objects = on,

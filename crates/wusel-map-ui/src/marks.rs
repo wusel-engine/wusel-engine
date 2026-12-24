@@ -12,6 +12,7 @@ use crate::{
     hand::Hand,
     keep::Study,
     look::{is_light, owner_color, resource_color},
+    picked::Site,
 };
 use wusel_map::{
     brush::Brush,
@@ -269,6 +270,13 @@ impl Pencil<'_> {
         }
     }
 
+    /// A light ring with a dark one around it, `r` wide.
+    pub fn ring(&mut self, at: (f32, f32), r: f32) {
+        let t = self.thin * 1.5;
+        self.out.push(Dot::new(Form::Ring, at, (r + t, r * 0.7 + t), [10, 10, 10, 210]));
+        self.out.push(Dot::new(Form::Ring, at, (r, r * 0.7), [255, 255, 255, 255]));
+    }
+
     /// A light dot with a dark rim: seen on every ground.
     pub fn dot(&mut self, at: (f32, f32), r: f32, color: [u8; 4]) {
         self.out.push(Dot::new(Form::Disc, at, (r + self.thin, r + self.thin), [10, 10, 10, color[3]]));
@@ -288,6 +296,23 @@ impl Pencil<'_> {
                 let pale = if n == 0 { color } else { [color[0], color[1], color[2], color[3] / 2] };
                 self.dot(p, if n == 0 { r } else { r * 0.8 }, pale);
             }
+        }
+    }
+
+    /// Where a building would stand: green if it can, its door, and the edge of the land it brings.
+    pub(crate) fn site(&mut self, s: &Site) {
+        let color = if s.done.is_ok() { [80, 230, 100, 130] } else { [240, 60, 40, 130] };
+        self.cells(&s.floor, color);
+        if !s.others.is_empty() {
+            self.cells(&s.others, [color[0], color[1], color[2], 60]);
+        }
+        let [r, g, b] = owner_color(s.owner);
+        let every = (self.thin * 6.0 / self.cell().0).ceil().max(1.0) as usize;
+        for i in s.land.iter().step_by(every) {
+            self.dot(self.sight.screen(self.sight.copy(*i)), self.thin * 1.6, [r, g, b, 230]);
+        }
+        if let Some(i) = s.door {
+            self.dot(self.sight.screen(self.sight.copy(i)), self.thin * 3.0, [255, 228, 110, 255]);
         }
     }
 

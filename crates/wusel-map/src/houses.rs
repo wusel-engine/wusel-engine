@@ -190,6 +190,15 @@ pub fn plan_of(doc: &Document, houses: &dyn Houses, t: &Thing) -> Option<Arc<Pla
     tribes(doc, t.owner).into_iter().find_map(|tribe| houses.plan(doc.ground(), tribe, name))
 }
 
+/// The points a building of the map takes up; its own place if the rules do not know it.
+pub fn floor_of(doc: &Document, houses: &dyn Houses, t: &Thing) -> Vec<usize> {
+    let grid = doc.grid();
+    let Some(at) = grid.index(t.x, t.y) else { return Vec::new() };
+    let mut floor = plan_of(doc, houses, t).map(|p| points(&grid, at, &p.floor)).unwrap_or_default();
+    floor.push(at);
+    floor
+}
+
 impl Editor {
     /// The name of the building that can stand there: of a port the one with the water on the
     /// right side.
@@ -217,10 +226,11 @@ impl Editor {
         let parts = self.images().parts();
         let mut new: Vec<(String, u8, usize, Arc<Plan>)> = Vec::new();
         let mut taken: Vec<usize> = Vec::new();
-        for (n, (at, turn)) in self.images().of(&grid, wish.at).into_iter().enumerate() {
+        // only the building itself moves
+        let all = if wish.instead.is_some() { vec![(wish.at, 0)] } else { self.images().of(&grid, wish.at) };
+        for (n, (at, turn)) in all.into_iter().enumerate() {
             let owner = image_owner(wish.owner, turn, parts);
-            // only the building itself moves
-            let instead = wish.instead.filter(|_| n == 0);
+            let instead = wish.instead;
             let done = self.house_for(houses, state, &Wish { owner, at, instead, ..*wish });
             let plan = done.and_then(|name| {
                 let tribe = tribes(self.doc(), owner).first().copied().unwrap_or("").to_owned();
@@ -305,6 +315,11 @@ impl Editor {
             }
             if let Some((at, reach)) = after {
                 e.take_land(at, new.owner, reach);
+            }
+            // whoever gets a building gets the ground under it
+            if old.owner != new.owner && new.kind == ThingKind::Building {
+                let floor = floor_of(e.doc(), houses, &new);
+                floor.into_iter().filter(|i| e.doc().get(Layer::Owner, *i) == old.owner.into()).collect::<Vec<_>>().into_iter().for_each(|i| e.set(Layer::Owner, i, new.owner.into()));
             }
         });
     }

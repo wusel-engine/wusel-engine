@@ -4637,6 +4637,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-formats-wl",
  "wusel-game",
+ "wusel-map",
  "wusel-match",
  "wusel-s2",
 ]

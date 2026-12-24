@@ -4,12 +4,13 @@
 
 use crate::{
     desk::{Desk, Drawer, Out},
-    hand::{Areas, Heights, Kit},
+    hand::{Areas, Heights, Kit, PILE},
     keep,
     look::{self, Stock},
     marks::Show,
     pages::{self, Ask, Sheet},
     paper::Pen,
+    picked::Picked,
 };
 use std::rc::Rc;
 use wusel_map::{
@@ -17,8 +18,9 @@ use wusel_map::{
     doc::{Document, Layer, Player, Resource, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot},
     edit::Editor,
     grid::{Symmetry, WhyNot, hex},
-    repeat::{self, Repeat},
+    houses::{self, Houses, Wish},
     names,
+    repeat::{self, Repeat},
     select,
     whole,
 };
@@ -64,6 +66,20 @@ pub(crate) enum Do {
     SelectNone,
     Turn(i32),
     Mirror,
+    // what is chosen
+    /// One of its values.
+    Its(&'static str),
+    /// How many soldiers of a kind, by its place in the list of all.
+    Men(usize),
+    /// It goes along with the pointer until it is put down.
+    Carry,
+    /// One more like it: into the hand.
+    Another,
+    TakeAway,
+    /// Everything that can be its ground, or grow there (`true`).
+    There(bool),
+    GroundThere(u16),
+    GrowsThere(Option<Rc<Stock>>),
     // sheets and pages
     Menu,
     Tab(usize),
@@ -318,6 +334,8 @@ impl Desk {
                 }
             }
             Do::Thing(name) => {
+                self.erasing = false;
+                self.hand.men = None;
                 self.hand.things[self.hand.kind.min(3)] = name.clone();
                 remember(&mut self.recent.things, name);
                 self.after_choice();
@@ -330,13 +348,25 @@ impl Desk {
                     self.show(Sheet::More(self.small()));
                 }
             }
+            Do::Its(_) | Do::Men(_) => {}
+            Do::Carry => {
+                self.carry = !self.carry;
+                self.drawer = None;
+            }
+            Do::Another => self.one_more(),
+            Do::Copy if self.selection.is_empty() && self.picked.is_some() => self.one_more(),
+            Do::TakeAway => self.take_away(),
+            Do::Delete if self.selection.is_empty() && self.picked.is_some() => self.take_away(),
+            Do::There(grows) => self.show(Sheet::There(grows, self.small())),
+            Do::GroundThere(_) | Do::GrowsThere(_) => self.change_there(&d),
             Do::Copy | Do::Cut => {
                 let cut = matches!(d, Do::Cut);
                 if self.selection.is_empty() {
                     return self.tell("map-nothing-selected");
                 }
                 let middle = self.middle_of(&self.selection);
-                self.clip = Some(if cut { self.ed.cut(&self.selection, middle) } else { select::copy(self.ed.doc(), &self.selection, middle) });
+                let rules = self.rules();
+                self.clip = Some(if cut { self.ed.cut(rules.as_deref(), &self.selection, middle) } else { select::copy(self.ed.doc(), &self.selection, middle) });
                 (self.hand.turns, self.hand.mirrored) = (0, false);
                 self.tell(if cut { "map-was-cut" } else { "map-was-copied" });
             }
@@ -344,9 +374,9 @@ impl Desk {
                 if self.clip.is_none() {
                     return self.tell("map-nothing-copied");
                 }
-                self.finish();
-                self.hand.kit = Kit::Select;
-                self.pasting = !self.pasting;
+                let on = !self.pasting;
+                self.choose_kit(Kit::Select);
+                self.pasting = on;
                 self.drawer = None;
             }
             Do::Delete => {
@@ -354,7 +384,8 @@ impl Desk {
                     return self.tell("map-nothing-selected");
                 }
                 let cells = std::mem::take(&mut self.selection);
-                self.ed.clear(&cells);
+                let rules = self.rules();
+                self.ed.clear(rules.as_deref(), &cells);
                 self.selection = cells;
             }
             Do::SelectAll => {
@@ -489,7 +520,7 @@ impl Desk {
             }
             Do::Fix(f) => {
                 self.finish();
-                self.ed.repair(f);
+                self.ed.repair_with(f, self.rules().as_deref());
                 self.problem = 0;
             }
             Do::FixAll => {
@@ -497,7 +528,8 @@ impl Desk {
                 let mut all: Vec<Fix> = self.study.problems.iter().filter_map(|p| p.fix).collect();
                 all.sort();
                 all.dedup();
-                all.into_iter().for_each(|f| self.ed.repair(f));
+                let rules = self.rules();
+                all.into_iter().for_each(|f| self.ed.repair_with(f, rules.as_deref()));
                 self.problem = 0;
             }
 
@@ -692,7 +724,10 @@ impl Desk {
             Do::Mixing => self.hand.mixing = v > 0.5,
             Do::SketchSet(key) => self.set_paper(key, n),
             Do::Share => self.hand.set_share(n as u32),
-            Do::OwnerChoice => self.hand.owner = n as u8,
+            // (nobody has no buildings and settlers)
+            Do::OwnerChoice => self.hand.owner = n as u8 + 1,
+            Do::Its(key) => self.set_its(key, v),
+            Do::Men(kind) => self.set_men(kind, v),
             Do::Tabs => self.show(Sheet::Map(n)),
             Do::Show(_) | Do::Eraser => self.run(d),
             Do::Width => self.new_size.0 = v as u16,
@@ -864,8 +899,13 @@ impl Desk {
             self.fresh = true;
             return;
         }
-        let Some(at) = self.under() else { return };
-        self.fresh = true;
+        if let Some(at) = self.under() {
+            self.fresh = true;
+            self.pick_at(at);
+        }
+    }
+
+    pub(crate) fn pick_at(&mut self, at: usize) {
         let doc = self.ed.doc();
         let game = doc.ground();
         if self.hand.kit == Kit::Height {
@@ -880,33 +920,27 @@ impl Desk {
             }
             return;
         }
-        let g = *self.ed.grid();
-        let far = |t: &Thing| g.index(t.x, t.y).map(|i| g.distance(at, i)).filter(|d| *d <= 2);
-        let thing = doc.things().iter().filter_map(|t| Some((far(t)?, t))).min_by_key(|t| t.0).map(|t| t.1.clone());
-        if let Some(t) = thing.filter(|t| t.kind != ThingKind::Animal) {
-            let name = doc.names().get(t.name).to_string();
-            self.hand.kit = Kit::Things;
-            self.hand.kind = look::KINDS.iter().position(|k| k.0 == t.kind).unwrap_or(0);
-            (self.hand.owner, self.hand.count) = (t.owner, t.amount.clamp(1, 255) as u8);
-            return self.run(Do::Thing(name));
+        if let Some(n) = self.thing_under(at) {
+            self.picked = Some(Picked::Thing(n, doc.things()[n].clone()));
+            return self.one_more();
         }
-        if let Some(p) = self.start_near(at, 3) {
-            self.hand.kit = Kit::Starts;
-            self.hand.player = p;
-            return;
+        if let Some(p) = self.start_near(at, 2) {
+            self.picked = Some(Picked::Start(p));
+            return self.one_more();
         }
+        self.picked = None;
         let object = doc.object(at).to_string();
         if !object.is_empty() {
             let stem = look::stem(&object);
             if let Some(s) = look::stocks(game, doc.landscape()).into_iter().find(|s| s.name == stem) {
-                self.hand.kit = Kit::Nature;
+                self.choose_kit(Kit::Nature);
                 self.hand.mixing = false;
                 return self.run(Do::Stock(Rc::new(s)));
             }
         }
         let id = look::meant(game, doc.get(Layer::Ground, at));
         if look::grounds(doc).iter().any(|g| g.id == id) {
-            self.hand.kit = Kit::Ground;
+            self.choose_kit(Kit::Ground);
             self.hand.mixing = false;
             self.run(Do::Ground(id));
         }
@@ -916,16 +950,100 @@ impl Desk {
         let kind = self.hand.thing_kind();
         let name = self.hand.things[self.hand.kind.min(3)].clone();
         let (x, y) = self.ed.grid().xy(at);
-        let game = self.ed.doc().ground();
-        if name.is_empty() || names::thing_number(game, kind, &name).is_none() {
+        let (game, players) = (self.ed.doc().ground(), self.ed.doc().info().players.len());
+        if name.is_empty() || names::thing_number(game, kind, &houses::turned(&name)[0]).is_none() {
             return;
         }
-        let amount = if kind == ThingKind::Goods { self.hand.count.into() } else { 1 };
-        let owner = if kind == ThingKind::Goods { 0 } else { self.hand.owner };
-        let thing = Thing { kind, name: 0, x, y, owner, amount, garrison: Vec::new(), marks: 0 };
-        let done = self.ed.place_thing(&name, thing);
-        self.worked(done);
-        remember(&mut self.recent.things, name);
+        let owner = if kind == ThingKind::Goods { 0 } else { self.hand.master() };
+        if usize::from(owner) > players {
+            return self.refused("map-no-player");
+        }
+        let thing = Thing { kind, name: 0, x, y, owner, amount: 1, garrison: Vec::new(), marks: 0 };
+        remember(&mut self.recent.things, name.clone());
+        match (kind, self.rules()) {
+            (ThingKind::Building, Some(h)) => self.build(&*h, &name, at, thing),
+            (ThingKind::Goods, _) => self.pile(&name, at, thing),
+            _ => {
+                if let (true, Err(why)) = (kind != ThingKind::Building, self.can_be(&name, at)) {
+                    return self.refused(why);
+                }
+                let done = self.ed.place_thing(&houses::turned(&name)[0], thing);
+                self.worked(done);
+            }
+        }
+    }
+
+    /// Builds as a match would, with soldiers in guard houses.
+    fn build(&mut self, rules: &dyn Houses, name: &str, at: usize, mut thing: Thing) {
+        let (doc, owner) = (self.ed.doc(), thing.owner);
+        let state = self.map_state();
+        let game = doc.ground();
+        let first = houses::turned(name).swap_remove(0);
+        let plan = houses::tribes(doc, owner).into_iter().find_map(|t| rules.plan(game, t, &first));
+        self.ed.begin("place");
+        if let Some((close, bows)) = plan.map(|p| p.places).filter(|p| *p != (0, 0)) {
+            let all = houses::soldiers(game);
+            let mut men = self.hand.men.clone().unwrap_or_default();
+            // as many as there is room for
+            let mut room = [close, bows];
+            men.retain_mut(|(kind, n)| {
+                let Some((_, shoots)) = all.iter().find(|k| k.0 == *kind) else { return false };
+                let room = &mut room[usize::from(*shoots)];
+                *n = (*n).min(*room);
+                *room -= *n;
+                *n > 0
+            });
+            if men.is_empty() {
+                men.extend(all.iter().find(|k| k.1 == (close == 0)).map(|k| (k.0.clone(), 1)));
+            }
+            thing.garrison = men.iter().filter_map(|m| Some((self.ed.name(&m.0).ok()?, m.1))).collect();
+        }
+        let done = self.ed.build(rules, state, &Wish { name, owner, at, instead: None }, &thing);
+        match done {
+            Ok(n) => {
+                self.ed.commit();
+                self.rumble(wusel_input::feel::DONE);
+                if n < self.ed.images().of(self.ed.grid(), at).len() {
+                    self.tell("map-not-everywhere");
+                }
+            }
+            Err(why) => {
+                self.ed.abort();
+                self.no_place(why);
+            }
+        }
+    }
+
+    /// Puts goods down: on a pile of the same it gets higher, on another one there is no room.
+    fn pile(&mut self, name: &str, at: usize, thing: Thing) {
+        if let Err(why) = self.can_be(name, at) {
+            return self.refused(why);
+        }
+        let g = *self.ed.grid();
+        self.ed.begin("place");
+        let mut why = None;
+        for (i, _) in self.ed.images().of(&g, at) {
+            let there = self.ed.doc().things().iter().position(|t| t.kind == ThingKind::Goods && g.index(t.x, t.y) == Some(i));
+            let Ok(id) = self.ed.name(name) else { continue };
+            let (x, y) = g.xy(i);
+            match there.map(|n| (n, self.ed.doc().things()[n].clone())) {
+                Some((n, t)) if t.name == id => {
+                    let amount = t.amount.saturating_add(self.hand.count).min(PILE as u8);
+                    self.ed.set_thing(n, Thing { amount, ..t });
+                }
+                Some(_) => why = Some("map-no-place-taken"),
+                None => {
+                    let new = Thing { name: id, x, y, amount: self.hand.count, ..thing.clone() };
+                    if let Err(e) = self.ed.add_thing(new) {
+                        log::warn!("a pile of goods: {e}");
+                    }
+                }
+            }
+        }
+        self.ed.commit();
+        if let Some(why) = why {
+            self.refused(why);
+        }
     }
 }
 
