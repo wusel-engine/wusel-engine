@@ -116,6 +116,10 @@ These are plain links: nobody pays us for them.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
+- **No fuss about versions**: whoever has the same rules can play together
+  and watch each other's replays, even with different versions. If a match or
+  a replay needs another version, one press fetches it and starts it beside
+  yours.
 
 ### What comes next
 

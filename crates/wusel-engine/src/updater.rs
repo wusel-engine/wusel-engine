@@ -56,7 +56,13 @@ fn set_status(s: Status) {
 
 /// Whether updates run here at all.
 pub fn enabled() -> bool {
-    !BUILT_WITHOUT && !crate::platform::get().manages_updates() && crate::settings::updates_on()
+    on_our_own() && crate::settings::updates_on()
+}
+
+/// Whether this program gets its releases itself: no launcher does, and it is not one that
+/// another release has fetched (`releases.rs`).
+pub fn on_our_own() -> bool {
+    !BUILT_WITHOUT && !crate::platform::get().manages_updates() && crate::releases::beside().is_none()
 }
 
 /// A downloaded update waiting for the next start.
@@ -99,6 +105,12 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(600))).build().into()
 }
 
+/// A release of the project, as the releases API describes it; `None`: the newest.
+pub(crate) fn release(version: Option<&str>) -> Result<serde_json::Value> {
+    let which = version.map_or("latest".to_string(), |v| format!("tags/v{v}"));
+    get_json(&format!("{API}/{REPO}/releases/{which}"))
+}
+
 fn get_json(url: &str) -> Result<serde_json::Value> {
     let mut r = agent()
         .get(url)
@@ -108,17 +120,79 @@ fn get_json(url: &str) -> Result<serde_json::Value> {
     Ok(serde_json::from_reader(r.body_mut().as_reader())?)
 }
 
-fn download(url: &str, to: &Path) -> Result<()> {
+/// `watch` hears which part of it is here, and stops it with `false`.
+fn download(url: &str, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<()> {
     let mut r = agent().get(url).header("User-Agent", &format!("wusel-engine/{VERSION}")).call()?;
+    let all = r.body().content_length().unwrap_or(0).max(1);
     let tmp = to.with_extension("part");
     let mut f = std::fs::File::create(&tmp)?;
-    std::io::copy(&mut r.body_mut().as_reader(), &mut f)?;
+    let (mut from, mut done, mut block) = (r.body_mut().as_reader(), 0, vec![0; 1 << 16]);
+    loop {
+        let n = std::io::Read::read(&mut from, &mut block)?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut f, &block[..n])?;
+        done += n as u64;
+        if !watch((done as f32 / all as f32).min(1.0)) {
+            drop(f);
+            let _ = std::fs::remove_file(&tmp);
+            bail!("stopped");
+        }
+    }
     drop(f);
     std::fs::rename(&tmp, to)?;
     Ok(())
 }
 
-fn sha256_hex(path: &Path) -> Result<String> {
+/// The package of a release for this platform.
+pub(crate) struct Package {
+    pub name: String,
+    url: String,
+    sums: String,
+}
+
+impl Package {
+    /// `release`: the releases API's answer.
+    pub fn of(release: &serde_json::Value) -> Result<Package> {
+        let suffix = asset_suffix().context("no package for this platform")?;
+        let assets = release["assets"].as_array().context("no assets")?;
+        let url_of = |pred: &dyn Fn(&str) -> bool| {
+            assets
+                .iter()
+                .find(|a| a["name"].as_str().is_some_and(pred))
+                .and_then(|a| Some((a["name"].as_str()?.to_string(), a["browser_download_url"].as_str()?.to_string())))
+        };
+        // (the Warpzone build is no package of ours for this)
+        let ours = |n: &str| n.ends_with(suffix) && !n.starts_with("wusel-engine-wz-") && !n.contains(['/', '\\']);
+        let (name, url) = url_of(&ours).context("the release has no package for this platform")?;
+        let (_, sums) = url_of(&|n: &str| n == "SHA256SUMS").context("the release has no SHA256SUMS")?;
+        Ok(Package { name, url, sums })
+    }
+
+    /// Into the folder `to`, checked against the release's `SHA256SUMS`.
+    pub fn fetch(&self, to: &Path, watch: &mut dyn FnMut(f32) -> bool) -> Result<PathBuf> {
+        let (name, file) = (&self.name, to.join(&self.name));
+        log::info!("downloading {name}");
+        download(&self.url, &file, watch)?;
+        let sums_file = to.join("SHA256SUMS");
+        download(&self.sums, &sums_file, &mut |_| true)?;
+        let sums = std::fs::read_to_string(&sums_file)?;
+        let want = sums
+            .lines()
+            .filter_map(|l| l.split_once(char::is_whitespace))
+            .find(|(_, n)| n.trim().trim_start_matches('*') == name)
+            .map(|(h, _)| h.trim().to_ascii_lowercase())
+            .context("the package is not in SHA256SUMS")?;
+        if sha256_hex(&file)? != want {
+            let _ = std::fs::remove_file(&file);
+            bail!("the download of {name} is damaged (checksum)");
+        }
+        Ok(file)
+    }
+}
+
+pub(crate) fn sha256_hex(path: &Path) -> Result<String> {
     let mut h = Sha256::new();
     let mut f = std::fs::File::open(path)?;
     std::io::copy(&mut f, &mut h)?;
@@ -146,44 +220,22 @@ fn check() -> Result<Status> {
     if let Ok(list) = get_json(&format!("{API}/{REPO}/releases?per_page=30")) {
         crate::whatsnew::cache_notes(&list);
     }
-    let latest = get_json(&format!("{API}/{REPO}/releases/latest"))?;
+    let latest = release(None)?;
     let tag = latest["tag_name"].as_str().context("no tag")?;
     let version = tag.trim_start_matches('v').to_string();
     if !newer(&version, VERSION) {
         return Ok(Status::UpToDate);
     }
     let suffix = asset_suffix().context("no package for this platform")?;
-    let assets = latest["assets"].as_array().context("no assets")?;
-    let url_of = |pred: &dyn Fn(&str) -> bool| {
-        assets
-            .iter()
-            .find(|a| a["name"].as_str().is_some_and(pred))
-            .and_then(|a| Some((a["name"].as_str()?.to_string(), a["browser_download_url"].as_str()?.to_string())))
-    };
-    let (name, url) = url_of(&|n: &str| n.ends_with(suffix)).context("the release has no package for this platform")?;
-    let (_, sums_url) = url_of(&|n: &str| n == "SHA256SUMS").context("the release has no SHA256SUMS")?;
+    let package = Package::of(&latest)?;
+    let name = package.name.clone();
     std::fs::create_dir_all(dir())?;
     let file = dir().join(&name);
     let p = Pending { version: version.clone(), file: name.clone() };
     if read_pending().as_ref() == Some(&p) && file.is_file() {
         return Ok(Status::Ready(version));
     }
-    log::info!("update: downloading {name}");
-    download(&url, &file)?;
-    let sums_file = dir().join("SHA256SUMS");
-    download(&sums_url, &sums_file)?;
-    let sums = std::fs::read_to_string(&sums_file)?;
-    let want = sums
-        .lines()
-        .filter_map(|l| l.split_once(char::is_whitespace))
-        .find(|(_, n)| n.trim().trim_start_matches('*') == name)
-        .map(|(h, _)| h.trim().to_ascii_lowercase())
-        .context("the package is not in SHA256SUMS")?;
-    let got = sha256_hex(&file)?;
-    if got != want {
-        let _ = std::fs::remove_file(&file);
-        bail!("the download of {name} is damaged (checksum)");
-    }
+    package.fetch(&dir(), &mut |_| true)?;
     std::fs::write(pending_file(), serde_json::to_vec(&p)?)?;
     // an older package that was put off
     for e in std::fs::read_dir(dir())?.flatten() {
@@ -204,7 +256,7 @@ fn read_pending() -> Option<Pending> {
 /// (or it failed: this version runs on).
 pub fn install_pending() {
     cleanup_old();
-    if BUILT_WITHOUT || crate::platform::get().manages_updates() {
+    if !on_our_own() {
         return;
     }
     let Some(p) = read_pending() else { return };
@@ -350,7 +402,7 @@ fn cleanup_old() {
     let _ = std::fs::remove_file(list);
 }
 
-fn walk(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn walk(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -367,7 +419,7 @@ fn walk(root: &Path) -> Vec<PathBuf> {
 }
 
 /// Unpack a `.zip` or `.tar.gz` into `to` (no path may leave it).
-fn unpack(package: &Path, to: &Path) -> Result<()> {
+pub(crate) fn unpack(package: &Path, to: &Path) -> Result<()> {
     let name = package.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     std::fs::create_dir_all(to)?;
     if name.ends_with(".tar.gz") {

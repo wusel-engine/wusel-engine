@@ -45,7 +45,8 @@ game from the player's own installation.
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-players` | Any number of players: a set of them that grows, a colour and a number for everybody |
-| `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
+| `crates/wusel-net` | Lockstep multiplayer and its UDP transport; `release.rs` says which releases can play together |
+| `crates/wusel-rules` | The number of each game's rules, made from the sources ("Who can play with whom") |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs. `src/second` shows a match to the view of Settlers II instead, which draws it with the pictures of II, III or IV: `equals.rs` says which house, worker, ware, tree and ground stands for which (`cargo run -p wusel-view-wl --example stand-ins <data>` lists the stand-ins), `stage.rs` makes the scene, `own.rs` has Widelands' own pictures for whatever has no equal |
@@ -201,6 +202,41 @@ no clocks, no threads. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
 
+## Who can play with whom
+
+Every push is a release, so two people seldom have the same one. They can play
+together, and watch each other's replays, if
+
+- the **rules** of the games in the match are the same. `crates/wusel-rules`
+  makes a number for each game when it is built, out of the sources a match runs
+  through: comments, layout and tests do not count, everything else does. Menus,
+  pictures, sound and texts have no part in it. A new file counts by itself;
+  what does not count is in one list with its reason (`ASIDE` in `src/read.rs`),
+  and a file of that list counts all the same as soon as one that counts uses
+  more of it than the list says. So a mistake makes the number new too often and
+  never too seldom.
+- each understands the **messages** of the other (`crates/wusel-net/src/msg.rs`).
+
+You need not do anything when you change a rule: the number changes, and players
+are told which release they need. But know that you do it. `rules.sh check` in
+`.github/scripts` says for which games the rules are new since the last release
+and which files did it, and every branch and release shows it as a warning. Keep
+what is not a rule out of the crates with the rules.
+
+Messages may grow without a new protocol:
+
+- a new kind of message or wish goes to the **end** of its `enum`; whoever does
+  not know it skips it. So nobody may have to answer it, and it may not change
+  the match (that is a `Command` and a rule);
+- a new field goes to the end of its message and must mean "as before" when it is
+  zero, empty or `None`: that is what whoever has it reads when it did not come;
+- everything in a `Setup` goes by name: `#[serde(default)]` above the new field.
+
+`cargo test -p wusel-net forms` compares the messages with those of the releases
+(`tests/messages.txt`) and says what is allowed; `WUSEL_WRITE_LAYOUT=1` adds the
+new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
+are still understood. Keep that as old as you can.
+
 ## Any number of players
 
 No game has a limit of players of ours: what a computer and a line can take is
@@ -350,6 +386,19 @@ patch or a distribution package:
   elsewhere. Accounts are `Platform::accounts` and `use_account`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
+- a match or a replay may need another release (above, "Who can play with
+  whom"). The engine fetches it from the project's releases, puts it beside
+  itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
+  installs the game it only says in words which release is needed, unless the
+  platform can do it: `Platform::release_way` and `start_release`. The other
+  release is started with `--invite <address or code>` or `--replay <file>`, and
+  `WUSEL_HOME` is the folder it may write to;
+- a service that lists rooms fills `RoomEntry::release`
+  (`wusel_net::release::Release::own()` of the host; as texts: `version`,
+  `protocol`, `oldest` and `rules.to_string()`). With `None` only the same
+  version can join. `Online::join_lobby` may return a `release::Other` as its
+  error: the menu then shows the way. `Rules::word` is one word for the rules of a
+  match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
@@ -406,5 +455,7 @@ trailer, in plain words for players:
     Changelog: Ships now unload at the nearest landing place.
 
 Releases without such lines say "Small fixes and improvements".
+The last line of the notes on GitHub is a comment for programs, with the protocol
+and the numbers of the rules.
 A later commit takes back a line that is not released yet with
 `Changelog-drop:` and the text it begins with.
