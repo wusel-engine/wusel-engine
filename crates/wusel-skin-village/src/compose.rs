@@ -38,6 +38,9 @@ pub struct Stand {
 const GAP: f32 = 26.0;
 /// Above and below what is on a board.
 const EDGE: f32 = 60.0;
+/// Words without a box of their own keep this much from the frame of a board:
+/// they begin where the names in a list begin.
+const WORDS: f32 = 12.0;
 
 /// Where the picture of a room has its beam, of 1080 lines.
 const BEAM: (f32, f32) = (30.0, 136.0);
@@ -524,11 +527,21 @@ impl<'a> Maker<'a> {
             if s.side && !self.page.title.is_empty() {
                 names.push(head(&self.page.title).wide());
             }
+            let mut high = 46.0;
             if !self.page.note.is_empty() {
-                names.push(note(&self.page.note).width(if s.side { Len::Fit } else { Len::Fill(1.0) }).spare());
+                // more than a few words get as many lines as they need
+                let w = s.inner(if one_board { s.w } else { wl }) - 2.0 * WORDS;
+                let need = lines_of(&self.page.note, 27.0, w);
+                let long = need > 1 && !s.side;
+                if long {
+                    high = f32::from(need.min(3)) * 37.0 + 4.0;
+                }
+                let n = if long { text(&self.page.note).lines(need.min(3)) } else { note(&self.page.note).spare() };
+                names.push(n.width(if s.side { Len::Fit } else { Len::Fill(1.0) }));
             }
             if !names.is_empty() {
-                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, most: 46.0, rank: if tiny { 7 } else { 0 } });
+                let make = Box::new(|_| row(names).gap(20.0).pad(WORDS, 0.0));
+                left.push(Piece { slot: "", body: None, make, least: high, grows: 0.0, most: high, rank: if tiny { 7 } else { 0 } });
             }
         }
         for p in parts {
@@ -556,7 +569,7 @@ impl<'a> Maker<'a> {
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_board { &mut right } else { &mut left };
-                    to.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
+                    to.push(piece(explain(*n).pad(WORDS, 0.0), *n as f32 * 37.0, 0.0, 8));
                 }
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
@@ -584,7 +597,9 @@ impl<'a> Maker<'a> {
                 Body::Story { title, text, pic } => {
                     let main = p.slot == "story";
                     let right_here = main && story_right && !one_board;
-                    let w = s.inner(if right_here { wr } else if one_board { s.w } else { wl });
+                    // paper has no frame
+                    let by = if right_here { 0.0 } else { WORDS };
+                    let w = s.inner(if right_here { wr } else if one_board { s.w } else { wl }) - 2.0 * by;
                     let cut = matches!(&*self.page.kind, "campaign" | "campaigns" | "saves" | "replays" | "loading");
                     let mut pic = *pic;
                     if let (Some(x), true) = (pic, quiet) {
@@ -597,7 +612,7 @@ impl<'a> Maker<'a> {
                     // on the left something may stand below it
                     let all = title_h(title, w) + need + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
-                    let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
+                    let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)).pad(by, 0.0));
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else { 5 } };
                     if right_here { right.push(n) } else { left.push(n) }
                 }

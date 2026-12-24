@@ -159,7 +159,7 @@ impl Skin for Village {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         // bars over a land that is worked on: the usual ones, in this look
-        if matches!(&*page.kind, "land" | "choosing" | "files") {
+        if matches!(&*page.kind, "land" | "choosing") {
             return None;
         }
         if matches!(&*page.kind, "choose" | "seat" | "message" | "behind") {
