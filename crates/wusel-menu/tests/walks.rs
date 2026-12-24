@@ -86,7 +86,9 @@ fn the_news_of_all_versions() {
     d.click("news:0.2.9");
     assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
     d.menu.world.update = Update::None;
-    d.click("later");
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.click("ok");
     assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
     // nothing is new any more, and all of it is still there
     d.show("start");
@@ -1054,7 +1056,7 @@ fn texts_of_rare_cases() {
         .filter(|k| {
             let whole = |k: &str| source.contains(&format!("\"{k}\""));
             let made = k.match_indices('-').any(|(n, _)| source.contains(&format!("\"{}-{{", &k[..n])));
-            let ending = ["-help", "-pick-help", "-text", "-desc", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
+            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
             !whole(k) && !made && !ending
         })
         .collect();

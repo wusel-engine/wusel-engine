@@ -88,8 +88,10 @@ page-welcome-ok = 出发
 page-manner = 你想用哪种界面？
 page-manner-old = 原版界面
 page-manner-old-desc = 每个游戏的外观和操作都和当年一样：自己的面板、按键和规则，不加任何东西。菜单也是：下一步选择游戏。
+page-manner-old-note = 鼠标和键盘，和当年一样
 page-manner-new = 我们的界面
 page-manner-new-desc = 更适合触摸屏和手柄，也更适合混合各代游戏：所有游戏的种族、地图和画面。包含修正和便利功能；规则不变。
+page-manner-new-note = 触摸、手柄、混合各代游戏
 
 # The menus of the original games
 

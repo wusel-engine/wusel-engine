@@ -2,11 +2,14 @@
 //!   udp_duel host <map> [ticks] [port]      # prints PORT <n>
 //!   udp_duel join <addr:port> [ticks]
 //! Both sides run the game to tick `ticks` (default 400) and print the
-//! state hash every 32 ticks and at the end; the hashes must match.
+//! state hash every 32 ticks and at the end; the hashes must match. Each side gives a signal
+//! now and then, and both print all of them.
 
 use std::time::{Duration, Instant};
 use wusel_formats::map::MapFile;
 use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_match::signals::Signal;
+use wusel_match::{Match, Order};
 use wusel_net::lockstep::{GuestSession, HASH_INTERVAL, Host};
 use wusel_net::transport::Link;
 use wusel_net::udp::{Advert, UdpGuest, UdpHost};
@@ -14,6 +17,19 @@ use wusel_net::udp::{Advert, UdpGuest, UdpHost};
 fn rules() -> anyhow::Result<std::sync::Arc<wusel_game::rules::Rules>> {
     let dir = wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("no game data found"))?;
     Ok(std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, true)?))
+}
+
+/// What a player shows in this tick.
+fn shows(player: u8, tick: u32) -> Option<Order> {
+    let signal = Signal::ALL[(tick / 50 % 3) as usize];
+    (tick % 50 == 10 * u32::from(player)).then_some(Order::Signal { signal, at: [100 + tick as u16 % 50, 100] })
+}
+
+/// The signals that came with the last tick.
+fn print_signals(m: &Match) {
+    for s in m.signals(m.tick() - 1) {
+        println!("signal of player {} at tick {}: {:?} {:?}", s.player, s.tick, s.signal, s.at);
+    }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -60,6 +76,10 @@ fn main() -> anyhow::Result<()> {
                 while acc >= MS_PER_TICK && host.can_tick() && host.game.tick() < ticks {
                     acc -= MS_PER_TICK;
                     host.tick();
+                    print_signals(&host.game);
+                    if let Some(order) = shows(1, host.game.tick()) {
+                        host.command(order);
+                    }
                     if host.game.tick() % HASH_INTERVAL == 0 {
                         println!(
                             "tick {} hash {:016x} delay {} rtt {:?}",
@@ -113,6 +133,12 @@ fn main() -> anyhow::Result<()> {
                     asked = true;
                 }
                 while g.game.as_ref().is_some_and(|gm| gm.tick() < ticks) && g.try_tick() {
+                    let gm = g.game.as_ref().unwrap();
+                    print_signals(gm);
+                    let order = shows(g.player, gm.tick());
+                    if let Some(order) = order {
+                        g.command(order);
+                    }
                     let gm = g.game.as_ref().unwrap();
                     if gm.tick() % HASH_INTERVAL == 0 {
                         println!(

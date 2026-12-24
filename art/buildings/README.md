@@ -12,6 +12,12 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `model.py` | Buildings as lists of flat polygons |
 | `pixels.py` | Paints them pixel by pixel in the manner of The Settlers II; also shadow, wooden frame, snow |
 | `roman2.py` | Charcoal burner, big residence, healer and laboratory of the Romans |
+| `viking2.py` | What the Barbarians of Widelands need, among the Vikings of The Settlers II: reed yard, lime kiln, tavern, two inns, charcoal burner, barracks, scout's hut, deep mine, arena, training camp, helm smithy, war mill, micro brewery, weaving mill, gamekeeper, ferry yard, market, citadel |
+| `empire2.py` | What the Empire of Widelands needs, among the Romans of The Settlers II: tavern, inn, weaving mill, stonemason, winery, vineyard, sheep farm, market, ferry yard, barracks, arena, colosseum, training camp, deep mine, armour smithy, scout's house, outpost, barrier, castle |
+| `amazon2.py` | What the Amazons of Widelands need, among the Nubians of The Settlers II: charcoal kilns, gardening centre, training camp, gathering hall, tailor, rope weaver, fortress, market, initiation site, cocoa farm, scout's tower, cassava farm, smokery, liana cutter, garden of rare trees, their cutter, ferry yard, gamekeeper, cook, chocolate brewery, gold furnace, stone workshop, observation tower and treetop sentry |
+| `atlantean2.py` | What the Atlanteans of Widelands need, among the Japanese of The Settlers II: market, barracks, blackroot farm, charcoal kiln, ferry yard, fish breeder, gold spinning mill, scout's house, smokery, spider farm, weaving mill, armour smithy, labyrinth and dungeon, the two training sites, guard hall and high tower. Roofs that hang through come from `roof`, walls with posts and a roof from `house` |
+| `frisian2.py` | What the Frisians of Widelands need, among the Vikings of The Settlers II, with walls of brick: outpost, clay pit, smokery, beekeeper, charcoal burner, sewing room, aqua farm, berry farm, collector, dike builder, honey bread bakery, recycling centre, tailor, tower and wooden tower. Gables with steps come from `steps` |
+| `land2.py` | What grows and lies on the land of Widelands, in the manner of The Settlers II: fields of blackroot and cassava, cocoa trees, ponds, a dike and nine kinds of berry bushes, each in all its stages |
 | `stage.py`, `hunter3.py`, `finish.py` | The hunter's hut for the Romans of The Settlers III: modelled and rendered with Blender, then made small |
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
@@ -31,6 +37,12 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures:
 
     python3 roman2.py OUT
+    python3 viking2.py OUT                                        # or with names: reedyard tavern ...
+    python3 empire2.py OUT
+    python3 amazon2.py OUT
+    python3 atlantean2.py OUT
+    python3 frisian2.py OUT
+    python3 land2.py OUT                                          # or with names: cocoa pond ...; `pack.py OUT land` packs them
     blender -b --python hunter3.py -- OUT house 4 40
     blender -b --python hunter3.py -- OUT frame 4 40
     python3 finish.py OUT/hunter3-house-x4.png OUT/hunter3-house-shadow.npy OUT/hunter3-house 4 1.1
@@ -92,7 +104,34 @@ What only The Settlers II knows, for the tribes of The Settlers IV, judged in th
 | Guard hut | 4.3 | 3.0 | 4.7 | 3.3 |
 | Emplacement with its catapult | 4.0 | 4.0 | 3.0 | 4.7 |
 
-`iv.py` renders them too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
+The houses of `viking2.py`, each among eleven of the Vikings' original houses drawn at random, three judges:
+citadel, deep mine, tavern, inn and big inn 1.0, market and micro brewery 1.3, helm smithy and ferry yard 1.7, war mill and arena 2.0,
+lime kiln and weaving mill 2.3, reed yard, training camp and gamekeeper 2.7, charcoal burner, barracks and scout's hut 3.0.
+
+Those of `empire2.py` among the Romans' houses: tavern, colosseum, arena, vineyard and stonemason 1.0, castle 1.3, inn, market and ferry
+yard 1.7, scout's house 2.3, weaving mill and deep mine 2.7, winery, sheep farm and barrier 3.0, barracks, training camp and armour
+smithy 3.3, outpost 3.7.
+
+Those of `amazon2.py` among the Nubians' houses: market, training camp and gamekeeper 1.0, tailor, gathering hall, cassava farm and garden
+of rare trees 1.3, gardening centre, fortress, initiation site, scout's tower and cutter of rare trees 1.7, ferry yard 2.0, liana cutter 2.3,
+charcoal kilns 2.7, cocoa farm 3.0, smokery and rope weaver 3.3; later gold furnace, stone workshop and observation tower 1.0, cook 2.0,
+chocolate brewery 2.3, treetop sentry 3.0. Shown all pictures and all names, a judge put every name to the right picture.
+
+Those of `atlantean2.py` among the Japanese houses: market, barracks, gold spinning mill, smokery, weaving mill, armour smithy, labyrinth
+and dungeon 1.0, blackroot farm, ferry yard, fish breeder, scout's house and spider farm 1.3, charcoal kiln 2.0, and later guard hall and high tower 1.0. Shown all 14 pictures and
+all 14 names, a judge put every name to the right picture.
+
+Those of `frisian2.py` among the Vikings' houses: tower, tailor, charcoal burner, berry farm and honey bread bakery 1.0, wooden tower,
+beekeeper, collector and recycling centre 1.7, smokery, dike builder and sewing room 2.0, clay pit and aqua farm 2.7, outpost 3.3. Shown all
+15 pictures and all 15 names, a judge put every name to the right picture.
+
+The things of `land2.py`, when ripe, each among eleven fields, bushes, rushes, cactuses and young trees of The Settlers II, three judges:
+pond 1.3, raspberries 1.7, dike 2.7, cocoa tree 3.7, blueberries and blackcurrants 4.7, redcurrants 5.7, juniper 6.0, sea buckthorn 6.3,
+hackberries 6.7, stink trees 7.0, strawberries and blackroot 7.7, cassava 9.3 (the colours of some were changed a little afterwards, those with a
+number of 6 or more judged anew except strawberries and blackroot). Judges put flat plants behind trees: on the same sheets the game's own trees
+came to 2.9, its bushes and rushes to 7.8, its fields to 9.2. Shown 17 pictures and their names, a judge put every name to the right picture.
+
+`iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 
 `pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
 from what the model covers. The crate keeps the numbers of each building in a file beside its pictures, and

@@ -97,6 +97,8 @@ These are plain links: nobody pays us for them.
   shall lie in stock before the workshops pause.
 - **More ways to win** a free match of Settlers III and IV: hold most of the land,
   collect goods, have most settlers or be the last one standing, alone or as a team.
+- **Signals to your allies** in every game: look here, attack here, help here. They
+  see it on the land, on the small map and at the edge of the screen.
 - **Network games without a server**: on your local network, or directly
   by address. If someone drops out, they rejoin into their own settlement;
   if the host leaves, another player takes over and the game goes on.
@@ -106,6 +108,9 @@ These are plain links: nobody pays us for them.
   game together with the same group.
 - **Play anywhere**: mouse and keyboard, game controllers (also on the
   Steam Deck), touch screens, and several players on one screen.
+- **Your own keys** for every game, on the keyboard, the mouse and the controller,
+  with new ones: from one building to the next of its kind, stop a whole trade, or
+  place any building at once.
 - **Replays** of every game, with fast forward and the option to play on
   from any moment.
 - **Saves that keep working**: a game saved with an older version loads in
