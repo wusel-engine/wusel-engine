@@ -11,13 +11,13 @@ use crate::{
     node::*,
     page::Page,
     scene::{self, Cover, Drawn, Point, Scene},
-    paint::{Held, Here, Painted, Painter, Typed},
+    paint::{Held, Here, Painted, Painter, Typed, token_reach},
     parts::{self, Part},
     screen::{Measures, Room, Screen},
     scroll::Scroll,
     skin::{Backdrop, Go, Skin, standard},
     text::Fonts,
-    theme::{Marker, Plate, Role, Theme},
+    theme::{Marker, Plate, Role, Theme, ink_on},
     tree::{Lay, NONE, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -314,6 +314,8 @@ pub struct Ui {
     /// How far the places of a scene are lit and pressed, 0 to 1.
     lights: HashMap<(Id, Id), (f32, f32)>,
     walks: Vec<Walk>,
+    /// See [`Ui::set_colors`].
+    colors: [Option<Color>; MAX_SEATS],
     /// Something on the scene moves all the time, and which of its pictures
     /// was drawn last.
     lively: bool,
@@ -389,6 +391,7 @@ impl Ui {
             moves: false,
             lights: HashMap::new(),
             walks: vec![Walk::default(); MAX_SEATS],
+            colors: [None; MAX_SEATS],
             lively: false,
             ticked: 0,
             dt: 0.0,
@@ -436,7 +439,25 @@ impl Ui {
         self.th = skin.theme().clone();
         self.skin = skin;
         self.before = None;
+        self.color_seats();
         self.renew();
+    }
+
+    /// The colours people have chosen for the match, by seat: their tokens and
+    /// rings have them, too. Whoever has none keeps that of the skin.
+    pub fn set_colors(&mut self, chosen: [Option<Color>; MAX_SEATS]) {
+        if chosen != self.colors {
+            self.colors = chosen;
+            self.color_seats();
+            self.fresh = true;
+        }
+    }
+
+    fn color_seats(&mut self) {
+        let of = self.skin.theme();
+        for (n, own) in self.colors.iter().enumerate() {
+            (self.th.seats[n], self.th.seat_inks[n]) = own.map_or((of.seats[n], of.seat_inks[n]), |c| (c, ink_on(c)));
+        }
     }
 
     pub fn theme(&self) -> &Theme {
@@ -2992,8 +3013,13 @@ impl Ui {
             }
         }
         self.tipped.clone_from(&tip);
-        if let Some((text, r)) = tip {
+        if let Some((text, mut r)) = tip {
             let gap = self.m.px(10.0);
+            if self.several() {
+                // it does not cover who else is there
+                let (up, down) = token_reach(&self.th.token, &self.m, self.seats.iter().filter(|s| s.used).count());
+                r = Rect::new(r.x, r.y - up, r.w, r.h + up + down);
+            }
             let node = column(vec![crate::node::text(&text)]).most(720.0, 0.0).plate(Plate::Bubble);
             // on the side where it covers the least of what can be pressed
             let others: Vec<Rect> = self.layer_of(self.last).map_or(Vec::new(), |l| self.candidates(l, self.last, NONE).into_iter().map(|c| c.1).collect());

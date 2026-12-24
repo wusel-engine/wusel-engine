@@ -370,25 +370,38 @@ fn few(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
     equal(kids, cols, high, (14.0, 6.0))
 }
 
+/// How high the line with the sign of a device is.
+const SIGN: f32 = 22.0;
+
 /// Fixed places in two rows; a name where all of it has room.
 fn many(p: &Party, w: f32, h: f32, kit: &Kit) -> Node {
     let (half, high) = (half(p), (h - 6.0) / 2.0);
     let cell = w / half as f32;
     let named = high >= 66.0 && cell >= 84.0;
     let signs = cell >= 58.0;
-    let tall = if named { high - 32.0 } else { high };
     // (a figure may be a quarter wider than high)
-    let size = (tall - 2.0).min((cell - if signs { 28.0 } else { 4.0 }) * 0.8);
-    let place = |top: Vec<Node>, name: Option<Node>| {
+    let size = |tall: f32, free: f32| (tall - 2.0).min((cell - free) * 0.8);
+    // in narrow places the sign of the device stands below, if somebody gets larger by that
+    let beside = size(high, if signs { 28.0 } else { 4.0 });
+    let below = !named && size(high - SIGN, 4.0) > beside * 1.2;
+    let tall = match () {
+        _ if named => high - 32.0,
+        _ if below => high - SIGN,
+        _ => high,
+    };
+    let size = size(tall, if signs && !below { 28.0 } else { 4.0 });
+    let place = |top: Vec<Node>, under: Option<Node>| {
         let top = row(top).gap(4.0).align(Align::Center, Align::Center).height(Len::Units(tall));
-        column(std::iter::once(top).chain(name).collect()).gap(0.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(high))
+        column(std::iter::once(top).chain(under).collect()).gap(0.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(high))
     };
     let person = |g: &Guest| {
+        let device = || sign(g.sign, 20.0).tone(Tone::Note);
         let mut top = vec![(kit.figure)(g, size)];
-        if signs {
-            top.push(sign(g.sign, 20.0).tone(Tone::Note));
+        if signs && !below {
+            top.push(device());
         }
-        place(top, named.then(|| note(&g.name).lines(1).centered().whole().height(Len::Units(30.0))))
+        let name = || note(&g.name).lines(1).centered().whole().height(Len::Units(30.0));
+        place(top, if named { Some(name()) } else { below.then(|| row(vec![device()]).align(Align::Center, Align::Center).height(Len::Units(SIGN))) })
     };
     equal(places(p, person, |s| place(vec![(kit.free)(s, size)], None)), half, high, (0.0, 6.0))
 }
