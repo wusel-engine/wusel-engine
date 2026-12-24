@@ -111,8 +111,9 @@ pub struct Eye {
     pub view: u8,
     /// The middle of the picture, as the match counts its land for all (`Match::place_for_all`).
     pub at: [u16; 2],
-    /// In percent.
-    pub zoom: u16,
+    /// How much is seen: the side of a square as large as the picture, in pixels of the land. (The
+    /// same on a small screen and on a large one.)
+    pub wide: u16,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

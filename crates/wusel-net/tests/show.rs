@@ -256,7 +256,7 @@ fn people_see_where_others_look_and_point() {
     let (mut a, mut b) = (Machine::guest(end(&hub, 2), 1), Machine::guest(end(&hub, 3), 1));
     a.session().wish(Wish::Join { local: 1, name: "Second".into(), device: Device::Controller });
     play(&hub, &mut [&mut host, &mut a, &mut b], 100);
-    let eye = |n: u16| Eye { view: 1, at: [n, n + 1], zoom: 100 };
+    let eye = |n: u16| Eye { view: 1, at: [n, n + 1], wide: 900 };
     host.lobby().show.as_mut().unwrap().look(0, eye(5));
     a.session().show.as_mut().unwrap().look(1, eye(9));
     let point = Point { who: Who { machine: 77, local: 1 }, signal: Signal::Attack, at: [3, 4] };
@@ -365,7 +365,7 @@ fn live(all: &mut [&mut Machine<UdpTransport>], time: Duration) {
             let (turn, token) = (g.show_turn(), g.lobby.as_ref().unwrap().show.as_ref().unwrap().token);
             if g.transport.migrate(token, turn) {
                 g.transport.host_continuation(token, 8);
-                let spare = GuestSession::with_release(UdpTransport::bind(0, "x", "x").unwrap(), 0, Release::own(), Rulebook::default());
+                let spare = GuestSession::with_release(UdpHost::bind(0, "x", "x").unwrap(), 0, Release::own(), Rulebook::default());
                 let old = std::mem::replace(g, spare);
                 m.side = Side::Host(HostLobby::from_guest(old).expect("it has everything"));
             }
@@ -377,12 +377,12 @@ fn live(all: &mut [&mut Machine<UdpTransport>], time: Duration) {
 #[test]
 fn over_udp() {
     let (film, shelf, hashes) = film(9000);
-    let link = UdpTransport::bind(0, "Host", "h").unwrap();
+    let link = UdpHost::bind(0, "Host", "h").unwrap();
     let port = link.local_port();
     let mut host = Machine::host(room(link, &film, &shelf));
     let join = |name: &'static str, all: &mut [&mut Machine<UdpTransport>]| {
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let t = std::thread::spawn(move || UdpTransport::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
+        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
         while !t.is_finished() {
             live(all, Duration::from_millis(20));
         }

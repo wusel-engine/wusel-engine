@@ -376,6 +376,7 @@ fn room(n: usize) -> Room {
         watchable: n % 2 == 0,
         running: n % 4 == 2,
         needs: (n % 3 == 2).then(|| needs(n / 3)),
+        replay: n % 5 == 3,
     }
 }
 

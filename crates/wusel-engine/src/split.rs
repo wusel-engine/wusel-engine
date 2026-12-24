@@ -307,8 +307,13 @@ impl Screen {
         let network = session.is_multiplayer();
         let mut scene = Scene::of_player(gpu, format, session, first, texture_set, None, zoom, None)?;
         scene.init_flow(map.filter(|_| !network));
-        let more = if alone { &[] } else { players.get(1..).unwrap_or_default() };
+        // (those who watch a replay have no player: each begins with the whole map)
+        let watchers = if scene.session.is_replay() { vec![first; seats.len().saturating_sub(1)] } else { Vec::new() };
+        let more = if alone { &[] } else { players.get(1..).unwrap_or(&watchers) };
         let mut views = make_views(gpu, format, &scene, more, zoom);
+        if scene.session.is_replay() {
+            views.iter_mut().for_each(|v| v.scene.set_view(0));
+        }
         for s in std::iter::once(&mut scene).chain(views.iter_mut().map(|v| &mut v.scene)) {
             s.name = seats.iter().find(|p| p.player == Some(s.player)).map(|p| p.name.clone());
         }
@@ -373,6 +378,22 @@ pub fn advance(primary: &mut Scene, views: &mut [View], beside: Option<&mut Besi
         mils.extend(b.play.followers());
     }
     primary.advance_views(ms, &mut mils);
+}
+
+/// Somebody watches a replay: every view shows what they or those want whom they look along with.
+/// `below`: so far down the window the bar reaches.
+pub fn look_along(primary: &mut Scene, views: &mut [View], rects: &[[u32; 4]], below: f32, dt: f32) {
+    let into = |r: &[u32; 4]| (below - r[1] as f32).max(0.0);
+    for (i, rect) in rects.iter().enumerate() {
+        match i.checked_sub(1) {
+            None => primary.look_along(i, into(rect), dt),
+            Some(n) => {
+                if let Some(v) = views.get_mut(n) {
+                    with_session(primary, &mut v.scene, |s| s.look_along(i, into(rect), dt));
+                }
+            }
+        }
+    }
 }
 
 /// Draw every view into its part of the target.

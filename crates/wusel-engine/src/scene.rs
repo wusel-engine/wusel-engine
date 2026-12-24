@@ -18,6 +18,7 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
+mod along;
 mod extra;
 pub mod hand;
 mod preview;
@@ -847,6 +848,10 @@ pub struct Scene {
     pub name: Option<String>,
     /// The other people at this screen, by player.
     pub company: Vec<(u8, String)>,
+    /// Which of the people at this screen has the view (of a replay), and so far down the bar of
+    /// that reaches into it.
+    place: usize,
+    below: f32,
     /// Tells scenes apart (split screen: the views follow one game).
     pub uid: u64,
 }
@@ -988,7 +993,7 @@ impl Scene {
         if !self.touch_ui {
             return false;
         }
-        if self.replay_click(x, y) || self.signal_tap(x, y) {
+        if self.signal_tap(x, y) {
             return true;
         }
         if !crate::options::on("touch_buttons") {
@@ -1005,12 +1010,6 @@ impl Scene {
         } else {
             false
         }
-    }
-
-    /// A click on the replay viewer's buttons (game pixels): acts, true if hit.
-    pub fn replay_click(&mut self, x: f32, y: f32) -> bool {
-        let view = self.view;
-        self.net.replay_click(&mut self.session, x, y, view)
     }
 
     pub fn wants_text(&self) -> bool {
@@ -1132,6 +1131,8 @@ impl Scene {
             bare: false,
             name: None,
             company: Vec::new(),
+            place: 0,
+            below: 0.0,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         if s.session.is_replay() {
@@ -1454,16 +1455,6 @@ impl Scene {
             self.center_on(start);
         }
         self.world_version = u64::MAX;
-    }
-
-    /// The view the replay viewer asks for, if it changed.
-    pub(crate) fn follow_view(&mut self) {
-        if let Session::Replay(v) = &self.session
-            && v.view() != self.shown_view
-        {
-            let view = v.view();
-            self.set_view(view);
-        }
     }
 
     /// Run `n` ticks at once (offscreen tests).
@@ -3103,6 +3094,7 @@ impl Scene {
             &mut self.ui_batch,
             w,
             h,
+            self.below,
         );
         if self.game_speed() > 1 {
             let s = tr!("game-speed", speed = self.game_speed() as u32);

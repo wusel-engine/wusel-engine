@@ -26,11 +26,12 @@ use std::sync::Arc;
 use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
 use std::time::Duration;
-use winit::keyboard::KeyCode;
+use wusel_input::action::Action;
 use wusel_match::setup::{Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
-use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf};
+use crate::along::Along;
+use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
@@ -705,8 +706,8 @@ pub enum Control {
     Pause,
     Faster,
     Forward,
-    /// Whose view: the whole map or a player's.
-    View,
+    /// Whose view one of the people here has: the whole map or a player's.
+    View(u8),
     /// Play on from here (opens the seat choice).
     PlayOn,
     /// Seat choice: who plays this one next.
@@ -715,6 +716,16 @@ pub enum Control {
     Start,
     /// Seat choice: back to watching.
     Cancel,
+    /// Who else watches, and all that has to do with them: opens the list, and closes it.
+    People,
+    /// Look where somebody else looks (the first person here).
+    With(Who),
+    /// Look around alone again.
+    Own,
+    /// Whether everybody may pause and jump, or only this machine.
+    Steer,
+    /// The room's code, into the clipboard.
+    Code,
 }
 
 /// A game to play on from a replay.
@@ -740,6 +751,7 @@ pub struct Viewer {
     way: Way,
     /// The people who watch the same replay at other machines.
     pub room: Option<Room>,
+    pub along: Along,
     /// What everybody at this screen sees: what a player saw, or (0) the whole map.
     pub views: Vec<u8>,
     pub texture_set: u32,
@@ -783,6 +795,8 @@ impl Viewer {
         let own = room.machine();
         let here = room.setup().map_or(1, |s| s.people.iter().filter(|p| p.machine == own).count());
         v.views = vec![0; here.max(1)];
+        // (somebody who has just opened a room wants to tell the others where it is)
+        v.along.open = room.is_host();
         v.room = Some(room);
         Ok(v)
     }
@@ -797,6 +811,7 @@ impl Viewer {
         Viewer {
             way,
             room: None,
+            along: Along::default(),
             views: vec![0],
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
@@ -882,6 +897,7 @@ impl Viewer {
             Some(Err(gone)) => self.left = Some((tr!("show-alone", reason = gone.why.as_str()), 8000.0)),
             None => {}
         }
+        self.hear(ms);
         self.left = self.left.take().map(|(why, left)| (why, left - ms)).filter(|l| l.1 > 0.0);
         match &mut self.way {
             Way::Live { src, sim, ended } => {
@@ -1059,24 +1075,67 @@ impl Viewer {
         self.game().players()
     }
 
-    /// Next view of the first person here: the whole map, then each player's. (If several games are
-    /// played on the map the screen is that of Settlers IV, with what the player sees by the rules
-    /// of his own.)
-    pub fn next_view(&mut self) {
-        let next = if self.view() < self.players() { self.view() + 1 } else { 0 };
-        if let Some(view) = self.views.first_mut() {
-            *view = next;
+    /// Next view of one of the people here: the whole map, each player's, then together with each
+    /// of the others who watch. (If several games are played on the map the screen is that of
+    /// Settlers IV, with what the player sees by the rules of his own.)
+    pub fn next_view(&mut self, i: usize) {
+        let (players, others) = (self.players(), self.company());
+        let next = match self.with(i) {
+            Some(who) => others.iter().skip_while(|w| **w != who).nth(1).copied(),
+            None if self.views.get(i).is_some_and(|v| *v >= players) => others.first().copied(),
+            None => None,
+        };
+        let was_along = self.with(i).is_some();
+        self.look_along(i, next);
+        if let Some(view) = self.views.get_mut(i).filter(|_| next.is_none()) {
+            *view = if *view < players && !was_along { *view + 1 } else { 0 };
         }
     }
 
-    /// What can be pressed now.
-    pub fn controls(&self) -> Vec<Control> {
+    /// Whether the people here may pause and jump.
+    pub fn may_steer(&self) -> bool {
+        self.room.as_ref().is_none_or(Room::may_steer)
+    }
+
+    /// What can be pressed now, side by side.
+    pub fn buttons(&self) -> Vec<Control> {
         use Control::*;
-        match &self.seats {
-            Some(seats) => (1..=seats.len() as u8).map(Seat).chain([Start, Cancel]).collect(),
-            None if self.is_live() => vec![View],
-            None => vec![Back, Slower, Pause, Faster, Forward, View, PlayOn],
+        if self.seats.is_some() {
+            return vec![Start, Cancel];
         }
+        let steer = if !self.is_live() && self.may_steer() { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
+        let view = (self.views.len() == 1).then_some(View(0));
+        let last = if self.is_shared() { Some(People) } else { (!self.is_live()).then_some(PlayOn) };
+        steer.iter().copied().chain(view).chain(last).collect()
+    }
+
+    /// And below each other, while a list is open.
+    pub fn list(&self) -> Vec<Control> {
+        use Control::*;
+        if let Some(seats) = &self.seats {
+            return (1..=seats.len() as u8).map(Seat).collect();
+        }
+        let Some(room) = self.room.as_ref().filter(|_| self.along.open) else { return Vec::new() };
+        // (each of several people here has a view)
+        let views = (0..self.views.len() as u8).filter(|_| self.views.len() > 1).map(View);
+        let own = self.with(self.along.at).map(|_| Own);
+        let steer = room.is_host().then_some(Steer);
+        let code = room.code().map(|_| Code);
+        self.company().into_iter().map(With).chain(own).chain(views).chain(steer).chain(code).collect()
+    }
+
+    /// What the list is for.
+    pub fn title(&self) -> String {
+        match () {
+            _ if self.seats.is_some() => tr!("resume-title"),
+            _ if self.company().is_empty() => tr!("show-nobody"),
+            _ => tr!("show-list"),
+        }
+    }
+
+    /// The one of the list that counts now.
+    pub fn is_chosen(&self, control: Control) -> bool {
+        matches!(control, Control::With(who) if self.with(self.along.at) == Some(who))
     }
 
     /// Whether the match is to go on now with the chosen seats ([`Self::resumed`]).
@@ -1088,25 +1147,38 @@ impl Viewer {
             Control::Faster => self.faster(),
             Control::Pause if self.ended() => self.restart(),
             Control::Pause => self.set_paused(!self.paused()),
-            Control::View => self.next_view(),
+            Control::View(i) => self.next_view(i.into()),
             Control::PlayOn => self.choose_seats(),
             Control::Seat(p) => self.cycle_seat(p),
             Control::Start => return true,
             Control::Cancel => self.seats = None,
+            Control::People => self.along.open ^= true,
+            Control::With(who) => self.look_along(self.along.at, Some(who).filter(|w| self.with(self.along.at) != Some(*w))),
+            Control::Own => self.look_along(self.along.at, None),
+            Control::Steer => {
+                if let Some(Room::Host { lobby, .. }) = &mut self.room {
+                    lobby.change(|s| s.show.iter_mut().for_each(|s| s.host_steers ^= true));
+                }
+            }
+            Control::Code => {
+                if let Some(code) = self.room.as_ref().and_then(Room::code) {
+                    crate::outside::copy(code);
+                }
+            }
         }
         false
     }
 
-    pub fn key(&self, key: KeyCode) -> Option<Control> {
-        Some(match key {
-            KeyCode::Space | KeyCode::KeyP | KeyCode::Pause => Control::Pause,
-            KeyCode::Equal | KeyCode::NumpadAdd | KeyCode::BracketRight => Control::Faster,
-            KeyCode::Minus | KeyCode::NumpadSubtract | KeyCode::BracketLeft => Control::Slower,
-            KeyCode::Comma | KeyCode::PageUp => Control::Back,
-            KeyCode::Period | KeyCode::PageDown => Control::Forward,
-            KeyCode::KeyV | KeyCode::Tab => Control::View,
-            KeyCode::Enter | KeyCode::NumpadEnter if self.seats.is_some() => Control::Start,
-            KeyCode::Escape if self.seats.is_some() => Control::Cancel,
+    /// What a key or button stands for ([`wusel_input::action::Context::Replay`]) that somebody
+    /// here has pressed.
+    pub fn of_action(&self, i: usize, action: Action) -> Option<Control> {
+        Some(match action {
+            Action::Pause => Control::Pause,
+            Action::Faster => Control::Faster,
+            Action::Slower => Control::Slower,
+            Action::JumpBack => Control::Back,
+            Action::JumpForward => Control::Forward,
+            Action::OtherView => Control::View(i as u8),
             _ => return None,
         })
     }
@@ -1121,7 +1193,9 @@ impl Viewer {
             Control::Pause if self.ended() => tr!("replay-again"),
             Control::Pause if self.paused() => tr!("replay-play"),
             Control::Pause => tr!("replay-pause"),
-            Control::View => tr!("replay-view"),
+            // (each of several people here has one)
+            Control::View(i) if self.views.len() > 1 => format!("{} {}: {}", tr!("replay-view"), i + 1, self.view_name(i.into())),
+            Control::View(_) => tr!("replay-view"),
             Control::PlayOn => tr!("replay-play-on"),
             Control::Seat(p) => {
                 let who = match self.seats.as_ref().and_then(|s| s.get(p as usize - 1)) {
@@ -1135,6 +1209,31 @@ impl Viewer {
             Control::Start if self.seats.as_ref().is_some_and(|s| s.contains(&SeatChoice::Open)) => tr!("resume-host"),
             Control::Start => tr!("resume-start"),
             Control::Cancel => tr!("resume-cancel"),
+            Control::People if self.along.open => tr!("show-people-done"),
+            Control::People => tr!("show-people", n = self.along.names().max(1) as u32),
+            Control::With(who) => self.name_of(who).to_owned(),
+            Control::Own => tr!("show-look-own"),
+            Control::Steer if self.host_steers() => tr!("show-host-steers"),
+            Control::Steer => tr!("show-all-steer"),
+            Control::Code => tr!("show-code", code = self.room.as_ref().and_then(Room::code).unwrap_or("")),
+        }
+    }
+
+    /// What there is to say beside it.
+    pub fn note(&self, control: Control) -> String {
+        if let Control::With(who) = control { self.about(who) } else { String::new() }
+    }
+
+    fn host_steers(&self) -> bool {
+        self.room.as_ref().and_then(Room::setup).and_then(|s| s.show.as_ref()).is_some_and(|s| s.host_steers)
+    }
+
+    /// What somebody here sees.
+    fn view_name(&self, i: usize) -> String {
+        match (self.with(i), self.views.get(i)) {
+            (Some(who), _) => tr!("show-look", name = self.name_of(who)),
+            (_, Some(&p)) if p > 0 => tr!("net-player", player = u32::from(p)),
+            _ => tr!("replay-view-all"),
         }
     }
 
@@ -1151,10 +1250,7 @@ impl Viewer {
         } else {
             format!("{speed}×")
         };
-        let view = match self.view() {
-            0 => tr!("replay-view-all"),
-            p => tr!("net-player", player = p as u32),
-        };
+        let view = self.view_name(0);
         if self.is_live() {
             let line = tr!("watch-status", map = self.map.as_str(), time = clock(pos).as_str(), view = view.as_str());
             return if self.ended() { format!("{line} — {}", tr!("watch-ended")) } else { line };
@@ -1166,7 +1262,7 @@ impl Viewer {
             length = clock(len).as_str(),
             state = state.as_str()
         );
-        format!("{line} — {view}")
+        if self.views.len() > 1 { line } else { format!("{line} — {view}") }
     }
 
     /// Open the seat choice to play on from here (pauses).

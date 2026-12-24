@@ -499,7 +499,7 @@ mod forms {
         ];
         all.extend(wishes.map(|(name, w)| (name, Msg::Wish(w))));
         let who = Who { machine: 2, local: 1 };
-        let eye = Eye { view: 3, at: [100, 200], zoom: 50 };
+        let eye = Eye { view: 3, at: [100, 200], wide: 900 };
         let now = Now { serial: 9, tick: 1000, speed: 3, paused: true, waits: false, by: who, did: Did::Jump };
         let words = [
             ("show-need", Word::Need { file: 0, from: 64, count: 32 }),

@@ -136,7 +136,6 @@ impl Scene {
             self.script_output(out);
         }
         self.check_end();
-        self.follow_view();
         if !self.session.is_replay() && !self.hold && !self.frozen {
             let new = crate::platform::get().progress(self);
             self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));

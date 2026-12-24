@@ -1235,9 +1235,9 @@ impl Place {
             Do::NormalSpeed if !a.mode.network => return self.out.push(Out::Speed(1.0)),
             Do::ZoomReset => return self.act(a, None, Act::ZoomReset),
             Do::Ping | Do::PingAttack | Do::PingDefend => {
-                if let Some(player) = self.seat.player.filter(|_| self.hit(self.local()).is_none()) {
+                if self.hit(self.local()).is_none() {
                     let at = self.node(a.land);
-                    self.out.push(Out::Signal { player, what: action, at: (at.x, at.y) });
+                    self.out.push(Out::Signal { seat: self.number, what: action, at: (at.x, at.y) });
                 }
                 return;
             }

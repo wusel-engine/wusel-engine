@@ -10,6 +10,7 @@ use wusel_match::signals::Signal;
 
 use super::{Gpu, Scene, landscape, to_screen};
 use crate::minimap::{self, Minimap};
+use crate::session::Session;
 use crate::signals::{self, Button, Pictures, Signals};
 
 #[derive(Default)]
@@ -28,7 +29,7 @@ impl Scene {
     }
 
     /// The part of the view where the land is not under the panel.
-    fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
+    pub(super) fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
         let left = (minimap::W as f32).min(w as f32 / 2.0);
         [left, 0.0, w as f32 - left, h as f32]
     }
@@ -46,10 +47,11 @@ impl Scene {
     /// Shows the allies a point of the view. False if there is nothing to show, or it would be
     /// too much.
     pub(super) fn give_signal(&mut self, signal: Signal, (x, y): (f32, f32)) -> bool {
-        if self.session.is_replay() {
-            return false;
-        }
         let at = self.shown_cell(x, y).and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));
+        if let Session::Replay(v) = &mut self.session {
+            let on = crate::options::on("signals");
+            return at.filter(|_| on).is_some_and(|at| v.point(self.place, signal, at));
+        }
         let Some(order) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
         self.session.command(self.player, order);
         true
@@ -80,8 +82,11 @@ impl Scene {
 
     /// Fingers were used here, and there is somebody who could see a signal.
     fn has_signal_button(&self) -> bool {
-        if !self.touch_ui || self.session.is_replay() || !crate::options::on("signals") {
+        if !self.touch_ui || !crate::options::on("signals") {
             return false;
+        }
+        if let Session::Replay(v) = &self.session {
+            return !v.company().is_empty();
         }
         let m = self.session.running();
         let mut others = self.session.player_names().into_keys().chain(self.company.iter().map(|c| c.0));
@@ -91,6 +96,19 @@ impl Scene {
     /// Once per frame: what has come.
     pub(super) fn look_for_signals(&mut self) {
         let dt = self.signs.last.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
+        if let Session::Replay(v) = &mut self.session {
+            // (each view of this screen gets them all)
+            for p in v.points(self.place) {
+                self.signs.all.show(p.signal, p.at, crate::along::color(p.who));
+                if self.audio.is_heard() && signals::may_sound() {
+                    self.audio.signal(signals::sound_of(p.signal));
+                }
+                if !v.is_here(p.who) {
+                    let at = Pos::new(p.at[0].into(), p.at[1].into());
+                    self.ui.push_signal(signals::line(p.signal, v.name_of(p.who)), at, 0);
+                }
+            }
+        }
         let viewer = self.viewer();
         let m = self.session.running();
         let names = || {

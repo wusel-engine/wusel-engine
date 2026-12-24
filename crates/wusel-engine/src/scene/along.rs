@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The view of somebody who watches a replay ([`crate::along`]): whose land they see, and where
+//! they and the others look.
+
+use super::{Scene, landscape};
+use crate::session::Session;
+
+impl Scene {
+    /// Before a picture. `place`: which of the people at this screen has the view; `below`: so far
+    /// down the bar of the replay reaches into it, in its pixels; `dt`: seconds since the last one.
+    pub fn look_along(&mut self, place: usize, below: f32, dt: f32) {
+        (self.place, self.below) = (place, below);
+        let Session::Replay(v) = &mut self.session else { return };
+        let goal = v.goal(place);
+        let along = v.with(place).is_some();
+        let view = v.views.get(place).copied().unwrap_or(0);
+        if view != self.shown_view {
+            let camera = self.camera;
+            self.set_view(view);
+            if along {
+                self.camera = camera;
+            }
+            if let Session::Replay(v) = &mut self.session {
+                v.forget(place);
+            }
+        }
+        let screen = self.ui.screen;
+        let left = self.open_land(screen)[0];
+        let (w, h) = (screen.0 as f32, screen.1 as f32);
+        let area = [0, 0, screen.0, screen.1];
+        // (in the middle of what the panel does not cover)
+        let at = self.pick(left + (w - left) / 2.0, h / 2.0, screen.0, screen.1);
+        let at = at.and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));
+        let Session::Replay(v) = &mut self.session else { return };
+        if !v.is_shared() {
+            return;
+        }
+        let Some(eye) = goal else { return v.show_eye(place, at, area, self.camera.zoom) };
+        let Some(world) = v.game().s4().map(|g| &g.world) else { return };
+        let to = wusel_game::grid::Pos::new(eye.at[0].into(), eye.at[1].into());
+        let Some(height) = world.height.get(world.idx(to)).copied() else { return };
+        let [x, y] = landscape::point_pos(to.x as u32, to.y as u32, height);
+        let to = [x - left / 2.0 / self.camera.zoom, y];
+        if let Some(camera) = v.glide(place, self.camera, to, eye, area, dt) {
+            self.camera = camera;
+            v.put(place, camera);
+        }
+        v.show_eye(place, at, area, self.camera.zoom);
+    }
+}

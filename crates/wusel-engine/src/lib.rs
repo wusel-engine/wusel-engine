@@ -10,6 +10,7 @@ pub mod fps;
 pub mod releases;
 pub mod replay;
 mod among;
+mod along;
 mod worn;
 mod guise;
 pub mod audio;
@@ -854,6 +855,10 @@ pub struct Running {
     pub views: Vec<split::View>,
     /// People at this screen who play another game of the scene's match.
     pub beside: Option<split::Beside>,
+    /// The bar of somebody who watches a replay in the scene.
+    bar: Option<home::playback::Playback>,
+    /// They want to play on from here.
+    play_on: bool,
     pub menu: Option<menu::Menu>,
     /// The menu for all games, in place of the one of Settlers IV.
     pub home: Option<home::Home>,
@@ -1079,6 +1084,8 @@ impl App {
             bench: None,
             views: Vec::new(),
             beside: None,
+            bar: None,
+            play_on: false,
             drag: None,
             cursor: (0.0, 0.0),
             last_frame: std::time::Instant::now(),
@@ -1326,6 +1333,7 @@ impl App {
                     self.pad_mods = Default::default();
                 }
                 pad::Action::Do(action) => hands::act(r, el, action),
+                pad::Action::Before(act) => bar_act(r, 0, &act),
                 pad::Action::Pan(dx, dy) => {
                     if let Some(sc) = r.scene.as_mut() {
                         let k = r.scale;
@@ -1401,6 +1409,7 @@ impl App {
                     self.from_pad = false;
                     self.pad_mods = Default::default();
                 }
+                pad::Action::Before(act) => bar_act(r, slot, &act),
                 pad::Action::Do(action) => self.as_view(el, slot, |app, el| {
                     if let Some(r) = app.run.as_mut() {
                         hands::act(r, el, action);
@@ -1802,6 +1811,11 @@ impl ApplicationHandler for App {
             home::window::event(r, &self.args, el, event);
             return;
         }
+        // the bar of a replay lies over all views
+        if !self.in_view && !self.of_finger && bar_event(r, &event) {
+            r.window.request_redraw();
+            return;
+        }
         // people who play another game have a part of the window, and what
         // happens there is not for the scene
         if !self.in_view && r.scene.is_some()
@@ -1999,6 +2013,7 @@ impl ApplicationHandler for App {
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
                 border_scroll(r, interval.as_secs_f32());
+                watch_scene(r, interval.as_secs_f32());
                 advance_scene(r, interval.as_secs_f32() * 1000.0);
                 let sim = now.elapsed();
                 r.last_frame = now;
@@ -2043,6 +2058,7 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     check_views(r);
     let (split, (vw, vh)) = (r.is_split(), r.view_size());
     let Some(sc) = r.scene.as_mut() else { return };
+    let bar = r.bar.as_mut().filter(|_| sc.session.is_replay());
     if split {
         split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
     } else if r.scale > 1.0 {
@@ -2052,6 +2068,49 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
         up.present(&r.gpu, view);
     } else {
         sc.render(&r.gpu, view, w, h);
+    }
+    if let Some(bar) = bar {
+        bar.render(&r.gpu, view, (w, h));
+    }
+}
+
+/// An event of the window for the bar of a replay. False: it is for the match.
+fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
+    let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
+    let typing = sc.wants_text();
+    let session::Session::Replay(v) = &mut sc.session else { return false };
+    bar.window_event(v, event, typing, &mut r.play_on)
+}
+
+/// Somebody uses it with a controller.
+#[cfg(not(target_os = "android"))]
+fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
+    let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
+    if let session::Session::Replay(v) = &mut sc.session {
+        r.play_on |= bar.pad(v, seat, act);
+    }
+}
+
+/// Before a frame of the scene: if it is a replay, its bar, and where everybody looks.
+fn watch_scene(r: &mut Running, dt: f32) {
+    let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
+    let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
+    let replay = r.scene.as_mut().and_then(|sc| if let session::Session::Replay(v) = &mut sc.session { Some(v) } else { None });
+    let Some(v) = replay else {
+        r.bar = None;
+        #[cfg(not(target_os = "android"))]
+        r.pad.before.clear();
+        return;
+    };
+    let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
+    r.play_on |= bar.frame(v, dt, size);
+    #[cfg(not(target_os = "android"))]
+    {
+        r.pad.before = (0..rects.len()).map(|i| bar.contexts(i)).collect();
+    }
+    let below = bar.bottom() / scale;
+    if let Some(sc) = r.scene.as_mut() {
+        split::look_along(sc, &mut r.views, &rects, below, dt);
     }
 }
 
@@ -3227,7 +3286,7 @@ fn sync_ime(r: &mut Running) {
 /// code room (through the menu, which connects in the background).
 fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let Some(sc) = r.scene.as_mut() else { return false };
-    if !std::mem::take(&mut sc.net.play_on) {
+    if !std::mem::take(&mut r.play_on) {
         return false;
     }
     let zoom = sc.camera.zoom;
