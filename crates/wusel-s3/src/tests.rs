@@ -196,6 +196,25 @@ fn a_carrier_brings_a_good() {
     check(&mut s);
 }
 
+/// A good that lay where something is in the way does not open the place when it is fetched.
+#[test]
+fn nothing_can_be_built_where_something_is_in_the_way() {
+    let mut s = village();
+    let (site, kind) = (at(60, 60), BuildingKind::Lumberjack);
+    s.with(|w| {
+        assert!(w.read().can_build(0, kind, site));
+        goods(w, site, Good::Trunk, 1);
+        w.g.set_blocked(site, true, true);
+        assert!(w.take_good(site, Good::Trunk));
+        assert!(w.g.is_protected(site) && !w.read().can_build(0, kind, site));
+        // as in matches saved before that was so
+        w.g.set_protected(site, false);
+        assert!(!w.read().can_build(0, kind, site), "a site is shown where none can be");
+        w.g.set_blocked(site, false, false);
+        assert!(w.read().can_build(0, kind, site));
+    });
+}
+
 /// A village with everything a house needs.
 fn building_site(kind: BuildingKind) -> (State, BuildingId) {
     let mut s = meadow(|p| Tile { height: 10 + (p.x as i32 / 7 % 3) as u8, ..Default::default() });
@@ -314,12 +333,44 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
         .unwrap();
     assert!(run_until(&mut s, 60, |s| ids.iter().all(|&b| s.buildings.get(b).unwrap().worker.is_some())));
     // nothing to cut yet
-    assert!(run_until(&mut s, 60, |s| s.notices.iter().any(|n| matches!(n, Notice::NoWork { .. }))));
+    assert!(run_until(&mut s, 120, |s| s.notices.iter().any(|n| matches!(n, Notice::NoWork { .. }))));
     assert!(s.buildings.get(ids[0]).unwrap().cannot_work);
     let made = Good::Trunk.index();
     assert!(run_until(&mut s, 1200, |s| s.players[0].statistics.produced[made] >= 2), "no trees were cut");
     check(&mut s);
     assert!(!s.buildings.get(ids[0]).unwrap().cannot_work);
+}
+
+#[test]
+fn a_worker_sent_elsewhere_finds_out_again_that_there_is_no_work() {
+    let mut s = village();
+    let cutter = s
+        .with(|w| {
+            people(w, 0, MovableKind::Lumberjack, 1, at(55, 60));
+            w.add_building(0, BuildingKind::Lumberjack, at(45, 65), true).unwrap()
+        })
+        .unwrap();
+    let reports = |s: &State| {
+        s.notices.iter().filter(|n| matches!(n, Notice::NoWork { building, .. } if *building == cutter)).count()
+    };
+    let is_out_of_work = |s: &State| s.buildings.get(cutter).unwrap().cannot_work;
+    assert!(run_until(&mut s, 60, is_out_of_work), "there are no trees at all");
+    assert_eq!(reports(&s), 0, "it goes on searching before it tells");
+    run(&mut s, 30);
+    assert_eq!(reports(&s), 0);
+    assert!(run_until(&mut s, 30, |s| reports(s) == 1));
+
+    for center in [at(50, 70), at(40, 60)] {
+        s.apply(0, &Command::SetWorkCenter { building: cutter, center }).unwrap();
+        assert!(!is_out_of_work(&s), "it has not looked there yet");
+        assert!(run_until(&mut s, 20, is_out_of_work), "there are no trees there either");
+        let before = reports(&s);
+        assert!(run_until(&mut s, 60, |s| reports(s) > before));
+    }
+    // as long as that is so
+    let before = reports(&s);
+    assert!(run_until(&mut s, 60, |s| reports(s) > before) && is_out_of_work(&s));
+    check(&mut s);
 }
 
 #[test]

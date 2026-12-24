@@ -10,7 +10,7 @@ use super::{S4Look, number, on_node, put, tint_from};
 use crate::equals::{Dress, decoration_s4, tree_s4};
 use crate::look::*;
 use wusel_formats::defines;
-use wusel_formats_s2::content::MapPicture;
+use wusel_formats_s2::content::{MapPicture, map};
 use wusel_formats_s2::map::Resource;
 
 impl S4Look {
@@ -64,12 +64,13 @@ impl S4Look {
             | NatureInfo::VineWithering { .. }
             | NatureInfo::CutVine { .. }
             | NatureInfo::Pile(_)
-            | NatureInfo::Ashes => None,
+            | NatureInfo::Ashes
+            | NatureInfo::Drawn(..) => None,
         }
     }
 
     fn tree(&self, kind: u8, phase: TreePhase, at: Moment, out: &mut Parts) -> Option<()> {
-        let (tree, dress) = tree_s4(kind, self.landscape);
+        let (tree, dress) = tree_s4(kind, self.source.landscape);
         let name = tree.thing()?;
         let frames = |part: &str| self.object(&format!("{name}_{part}"));
         let paint = match dress {
@@ -177,14 +178,14 @@ impl S4Look {
             }
             Species::Duck => {
                 let job = number(defines::EFFECTS, "EFFECT_DUCKMA")?;
-                let effects = self.files.set(set::EFFECTS)?;
+                let effects = self.files().set(set::EFFECTS)?;
                 let f = effects.frames(job, direction).or_else(|| effects.frames(job, 0))?;
                 let frame = at.frame(f.count, f.count * 120, at.x as u32);
                 put(out, &on_node(), Picture::new(set::EFFECTS, f.first + frame), [0.0; 2]);
                 return Some(());
             }
         };
-        let animals = self.files.set(set::ANIMALS)?;
+        let animals = self.files().set(set::ANIMALS)?;
         let frames = |action: &str| {
             let job = number(defines::ANIMAL_GFX_JOBS, &format!("{name}_{action}"))?;
             [0, 1, 5, 2, 4, 3].iter().find_map(|t| animals.frames(job, (direction + t) % 6))
@@ -204,8 +205,12 @@ impl S4Look {
     }
 
     fn decoration(&self, picture: MapPicture, at: Moment, out: &mut Parts) -> Option<()> {
-        let (name, size) = decoration_s4(picture)?;
-        let f = self.object(&format!("OBJECT_{name}_OBJECT"))?;
+        // What is left of a tree when its trunk has been carried away.
+        let (name, size) = match picture {
+            MapPicture::Map(map::STUMP) => ("OBJECT_TREE01A_NO_MORE_LOG".to_owned(), 0.8),
+            picture => decoration_s4(picture).map(|(name, size)| (format!("OBJECT_{name}_OBJECT"), size))?,
+        };
+        let f = self.object(&name)?;
         let frame = if f.count > 1 { at.frame(f.count, f.count * 100, at.x as u32 * 3) } else { 0 };
         let place = Place { scale: SCALE * size, origin: [0.0; 2] };
         put(out, &place, Picture::new(set::OBJECTS, f.first + frame), [0.0; 2]);

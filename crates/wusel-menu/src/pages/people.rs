@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Everybody at this screen: join with a button, then tribe, colour and team,
-//! each with their own controller.
+//! each with their own controller. Below them those at other machines.
 
 use super::start::device;
 use crate::{
@@ -9,14 +9,143 @@ use crate::{
     out::Out,
 };
 use wusel_input::action::Action;
-use wusel_match::setup::Wish;
+use std::rc::Rc;
+use wusel_match::setup::{self, Wish};
 use wusel_ui::{
+    draw::Color,
     node::{Column, Len, Sign},
     page::*,
     ui::{Event, Place, Ui, What},
 };
 
 impl Menu {
+    /// What somebody at this screen has chosen for the match.
+    fn chosen_color(&self, seat: usize) -> Option<(u8, Color)> {
+        let place = self.world.setup.as_ref()?.place(self.local(seat).0?)?;
+        Some((place.color, color(place.color)))
+    }
+
+    /// The colours of those at this screen, by seat.
+    pub(crate) fn colors(&self) -> [Option<Color>; 12] {
+        std::array::from_fn(|n| self.world.people.iter().find(|p| p.seat == n).and_then(|p| self.chosen_color(p.seat)).map(|c| c.1))
+    }
+
+    /// Everybody who plays together, for the start page.
+    pub(crate) fn party(&self) -> Party {
+        let w = &self.world;
+        let guest = |p: &crate::world::Local| {
+            Guest {
+                id: self.id(&format!("person:{}", p.seat)),
+                seat: p.seat,
+                name: p.name.as_str().into(),
+                sign: device(p.device),
+                chosen: self.chosen_color(p.seat),
+            }
+        };
+        let afar = self.houses();
+        // the number comes when it is known how many have no room
+        let more = self.tw("party-more", &[("n", "\u{1}")]);
+        Party {
+            id: self.id("people"),
+            here: w.people.iter().map(guest).collect(),
+            places: w.can.people.max(1),
+            join: self.t("people-add").into(),
+            press: self.t("press-to-join").into(),
+            count: self.afar_count(&afar).into(),
+            more: Rc::new(move |n| more.replace('\u{1}', &n.to_string()).into()),
+            says: self.host_chooses().unwrap_or_default().into(),
+            help: match () {
+                _ if w.host() && self.others() => self.t("party-open"),
+                _ if w.can.people > 1 => self.t("people-add-help"),
+                _ => self.t("person-help"),
+            }
+            .into(),
+            afar,
+        }
+    }
+
+    /// The other machines of the room, and who is at them.
+    fn houses(&self) -> Vec<House> {
+        let w = &self.world;
+        let Some(s) = &w.setup else { return Vec::new() };
+        let house = |m: &setup::Machine| {
+            let all: Vec<&setup::Person> = s.people.iter().filter(|p| p.machine == m.number).collect();
+            let known = w.lobby.stands.iter().find(|x| x.0 == m.number).map_or(Stand::There, |x| x.1);
+            let ready = !all.is_empty() && all.iter().all(|p| p.ready);
+            House {
+                id: self.id(&format!("house:{}", m.number)),
+                name: all.first().map_or(&m.name, |p| &p.name).as_str().into(),
+                people: all.iter().map(|p| p.name.as_str().into()).collect(),
+                stand: if ready && known == Stand::There { Stand::Ready } else { known },
+            }
+        };
+        s.machines.iter().filter(|m| m.number != w.machine).map(house).collect()
+    }
+
+    /// "5 from afar", or nothing.
+    fn afar_count(&self, houses: &[House]) -> String {
+        let n: usize = houses.iter().map(|h| h.people.len().max(1)).sum();
+        if n == 0 { String::new() } else { self.tw("party-afar", &[("n", &n.to_string())]) }
+    }
+
+    /// For guests, as long as the host looks for something else to play.
+    pub(crate) fn host_chooses(&self) -> Option<String> {
+        let w = &self.world;
+        let s = w.setup.as_ref().filter(|_| w.machine != 0 && w.lobby.chooses)?;
+        let name = s.person(0, 0).map(|p| p.name.as_str()).or(s.machines.first().map(|m| m.name.as_str()))?;
+        Some(self.tw("party-chooses", &[("name", name)]))
+    }
+
+    /// The people here look for something else to play, which others in the room may know.
+    pub fn is_choosing(&self) -> bool {
+        !["free", "starts", "people", "loading"].contains(&self.page())
+    }
+
+    /// Another machine and its people. One alone is a single row.
+    fn house_rows(&self, h: &House, number: u32) -> Vec<Person> {
+        let Some(s) = &self.world.setup else { return Vec::new() };
+        let all: Vec<&setup::Person> = s.people.iter().filter(|p| p.machine == number).collect();
+        let stand = match h.stand {
+            Stand::There => String::new(),
+            Stand::Ready => self.t("is-ready"),
+            Stand::Loading => self.t("stand-loading"),
+            Stand::Away => self.t("stand-away"),
+            Stand::Lost => self.t("stand-lost"),
+        };
+        let told: Vec<&str> = h.people.iter().map(|p| &**p).chain([&*stand]).filter(|t| !t.is_empty()).collect();
+        let name = Cell::Press { id: h.id, name: h.label().into(), help: told.join(", ").into() };
+        let stands = if stand.is_empty() { Cell::Empty } else { Cell::Note(stand.into()) };
+        let note = |t: String| if t.is_empty() { Cell::Empty } else { Cell::Note(t.into()) };
+        // tribe, colour and team of somebody
+        let plays = |p: &setup::Person| -> [Cell; 3] {
+            let Some((n, a)) = p.place.and_then(|n| Some((n, s.place(n)?))) else { return [note(self.t("watches")), Cell::Empty, Cell::Empty] };
+            let team = if a.team == 0 { self.t("team-none") } else { self.tw("team", &[("n", &a.team.to_string())]) };
+            [note(self.tribe_at(s, n)), note(self.t(&format!("color-{}", a.color))), note(team)]
+        };
+        let sign = |p: &setup::Person| match p.place.and_then(|n| s.place(n)) {
+            Some(a) => Cell::Place { number: p.place.unwrap_or(0) as usize, color: color(a.color) },
+            None => Cell::Sign(Sign::Person),
+        };
+        let mut rows = Vec::new();
+        let home = self.id(&format!("home:{number}"));
+        if let [p] = all[..] {
+            let [tribe, colour, team] = plays(p);
+            rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands] });
+            return rows;
+        }
+        rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands] });
+        if self.at.folded.contains(&number) {
+            return rows;
+        }
+        for p in all {
+            let [tribe, colour, team] = plays(p);
+            let ready = note(if p.ready { self.t("is-ready") } else { String::new() });
+            let id = self.id(&format!("afar:{number}.{}", p.local));
+            rows.push(Person { id, seat: None, who: Who::Afar, cells: vec![sign(p), Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready] });
+        }
+        rows
+    }
+
     /// Place and readiness of somebody here.
     fn local(&self, seat: usize) -> (Option<u8>, bool) {
         let p = self.world.setup.as_ref().and_then(|s| s.person(self.world.machine, seat as u8));
@@ -27,7 +156,7 @@ impl Menu {
         let id = self.id(&format!("seat:{n}"));
         let Some(p) = self.world.people.iter().find(|p| p.seat == n) else {
             let text = Cell::Note(self.t("press-to-join").into());
-            return Person { id, seat: None, cells: vec![Cell::Number((n + 1).to_string().into()), text, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty] };
+            return Person { id, seat: None, who: Who::Free, cells: vec![Cell::Number((n + 1).to_string().into()), text, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty] };
         };
         let cell = |name: String, text: String, help: &str| Cell::Press { id: self.id(&name), name: text.into(), help: self.t(help).into() };
         let (place, ready) = self.local(n);
@@ -48,7 +177,7 @@ impl Menu {
         let ready = cell(format!("ready:{n}"), self.t(if ready { "is-ready" } else { "ready-ask" }), "ready-help");
         let ready = if self.world.setup.is_some() { ready } else { Cell::Empty };
         let cells = vec![Cell::Place { number: n + 1, color: color(disc) }, Cell::Name(p.name.as_str().into()), Cell::Sign(device(p.device)), tribe, colour, team, ready];
-        Person { id, seat: Some(n), cells }
+        Person { id, seat: Some(n), who: Who::Here, cells }
     }
 
     pub(crate) fn people(&self) -> Page {
@@ -68,7 +197,10 @@ impl Menu {
             column("col-team", Len::Fill(1.4), 130.0, 1),
             column("col-ready", Len::Fill(1.2), 130.0, 0),
         ];
-        let rows = (0..self.world.can.people).map(|n| self.person_row(n)).collect();
+        let mut rows: Vec<Person> = (0..self.world.can.people).map(|n| self.person_row(n)).collect();
+        let houses = self.houses();
+        let others = self.world.setup.iter().flat_map(|s| &s.machines).map(|m| m.number).filter(|n| *n != self.world.machine);
+        rows.extend(houses.iter().zip(others).flat_map(|(h, n)| self.house_rows(h, n)));
         let here = self.world.people.len();
         let ready = self.world.people.iter().filter(|p| self.local(p.seat).1).count();
         let note = if self.world.setup.is_some() {
@@ -76,9 +208,14 @@ impl Menu {
         } else {
             self.tw("people-count", &[("n", &here.to_string())])
         };
+        let more = [self.host_chooses().unwrap_or_else(|| self.afar_count(&houses))];
+        let note = std::iter::once(note).chain(more).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         let mut act = vec![Item { hold: 0.6, ..self.main("begin", "people-done", Some(Sign::Right)) }];
         if here > 1 {
             act.push(self.small("leave", "people-leave", Some(Sign::Cross)));
+        }
+        if self.world.together() && self.others() {
+            act.push(self.small("apart", if self.world.host() { "room-close" } else { "room-leave" }, Some(Sign::Globe)));
         }
         Page::new("people", "people", &self.t("people"))
             .note(&note)
@@ -95,11 +232,20 @@ impl Menu {
         }
         match name {
             "begin" => self.open(ui, "free"),
+            "apart" => self.ask_apart(ui, Vec::new()),
             "leave" => {
                 // whoever pressed it; the last one stays
                 if self.world.people.len() > 1 && self.world.people.iter().any(|p| p.seat == seat) {
                     self.out(Out::LeaveSeat(seat));
                 }
+            }
+            _ if name.starts_with("house:") => {
+                if let Ok(n) = name[6..].parse::<u32>()
+                    && !self.at.folded.remove(&n)
+                {
+                    self.at.folded.insert(n);
+                }
+                self.refresh(ui);
             }
             _ if name.starts_with("ready:") => {
                 if let Ok(n) = name[6..].parse::<usize>() {

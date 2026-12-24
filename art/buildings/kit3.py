@@ -185,9 +185,15 @@ def beam(a, b, w, mat, h=None, turn=0.0):
     return board(a - side * w / 2 - up * h / 2, b - a, side * w, h, mat)
 
 
-def posts(points, z0, z1, w, mat, turn=0.0):
+def upright(a, b, w, mat):
+    """A post with its middle on the line from a to b: `beam` stands one a breadth behind that line, inside a wall to the right."""
+    back_ = Vector((0, w, 0))
+    beam(Vector(a) - back_, Vector(b) - back_, w, mat)
+
+
+def posts(points, z0, z1, w, mat):
     for x, y in points:
-        beam((x, y, z0), (x, y, z1), w, mat, turn=turn)
+        upright((x, y, z0), (x, y, z1), w, mat)
 
 
 def reeds(a, along, down, count, mats, thick=1.0, over=.07, droop=1.0):

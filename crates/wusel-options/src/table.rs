@@ -54,8 +54,53 @@ const MINES: Kind = Kind::Choice(&[
 /// What captured military buildings do with coins or armour.
 const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
 
-/// Whose pictures are drawn. (Other games will follow here.)
-const LOOK: Kind = Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4")]);
+/// Whose pictures are drawn. A game that has none of these shows its own.
+const LOOK: Kind =
+    Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
+
+/// Who shows a people of Settlers I or II or a tribe of Widelands. The first: whoever fits it in
+/// the pictures that are chosen, which is itself in those of its own game.
+const PEOPLE: Kind = Kind::Choice(&[
+    ("fits", "opt-look-fits"),
+    ("s4-romans", "opt-look-s4-romans"),
+    ("s4-vikings", "opt-look-s4-vikings"),
+    ("s4-mayans", "opt-look-s4-mayans"),
+    ("s4-dark", "opt-look-s4-dark"),
+    ("s4-trojans", "opt-look-s4-trojans"),
+    ("s3-romans", "opt-look-s3-romans"),
+    ("s3-egyptians", "opt-look-s3-egyptians"),
+    ("s3-asians", "opt-look-s3-asians"),
+    ("s3-amazons", "opt-look-s3-amazons"),
+    ("s2-romans", "opt-look-s2-romans"),
+    ("s2-vikings", "opt-look-s2-vikings"),
+    ("s2-japanese", "opt-look-s2-japanese"),
+    ("s2-nubians", "opt-look-s2-nubians"),
+]);
+
+/// The peoples behind the values of [`PEOPLE`] from 1 on, by their numbers in their games.
+const PEOPLES: [(Game, u8); 13] = [
+    (S4, 0),
+    (S4, 1),
+    (S4, 2),
+    (S4, 3),
+    (S4, 4),
+    (S3, 0),
+    (S3, 1),
+    (S3, 2),
+    (S3, 3),
+    (S2, 0),
+    (S2, 1),
+    (S2, 2),
+    (S2, 3),
+];
+
+impl Opt {
+    /// The people that a value of this option names: a game and its number there. `None`: the
+    /// value, or the whole option, is about something else.
+    pub fn people(&self, value: i32) -> Option<(Game, u8)> {
+        (self.kind == PEOPLE).then(|| PEOPLES.get(usize::try_from(value).ok()?.checked_sub(1)?).copied())?
+    }
+}
 
 /// Every option, in the order of the settings screen.
 pub const OPTIONS: &[Opt] = &[
@@ -77,10 +122,21 @@ pub const OPTIONS: &[Opt] = &[
             ("living", "opt-menu-living"),
             ("storybook", "opt-menu-storybook"),
             ("toybox", "opt-menu-toybox"),
+            ("village", "opt-menu-village"),
+            ("oak", "opt-menu-oak"),
+            ("stone", "opt-menu-stone"),
         ]),
-        [0, 2, 2],
+        [0, 4, 4],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // of the menus that are a painted scene
+    local(
+        "menu_hour",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("day", "opt-menu-hour-day"), ("clock", "opt-menu-hour-clock"), ("evening", "opt-menu-hour-evening")]),
+        [0, 1, 1],
+    ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local(
@@ -102,15 +158,25 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
-    local("look_buildings", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_settlers", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_goods", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_nature", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
-    local("look_ground", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
+    local("look_buildings", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_settlers", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_goods", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_nature", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_ground", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_first", C::Display, &[S1], PEOPLE, [0, 0, 0]),
+    local("look_romans", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_vikings", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_japanese", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_nubians", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_barbarians", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_empire", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_atlanteans", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_frisians", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
-    local("look_switch", C::Display, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    local("smooth_pixels", C::Display, &[S1, S2, Widelands], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
@@ -153,6 +219,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
+    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
@@ -169,7 +237,8 @@ pub const OPTIONS: &[Opt] = &[
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
-    local("more_keys", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
+    local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -195,8 +264,10 @@ pub const OPTIONS: &[Opt] = &[
     // (a tribe more to choose: nothing changes for whoever does not)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
+    rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
     // (tribes to choose besides the game's own: nothing changes for whoever does not)
     rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
@@ -209,6 +280,37 @@ pub const OPTIONS: &[Opt] = &[
     rule("mono_economy", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("mono_military", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("fast_trails", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    // (ways to win a free match; a mission has its own)
+    rule(
+        "goal",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("usual", "opt-goal-usual"),
+            ("territorial-lord", "opt-goal-territorial-lord"),
+            ("territorial-time", "opt-goal-territorial-time"),
+            ("collectors", "opt-goal-collectors"),
+            ("most-settlers", "opt-goal-most-settlers"),
+            ("last-soldier", "opt-goal-last-soldier"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "goal_time",
+        C::Gameplay,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("120", "opt-economy-match-120"),
+            ("30", "opt-economy-match-30"),
+            ("60", "opt-economy-match-60"),
+            ("90", "opt-economy-match-90"),
+            ("180", "opt-economy-match-180"),
+            ("240", "opt-economy-match-240"),
+            ("360", "opt-goal-time-360"),
+            ("480", "opt-economy-match-480"),
+        ]),
+        [0, 0, 0],
+    ),
     rule(
         "economy_match",
         C::Gameplay,
@@ -250,6 +352,10 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("everywhere", "opt-well-water-everywhere"), ("exhaustible", "opt-well-water-exhaustible")]),
         [0, 0, 0],
     ),
+    // (nothing changes until somebody sets a number)
+    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    // (only where somebody lives by the rules of Settlers III)
+    rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
     rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),

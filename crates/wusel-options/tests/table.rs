@@ -82,11 +82,14 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
+        "signs_stay",
         "first_fog",
         "more_tribes",
         "open_map",
         "peaceful",
         "economy_match",
+        "goal",
+        "goal_time",
         // hides what the others could see
         "statistics_of_others",
         "no_defeat",
@@ -106,6 +109,7 @@ fn shared_or_personal() {
         "start_apart",
         "start_secret",
         "pace",
+        "first_pace",
         // the same land for all
         "repeat_map",
     ];
@@ -114,6 +118,7 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "menu_match",
+        "menu_hour",
         "resizable_window",
         "fullscreen_key",
         "hd_graphics",
@@ -136,6 +141,16 @@ fn shared_or_personal() {
         "look_goods",
         "look_nature",
         "look_ground",
+        "look_first",
+        "look_romans",
+        "look_vikings",
+        "look_japanese",
+        "look_nubians",
+        "look_barbarians",
+        "look_empire",
+        "look_atlanteans",
+        "look_frisians",
+        "look_amazons",
         "look_tribes",
         "look_switch",
         "national_catapults",
@@ -147,6 +162,10 @@ fn shared_or_personal() {
         "building_places",
         // the colours say the same
         "player_numbers",
+        // F7 shows it to anybody
+        "clock",
+        // allies could tell each other in the chat
+        "signals",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",
@@ -156,6 +175,7 @@ fn shared_or_personal() {
         "site_houses",
         "placement_preview",
         "more_keys",
+        "workshop_reasons",
         "explain_refusals",
         "edge_scroll",
         "drag_land",
@@ -266,7 +286,7 @@ fn search_and_filter() {
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
     let of = |games: &[Game], cat| list(games, cat).map(|o| o.key).collect::<Vec<_>>();
-    assert!(of(&[Game::S4], Some(Category::Economy)).is_empty());
+    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine"]);
     assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_graphics"));
     assert_eq!(of(&[], None).len(), OPTIONS.len());
 }
@@ -279,4 +299,29 @@ fn rules_of_a_match() {
     assert!(s4.iter().all(|(k, _)| find(k).is_some_and(|o| o.scope == Scope::Rule && o.games.contains(&Game::S4))));
     let odd = [("settler_limit".to_owned(), 99), ("from_the_future".to_owned(), 3)];
     assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (2, 0));
+}
+
+/// A choice of a people names it, and nothing else does.
+#[test]
+fn peoples() {
+    let mut options = 0;
+    for o in OPTIONS {
+        let Kind::Choice(words) = o.kind else {
+            assert!(o.people(1).is_none(), "{}", o.key);
+            continue;
+        };
+        let named: Vec<_> = (0..words.len() as i32).filter_map(|v| o.people(v)).collect();
+        if named.is_empty() {
+            continue;
+        }
+        options += 1;
+        assert!(o.people(0).is_none() && o.people(-1).is_none() && o.people(99).is_none());
+        assert_eq!(named.len(), words.len() - 1, "{}", o.key);
+        for ((game, _), word) in named.iter().zip(&words[1..]) {
+            assert!(word.0.starts_with(game.name()), "{}", word.0);
+        }
+        assert_eq!(named.iter().collect::<BTreeSet<_>>().len(), named.len());
+    }
+    // (of I, four of II, five of Widelands)
+    assert_eq!(options, 10);
 }

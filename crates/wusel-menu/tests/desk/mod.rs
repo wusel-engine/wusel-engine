@@ -9,7 +9,7 @@ mod paper;
 #[path = "../../../../crates/wusel-ui/examples/pages/pictures.rs"]
 pub mod pictures;
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::LazyLock};
 use wusel_input::{
     action::Actions,
     bindings::Bindings,
@@ -55,11 +55,15 @@ fn load_skin(name: &str) -> Rc<dyn Skin> {
     Rc::new(Usual(Rc::new(Plain::read(night, Vec::new()).expect("the theme of the toolkit")), None))
 }
 
+/// The files are there once for all threads.
 fn load_fonts() -> Fonts {
+    static FILES: LazyLock<[&[u8]; 3]> = LazyLock::new(|| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        ["LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "NotoSansSC-Subset.otf"].map(|f| &*std::fs::read(dir.join(f)).expect("a font").leak())
+    });
     let mut f = Fonts::default();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-    for (name, file) in [("regular", "LiberationSans-Regular.ttf"), ("bold", "LiberationSans-Bold.ttf"), ("chinese", "NotoSansSC-Subset.otf")] {
-        f.add(name, std::fs::read(dir.join(file)).expect("a font"));
+    for (name, file) in ["regular", "bold", "chinese"].into_iter().zip(*FILES) {
+        f.add(name, file);
     }
     f
 }
@@ -131,6 +135,10 @@ impl Desk {
         if kind == "campaign" && !self.menu.world.campaigns.is_empty() {
             self.menu.open_campaign(&mut self.ui, "s4:dark");
         } else if kind != "start" {
+            if kind == "welcome" {
+                // as on a first start: nobody has a preset of their own yet
+                self.menu.world.preset = 2;
+            }
             self.menu.open(&mut self.ui, kind);
         }
         self.wait(1.0);
@@ -150,7 +158,7 @@ impl Desk {
         self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), self.screen));
         for pic in self.ui.take_wanted() {
             if self.menu.picture(pic).is_some() {
-                self.ui.picture(pic, 320.0, 200.0);
+                self.ui.lend(pic, 640.0, 400.0);
                 self.shown.push(pic);
             }
         }

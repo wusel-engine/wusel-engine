@@ -183,6 +183,7 @@ impl State {
         self.mission_mut(id).act = act;
     }
 
+    #[track_caller]
     pub(crate) fn soldier_rank(&self, id: ObjId) -> usize {
         self.fig(id).job.rank().unwrap_or(0)
     }

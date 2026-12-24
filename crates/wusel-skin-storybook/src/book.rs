@@ -378,7 +378,7 @@ impl<'a> Maker<'a> {
             return (first.wide(), high);
         }
         if beside {
-            let mut kids = vec![first.width(Len::Units(first_w))];
+            let mut kids = vec![first.wide()];
             for i in rest {
                 let w = Self::need(i) * room / names;
                 kids.push(slip(i, w).width(Len::Units(w)).height(Len::Units(high)));
@@ -541,6 +541,10 @@ impl<'a> Maker<'a> {
                     to.push(piece(if here || one_leaf { pick(k, above) } else { on_slip(pick(k, above)) }, h, 0.0, rank));
                 }
                 Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
+                Body::Party(x) => {
+                    let h = if s.h < 460.0 { 84.0 } else { 104.0 };
+                    left.push(piece(crate::party::area(x, iw, h), h, 0.0, 0));
+                }
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if settings && !one_leaf { &mut right } else { &mut left };
@@ -589,7 +593,8 @@ impl<'a> Maker<'a> {
                     let own = pic.is_none();
                     let pic = pic.or(emblem).map(|x| mounted(x, cut && !own));
                     let need = text_h(text, w);
-                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
+                    // (a little more than the lines need, or a bar appears beside a text that is seen whole)
+                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 }) + 4.0;
                     // on the left the picture of the leaf stands below it
                     let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
@@ -802,6 +807,7 @@ pub fn sheet(page: &Page, room: &Room) -> Node {
             Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
             Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
             Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
+            Body::Party(x) => rest.push(crate::party::area(x, part - 20.0, 84.0)),
             Body::Pick(k) => rest.push(pick(k, false)),
             Body::Search { .. } => rest.extend(search(&p.body)),
             Body::Options(o) => rest.push(column(o.iter().map(skin::entry).collect()).gap(6.0)),

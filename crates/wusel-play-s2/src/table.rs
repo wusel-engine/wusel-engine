@@ -2,6 +2,8 @@
 
 //! The table: everybody at this screen, playing one match.
 
+mod signals;
+
 use crate::aid::{self, Military};
 use crate::answers::ClientInfo;
 use crate::doing::{Act, Now};
@@ -11,7 +13,7 @@ use crate::layout;
 use crate::letters::{self, Words};
 use crate::mission;
 use crate::names;
-use crate::options::{Language, Options, Style};
+use crate::options::{Language, Options};
 use crate::orders;
 use crate::out::{Heard, Out};
 use crate::overlay;
@@ -35,7 +37,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
-use wusel_looks::s4::S4Look;
+use wusel_looks::wardrobe::{Fetched, Folders, Own, Wardrobe};
 use wusel_s2::State;
 use wusel_s2::campaign::HUMAN;
 use wusel_s2::commands::{Command, Refused};
@@ -61,6 +63,8 @@ use wusel_view_s2::view;
 #[derive(Clone, Debug)]
 pub struct Files {
     pub s2: PathBuf,
+    /// For [`crate::options::Style::SettlersThree`], and for peoples of its among others.
+    pub s3: Option<PathBuf>,
     /// For [`crate::options::Style::SettlersFour`].
     pub s4: Option<PathBuf>,
     /// For matches in the worlds of Settlers I.
@@ -111,13 +115,12 @@ pub struct Table {
     /// Seconds of the clock when the next bird sings.
     bird: f64,
     out: Vec<Out>,
-    files: Files,
+    /// The folder of Settlers II, for its pictures between chapters.
+    folder: PathBuf,
     /// The look of Settlers II.
     own_look: Option<Arc<S2Look>>,
-    /// That of Settlers IV, which a thread opens while the match goes on.
-    coming: Option<Receiver<Option<Arc<dyn Look>>>>,
-    /// It has been there or was tried in vain.
-    has_four: bool,
+    /// Those of other games, which a thread opens while the match goes on.
+    coming: Option<Receiver<Fetched>>,
     /// Other pictures are being made ready.
     rehearses: bool,
     /// A chapter is over: a picture and the words below it, until somebody presses something.
@@ -172,11 +175,9 @@ impl Table {
         let landscape = terrain.landscape;
         let nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
         let first = state.world.land.steep().then(|| First::open(files, options.language)).transpose()?;
-        let mut looks: Vec<Arc<dyn Look>> = Vec::new();
         let mut colors: Vec<Player> =
             who.iter().zip(&nations).map(|(w, &nation)| Player::new(nation, w.color)).collect();
         if let Some(first) = &first {
-            looks.push(first.look.clone());
             let own: Vec<_> = (0..4).map(|i| first.look.player_shades(i)).collect();
             for player in &mut colors {
                 if let Some(shades) = own.iter().find(|s| s.contains(&player.color)) {
@@ -192,21 +193,23 @@ impl Table {
                     let own = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color));
                     colors = own.collect();
                 }
-                let s2look = Arc::new(s2look);
-                own_look = Some(s2look.clone());
-                looks.push(s2look);
+                own_look = Some(Arc::new(s2look));
             }
             // The first game has everything its matches need.
             Err(error) if first.is_some() => log::info!("without Settlers II: {error:#}"),
             Err(error) => return Err(error),
         }
-        let has_four = options.styles.contains(&Style::SettlersFour);
-        if let Some(root) = files.s4.as_ref().filter(|_| has_four) {
-            match S4Look::open(root, landscape, None) {
-                Ok(look) => looks.push(Arc::new(look)),
-                Err(error) => log::warn!("no graphics of Settlers IV: {error:#}"),
-            }
-        }
+        // (Settlers II is open already)
+        let folders = Folders { two: None, three: files.s3.clone(), four: files.s4.clone() };
+        let second = own_look.clone().map(|l| l as Arc<dyn Look>);
+        let own = match (&first, second) {
+            (Some(first), second) => Own::First(first.look.clone(), second),
+            (None, Some(second)) => Own::Second(second),
+            (None, None) => anyhow::bail!("no graphics of Settlers II"),
+        };
+        let peoples = nations.iter().map(|&n| (n.into(), n)).collect();
+        let mut wardrobe = Wardrobe::new(folders, landscape, peoples, own);
+        wardrobe.open(&options.looks(first.is_some()));
         let (art, look): (Box<dyn Pictures>, _) = match first {
             Some(first) => {
                 let names = wusel_ui_s2::art::texts(&files.s2, options.language);
@@ -232,7 +235,7 @@ impl Table {
         let extras = options.quick_orders;
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, extras, false), false);
         input.actions = keys.actions.clone();
-        let setup = Setup { who, looks, colors, terrain, format, options, keys, look, texts, among };
+        let setup = Setup { who, wardrobe, colors, terrain, format, options, keys, look, texts, among };
         let shared = Shared::new(state, setup);
         let mut table = Self {
             shared,
@@ -250,10 +253,9 @@ impl Table {
             dice: 1,
             bird: 0.0,
             out: Vec::new(),
-            files: files.clone(),
+            folder: files.s2.clone(),
             own_look,
             coming: None,
-            has_four,
             rehearses: false,
             closing: None,
         };
@@ -275,9 +277,9 @@ impl Table {
 
     /// Other options while the match goes on: windows, views and what people are doing stay as
     /// they are. So does the language; the interface was made with it. The pictures of
-    /// Settlers IV are opened in a thread the first time they are wanted. The others stay until
+    /// other games are opened in a thread the first time they are wanted. The others stay until
     /// those for the next picture are ready (or [`Self::finish_looks`]).
-    pub fn set_options(&mut self, gpu: &Gpu, state: &State, options: Options) {
+    pub fn set_options(&mut self, gpu: &Gpu, options: Options) {
         let options = Options { language: self.shared.options.language, ..options };
         let old = std::mem::replace(&mut self.shared.options, options);
         let new = &self.shared.options;
@@ -300,12 +302,7 @@ impl Table {
             look.national_catapults(new.national_catapults);
         }
         self.shared.viewers.iter_mut().for_each(|v| v.view.soft_fog = new.soft_fog);
-        if state.world.land.steep() {
-            return;
-        }
-        if new.styles.contains(&Style::SettlersFour) && !std::mem::replace(&mut self.has_four, true) {
-            self.open_four(state);
-        }
+        self.fetch_looks();
         self.rehearse(gpu);
     }
 
@@ -339,39 +336,35 @@ impl Table {
         }
     }
 
-    /// The look of Settlers IV, in a thread.
-    fn open_four(&mut self, state: &State) {
-        let Some(root) = self.files.s4.clone() else { return };
-        let landscape = self.shared.landscape();
-        let mut nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
-        nations.sort_by_key(|n| *n as usize);
-        nations.dedup();
+    /// Looks that nobody has seen in this match, in a thread.
+    fn fetch_looks(&mut self) {
+        // (one after the other: what is missing then is asked for again)
+        let fetch = self.shared.wardrobe.fetch(&self.shared.choice()).filter(|_| self.coming.is_none());
+        let Some(fetch) = fetch else { return };
         let (send, coming) = channel();
-        let open = move || {
-            let look = S4Look::open(&root, landscape, None).inspect(|look| look.warm(&nations, true));
-            let look = look.inspect_err(|error| log::warn!("no graphics of Settlers IV: {error:#}"));
-            // (nobody waits any more if the match is over)
-            let _ = send.send(look.ok().map(|look| Arc::new(look) as Arc<dyn Look>));
-        };
+        // (nobody waits any more if the match is over)
+        let open = move || _ = send.send(fetch());
         match std::thread::Builder::new().name("looks".into()).spawn(open) {
             Ok(_) => self.coming = Some(coming),
-            Err(error) => log::warn!("no graphics of Settlers IV: {error}"),
+            Err(error) => log::warn!("no other graphics: {error}"),
         }
     }
 
     /// What a thread has opened since the last picture.
     fn take_looks(&mut self, gpu: &Gpu, wait: bool) {
-        let Some(coming) = &self.coming else { return };
-        let look = match coming.try_recv() {
-            Err(TryRecvError::Empty) if wait => coming.recv().ok().flatten(),
-            Err(TryRecvError::Empty) => return,
-            other => other.ok().flatten(),
-        };
-        self.coming = None;
-        if let Some(look) = look {
-            self.shared.add_look(look);
+        while let Some(coming) = &self.coming {
+            let fetched = match coming.try_recv() {
+                Err(TryRecvError::Empty) if wait => coming.recv().ok(),
+                Err(TryRecvError::Empty) => return,
+                other => other.ok(),
+            };
+            self.coming = None;
+            if let Some(fetched) = fetched {
+                self.shared.wardrobe.add(fetched);
+                self.fetch_looks();
+            }
+            self.rehearse(gpu);
         }
-        self.rehearse(gpu);
     }
 
     /// The pictures of [`Self::set_options`] are not to be seen yet.
@@ -956,6 +949,9 @@ impl Table {
             }
             self.out.push(Out::Order { player, command });
         }
+        if let Action::Build(_, kind) = action {
+            self.places[i].placed = Some(kind);
+        }
         if let Action::BuildRoad(road) = action {
             let clock = self.shared.clock;
             self.places[i].road_sent(road, clock);
@@ -1000,7 +996,7 @@ impl Table {
     /// What the end of a chapter shows.
     fn behind_the_gate(&self) -> Option<(Arc<Image>, String)> {
         let (file, words, chapter) = self.shared.book.behind_the_gate()?;
-        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.files.s2, file)).ok()?;
+        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.folder, file)).ok()?;
         let words = words.map_or(String::new(), |n| self.shared.look.texts.game(n).replace("%d", &chapter.to_string()));
         Some((Arc::new(picture.picture.rgba(&picture.palette)), words))
     }
@@ -1422,7 +1418,7 @@ impl Table {
             let menu = place.ui.range(&game).map(|(at, reach)| (names::rules_point(at), u32::from(reach)));
             let here = || {
                 let known = aid::known(state, place.seat.player, q).filter(|_| hovers && !place.over_window(around!(self, state)));
-                known.map(|typ| (q, state.reach(typ)))
+                known.map(|typ| (q, state.reach(place.seat.player.unwrap_or(0), typ)))
             };
             if let Some((center, reach)) = menu.or_else(here) {
                 let ring = aid::ring(state, center, reach);

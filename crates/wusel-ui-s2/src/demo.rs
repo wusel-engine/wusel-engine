@@ -404,10 +404,17 @@ impl Game for Demo {
             place::HOME_FLAG => n.flag = Some(Flag { headquarters: true, ..Flag::default() }),
             place::ROAD => (n.road, n.donkeys) = (true, self.rules.donkey_roads),
             place::FREE => {}
+            place::BAKERY => (n.free_for_flag, n.instead) = (false, Some(Size::House)),
             place::ENEMY | place::STRONG_ENEMY => {
                 let strong = at == place::STRONG_ENEMY;
                 n.free_for_flag = false;
-                n.attack = Some(Attack { soldiers: if strong { 26 } else { 0 }, by_sea: if strong { 9 } else { 0 } });
+                let soldiers = if strong { 26 } else { 0 };
+                n.attack = Some(Attack {
+                    soldiers,
+                    by_sea: if strong { 9 } else { 0 },
+                    groups: if strong { [6, 8, 0, 12] } else { [0; 4] },
+                    offer: soldiers.min(12),
+                });
             }
             _ => {}
         }

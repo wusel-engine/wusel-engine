@@ -5,7 +5,7 @@
 use super::start::device;
 use crate::{
     menu::{Menu, Over, color},
-    out::Out,
+    out::{Errand, Out},
     words::plain,
     world::*,
 };
@@ -417,7 +417,7 @@ impl Menu {
             state = self.state_cell(s, n);
         }
         let seat = own.map(usize::from);
-        Person { id: self.id(&format!("place:{n}")), seat, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
+        Person { id: self.id(&format!("place:{n}")), seat, who: Who::Here, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
     }
 
     /// Ready, or what is missing: of people on other machines only the files
@@ -434,6 +434,10 @@ impl Menu {
             .collect();
         if !missing.is_empty() {
             return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
+        }
+        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } if s.at(n).any(|p| p.machine == machine));
+        if s.problems().into_iter().any(other) {
+            return Cell::Note(self.t("other-release").into());
         }
         if s.machines.len() < 2 {
             return Cell::Sign(device(p.device));
@@ -460,7 +464,7 @@ impl Menu {
         for p in s.people.iter().filter(|p| p.place.is_none()) {
             let id = self.id(&format!("watch:{}.{}", p.machine, p.local));
             let cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
-            rows.push(Person { id, seat: None, cells });
+            rows.push(Person { id, seat: None, who: Who::Here, cells });
         }
         People { id: self.id("places"), columns, rows }
     }
@@ -480,6 +484,12 @@ impl Menu {
             Problem::Files { machine, game: g } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-files", &[("name", name), ("game", &game(*g))])
+            }
+            Problem::Release { machine, game: g } => {
+                let m = s.machines.iter().find(|m| m.number == *machine);
+                let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
+                let what = g.map_or_else(|| self.t("several-games"), game);
+                self.tw("problem-release", &[("name", name), ("version", version), ("game", &what)])
             }
             Problem::Screens { machine } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
@@ -524,6 +534,14 @@ impl Menu {
             let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
             Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
         };
+        let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
+            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game)) && wanted(o));
+            let one = |o: &Opt| {
+                let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
+                Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }
+            };
+            all.map(one).collect()
+        };
         let mut out = Vec::new();
         if s.campaign {
             let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
@@ -558,17 +576,30 @@ impl Menu {
                 let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
                 out.push(entry("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }));
             }
+            // (the goal of a match belongs to the first things; its time only counts for some)
+            out.extend(options(&|o| o.key == "goal" || o.key == "goal_time" && s.has_timed_goal()));
             if self.world.together() || self.world.people.len() > 1 {
                 out.push(entry("shared", "shared", Value::Switch(s.shared)));
             }
         }
         // how people begin has a page of its own; here is only what is behind it
-        let here = |o: &&Opt| o.key == "start_kind" && !s.campaign || !o.key.starts_with("start_") && o.key != "repeat_map";
-        for o in self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game))).filter(here) {
-            let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
-            out.push(Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) });
-        }
+        let start = |o: &Opt| o.key.starts_with("start_") && (o.key != "start_kind" || s.campaign);
+        out.extend(options(&|o| !start(o) && !matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time")));
         out
+    }
+
+    /// How this match is won if that is not the usual way: nobody should have to open the rules to know.
+    fn other_goal(&self, s: &Setup) -> Option<String> {
+        if s.campaign {
+            return None;
+        }
+        if let Some(wl) = &s.wl {
+            let name = self.t(&format!("wl-goal-{}", wl.goal_name().replace('_', "-")));
+            return (Some(&wl.goal) != wl.goals().first()).then(|| format!("{}: {name}", self.t("wl-goal")));
+        }
+        let o = self.world.options.iter().find(|o| o.key == "goal" && self.fits_game(o, tag(s.map.game)))?;
+        let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
+        (value != 0).then(|| format!("{}: {}", self.option_name(o), self.value_name(o, value)))
     }
 
     pub(crate) fn free(&self) -> Page {
@@ -590,6 +621,8 @@ impl Menu {
             // not by accident where several people wait
             let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
             Item { hold, note: hint.into(), ..item }
+        } else if let Some(n) = self.release_here() {
+            self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
             let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
@@ -624,7 +657,8 @@ impl Menu {
                 p = p.with("say", self.search("say", &self.at.free.say, "chat-hint"));
             }
         }
-        if let Some(s) = self.state(&w.lobby.state, "room-opening").filter(|_| w.together()) {
+        let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
+        if let Some(s) = state.or_else(|| self.host_chooses()).or_else(|| self.other_goal(w.setup.as_ref()?)) {
             p = p.note(&s);
         }
         let mut more = Vec::new();
@@ -665,6 +699,11 @@ impl Menu {
             (What::Press, "maps") if host => {
                 self.at.maps.for_editor = false;
                 self.open(ui, "maps");
+            }
+            (What::Press, "other-release") => {
+                if let Some(n) = self.release_here().cloned() {
+                    self.to_release(ui, &n, Errand::Lobby);
+                }
             }
             (What::Press, "code" | "address") => {
                 let l = &self.world.lobby;

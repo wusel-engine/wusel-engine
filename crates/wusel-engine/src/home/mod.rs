@@ -21,6 +21,8 @@ mod pictures;
 mod places;
 mod platform;
 pub mod playback;
+mod hit;
+mod release;
 mod monkey;
 pub mod script;
 pub mod minds;
@@ -50,15 +52,20 @@ use wusel_match::setup::{Device, Setup};
 use wusel_menu::usual::Usual;
 use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
 use wusel_menu::{Menu, words::Say};
+use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
+use wusel_skin_oak::Oak;
+use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
+use wusel_skin_village::Village;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
+use wusel_ui::node::LIVE;
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::skin::{Plain, Skin};
-use wusel_ui::text::{Faces, Fonts};
+use wusel_ui::text::Fonts;
 use wusel_ui::ui::Ui;
 
 /// What the pages want from the client around them.
@@ -116,6 +123,20 @@ struct Opened {
     start: bool,
 }
 
+/// The match on a page that shows it in a frame: its picture, how large that is, and when the
+/// next one is due.
+struct Framed {
+    view: TextureView,
+    size: (u32, u32),
+    next: f64,
+}
+
+/// Seconds between two pictures of the match in a frame. (The view glides slowly.)
+const FRAMED: f64 = 1.0 / 30.0;
+/// So long after the menu has opened no match is prepared for a frame: most people are on their
+/// way to another page, and the pictures of the menu come first.
+const SETTLED: f64 = 1.5;
+
 pub struct Home {
     pub menu: Menu,
     ui: Ui,
@@ -129,8 +150,6 @@ pub struct Home {
     changing: Option<(i32, f32, Receiver<drawn::Drawn>)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
-    /// Those of the look, which come before them.
-    coming: std::collections::VecDeque<(Pic, wusel_ui::render::Ready)>,
     /// Until its first picture is on the screen.
     opened: Option<std::time::Instant>,
     /// The menu music and clicks of Settlers IV.
@@ -146,6 +165,8 @@ pub struct Home {
     workshop: generator::Workshop,
     shelf: library::Shelf,
     shell: shell::Shell,
+    /// The match in a frame on the page.
+    framed: Option<Framed>,
     minds: minds::Open,
     /// The map editor, if a map is open.
     bench: Option<Box<bench::Bench>>,
@@ -182,23 +203,39 @@ pub struct Home {
     shown: Option<(Setup, usize)>,
     /// In a room of somebody else whose set-up has not come yet.
     arriving: bool,
+    /// Another release that comes, or starts.
+    release: release::Coming,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
     /// The games are searched for again.
     searching: Option<folders::Search>,
     /// The window is there, with sound and devices.
     awake: bool,
+    /// When (`clock`) the skin moves something the next time.
+    lively: f64,
+    /// When somebody touched something last.
+    touched: f64,
     /// The settings over a match ([`over`]), and the page under them: whoever goes back
     /// to it is done.
     below: Option<&'static str>,
     places: Option<places::Places>,
+    /// Then the memory that pictures needed on their way to the card is given back.
+    untidy: f64,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
 /// of `wusel-menu`, too.
 fn say() -> Say {
     Rc::new(|key, with| {
-        let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        if let Some(who) = key.strip_prefix("opt-signals-of-") {
+            let (n, text) = who.strip_suffix("-desc").map_or((who, "signals-of"), |n| (n, "signals-of-desc"));
+            let who = crate::signals::person(&format!("{}{n}", crate::signals::SWITCH))?;
+            return Some(crate::tr::format(text, &[("who", who.as_str().into())]));
+        }
+        // (some options speak of keys, which the player may have changed)
+        let keys = if controls::speaks_of_keys(key) { controls::labels() } else { Vec::new() };
+        let mut args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        args.extend(keys.iter().map(|(k, v)| (*k, crate::tr::Arg::from(v))));
         let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
         let key = form.as_deref().unwrap_or(key);
         crate::tr::has(key).then(|| crate::tr::format(key, &args))
@@ -208,26 +245,10 @@ fn say() -> Say {
 /// Everything that is drawn like this has the same fonts.
 fn fonts() -> Fonts {
     let mut f = Fonts::default();
-    f.add("regular", include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf").to_vec());
-    f.add("bold", include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf").to_vec());
-    f.add("chinese", include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf").to_vec());
+    f.add("regular", &include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf")[..]);
+    f.add("bold", &include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf")[..]);
+    f.add("chinese", &include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf")[..]);
     f
-}
-
-/// These and the ones of a look, read: that takes some time, in any thread.
-fn read_fonts(skin: &dyn Skin) -> Faces {
-    let mut f = fonts();
-    let mut names = vec!["regular".to_string(), "bold".into()];
-    if gather::language() == wusel_catalog::Language::Chinese {
-        names.push("chinese".into());
-    }
-    for (name, bytes) in skin.fonts() {
-        if !f.has(&name) {
-            f.add(&name, bytes);
-        }
-        names.push(name);
-    }
-    f.read(&names)
 }
 
 /// The look the player has chosen, made for a screen with so many pixels per
@@ -235,7 +256,19 @@ fn read_fonts(skin: &dyn Skin) -> Faces {
 struct Look {
     chosen: i32,
     unit: f32,
+    /// Whose masons built it, for the look that follows the tribe.
+    folk: &'static str,
     skin: Rc<dyn Skin>,
+}
+
+/// The tribe somebody played last.
+fn played() -> String {
+    settings::get().last_tribe.clone().unwrap_or_default()
+}
+
+/// The people whose style the menu has: that of the tribe somebody played last.
+fn folk() -> &'static str {
+    wusel_skin_stone::folk_of(&played())
 }
 
 impl Look {
@@ -244,6 +277,9 @@ impl Look {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
+            4 => Rc::new(Village::new()),
+            5 => Rc::new(Oak::new()),
+            6 => Rc::new(Stone::new(&played())),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -256,13 +292,13 @@ impl Look {
     }
 
     fn of(chosen: i32, unit: f32) -> Self {
-        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
+        Self { chosen, unit, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
         let chosen = options::value("menu");
-        (chosen != self.chosen && chosen != 0) || !(0.8..1.25).contains(&(unit / self.unit))
+        (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
 }
 
@@ -285,7 +321,18 @@ pub struct Prepared {
     world: World,
     look: (i32, f32),
     pictures: drawn::Drawn,
-    fonts: Faces,
+}
+
+/// The hour of the day the skins show.
+fn hour() -> f32 {
+    match options::value("menu_hour") {
+        0 => 12.0,
+        2 => 21.0,
+        _ => {
+            let now = jiff::ZonedDateTime::now();
+            f32::from(now.hour()) + f32::from(now.minute()) / 60.0
+        }
+    }
 }
 
 impl Home {
@@ -306,14 +353,13 @@ impl Home {
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
         let look = (options::value("menu"), unit);
-        let (world, pictures, fonts) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (drawn::begin(look.0, look.1), begun.elapsed()));
-            let fonts = s.spawn(|| read_fonts(&*Look::skin(look.0, look.1)));
-            (world(), pictures.join(), fonts.join().unwrap_or_else(|_| crate::home::fonts().read(&[])))
+        let (world, pictures) = std::thread::scope(|s| {
+            let pictures = s.spawn(|| (drawn::begin(look.0, screen(size)), begun.elapsed()));
+            (world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
-        Prepared { world, look, pictures, fonts }
+        Prepared { world, look, pictures }
     }
 
     /// What the pages with the options need. (The numbers of buildings and units belong to
@@ -322,6 +368,7 @@ impl Home {
         let (presets, preset) = gather::presets();
         World {
             version: online::VERSION.into(),
+            rules: gather::rules(),
             language: gather::language(),
             can: gather::can(),
             games: gather::games(),
@@ -358,12 +405,11 @@ impl Home {
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
-        if settings::changelog_on() {
-            let seen = settings::last_seen_version();
-            world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
-        }
+        world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
-        world.last_map = world.setup.as_ref().and(settings::get().last_map.clone());
+        let kept = settings::get();
+        world.last_map = world.setup.as_ref().and(kept.last_map);
+        world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }
 
@@ -381,9 +427,12 @@ impl Home {
         let pictures = match ready.look == (look.chosen, look.unit) {
             true => ready.pictures,
             // (the window has another size now)
-            false => drawn::begin(look.chosen, look.unit),
+            false => drawn::begin(look.chosen, screen(size)),
         };
-        let mut ui = Ui::with_pictures(look.skin.clone(), Vec::new(), ready.fonts.into(), screen(size));
+        let mut ui = Ui::with_pictures(look.skin.clone(), pictures.now, fonts(), screen(size));
+        for (name, large) in pictures.first {
+            ui.give(&name, large);
+        }
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
@@ -396,7 +445,6 @@ impl Home {
             later: pictures.later,
             changing: None,
             fresh: Default::default(),
-            coming: Default::default(),
             opened: Some(std::time::Instant::now()),
             audio: None,
             maps: MapList::start(maps_to_read()),
@@ -407,6 +455,7 @@ impl Home {
             workshop: Default::default(),
             shelf: library::Shelf::open(),
             shell: shell::Shell::new(gpu.clone(), format),
+            framed: None,
             minds: None,
             bench: None,
             drafting: None,
@@ -432,13 +481,16 @@ impl Home {
             signing: None,
             shown: None,
             arriving: false,
+            release: Default::default(),
             asked: folders::left_open(),
             searching: None,
             awake: false,
+            lively: 0.0,
+            touched: 0.0,
             below: None,
             places: places::Places::wanted(),
+            untidy: f64::INFINITY,
         };
-        home.wear(pictures.now);
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
@@ -453,6 +505,7 @@ impl Home {
         };
         home.menu.open(&mut home.ui, first);
         home.fit();
+        home.release_came_back();
         if window {
             home.wake();
         }
@@ -560,6 +613,9 @@ impl Home {
         if let (WindowEvent::CursorLeft { .. }, Some(c)) = (event, &mut self.choosing) {
             c.left_window();
         }
+        if matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_)) {
+            self.touched = self.clock;
+        }
         match self.desk() {
             Some(desk) => desk.window_event(event),
             None => self.input.devices.window_event(event),
@@ -581,8 +637,9 @@ impl Home {
         if let Some(a) = &mut self.audio {
             a.keep_up();
         }
+        self.ui.hour = hour();
         self.fit();
-        self.change_look(screen(size).unit());
+        self.change_look(screen(size));
         if self.at_bench() {
             self.look();
             self.work(dt);
@@ -595,6 +652,8 @@ impl Home {
             return std::mem::take(&mut self.acts);
         }
         for e in self.ui.run(&mut self.input, self.clock) {
+            // (whoever has a controller is known by what it does)
+            self.touched = self.clock;
             self.menu.event(&mut self.ui, &e);
         }
         for (seat, heard) in self.ui.take_heard() {
@@ -616,8 +675,21 @@ impl Home {
         self.go_on();
         // (another page may be open now)
         self.fit();
-        if self.shows_match() {
-            self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
+        match self.shows_match() {
+            Some(view) => {
+                self.shell.window = self.look.skin.window();
+                let ready = self.maps.done && (!view.framed || self.clock > SETTLED && !self.is_drawing());
+                self.shell.go_on(dt, &self.menu.world.maps, ready, view);
+            }
+            None => self.shell.rest(dt, self.starting.is_some()),
+        }
+        if !self.shell.is_there() && self.framed.take().is_some() {
+            self.ui.set_live(None, 0.0);
+            self.paint.remove(LIVE);
+        }
+        if self.clock > self.untidy {
+            self.untidy = f64::INFINITY;
+            crate::memory::give_back();
         }
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
@@ -651,15 +723,36 @@ impl Home {
         std::mem::take(&mut self.acts)
     }
 
+    /// Seconds until the picture has to be drawn again; 0: now.
+    pub fn due(&self) -> f64 {
+        let view = self.shows_match();
+        let behind = view.is_some_and(|v| !v.framed);
+        let always = self.at_bench() || self.is_choosing() || behind || self.starting.is_some() || !self.fresh.is_empty();
+        if always {
+            return 0.0;
+        }
+        let framed = match view {
+            Some(_) if self.shell.is_there() => self.framed.as_ref().map_or(self.clock, |f| f.next),
+            _ => f64::INFINITY,
+        };
+        self.ui.due().min(self.lively.min(framed) - self.clock).max(0.0)
+    }
+
+    /// Seconds that may pass before somebody looks at the controllers again, and what has come from
+    /// elsewhere. (Mouse, keys and fingers wake the program themselves.)
+    pub fn rest(&self) -> f64 {
+        if self.input.devices.pads().next().is_some() { 1.0 / 60.0 } else { 0.05 }
+    }
+
     /// Another look, or this one for another size of the screen. It is drawn beside the pages,
     /// for seconds on a phone, and until then they stay as they are.
-    fn change_look(&mut self, unit: f32) {
+    fn change_look(&mut self, s: Screen) {
         let Some((chosen, for_unit, drawing)) = &self.changing else {
-            if self.look.is_old(unit) {
+            if self.look.is_old(s.unit()) {
                 let (to, from) = std::sync::mpsc::channel();
                 let chosen = options::value("menu");
-                std::thread::spawn(move || to.send(drawn::begin(chosen, unit)));
-                self.changing = Some((chosen, unit, from));
+                std::thread::spawn(move || to.send(drawn::begin(chosen, s)));
+                self.changing = Some((chosen, s.unit(), from));
             }
             return;
         };
@@ -669,21 +762,16 @@ impl Home {
         };
         self.look = Look::of(*chosen, *for_unit);
         (self.changing, self.later) = (None, drawn.later);
-        self.coming.clear();
-        self.wear(drawn.now);
-        self.ui.put_on(self.look.skin.clone(), Vec::new());
+        self.ui.put_on(self.look.skin.clone(), drawn.now);
+        for (name, large) in drawn.first {
+            self.ui.give(&name, large);
+        }
         if let Some(b) = &mut self.bench {
             b.desk.wear(self.look.skin.clone());
         }
-    }
-
-    /// The pictures of the look the pages begin with.
-    fn wear(&mut self, pictures: drawn::Ready) {
-        for (pic, ready) in pictures {
-            let (w, h) = ready.size();
-            self.ui.picture_at_once(pic, w as f32, h as f32);
-            self.paint.put(&self.gpu.device, &self.gpu.queue, pic, ready);
-        }
+        // (some options are for some looks only)
+        self.menu.world.options = gather::options();
+        self.menu.refresh(&mut self.ui);
     }
 
     /// Pictures of the look are still to come.
@@ -696,28 +784,54 @@ impl Home {
         self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), screen(self.size)));
     }
 
-    /// The look leaves room for a match behind the pages, and the player wants
-    /// one. (Not while another one begins: that needs all there is.)
-    fn shows_match(&self) -> bool {
-        self.below.is_none() && options::on("menu_match") && self.ui.live() && self.starting.is_none()
+    /// The look leaves room for a match behind the pages or in a frame on this one, and the
+    /// player wants one: how large it is. (Not while another one begins: that needs all there is.)
+    fn shows_match(&self) -> Option<shell::View> {
+        let wanted = self.below.is_none() && options::on("menu_match") && crate::memory::is_plenty() && self.starting.is_none();
+        match () {
+            _ if !wanted => None,
+            _ if self.ui.live() => Some(shell::View { size: self.size, framed: false }),
+            _ => self.ui.live_at().map(|at| shell::View { size: (at.w.round().max(1.0) as u32, at.h.round().max(1.0) as u32), framed: true }),
+        }
+    }
+
+    /// The next picture of the match in its frame, if it is due.
+    fn draw_framed(&mut self, gpu: &Gpu, view: shell::View) {
+        let Some(size) = self.shell.size(view) else { return };
+        let same = self.framed.take().filter(|f| f.size == size);
+        let mut framed = same.unwrap_or_else(|| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("match in a frame"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let picture = texture.create_view(&Default::default());
+            self.paint.set_view(&gpu.device, LIVE, &picture, size.0, size.1);
+            Framed { view: picture, size, next: self.clock }
+        });
+        if self.clock >= framed.next && self.shell.render(&framed.view, view) {
+            // (not faster after a pause)
+            framed.next = (framed.next + FRAMED).max(self.clock + FRAMED / 2.0);
+            self.ui.set_live(Some(size), self.shell.light());
+        }
+        self.framed = Some(framed);
     }
 
     /// What has come from the threads and the network.
     fn look(&mut self) {
         let mut changed = false;
         for (pic, i) in self.pictures.take() {
-            self.ui.picture(pic, i.w as f32, i.h as f32);
+            self.ui.lend(pic, i.w as f32, i.h as f32);
             self.fresh.push_back((pic, i));
         }
         while let Some(later) = &self.later {
             match later.try_recv() {
-                Ok(all) => {
-                    for (pic, ready) in all {
-                        let (w, h) = ready.size();
-                        self.ui.picture(pic, w as f32, h as f32);
-                        self.coming.push_back((pic, ready));
-                    }
-                }
+                Ok(all) => self.ui.bring(all, false),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.later = None,
             }
@@ -758,9 +872,19 @@ impl Home {
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
+        self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();
+        let stand = match () {
+            _ if self.menu.page() == "loading" => Stand::Loading,
+            _ if self.clock - self.touched > AWAY => Stand::Away,
+            _ => Stand::There,
+        };
+        let chooses = self.menu.is_choosing();
+        if let Some(room) = &mut self.rooms.room {
+            room.stand(stand, chooses);
+        }
         while let Some(news) = self.rooms.poll() {
             self.news(news);
             changed = true;
@@ -788,6 +912,7 @@ impl Home {
         }
         let update = gather::update();
         if update != self.menu.world.update {
+            self.menu.world.news = gather::news(&update);
             self.menu.world.update = update;
             changed = true;
         }
@@ -803,6 +928,10 @@ impl Home {
         let code = room.code().map(str::to_owned);
         let known = self.shown.as_ref().is_some_and(|(s, n)| s == setup && *n == room.chat().len());
         let w = &mut self.menu.world;
+        let (stands, chooses) = room.stands();
+        let stands: Vec<_> = stands.into_iter().map(|(n, s)| (n, shown_as(s))).collect();
+        let known = known && w.lobby.stands == stands && w.lobby.chooses == chooses;
+        (w.lobby.stands, w.lobby.chooses) = (stands, chooses);
         if known && (w.lobby.code == code || w.lobby.address == code) {
             return false;
         }
@@ -814,6 +943,7 @@ impl Home {
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
@@ -829,6 +959,7 @@ impl Home {
     }
 
     fn news(&mut self, news: News) {
+        let machine = self.menu.world.machine;
         let lobby = &mut self.menu.world.lobby;
         match news {
             News::Opened => {
@@ -867,6 +998,18 @@ impl Home {
                 self.menu.home(&mut self.ui);
                 self.error(&if why.contains("is full") { tr!("mp-full") } else { tr!("mp-kicked", reason = why.as_str()) });
             }
+            News::Other(other) => {
+                self.arriving = false;
+                if machine > 0 {
+                    // (let in, and then the host chose something else)
+                    (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                    self.menu.home(&mut self.ui);
+                }
+                self.menu.world.lobby = Default::default();
+                self.shown = None;
+                self.loaded();
+                self.other_release(&other);
+            }
         }
     }
 
@@ -883,6 +1026,11 @@ impl Home {
             (None, Some(s)) => (s.title(), None),
             _ => Default::default(),
         };
+        // (a tribe by chance leaves no trace)
+        let own = setup.as_ref().and_then(|s| s.place(s.person(machine, 0)?.place?)?.tribe);
+        if let Some(t) = own.map(wusel_menu::world::tribe_tag) {
+            settings::update(|s| s.last_tribe = Some(t));
+        }
         // those with a place first, in the order they sat down
         let people = setup.iter().flat_map(|s| &s.people).filter(|p| p.machine == machine);
         let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);
@@ -905,9 +1053,7 @@ impl Home {
     fn take_fresh(&mut self, gpu: &Gpu, time: std::time::Duration) {
         let begun = std::time::Instant::now();
         while begun.elapsed() < time {
-            if let Some((pic, ready)) = self.coming.pop_front() {
-                self.paint.put(&gpu.device, &gpu.queue, pic, ready);
-            } else if let Some((pic, i)) = self.fresh.pop_front() {
+            if let Some((pic, i)) = self.fresh.pop_front() {
                 self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
             } else {
                 return;
@@ -922,14 +1068,18 @@ impl Home {
         if self.render_choosing(gpu, target, size) {
             return;
         }
-        for (pic, i) in self.ui.take_pictures() {
-            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
-        }
         // the others appear one after the other: a page with many of them
         // shall not stop the picture
         self.take_fresh(gpu, UPLOAD);
         let mut list = List::default();
-        let own = self.shows_match() && self.shell.render(target, size);
+        let own = match self.shows_match() {
+            Some(view) if view.framed => {
+                self.draw_framed(gpu, view);
+                false
+            }
+            Some(view) => self.shell.render(target, shell::View { size, ..view }),
+            None => false,
+        };
         // (that of the player is drawn already)
         let behind = own || self.below.is_some();
         if !own && behind {
@@ -943,7 +1093,15 @@ impl Home {
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
         }
         let mut page = self.ui.paint(self.clock).list.clone();
-        self.look.skin.alive(&mut page, self.clock, self.ui.calm);
+        if self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui) {
+            self.untidy = self.clock + 2.0;
+        }
+        let calm = self.ui.calm;
+        self.look.skin.behind(if own { self.shell.light() } else { behind as u8 as f32 });
+        self.lively = self.clock + self.look.skin.alive(&mut page, self.clock, calm);
+        if !calm && page.is_windy() {
+            self.lively = self.clock;
+        }
         list.append(&page);
         self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
@@ -966,6 +1124,20 @@ impl Home {
         if let Some(p) = &mut self.places {
             p.tell(&self.menu, &self.ui);
         }
+    }
+}
+
+/// Seconds without a touch after which people count as gone for a while.
+const AWAY: f64 = 180.0;
+
+/// How a machine is doing, for the pages.
+fn shown_as(s: Stand) -> wusel_menu::world::Stand {
+    use wusel_menu::world::Stand as To;
+    match s {
+        Stand::There => To::There,
+        Stand::Loading => To::Loading,
+        Stand::Away => To::Away,
+        Stand::Lost => To::Lost,
     }
 }
 

@@ -26,3 +26,6 @@ wusel-players = { path = "../wusel-players" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-ui-s2 = { path = "../wusel-ui-s2" }
 wusel-view-s2 = { path = "../wusel-view-s2" }
+
+[dev-dependencies]
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }

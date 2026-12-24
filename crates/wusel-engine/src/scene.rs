@@ -18,7 +18,9 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
+mod extra;
 pub mod hand;
+mod signals;
 pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
@@ -800,6 +802,7 @@ pub struct Scene {
     /// Fog of war, missiles, angels, unit selection.
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
+    signs: signals::Signs,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -937,6 +940,11 @@ impl Parts {
         parts.ui.worn = parts.sprites.worn.clone();
         Ok(Self { guests: crate::among::Guests::of(gpu, format, m, but)?, ..parts })
     }
+
+    /// The land will never be seen closer than this.
+    pub fn seen_at(&mut self, zoom: f32) {
+        self.land_pipe.seen_at(zoom);
+    }
 }
 
 /// A menu of the platform's drawn over the game.
@@ -977,7 +985,7 @@ impl Scene {
         if !self.touch_ui {
             return false;
         }
-        if self.replay_click(x, y) {
+        if self.replay_click(x, y) || self.signal_tap(x, y) {
             return true;
         }
         if !crate::options::on("touch_buttons") {
@@ -1099,6 +1107,7 @@ impl Scene {
             minimap_mask: 7,
             mil,
             hand: Default::default(),
+            signs: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -1233,6 +1242,11 @@ impl Scene {
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
         self.mil.critters.center = self.ui.view_center;
+        let m = self.session.running();
+        if m.race().is_some() {
+            let names = crate::table::names(&self.session, &crate::table::people(&self.session));
+            self.ui.script.goal = crate::goal::lines(m, (player > 0).then_some(player), &names);
+        }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
         for snd in std::mem::take(&mut self.ui.script.sounds) {
@@ -1316,7 +1330,7 @@ impl Scene {
         self.net.paused(&self.session) || self.session.paused_by() != 0
     }
 
-    /// What a savegame remembers of this screen (not one of Settlers IV alone).
+    /// What a savegame remembers of this screen (one of Settlers IV alone: the map).
     pub fn desk(&self) -> crate::savegame::Desk {
         let known = || self.session.player_names().remove(&self.player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
@@ -1365,6 +1379,8 @@ impl Scene {
             self.session.serve_spectators(r);
         }
         self.after_advance();
+        // (heard also while the window is not drawn)
+        self.look_for_signals();
         self.net.autosave(&self.session, self.texture_set);
     }
 
@@ -1406,6 +1422,14 @@ impl Scene {
         }
         self.speed = if faster { (self.speed + 1).min(MAX_SPEED) } else { self.speed.saturating_sub(1).max(1) };
         true
+    }
+
+    pub fn normal_speed(&mut self) -> bool {
+        let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
+        if may {
+            self.speed = 1;
+        }
+        may
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
@@ -2101,6 +2125,7 @@ impl Scene {
     /// Missiles (small marks on an arc) and angels rising from the dead.
     fn effects(&mut self, gpu: &Gpu, out: &mut Vec<Draw>) {
         let white = self.white(gpu);
+        let whose = Whose::of(self.session.running(), &mut self.sprites);
         let g = self.session.game();
         let tick_f = self.tick_f();
         let w = &g.world;
@@ -2125,6 +2150,14 @@ impl Scene {
                 age
             }
             .min(fl.n as f32);
+            let order = (m.to.y.max(m.from.y) as u32 * 4 + 3, u32::MAX);
+            if guise::throws_nets(whose.get(m.owner), m.missile) {
+                let spot = Spot { at: fl.at(t), order, tint: [255; 4], color: 0 };
+                let brush = Brush::new(&mut self.sprites, gpu, out);
+                if brush.is_some_and(|mut b| b.net(spot, t / fl.n.max(1) as f32)) {
+                    continue;
+                }
+            }
             let (set, job) = if look.effect >= 100 {
                 (37, look.effect as usize - 100)
             } else {
@@ -2144,10 +2177,37 @@ impl Scene {
             out.push(Draw {
                 sprite,
                 at: fl.at(t),
-                order: (m.to.y.max(m.from.y) as u32 * 4 + 3, u32::MAX),
+                order,
                 fraction: 1.0,
                 tint: [255; 4],
             });
+        }
+        // our own fighters fall; under the angel
+        for f in &self.mil.fallen {
+            if !w.inside(f.at) || self.mil.fog_at(f.at) >= 3 {
+                continue;
+            }
+            let Some(people) = whose.get(f.owner) else { continue };
+            let (done, seen) = f.look(tick_f);
+            let Some(shot) = wusel_looks::s3_for_s4::figures::dying(f.stype, f.dir, people, done) else { continue };
+            let order = (f.at.y as u32 * 4, f.at.x as u32);
+            let spot = Spot { at: hpos(f.at), order, tint: [255, 255, 255, (seen * 255.0) as u8], color: f.owner.saturating_sub(1) };
+            if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
+                b.figure(spot, &shot, 1.0);
+            }
+        }
+        // nets over those who cannot move
+        for n in &self.mil.nets {
+            let Some((since, e)) = n.since.zip(g.entities.get(n.over).filter(|e| e.alive)) else { continue };
+            let Kind::Settler(s) = &e.kind else { continue };
+            if !s.visible || self.mil.fog_at(e.pos) >= 3 || !guise::throws_nets(whose.get(n.owner), wusel_game::military::missile::DART) {
+                continue;
+            }
+            let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
+            let spot = Spot { at: hpos(s.vpos.unwrap_or(e.pos)), order, tint: [255; 4], color: 0 };
+            if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
+                b.caught(spot, (tick_f - since as f32).max(0.0) as u32);
+            }
         }
         // impact / destruction animations (effect set 6, job = effect id;
         // add-on effects 100.. from set 37)
@@ -2940,9 +3000,13 @@ impl Scene {
             }
         }
         self.tower_numbers(gpu, w, h);
+        self.look_for_signals();
+        self.draw_work_areas(gpu, (w, h));
+        self.draw_signals(gpu, (w, h));
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
+        self.mark_signals();
         crate::fps::lap(4);
         self.ui.draw(
             &gpu.device,
@@ -2985,6 +3049,7 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
+        self.draw_signal_button((w, h));
         if self.touch_ui && crate::options::on("touch_buttons") {
             // touch buttons: 1:1 zoom, pan / select mode
             let white = self.white(gpu);

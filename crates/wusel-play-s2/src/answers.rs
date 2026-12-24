@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::Nation;
+use wusel_players::marks::Mark;
 use wusel_s2::State;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::warehouse::{Item, Orders, Warehouse};
@@ -46,6 +47,8 @@ const FRAMES_PER_SECOND: u32 = 1000 / data::FRAME_MS;
 #[derive(Default)]
 pub struct Minis {
     list: RefCell<Vec<Mini>>,
+    /// What allies show.
+    pub marks: Vec<Mark>,
 }
 
 struct Mini {
@@ -84,6 +87,22 @@ impl Minis {
         let image = Arc::new(Image { width, height, origin_x: 0, origin_y: 0, rgba });
         list.push(Mini { layers, changes: eyes.changes, drawn: now, image: image.clone() });
         image
+    }
+
+    /// The same with what allies show now.
+    fn marked(&self, image: Arc<Image>, land: &wusel_view_s2::scene::Land, square: u32) -> Arc<Image> {
+        if self.marks.is_empty() {
+            return image;
+        }
+        let mut image = Image::clone(&image);
+        for m in &self.marks {
+            let at = match square {
+                0 => minimap::pixel(land, m.at).map(|v| v as f32),
+                side => [(m.at.0, land.width), (m.at.1, land.height)].map(|(v, all)| (u32::from(v) * side / u32::from(all.max(1))) as f32),
+            };
+            m.draw(&mut image.rgba, (image.width, image.height), at, land.edges == Edges::Joined, 1.0);
+        }
+        Arc::new(image)
     }
 }
 
@@ -450,7 +469,7 @@ impl Game for Answers<'_> {
     }
 
     fn range(&self, of: wusel_formats_s2::content::Building) -> u16 {
-        self.state.reach(names::rules_building(of)) as u16
+        self.state.reach(self.player, names::rules_building(of)) as u16
     }
 
     fn build_order(&self) -> ui::BuildOrder {
@@ -531,13 +550,22 @@ impl Game for Answers<'_> {
         let attack = attackable(state, self.player, p)
             .then(|| {
                 let finder = &mut *self.finder.borrow_mut();
+                let groups = state.attackers_by_distance(finder, self.player, p).map(|n| n as u16);
                 ui::Attack {
-                    soldiers: state.attackers_for(finder, self.player, p) as u16,
+                    soldiers: groups.iter().sum(),
                     by_sea: state.sea_attackers_for(finder, self.player, p) as u16,
+                    groups,
+                    offer: match building_at(state, p).map(|(_, b)| b.typ) {
+                        Some(BuildingType::Headquarters) => 20,
+                        Some(BuildingType::Fortress) => 12,
+                        Some(BuildingType::Watchtower) => 6,
+                        _ => 3,
+                    },
                 }
             });
         ui::Node {
             site: names::site(quality).filter(|_| flag.is_none()),
+            instead: state.room_for_another(p, self.player).and_then(names::site),
             no_military: state.military_building_near(p, self.player),
             free_for_flag: quality != data::Quality::Nothing
                 && state.flag_at(p).is_none()
@@ -669,7 +697,7 @@ impl Game for Answers<'_> {
     fn outline(&self, layers: ui::Layers) -> ui::Outline {
         let land = &self.eyes.scene.land;
         ui::Outline {
-            image: self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers),
+            image: self.minis.marked(self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers), land, layers.square as u32),
             width: land.width,
             height: land.height,
             center: self.center,
@@ -850,6 +878,12 @@ impl Game for Answers<'_> {
             owner: state.world.owner(p).checked_sub(1),
             house: state.building_at(p).is_some(),
             road: state.world.on_road(p),
+            kind: match state.object_at(p).and_then(|id| state.obj(id)).map(|o| &o.kind) {
+                Some(Kind::Building(b)) if b.node.player == self.player => names::building(b.typ),
+                Some(Kind::Site(s)) if s.node.player == self.player => names::building(s.typ),
+                _ => None,
+            },
+            jam: state.flag_at(p).is_some_and(|flag| state.node(flag).player == self.player && state.is_jammed(flag)),
         }
     }
 

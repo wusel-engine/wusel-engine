@@ -18,10 +18,14 @@ use wusel_match::{
     starts::Spots,
 };
 use wusel_stats::{Changes, Stat, Subject};
+pub use wusel_ui::page::Stand;
 
 #[derive(Default)]
 pub struct World {
     pub version: String,
+    /// The number of the rules of each game: who has the same can play together, whatever their
+    /// releases are.
+    pub rules: Vec<(GameId, String)>,
     /// Of the texts in the catalogue.
     pub language: Language,
     pub can: Can,
@@ -39,6 +43,8 @@ pub struct World {
     pub maps_done: bool,
     /// The map a new match begins with.
     pub last_map: Option<PathBuf>,
+    /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
+    pub last_tribe: String,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host
@@ -81,8 +87,8 @@ pub struct World {
     pub honours: Vec<Honour>,
     pub credits: Vec<Credit>,
     pub update: Update,
-    /// What is new since the player was last here: version, lines.
-    pub news: Vec<(String, Vec<String>)>,
+    /// What every version brought, newest first.
+    pub news: Vec<News>,
     /// Keys of the options that the page `welcome` asks about: what the program
     /// may do by itself.
     pub welcome: Vec<String>,
@@ -235,6 +241,26 @@ pub struct Replay {
     pub kept: bool,
     /// As in [`Save`].
     pub picture: Option<Picture>,
+    /// Another release made it, and only that one can show it.
+    pub needs: Option<Needs>,
+}
+
+/// A match or a replay is of a release whose rules or messages are not ours.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Needs {
+    /// That release.
+    pub version: String,
+    pub way: Way,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Way {
+    /// It can be brought here, beside this one (`Out::OtherRelease`).
+    Fetch,
+    /// It is here already.
+    Here,
+    /// There is no way from here: what to do instead, ready to read.
+    Instead(String),
 }
 
 /// Who may join a match.
@@ -259,6 +285,14 @@ pub struct Lobby {
     /// Name and line, the newest last.
     pub chat: Vec<(String, String)>,
     pub may_chat: bool,
+    /// How it is with the other machines, by their number in the setup;
+    /// whoever is missing is there.
+    pub stands: Vec<(u32, Stand)>,
+    /// The host has left the page of the match to look for something else to
+    /// play. The room stays open meanwhile.
+    pub chooses: bool,
+    /// What a guest needs if the setup says that the rules here are others (`Problem::Release`).
+    pub needs: Option<Needs>,
 }
 
 /// How far something with a network behind it is.
@@ -293,6 +327,8 @@ pub struct Opt {
     pub restart: bool,
     /// Why nobody can change it now.
     pub off: Option<String>,
+    /// For a choice of peoples: whom each value names. They are chosen by their pictures.
+    pub peoples: Vec<Option<Tribe>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -412,6 +448,8 @@ pub struct Control {
     pub name: String,
     pub keys: Vec<Vec<Icon>>,
     pub buttons: Vec<Vec<Icon>>,
+    /// Only a controller can do this.
+    pub only_pad: bool,
     pub changed: bool,
     /// What else has the same key, ready to read.
     pub clash: Option<String>,
@@ -447,6 +485,8 @@ pub struct Room {
     pub modded: bool,
     pub watchable: bool,
     pub running: bool,
+    /// Only another release can take part.
+    pub needs: Option<Needs>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -790,6 +830,12 @@ pub fn tag(g: GameId) -> &'static str {
     }
 }
 
+/// `s4-1`: the Vikings of Settlers IV.
+pub fn tribe_tag(t: wusel_match::setup::Tribe) -> String {
+    let t = t.home();
+    format!("{}-{}", tag(t.game), t.number)
+}
+
 pub fn badge(tag: &str) -> &'static str {
     match tag {
         "s1" => "I",
@@ -825,4 +871,16 @@ impl World {
     pub fn together(&self) -> bool {
         self.machine != 0 || self.lobby.door != Door::Here
     }
+}
+
+/// What a version of the program brought.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct News {
+    pub version: String,
+    /// `2026-12-24`; empty: not known.
+    pub date: String,
+    /// As they are to be read, with the dots before the points of a list.
+    pub lines: Vec<String>,
+    /// The player has not seen it yet.
+    pub new: bool,
 }

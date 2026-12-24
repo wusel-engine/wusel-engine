@@ -94,13 +94,13 @@ const TEXTS: [(&str, &str, &str); 61] = [
     ("stat-work-time", "Time for one round of work", "Zeit für einen Arbeitsgang"),
 ];
 
-/// The texts of this crate and of the client above; `de` or English.
+/// The texts of this crate and of the client above, for which there are only `de` and English.
 pub fn say(language: &str) -> Say {
     let de = language == "de";
-    let own = if de { words::GERMAN } else { words::ENGLISH };
+    let own = if de { words::GERMAN } else { words::OTHERS.iter().find(|o| o.0 == language).map_or(words::ENGLISH, |o| o.1) };
     let mut all: HashMap<&str, &str> = words::lines(own).collect();
     all.extend(TEXTS.iter().map(|t| (t.0, if de { t.2 } else { t.1 })));
-    let of = if de { "de" } else { "en" };
+    let of = wusel_catalog::messages::CATALOGS.iter().map(|c| c.0).find(|c| *c == language).unwrap_or("en");
     Rc::new(move |key, with| match all.get(key) {
         Some(t) => Some(words::fill(t, with)),
         None => {
@@ -207,7 +207,7 @@ fn map(n: usize) -> MapEntry {
 }
 
 fn option(key: &str, category: &str, kind: OptKind, presets: Option<[i32; 3]>, value: i32) -> Opt {
-    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None }
+    Opt { key: key.into(), category: category.into(), games: Vec::new(), kind, presets, value, rule: false, lobby: false, restart: false, off: None, peoples: Vec::new() }
 }
 
 fn options() -> Vec<Opt> {
@@ -237,6 +237,17 @@ fn options() -> Vec<Opt> {
         option("updates", "optcat-machine", OptKind::Switch, None, 1),
         Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-machine", OptKind::Switch, None, 1) },
     ]
+}
+
+fn news() -> Vec<News> {
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "2026-12-24".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
+    let mut all = vec![
+        of("0.3.0", true, &["One menu for all games.", "Campaigns of all games next to each other."]),
+        of("0.2.41", true, &[long, "Matches with many players begin sooner.", long, "The attack window says how many are near.", long]),
+    ];
+    all.extend((1..12).rev().map(|n| of(&format!("0.2.{n}"), false, &["Small fixes and improvements."])));
+    all
 }
 
 /// The three that are always there.
@@ -360,7 +371,17 @@ fn room(n: usize) -> Room {
         modded: n % 7 == 6,
         watchable: n % 2 == 0,
         running: n % 4 == 2,
+        needs: (n % 3 == 2).then(|| needs(n / 3)),
     }
+}
+
+fn needs(n: usize) -> Needs {
+    let way = match n % 3 {
+        0 => Way::Fetch,
+        1 => Way::Here,
+        _ => Way::Instead("Ask the host to update the game.".into()),
+    };
+    Needs { version: format!("0.2.90{n}"), way }
 }
 
 /// Lots of everything.
@@ -409,6 +430,7 @@ pub fn full() -> World {
         players: vec!["Anna".into(), "Bruno".into(), "Bertha".into()],
         kept: n % 9 == 0,
         picture: (n % 3 > 0).then(|| Picture::Replay(format!("replay-{n}"))),
+        needs: (n % 4 == 1).then(|| needs(n / 4)),
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };
@@ -426,6 +448,7 @@ pub fn full() -> World {
             keys: vec![vec![Icon::Key(key, label.into())]],
             buttons: Vec::new(),
             changed: n % 8 == 1,
+            only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
         }
     };
@@ -517,7 +540,7 @@ pub fn full() -> World {
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
         update: Update::Ready("0.3.1".into()),
-        news: vec![("0.3.0".into(), vec!["One menu for all games.".into(), "Campaigns of all games next to each other.".into()])],
+        news: news(),
         welcome: vec!["updates".into(), "crashes".into()],
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
@@ -547,6 +570,7 @@ pub fn empty() -> World {
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         presets: built_in(),
         preset: 2,
+        welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),
         ..World::default()
     }
@@ -586,7 +610,6 @@ pub fn first(name: &str) -> World {
         },
         library: library.collect(),
         library_state: Net::Ready,
-        welcome: vec!["updates".into(), "crashes".into()],
         ..empty()
     }
 }
@@ -624,7 +647,7 @@ pub fn room_world() -> World {
     s.machines[0].games = w.have();
     s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Controller });
     for (n, name, games) in [(1, "Bruno", vec![GameId::S4]), (2, "Clara with a rather long name", vec![GameId::S2])] {
-        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games, memory: 0 });
+        s.machines.push(wusel_match::setup::Machine { number: n, name: name.into(), games, memory: 0, ..Default::default() });
         s.apply(n, Wish::Join { local: 0, name: name.into(), device: Device::Mouse });
     }
     s.set_computer(4, Some(Computer::new("gudrun", 3)));
@@ -647,10 +670,64 @@ pub fn room_world() -> World {
         address: Some("192.0.2.7:47625".into()),
         chat: vec![("Bruno".into(), "Hello! Give me a minute.".into()), ("Clara with a rather long name".into(), "Which tribe do you take?".into())],
         may_chat: true,
+        ..Lobby::default()
     };
     w.setup = Some(s);
     w
 }
+
+/// Names of people, for pictures.
+pub const PEOPLE: [&str; 16] =
+    ["Anna", "Bruno", "Chiara", "Dimitri", "Élodie", "Finn", "Greta", "Haruto", "Иван", "Jasper", "Kata Szabó", "小明", "Ben", "Lisa", "Tom", "Mia"];
+
+/// So many people at this screen and so many other machines, for the area of the start page and the
+/// page `people`; `name` says what the `n`th is called. Machines have one to three people and are
+/// in all states; a guest's host is choosing something else.
+pub fn party(here: usize, houses: u32, name: impl Fn(usize) -> String) -> World {
+    const DEVICES: [Device; 3] = [Device::Mouse, Device::Controller, Device::Touch];
+    let mut w = empty();
+    w.can = Can { people: 12, public: true, ..Can::default() };
+    w.games = vec![GameFiles { tag: "s4".into(), folder: Some("/games/settlers4".into()), ..GameFiles::default() }];
+    w.people = (0..here).map(|n| Local { seat: n, name: name(n), device: if here == 1 { Device::Mouse } else { DEVICES[n.min(1)] } }).collect();
+    if houses == 0 {
+        return w;
+    }
+    let mut s = setup(&map(4));
+    let host = houses > 1;
+    let own = if host { 0 } else { 1 };
+    s.machines = vec![wusel_match::setup::Machine { number: 0, name: name(0), games: vec![GameId::S4], memory: 0, ..Default::default() }];
+    s.people.clear();
+    let join = |s: &mut Setup, machine: u32, local: usize, name: String, device: Device| {
+        s.apply(machine, Wish::Join { local: local as u8, name, device });
+    };
+    for n in 0..=houses {
+        if n > 0 {
+            s.machines.push(wusel_match::setup::Machine { number: n, name: name(n as usize + 11), games: vec![GameId::S4], memory: 0, ..Default::default() });
+        }
+        let people = if n == own { here } else { 1 + n as usize % 3 };
+        for p in 0..people {
+            let name = if n == own { name(p) } else { name(n as usize + 11 + p) };
+            join(&mut s, n, p, name, DEVICES[(n as usize + p) % 3]);
+        }
+    }
+    for p in s.people.iter_mut().filter(|p| p.machine % 5 == 4) {
+        p.ready = true;
+    }
+    w.machine = own;
+    let stands = [Stand::There, Stand::Loading, Stand::Away, Stand::Lost, Stand::There];
+    w.lobby = Lobby {
+        door: Door::Public,
+        code: Some("K7PQ".into()),
+        stands: (0..=houses).filter(|n| *n != own).map(|n| (n, stands[n as usize % 5])).collect(),
+        chooses: true,
+        ..Lobby::default()
+    };
+    w.setup = Some(s);
+    w
+}
+
+/// Numbers of people here and of other machines to try with [`party`].
+pub const PARTIES: ([usize; 6], [u32; 4]) = ([1, 2, 4, 5, 8, 12], [0, 1, 3, 30]);
 
 /// A match of a hundred on a map that is repeated, in teams of all sizes, and what the page
 /// after it says.

@@ -67,6 +67,7 @@ struct Build<'a> {
     room: &'a Room,
 }
 
+mod party;
 mod special;
 mod usual;
 

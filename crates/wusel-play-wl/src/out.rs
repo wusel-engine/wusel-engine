@@ -9,6 +9,9 @@ use wusel_wl::Order;
 pub enum Out {
     /// `player` counts from 1, as in the state.
     Order { player: u8, order: Order },
+    /// The player shows the allies a node; `what`: [`wusel_input::action::Action::Ping`] and the
+    /// like. Nothing for the rules.
+    Signal { player: u8, what: wusel_input::action::Action, at: (u16, u16) },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, team: bool },
     Pause(bool),
@@ -20,6 +23,8 @@ pub enum Out {
     Load,
     /// Open the client's own settings.
     Settings,
+    /// Other pictures, or back to its own ones; the client changes the options.
+    SwitchLook,
     Fullscreen,
     Screenshot,
     /// To be there when a later scenario asks for it.

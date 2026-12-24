@@ -5,15 +5,23 @@
 
 use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
+use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{replay, savegame, settings, spmenu, updater};
+use crate::{releases, replay, savegame, settings, spmenu, updater, whatsnew};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
+use wusel_match::setup::Tribe;
 use wusel_match::{GameId, files};
 use wusel_menu::world::*;
 use wusel_options::{Game, Unit};
+
+/// The number of each game's rules.
+pub fn rules() -> Vec<(GameId, String)> {
+    let part = |g: GameId| wusel_rules::number(if g == GameId::S1 { "s2" } else { tag(g) });
+    GameId::ALL.into_iter().filter_map(|g| Some((g, wusel_rules::short(part(g)?)))).collect()
+}
 
 /// Presets are numbered like this everywhere.
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -134,6 +142,14 @@ pub fn meant(o: &options::Opt, v: i32) -> i32 {
     }
 }
 
+/// Whom the values of an option name, if it is about peoples.
+fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
+    let Kind::Choice(words) = o.kind else { return Vec::new() };
+    let tribe = |(game, number)| Some(Tribe { game: game_of(tag_of(game))?, number });
+    let all: Vec<_> = (0..words.len() as i32).map(|v| o.people(v).and_then(tribe)).collect();
+    if all.iter().any(Option::is_some) { all } else { Vec::new() }
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -158,8 +174,19 @@ pub fn options() -> Vec<Opt> {
         lobby: o.scope == Scope::Rule,
         restart: false,
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+        peoples: peoples(o),
     };
-    options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect()
+    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect();
+    // over a match: whose signals are to be seen
+    if let Some(n) = all.iter().position(|o| o.key == "signals") {
+        let of = |(i, name): (usize, String)| {
+            let key = format!("{}{i}", signals::SWITCH);
+            Opt { key, games: Vec::new(), presets: None, value: (!signals::is_muted(&name)).into(), ..all[n].clone() }
+        };
+        let more: Vec<Opt> = signals::people().into_iter().enumerate().map(of).collect();
+        all.splice(n + 1..n + 1, more);
+    }
+    all
 }
 
 pub fn preset(p: &options::Preset) -> Preset {
@@ -252,8 +279,10 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
     for s in spmenu::list_saves() {
-        let auto = auto(&s.name);
-        all.push((s.modified, Save { id: id(&s.path), name: s.name, games: vec![GameId::S4], when: s.date, auto, ..Save::default() }));
+        let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
+        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
+        let (games, seconds) = (vec![GameId::S4], head.seconds.into());
+        all.push((s.modified, Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, ..Save::default() }));
     }
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);
@@ -292,12 +321,13 @@ pub fn replays() -> Vec<Replay> {
     let one = |e: replay::Entry| Replay {
         name: e.map.clone(),
         map: e.map,
-        games: Vec::new(),
+        games: e.games,
         when: replay::date(e.started),
         seconds: e.seconds,
         network: e.multiplayer,
         players: e.players,
         kept: replay::is_kept(&e.path),
+        needs: e.needs.map(|v| releases::needs(&v, true)),
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };
@@ -366,6 +396,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         modded: r.modded,
         watchable: r.watchable,
         running: false,
+        needs: r.other().map(|o| releases::needs(&o.release.version, false)),
     };
     to.rooms = b.rooms.iter().map(room).collect();
     to.state = match &b.error {
@@ -385,6 +416,8 @@ pub fn rooms(b: &Browser, to: &mut Online) {
                 players: r.players,
                 most: r.max_players,
                 version: r.version.clone(),
+                games: vec![r.game],
+                needs: r.other().map(|o| releases::needs(&o.release.version, false)),
                 friends: true,
                 ..Room::default()
             }),
@@ -406,6 +439,14 @@ pub fn update() -> Update {
         updater::Status::Ready(v) => Update::Ready(v),
         _ => Update::None,
     }
+}
+
+/// What every version brought, also the one that is ready to be installed.
+pub fn news(update: &Update) -> Vec<News> {
+    let next = if let Update::Ready(v) = update { Some(v.as_str()) } else { None };
+    let tell = settings::changelog_on();
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: r.date };
+    whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 
 /// Who is signed in at the platform's service.

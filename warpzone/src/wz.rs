@@ -191,6 +191,7 @@ impl WzTransport {
         log::warn!("the host left: continuing the game as its new host");
         let mut metadata = std::collections::BTreeMap::new();
         metadata.insert(MIGRATE_KEY.to_string(), format!("{token:016x}"));
+        crate::release::tell(&mut metadata, None);
         self.client.host(HostOptions {
             max_players: max_players.clamp(2, 64),
             visibility: Visibility::Public,

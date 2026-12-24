@@ -127,9 +127,6 @@ impl Studio<'_> {
 
     fn shoot(&mut self, ui: &mut Ui, now: f64, page: &str, to: &Path) -> Result<(), Box<dyn Error>> {
         let screen = self.screen;
-        for (pic, i) in ui.take_pictures() {
-            self.put(pic, &i);
-        }
         for (n, c) in COLORS.iter().enumerate() {
             self.put(id(&format!("color:{n}")), &Image { w: 8, h: 8, rgba: c.repeat(64) });
         }
@@ -152,6 +149,7 @@ impl Studio<'_> {
         let size = (screen.w as u32, screen.h as u32);
         let gpu = self.gpu;
         let (_, r) = self.skin();
+        r.take_from(&gpu.device, &gpu.queue, ui);
         r.prepare(&gpu.device, &gpu.queue, size, &list, ui.fonts());
         render_to_png(gpu, FORMAT, size, &to.with_extension("png"), |view, _, _| draw(gpu, r, view))?;
         let (quads, batches) = r.count();

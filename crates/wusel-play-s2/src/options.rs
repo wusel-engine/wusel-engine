@@ -7,17 +7,11 @@ pub use crate::aid::Military;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s2::words::Language;
+use wusel_formats_s2::content::Nation;
+use wusel_looks::guise::Guise;
+pub use wusel_looks::wardrobe::Style;
+use wusel_looks::wardrobe::Choice;
 use wusel_view_s2::look::Group;
-
-/// Whose pictures are drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Style {
-    #[default]
-    SettlersTwo,
-    /// Needs the files of Settlers IV; without them, or where it has nothing
-    /// that fits, the pictures of Settlers II are shown.
-    SettlersFour,
-}
 
 /// When the places are marked where something can be built. The key and the button for it always
 /// work; this is what holds until they are used.
@@ -52,6 +46,11 @@ pub struct Options {
 
     /// The pictures of each group, in the order of [`Group::ALL`].
     pub styles: [Style; Group::ALL.len()],
+    /// Who shows each nation, in the order of its numbers, whatever the styles say about its
+    /// houses, people and goods. `None`: whoever fits it in the pictures that they name.
+    pub guises: [Option<Guise>; 4],
+    /// The same for the people of Settlers I.
+    pub first: Option<Guise>,
     /// Catapults look a little different for each nation, from the beginning of a match on.
     pub national_catapults: bool,
     /// Enlarged pictures without visible pixels.
@@ -108,7 +107,9 @@ impl Options {
             language: Language::English,
             ui_scale: None,
             border: true,
-            styles: [Style::SettlersTwo; Group::ALL.len()],
+            styles: [Style::Original; Group::ALL.len()],
+            guises: [None; 4],
+            first: None,
             national_catapults: false,
             smooth: false,
             soft_fog: false,
@@ -163,6 +164,13 @@ impl Options {
     /// All pictures in one style.
     pub fn with_style(self, style: Style) -> Self {
         Self { styles: [style; Group::ALL.len()], ..self }
+    }
+
+    /// `first`: in a match of Settlers I, all of whose people are of one nation.
+    pub(crate) fn looks(&self, first: bool) -> Choice {
+        let choice = |n: Nation| if first { self.first } else { self.guises[n as usize] };
+        let guises = Nation::ALL.into_iter().filter_map(|n| Some((n.into(), choice(n)?))).collect();
+        Choice { styles: self.styles, guises }
     }
 }
 

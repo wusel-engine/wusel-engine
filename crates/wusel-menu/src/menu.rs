@@ -140,7 +140,10 @@ pub(crate) enum Then {
     Nothing,
     /// The last answer is "yes": do this.
     Do(Vec<Out>),
+    /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
+    /// Leave the room, and then do these.
+    Apart(Vec<Out>),
     /// Kind of thing and its id.
     Rename(&'static str, String),
     DeletePreset(String),
@@ -336,8 +339,11 @@ impl Menu {
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
-            let q = self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-yes"]);
-            return self.over(ui, None, Place::Center, Over::Ask(q, Then::Leave));
+            if !self.world.host() {
+                let q = self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-keep", "ask-leave-yes"]);
+                return self.over(ui, None, Place::Center, Over::Ask(q, Then::Leave));
+            }
+            // the host looks for something else: the room stays open, and the start page says so
         }
         if self.stack.len() < 2 {
             if ["start", "files"].contains(&self.page()) && self.world.can.quit {
@@ -365,6 +371,7 @@ impl Menu {
             return;
         }
         self.choose_bases();
+        ui.set_colors(self.colors());
         ui.set(kind, self.build(kind));
         // a sheet about something that is gone
         let gone: Vec<Id> = self.sheets.iter().filter(|s| self.sheet(s).is_none()).map(|s| s.id).collect();
@@ -421,8 +428,24 @@ impl Menu {
             self.id(&format!("behind:{slot}"));
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, ..p };
+        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
+    }
+
+    /// The tribe of the first at this screen, chosen now or played last.
+    fn folk(&self) -> String {
+        let setup = self.world.setup.as_ref();
+        let own = setup.and_then(|s| s.place(s.person(self.world.machine, 0)?.place?)?.tribe);
+        own.map_or_else(|| self.world.last_tribe.clone(), crate::world::tribe_tag)
+    }
+
+    /// The tribes of the places and of the people at this screen, if they are not left to chance.
+    fn folks(&self) -> Vec<(Id, Rc<str>)> {
+        let Some(s) = &self.world.setup else { return Vec::new() };
+        let of = |place: u8, row: String| Some((self.id(&row), crate::world::tribe_tag(s.place(place)?.tribe?).into()));
+        let places = s.players().into_iter().filter_map(|n| of(n, format!("place:{n}")));
+        let people = s.people.iter().filter(|p| p.machine == self.world.machine);
+        places.chain(people.filter_map(|p| of(p.place?, format!("seat:{}", p.local)))).collect()
     }
 
     // ---- sheets ----
@@ -622,7 +645,13 @@ impl Menu {
     fn on_page(&mut self, ui: &mut Ui, e: &Event, name: &str, seat: usize) {
         let kind = self.page();
         if e.what == What::Focus {
-            if self.look(kind, name) {
+            // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
+            // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor") && self.pick_row(kind, name);
+            if self.look(kind, name) || chosen {
+                if kind == "maps" {
+                    self.describe();
+                }
                 self.show(ui);
             }
             return;
@@ -672,6 +701,11 @@ impl Menu {
     }
 
     // ---- pieces ----
+
+    /// A text of the client's, if it has it.
+    pub(crate) fn maybe(&self, key: &str) -> Option<String> {
+        (self.say)(key, &[])
+    }
 
     /// A text of this crate: `page-<key>`.
     pub(crate) fn t(&self, key: &str) -> String {

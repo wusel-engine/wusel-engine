@@ -7,8 +7,12 @@ mod desk;
 use desk::{Desk, screens};
 use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
-use wusel_match::{ai::Cheat, setup::Wish};
-use wusel_menu::{KINDS, Menu, Out, Question, sample, words, world::*};
+use wusel_match::{
+    GameId,
+    ai::Cheat,
+    setup::{Tribe, Wish},
+};
+use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
 use wusel_ui::{
     page::{Body, Cell, Value},
     screen::Screen,
@@ -66,6 +70,107 @@ fn the_same_with_a_controller() {
     d.push(1, B::West);
     d.wait(0.3);
     assert!(started(&d).is_some(), "{:?}", d.client.done);
+}
+
+/// What is new is told after an update; what older versions brought can be read at any time.
+#[test]
+fn the_news_of_all_versions() {
+    let mut d = desk(sample::full());
+    d.show("news");
+    d.wait(0.5);
+    // two versions since the last time: both at once
+    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
+    assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
+    assert!(dots(&d).is_some());
+    d.click("news:0.2.9");
+    assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    d.menu.world.update = Update::None;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.click("ok");
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
+    // nothing is new any more, and all of it is still there
+    d.show("start");
+    d.wait(0.5);
+    assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
+    d.show("options");
+    d.wait(0.5);
+    d.click("news");
+    assert_eq!(d.menu.page(), "news");
+    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+}
+
+/// With a controller the button beside a list takes what is shown there; a mouse on its way to
+/// the button changes nothing.
+#[test]
+fn what_is_shown_is_taken() {
+    use wusel_ui::page::Body;
+    let named = |d: &Desk| {
+        let page = d.menu.shown();
+        let text = |slot: &str| {
+            page.parts.iter().find(|p| p.slot == slot).map_or(String::new(), |p| match &p.body {
+                Body::Story { title, .. } => title.to_string(),
+                Body::Items(l) => l.items[0].note.to_string(),
+                _ => String::new(),
+            })
+        };
+        (text("story"), text("act"))
+    };
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let first = named(&d).1;
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    let (shown, taken) = named(&d);
+    assert_eq!(shown, taken);
+    assert_ne!(first, taken, "another map");
+    d.push(1, B::West);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert!(d.reads(&taken), "{taken}");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let before = d.asked(|o| matches!(o, Out::Describe(_)));
+    d.push(1, B::Down);
+    d.push(1, B::Down);
+    d.wait(0.5);
+    assert!(d.asked(|o| matches!(o, Out::Describe(_))) > before, "the text about the map one is at");
+
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.wait(0.5);
+    let ids = d.menu.shown().parts.iter().find_map(|p| if let (Body::Items(l), "list") = (&p.body, p.slot) { Some(l.items[1].id) } else { None });
+    let first = named(&d).1;
+    let (x, y) = d.ui.places().iter().find(|p| Some(p.0) == ids).expect("the second map").1.center();
+    d.cursor(x, y);
+    d.wait(0.3);
+    assert_eq!(named(&d).1, first);
+    assert_ne!(named(&d).0, first, "it is only looked at");
+}
+
+/// How a match is won stands on its page, unless it is won the usual way.
+#[test]
+fn another_goal_can_be_seen() {
+    let mut world = sample::full();
+    let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
+    let goals = [Named::is("usual", "As usual"), Named::is("collectors", "Most goods")].to_vec();
+    world.options.push(Opt { key: "goal".into(), games: vec![GameId::S4], kind: OptKind::Choice(goals), presets: Some([0; 3]), value: 0, ..rule });
+    world.setup = Some(sample::setup(world.maps.iter().find(|m| m.game == GameId::S4 && !m.single_player).unwrap()));
+    let mut d = desk(world);
+    d.show("free");
+    d.wait(0.5);
+    let note = |d: &Desk| d.menu.shown().note.to_string();
+    assert_eq!(note(&d), "");
+    d.menu.world.setup.as_mut().unwrap().options.push(("goal".into(), 1));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.5);
+    assert!(note(&d).ends_with(": Most goods"), "{}", note(&d));
+    assert!(d.reads("Most goods"));
 }
 
 /// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
@@ -183,11 +288,18 @@ fn a_guest_wishes_and_the_host_decides() {
     assert!(d.ui.is_open("message"));
     d.click("answer:0");
     assert_eq!(d.menu.page(), "free");
+    // a look at the start page: the room stays
     d.push(1, B::East);
     d.wait(0.3);
     d.click("answer:1");
     assert_eq!(d.menu.page(), "start");
-    assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 1 && d.menu.world.setup.is_none());
+    assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 0 && d.menu.world.setup.is_some(), "{:?}", d.client.done);
+    d.show("free");
+    d.push(1, B::East);
+    d.wait(0.3);
+    d.click("answer:2");
+    assert_eq!(d.menu.page(), "start");
+    assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 1 && d.menu.world.setup.is_none(), "{:?}", d.client.done);
 }
 
 #[test]
@@ -260,6 +372,38 @@ fn an_option_belongs_to_a_preset() {
     d.say("opt:music", What::Slide(20.0));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 20 } if key == "music")), 1);
     assert_eq!(d.menu.world.presets.len(), 4);
+}
+
+/// Peoples are chosen from a list with their pictures.
+#[test]
+fn an_option_about_a_people() {
+    let mut w = sample::full();
+    w.preset = 0;
+    let like = w.options.iter().find(|o| o.key == "hd").cloned().unwrap();
+    let tribe = |game, number| Some(Tribe { game, number });
+    let look = Opt {
+        key: "look".into(),
+        kind: OptKind::Choice(["Whoever fits", "Dark Tribe (IV)", "Asians (III)"].map(|n| Named::is(n, n)).to_vec()),
+        presets: Some([0; 3]),
+        restart: false,
+        peoples: vec![None, tribe(GameId::S4, 3), tribe(GameId::S3, 2)],
+        ..like
+    };
+    w.options.insert(0, look);
+    let mut d = desk(w);
+    d.show("options");
+    assert!(d.reads("Whoever fits"));
+    let value = |d: &Desk| d.menu.world.presets[d.menu.world.preset].values.get("look").copied();
+    for n in [2, 1, 0] {
+        d.click("opt:look");
+        d.wait(0.3);
+        let page = d.menu.shown();
+        assert_eq!(page.kind.as_ref(), "options", "the list lies over the page");
+        d.click(&format!("choice:{n}"));
+        d.wait(0.3);
+        assert_eq!(value(&d), Some(n));
+    }
+    assert!(d.reads("Whoever fits") && !d.reads("Dark Tribe (IV)"));
 }
 
 #[test]
@@ -553,6 +697,40 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
+/// Whoever wants the old games back gets them, but keeps this menu and the buttons for fingers.
+#[test]
+fn the_first_start_asks_whose_interface() {
+    let started = || {
+        let mut d = first_start("found");
+        d.menu.world.preset = 2;
+        d.menu.world.options = sample::full().options;
+        d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
+        d.menu.refresh(&mut d.ui);
+        d.click("go-on");
+        assert_eq!(d.menu.page(), "welcome");
+        d
+    };
+    for (n, manner, preset) in [(0, "manner-old", "own-"), (2, "manner-new", "recommended")] {
+        let mut d = started();
+        d.click(manner);
+        assert_eq!(d.menu.page(), "welcome");
+        d.click("ok");
+        assert_eq!(d.menu.page(), "start");
+        let w = &d.menu.world;
+        let p = &w.presets[w.preset];
+        assert!(p.id.starts_with(preset), "{}", p.id);
+        assert_eq!((p.base, w.campaign_preset), (n, n));
+        let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
+        assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)));
+        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 1);
+        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
+    }
+    // whoever changes nothing keeps what there was
+    let mut d = started();
+    d.click("ok");
+    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_) | Out::CampaignPreset(_))), 0);
+}
+
 /// Somebody who only wants to look around gets to the menu without a game.
 #[test]
 fn a_first_start_without_a_game() {
@@ -836,7 +1014,7 @@ fn texts_of_rare_cases() {
         .filter(|k| {
             let whole = |k: &str| source.contains(&format!("\"{k}\""));
             let made = k.match_indices('-').any(|(n, _)| source.contains(&format!("\"{}-{{", &k[..n])));
-            let ending = ["-help", "-pick-help", "-text", "-desc", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
+            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
             !whole(k) && !made && !ending
         })
         .collect();
@@ -1164,4 +1342,63 @@ fn guests_see_how_often() {
     assert_eq!(*setup(&d), before);
     assert!(d.at("one-more").is_none() && d.at("once").is_none());
     assert!(d.reads("2 × 2"));
+}
+
+/// A match and a replay of another release: which one is needed, and the way there.
+#[test]
+fn another_release() {
+    let needs = |way| Some(Needs { version: "0.2.900".into(), way });
+    let mut w = sample::full();
+    let fits = Room { games: vec![GameId::S4], players: 1, most: 4, needs: None, ..w.online.rooms[0].clone() };
+    w.online.rooms = vec![
+        Room { id: "fetch".into(), name: "A".into(), needs: needs(Way::Fetch), ..fits.clone() },
+        Room { id: "words".into(), name: "B".into(), needs: needs(Way::Instead("Ask Emil.".into())), ..fits },
+    ];
+    w.replays = vec![Replay { id: "r".into(), needs: needs(Way::Here), ..w.replays[0].clone() }];
+    let mut d = desk(w);
+    d.show("online");
+    // (the first line is chosen from the beginning)
+    assert!(d.reads("0.2.900"));
+    d.click("join");
+    let to = |errand| Out::OtherRelease { version: "0.2.900".into(), errand };
+    assert_eq!(d.asked(|o| *o == to(Errand::Room("fetch".into()))), 1);
+    // where there is no way it is said in words
+    d.say("room:words", What::Press);
+    d.say("room:words", What::Press);
+    assert!(d.ui.is_open("message") && d.reads("Ask Emil."));
+    assert_eq!(d.asked(|o| matches!(o, Out::OtherRelease { .. } | Out::Join(_))), 1);
+    d.click("answer:0");
+
+    d.show("replays");
+    d.click("watch");
+    assert_eq!(d.asked(|o| *o == to(Errand::Replay("r".into()))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::WatchReplay(_))), 0);
+
+    // the host has refused us: the same way, after a question
+    let n = needs(Way::Fetch).unwrap();
+    d.menu.other_release(&mut d.ui, &n, Errand::Code("192.0.2.7".into()));
+    d.wait(0.5);
+    assert!(d.reads("0.2.900"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == to(Errand::Code("192.0.2.7".into()))), 1);
+}
+
+/// The host has chosen a game whose rules are others here.
+#[test]
+fn another_release_in_a_room() {
+    let mut w = sample::room_world();
+    let game = w.setup.as_ref().unwrap().games()[0];
+    w.machine = 1;
+    let m = &mut w.setup.as_mut().unwrap().machines[1];
+    (m.games, m.apart, m.release) = (Vec::new(), vec![game], "0.3.0".into());
+    w.lobby.needs = Some(Needs { version: "0.2.900".into(), way: Way::Fetch });
+    let mut d = desk(w);
+    d.show("free");
+    d.click("other-release");
+    assert_eq!(d.asked(|o| *o == Out::OtherRelease { version: "0.2.900".into(), errand: Errand::Lobby }), 1);
+    // nobody else needs anything
+    d.menu.world.machine = 2;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(d.at("other-release"), None);
 }

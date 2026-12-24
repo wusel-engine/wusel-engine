@@ -10,7 +10,7 @@
 use crate::{
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
-    game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting},
+    game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
     geom::{Rect, rect},
     input::{Button, Event, Key, Way},
     item::{self, Act, Face, Item, Kind, Show, SliderPart, State, Touch},
@@ -111,6 +111,8 @@ pub struct Ui {
     next_world: u32,
     /// With the first game's interface: the place the player has pointed at.
     mark: Option<Point>,
+    /// What the first game's map shows alone; it stays when the map is closed.
+    sought: Option<Sought>,
     /// The view was moved to the place of a message.
     away: bool,
     /// The match is paused.
@@ -159,6 +161,7 @@ impl Ui {
             next_id: 0,
             next_world: 0,
             mark: None,
+            sought: None,
             away: false,
             paused: false,
             on_land: false,
@@ -258,6 +261,7 @@ impl Ui {
             pending: &self.pending,
             pending_order: self.pending_order.as_ref().map(|o| o.0.as_slice()),
             pending_sites: self.pending_sites.as_ref().map(|o| &o.0),
+            sought: self.sought,
         }
     }
 
@@ -393,6 +397,13 @@ impl Ui {
             && window == w.id
         {
             self.held = None;
+        }
+    }
+
+    /// Closes this one if it is open.
+    pub fn shut(&mut self, window: Window) {
+        if let Some(i) = self.windows.iter().position(|w| w.window == window) {
+            self.close(i);
         }
     }
 
@@ -779,11 +790,12 @@ impl Ui {
     fn pressed_right(&mut self, game: &dyn Game, out: &mut Vec<Action>) -> bool {
         let (Some(i), Some(pointer)) = (self.over_window(game), self.pointer) else {
             let modal = self.is_modal(game);
-            if !modal && self.is_first() && self.over_bar(game) == Some(0) {
-                out.extend([Action::Play(Click::Button), Action::ToggleAid]);
-                return true;
+            if modal || !self.is_first() {
+                return modal;
             }
-            return modal;
+            let Some(button) = self.over_bar(game) else { return false };
+            self.special_bar(game, button, out);
+            return true;
         };
         let w = &self.windows[i];
         let p = self.place(game, w);
@@ -792,6 +804,15 @@ impl Ui {
             Kind::World { window } => Some(window),
             _ => None,
         });
+        let special = Self::item_at(w, &p, area, pointer).filter(|n| !p.items[*n].off).map(|n| p.items[n].special.clone());
+        let id = w.id;
+        if let Some(act) = special.filter(|act| *act != Act::Nothing) {
+            // (with both buttons the left one is held)
+            self.held = None;
+            out.push(Action::Play(Click::Button));
+            self.run(game, id, act, out);
+            return true;
+        }
         if let Some(number) = world {
             self.held = Some(Held::World { window: w.id, number, last: pointer });
         } else if !p.modal && !w.pinned && (i + 1 == self.windows.len() || !self.is_modal(game)) {
@@ -799,6 +820,60 @@ impl Ui {
             out.push(Action::Play(Click::Button));
         }
         true
+    }
+
+    /// The first game's special click on a button of the panel: the first one shows places for buildings, that of the map
+    /// goes to the castle. The one that pulls down asks here too.
+    fn special_bar(&mut self, game: &dyn Game, button: usize, out: &mut Vec<Action>) {
+        self.held = None;
+        match button {
+            0 => out.extend([Action::Play(Click::Button), Action::ToggleAid]),
+            1 if self.mark.is_some() => self.press_bar(game, 1, out),
+            2 => {
+                let castle = game.headquarters().map(Action::GoTo);
+                out.extend(castle.into_iter().flat_map(|go| [Action::Play(Click::Button), go]));
+            }
+            _ => {}
+        }
+    }
+
+    /// The first game's special click on a place: what is there tells about itself, an enemy's house can be attacked,
+    /// a road that is being built comes to its end here. `None`: nothing of that.
+    pub fn press_special(&mut self, game: &dyn Game, at: Point) -> Option<Vec<Action>> {
+        if !self.is_first() || game.first().is_some_and(|f| f.wants_castle) {
+            return None;
+        }
+        self.held = None;
+        if self.road.is_some() {
+            return Some(self.end_road(game, at));
+        }
+        self.mark = Some(at);
+        let node = game.node(at);
+        let window = match () {
+            _ if game.house(at).is_some() => Window::House(at),
+            _ if node.flag.is_some() || node.attack.is_some() => Window::Node(at),
+            _ => return None,
+        };
+        if self.windows().last() != Some(&window) {
+            self.open(game, window);
+        }
+        Some(Vec::new())
+    }
+
+    /// Continues the road to a place and finishes it there, with a flag if one fits.
+    fn end_road(&mut self, game: &dyn Game, at: Point) -> Vec<Action> {
+        let mut out = Vec::new();
+        let there = |road: &Road| road.points.last() == Some(&at);
+        if !self.road.as_ref().is_some_and(there) {
+            out = self.press_point(game, at);
+        }
+        let node = game.node(at);
+        if self.road.as_ref().is_some_and(|road| there(road) && !road.route.is_empty())
+            && (node.flag.is_some() || node.free_for_flag)
+        {
+            self.finish_road(&mut out);
+        }
+        out
     }
 
     fn released(&mut self, game: &dyn Game, button: Button, out: &mut Vec<Action>) -> bool {
@@ -1015,6 +1090,12 @@ impl Ui {
                 let s = &mut self.windows[i].state;
                 s.scroll = (s.scroll.clamp(0, end) + by).clamp(0, end);
             }
+            Act::Seek(what) => {
+                self.sought = what;
+                if self.windows[i].window != Window::Map {
+                    self.toggle(game, Window::Map);
+                }
+            }
             Act::Letter(c) => type_letter(&mut s.text, c),
             Act::Erase => _ = s.text.pop(),
             Act::Done => {
@@ -1140,6 +1221,7 @@ impl Ui {
         };
         match key {
             Key::Confirm => return self.confirm(game, out),
+            Key::Special => return self.confirm_special(game, out),
             Key::Back => return self.back(game, out),
             Key::Next | Key::Previous => return self.turn(game, key == Key::Next, out),
             Key::Bar => {
@@ -1365,6 +1447,29 @@ impl Ui {
             }
             _ => {}
         }
+        true
+    }
+
+    /// The special click on the chosen control.
+    fn confirm_special(&mut self, game: &dyn Game, out: &mut Vec<Action>) -> bool {
+        if !self.is_first() {
+            return false;
+        }
+        if let Some(b) = self.bar.take() {
+            self.special_bar(game, b, out);
+            return true;
+        }
+        let Some(i) = self.windows.len().checked_sub(1) else { return false };
+        let w = &self.windows[i];
+        let (id, p) = (w.id, self.place(game, w));
+        let Some(item) = Self::choice(w, &p).map(|n| p.items[n].clone()) else { return false };
+        if item.special == Act::Nothing || item.off {
+            return false;
+        }
+        self.windows[i].chosen = Some(item.at);
+        out.push(Action::Play(Click::Button));
+        self.run(game, id, item.special, out);
+        self.choose_again(game);
         true
     }
 

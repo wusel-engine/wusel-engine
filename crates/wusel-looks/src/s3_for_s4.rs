@@ -29,7 +29,7 @@ pub struct House {
 }
 
 /// Who makes the drink, where, and what it is.
-fn drink(people: People) -> (Building, Settler, Good) {
+pub(crate) fn drink(people: People) -> (Building, Settler, Good) {
     match people {
         People::Roman => (Building::Winegrower, Settler::Winegrower, Good::Wine),
         People::Egyptian => (Building::Brewery, Settler::Brewer, Good::Keg),
@@ -39,7 +39,7 @@ fn drink(people: People) -> (Building, Settler, Good) {
 }
 
 /// The same for what the drink is made of.
-fn crop(people: People) -> (Building, Settler, Good) {
+pub(crate) fn crop(people: People) -> (Building, Settler, Good) {
     match people {
         // (they press the grapes themselves, and beer is made of corn)
         People::Roman | People::Egyptian => (Building::Farm, Settler::Farmer, Good::Crop),
@@ -209,7 +209,7 @@ pub fn good(number: u8, people: People) -> Option<Good> {
 }
 
 /// The good that a people has in the place of one of Settlers IV, if it is another one: what they
-/// drink and what they make it of.
+/// drink and what they make it of, the weapon of their fighter and what their machine shoots.
 pub fn other_good(number: u8, people: People) -> Option<Good> {
     let name = good_name(number)?;
     let other = match name {
@@ -217,6 +217,8 @@ pub fn other_good(number: u8, people: People) -> Option<Good> {
         "AGAVE" | "SUNFLOWER" | "HONEY" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" => true,
         "WINE" => people != People::Roman,
         "GOAT" | "SHEEP" | "GOOSE" => true,
+        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" | "ARMOR" | "BATTLEAXE" | "BLOWGUN" | "BACKPACKCATAPULT" => true,
+        "SLING" | "FIRELANCE" | "NET" | "BOLT" => true,
         _ => false,
     };
     good_named(name, people).filter(|_| other)
@@ -224,15 +226,32 @@ pub fn other_good(number: u8, people: People) -> Option<Good> {
 
 fn good_named(name: &str, people: People) -> Option<Good> {
     Some(match name {
-        "AGAVE" | "SUNFLOWER" => crop(people).2,
         // mead and honey belong together; whoever drinks something else has something else here
-        "HONEY" => crop(people).2,
+        "AGAVE" | "SUNFLOWER" | "HONEY" => match people {
+            People::Roman => Good::Grapes,
+            _ => crop(people).2,
+        },
         "WINE" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" => drink(people).2,
         "BEER" => Good::Keg,
         "RICE" => Good::Rice,
         "LIQUOR" => Good::Liquor,
-        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" | "BOLT" => Good::GunPowder,
-        "ARMOR" | "BATTLEAXE" | "BLOWGUN" | "BACKPACKCATAPULT" | "SLING" | "FIRELANCE" | "NET" => Good::Spear,
+        "BOLT" => Good::BallistaAmmo,
+        "SLING" => Good::Sling,
+        "FIRELANCE" => Good::FireLance,
+        "NET" => Good::Net,
+        "AMMO" | "GUNPOWDER" | "EXPLOSIVEARROW" => match people {
+            People::Roman => Good::CatapultAmmo,
+            People::Egyptian => Good::BallistaAmmo,
+            People::Asian => Good::GunPowder,
+            People::Amazon => Good::FirePots,
+        },
+        // what their fighter hits, or heals, with
+        "ARMOR" | "BATTLEAXE" | "BLOWGUN" | "BACKPACKCATAPULT" => match people {
+            People::Roman => Good::Standard,
+            People::Egyptian => Good::Sling,
+            People::Asian => Good::FireLance,
+            People::Amazon => Good::Net,
+        },
         "AXE" => Good::Axe,
         "BOARD" => Good::Plank,
         "BOW" => Good::Bow,
@@ -525,10 +544,10 @@ pub struct StandIn {
     pub shown: String,
 }
 
-/// People and goods without a picture of their own, and what shows them until there is one: for all
+/// People without a picture of their own, and what shows them until there is one: for all
 /// four peoples, or for some. (The medics stand for the fighters of all tribes, in three ranks, the
 /// beekeepers for all who grow something for a drink.)
-const FIGURES: [(&str, &[People], &str); 16] = {
+const FIGURES: [(&str, &[People], &str); 13] = {
     use People::*;
     const ALL: &[People] = &[Roman, Egyptian, Asian, Amazon];
     [
@@ -545,9 +564,6 @@ const FIGURES: [(&str, &[People], &str); 16] = {
         ("SETTLER_MEDIC_01", ALL, "pikemen"),
         ("trade cart", ALL, "the one of the tribe of Settlers IV"),
         ("warship", ALL, "a cargo ship with a machine of war on it"),
-        ("GOOD_AGAVE and the like", &[Roman], "corn instead of grapes"),
-        ("GOOD_ARMOR and the like", ALL, "a spear"),
-        ("GOOD_AMMO", &[Roman, Egyptian, Amazon], "gun powder"),
     ]
 };
 
@@ -567,6 +583,19 @@ pub fn stand_ins() -> Vec<StandIn> {
         }
         let figures = FIGURES.iter().filter(|f| f.1.contains(&people) && figures::drawn(f.0, people).is_none());
         all.extend(figures.map(|f| StandIn { what: f.0.into(), people, shown: f.2.into() }));
+        // the same thing for two goods of a tribe is a stand-in for one of them
+        let own = |name: &str| good_named(name.strip_prefix("GOOD_")?, people);
+        let kinds: [(&str, &[Good]); 3] = [
+            ("GOOD_ARMOR", &[Good::Spear, Good::Sword, Good::Bow]),
+            ("GOOD_AMMO", &[Good::Stone, Good::Sulfur, Good::Coal]),
+            ("GOOD_AGAVE", if people == People::Roman { &[Good::Crop] } else { &[] }),
+        ];
+        let powder = |what, good| what == "GOOD_AMMO" && people != People::Asian && good == Good::GunPowder;
+        all.extend(kinds.into_iter().filter_map(|(what, others)| {
+            let good = own(what)?;
+            let stands_in = others.contains(&good) || powder(what, good);
+            stands_in.then(|| StandIn { what: what.into(), people, shown: format!("{good:?}") })
+        }));
     }
     all
 }
@@ -627,7 +656,8 @@ mod tests {
         for people in People::ALL.iter().copied() {
             for &(n, name) in GOODS.iter().chain(own::GOODS).filter(|g| g.0 > 0) {
                 let good = good(n as u8, people).unwrap_or_else(|| panic!("{name}"));
-                assert!(good.stack(1).is_some(), "{name}: {good:?} has no stack");
+                let has = good.stack(1).is_some() || Good::GUESTS.contains(&good);
+                assert!(has, "{name}: {good:?} has no stack");
             }
         }
     }
@@ -683,8 +713,8 @@ mod tests {
                 println!("  {} ({})", s.what, s.shown);
             }
         }
-        // only goods still wait for a drawing
-        assert!(all.iter().all(|s| s.what.starts_with("GOOD_")), "{all:?}");
+        // nothing waits for a drawing, and nothing may be added to the list unnoticed
+        assert!(all.is_empty(), "{all:?}");
         let count = |what: &str, people| all.iter().filter(|s| s.what == what && s.people == people).count();
         // the Romans' hunter is drawn, the others' are if they are not in the list
         assert_eq!(count("BUILDING_HUNTERHUT", People::Roman), 0);
@@ -704,6 +734,15 @@ mod tests {
         assert_eq!(other_good(good("GOOD_WINE"), People::Egyptian), Some(Good::Keg));
         assert_eq!(other_good(good("GOOD_TEQUILA"), People::Asian), Some(Good::Liquor));
         assert_eq!(other_good(good("GOOD_BOARD"), People::Asian), None);
+        assert_eq!(other_good(good("GOOD_HONEY"), People::Roman), Some(Good::Grapes));
+        assert_eq!(other_good(good("GOOD_ARMOR"), People::Egyptian), Some(Good::Sling));
+        assert_eq!(other_good(good("GOOD_AMMO"), People::Amazon), Some(Good::FirePots));
+        // those that only the tribes of Settlers III have here
+        let own = |name| own::GOODS.iter().find(|g| g.1 == name).unwrap().0 as u8;
+        assert_eq!(other_good(own("GOOD_SLING"), People::Egyptian), Some(Good::Sling));
+        assert_eq!(other_good(own("GOOD_FIRELANCE"), People::Asian), Some(Good::FireLance));
+        assert_eq!(other_good(own("GOOD_NET"), People::Amazon), Some(Good::Net));
+        assert_eq!(other_good(own("GOOD_BOLT"), People::Egyptian), Some(Good::BallistaAmmo));
     }
 
     #[test]

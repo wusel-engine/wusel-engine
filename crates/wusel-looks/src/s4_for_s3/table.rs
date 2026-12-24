@@ -60,6 +60,7 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         B::Ironmine => same("BUILDING_IRONMINE"),
         B::Goldmine => same("BUILDING_GOLDMINE"),
         B::Sulfurmine => same("BUILDING_SULFURMINE"),
+        B::Stonemine => same("BUILDING_STONEMINE"),
         B::Gemsmine => {
             stand("BUILDING_STONEMINE", tribe, "no gems in Settlers IV: the stone mine", "GemsMine")
         }
@@ -259,11 +260,14 @@ pub fn good(good: Good, tribe: Tribe) -> Option<&'static str> {
             _ if good == G::Rice => "GRAIN",
             _ => "HONEY",
         },
-        // Settlers IV has no gems: its baskets of ore, see `paint`
+        // Settlers IV has no gems: the miners' carts of ore, see `paint`. Everywhere else they are
+        // our own.
         G::Gems => "GOLDORE",
         G::Sulfur | G::Chemicals => "SULFUR",
         G::GunPowder => "GUNPOWDER",
         G::CannonAmmo | G::BallistaAmmo | G::CatapultAmmo => "AMMO",
+        // what the tribes of Settlers III bring along: drawn by ourselves, see `own_small`
+        G::Sling | G::FireLance | G::Net | G::Standard | G::FirePots | G::Grapes => return None,
         G::NoMaterial | G::Basket | G::Tree | G::Plant => return None,
     })
 }

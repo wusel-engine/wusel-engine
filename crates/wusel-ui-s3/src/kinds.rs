@@ -19,6 +19,10 @@ const fn pic(file: u8, index: u16) -> PictureRef {
 }
 
 impl House {
+    /// A mine for stones, which the game did not have: on maps of The Settlers IV, where a match
+    /// allows it. Its name is not among the texts, see `Ctx::house_name`.
+    pub const STONE_MINE: House = House(Building::Stonemine);
+
     /// Whether the people has it.
     pub fn is_of(self, people: People) -> bool {
         contents::building(people, self.0).is_some()
@@ -28,17 +32,17 @@ impl House {
     pub fn whose(self, people: People, guest: Option<Guest>) -> Option<People> {
         match guest {
             Some(guest) => guest.whose(self.0),
-            None => self.is_of(people).then_some(people),
+            None => (self.is_of(people) || self == Self::STONE_MINE).then_some(people),
         }
     }
 
-    /// The button in the building menus.
-    pub fn icon(self, people: People) -> PictureRef {
+    /// The button in the building menus. `None`: the game has none, as the people never built it.
+    pub fn icon(self, people: People) -> Option<PictureRef> {
         match (self.0, people) {
             // These two are mixed up in JSettlers' table.
-            (Building::Hospital, People::Egyptian) => pic(24, 87),
-            (Building::Dockyard, People::Egyptian) => pic(24, 84),
-            (b, _) => contents::building(people, b).map_or(ui::PLACE_DOCK, |b| b.icon),
+            (Building::Hospital, People::Egyptian) => Some(pic(24, 87)),
+            (Building::Dockyard, People::Egyptian) => Some(pic(24, 84)),
+            (b, _) => contents::building(people, b).map(|b| b.icon),
         }
     }
 
@@ -98,7 +102,14 @@ impl House {
             Laboratory => 353,
             MachineHall => by_people([31, 47, 48, 350]),
             PowderMaker => 40,
+            // (the one that digs for the same)
+            Stonemine => 37,
         }
+    }
+
+    /// Every kind that anybody can build, in the order of the menus.
+    pub fn all() -> impl Iterator<Item = House> {
+        MENUS.iter().flat_map(|menu| menu.iter().copied())
     }
 
     /// Every kind the people can build, by building menu.
@@ -350,6 +361,13 @@ impl Miracle {
         guest::miracle_name(self.guest?.miracle(self.number), language)
     }
 
+    /// The name in the rules of one that The Settlers III does not have.
+    pub fn own(self) -> Option<&'static str> {
+        let name = self.guest?.miracle(self.number);
+        guest::miracle(name).map(|_| name)
+    }
+
+    /// In the game's files; one that is not there has the picture of the most similar one.
     pub fn icon(self) -> PictureRef {
         self.entry().1
     }
@@ -373,6 +391,11 @@ pub fn machine(people: People) -> ([ui::Button; 2], u16) {
     let (first, text) = [(234, 162), (228, 163), (243, 164), (237, 366)][people as usize];
     let p = |n: u16| pic(f, first + n);
     ([b(p(0), p(3)), b(p(6), p(9))], text)
+}
+
+/// What that machine shoots. The Amazons' gong needs nothing.
+pub fn ammunition(people: People) -> Option<Good> {
+    [Some(Good::CatapultAmmo), Some(Good::BallistaAmmo), Some(Good::CannonAmmo), None][people as usize]
 }
 
 pub fn settler_icon(people: People, settler: Settler) -> PictureRef {
@@ -407,6 +430,7 @@ mod tests {
             known.for_each(|h| assert!(seen.contains(&h), "{people:?} {h:?}"));
             let icons: HashSet<_> = seen.iter().map(|h| h.icon(people)).collect();
             assert_eq!(icons.len(), seen.len(), "{people:?}: two buildings with one picture");
+            assert!(!icons.contains(&None), "{people:?}: a building without a picture");
             let names: HashSet<_> = seen.iter().map(|h| h.name(people)).collect();
             assert_eq!(names.len(), seen.len());
         }

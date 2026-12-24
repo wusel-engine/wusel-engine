@@ -30,11 +30,11 @@ resolution.
 
 | Game | State | Where to buy it |
 |---|---|---|
-| **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
+| **The Settlers** (I) | **Playable**, still young: every world by its number, the 30 missions and the training games, computer players, the original interface | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
 | **The Settlers II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
 | **The Settlers III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
+| **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
 | **Widelands** | **Playable**, still young: free games with all five tribes and every win condition, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | free: [widelands.org](https://www.widelands.org/) |
-| **The Settlers** (I) | **Playable**, still young: every world by its number, the 30 missions and the training games, computer players, the original interface | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
 
 Ubisoft also sells all of them together as
 [The Settlers History Collection](https://www.ubisoft.com/en-gb/games/the-settlers-history-collection),
@@ -49,12 +49,13 @@ These are plain links: nobody pays us for them.
 - **Your choice how close to the original.** The settings come with three
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
-  *Recommended*. Every addition can be switched on or off on its own.
+  *Recommended*. The first start asks how you want to play, and every addition
+  can be switched on or off on its own.
 - **Tribe against tribe across the games.** Settlers II, III and IV on one map,
   each with their own economy, rules and screen: on maps of Settlers IV and of
-  Settlers III. Or play one game with the graphics of another: Settlers II or III
-  with the buildings, people and land of Settlers IV, and switch back and forth
-  in the middle of a match.
+  Settlers III. Or play one game with the graphics of another: Settlers I or II
+  with those of II, III or IV, Settlers III with those of IV, and switch back and
+  forth in the middle of a match.
 - **More tribes for Settlers III and IV**: the Vikings, Mayans, Trojans and Romans
   of IV as tribes of their own in III, and the Egyptians, Asians, Amazons and
   Romans of III in IV. They live by the rules of the game they are guests in, but
@@ -64,8 +65,9 @@ These are plain links: nobody pays us for them.
 - **Choose where you begin**: set the start positions on the map, give every
   team an area of its own, or pick your place in the landscape together when
   the match starts.
-- **One menu for all games**, for mouse, touch and controller, with three
-  looks to choose from.
+- **One menu for all games**, for mouse, touch and controller: a village in
+  which every house is a part of the game. Six more looks are there to
+  choose from.
 - **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
   people and computer players as your computer and your line can take. Repeat any
   map side by side when you start a match: a map for 4 becomes one for 16 with
@@ -90,6 +92,13 @@ These are plain links: nobody pays us for them.
   (carriers no longer jam on coal and other goods), a higher settler limit,
   selections of up to 2500 units, placing a building type several times in a
   row, and a faster game speed in single player.
+- **An economy that explains itself** in Settlers III and IV, if you want it: the
+  window of a workshop says why it stands still, and you can set how much of a good
+  shall lie in stock before the workshops pause.
+- **More ways to win** a free match of Settlers III and IV: hold most of the land,
+  collect goods, have most settlers or be the last one standing, alone or as a team.
+- **Signals to your allies** in every game: look here, attack here, help here. They
+  see it on the land, on the small map and at the edge of the screen.
 - **Network games without a server**: on your local network, or directly
   by address. If someone drops out, they rejoin into their own settlement;
   if the host leaves, another player takes over and the game goes on.
@@ -99,11 +108,18 @@ These are plain links: nobody pays us for them.
   game together with the same group.
 - **Play anywhere**: mouse and keyboard, game controllers (also on the
   Steam Deck), touch screens, and several players on one screen.
+- **Your own keys** for every game, on the keyboard, the mouse and the controller,
+  with new ones: from one building to the next of its kind, stop a whole trade, or
+  place any building at once.
 - **Replays** of every game, with fast forward and the option to play on
   from any moment.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
+- **No fuss about versions**: whoever has the same rules can play together
+  and watch each other's replays, even with different versions. If a match or
+  a replay needs another version, one press fetches it and starts it beside
+  yours.
 
 ### What comes next
 
@@ -141,8 +157,8 @@ usually found by itself. If not, the first page of the menu lists the games and
 lets you choose their folders; it can also download **Widelands**, which is free.
 On Android, copy the game's folder from your computer to the device first, best
 into a folder named `WuselEngine`. On handhelds the wiki describes the place. The
-environment variables `WUSEL_DATA` (Settlers IV), `WUSEL_DATA_S1`,
-`WUSEL_DATA_S2` and `WUSEL_DATA_S3` name a folder, too.
+environment variables `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3` and
+`WUSEL_DATA` (Settlers IV) name a folder, too.
 
 ## More
 
@@ -172,18 +188,18 @@ This engine stands on years of work by people who love these games.
 - **[monoSettlers](https://github.com/meue/monogameSettlers)** — computer
   players with characters of their own for Settlers III, and ideas for the map
   generator.
+- **[Settlers.ts](https://github.com/tomsoftware/Settlers.ts)** by Thomas
+  Zeugner — it opened the files of Settlers IV for us.
 - **[Widelands](https://www.widelands.org/)**
   ([source](https://github.com/widelands/widelands)) — the reader for its
   tribes, worlds and maps; a wonderful free game of its own.
-- **[Settlers.ts](https://github.com/tomsoftware/Settlers.ts)** by Thomas
-  Zeugner — it opened the files of Settlers IV for us.
 
 **We learned from them, or work with what they made:**
 
-- **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
-  and IV alive with fixes, a lobby and the HD graphics our engine can draw.
 - **[Freeserf](https://github.com/freeserf/freeserf)** — taught the world how
   the first Settlers works.
+- **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
+  and IV alive with fixes, a lobby and the HD graphics our engine can draw.
 - **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
 
 **We build with** [Rust](https://www.rust-lang.org/),

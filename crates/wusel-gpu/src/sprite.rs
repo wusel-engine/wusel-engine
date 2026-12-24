@@ -4,6 +4,9 @@ use crate::fine::{Fine, FineStore};
 use bytemuck::{Pod, Zeroable};
 
 const PAGE: u32 = 4096;
+/// A page begins with so many rows, 8 MB, and gets twice as many whenever it is
+/// full: many a view has only some small pictures.
+const ROWS: u32 = 512;
 
 /// Where an image lives in the atlas, plus its draw offset.
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +29,8 @@ const ORDINARY: u32 = u32::MAX;
 struct Page {
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
+    /// Its height now. `SpriteRef::uv` is always for one of `PAGE`.
+    rows: u32,
     // shelf packer state
     x: u32,
     y: u32,
@@ -127,18 +132,43 @@ impl Atlas {
     }
 
     fn new_page(&mut self, device: &wgpu::Device) -> usize {
+        let (texture, bind) = self.texture(device, ROWS);
+        self.pages.push(Page { texture, bind, rows: ROWS, x: 0, y: 0, row_h: 0 });
+        self.pages.len() - 1
+    }
+
+    /// The page gets room for this many rows.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, page: usize, rows: u32) {
+        let old = self.pages[page].rows;
+        let mut new = old;
+        while new < rows.min(PAGE) {
+            new *= 2;
+        }
+        if new == old {
+            return;
+        }
+        let (texture, bind) = self.texture(device, new);
+        let p = &mut self.pages[page];
+        let mut enc = device.create_command_encoder(&Default::default());
+        let size = wgpu::Extent3d { width: PAGE, height: old, depth_or_array_layers: 1 };
+        enc.copy_texture_to_texture(p.texture.as_image_copy(), texture.as_image_copy(), size);
+        queue.submit([enc.finish()]);
+        (p.texture, p.bind, p.rows) = (texture, bind, new);
+    }
+
+    fn texture(&self, device: &wgpu::Device, rows: u32) -> (wgpu::Texture, wgpu::BindGroup) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("atlas page"),
             size: wgpu::Extent3d {
                 width: PAGE,
-                height: PAGE,
+                height: rows,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
@@ -156,14 +186,7 @@ impl Atlas {
                 },
             ],
         });
-        self.pages.push(Page {
-            texture,
-            bind,
-            x: 0,
-            y: 0,
-            row_h: 0,
-        });
-        self.pages.len() - 1
+        (texture, bind)
     }
 
     /// Overwrite the pixels of an existing sprite (same size).
@@ -210,7 +233,7 @@ impl Atlas {
             _ => self.new_page(device),
         };
         self.lasting = Some(page);
-        self.add_to(page, queue, (w, h), rgba, offset)
+        self.add_to(page, device, queue, (w, h), rgba, offset)
     }
 
     /// The same for a picture that can be made again: it goes with its page when
@@ -224,7 +247,7 @@ impl Atlas {
                 p
             }
         };
-        self.add_to(page, queue, size, rgba, offset)
+        self.add_to(page, device, queue, size, rgba, offset)
     }
 
     /// Between two frames: the page whose loose pictures are gone from now on, if there are
@@ -237,7 +260,7 @@ impl Atlas {
         Some(gone as u32)
     }
 
-    fn add_to(&mut self, page: usize, queue: &wgpu::Queue, (w, h): (u32, u32), rgba: &[u8], offset: [f32; 2]) -> SpriteRef {
+    fn add_to(&mut self, page: usize, device: &wgpu::Device, queue: &wgpu::Queue, (w, h): (u32, u32), rgba: &[u8], offset: [f32; 2]) -> SpriteRef {
         let (pw, ph) = (w.clamp(1, PAGE) + 1, h.clamp(1, PAGE) + 1); // 1px gutter
         let p = &mut self.pages[page];
         if p.x + pw > PAGE {
@@ -245,6 +268,11 @@ impl Atlas {
             p.y += p.row_h;
             p.row_h = 0;
         }
+        let end = p.y + ph;
+        if end > p.rows {
+            self.grow(device, queue, page, end);
+        }
+        let p = &mut self.pages[page];
         let (x, y) = (p.x, p.y);
         if w > 0 && h > 0 {
             queue.write_texture(

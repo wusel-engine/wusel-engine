@@ -152,7 +152,7 @@
 //! | what happened | [`notify::Notice`] |
 //! |---|---|
 //! | something is finished | `BuildingFinished`, `ShipFinished`, `MachineFinished`, `NewPriest` |
-//! | nothing is left to cut, catch or dig | `NoWork` |
+//! | nothing is left to cut, catch or dig; from workers again and again | `NoWork` |
 //! | a building is gone; `by` tells who took the land | `BuildingGone`, `DockLost` |
 //! | a tower has a new owner | `TowerConquered` |
 //! | land has a new owner | `LandLost` |
@@ -275,7 +275,7 @@
 //! | what | here, as in the original | JSettlers |
 //! |---|---|---|
 //! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
-//! | steps | 450 (swords) to 700 ms (priests), see [`kinds::MovableKind::step_time`] | a quarter less |
+//! | steps | 450 (swords) to 775 ms (war machines), see [`kinds::MovableKind::step_time`] | a quarter less |
 //! | blows and shots | every 775 and 1550 ms | 1000 and 1200 |
 //! | bowmen | shoot at somebody 6 places away, not at 5 | 7 |
 //! | hits | whole points; pikemen feel half of them | parts of points |

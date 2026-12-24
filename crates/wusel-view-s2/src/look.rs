@@ -48,6 +48,8 @@ use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::Resource;
 
 pub use wusel_drawings::Kind as Own;
+use wusel_drawings::folk;
+use wusel_drawings::wares::Ware;
 pub use wusel_formats_s2::bob::Direction;
 
 /// A picture of a look; the number means whatever the look wants.
@@ -237,6 +239,24 @@ impl Group {
     ];
 }
 
+/// A people of the match, which can have looks of its own ([`Looks::prefer_for`]). The nations of
+/// Settlers II have their numbers; matches of other games number their peoples as they like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Folk(pub u8);
+
+impl From<Nation> for Folk {
+    fn from(nation: Nation) -> Self {
+        Self(nation as u8)
+    }
+}
+
+/// The look that is asked first about the things of one people, by [`Group`]: its number in
+/// [`Looks`]. `None`: as for everybody. So each people can look like another one.
+pub type Lent = [Option<u8>; Group::ALL.len()];
+
+/// So many peoples can have looks of their own.
+pub const FOLKS: usize = 16;
+
 /// How far a building is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
@@ -292,6 +312,11 @@ pub struct BuildingInfo {
     /// the manner of the nation, else `kind` stands in for it.
     pub own: Option<Own>,
     pub nation: Nation,
+    /// Who built it.
+    pub folk: Folk,
+    /// Lies before the door: it tells a house that stands in for another one from what it is
+    /// itself. Not before a drawing of ours that is only for this building.
+    pub heap: [Option<Good>; 3],
     pub stage: Stage,
     /// Somebody goes in or out.
     pub door_open: bool,
@@ -322,6 +347,8 @@ impl BuildingInfo {
             kind,
             own: None,
             nation,
+            folk: nation.into(),
+            heap: [None; 3],
             stage: Stage::Finished,
             door_open: false,
             stopped: false,
@@ -439,6 +466,21 @@ pub struct SettlerInfo {
     pub pose: Pose,
     /// A soldier in armour (an addon) has a sign over his head.
     pub armored: bool,
+    /// We have drawn somebody like that for The Settlers II, which does not know this trade. Its
+    /// look shows him so while he walks and stands; at work, and in other looks, he is `person`.
+    pub clothes: Option<Clothes>,
+    /// Instead of `carrying`: a ware of Widelands that The Settlers II does not know and we have
+    /// drawn. A look that shows it says so in [`Look::foreign_good`].
+    pub load: Option<Ware>,
+}
+
+/// See [`wusel_drawings::folk`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clothes {
+    /// `tool`: his hands are free for it.
+    Trade { trade: folk::Trade, tool: bool },
+    /// Another pack animal than the donkey.
+    Beast(folk::Beast),
 }
 
 /// Where a good is shown.
@@ -534,6 +576,9 @@ pub enum NatureInfo {
     Animal { species: Species, direction: Direction, pose: AnimalPose, fading: Option<Progress> },
     /// Bones of a soldier or an animal, `kind` 0-1.
     Skeleton { kind: u8 },
+    /// Something of another game that we have drawn in the manner of this one, and how far it has
+    /// grown. Only the look of The Settlers II shows it.
+    Drawn(wusel_drawings::land::Thing, u8),
 }
 
 /// How far a charburner's pile is.
@@ -562,7 +607,7 @@ pub struct FireInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShotInfo {
     /// `shadow` on the ground is asked for separately from the stone in the air.
-    Flying { shadow: bool },
+    Flying { shadow: bool, flight: Progress },
     Bursting(Progress),
 }
 
@@ -729,6 +774,13 @@ pub trait Look: Send + Sync {
     /// exist (some of the original's shadows are missing); nothing is drawn.
     fn image(&self, picture: PictureId) -> Option<Image>;
 
+    /// Looks with the same number here have the same pictures behind the same ids (several
+    /// tribes from the same files): each is on the graphics card only once. `None`: nobody
+    /// else knows the ids of this look.
+    fn files(&self) -> Option<usize> {
+        None
+    }
+
     /// The enlargement of the land at which this look's pictures appear in
     /// their own size.
     fn native_zoom(&self) -> f32 {
@@ -751,6 +803,11 @@ pub trait Look: Send + Sync {
     /// The same with more knowledge. Asked first.
     fn door_of(&self, what: &BuildingInfo) -> Door {
         self.door(what.kind, what.nation)
+    }
+
+    /// Whether [`Self::building`] shows [`BuildingInfo::own`], not the building that stands in.
+    fn has_own(&self, _what: &BuildingInfo) -> bool {
+        false
     }
 
     fn fire(&self, _what: &FireInfo, _at: Moment, _out: &mut Parts) -> bool {
@@ -805,6 +862,12 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// A ware of Widelands that The Settlers II does not know. Whoever draws it here also draws it
+    /// with those who carry it, [`SettlerInfo::load`].
+    fn foreign_good(&self, _ware: Ware, _place: GoodPlace, _out: &mut Parts) -> bool {
+        false
+    }
+
     fn nature(&self, _what: &NatureInfo, _at: Moment, _out: &mut Parts) -> bool {
         false
     }
@@ -814,6 +877,12 @@ pub trait Look: Send + Sync {
     }
 
     fn mark(&self, _what: MarkInfo, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// Something as the match's own game shows it, if that is not Settlers II: only the look with
+    /// the pictures of that game knows what they mean, see [`crate::scene::Foreign`].
+    fn other(&self, _parts: &[Part], _out: &mut Parts) -> bool {
         false
     }
 
@@ -828,16 +897,27 @@ pub trait Look: Send + Sync {
 #[derive(Clone)]
 pub struct Looks {
     looks: Vec<Arc<dyn Look>>,
+    /// For each the first one with the same pictures, see [`Look::files`].
+    kin: Vec<usize>,
     order: [Vec<usize>; Group::ALL.len()],
+    /// What each people has of its own.
+    lent: [Lent; FOLKS],
 }
 
 impl Looks {
     /// The first look is asked first, for everything. The last one should be
     /// [`crate::s2look::S2Look`], which has an answer to every question.
     pub fn new(looks: Vec<Box<dyn Look>>) -> Self {
-        let all: Vec<usize> = (0..looks.len()).collect();
-        let looks = looks.into_iter().map(Arc::from).collect();
-        Self { looks, order: std::array::from_fn(|_| all.clone()) }
+        let mut all = Self {
+            looks: Vec::new(),
+            kin: Vec::new(),
+            order: Default::default(),
+            lent: Default::default(),
+        };
+        for look in looks {
+            all.add(look);
+        }
+        all
     }
 
     /// One more look, asked last. Its number is returned; those of the others stay.
@@ -847,9 +927,18 @@ impl Looks {
 
     /// The same for one that others use, too.
     pub fn share(&mut self, look: Arc<dyn Look>) -> usize {
-        self.looks.push(look);
-        let number = self.looks.len() - 1;
+        let number = self.lend(look);
         self.order.iter_mut().for_each(|order| order.push(number));
+        number
+    }
+
+    /// One that is asked only where [`Self::prefer`] or [`Self::prefer_for`] says so.
+    pub fn lend(&mut self, look: Arc<dyn Look>) -> usize {
+        let files = look.files();
+        let same = self.looks.iter().position(|l| files.is_some() && l.files() == files);
+        let number = self.looks.len();
+        self.looks.push(look);
+        self.kin.push(same.unwrap_or(number));
         number
     }
 
@@ -869,9 +958,23 @@ impl Looks {
         &self.looks
     }
 
+    /// The number under which the pictures of a look are kept.
+    pub(crate) fn kin(&self, look: usize) -> usize {
+        self.kin[look]
+    }
+
     /// Everybody is asked in the same order.
     pub fn is_like(&self, other: &Looks) -> bool {
-        self.order == other.order
+        self.order == other.order && self.lent == other.lent
+    }
+
+    /// The things of this people: asks `look` first for this group, then the others as for
+    /// everybody. `None`: as for everybody.
+    pub fn prefer_for(&mut self, folk: impl Into<Folk>, group: Group, look: Option<usize>) {
+        let look = look.filter(|&l| l < self.looks.len()).and_then(|l| u8::try_from(l).ok());
+        if let Some(lent) = self.lent.get_mut(usize::from(folk.into().0)) {
+            lent[group as usize] = look;
+        }
     }
 
     /// Asks `look` first for things of this group, then the others as before.
@@ -891,7 +994,19 @@ impl Looks {
         out: &mut Parts,
         question: impl Fn(&dyn Look, &mut Parts) -> bool,
     ) -> Option<usize> {
-        for &i in &self.order[group as usize] {
+        self.ask_for(None, group, out, question)
+    }
+
+    /// The same, but about something that belongs to a people ([`Self::prefer_for`]).
+    pub fn ask_for(
+        &self,
+        folk: Option<Folk>,
+        group: Group,
+        out: &mut Parts,
+        question: impl Fn(&dyn Look, &mut Parts) -> bool,
+    ) -> Option<usize> {
+        let first = folk.and_then(|f| self.lent.get(usize::from(f.0))?[group as usize]).map(usize::from);
+        for i in first.into_iter().chain(self.order[group as usize].iter().copied()) {
             out.clear();
             if question(&*self.looks[i], out) {
                 return Some(i);
@@ -931,6 +1046,10 @@ mod tests {
             None
         }
 
+        fn files(&self) -> Option<usize> {
+            Some(self.n as usize % 10)
+        }
+
         fn good(&self, good: Good, _: GoodPlace, out: &mut Parts) -> bool {
             out.scale = 0.5;
             out.push(PictureId(self.n)).at(4.0, 2.0);
@@ -960,6 +1079,21 @@ mod tests {
         assert_eq!(ask(&looks, Good::Beer), (Some(2), 3));
         looks.prefer(Group::Goods, 0);
         assert_eq!(ask(&looks, Good::Iron), (Some(0), 1));
+        // one nation has its own
+        let lent = looks.lend(Arc::from(test(13, true)));
+        assert_eq!((lent, looks.kin(lent)), (3, 2), "it has the files of the third");
+        assert!(looks.order.iter().all(|o| !o.contains(&lent)));
+        let before = looks.clone();
+        looks.prefer_for(Nation::Vikings, Group::Goods, Some(lent));
+        assert!(!looks.is_like(&before));
+        let mut out = Parts::default();
+        let mut of = |nation: Option<Nation>, good| {
+            let folk = nation.map(Folk::from);
+            looks.ask_for(folk, Group::Goods, &mut out, |l, o| l.good(good, GoodPlace::Icon, o))
+        };
+        assert_eq!(of(Some(Nation::Vikings), Good::Iron), Some(lent));
+        assert_eq!(of(Some(Nation::Vikings), Good::Beer), Some(2), "it has no beer");
+        assert_eq!([of(Some(Nation::Romans), Good::Iron), of(None, Good::Iron)], [Some(0); 2]);
         let mut out = Parts::default();
         assert_eq!(looks.ask(Group::Marks, &mut out, |l, o| l.mark(MarkInfo::Selected, o)), None);
         assert!(looks.ground().is_none());

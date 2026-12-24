@@ -24,6 +24,8 @@ const OFF: Options = Options {
     mono_military: false,
     fast_trails: false,
     quick_steps: false,
+    stock_targets: false,
+    stone_mine: false,
 };
 
 fn with(list: &[(&str, i32)]) -> Changes {
@@ -72,11 +74,11 @@ fn quick_steps_are_a_base() {
     let quick = Options { quick_steps: true, ..OFF };
     let step = |options: Options, kind| Numbers::new(&mono::base(&options), Changes::default()).person(kind).step;
     use MovableKind::*;
-    let steps = |options| [Swordsman1, Pikeman3, Bowman2, Bearer, Mage].map(|kind| step(options, kind));
-    assert_eq!(steps(OFF), [450, 525, 575, 575, 700]);
-    assert_eq!(steps(quick), [337, 375, 450, 450, 525]);
-    assert_eq!(steps(Options { mono_economy: true, ..quick }), [337, 375, 450, 400, 525]);
-    assert_eq!(steps(Options { mono_military: true, ..quick }), [364, 381, 400, 450, 400]);
+    let steps = |options| [Swordsman1, Pikeman3, Bowman2, Bearer, Mage, Ballista].map(|kind| step(options, kind));
+    assert_eq!(steps(OFF), [450, 525, 575, 575, 700, 775]);
+    assert_eq!(steps(quick), [337, 375, 450, 450, 525, 600]);
+    assert_eq!(steps(Options { mono_economy: true, ..quick }), [337, 375, 450, 400, 525, 600]);
+    assert_eq!(steps(Options { mono_military: true, ..quick }), [364, 381, 400, 450, 400, 667]);
     // missions keep the original's numbers, but whoever wants the old pace has it there, too
     let mut mission = Options { quick_steps: true, ..BOTH };
     mission.without_bases();

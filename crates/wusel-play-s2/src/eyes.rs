@@ -82,8 +82,7 @@ impl Eyes {
         for (to, from) in land.terrains.iter_mut().zip(&terrain.triangles) {
             *to = *from;
         }
-        let scene =
-            Scene { land, players, things: Vec::new(), shots: Vec::new(), marks: Vec::new(), time: 0 };
+        let scene = Scene::new(land, players);
         let mut eyes = Self { player, scene, slice: 0, stones: Vec::new(), changes: 0, among: None };
         eyes.look_everywhere(state);
         eyes
@@ -257,7 +256,7 @@ impl Eyes {
             }
         }
         let (land, players) = (self.scene.land.clone(), self.scene.players.clone());
-        Scene { land, players, things, shots: Vec::new(), marks: Vec::new(), time: 0 }
+        Scene { things, ..Scene::new(land, players) }
     }
 
     fn things_at(&mut self, state: &State, now: Now, p: Pt) {
@@ -508,13 +507,18 @@ pub fn standing(
                     TreePhase::Young { size: t.size, growing: Some(now.timer(t.timer)) }
                 }
                 TreeState::Waiting => TreePhase::Young { size: t.size, growing: None },
+                TreeState::Sapling => TreePhase::Young { size: 0, growing: None },
                 TreeState::Grown | TreeState::AboutToFall => return nature(tree(t.kind, t.size)),
             },
         }),
         Kind::Granite(g) => nature(NatureInfo::Granite { kind: g.kind, size: g.size }),
         Kind::Field(f) => {
             let (kind, size, vines) = (f.kind, f.size, f.crop == Crop::Grapes);
-            let growing = (f.state == FieldState::Growing).then(|| now.timer(f.timer));
+            let growing = match f.state {
+                FieldState::Growing => Some(now.timer(f.timer)),
+                // (corn of the first game grows from one round to the next)
+                _ => f.is_between().then(|| Progress::new(3, 4)),
+            };
             nature(match (f.state == FieldState::Withering).then(|| now.timer(f.timer)) {
                 Some(progress) if vines => NatureInfo::VineWithering { kind, size, progress },
                 Some(progress) => NatureInfo::GrainWithering { kind, size, progress },
@@ -666,6 +670,8 @@ fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo
         direction: names::direction(look.dir),
         pose: Pose::Stand,
         armored: look.armored,
+        clothes: None,
+        load: None,
     };
     if let Some(t) = step(now, &f.walk) {
         if f.walk.moving {

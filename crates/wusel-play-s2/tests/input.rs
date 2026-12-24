@@ -10,11 +10,9 @@ use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_play_s2::names;
 use wusel_play_s2::options::Options;
 use wusel_s2::commands::Command;
-use wusel_s2::data::{BuildingType, Nation};
+use wusel_s2::data::BuildingType;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::object::Kind;
-use wusel_s2::settings::{Exploration, PlayerSetup, Settings};
-use wusel_s2::State;
 use wusel_ui_s2::game::{Action, Building, Point};
 use wusel_ui_s2::item::Act;
 use wusel_ui_s2::window::Window;
@@ -185,24 +183,6 @@ fn several_people() {
     desk.draw("several");
     desk.plug(2);
     assert!(!desk.table.place(1).lost);
-}
-
-/// A new match of the first game, before the castle stands, if its files are there.
-fn new_land() -> Option<(std::path::PathBuf, State)> {
-    use wusel_formats_s1::map::World;
-    use wusel_s2::first::Level;
-    let folder = std::env::var_os("WUSEL_DATA_S1").map(std::path::PathBuf::from).filter(|p| p.is_dir());
-    let Some(folder) = folder else {
-        eprintln!("skipped: WUSEL_DATA_S1 names no folder of The Settlers");
-        return None;
-    };
-    let world = World::from_path("8667715887436237-3.s1world".as_ref()).unwrap();
-    let level = Some(Level { supplies: 20, growth: 20 });
-    let party = PlayerSetup { first: level, ..PlayerSetup::human(Nation::Romans) };
-    let options = wusel_s2::settings::Options { influence: true, ..Default::default() };
-    let settings = Settings { exploration: Exploration::Disabled, options, ..Default::default() };
-    let (none, usual) = Default::default();
-    Some((folder, State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap()))
 }
 
 /// A saved game needs one tap for its name, and takes another one from the letters on the
@@ -382,12 +362,12 @@ fn settings_in_the_first_game() {
     use wusel_play_s2::Out;
     let Some(((folder, state), gpu)) = new_land().zip(gpu()) else { return };
     let mut desk = Desk::first(gpu, folder, state, &[Some(0)], Options::recommended(), (1280, 960));
+    let state = desk.state.clone();
     let button = |act: &Act| matches!(act, Act::Game(Action::Settings));
     for (all, touch, finger, there) in [(true, false, false, true), (false, true, false, false), (false, true, true, true), (false, false, true, false)] {
         let mut options = Options::recommended();
         (options.ui.settings, options.ui.touch_settings) = (all, touch);
-        let state = desk.state.clone();
-        desk.table.set_options(&desk.gpu, &state, options);
+        desk.table.set_options(&desk.gpu, options);
         if finger {
             desk.finger(1, TouchPhase::Down, (5.0, 5.0));
             desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));

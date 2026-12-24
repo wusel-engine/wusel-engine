@@ -15,7 +15,8 @@
 
 use crate::{
     draw::{Color, Pic},
-    geom::Sides,
+    geom::{DIRS, Dir, Rect, Sides},
+    scene::Scene,
     theme::{Plate, Role},
 };
 use std::rc::Rc;
@@ -140,10 +141,16 @@ pub enum Sign {
     Move,
     Mirror,
     Turn,
+    /// Not ready yet.
+    Wait,
+    /// Nobody is there now.
+    Moon,
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 42] = [
+pub const SIGNS: [(Sign, &str); 44] = [
+    (Sign::Wait, "wait"),
+    (Sign::Moon, "moon"),
     (Sign::Left, "left"),
     (Sign::Right, "right"),
     (Sign::Up, "up"),
@@ -261,6 +268,16 @@ pub struct Places {
     pub spread: bool,
 }
 
+/// Things on a scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Set {
+    pub scene: Rc<Scene>,
+    pub layout: usize,
+    /// Of each child: the name of its place or box. `.at(1)` of a place: where
+    /// it `shows` a picture.
+    pub at: Vec<Id>,
+}
+
 /// Curves over the same time. Places are 0 to 1, to the right and up.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chart {
@@ -333,8 +350,9 @@ pub enum Kind {
     Chart(Rc<Chart>),
     /// The event is `What::Point`.
     Plot(Rc<Plot>),
-    /// A coloured disc with a few letters.
-    Disc { color: Color, text: Rc<str> },
+    /// A coloured disc with a few letters. Without a colour it has that of
+    /// the person whose number they are.
+    Disc { color: Option<Color>, text: Rc<str> },
     Switch(bool),
     Slider { v: f32, from: f32, to: f32, step: f32, unit: Rc<str> },
     /// One of several. `open`: all lie side by side if there is room. `tabs`:
@@ -346,6 +364,8 @@ pub enum Kind {
     /// The first child is the row of titles, the others are rows.
     Table(Vec<Column>),
     Places(Places),
+    /// Places and boxes of a picture that lies behind the page (`scene`).
+    Scene(Set),
     /// The help of what the last person is at.
     Explain { lines: u16 },
     /// Pictures of keys or buttons that are bound to something. `waiting`:
@@ -379,6 +399,7 @@ impl std::fmt::Debug for Kind {
             Kind::Carousel { .. } => "Carousel",
             Kind::Table(_) => "Table",
             Kind::Places(_) => "Places",
+            Kind::Scene(_) => "Scene",
             Kind::Explain { .. } => "Explain",
             Kind::Keys { .. } => "Keys",
             Kind::Hint { .. } => "Hint",
@@ -420,6 +441,11 @@ pub struct Node {
     /// In a `Stack`: 0 left or top to 1 right or bottom.
     pub anchor: (f32, f32),
     pub plate: Option<Plate>,
+    /// A box of the skin's own instead (`look.<name>` in its theme); the plate
+    /// if there is none of that name.
+    pub look: Option<Rc<str>>,
+    /// Its own colour, for the layers of a box that want one.
+    pub paint: Option<Color>,
     /// Can be focused and pressed. Controls are by themselves.
     pub press: bool,
     /// The control inside is focused, clicked and marked as a whole.
@@ -441,18 +467,49 @@ pub struct Node {
     pub seat: Option<usize>,
     /// In a row that has not enough room this is left out.
     pub spare: bool,
+    /// A text that is left out, and its place left empty, unless all of it can
+    /// be read.
+    pub whole: bool,
+    /// A line that may be too long: it moves past when somebody is at it, and
+    /// all of it can be read elsewhere.
+    pub brief: bool,
+    /// `pad` is all the room around what is inside, whatever the plate says.
+    pub tight: bool,
     /// Moving stays inside while there is something in that direction, and
     /// who comes back finds what they left.
     pub group: bool,
     /// At the end of a group: go on at its other end.
     pub wraps: bool,
+    /// Where a push in each direction leads from here, in the order of `DIRS`;
+    /// `NONE`: to what is nearest there.
+    pub ways: [Id; 4],
     /// Whoever points at this or touches it means the one with this name: the
     /// picture above a button, for example.
     pub means: Id,
     pub help: Rc<str>,
-    /// Its box reaches the edge of the screen, over the safe area.
+    /// Its box or picture reaches the edge of the screen, over the safe area.
     pub bleed: bool,
+    /// Of a picture: only this rectangle, 0 to 1.
+    pub part: Option<Rect>,
+    /// Of a picture: others of the same size for the states of the button it
+    /// stands in: with the focus, chosen, and when it cannot be used.
+    pub stages: [Pic; 3],
+    /// It hangs on what contains it and needs no room there.
+    pub float: Option<Float>,
     pub kids: Vec<Node>,
+}
+
+/// An ornament: a chain, a rope, a beam. It has a size of its own (`Part`: of
+/// what contains it), may stick out, and lies under or over its neighbours.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Float {
+    /// This point of what contains it, 0 to 1 …
+    pub at: (f32, f32),
+    /// … is this point of the ornament …
+    pub pin: (f32, f32),
+    /// … after it was moved by so many units.
+    pub by: (f32, f32),
+    pub over: bool,
 }
 
 impl Node {
@@ -473,6 +530,8 @@ impl Node {
             own: None,
             anchor: (0.0, 0.0),
             plate: None,
+            look: None,
+            paint: None,
             press: false,
             holds: false,
             hold: 0.0,
@@ -484,11 +543,18 @@ impl Node {
             first: false,
             seat: None,
             spare: false,
+            whole: false,
+            brief: false,
+            tight: false,
             group: false,
             wraps: false,
+            ways: [Id::NONE; 4],
             means: Id::NONE,
             help: "".into(),
             bleed: false,
+            part: None,
+            stages: [Id::NONE; 3],
+            float: None,
             kids: Vec::new(),
         }
     }
@@ -534,6 +600,12 @@ impl Node {
         self
     }
 
+    /// All the room there is around what is inside, whatever the plate says.
+    pub fn rim(mut self, r: Sides) -> Node {
+        (self.pad, self.tight) = (r, true);
+        self
+    }
+
     pub fn pad(mut self, x: f32, y: f32) -> Node {
         self.pad = Sides::of(x, y);
         self
@@ -561,6 +633,45 @@ impl Node {
 
     pub fn plate(mut self, p: Plate) -> Node {
         self.plate = Some(p);
+        self
+    }
+
+    /// A box of the skin's own: `look.<name>` in its theme.
+    pub fn look(mut self, name: &str) -> Node {
+        self.look = Some(name.into());
+        self.plate = self.plate.or(Some(Plate::Quiet));
+        self
+    }
+
+    pub fn paint(mut self, c: Color) -> Node {
+        self.paint = Some(c);
+        self
+    }
+
+    /// Of a picture: only this part, 0 to 1.
+    pub fn part(mut self, x: f32, y: f32, w: f32, h: f32) -> Node {
+        self.part = Some(Rect::new(x, y, w, h));
+        self
+    }
+
+    /// Of a picture: those with the focus, chosen, and when it cannot be used,
+    /// by their names; empty: the same.
+    pub fn stages(mut self, focus: &str, chosen: &str, off: &str) -> Node {
+        self.stages = [focus, chosen, off].map(|n| if n.is_empty() { Id::NONE } else { id(n) });
+        self
+    }
+
+    /// An ornament: `pin` of it hangs at `at` of what contains it, moved by so
+    /// many units, under its plate: a chain begins behind a board. Whatever
+    /// comes later on the page lies over it.
+    pub fn hangs(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
+        self.float = Some(Float { at, pin, by, over: false });
+        self
+    }
+
+    /// The same over everything else there.
+    pub fn lies(mut self, at: (f32, f32), pin: (f32, f32), by: (f32, f32)) -> Node {
+        self.float = Some(Float { at, pin, by, over: true });
         self
     }
 
@@ -610,6 +721,19 @@ impl Node {
         self
     }
 
+    /// One line that may be too long: it moves past when somebody is at it. Only
+    /// for what can be read elsewhere as a whole.
+    pub fn brief(mut self) -> Node {
+        self.brief = true;
+        self
+    }
+
+    /// A text that is left out unless all of it can be read.
+    pub fn whole(mut self) -> Node {
+        self.whole = true;
+        self
+    }
+
     pub fn first(mut self) -> Node {
         self.first = true;
         self
@@ -622,6 +746,13 @@ impl Node {
 
     pub fn wraps(mut self) -> Node {
         (self.group, self.wraps) = (true, true);
+        self
+    }
+
+    /// A push in this direction leads to `to`. The other way has to be said
+    /// there; `Scene::check` finds what is missing.
+    pub fn way(mut self, dir: Dir, to: impl Into<Id>) -> Node {
+        self.ways[DIRS.iter().position(|d| *d == dir).unwrap_or(0)] = to.into();
         self
     }
 
@@ -744,10 +875,34 @@ pub fn picture(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
     Node::new(kind).width(Len::Units(w)).height(Len::Units(h))
 }
 
+/// What the application draws in [`live`]. Nobody is asked for it.
+pub const LIVE: Pic = id("the match in a frame");
+
+/// The match that runs behind the pages of other looks, in a place of its own on this page: as
+/// much of it as there is room for. `instead` is seen until it has begun, between two of them,
+/// and where there is none (`Ui::live_at`, `Ui::set_live`).
+pub fn live(instead: Node) -> Node {
+    stack(vec![instead, picture(LIVE, 1.0, 1.0).fill()])
+}
+
 /// A person's number on their colour, `node::disc(color, number)`.
 pub fn disc(color: Color, number: usize) -> Node {
-    let n = Node::new(Kind::Disc { color, text: number.to_string().into() });
+    let n = Node::new(Kind::Disc { color: Some(color), text: number.to_string().into() });
     n.width(Len::Units(44.0)).height(Len::Units(44.0))
+}
+
+/// A place nobody has: its number in a ring, without a colour.
+pub fn hollow(number: usize) -> Node {
+    disc([0; 4], number)
+}
+
+/// The number of somebody at this screen, from 0, in their colour.
+pub fn seat(n: usize) -> Node {
+    let mut d = disc([0; 4], n + 1);
+    if let Kind::Disc { color, .. } = &mut d.kind {
+        *color = None;
+    }
+    d
 }
 
 pub fn sign(s: Sign, size: f32) -> Node {
@@ -877,6 +1032,12 @@ pub fn places(id: impl Into<Id>, kids: Vec<((f32, f32), Node)>) -> Node {
     let (at, kids) = kids.into_iter().unzip();
     let p = Places { pic: None, size: None, at, pin: (0.5, 0.5), spread: true };
     Node { kids, ..Node::new(Kind::Places(p)).id(id).fill() }
+}
+
+/// Things at the places and in the boxes of a scene, by their names.
+pub fn on_scene(scene: &Rc<Scene>, layout: usize, kids: Vec<(Id, Node)>) -> Node {
+    let (at, kids) = kids.into_iter().unzip();
+    Node { kids, ..Node::new(Kind::Scene(Set { scene: scene.clone(), layout, at })).fill().bleed() }
 }
 
 pub fn explain(lines: u16) -> Node {

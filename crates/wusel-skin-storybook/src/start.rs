@@ -22,7 +22,7 @@ impl Maker<'_> {
     /// `None`: there is no room for it, or something on it is unknown.
     pub fn start(&self) -> Option<Node> {
         let (page, room) = (self.page, self.room);
-        let known = |p: &Part| matches!((p.slot, &p.body), ("main" | "people" | "news" | "more", Body::Items(_)) | ("help", Body::Explain(_)));
+        let known = |p: &Part| matches!((p.slot, &p.body), ("main" | "news" | "more", Body::Items(_)) | ("people", Body::Party(_)) | ("help", Body::Explain(_)));
         if !page.parts.iter().all(known) {
             return None;
         }
@@ -34,8 +34,9 @@ impl Maker<'_> {
         let (main, mut more): (Vec<Item>, Vec<Item>) = items("main").into_iter().partition(|i| i.rank != Rank::Small);
         more.extend(items("more"));
         let (going, mut areas): (Vec<Item>, Vec<Item>) = main.into_iter().partition(|i| i.id == id("continue") || i.id == id("go-on"));
-        let mut small = items("people");
-        small.extend(items("news"));
+        // what is new comes first of the small things
+        more.splice(0..0, items("news"));
+        let party = page.parts.iter().find_map(|p| if let Body::Party(x) = &p.body { Some(x) } else { None });
         if areas.len() > 4 {
             more.splice(0..0, areas.split_off(3));
         }
@@ -44,7 +45,7 @@ impl Maker<'_> {
         }
         // a slip with two lines of text
         let t = self.stand.t.max(72.0);
-        let tiles = more.len() <= 4 && room.h > 900.0;
+        let tiles = more.len() <= 4 && room.h > 900.0 && (party.is_none() || going.is_empty());
         // more to show: a larger book
         let w = if tiles { BOOK.0.min(room.w - 40.0) } else { (room.w - 40.0).min(1800.0) };
         let inside = w * 0.875;
@@ -53,8 +54,10 @@ impl Maker<'_> {
         // the page of the book ends 60 before its picture does
         let edge = if room.h > 880.0 { 40.0 } else { 16.0 };
         let main_h = t.max(92.0);
-        let middle = !going.is_empty() || !small.is_empty() || tiles;
-        let middle_h = if !middle { 0.0 } else if tiles || !going.is_empty() { t.max(104.0) } else { t };
+        let middle = !going.is_empty() || party.is_some() || tiles;
+        // twelve figures in two rows, where the page is high enough
+        let crowd = if party.is_some() && room.h >= 960.0 { 146.0 } else { 0.0 };
+        let middle_h = if !middle { 0.0 } else if tiles || !going.is_empty() { t.max(104.0) } else { t.max(76.0) }.max(crowd);
         let fixed = main_h + gap + middle_h + if middle { gap } else { 0.0 } + help;
         let sky = |lines: usize| (room.h - fixed - lines as f32 * (t + 12.0) - near - edge - 10.0).min(SCENE.1);
         // rows of small things, with as many columns as their names allow; the
@@ -121,6 +124,12 @@ impl Maker<'_> {
         let x = (room.w - inside) / 2.0;
         if middle {
             let mut half = Vec::new();
+            // what those who play along get of the row
+            let free = inside - 44.0 * going.len() as f32;
+            // (where a game stopped is said on one line)
+            let says = |i: &Item| wide(&i.note, 25.0).max(wide(&i.name, 40.0)) + 70.0 + if i.pic.is_some() { middle_h * 1.35 } else { 0.0 };
+            let need: f32 = going.iter().map(says).sum();
+            let part = (free * [1.0, 0.5, 0.4][going.len().min(2)]).min((free - need).max(400.0));
             for i in &going {
                 half.push(self.going_on(i, middle_h).width(Len::Fill(1.0)));
             }
@@ -128,12 +137,12 @@ impl Maker<'_> {
             if tiles {
                 beside.extend(more.iter().map(|i| tile(i, middle_h)));
             }
-            if !small.is_empty() {
-                let w = if going.is_empty() { inside } else { (inside - 44.0) / 2.0 } - beside.len() as f32 * 150.0;
-                beside.extend(self.persons(&small, w, t));
+            if let Some(p) = party {
+                let w = part - beside.len() as f32 * 150.0;
+                beside.push(crate::party::area(p, w, middle_h).width(Len::Units(w)));
             }
             if !beside.is_empty() {
-                half.push(row(beside).gap(12.0).align(Align::Center, Align::Start).width(Len::Fill(1.0)));
+                half.push(row(beside).gap(12.0).align(Align::Center, Align::Start).width(if party.is_some() { Len::Units(part) } else { Len::Fill(1.0) }));
             }
             layers.push(put(row(half).gap(44.0), x, y, inside, middle_h, all));
             y += middle_h + gap;
@@ -169,43 +178,12 @@ impl Maker<'_> {
         }
         let mut names = vec![label(&i.name).role(Role::Head)];
         if !i.note.is_empty() {
-            names.push(note(&i.note));
+            names.push(note(&i.note).lines(1).brief());
         }
         kids.push(column(names).gap(0.0).wide());
         let mut n = press(i.id, row(kids).gap(20.0)).plate(Plate::Button).height(Len::Units(h)).pad(-6.0, 0.0);
         (n.key, n.first, n.off) = (i.key, i.first, i.locked);
         n.help(&i.help)
-    }
-
-    /// Who is here: numbers in their colours, and what is new. Names as far
-    /// as there is room, what is new first.
-    fn persons(&self, l: &[Item], w: f32, h: f32) -> Vec<Node> {
-        let seat = |i: &Item| i.badge.parse::<usize>().ok().filter(|n| (1..=12).contains(n));
-        let small = h.max(66.0) + 12.0;
-        let long = |i: &Item| wide(&i.name, 28.0) * 1.1 + 98.0;
-        let mut free = w + 12.0 - l.len() as f32 * small;
-        let mut named = vec![false; l.len()];
-        for n in (0..l.len()).rev() {
-            if long(&l[n]) - small <= free {
-                free -= long(&l[n]) - small;
-                named[n] = true;
-            }
-        }
-        let one = |(i, named): (&Item, bool)| {
-            let mut kids = Vec::new();
-            match seat(i) {
-                Some(n) => kids.push(Node { w: Len::Units(38.0), h: Len::Units(38.0), ..disc(wusel_ui::theme::SEATS[n - 1], n) }),
-                None => kids.extend(icon_of(i).map(|n| n.width(Len::Units(34.0)).height(Len::Units(34.0)))),
-            }
-            if named || kids.is_empty() {
-                kids.push(label(&i.name).wide());
-            }
-            let mut n = press(i.id, row(kids).gap(10.0).align(Align::Center, Align::Center)).plate(Plate::Button).height(Len::Units(h)).pad(-6.0, 0.0);
-            n = if named { n.wide() } else { n.width(Len::Units(small - 12.0)) };
-            (n.key, n.first, n.off) = (i.key, i.first, i.locked);
-            n.help(if named || !i.help.is_empty() { &i.help } else { &i.name })
-        };
-        l.iter().zip(named).map(one).collect()
     }
 
     /// One map for all campaigns, a landmark for each.

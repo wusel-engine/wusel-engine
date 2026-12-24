@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Looks: the graphics of one game for the economy of another. So far The Settlers IV and
-//! The Settlers I for matches on the rules of The Settlers II, and The Settlers IV for those on
-//! the rules of The Settlers III.
+//! Looks: the graphics of one game for the economy of another. The Settlers IV, III and
+//! I for matches on the rules of The Settlers II (which are also those of the first game), and
+//! The Settlers IV for those on the rules of The Settlers III.
 //!
 //! No picture comes with this crate. Everything is read from the user's own
 //! installation when it is needed, and changed at run time where the games
-//! differ (snow on trees, silver armour, an empty bucket). The few things that
+//! differ (snow on trees, an empty bucket). The few things that
 //! Settlers IV lacks are drawn by [`drawn`]; buildings that a game lacks are in the crate
 //! `wusel-drawings`, and [`equals`] tells which one to take.
 //!
@@ -47,13 +47,15 @@
 //! - [`look`]: the interface to the view, `wusel_view_s2`'s own.
 //! - [`picture`]: filters and measures for decoded pictures, for all games.
 //! - [`drawn`]: our own small drawings.
+//! - [`guise`]: the peoples of all games in one list, and who fits whom.
+//! - [`atlas`]: puts a ground together from textures that lie side by side.
 //! - [`s4`]: the look of Settlers IV.
+//! - [`s3`]: the look of Settlers III.
 //! - [`s4_for_s3`]: the same for matches on the rules of Settlers III, whose view has an
 //!   interface of its own.
 //! - [`s1`]: the look of Settlers I, also for its own matches.
-//!
-//! The look of Settlers III is to become a module `s3` beside them. Its tables are there
-//! already.
+//! - [`fitted`]: any of them for another nation, or on the land of another game.
+//! - [`wardrobe`]: all looks of one match: which ones the options want, opened when they do.
 //!
 //! # Sizes
 //!
@@ -61,13 +63,19 @@
 //! of its pixels covers **half a land pixel**, for all things alike, so people
 //! still fit through doors. At land zoom 2 its pictures have their own size.
 //! Buildings too large for their site in Settlers II shrink further; the
-//! limits and reasons are in [`s4::place`].
+//! limits and reasons are in [`s4::place`]. A pixel of Settlers III covers 0.7
+//! land pixels.
 
+pub mod atlas;
 pub mod drawn;
 pub mod equals;
+pub mod fitted;
+pub mod guise;
 pub mod picture;
 pub mod s1;
+pub mod s3;
 pub mod s3_for_s4;
 pub mod s4;
 pub mod s4_for_s3;
+pub mod wardrobe;
 pub use wusel_view_s2::look;

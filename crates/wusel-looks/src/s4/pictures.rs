@@ -6,7 +6,7 @@ use super::files::{Files, set};
 use crate::drawn::{self, Drawing};
 use crate::look::{Image, PictureId};
 use crate::picture;
-use wusel_drawings::{Pixels, people};
+use wusel_drawings::{Pixels, people, small};
 use wusel_formats::gfx::is_player_colored;
 
 /// How dark shadows are: Settlers II takes 64, Settlers IV 128. Over the
@@ -18,8 +18,6 @@ const SHADOW: u8 = 88;
 pub enum Paint {
     None,
     Snow,
-    /// Gold becomes silver.
-    Silver,
     EmptyBucket,
     /// Flags in objects 544-551, one animation per player.
     PlayerFlag,
@@ -40,10 +38,9 @@ pub enum Paint {
 pub const WAVES: u32 = 8;
 
 impl Paint {
-    const PLAIN: [Self; 10] = [
+    const PLAIN: [Self; 9] = [
         Self::None,
         Self::Snow,
-        Self::Silver,
         Self::EmptyBucket,
         Self::PlayerFlag,
         Self::PlayerStone,
@@ -121,6 +118,26 @@ pub fn own_figure(person: u32, act: usize, row: u32, frame: u32) -> Picture {
     Picture::new(PEOPLE, person << 20 | (act as u32) << 12 | row << 8 | frame)
 }
 
+/// And for our own small things.
+const SMALL: u8 = 252;
+
+/// A picture of a small thing of our own: the number of its sheet for [`small::get`], the direction
+/// from the east and the frame.
+pub fn own_small(sheet: usize, row: u32, frame: u32) -> Picture {
+    Picture::new(SMALL, (sheet as u32) << 16 | row << 8 | frame)
+}
+
+fn load_small(number: u32, shadow: bool) -> Option<Image> {
+    let part = |shift: u32| number as usize >> shift & 0xff;
+    let frame = small::get(part(16))?.frame(part(8), part(0));
+    let cut = if shadow { frame.shadow } else { frame.body };
+    let Pixels { width, height, mut rgba } = cut.pixels;
+    if shadow {
+        rgba.chunks_exact_mut(4).for_each(|p| p[3] = if p[3] > 0 { SHADOW } else { 0 });
+    }
+    picture::crop(&Image { width, height, origin: cut.origin, rgba, player: None })
+}
+
 fn load_figure(number: u32, shadow: bool) -> Option<Image> {
     let act = people::all().get(number as usize >> 20)?.acts.get(number as usize >> 12 & 0xff)?;
     let (row, frame) = (number as usize >> 8 & 15, number as usize & 0xff);
@@ -167,25 +184,38 @@ fn load_building(number: u32, shadow: bool) -> Option<Image> {
     picture::crop(&Image { width, height, origin: p.origin, rgba, player: None })
 }
 
+/// One of our own drawings of goods.
+pub fn own_good(what: Drawing) -> Picture {
+    Picture::new(DRAWINGS, what as u32)
+}
+
 /// One of our own drawings or its shadow.
 pub fn drawing(what: Drawing, shadow: bool) -> PictureId {
-    let picture = Picture::new(DRAWINGS, what as u32);
+    let picture = own_good(what);
     if shadow { picture.shadow() } else { picture.id() }
+}
+
+/// One of our own pictures, which need no files.
+pub fn own(id: PictureId) -> Option<Image> {
+    let (picture, shadow) = Picture::from_id(id)?;
+    match picture.set {
+        DRAWINGS => {
+            let what = *Drawing::ALL.get(picture.number as usize)?;
+            picture::crop(&drawn::paint(what, shadow.then_some(SHADOW)))
+        }
+        BUILDINGS => load_building(picture.number, shadow),
+        PEOPLE => load_figure(picture.number, shadow),
+        SMALL => load_small(picture.number, shadow),
+        _ => None,
+    }
 }
 
 /// Decodes a picture. `None` also for pictures without a visible pixel, as
 /// most shadows of smoke are.
 pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     let (picture, shadow) = Picture::from_id(id)?;
-    if picture.set == DRAWINGS {
-        let what = *Drawing::ALL.get(picture.number as usize)?;
-        return picture::crop(&drawn::paint(what, shadow.then_some(SHADOW)));
-    }
-    if picture.set == BUILDINGS {
-        return load_building(picture.number, shadow);
-    }
-    if picture.set == PEOPLE {
-        return load_figure(picture.number, shadow);
+    if picture.set >= SMALL {
+        return own(id);
     }
     let set = files.set(picture.set)?;
     let decode = |number: u32, player: usize| {
@@ -227,7 +257,6 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     match picture.paint {
         Paint::None => {}
         Paint::Snow => picture::snow(&mut image),
-        Paint::Silver => picture::silver(&mut image),
         Paint::EmptyBucket => picture::empty_bucket(&mut image),
         Paint::White => picture::white(&mut image),
         Paint::Pale => picture::dry(&mut image, [226, 196, 176]),
@@ -282,6 +311,8 @@ mod tests {
             let plain = p.paint(Paint::None);
             assert_eq!(Picture::from_id(p.shadow()), Some((plain, true)));
         }
+        let thing = own_small(200, 5, 7);
+        assert_eq!(Picture::from_id(thing.id()), Some((thing, false)));
         let figure = own_figure(77, 9, 5, 11);
         assert_eq!(Picture::from_id(figure.id()), Some((figure, false)));
         assert_eq!(Picture::from_id(PictureId(u64::MAX)), None);

@@ -2,8 +2,83 @@
 //! and the priests' spells (container 56, `Command::CastSpell`).
 
 use super::{Ui, UiEvent};
-use wusel_formats::guidat::Control;
+use std::collections::HashMap;
+use wusel_drawings::small::Spell as Drawn;
+use wusel_formats::guidat::{Control, GuiDat};
+use wusel_game::folk::{self, Effect, Folk};
 use wusel_game::game::Game;
+use wusel_game::ids::good;
+use wusel_game::magic::spell;
+
+/// The container with the spells.
+const SPELLS: usize = 56;
+
+/// What the button of a spell shows for a tribe of our own, if it is not what its kin has there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Button {
+    /// Our drawing: no tribe of the game has such a spell.
+    Drawn(Drawn),
+    /// That of another tribe: set of pictures, picture and pressed picture.
+    Of(u32, u16, u16),
+}
+
+fn drawn(effect: Effect) -> Option<Drawn> {
+    Some(match effect {
+        Effect::Of(..) => return None,
+        Effect::Pioneers => Drawn::Pioneers,
+        Effect::BurnWood => Drawn::BurnWood,
+        Effect::Forest => Drawn::Forest,
+        Effect::NoArrows => Drawn::NoArrows,
+        Effect::CallHelp => Drawn::CallHelp,
+    })
+}
+
+/// What a tribe makes of what, of its goods or of the ground.
+fn makes(f: &Folk, spell: u8) -> Option<Drawn> {
+    match spell {
+        spell::CONVERT_GOODS => Some(match f.converts() {
+            (good::FISH, good::MEAT) => Drawn::FishToMeat,
+            (good::STONE, good::IRONBAR) => Drawn::StoneToIron,
+            (good::GOLDBAR, good::STONE) => Drawn::GoldToStone,
+            (good::IRONBAR, good::GOLDBAR) => Drawn::IronToGold,
+            _ => return None,
+        }),
+        spell::TERRAIN => Some(match f.terrain() {
+            (80, 16) => Drawn::Drain,
+            (128, 32) => Drawn::Thaw,
+            (16, 64) => Drawn::MakeDesert,
+            (64, 16) => Drawn::MakeMeadow,
+            _ => return None,
+        }),
+        _ => None,
+    }
+}
+
+/// The buttons of the spells that a tribe of our own does not have from its kin, by control.
+/// `pages`: the panels of one of the game's tribes, and their set of pictures.
+pub(super) fn buttons<'a>(tribe: u8, dat: &GuiDat, tname: impl Fn(u16) -> &'a str, pages: impl Fn(u8) -> Option<(u32, GuiDat)>) -> HashMap<u16, Button> {
+    let Some(f) = folk::get(tribe) else { return HashMap::new() };
+    let find = |dat: &GuiDat| -> Vec<(u8, u16, u16, u16)> {
+        let all = dat.containers.get(SPELLS).into_iter().flatten().flat_map(|c| &c.controls);
+        all.filter_map(|k| Some((spell_of(tname(k.tooltip))?, k.id, k.image, k.pressed_image))).collect()
+    };
+    let mut others = HashMap::new();
+    let mut all = HashMap::new();
+    for (n, id, ..) in find(dat) {
+        let effect = folk::effect(tribe, n);
+        let button = match effect {
+            Effect::Of(_, spell @ (spell::GIFT | spell::CONVERT_GOODS | spell::TERRAIN)) => makes(f, spell).map(Button::Drawn),
+            Effect::Of(whose, there) if (whose, there) != (f.kin, n) => {
+                let page = others.entry(whose).or_insert_with(|| pages(whose).map(|(set, dat)| (set, find(&dat))));
+                let theirs = page.as_ref().and_then(|(set, list)| Some((*set, list.iter().find(|s| s.0 == there)?)));
+                theirs.map(|(set, s)| Button::Of(set, s.2, s.3))
+            }
+            _ => drawn(effect).map(Button::Drawn),
+        };
+        all.extend(button.map(|b| (id, b)));
+    }
+    all
+}
 
 /// Spell index 0..7 of a spell button (`GUI_CT_SPELLS_<TRIBE>nn_TT`).
 pub(super) fn spell_of(name: &str) -> Option<u8> {
@@ -39,7 +114,7 @@ impl Ui {
     }
 
     pub(super) fn fill_magic(&mut self, g: &Game) {
-        let Some(cont) = self.container(56).cloned() else {
+        let Some(cont) = self.container(SPELLS).cloned() else {
             return;
         };
         let p = self.player;

@@ -266,3 +266,20 @@ fn everybody_in_the_own_area() {
         assert_eq!(at.unwrap().0 < SIZE.0 / 2, i < 2, "player {}", i + 1);
     }
 }
+
+#[test]
+fn everybody_knows_how_the_others_are_doing() {
+    use wusel_net::msg::Stand;
+    let mut r = room(|_| ());
+    let there = [(0, Stand::There), (1, Stand::There), (2, Stand::There)];
+    assert_eq!(r.lobby.stands(), there);
+    assert!(r.guests.iter().all(|g| g.stands == there && !g.host_chooses));
+    r.guests[1].stand(Stand::Loading);
+    r.lobby.stand(Stand::There, true);
+    r.run();
+    assert_eq!(r.guests[0].stands, [(0, Stand::There), (1, Stand::There), (2, Stand::Loading)]);
+    assert!(r.guests.iter().all(|g| g.host_chooses));
+    r.lobby.stand(Stand::Away, false);
+    r.run();
+    assert!(r.guests.iter().all(|g| g.stands[0].1 == Stand::Away && !g.host_chooses));
+}

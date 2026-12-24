@@ -54,7 +54,7 @@ fn buildings(tribe: Tribe) {
     let Some(look) = open(Landscape::Greenland, tribe) else { return };
     let mut c = Check::new(look);
     let nation = Nation::Romans;
-    let mut first: HashMap<PictureId, &str> = HashMap::new();
+    let mut first: HashMap<PictureId, String> = HashMap::new();
     for kind in Building::ALL {
         let what = format!("{tribe:?} {kind:?}");
         let mut info = BuildingInfo::new(kind, nation);
@@ -62,9 +62,10 @@ fn buildings(tribe: Tribe) {
         let house = c.ask(&what, |l, o| l.building(&info, Moment::default(), o));
         let part = house.list.iter().find(|p| !p.shadow).unwrap();
         // Numbers of buildings have gaps: each must still show its own picture.
-        let name = building_s4(kind, tribe).thing().or(building_s4(kind, Tribe::Roman).thing());
-        let known = first.entry(part.picture).or_insert(name.unwrap());
-        assert_eq!(Some(*known), name, "{what} looks like another building");
+        let thing = building_s4(kind, tribe).thing().or(building_s4(kind, Tribe::Roman).thing());
+        let name = thing.map_or_else(|| format!("{:?}", building_s4(kind, tribe)), str::to_owned);
+        let known = first.entry(part.picture).or_insert_with(|| name.clone());
+        assert_eq!(*known, name, "{what} looks like another building");
         let image = c.look.image(part.picture).unwrap();
         let b = picture::body(&image).unwrap().map(|v| v as f32 * part.scale);
         assert!(b[2] - b[0] <= width + 0.1 && b[3] - b[1] <= height + 0.1, "{what} is too large");
@@ -123,7 +124,7 @@ fn people(tribe: Tribe) {
             let goods = Good::ALL.into_iter().map(Some).chain([None]);
             for carrying in goods {
                 let pose = Pose::Walk { cycle: 0.4 };
-                let info = SettlerInfo { person, nation: Nation::Vikings, carrying, direction, pose, armored: false };
+                let info = SettlerInfo { person, nation: Nation::Vikings, carrying, direction, pose, armored: false, clothes: None, load: None };
                 let what = format!("{tribe:?} {info:?}");
                 c.ask(&what, |l, o| l.settler(&info, Moment::default(), o));
             }

@@ -23,9 +23,12 @@ use crate::search::Goal;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// After so many vain searches in a row a building reports that there is no
-/// work.
+/// After more vain searches in a row than this a building counts as one that
+/// cannot work.
 const VAIN_SEARCHES: u8 = 10;
+/// After so many of them it reports that there is no work: in the original 50
+/// seconds after the start for a woodcutter without a tree.
+const REPORT: u8 = 100;
 /// Rest after a vain search. JSettlers searches again at once.
 const SEARCH_PAUSE: u32 = 500;
 
@@ -179,9 +182,19 @@ pub(super) fn is_supplied(w: &World<'_>, id: MovableId, good: Good) -> bool {
     input(w, id, good).is_some_and(|p| w.stack_size(p, good) >= pieces_in(w, id, good))
 }
 
-/// There is room for what the worker will bring.
+/// There is room for what the worker will bring, and not enough of it yet.
 pub(super) fn has_room(good: Good) -> Node {
+    test(move |w, id| output(w, id, good).is_some_and(|p| is_open(w, id, p)) && !has_enough(w, id, good))
+}
+
+/// There is a place to put it down, whether it is wanted or not.
+pub(super) fn has_place(good: Good) -> Node {
     test(move |w, id| output(w, id, good).is_some_and(|p| is_open(w, id, p)))
+}
+
+/// The player does not want more of the good for now.
+pub(super) fn has_enough(w: &mut World<'_>, id: MovableId, good: Good) -> bool {
+    home(w, id).map(|b| b.door()).is_some_and(|door| w.has_enough(door, good))
 }
 
 /// There is enough for a piece of work.
@@ -289,19 +302,18 @@ pub(super) fn search(choice: Choice, goal: Goal) -> Node {
     select(vec![search_quietly(choice, goal), nothing_found(SEARCH_PAUSE)])
 }
 
-/// Counts a vain search, rests and fails.
+/// Counts a vain search, rests and fails. As long as there is nothing to do, the
+/// report comes again and again; whoever shows it to a player decides how often.
 pub(super) fn nothing_found(pause: u32) -> Node {
     seq(vec![
         act(|w, id| {
             let state = state_mut(w, id);
-            state.vain_searches = state.vain_searches.saturating_add(1);
-            if state.vain_searches != VAIN_SEARCHES + 1 {
-                return;
-            }
-            let Some(building) = state.building else { return };
-            if let Some(b) = w.s.buildings.get_mut(building)
-                && !std::mem::replace(&mut b.cannot_work, true)
-            {
+            let count = state.vain_searches.saturating_add(1);
+            state.vain_searches = if count < REPORT { count } else { VAIN_SEARCHES };
+            let Some(building) = state.building.filter(|_| count > VAIN_SEARCHES) else { return };
+            let Some(b) = w.s.buildings.get_mut(building) else { return };
+            b.cannot_work = true;
+            if count >= REPORT {
                 let (player, at) = (b.player, b.pos);
                 w.notify(Notice::NoWork { player, building, at });
             }
@@ -309,6 +321,15 @@ pub(super) fn nothing_found(pause: u32) -> Node {
         sleep(pause),
         fail(),
     ])
+}
+
+/// The worker got another area: it counts from the start again.
+pub(crate) fn forget_vain_searches(w: &mut World<'_>, id: MovableId) {
+    if let Some(m) = w.s.movables.get_mut(id)
+        && let Job::Worker(state) = &mut m.job
+    {
+        state.vain_searches = 0;
+    }
 }
 
 /// Does what the worker came for: plants, cuts.

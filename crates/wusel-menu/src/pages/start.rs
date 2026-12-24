@@ -40,20 +40,6 @@ impl Menu {
         if let Some(i) = main.first_mut() {
             i.first = true;
         }
-        let mut people: Vec<Item> = w
-            .people
-            .iter()
-            .map(|p| Item {
-                badge: (p.seat + 1).to_string().into(),
-                sign: Some(device(p.device)),
-                help: self.t("person-help").into(),
-                rank: Rank::Small,
-                ..Item::new(self.id(&format!("person:{}", p.seat)), &p.name)
-            })
-            .collect();
-        if w.can.people > 1 {
-            people.push(self.small("people", "people-add", Some(Sign::Plus)));
-        }
         let mut more = Vec::new();
         if can.lan || can.public || can.code {
             more.push(self.small("online", "online", Some(Sign::Globe)));
@@ -82,10 +68,10 @@ impl Menu {
         }
         let mut p = Page::new("start", "start", &self.t("name"))
             .with("main", Body::Items(Items::new("start-main", main)))
-            .with("people", self.small_items("start-people", people));
+            .with("people", Body::Party(self.party()));
         let news = match &w.update {
             Update::Ready(v) => Some(self.tw("news-update", &[("version", v)])),
-            _ if !w.news.is_empty() => Some(self.tw("news-new", &[("version", &w.version)])),
+            _ if w.news.iter().any(|n| n.new) => Some(self.tw("news-new", &[("version", &w.version)])),
             _ => None,
         };
         if let Some(n) = news {
@@ -101,10 +87,10 @@ impl Menu {
             return;
         }
         match name {
-            "continue" => self.out(Out::Continue),
+            "continue" => self.out_alone(ui, Out::Continue),
             "extra" => self.out(Out::Extra),
             "quit" => self.back(ui),
-            _ if name.starts_with("person:") => self.open(ui, "people"),
+            _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),
             _ => _ = self.follow(ui, e, name),
         }
     }

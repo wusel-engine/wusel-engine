@@ -371,8 +371,8 @@ impl Mind {
         let me = seat.player.saturating_sub(1);
         let level = seat.level.clamp(1, LEVELS.len() as u8);
         let old = memory.and_then(|m| bincode::deserialize(m).ok());
-        if let Some(Memory::V1(old)) = old
-            && old.counts.is_sound()
+        if let Some(Memory::V1(mut old)) = old
+            && old.counts.fits()
         {
             return Self { me, level, sees_all: seat.sees_all, fixes, ..old };
         }

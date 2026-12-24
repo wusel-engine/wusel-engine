@@ -43,6 +43,7 @@ use wusel_net::transport::{DynLink, Link, NetEvent, PeerId, Transport};
 use wusel_ui::draw::{Color, List, Pic, State};
 use wusel_ui::geom::Rect;
 use wusel_ui::node::{Field as Corners, Id, Mark as Disc, Plot, id};
+use wusel_ui::files::Change;
 use wusel_ui::render::Renderer;
 use wusel_ui::ui::{Event, Grip, Ui, What};
 
@@ -861,10 +862,18 @@ impl Choosing {
             let view = Rect::new(0.0, 0.0, s.area.w as f32, s.area.h as f32);
             all.push(State { dx: s.area.x as f32, dy: s.area.y as f32, clip: Some(view), ..State::default() });
             all.append(&list);
-            all.append(s.ui.paint(clock).list);
+            let mut page = s.ui.paint(clock).list.clone();
+            self.look.skin.alive(&mut page, clock, s.ui.calm);
+            all.append(&page);
             all.pop();
             for (pic, i) in s.ui.take_pictures() {
                 self.paint.set(d, q, pic, i.w, i.h, &i.rgba);
+            }
+            // (what one does not need another may still show)
+            for c in s.ui.take_large() {
+                if let Change::Set(pic, large) = c {
+                    self.paint.set_ready(d, q, pic, large);
+                }
             }
             s.ui.take_wanted();
         }

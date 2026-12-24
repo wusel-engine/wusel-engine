@@ -7,7 +7,8 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{self as choices, has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -18,11 +19,12 @@ use wusel_formats::gfx::player_color;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
-use wusel_s2::ground::Ground as _;
+use wusel_looks::guise::{self as looks, Guise};
 use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
 use wusel_play_s2::terrain::Terrain;
 use wusel_play_s2::{self as s2, Who, letters::Letters};
+use wusel_players::marks::Mark;
 use wusel_sound::speaker::{Settings as Levels, Speaker};
 use wusel_sound::{Game, music};
 use wusel_match::ai::Thought;
@@ -74,7 +76,7 @@ pub(crate) fn open(
         (own, _) => own.context("the files of Settlers II are missing")?,
     };
     let options = options(state);
-    let files = Files { s2: own, s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
+    let files = Files { s2: own, s3: files::folder(GameId::S3), s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let landscape = m.scenery().landscape();
     let terrain = match m.scenery().triangles(state.world.size().count()) {
@@ -91,7 +93,7 @@ pub(crate) fn open(
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut play::Table, gpu: &Gpu, state: &wusel_s2::State) {
-    table.set_options(gpu, state, options(state));
+    table.set_options(gpu, options(state));
 }
 
 impl Land for play::Table {
@@ -190,6 +192,7 @@ impl Screen {
     fn translate(&mut self, out: s2::Out) -> Option<Out> {
         Some(match out {
             s2::Out::Order { player, command } => Out::Order(player + 1, Order::S2(command)),
+            s2::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
             s2::Out::Say { seat, text, team } => {
                 if team {
                     // everybody would read it
@@ -254,6 +257,32 @@ impl Table for Screen {
         Some(&mut self.table.input.devices)
     }
 
+    fn spot(&self, seat: usize, at: (u16, u16)) -> Option<[f32; 2]> {
+        self.table.spot(seat, at)
+    }
+
+    fn node_at(&self, m: &Match, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        self.table.node_at(m.s2()?, seat, x, y)
+    }
+
+    fn touched(&self, seat: usize) -> bool {
+        self.table.touched(seat)
+    }
+
+    fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
+        self.table.mark(seat, marks);
+    }
+
+    fn signal(&mut self, seat: usize, text: &str, at: (u16, u16)) {
+        self.table.signal(seat, text, at);
+    }
+
+    fn signal_sound(&mut self, kind: wusel_sound::signal::Kind) {
+        if let Some(speaker) = self.speaker.as_mut().filter(|_| may_sound()) {
+            speaker.signal(kind);
+        }
+    }
+
     fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
     }
@@ -264,6 +293,10 @@ impl Table for Screen {
 
     fn keep_to(&mut self, area: [u32; 4]) {
         self.table.keep_to(area);
+    }
+
+    fn read_keys(&mut self) {
+        self.table.set_controls(crate::home::controls::read());
     }
 
     fn attach(&mut self, music: bool, others: bool) {
@@ -355,7 +388,7 @@ impl Table for Screen {
         }
     }
 
-    fn finish(&mut self, gpu: &Gpu) {
+    fn finish(&mut self, gpu: &Gpu, _: &Match) {
         self.table.finish_looks(gpu);
     }
 
@@ -473,10 +506,13 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
+    Who { name, color: color(m, player), ping: None }
+}
+
+pub(super) fn color(m: &Match, player: u8) -> [u8; 3] {
     let n = usize::from(m.color(player));
     let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
-    let color = own.map_or_else(|| player_color(n), |c| c.1);
-    Who { name, color, ping: None }
+    own.map_or_else(|| player_color(n), |c| c.1)
 }
 
 /// Settlers II knows three languages.
@@ -500,12 +536,41 @@ fn catalog_language() -> wusel_catalog::Language {
     }
 }
 
+/// Who shows a people, by the value of its option.
+pub(super) fn guise(key: &str) -> Option<Guise> {
+    let (game, number) = choices::find(key)?.people(value(key))?;
+    let game = match game {
+        choices::Game::S4 => looks::Game::Four,
+        choices::Game::S3 => looks::Game::Three,
+        _ => looks::Game::Two,
+    };
+    Guise::all().filter(|g| g.game() == game).nth(number.into())
+}
+
+/// Whose pictures each group of things has, in the order of `wusel_view_s2::look::Group::ALL`;
+/// marks belong to the interface.
+pub(super) fn styles() -> [Style; 6] {
+    let style = |key: &str| match value(key) {
+        1 => Style::SettlersFour,
+        2 => Style::SettlersThree,
+        3 => Style::SettlersTwo,
+        _ => Style::Original,
+    };
+    [
+        style("look_buildings"),
+        style("look_settlers"),
+        style("look_goods"),
+        style("look_nature"),
+        style("look_ground"),
+        Style::Original,
+    ]
+}
+
 /// What the active preset says about the picture and the interface.
 fn options(state: &wusel_s2::State) -> s2::Options {
     let comfort = on("window_comfort");
     let rules = &state.settings.options;
     let ui = if comfort { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
-    let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersTwo };
     s2::Options {
         // what the rules allow has its buttons
         ui: wusel_ui_s2::Options {
@@ -515,23 +580,16 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             soldier_health: on("soldier_health"),
             ranges: on("building_ranges"),
             thoughts: on("computer_thoughts"),
-            // (Settlers I has only its own)
-            look_switch: may_switch_pictures() && !state.world.land.steep(),
+            look_switch: may_switch_pictures(),
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             ..ui
         },
         language: language(),
-        // in the order of `wusel_view_s2::look::Group::ALL`; marks belong to
-        // the interface
-        styles: [
-            style("look_buildings"),
-            style("look_settlers"),
-            style("look_goods"),
-            style("look_nature"),
-            style("look_ground"),
-            Style::SettlersTwo,
-        ],
+        styles: styles(),
+        // in the order of the nations' numbers
+        guises: ["look_romans", "look_vikings", "look_japanese", "look_nubians"].map(guise),
+        first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         soft_fog: on("soft_fog"),

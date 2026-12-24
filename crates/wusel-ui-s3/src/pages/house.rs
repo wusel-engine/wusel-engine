@@ -4,14 +4,15 @@
 
 //! The page of a selected building.
 
-use super::{CHOSEN, Ctx, Mode, Page, goods::counted};
+use super::{CHOSEN, Ctx, Mode, Page, goods::{counted, target_row}};
 use crate::{
-    game::{Action, Garrison, Good, HouseInfo, Inside, Place, Product, Selection, Setting, Settler, Shipyard, Trade, UNLIMITED, Work},
+    game::{Action, Garrison, Good, HouseInfo, Inside, Place, Product, Selection, Setting, Settler, Shipyard, Trade, UNLIMITED, Why, Work},
     geom::{Rect, rect},
     item::{Act, Item, Kind, button, text, title, words},
     kinds::{Arm, GOODS, House, machine},
     layout::Sheet,
     look::{Pic, Thing},
+    words::{Word, good_name},
 };
 use wusel_formats_s3::contents::{Building, PictureRef, ui};
 
@@ -20,7 +21,15 @@ fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
     let color = cx.color();
     let usual: Vec<_> = h.house.pictures(h.people).into_iter().map(|p| Pic::Colored(p, color)).collect();
     let thing = Thing::House(h.house.0, h.people, color);
-    let Some(look) = cx.game.lent(thing) else { return Kind::House { pics: usual } };
+    let look = match cx.game.lent(thing) {
+        Some(look) => look,
+        // The people of the game itself never had it, but it stands on the map.
+        None if usual.is_empty() => 0,
+        None => return Kind::House { pics: usual },
+    };
+    if usual.is_empty() {
+        return Kind::House { pics: vec![Pic::Lent { look, thing, w: 130, h: 112 }] };
+    }
     // As large as the usual picture.
     let all = usual.iter().fold(Rect::default(), |all, pic| {
         let s = cx.look.size(*pic);
@@ -109,7 +118,7 @@ fn buttons(cx: &Ctx, s: &mut Sheet, h: &HouseInfo) {
     let narrow = matches!(h.inside, Inside::Trade(_) | Inside::Soldiers(_));
     if cx.options.next_building && !narrow {
         let act = Act::Game(Action::NextBuilding(h.id));
-        g.add(button(at(103), cx.gui(222), cx.word(crate::words::Word::NextBuilding), act));
+        g.add(button(at(103), cx.gui(222), cx.word(Word::NextBuilding), act));
     }
     g.add(button(at(131), cx.gui(198), cx.t(if site { 87 } else { 88 }), Act::Show(Page::Crush)));
 }
@@ -143,12 +152,20 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
                 let pics = [machine.normal, machine.active].map(|pic| cx.machine_pic(pic, h.people, h.guest));
                 let tip = h.guest.map_or(cx.t(tip), |g| g.machine(cx.look.language));
                 let first = (pics, *makes, tip, Product::Machine);
-                let pics = [ammunition.normal, ammunition.active].map(|pic| cx.pic(pic));
+                let pics = [false, true].map(|on| cx.ammunition_pic(ammunition, h.people, h.guest, on));
                 let second = (pics, *ammo, cx.t(165), Product::Ammunition);
                 let loads = h.guest.is_none_or(|g| g.has_ammunition());
                 products(cx, s, h, &[first, second][..1 + loads as usize], true);
             }
             _ => {}
+        }
+        if let Some(note) = note(cx, h).filter(|_| cx.options.reasons) {
+            let at = if shift { rect(0, 204, 157, 32) } else { rect(0, 28, 157, 32) };
+            s.group(at.x, at.y, at.w, at.h).add(text(rect(2, 0, at.w - 4, at.h), note).wrap());
+        }
+        if let Some((good, _)) = h.makes {
+            let y = if matches!(inside, Inside::Mine { .. }) { 189 } else { 213 };
+            target_row(cx, s, y, Some(h.id), good);
         }
     }
     if h.goods.is_empty() {
@@ -164,6 +181,35 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
             g.add(item);
         });
     }
+}
+
+/// Why nobody works here, or how the last pieces of work went.
+fn note(cx: &Ctx, h: &HouseInfo) -> Option<String> {
+    let Some(why) = &h.why else {
+        let [made, nothing] = h.runs?;
+        let words = cx.word(Word::LastRuns);
+        return Some(words.replace("{a}", &made.to_string()).replace("{b}", &nothing.to_string()));
+    };
+    let list = |word: Word, goods: &[Good]| {
+        let names: Vec<_> = goods.iter().map(|&g| good_name(g, cx.look.language)).collect();
+        format!("{}: {}", cx.word(word), names.join(", "))
+    };
+    let word = match why {
+        Why::NoTool(tool) => return Some(list(Word::NoTool, &[*tool])),
+        Why::NoGoods(goods) => return Some(list(Word::Missing, goods)),
+        Why::Stopped => Word::Stopped,
+        Why::NoWorker => Word::NoWorker,
+        Why::NoCarrier => Word::NoCarrier,
+        Why::Hungry => Word::NoFood,
+        Why::NoRoom => Word::StoreFull,
+        Why::Enough => Word::TargetReached,
+        Why::NothingFound => Word::NothingInArea,
+        Why::Empty => Word::NothingLeft,
+        Why::NoOrders => Word::NoOrders,
+        Why::Growing => Word::AnimalsGrow,
+        Why::NoPatients => Word::NobodyHurt,
+    };
+    Some(cx.word(word).to_string())
 }
 
 /// Buttons for off and on, whether it is on, the hint.

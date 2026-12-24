@@ -19,8 +19,10 @@
 //! assert!(person(Job::Hunter, Tribe::S4Romans).is_none()); // that game has its own
 //! ```
 
-use crate::{Pixels, decode, people_table};
-use std::sync::OnceLock;
+use crate::people_table;
+use crate::sheet::Sheet;
+
+pub use crate::sheet::{Cut, Frame};
 
 /// Whose people a figure stands among. A picture pixel is one of that game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -95,6 +97,15 @@ pub enum Job {
     /// The fighter only this tribe has, rank 1 to 3.
     Special(u8),
     Warship,
+    /// Explores where nobody has been. Only The Settlers II has him, as the following.
+    Scout,
+    /// A soldier of the fourth of five ranks.
+    Officer,
+    /// In his boat; what he carries lies before him, towards the bow.
+    Rower,
+    /// The machine of an emplacement, see [`crate::Kind::Catapult`]. It stands ([`Move::Walk`], one picture)
+    /// and throws.
+    Catapult,
 }
 
 /// What somebody carries.
@@ -138,36 +149,22 @@ pub enum Move {
     Plant,
     Fight,
     Heal,
+    /// Is hit, falls and lies there: from the first frame to the last, which stays.
+    Die,
     /// 16 sides instead of six directions, frame 0 empty, 1 loaded.
     Turn,
     /// While it is made: one picture.
     Built,
+    /// Of a [`Job::Rower`], frame by frame like [`Move::Walk`]: only what is nearer to the viewer than a load
+    /// when he rows to the north, to be drawn over it.
+    Over,
 }
 
-/// One picture and the pixel (from its top left corner) that lies on the point of the figure.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cut {
-    pub pixels: Pixels,
-    pub origin: [i32; 2],
-}
-
-/// The layers of one frame, to be drawn in this order. An empty layer has no pixels.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame {
-    /// Only its alpha counts.
-    pub shadow: Cut,
-    /// Grey, for [`Tribe::dye`].
-    pub player: Cut,
-    pub body: Cut,
-}
-
-/// One move, seen from all sides.
+/// One move, seen from all sides: the rows are six directions, east, south-east, south-west, west,
+/// north-west, north-east. [`Move::Turn`] has 16, clockwise from the east.
 pub struct Act {
     pub what: Move,
-    file: &'static [u8],
-    cells: [u8; 2],
-    origin: [i32; 2],
-    sheet: OnceLock<Pixels>,
+    sheet: Sheet,
 }
 
 impl Act {
@@ -177,63 +174,20 @@ impl Act {
         cells: [u8; 2],
         origin: [i32; 2],
     ) -> Self {
-        Self { what, file, cells, origin, sheet: OnceLock::new() }
+        Self { what, sheet: Sheet::new(file, cells, origin) }
     }
 
-    /// Six: east, south-east, south-west, west, north-west, north-east.
-    /// [`Move::Turn`] has 16, clockwise from the east.
     pub const fn rows(&self) -> usize {
-        self.cells[0] as usize
+        self.sheet.rows()
     }
 
     pub const fn frames(&self) -> usize {
-        self.cells[1] as usize
+        self.sheet.frames()
     }
 
-    /// Takes a frame out of the sheet, which is decoded when it is first needed. Numbers beyond
-    /// the last one start over.
+    /// See [`Sheet::frame`].
     pub fn frame(&self, row: usize, frame: usize) -> Frame {
-        let sheet = self
-            .sheet
-            .get_or_init(|| decode(self.file).unwrap_or(Pixels { width: 0, height: 0, rgba: Vec::new() }));
-        let (w, h) = (sheet.width as usize / self.frames(), sheet.height as usize / self.rows());
-        let (x0, y0) = (frame % self.frames() * w, row % self.rows() * h);
-        let pixel = |x: usize, y: usize| -> [u8; 4] {
-            let i = ((y0 + y) * sheet.width as usize + x0 + x) * 4;
-            [sheet.rgba[i], sheet.rgba[i + 1], sheet.rgba[i + 2], sheet.rgba[i + 3]]
-        };
-        let cut = |wanted: fn(u8) -> bool, solid: bool| {
-            let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
-            for y in 0..h {
-                for x in 0..w {
-                    if wanted(pixel(x, y)[3]) {
-                        (left, top) = (left.min(x), top.min(y));
-                        (right, bottom) = (right.max(x + 1), bottom.max(y + 1));
-                    }
-                }
-            }
-            let mut out = Cut {
-                pixels: Pixels {
-                    width: right.saturating_sub(left) as u32,
-                    height: bottom.saturating_sub(top) as u32,
-                    rgba: Vec::new(),
-                },
-                origin: [self.origin[0] - left as i32, self.origin[1] - top as i32],
-            };
-            for y in top..bottom {
-                for x in left..right {
-                    let [r, g, b, a] = pixel(x, y);
-                    let a = if !wanted(a) { 0 } else if solid { 255 } else { a };
-                    out.pixels.rgba.extend(if a == 0 { [0; 4] } else { [r, g, b, a] });
-                }
-            }
-            out
-        };
-        Frame {
-            shadow: cut(|a| a > 0 && a < 254, false),
-            player: cut(|a| a == 254, true),
-            body: cut(|a| a == 255, true),
-        }
+        self.sheet.frame(row, frame)
     }
 }
 
@@ -298,10 +252,14 @@ mod tests {
                             assert_eq!(c.pixels.rgba.len(), size as usize, "{what}");
                         }
                         let (body, [x, y]) = (&f.body.pixels, f.body.origin);
-                        assert!(body.width > 5 && body.height > 10, "{what}: {body:?}");
-                        // The point lies at the feet.
+                        assert!(body.width > 5 && body.height > 9, "{what}: {body:?}");
+                        // The point lies at the feet. (Who falls may do so towards the viewer. In a
+                        // boat it is the middle of the boat, which reaches further down.)
                         assert!(x > -20 && x < body.width as i32 + 20, "{what}: {x}");
-                        assert!(y * 2 > body.height as i32 && y <= body.height as i32 + 12, "{what}: {y}");
+                        let falls = a.what == Move::Die && frame > 0;
+                        let part = if p.job == Job::Rower { 3 } else { 2 };
+                        assert!(y * part > body.height as i32 || falls && y > -20, "{what}: {y}");
+                        assert!(y <= body.height as i32 + 12, "{what}: {y}");
                         assert!(f.shadow.pixels.rgba.chunks(4).all(|c| c[3] == 0 || c[3] == p.tribe.shadow()), "{what}");
                         assert!(f.player.pixels.rgba.chunks(4).all(|c| c[0] == c[1] && c[1] == c[2]), "{what}");
                         dyed |= f.player.pixels.width > 1;
@@ -309,6 +267,24 @@ mod tests {
                 }
                 assert!(dyed, "{:?} {:?} {:?}: no player's colour", p.job, p.tribe, a.what);
             }
+        }
+    }
+
+    /// Fighters of ours fall: at the end they lie lower than they stood. (Who falls away from the
+    /// viewer reaches nearly as far up in the picture as before.)
+    #[test]
+    fn every_fighter_can_die() {
+        let of_ours = |p: &&Person| matches!(p.job, Job::Special(_) | Job::Leader | Job::Pikeman(_));
+        let fighters: Vec<_> = all().iter().filter(of_ours).collect();
+        assert_eq!(fighters.len(), 4 * 3 + 4 + 4 * 3);
+        for p in fighters {
+            let who = format!("{:?} {:?}", p.job, p.tribe);
+            let die = p.act(Move::Die).unwrap_or_else(|| panic!("{who} cannot die"));
+            assert!(die.rows() == 6 && die.frames() >= 8, "{who}");
+            let tops = |frame| [0, 1, 2, 3, 4, 5].map(|row| die.frame(row, frame).body.origin[1]);
+            let (stood, lies) = (tops(0), tops(die.frames() - 1));
+            assert!(stood.iter().zip(lies).all(|(a, b)| b <= *a), "{who}: {stood:?}, then {lies:?}");
+            assert!(lies.iter().sum::<i32>() * 4 < stood.iter().sum::<i32>() * 3, "{who}: {stood:?}, then {lies:?}");
         }
     }
 

@@ -12,7 +12,7 @@ use super::expand::{FEW_STONES, SOME_STONES};
 use super::food::FIRST_FARMS;
 use crate::jsettlers::explore::Explorers;
 use crate::jsettlers::home::Census;
-use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools};
+use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools, wants_stone_mine};
 use crate::jsettlers::sites::Finder;
 use crate::jsettlers::{Fixes, Scene, build};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,8 @@ const EXHAUSTED: u32 = 180_000;
 /// So often it is sent somewhere else before. Lumberjacks go on, for trees grow again.
 const MOVES: u32 = 3;
 const NEXT_MOVE: u32 = 60_000;
+/// Whoever was sent somewhere else and does nothing for so long finds nothing there either.
+const IN_VAIN: u32 = 30_000;
 /// With so much material to spare there may be one more site, and those who make it are enough.
 const PLENTY: i64 = 8;
 /// Goods that make a store worth its price, and what one can hold.
@@ -155,7 +157,7 @@ fn waits_for_worker(b: &Building) -> bool {
 }
 
 fn mines(c: &Census) -> u32 {
-    [CoalMine, IronMine, GoldMine, GemsMine].iter().map(|&mine| c.all[mine]).sum()
+    [CoalMine, IronMine, GoldMine, GemsMine, StoneMine].iter().map(|&mine| c.all[mine]).sum()
 }
 
 /// A farm feeds more than one mine if its corn is not wasted, and each brewery needs one, too.
@@ -174,16 +176,32 @@ fn is_coming(c: &Census, kind: BuildingKind) -> bool {
     c.all[kind] > c.finished[kind] || c.of(kind).any(waits_for_worker)
 }
 
-/// There are some, but none of them finds anything to work on.
-fn is_used_up(c: &Census, kind: BuildingKind) -> bool {
-    c.all[kind] > 0 && c.of(kind).all(|b| b.is_finished() && b.cannot_work)
+/// Somebody who was sent to another place of work sits at home.
+fn sits_around(s: &Scene, b: &Building) -> bool {
+    matches!(s.v.reader().why_idle(b.id), Some(Idle::NothingFound))
 }
 
 impl Mind {
+    /// It has nothing left to work on. The rules say so (`cannot_work`) once; when there is nothing
+    /// at the next place of work either, they say no more, and only its worker shows it.
+    fn finds_nothing(&self, s: &Scene, b: &Building) -> bool {
+        let is_in_vain = |&since: &u32| s.v.now() >= since + IN_VAIN;
+        b.cannot_work || (self.books.moves.contains_key(&b.id) && self.books.idle.get(&b.id).is_some_and(is_in_vain))
+    }
+
+    /// There are some, but none of them finds anything to work on.
+    fn is_used_up(&self, s: &Scene, kind: BuildingKind) -> bool {
+        s.census.all[kind] > 0 && s.census.of(kind).all(|b| b.is_finished() && self.finds_nothing(s, b))
+    }
+
+    /// Stonecutters who have work, and those who are to come.
+    fn stonecutters(&self, s: &Scene) -> usize {
+        s.census.of(Stonecutter).filter(|b| !b.is_finished() || !self.finds_nothing(s, b)).count()
+    }
+
     /// There will be no more stones from the own land.
     pub(super) fn is_out_of_stones(&self, s: &Scene) -> bool {
-        let works = s.census.of(Stonecutter).any(|b| !b.is_finished() || !b.cannot_work);
-        !works && (s.home.lacks_stones() || self.books.no_stones)
+        self.stonecutters(s) == 0 && (s.home.lacks_stones() || self.books.no_stones)
     }
 
     /// The next kinds of buildings, the most urgent first. The first one that finds a place is
@@ -197,7 +215,11 @@ impl Mind {
         let houses = self.houses(s);
         self.books.wants_house = houses.first().copied();
         // without these the sites there are would wait for ever
-        let mut wishes: Vec<BuildingKind> = BASIC[..3].iter().copied().filter(|&kind| is_used_up(c, kind)).collect();
+        let mut wishes: Vec<BuildingKind> = BASIC[..3].iter().copied().filter(|&kind| self.is_used_up(s, kind)).collect();
+        // (it waits for nothing it cannot pay: the stones it needs may be the last ones)
+        if wants_stone_mine(s) && self.can_afford(s, StoneMine) {
+            wishes.push(StoneMine);
+        }
         let (fewest, most) = self.level().sites;
         let more = if self.level().window > 0 { budget(s).into_iter().min().unwrap_or(0).max(0) / PLENTY } else { 0 };
         if sites(c) >= self.character.sites.clamp(fewest, most) + more as u32 {
@@ -271,10 +293,7 @@ impl Mind {
                 let grows = c.all[Forester] * LUMBERJACKS_EACH >= count;
                 count < 3 || grows || s.home.trees.len() >= FEWEST_TREES * count as usize
             }
-            Stonecutter => {
-                let working = c.of(Stonecutter).filter(|b| !b.is_finished() || !b.cannot_work).count();
-                working * STONES_EACH < s.home.stones.len()
-            }
+            Stonecutter => self.stonecutters(s) * STONES_EACH < s.home.stones.len(),
             _ => true,
         };
         if is_useful && !has_tool(s, kind) {
@@ -387,11 +406,11 @@ impl Mind {
     pub(super) fn put_aside(&self, s: &Scene, kind: BuildingKind) -> [i64; 2] {
         let c = s.census;
         let is_first = c.all[kind] == 0 && matches!(kind, Lumberjack | Sawmill);
-        if kind == Stonecutter || is_first || is_used_up(c, kind) {
+        if matches!(kind, Stonecutter | StoneMine) || is_first || self.is_used_up(s, kind) {
             return [0; 2];
         }
         let is_basic = matches!(kind, Lumberjack | Sawmill | Toolsmith);
-        let has_stones = s.home.stones.len() >= FEW_STONES && c.of(Stonecutter).any(|b| b.is_occupied() && !b.cannot_work);
+        let has_stones = s.home.stones.len() >= FEW_STONES && c.of(Stonecutter).any(|b| b.is_occupied() && !self.finds_nothing(s, b));
         let keeps_one = if is_basic { c.all[Stonecutter] == 0 } else { !has_stones };
         let towers = match s.home.stones.len() {
             _ if kind == Tower => 0,
@@ -421,7 +440,7 @@ impl Mind {
     /// The material there is too little of for a building.
     fn lacks(&self, s: &Scene, kind: BuildingKind) -> [bool; 2] {
         let (cost, keep) = (cost(s, kind), self.put_aside(s, kind));
-        let is_first = matches!(kind, Lumberjack | Sawmill | Stonecutter) && is_used_up(s.census, kind);
+        let is_first = matches!(kind, Lumberjack | Sawmill | Stonecutter) && self.is_used_up(s, kind);
         // nobody else gets any before
         let spare = if is_first { MATERIAL.map(|good| i64::from(s.census.offered(good))) } else { budget(s) };
         // when there is no room for more, waiting does not help
@@ -474,12 +493,10 @@ impl Mind {
     /// What needs no more than a look every ten seconds.
     pub(super) fn tidy(&mut self, s: &Scene, commands: &mut Vec<Command>) {
         self.stop_foresters(s, commands);
-        self.books.no_stones = {
-            let works = s.census.of(Stonecutter).any(|b| !b.is_finished() || !b.cannot_work);
-            !works && finder(s).find(Stonecutter).is_none()
-        };
+        self.books.no_stones = self.stonecutters(s) == 0 && finder(s).find(Stonecutter).is_none();
         let command = self.give_back(s).or_else(|| self.tear_down(s));
         commands.extend(command);
+        // (sparing iron here was tried: no more soldiers in ten matches)
         build::limit_builders(s, false, commands);
         build::hurry(s, commands);
         let mut tools = Vec::new();
@@ -521,23 +538,30 @@ impl Mind {
     }
 
     /// What to take down when all stones are gone and nobody cuts any more: half of what is in it
-    /// comes back, for the next stonecutter. A site first, then a house, for its people stay.
+    /// comes back, for the next stonecutter, who may be waiting for the last ones at his site. An
+    /// empty stone pit first, then a site, then a house, for its people stay.
     fn give_back(&self, s: &Scene) -> Option<Command> {
         let c = s.census;
         let is_stuck = c.finished[Sawmill] > 0 && !self.books.no_stones && !s.home.lacks_stones();
-        let works = c.of(Stonecutter).any(|b| !b.is_finished() || !b.cannot_work);
-        if !is_stuck || works || i64::from(c.offered(Good::Stone)) >= cost(s, Stonecutter)[1] {
+        let works = c.of(Stonecutter).any(|b| b.is_finished() && !self.finds_nothing(s, b));
+        let needs = match c.of(Stonecutter).find(|b| !b.is_finished()) {
+            Some(site) => i64::from(build::missing(s, site)[1]),
+            None => cost(s, Stonecutter)[1],
+        };
+        if !is_stuck || works || i64::from(c.offered(Good::Stone)) >= needs {
             return None;
         }
         let there = |b: &Building| cost(s, b.kind)[1] - i64::from(build::missing(s, b)[1]);
         let is_house = |b: &Building| matches!(b.part, Part::Residence(_));
         let rank = |b: &Building| match b.kind {
+            Stonecutter if b.is_finished() => 4,
+            Stonecutter => 0,
             _ if !b.is_finished() => 3,
             _ if is_house(b) => 2,
             Lumberjack if c.finished[Lumberjack] > 1 => 1,
             _ => 0,
         };
-        let useful = c.buildings.iter().filter(|b| b.kind != Stonecutter && there(b) >= 2 && rank(b) > 0);
+        let useful = c.buildings.iter().filter(|b| there(b) >= 2 && rank(b) > 0);
         let best = useful.max_by_key(|b| (rank(b), there(b), std::cmp::Reverse(b.id)));
         best.map(|b| Command::DestroyBuilding { building: b.id })
     }
@@ -548,7 +572,8 @@ impl Mind {
         let is_digger = |b: &Building| matches!(b.kind, Stonecutter | Fisher | Lumberjack) || b.kind.is_mine();
         let mut idle = BTreeMap::new();
         for b in c.buildings.iter().filter(|b| b.is_finished() && is_digger(b)) {
-            if b.cannot_work || (b.kind == Fisher && fishes_in_vain(&self.catches, b, now)) {
+            let is_idle = b.cannot_work || (self.books.moves.contains_key(&b.id) && sits_around(s, b));
+            if is_idle || (b.kind == Fisher && fishes_in_vain(&self.catches, b, now)) {
                 idle.insert(b.id, self.books.idle.get(&b.id).copied().unwrap_or(now));
             }
         }
@@ -557,7 +582,8 @@ impl Mind {
         for b in c.buildings.iter().filter(|b| self.books.idle.contains_key(&b.id)) {
             // first to where there is more
             let (times, last) = self.books.moves.get(&b.id).copied().unwrap_or_default();
-            if (times >= MOVES && b.kind != Lumberjack) || (times > 0 && now < last + NEXT_MOVE) {
+            let is_sure = self.finds_nothing(s, b) || (b.kind == Fisher && fishes_in_vain(&self.catches, b, now));
+            if !is_sure || (times >= MOVES && b.kind != Lumberjack) || (times > 0 && now < last + NEXT_MOVE) {
                 continue;
             }
             let radius = radius(s, b.kind);
@@ -570,6 +596,7 @@ impl Mind {
             };
             if let Some(center) = center {
                 self.books.moves.insert(b.id, (times + 1, now));
+                self.books.idle.remove(&b.id);
                 return Some(Command::SetWorkCenter { building: b.id, center });
             }
         }

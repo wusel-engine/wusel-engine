@@ -16,6 +16,7 @@ use crate::out::Out;
 use crate::pages;
 use crate::window::{Seen, Window};
 use std::collections::{HashMap, HashSet};
+use wusel_formats_wl::model::BuildingId;
 use wusel_formats_wl::po::Texts;
 use wusel_gpu::layout::Area;
 use wusel_input::action::{Action as Do, Context};
@@ -199,6 +200,10 @@ pub struct Place {
     pub first: Option<u32>,
     /// The place whose window was open last, for new observation windows.
     chosen: Option<Pt>,
+    /// The place somebody has shown last, until they went there.
+    pub signal: Option<Pt>,
+    /// The building that was placed last.
+    placed: Option<BuildingId>,
 }
 
 /// What a seat's functions need besides the seat.
@@ -255,6 +260,8 @@ impl Place {
             extent: Some(a.land.extent()),
             first: None,
             chosen: None,
+            signal: None,
+            placed: None,
         }
     }
 
@@ -511,6 +518,7 @@ impl Place {
                 from.into_iter().for_each(|id| self.close(id));
             }
             Act::Build(at, kind) => {
+                self.placed = Some(kind);
                 self.order(Order::Build { at, kind });
                 let flag = a.state.ground.next(at, Dir::SE);
                 self.follow_up(a, flag);
@@ -582,6 +590,7 @@ impl Place {
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
             Act::Settings => self.out.push(Out::Settings),
+            Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
         }
     }
@@ -774,7 +783,7 @@ impl Place {
     }
 
     /// The window under a point of the view, and that point in its content.
-    fn hit(&self, p: [f32; 2]) -> Option<(&Seen, [f32; 2])> {
+    pub fn hit(&self, p: [f32; 2]) -> Option<(&Seen, [f32; 2])> {
         let ui = p.map(|v| v / self.k);
         let s = self.seen.iter().rev().find(|s| holds(s.rect, ui)).or(self.bar.as_ref().filter(|b| holds(b.rect, ui)))?;
         Some((s, Frame { at: s.inner, k: s.k }.local(ui)))
@@ -1176,6 +1185,36 @@ impl Place {
         }
     }
 
+    /// The building whose window is open, and all of its kind and owner.
+    fn alike(&self, state: &State) -> Option<(Id, Vec<Id>)> {
+        let open = self.windows.iter().rev().find_map(|w| if let Topic::Building(id) = w.topic { Some(id) } else { None })?;
+        let (kind, owner) = (state.as_building(open)?.kind, state.owner(open));
+        let same = |id: &Id| state.as_building(*id).is_some_and(|b| b.kind == kind) && state.owner(*id) == owner;
+        Some((open, state.things().map(|(id, _)| id).filter(same).collect()))
+    }
+
+    /// From the open window of a building to that of another one of its kind.
+    fn next_building(&mut self, a: Around, back: bool) {
+        let Some((open, all)) = self.alike(a.state) else { return };
+        let here = all.iter().position(|id| *id == open).unwrap_or(0);
+        let next = all[(here + if back { all.len() - 1 } else { 1 }) % all.len()];
+        let Some(at) = a.state.as_building(next).map(|b| b.at).filter(|_| next != open) else { return };
+        let window = self.windows.iter().find(|w| w.topic == Topic::Building(open)).map(|w| w.id);
+        window.into_iter().for_each(|id| self.close(id));
+        self.eye.jump(a.land, at);
+        self.show(a, Topic::Building(next));
+    }
+
+    /// The building whose window is open stops or goes on, or all of its kind do the same.
+    fn stop_work(&mut self, a: Around, every: bool) {
+        let Some((open, all)) = self.alike(a.state) else { return };
+        let stopped = |id: Id| Some(a.state.as_building(id)?.production()?.stopped);
+        let Some(now) = stopped(open).filter(|_| self.rules(a.state) == Some(a.state.owner(open))) else { return };
+        for building in all.into_iter().filter(|id| (every || *id == open) && stopped(*id) == Some(now)) {
+            self.order(Order::Stop { building, on: !now });
+        }
+    }
+
     fn key(&mut self, a: Around, action: Do) {
         if let Some(id) = guide::waits(self, a.state) {
             // (nothing else happens before it is read)
@@ -1195,6 +1234,21 @@ impl Place {
             Do::Slower if !a.mode.network => return self.act(a, None, Act::Slower),
             Do::NormalSpeed if !a.mode.network => return self.out.push(Out::Speed(1.0)),
             Do::ZoomReset => return self.act(a, None, Act::ZoomReset),
+            Do::Ping | Do::PingAttack | Do::PingDefend => {
+                if let Some(player) = self.seat.player.filter(|_| self.hit(self.local()).is_none()) {
+                    let at = self.node(a.land);
+                    self.out.push(Out::Signal { player, what: action, at: (at.x, at.y) });
+                }
+                return;
+            }
+            Do::NextOfKind | Do::PreviousOfKind => return self.next_building(a, action == Do::PreviousOfKind),
+            Do::StopWork | Do::StopWorkOfKind => return self.stop_work(a, action == Do::StopWorkOfKind),
+            Do::RepeatBuilding => {
+                if let Some(kind) = self.placed.filter(|_| self.hit(self.local()).is_none()) {
+                    self.order(Order::Build { at: self.node(a.land), kind });
+                }
+                return;
+            }
             Do::GoHome => {
                 let home = home(a.state, self.seat.player);
                 return home.into_iter().for_each(|p| self.eye.jump(a.land, p));
@@ -1205,6 +1259,7 @@ impl Place {
             Do::GoodsMenu => Topic::Stock,
             Do::Statistics => Topic::Statistics,
             Do::QuickSave => return self.out.push(Out::Save),
+            Do::SwitchLook if !a.options.look_switch.is_empty() => return self.out.push(Out::SwitchLook),
             Do::QuickLoad if !a.mode.network => return self.out.push(Out::Load),
             other => match a.keys.own(other) {
                 Some(Own::LastPlace) => return self.eye.back(),
@@ -1222,7 +1277,7 @@ impl Place {
                 Some(Own::NewsPlace) => {
                     let all = self.seat.player.map(|p| &a.state.players[usize::from(p)].messages);
                     let last = all.and_then(|m| m.iter().rev().find_map(|m| m.at));
-                    return last.into_iter().for_each(|p| self.eye.jump(a.land, p));
+                    return self.signal.take().or(last).into_iter().for_each(|p| self.eye.jump(a.land, p));
                 }
                 None => return,
             },

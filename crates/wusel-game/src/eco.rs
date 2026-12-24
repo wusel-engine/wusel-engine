@@ -230,7 +230,7 @@ impl Game {
     }
 
     /// Idle, free carriers of a player: (offer rank, id, position).
-    fn free_carriers(&self, player: u8) -> Vec<((u32, u32), Id, Pos)> {
+    pub(crate) fn free_carriers(&self, player: u8) -> Vec<((u32, u32), Id, Pos)> {
         self.entities
             .of(player)
             .filter_map(|e| match &e.kind {

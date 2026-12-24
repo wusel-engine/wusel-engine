@@ -8,6 +8,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
+use wusel_match::setup::Tribe;
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -84,19 +85,43 @@ impl Menu {
 
     pub(crate) fn option_entry(&self, o: &Opt, value: i32) -> Entry {
         let control = match &o.kind {
+            // (a list with pictures opens)
+            OptKind::Choice(_) if !o.peoples.is_empty() => Value::Press(self.value_name(o, value).into()),
             OptKind::Switch => Value::Switch(value != 0),
             OptKind::Choice(all) => Value::Choice { names: all.iter().map(|c| self.text(&c.text).into()).collect(), at: value.max(0) as usize },
             OptKind::Amount { from, to, step, unit } => {
                 Value::Slider { v: value as f32, from: *from as f32, to: *to as f32, step: (*step).max(1) as f32, unit: unit.as_str().into() }
             }
         };
+        // (some choices have more to say about each of them)
+        let about = match &o.kind {
+            OptKind::Choice(all) => all.get(value.max(0) as usize).and_then(|c| match &c.text {
+                Text::Key(k) => self.maybe(&format!("{k}-help")),
+                Text::Is(_) => None,
+            }),
+            _ => None,
+        };
+        let help = [about, Some(self.option_help(o))].into_iter().flatten().collect::<Vec<_>>().join(" ");
         let base = self.world.presets.get(self.world.preset).map_or(2, |p| p.base);
         let fixed = o.presets.is_some() && self.world.preset_fixed.is_some();
         Entry {
             changed: o.presets.is_some_and(|p| p[base.min(2)] != value),
             off: o.off.is_some() || fixed,
-            ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o), control)
+            ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &help, control)
         }
+    }
+
+    /// The values of an option about peoples, with their pictures.
+    pub(crate) fn people_items(&self, o: &Opt) -> Items {
+        let make = |(value, people): (usize, &Option<Tribe>)| {
+            let name = self.value_name(o, value as i32);
+            let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{value}")), &name) };
+            let Some(t) = people else { return item };
+            let item = Item { badge: badge(tag(t.game)).into(), pic: self.pic(Picture::Tribe(*t)), ..item };
+            if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
+        };
+        let items = o.peoples.iter().enumerate().map(make).collect();
+        Items { chosen: Some(self.option_value(o).max(0) as usize), ..Items::new("choice", items) }
     }
 
     /// The value an event asks for.
@@ -190,7 +215,7 @@ impl Menu {
 
     pub(crate) fn preset_pick(&self) -> Pick {
         let names = self.world.presets.iter().map(|p| self.preset_name(p)).collect();
-        let pick = self.pick("preset", "rules-word", names, self.world.preset);
+        let pick = self.pick("preset", "preset-word", names, self.world.preset);
         match (&self.world.preset_fixed, self.world.presets.get(self.world.preset)) {
             (Some(why), _) => Pick { help: why.as_str().into(), names: vec![pick.names[pick.at].clone()], at: 0, ..pick },
             (_, Some(p)) => Pick { help: self.preset_text(p).into(), ..pick },
@@ -242,6 +267,9 @@ impl Menu {
         }
         more.push(self.small("controls", "controls", Some(Sign::Keyboard)));
         more.push(self.small("files", "files", None));
+        if !self.world.news.is_empty() {
+            more.push(self.small("news", "news-all", None));
+        }
         if self.world.presets.get(self.world.preset).is_some_and(|p| !p.built_in) && self.world.preset_fixed.is_none() {
             more.push(self.small("reset", "reset-options", None));
         }
@@ -265,6 +293,9 @@ impl Menu {
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
             }
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
+            (What::Press, _) if self.world.options.iter().any(|o| name.strip_prefix("opt:") == Some(&o.key) && !o.peoples.is_empty()) => {
+                self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat));
+            }
             (w, _) if name.starts_with("opt:") => {
                 let key = &name[4..];
                 let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, w));
@@ -312,7 +343,7 @@ impl Menu {
         for (n, g) in groups.iter().enumerate().filter(|(n, _)| finding || *n == at) {
             let title = self.theirs(g);
             let of: Vec<Entry> =
-                w.controls.iter().filter(|x| x.group == **g && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
+                w.controls.iter().filter(|x| x.group == **g && (c.pad || !x.only_pad) && Menu::fits(&c.text, &[&x.name, &title])).map(|x| self.control_entry(x)).collect();
             if finding && !of.is_empty() {
                 entries.push(Entry::new(self.id(&format!("head:{n}")), &title, "", Value::Head));
             }

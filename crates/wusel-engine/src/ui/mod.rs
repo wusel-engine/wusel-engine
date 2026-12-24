@@ -13,14 +13,17 @@ pub mod keys;
 mod military;
 mod own_names;
 mod panels;
+mod reasons;
 mod saves;
 pub mod script;
 mod sidebars;
 pub(crate) mod tables;
+mod targets;
 mod units;
 mod vehicles;
 
 pub use own_names::own_titles;
+use crate::guise::SpellLook;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
@@ -76,6 +79,12 @@ pub(super) struct Extra {
     pub on: bool,
     /// Interface-only action.
     pub local: Option<Local>,
+    /// Only a frame around what is there already.
+    pub clear: bool,
+    /// The text is in the middle even if nothing can be clicked.
+    pub center: bool,
+    /// In as many lines as it needs, in the middle.
+    pub wrap: bool,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -93,6 +102,10 @@ pub(super) enum Local {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// So much of a good shall lie in stock (`targets.rs`).
+    Target { good: u8, amount: u8 },
+    /// The good that the page with the goods in stock sets this for.
+    TargetGood(u8),
 }
 
 impl Extra {
@@ -105,6 +118,9 @@ impl Extra {
             goto: None,
             on: false,
             local: None,
+            clear: false,
+            center: false,
+            wrap: false,
         }
     }
 
@@ -201,6 +217,7 @@ struct Sel {
     tool: u8,
     weapon: u8,
     stat_good: u8,
+    target_good: u8,
     land_mode: u8,
     war_mode: u8,
     /// Players hidden in the statistics charts, from 0.
@@ -238,6 +255,8 @@ pub struct Ui {
     build_buttons: HashMap<u16, u16>,
     /// Buttons for buildings that the tribe does not have, though its kin does.
     gone_buttons: Vec<u16>,
+    /// The buttons of spells that are not those of the kin, by control.
+    spell_buttons: HashMap<u16, sidebars::Button>,
     /// Whose pictures of Settlers III the player has (`crate::guise`).
     pub(crate) guise: Option<wusel_formats_s3::contents::People>,
     /// The colours of the players.
@@ -351,15 +370,18 @@ impl Ui {
         names: &wusel_formats::gamedata::Names,
     ) -> anyhow::Result<Self> {
         // (a tribe with a table has the pages of its kin, with its own things in them)
-        let (file, set) = match folk::kin(tribe) {
-            1 => ("GUISetVikings.DAT", 19),
-            2 => ("GUISetMayas.DAT", 29),
-            4 => ("GUISetTrojans.DAT", 39),
-            _ => ("GUISetRomans.DAT", 9),
+        let pages = |tribe: u8| -> anyhow::Result<(u32, GuiDat)> {
+            let (file, set) = match tribe {
+                1 => ("GUISetVikings.DAT", 19),
+                2 => ("GUISetMayas.DAT", 29),
+                4 => ("GUISetTrojans.DAT", 39),
+                _ => ("GUISetRomans.DAT", 9),
+            };
+            let path = wusel_formats::text::find_ci(&game_dir.join("Menu"), file)
+                .ok_or_else(|| anyhow::anyhow!("{file} missing"))?;
+            Ok((set, GuiDat::open(&path)?))
         };
-        let path = wusel_formats::text::find_ci(&game_dir.join("Menu"), file)
-            .ok_or_else(|| anyhow::anyhow!("{file} missing"))?;
-        let mut dat = GuiDat::open(&path)?;
+        let (set, mut dat) = pages(folk::kin(tribe))?;
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -461,6 +483,7 @@ impl Ui {
                 }
             }
         }
+        let spell_buttons = sidebars::buttons(tribe, &dat, &tname, |tribe| pages(tribe).ok());
         let button_good = good_button.iter().map(|(&g, &(i, _))| (i, g)).collect();
         let static_good = good_icon.iter().map(|(&g, &i)| (i, g)).collect();
         let mut ui = Ui {
@@ -527,6 +550,7 @@ impl Ui {
             texts,
             build_buttons,
             gone_buttons,
+            spell_buttons,
             guise: None,
             worn: Default::default(),
             dark: false,
@@ -942,6 +966,8 @@ impl Ui {
                     self.leave_modes();
                     self.trade_pick = on.then_some(id);
                 }
+                Some(Local::Target { good, amount }) => self.set_target(good, amount),
+                Some(Local::TargetGood(good)) => self.sel.target_good = good,
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 None => {}
@@ -1218,6 +1244,8 @@ impl Ui {
                 }
             }
             let mut track_value = 0;
+            let spells = (ci == 56).then(|| self.spell_buttons.clone());
+            let spells = spells.as_ref();
             for k in &c.controls {
                 let mut st = state.get(&k.id).cloned().unwrap_or_default();
                 // a tutorial's control mask greys what it locks
@@ -1243,6 +1271,15 @@ impl Ui {
                         _ => {}
                     }
                     crate::guise::into_frame(batch, &own, r);
+                } else if let Some(&sidebars::Button::Drawn(spell)) = spells.and_then(|s| s.get(&k.id)) {
+                    let r = [kx, ky, k.width as f32, k.height as f32];
+                    if st.pressed {
+                        batch.push_rect(&white, r, [200, 160, 60, 150]);
+                    }
+                    let look = if st.disabled { SpellLook::Grey } else if hover || st.pressed { SpellLook::Chosen } else { SpellLook::Plain };
+                    if let Some(s) = cache.spell((device, queue), spell, look) {
+                        batch.push(&s, [kx + ((r[2] - 48.0) / 2.0).round(), ky + ((r[3] - 34.0) / 2.0).round()], [255; 4]);
+                    }
                 } else if let Some(b) = st.pic {
                     let r = [kx, ky, k.width as f32, k.height as f32];
                     if st.pressed || hover {
@@ -1326,6 +1363,10 @@ impl Ui {
                     }
                 } else if !matches!(k.kind, 4 | 14 | 15 | 19 | 20 | 21) {
                     let (img, pimg) = st.image.unwrap_or((k.image, k.pressed_image));
+                    let (set, img, pimg) = match spells.and_then(|s| s.get(&k.id)) {
+                        Some(&sidebars::Button::Of(set, img, pimg)) if sets.get(set).is_some() => (set, img, pimg),
+                        _ => (self.set, img, pimg),
+                    };
                     // pressed image 0 is real for the minimap filter toggles
                     // (their images are gfx 0..7)
                     let zero_ok = ci == 0 && k.kind == 1;
@@ -1351,7 +1392,7 @@ impl Ui {
                         [kx, ky]
                     };
                     if img > 0 || (zero_ok && st.pressed) {
-                        let gfx = sets.get(self.set).unwrap();
+                        let gfx = sets.get(set).unwrap();
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
                             batch.push(&s, at, [255; 4]);
                         }
@@ -1427,7 +1468,15 @@ impl Ui {
         // owner-drawn lines
         let (px, py) = self.pointer;
         for e in self.extras.clone() {
-            if e.clickable() || e.on {
+            if e.clear {
+                let [x, y, w, h] = e.rect;
+                let color = if e.on { [230, 190, 90, 255] } else { [140, 120, 90, 255] };
+                if e.on || e.contains(px, py) {
+                    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
+                        batch.push_rect(&white, side, color);
+                    }
+                }
+            } else if e.clickable() || e.on {
                 let hover = e.clickable() && e.contains(px, py);
                 let c = if e.on {
                     [90, 70, 30, 230]
@@ -1444,7 +1493,11 @@ impl Ui {
                 );
             }
             let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
-            let fmt = if e.clickable() { 4 } else { 3 };
+            let fmt = match e {
+                Extra { wrap: true, .. } => 7,
+                _ if e.clickable() || e.center => 4,
+                _ => 3,
+            };
             self.draw_text(device, queue, cache, batch, &e.text, e.font, r, fmt, false);
         }
         if let Some(r) = self.autosave_rect() {
@@ -1677,6 +1730,32 @@ mod tests {
                 assert_eq!(kinds, 3, "tribe {tribe}: soldiers of {level}");
             }
             assert_eq!(names(56).iter().filter(|(_, name)| sidebars::spell_of(name).is_some()).count(), 8, "tribe {tribe}: spells");
+        }
+    }
+
+    /// A spell that the kin of a tribe of ours does not have never shows what the kin has there:
+    /// it has a drawing of ours or the button of the tribe it comes from (with the installed game only).
+    #[test]
+    fn spells_of_our_tribes_have_buttons_of_their_own() {
+        use folk::Effect;
+        use wusel_game::magic::spell;
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for f in folk::all() {
+            let ui = Ui::new(&dir, f.tribe, rules.names()).unwrap();
+            for k in &ui.container(56).unwrap().controls {
+                let Some(n) = sidebars::spell_of(ui.tname(k.tooltip)) else { continue };
+                let effect = folk::effect(f.tribe, n);
+                let button = ui.spell_buttons.get(&k.id);
+                let fits = match effect {
+                    Effect::Of(_, spell::GIFT) => button.is_none(),
+                    Effect::Of(_, spell::CONVERT_GOODS | spell::TERRAIN) => matches!(button, Some(sidebars::Button::Drawn(_))),
+                    Effect::Of(tribe, m) if (tribe, m) == (f.kin, n) => button.is_none(),
+                    Effect::Of(..) => matches!(button, Some(sidebars::Button::Of(set, image, _)) if *set != ui.set && *image > 0),
+                    _ => matches!(button, Some(sidebars::Button::Drawn(_))),
+                };
+                assert!(fits, "{} {n}: {effect:?} shows {button:?}", f.name);
+            }
         }
     }
 }

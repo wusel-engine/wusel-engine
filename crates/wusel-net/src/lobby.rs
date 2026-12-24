@@ -11,14 +11,15 @@
 //!    with `Setup::begin` and starts it as usual.
 
 use crate::lockstep::Host;
-use crate::msg::{Joiner, Msg, PROTOCOL, compress, decompress, frames, pack};
+use crate::msg::{Joiner, Msg, Stand, compress, decompress, frames, pack};
+use crate::release::{Other, Release};
 use crate::transport::{NetEvent, PeerId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use wusel_match::setup::{Device, Setup, Wish};
 use wusel_match::starts::{No, Spots};
-use wusel_match::{Match, Rulebook};
+use wusel_match::{GameId, Match, Rulebook};
 
 /// Number of the host's own machine in the setup.
 pub const HOST: u32 = 0;
@@ -71,8 +72,52 @@ struct Choosing {
     seed: u64,
 }
 
+/// A guest tells this often how it is doing …
+pub(crate) const BEAT: Duration = Duration::from_secs(2);
+/// … and after this time without a word its connection is broken.
+const SILENCE: Duration = Duration::from_secs(7);
+
+/// How the machines of a room are doing.
+#[derive(Default)]
+struct Watch {
+    /// What each guest said last, and when.
+    heard: BTreeMap<u32, (Stand, Option<Instant>)>,
+    host: Stand,
+    chooses: bool,
+    /// What the guests know.
+    told: Option<(bool, Vec<(u32, Stand)>)>,
+}
+
+impl Watch {
+    fn hear(&mut self, machine: u32, stand: Stand, now: Instant) {
+        self.heard.insert(machine, (stand, Some(now)));
+    }
+
+    fn stands(&self, now: Instant) -> Vec<(u32, Stand)> {
+        let of = |(stand, at): (Stand, Option<Instant>)| if at.is_some_and(|t| now.duration_since(t) > SILENCE) { Stand::Lost } else { stand };
+        [(HOST, self.host)].into_iter().chain(self.heard.iter().map(|(n, s)| (*n, of(*s)))).collect()
+    }
+
+    /// What the guests do not know yet.
+    fn news(&mut self, now: Instant) -> Option<Msg> {
+        let (chooses, stands) = (self.chooses, self.stands(now));
+        if self.told.as_ref().is_some_and(|t| t.0 == chooses && t.1 == stands) {
+            return None;
+        }
+        self.told = Some((chooses, stands.clone()));
+        Some(Msg::Stands { chooses, stands })
+    }
+}
+
 pub struct HostLobby<T: Transport> {
     pub transport: T,
+    /// What this program is, …
+    pub release: Release,
+    /// … and what the guests' machines have, by their number.
+    releases: BTreeMap<u32, Release>,
+    /// A match of a season or a tournament names its rules ([`Rules::word`](crate::release::Rules::word)):
+    /// it starts with no others ([`HostLobby::fits`]).
+    pub wants: Option<String>,
     /// Change it through the methods here, or call [`HostLobby::publish`]
     /// afterwards.
     pub setup: Setup,
@@ -95,6 +140,7 @@ pub struct HostLobby<T: Transport> {
     /// People at the host's machine who could not begin where they wanted,
     /// and why not.
     pub refused: Vec<(u8, No)>,
+    watch: Watch,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -107,6 +153,9 @@ impl<T: Transport> HostLobby<T> {
         }
         HostLobby {
             transport,
+            release: Release::own(),
+            releases: BTreeMap::new(),
+            wants: None,
             setup,
             guests: BTreeMap::new(),
             next_machine: HOST + 1,
@@ -119,7 +168,23 @@ impl<T: Transport> HostLobby<T> {
             news: false,
             told: None,
             refused: Vec::new(),
+            watch: Watch::default(),
         }
+    }
+
+    /// How this machine is doing, and whether its people are looking for
+    /// something else to play. Every frame.
+    pub fn stand(&mut self, own: Stand, chooses: bool) {
+        (self.watch.host, self.watch.chooses) = (own, chooses);
+    }
+
+    /// How every machine is doing.
+    pub fn stands(&self) -> Vec<(u32, Stand)> {
+        self.watch.stands(Instant::now())
+    }
+
+    pub fn chooses(&self) -> bool {
+        self.watch.chooses
     }
 
     /// The name of the host's first person.
@@ -280,17 +345,20 @@ impl<T: Transport> HostLobby<T> {
         for ev in self.transport.poll() {
             match ev {
                 NetEvent::PeerJoined(peer) => {
+                    self.send(peer, &Msg::Release(self.release.clone()));
                     let name = name_of(&self.transport, peer).unwrap_or_else(|| format!("player {peer}"));
                     let machine = self.next_machine;
                     self.setup.add_machine(machine, &name);
                     self.setup.apply(machine, Wish::Join { local: 0, name, device: Device::default() });
                     if !self.watching && self.setup.players_of(machine) == [0] {
                         self.setup.remove_machine(machine);
-                        self.send(peer, &Msg::Kicked { reason: "the game is full".into() });
+                        self.send(peer, &Msg::Kicked { reason: "the game is full".into(), other: None });
                         continue;
                     }
                     self.next_machine += 1;
                     self.guests.insert(peer, machine);
+                    self.watch.hear(machine, Stand::There, Instant::now());
+                    self.watch.told = None;
                     self.publish();
                     // (whoever chooses at once has to know first that it is going on)
                     if self.choosing.is_some() && self.news {
@@ -303,21 +371,31 @@ impl<T: Transport> HostLobby<T> {
                 NetEvent::PeerLeft(peer) => {
                     self.joiner.forget(peer);
                     if let Some(machine) = self.guests.remove(&peer) {
-                        self.setup.remove_machine(machine);
-                        self.publish();
+                        self.gone(machine);
                     }
                 }
                 NetEvent::Data { peer, data } => {
                     let Some(&machine) = self.guests.get(&peer) else { continue };
                     match self.joiner.push(peer, &data) {
-                        Some(Msg::Hello { protocol, .. }) if protocol != PROTOCOL => {
-                            let reason = format!("protocol {protocol} != {PROTOCOL}");
-                            self.send(peer, &Msg::Kicked { reason });
+                        Some(Msg::Hello { protocol, game_version, oldest, rules }) => {
+                            let guest = Release { version: game_version, protocol, oldest, rules };
+                            let games = self.setup.games();
+                            if let Some(why) = self.release.apart(&guest, &games) {
+                                log::info!("a guest with release {} cannot play this: {why:?}", guest.version);
+                                let other = Other { release: self.release.clone(), why, games };
+                                self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
+                                self.guests.remove(&peer);
+                                self.gone(machine);
+                            } else {
+                                self.releases.insert(machine, guest);
+                            }
                         }
+                        Some(Msg::Wish(Wish::Files { games })) => self.files(machine, games),
                         Some(Msg::Wish(w)) => {
                             let w = self.checked(machine, w);
                             self.wished(machine, w);
                         }
+                        Some(Msg::Stand(s)) => self.watch.hear(machine, s, Instant::now()),
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
                             let from = self.setup.person(machine, 0).map(|p| p.name.clone()).unwrap_or_default();
                             self.chat.push((from.clone(), text.clone()));
@@ -328,7 +406,38 @@ impl<T: Transport> HostLobby<T> {
                 }
             }
         }
+        if let Some(m) = self.watch.news(Instant::now()) {
+            self.broadcast(&m);
+        }
         self.tell_if_due();
+    }
+
+    /// Whether the match, as it is arranged, is played by the rules that are wanted. (Guests with
+    /// other rules than ours are not let in anyway.)
+    pub fn fits(&self) -> bool {
+        self.wants.as_ref().is_none_or(|w| self.release.rules.word(&self.setup.games()).as_ref() == Some(w))
+    }
+
+    fn gone(&mut self, machine: u32) {
+        self.watch.heard.remove(&machine);
+        self.releases.remove(&machine);
+        self.setup.remove_machine(machine);
+        self.publish();
+    }
+
+    /// The games whose files a machine has. Those that its release plays by other rules are no use
+    /// here, and everybody is told so.
+    fn files(&mut self, machine: u32, games: Vec<GameId>) {
+        let guest = self.releases.get(&machine).cloned().unwrap_or_else(|| self.release.clone());
+        let same = |games: &[GameId]| self.release.apart(&guest, games).is_none();
+        let (games, apart): (Vec<GameId>, Vec<GameId>) = games.into_iter().partition(|g| same(&[*g]));
+        let unmixed = !guest.rules.same_mix(&self.release.rules);
+        if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == machine) {
+            m.release = if apart.is_empty() && !unmixed { String::new() } else { guest.version };
+            (m.apart, m.unmixed) = (apart, unmixed);
+        }
+        self.setup.apply(machine, Wish::Files { games });
+        self.publish();
     }
 
     /// The first person of a machine has the name its connection gave it.
@@ -356,6 +465,7 @@ impl<T: Transport> HostLobby<T> {
         }
         let players = self.setup.players_of(HOST);
         let mut host = Host::with_players(self.transport, game, players, Vec::new());
+        host.release = self.release;
         host.texture_set = texture_set;
         host.archon = self.setup.shared;
         for (peer, machine) in self.guests {
@@ -367,5 +477,27 @@ impl<T: Transport> HostLobby<T> {
             }
         }
         host
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever says nothing is lost, and there again with the next word.
+    #[test]
+    fn silence_is_a_broken_connection() {
+        let begin = Instant::now();
+        let at = |s: u64| begin + Duration::from_secs(s);
+        let mut w = Watch::default();
+        w.hear(1, Stand::There, at(0));
+        w.hear(2, Stand::Loading, at(0));
+        assert!(matches!(w.news(at(1)), Some(Msg::Stands { chooses: false, stands }) if stands == [(0, Stand::There), (1, Stand::There), (2, Stand::Loading)]));
+        assert!(w.news(at(2)).is_none(), "nothing is new");
+        w.hear(1, Stand::Away, at(8));
+        assert_eq!(w.stands(at(9)), [(0, Stand::There), (1, Stand::Away), (2, Stand::Lost)]);
+        w.hear(2, Stand::There, at(10));
+        w.chooses = true;
+        assert!(matches!(w.news(at(10)), Some(Msg::Stands { chooses: true, stands }) if stands == [(0, Stand::There), (1, Stand::Away), (2, Stand::There)]));
     }
 }

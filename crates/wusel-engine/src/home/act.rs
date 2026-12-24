@@ -64,6 +64,7 @@ impl Home {
             Out::Join(id) => self.join(Target::Room { id, secret: None }),
             Out::JoinCode(code) => self.join(Target::Code(code)),
             Out::Watch(id) => self.watch_room(Target::Room { id, secret: None }),
+            Out::OtherRelease { version, errand } => self.to_release(version, errand),
             Out::Seek(Some(game)) => {
                 self.menu.world.online.seeking = Some((game, 0));
                 if let Err(e) = self.rooms.seek() {
@@ -199,7 +200,7 @@ impl Home {
             }
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
-                self.menu.world.news.clear();
+                self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
                 settings::set_first_launch_done();
@@ -210,6 +211,7 @@ impl Home {
             Out::StopLoading => {
                 self.close_room();
                 (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
+                self.release = Default::default();
                 self.loaded();
             }
             Out::Next => self.next_mission(),
@@ -457,12 +459,14 @@ impl Home {
     }
 
     pub(super) fn watch_room(&mut self, target: Target) {
+        self.release.going(&target);
         let r = self.rooms.watch(target);
         self.connecting(r);
     }
 
     pub(crate) fn join(&mut self, target: Target) {
         self.close_room();
+        self.release.going(&target);
         let r = self.rooms.join(target);
         self.connecting(r);
     }
@@ -540,6 +544,9 @@ impl Home {
 
     /// A setting of this machine.
     fn set(&mut self, key: &str, value: i32) {
+        if let Some(who) = crate::signals::person(key) {
+            return crate::signals::mute(&who, value == 0);
+        }
         let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global) else { return };
         if let Err(e) = options::set(key, gather::meant(o, value)) {
             return self.error(&e.to_string());

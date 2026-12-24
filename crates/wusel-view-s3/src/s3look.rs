@@ -10,6 +10,7 @@
 use crate::{grid, look::*};
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::{Mutex, MutexGuard};
+use wusel_drawings::small::{self, Small, Ware};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -160,6 +161,47 @@ impl S3Look {
         }
     }
 
+    /// Somebody with a good that the files show in nobody's hands. `carried`: our drawing of it,
+    /// without what his trunk hides.
+    fn with_ware(&self, what: &SettlerInfo, carried: usize, out: &mut Parts) -> bool {
+        let done = what.progress.clamp(0.0, 1.0);
+        let down = match what.action {
+            Action::BendDown => done,
+            Action::RaiseUp => 1.0 - done,
+            _ => 0.0,
+        };
+        let row = row(what.direction);
+        let empty = SettlerInfo { good: Good::NoMaterial, ..*what };
+        // it comes from the back early, and then goes down before him, or behind whoever turns
+        // his back to us
+        let laid = down > 0.4 || !matches!(what.action, Action::NoAction | Action::Walking | Action::BendDown | Action::RaiseUp);
+        let mut piece = Parts::default();
+        self.stack(what.good, 1, &mut piece);
+        let piece = piece.list.iter().find(|p| !p.shadow).map(|p| p.picture);
+        let lay = |out: &mut Parts| {
+            if let Some(piece) = piece.filter(|_| down > 0.4) {
+                let [x, y] = HANDS[row];
+                let left = (1.0 - down) / 0.6;
+                out.push(piece).at((x * (0.4 + 0.6 * left)).round(), (y * left).round());
+            }
+        };
+        let behind = matches!(row, 4 | 5);
+        if behind {
+            lay(out);
+        }
+        self.settler(&empty, out);
+        if !behind {
+            lay(out);
+        }
+        if !laid {
+            // he goes down a little with every step, and forward when he bends
+            let step = what.action == Action::Walking && matches!((done * 12.0) as u32 % 6, 2..=4);
+            let [x, _] = HANDS[row];
+            out.push(small_id(carried, row, 0)).at((x * down).round(), (down * 12.0).round() + f32::from(u8::from(step)));
+        }
+        true
+    }
+
     fn decode(&self, picture: PictureRef, shadow: bool) -> Option<Image> {
         let layers = self.graphics.picture(picture).ok()?;
         if shadow {
@@ -173,6 +215,8 @@ impl S3Look {
 const SHADOW: u64 = 1 << 40;
 /// And this one: a drawing of our own, `manner << 16 | kind << 8 | picture`.
 const OWN: u64 = 1 << 41;
+/// And this one: a small thing of our own, `sheet << 16 | row << 8 | frame`.
+const SMALL: u64 = 1 << 42;
 
 /// Our own drawing of a building that the game does not have, or not for this people.
 fn own(what: &BuildingInfo) -> Option<&'static Art> {
@@ -183,6 +227,11 @@ fn own(what: &BuildingInfo) -> Option<&'static Art> {
     drawings::art(kind?, manner(what.people))
 }
 
+/// Whether there is a picture of the people's own: from the game's files, or drawn by us.
+pub fn has_picture(kind: Building, people: People) -> bool {
+    contents::building(people, kind).is_some() || own(&BuildingInfo::new(kind, people)).is_some()
+}
+
 /// What we have drawn of a building that only some of the four peoples have.
 fn for_others(kind: Building) -> Option<Own> {
     Some(match kind {
@@ -191,8 +240,59 @@ fn for_others(kind: Building) -> Option<Own> {
         Building::Laboratory => Own::Laboratory,
         Building::PowderMaker => Own::AmmoMaker,
         Building::Sulfurmine => Own::SulfurMine,
+        Building::Stonemine => Own::Stonemine,
         _ => return None,
     })
+}
+
+/// What we have drawn of a good that a people does not have at home. Ammunition has piles in the
+/// files, but nobody who carries it.
+fn ware(good: Good) -> Option<Ware> {
+    Some(match good {
+        Good::Sling => Ware::Sling,
+        Good::FireLance => Ware::FireLance,
+        Good::Net => Ware::Net,
+        Good::Standard => Ware::Standard,
+        Good::FirePots => Ware::FirePot,
+        Good::Grapes => Ware::Grapes,
+        Good::CatapultAmmo | Good::CannonAmmo => Ware::StoneBalls,
+        Good::BallistaAmmo => Ware::Bolts,
+        _ => return None,
+    })
+}
+
+fn small_id(sheet: usize, row: usize, frame: usize) -> PictureId {
+    PictureId(SMALL | (sheet as u64) << 16 | (row as u64) << 8 | frame as u64)
+}
+
+/// From the first frame of one of our own effects to the last.
+fn own_effect(what: Small, progress: f32, out: &mut Parts) -> bool {
+    let Some((sheet, all)) = small::find(what) else { return false };
+    out.push(small_id(sheet, 0, (progress.clamp(0.0, 0.9999) * all.frames() as f32) as usize));
+    true
+}
+
+fn small_image(number: u64) -> Option<Image> {
+    let part = |shift: u32| (number >> shift) as usize & 0xFF;
+    let frame = small::get(part(16))?.frame(part(8), part(0));
+    let cut = if number & SHADOW != 0 { frame.shadow } else { frame.body };
+    let (width, height, rgba) = (cut.pixels.width, cut.pixels.height, cut.pixels.rgba);
+    (width > 0).then_some(Image { width, height, origin: cut.origin, rgba, player: None })
+}
+
+/// Where the hands are that lay something down, by the rows of our drawings.
+const HANDS: [[f32; 2]; 6] = [[7.0, -8.0], [5.0, -5.0], [-5.0, -5.0], [-7.0, -8.0], [-4.0, -11.0], [4.0, -11.0]];
+
+/// The row of a direction in our drawings: clockwise from the east.
+fn row(direction: Direction) -> usize {
+    match direction {
+        Direction::East => 0,
+        Direction::SouthEast => 1,
+        Direction::SouthWest => 2,
+        Direction::West => 3,
+        Direction::NorthWest => 4,
+        Direction::NorthEast => 5,
+    }
 }
 
 fn own_id(art: &Art, picture: usize) -> PictureId {
@@ -391,6 +491,9 @@ impl Look for S3Look {
         if picture.0 & OWN != 0 && picture.0 >> 42 == 0 {
             return own_image(picture.0 & 0xFF_FFFF);
         }
+        if picture.0 & SMALL != 0 && picture.0 >> 43 == 0 {
+            return small_image(picture.0);
+        }
         let (picture, shadow) = from_id(picture);
         self.decode(picture, shadow)
     }
@@ -517,6 +620,12 @@ impl Look for S3Look {
     }
 
     fn settler(&self, what: &SettlerInfo, out: &mut Parts) -> bool {
+        // whatever a donkey carries is in its baskets
+        let has_hands = !what.kind.is_machine() && !matches!(what.kind, Settler::Donkey | Settler::WhiteflaggedDonkey);
+        let good = ware(what.good).filter(|_| has_hands);
+        if let Some((carried, _)) = good.and_then(|w| small::find(Small::Carried(w))) {
+            return self.with_ware(what, carried, out);
+        }
         let key = (what.people, what.kind, what.action, what.good, what.direction);
         both(out, self.settler_picture(key, what.progress));
         if matches!(what.action, Action::NoAction | Action::Walking)
@@ -547,8 +656,22 @@ impl Look for S3Look {
     }
 
     fn stack(&self, good: Good, count: u8, out: &mut Parts) -> bool {
-        let Some(picture) = good.stack(count.clamp(1, 8) as u16) else { return false };
+        let count = count.clamp(1, 8);
+        if let Some((pile, _)) = ware(good).and_then(|w| small::find(Small::Pile(w))) {
+            let picture = small_id(pile, 0, count as usize - 1);
+            out.shadow(PictureId(picture.0 | SHADOW));
+            out.push(picture);
+            return true;
+        }
+        let Some(picture) = good.stack(count as u16) else { return false };
         both(out, picture);
+        true
+    }
+
+    /// For the panels of Settlers IV: this game's own show a good only to those who have it.
+    fn icon(&self, good: Good, size: u32, _: bool, out: &mut Parts) -> bool {
+        let Some((sheet, _)) = ware(good).and_then(|w| small::icon(w, size)) else { return false };
+        out.push(small_id(sheet, 0, 0));
         true
     }
 
@@ -678,6 +801,9 @@ impl Look for S3Look {
             EffectInfo::Smoke { fire: true } => (objects::FLAG_FILE, objects::SMOKE_WITH_FIRE),
             EffectInfo::Ghost => objects::DYING_SETTLER,
             EffectInfo::Spell(sequence) => (objects::FILE, sequence),
+            EffectInfo::Dying { .. } => return true,
+            EffectInfo::Miracle(miracle) => return own_effect(Small::Effect(miracle), progress, out),
+            EffectInfo::Blow => return own_effect(Small::Blow, progress, out),
         };
         both(out, self.by_progress(file, sequence, progress));
         true
@@ -695,12 +821,16 @@ impl Look for S3Look {
                 out.push(id(picture)).at(0.0, -HEALTH_HEIGHT);
             }
             MarkInfo::Spell { spell, number } => {
-                let sequence = objects::EFFECTS[spell as usize];
                 // three in a line, the first line has room for two
                 let place = number as f32 + 1.0;
                 let (x, y) = (place % 3.0 * 10.0, (place / 3.0).floor() * 10.0);
-                let picture = PictureRef::settler(objects::FILE, sequence, 0);
-                out.push(id(picture)).at(x, y - SELECTION_HEIGHT);
+                let own = spell.own().and_then(|s| small::find(Small::Mark(s)));
+                let picture = match (own, objects::EFFECTS.get(spell as usize)) {
+                    (Some((sheet, _)), _) => small_id(sheet, 0, 0),
+                    (None, Some(&sequence)) => id(PictureRef::settler(objects::FILE, sequence, 0)),
+                    (None, None) => return false,
+                };
+                out.push(picture).at(x, y - SELECTION_HEIGHT);
             }
             MarkInfo::SelectedBuilding => {
                 out.push(id(PictureRef::settler(MARK_FILE, objects::SELECTED_BUILDING, 0)));
@@ -826,10 +956,30 @@ mod tests {
     }
 
     #[test]
+    fn goods_of_another_economy_are_drawn() {
+        for &good in Good::GUESTS.iter().chain(&[Good::CannonAmmo, Good::BallistaAmmo, Good::CatapultAmmo]) {
+            let ware = ware(good).unwrap_or_else(|| panic!("{good:?}"));
+            let (sheet, _) = small::find(Small::Carried(ware)).unwrap_or_else(|| panic!("{good:?}: nobody carries it"));
+            for row in 0..6 {
+                assert!(small_image(small_id(sheet, row, 0).0).is_some(), "{good:?} {row}");
+            }
+            assert!(small::icon(ware, 32).is_some(), "{good:?}: no picture for the panels");
+            // either the files have the pile or we have
+            let ours = small::find(Small::Pile(ware));
+            assert_ne!(ours.is_some(), good.stack(1).is_some(), "{good:?}");
+            if let Some((sheet, _)) = ours {
+                let id = small_id(sheet, 0, 7);
+                assert!(small_image(id.0).is_some() && small_image(id.0 | SHADOW).is_some(), "{good:?}");
+            }
+        }
+        assert!(ware(Good::Plank).is_none());
+    }
+
+    #[test]
     fn what_a_people_lacks_is_drawn_in_its_manner() {
         use Building as B;
         for &people in People::ALL {
-            for kind in [B::CharcoalBurner, B::Gemsmine, B::Laboratory, B::PowderMaker, B::Sulfurmine] {
+            for kind in [B::CharcoalBurner, B::Gemsmine, B::Laboratory, B::PowderMaker, B::Sulfurmine, B::Stonemine] {
                 let ours = own(&BuildingInfo::new(kind, people));
                 assert_ne!(ours.is_some(), contents::building(people, kind).is_some(), "{people:?} {kind:?}");
                 assert!(ours.is_none_or(|a| a.manner == manner(people) && a.yard.is_some()));

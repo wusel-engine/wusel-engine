@@ -10,15 +10,18 @@
 //!
 //! A seat is `s3:0:jsettlers:4` (game, tribe, computer player, level); without a computer
 //! player it is `s4:1`, and the usual one of that game plays. `--check` looks every so many
-//! ticks whether the games agree. `--list 1` also prints what the tribes of Settlers III have
-//! ordered, and their buildings, people and goods in the end. Rules that can be switched are as
-//! in the recommended preset, with `--vanilla 1` as in the original games.
+//! ticks whether the games agree. `--list 1` also prints what the tribes of Settlers IV have, what
+//! their sites wait for and what their computer players want, and in the end what the tribes of
+//! Settlers III have ordered, and their buildings, people and goods. Rules that can be switched are as
+//! in the recommended preset, with `--vanilla 1` as in the original games; any of them can be set
+//! by its name, as in `--stone_mine 1`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wusel_game::ai::eco::Entry;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_match::ai::{Computer, Crew};
@@ -100,6 +103,28 @@ fn list_s4(g: &Game, n: u8) {
     };
     let goods: Vec<String> = (1..=42).map(|good| (good, census.stock(good))).filter(|s| s.1 > 0).map(|(good, count)| format!("{good}:{count}")).collect();
     println!("{n}: built {} | sites {} | goods {}", list(true), list(false), goods.join(" "));
+    let people: Vec<String> = census.settlers.iter().enumerate().filter(|p| *p.1 > 0).map(|(kind, count)| format!("{kind}:{count}")).collect();
+    println!("{n}: people {}", people.join(" "));
+    // what the sites wait for
+    for b in census.buildings.iter().filter(|b| !b.built) {
+        let Some((building, s)) = g.entities.building(b.id).and_then(|x| Some((x, x.site.as_ref()?))) else { continue };
+        let there = s.piles.map(|p| g.entities.pile(p).map_or((0, 0), |p| (p.amount, p.coming)));
+        let at = |id| g.entities.get(id).map(|e| (e.pos.x, e.pos.y, g.entities.settler(id).map(|s| format!("{:?}", s.walker.state))));
+        println!(
+            "{n}: site {} at {},{} stage {} level {}/{} work {}/{} used {:?} of {:?} there {there:?} works {} first {} diggers {:?} builders {:?}",
+            b.btype, b.pos.x, b.pos.y, s.stage, s.level_left, s.level_total, s.work_done, s.work_total, s.consumed, s.cost, building.working,
+            building.priority, s.diggers.iter().map(|&d| at(d)).collect::<Vec<_>>(), s.builders.iter().map(|&(_, b)| at(b)).collect::<Vec<_>>(),
+        );
+    }
+    let Some(e) = &g.ai.players[usize::from(n) - 1].eco else { return };
+    println!("{n}: alert {} job {:?} requests {:?}", e.alert, e.job.as_ref().map(|j| (&j.steps, j.step, j.kind)), e.requests);
+    for (key, entry) in &e.entries {
+        match entry {
+            Entry::Controller(c) if !c.paused && c.pending.is_none() => {}
+            Entry::Expand(x) => println!("{n}:   {key} expand code {} radius {} conc {} pending {:?} for {}", x.code, x.radius, x.conc.len(), x.pending, x.requester),
+            other => println!("{n}:   {key} {other:?}"),
+        }
+    }
 }
 
 /// The buildings, people and goods of somebody who plays Settlers III.
@@ -158,6 +183,10 @@ fn run() -> Result<(), String> {
         options.push(("sturdy_computers".into(), 1));
         setup.set_options(options);
     }
+    // (`--stone_mine 1`: any other rule of the match by its name)
+    const OWN: [&str; 7] = ["minutes", "every", "seed", "check", "goods", "list", "vanilla"];
+    let rules = options.iter().filter(|o| !OWN.contains(&o.0.as_str())).map(|(key, &value)| (key.clone(), value as i32));
+    setup.set_options(setup.options.iter().cloned().chain(rules).collect());
     let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         // (many maps would make them allies)

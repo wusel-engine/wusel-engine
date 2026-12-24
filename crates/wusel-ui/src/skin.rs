@@ -24,9 +24,12 @@
 
 use crate::{
     draw::{List, Pic, State},
+    files::Bytes,
     geom::Rect,
     node::*,
+    packed::{self, Picture},
     page::*,
+    scene::Scene,
     screen::Room,
     theme::{Plate, Role, Theme},
 };
@@ -69,6 +72,8 @@ pub enum Backdrop {
     Clear,
     /// A picture of the skin, or of the application.
     Picture(String),
+    /// A picture with places on it. Pages in the same one keep it.
+    Scene(Rc<Scene>),
 }
 
 pub trait Skin {
@@ -102,6 +107,16 @@ pub trait Skin {
         f64::INFINITY
     }
 
+    /// Where whatever goes on behind the pages is seen best, as parts of the screen, such as
+    /// the way through a gate: what is worth seeing goes there. `None`: the middle.
+    fn window(&self) -> Option<(f32, f32)> {
+        None
+    }
+
+    /// How much of a match behind the pages is to be seen now, 0 (there is none, or it is dark)
+    /// to 1: told before each [`Skin::alive`]. A look can hang a picture there for as long.
+    fn behind(&self, _seen: f32) {}
+
     /// Its own drawing for something on a page, such as a game (`folder:s1`).
     /// `there`: not something that is still missing.
     fn emblem(&self, _of: Id, _there: bool) -> Option<Pic> {
@@ -115,6 +130,24 @@ pub trait Skin {
 
     /// Frames, signs and backgrounds by name.
     fn pictures(&self) -> Vec<(String, Image)> {
+        Vec::new()
+    }
+
+    /// The same as the interface takes them. Only for whoever keeps them somewhere.
+    fn packed(&self) -> Vec<(Pic, Picture)> {
+        packed::all(&self.pictures(), 4)
+    }
+
+    /// Large pictures by name, as WebP files. Each is read in another thread
+    /// when a page shows it, and freed when none does; see [`crate::files`].
+    fn files(&self) -> Vec<(String, Bytes)> {
+        Vec::new()
+    }
+
+    /// Names of `files` a page needs at once besides its backdrop, such as walls the skin
+    /// arranges itself. For the first page of the program: they are read before there is a
+    /// window.
+    fn first(&self, _page: &Page, _room: &Room) -> Vec<String> {
         Vec::new()
     }
 }
@@ -222,6 +255,76 @@ pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
     column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
 }
 
+/// A page as a scene: every item that has a place there as a `board`, each part
+/// whose slot has a box in this box. More boxes: `head` (title, way back),
+/// `hints`, and `rest` for all other parts. `None`: no layout suits this window.
+///
+/// What finds neither place nor box is missing; the menu notices this
+/// (`usual::forgotten`) and takes the usual arrangement.
+pub fn scene(s: &Rc<Scene>, page: &Page, room: &Room, theme: &Theme, board: impl Fn(&Item) -> Node) -> Option<Node> {
+    scene_with(s, page, room, theme, board, |_, _| None)
+}
+
+/// The same with parts of the skin's own: `own` gets each part that has a box
+/// and the size of that box in units; `None`: the usual one.
+pub fn scene_with(s: &Rc<Scene>, page: &Page, room: &Room, theme: &Theme, board: impl Fn(&Item) -> Node, own: impl Fn(&Part, &Room) -> Option<Node>) -> Option<Node> {
+    let n = s.choose(room)?;
+    let l = &s.layouts[n];
+    let k = l.cover(room.screen).k;
+    let within = |r: Rect| Room { w: r.w * k, h: r.h * k, ..*room };
+    let mut kids = Vec::new();
+    let mut rest = Page { parts: Vec::new(), hints: Vec::new(), ..page.clone() };
+    for p in &page.parts {
+        if let Some(r) = l.room_for(id(p.slot)) {
+            let of = within(r);
+            let n = own(p, &of).unwrap_or_else(|| match &p.body {
+                Body::Party(x) => crate::party::arrange(x, of.w, of.h, &Default::default()),
+                b => part(b, &of),
+            });
+            kids.push((id(p.slot), n));
+            continue;
+        }
+        let Body::Items(all) = &p.body else {
+            rest.parts.push(p.clone());
+            continue;
+        };
+        let (here, others): (Vec<&Item>, Vec<&Item>) = all.items.iter().partition(|i| l.place(i.id).is_some_and(|p| p.at.is_some()));
+        for i in here {
+            kids.push((i.id, led(board(i), l)));
+            if let (Some(pic), Some(_)) = (i.pic, l.place(i.id).and_then(|p| p.shows)) {
+                kids.push((i.id.at(1), picture(pic, 1.0, 1.0).fill()));
+            }
+        }
+        if !others.is_empty() {
+            let items = others.into_iter().cloned().collect();
+            rest.parts.push(Part { slot: p.slot, body: Body::Items(Items { items, ..all.clone() }) });
+        }
+    }
+    if l.room_for(id("head")).is_some() {
+        kids.push((id("head"), heading(page, Vec::new())));
+    }
+    if let (Some(_), Some(h)) = (l.room_for(id("hints")), hints(page)) {
+        kids.push((id("hints"), h));
+    }
+    if let (Some(r), false) = (l.room_for(id("rest")), rest.parts.is_empty()) {
+        let room = within(r);
+        let all = rest.parts.iter().map(|p| part(&p.body, &room)).collect();
+        kids.push((id("rest"), column(all).fill()));
+    }
+    let kids = kids.into_iter().map(|(at, n)| (at, if theme.panels && l.room_for(at).is_some() { n.plate(Plate::Panel) } else { n }));
+    Some(on_scene(s, n, kids.collect()))
+}
+
+/// A node with the ways its place in a layout names.
+pub fn led(mut n: Node, l: &crate::scene::Layout) -> Node {
+    if let Some(p) = l.place(n.id) {
+        for (way, to) in n.ways.iter_mut().zip(&p.ways).filter(|w| !w.1.is_empty()) {
+            *way = id(to);
+        }
+    }
+    n
+}
+
 /// Title, note and the way back on the left, and what is set for the whole
 /// page on the right.
 pub fn heading(page: &Page, right: Vec<Node>) -> Node {
@@ -285,6 +388,10 @@ pub fn part(b: &Body, room: &Room) -> Node {
         Body::Options(o) => options_list(o, room),
         Body::Search { id, text, hint } => field(text, hint, 40).id(*id).key(Action::Search).least(300.0, 0.0),
         Body::People(p) => people(p),
+        Body::Party(p) => {
+            let w = room.w.min(560.0);
+            crate::party::arrange(p, w, if room.h < 820.0 || w < 480.0 { 84.0 } else { 190.0 }, &Default::default())
+        }
         Body::Story { title: t, text: x, pic } => {
             let mut kids = Vec::new();
             kids.extend(pic.map(|p| picture(p, 420.0, 200.0).wide()));
@@ -479,9 +586,19 @@ pub fn options_list(all: &Rc<[Entry]>, _room: &Room) -> Node {
 }
 
 pub fn people(p: &People) -> Node {
+    people_with(p, &|_| None)
+}
+
+/// The same with a picture of the skin's own in the first column of some rows: of another machine
+/// ([`Who::House`](crate::page::Who)), or of whoever sits there. At most 44 units high.
+pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node {
     let rows = p.rows.iter().map(|r| {
         let mut mine = r.seat;
+        let mut own = first(r);
         let cells = r.cells.iter().zip(&p.columns).map(|(c, column)| {
+            if let Some(n) = own.take() {
+                return n;
+            }
             let mut n = cell(c);
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;

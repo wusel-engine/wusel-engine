@@ -16,6 +16,7 @@ mod online;
 mod options;
 mod people;
 mod presets;
+mod release;
 mod rest;
 mod saves;
 mod sheets;
@@ -39,6 +40,8 @@ use wusel_ui::{
 pub struct Pages {
     /// The question about leaving a room has been answered.
     pub leaving: bool,
+    /// Machines whose people are not shown one by one.
+    pub folded: std::collections::BTreeSet<u32>,
     pub campaigns: List,
     pub campaign: campaigns::Open,
     pub free: free::Free,
@@ -59,10 +62,13 @@ pub struct Pages {
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
+    pub news: List,
     /// Table of the statistics after a match.
     pub table: usize,
     /// The players whose curves somebody picked out of a crowd.
     pub curves: Option<Vec<u8>>,
+    /// The answer to how somebody wants to play (first start), if it was changed.
+    pub manner: Option<usize>,
 }
 
 /// A list with a search: what is chosen, and what somebody looks at.
@@ -77,9 +83,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 16] = [
+const ROWS: [&str; 17] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -105,6 +111,7 @@ impl Pages {
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
+            "news" => &mut self.news,
             _ => return None,
         })
     }
@@ -120,6 +127,17 @@ impl Menu {
         }
         l.seen = row.into();
         true
+    }
+
+    /// Choose a row by going there. True if another one was chosen before.
+    pub(crate) fn pick_row(&mut self, kind: &str, name: &str) -> bool {
+        if !self.at.is_row(name) {
+            return false;
+        }
+        let Some(l) = self.at.list(kind) else { return false };
+        let new = l.chosen != name;
+        l.chosen = name.into();
+        new
     }
 
     /// Choose a row. True if it was chosen already: do what the page is for.
@@ -213,8 +231,7 @@ impl Menu {
     }
 
     pub(crate) fn tribe_name(&self, t: wusel_match::setup::Tribe) -> String {
-        let t = t.home();
-        self.t(&format!("tribe-{}-{}", crate::world::tag(t.game), t.number))
+        self.t(&format!("tribe-{}", crate::world::tribe_tag(t)))
     }
 
     pub(crate) fn badges(games: &[GameId]) -> String {
