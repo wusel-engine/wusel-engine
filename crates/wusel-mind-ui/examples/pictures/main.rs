@@ -12,7 +12,7 @@ mod painter;
 
 use desk::{Desk, sample, screens};
 use std::collections::HashMap;
-use wusel_ui::draw::Pic;
+use wusel_ui::{draw::Pic, files::Change};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,6 +48,11 @@ fn main() {
         d.now += 1.0;
         let now = d.now;
         let list = d.ui.paint(now).list.clone();
+        for c in d.ui.take_large() {
+            if let Change::Set(pic, mut l) = c {
+                pictures.insert(pic, wusel_input::draw::Image { w: l.w, h: l.h, rgba: l.levels.swap_remove(0) });
+            }
+        }
         canvas.paint(&list, &fonts, &pictures);
         canvas.save(&folder.join(format!("{page}-{name}-{language}.png")));
         for p in d.ui.problems() {

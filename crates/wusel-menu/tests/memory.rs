@@ -8,17 +8,25 @@ mod looks;
 
 use desk::{Desk, screens};
 use looks::{LOOKS, wear};
-use wusel_input::device::PadButton as B;
+use std::time::Instant;
+use wusel_input::{device::PadButton as B, draw::Image};
 use wusel_menu::{KINDS, sample};
 use wusel_skin_living::Living;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
-use wusel_ui::{art::on_the_card, screen::Screen, skin::Skin};
+use wusel_ui::{
+    draw::Pic,
+    node::id,
+    packed::{Packed, SMALL},
+    screen::Screen,
+    skin::Skin,
+};
 
 const MB: usize = 1 << 20;
-/// For the pictures a look draws itself, and for everything together.
-const DRAWN: usize = 64 * MB;
+/// Everything together, and those pictures a look draws itself that wait for their page, in the
+/// usual memory.
+const PACKED: usize = 32 * MB;
 const ALL: usize = 100 * MB;
 const ALL_PHONE: usize = 80 * MB;
 
@@ -54,7 +62,7 @@ fn a_walk_through_all_pages() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
-/// They are all there for as long as the menu is.
+/// They are there for as long as the menu is: the small ones as they are, all others packed.
 #[test]
 fn what_a_look_draws_itself() {
     let mut wrong = Vec::new();
@@ -63,12 +71,25 @@ fn what_a_look_draws_itself() {
         let looks: [(&str, Box<dyn Skin>); 4] =
             [("village", Box::new(Village::new())), ("living", Box::new(Living::new())), ("storybook", Box::new(Storybook::new(unit))), ("toybox", Box::new(Toybox::new("Wusel Engine", unit)))];
         for (look, skin) in looks {
-            let mut all: Vec<_> = skin.pictures().into_iter().map(|(name, i)| (on_the_card(i.w as f32, i.h as f32), format!("{name} {}x{}", i.w, i.h))).collect();
-            all.sort_by(|a, b| b.cmp(a));
-            let sum: usize = all.iter().map(|a| a.0).sum();
-            println!("{size} {look}: {} MB in {} pictures; {:?}", sum / MB, all.len(), all.iter().take(8).map(|a| format!("{} {:.1} MB", a.1, a.0 as f32 / MB as f32)).collect::<Vec<_>>());
-            if sum > DRAWN {
-                wrong.push(format!("{size} {look}: {} MB", sum / MB));
+            let begin = Instant::now();
+            let (small, large): (Vec<_>, Vec<_>) = skin.pictures().into_iter().map(|(name, i)| (id(&name), i)).partition(|p| p.1.w.max(p.1.h) <= SMALL);
+            let drawn = begin.elapsed();
+            let bytes = |all: &[(Pic, Image)]| all.iter().map(|p| p.1.rgba.len()).sum::<usize>();
+            let (few, many, n) = (bytes(&small), bytes(&large), large.len());
+            let mut packed = Packed::default();
+            let begin = Instant::now();
+            packed.put(large);
+            let all = few + packed.bytes().1;
+            println!(
+                "{size} {look}: {} small ones {:.1} MB; {n} others {:.1} MB, packed {:.1} MB; drawn in {drawn:.0?}, packed in {:.0?}",
+                small.len(),
+                few as f32 / MB as f32,
+                many as f32 / MB as f32,
+                packed.bytes().1 as f32 / MB as f32,
+                begin.elapsed(),
+            );
+            if all > PACKED {
+                wrong.push(format!("{size} {look}: {} MB", all / MB));
             }
         }
     }

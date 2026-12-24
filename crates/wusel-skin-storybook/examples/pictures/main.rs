@@ -18,12 +18,11 @@ mod real;
 #[allow(dead_code)]
 mod words;
 
-use desk::{Blind, Desk, screens};
-use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
+use desk::{Desk, Worn, screens};
+use std::{error::Error, fs, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
-use wusel_input::device::PadButton;
+use wusel_input::{device::PadButton, draw::Image};
 use wusel_menu::{KINDS, sample};
-use wusel_skin_storybook::Storybook;
 use wusel_ui::{
     draw::List,
     geom::Rect,
@@ -44,25 +43,16 @@ struct Studio {
     gpu: Gpu,
     r: Renderer,
     out: PathBuf,
-    /// Size of the units the skin's pictures were drawn for.
-    worn: f32,
+    /// The skin's pictures and the unit they were drawn for.
+    worn: Option<(f32, Arc<Vec<(String, Image)>>)>,
 }
 
 impl Studio {
-    /// The skin; its pictures only when they are not there yet.
     fn skin(&mut self, screen: Screen) -> Rc<dyn Skin> {
-        let skin = Storybook::new(screen.unit());
-        if self.worn == screen.unit() {
-            return Rc::new(Blind(skin));
-        }
-        self.worn = screen.unit();
-        Rc::new(skin)
+        Worn::seen(screen.unit(), &mut self.worn)
     }
 
     fn take(&mut self, ui: &mut Ui, now: f64, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
-        for (pic, i) in ui.take_pictures() {
-            self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
-        }
         let mut list = List::default();
         if ui.live() {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
@@ -71,6 +61,7 @@ impl Studio {
         let start = Instant::now();
         list.append(ui.paint(now).list);
         let painted = start.elapsed();
+        self.r.take_from(&self.gpu.device, &self.gpu.queue, ui);
         let size = (screen.w as u32, screen.h as u32);
         self.r.prepare(&self.gpu.device, &self.gpu.queue, size, &list, ui.fonts());
         render_to_png(&self.gpu, FORMAT, size, &self.out.join(format!("{name}.png")), |view, _, _| draw(&self.gpu, &self.r, view))?;
@@ -91,7 +82,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&out)?;
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let r = Renderer::new(&gpu.device, FORMAT);
-    let mut s = Studio { gpu, r, out, worn: 0.0 };
+    let mut s = Studio { gpu, r, out, worn: None };
     for (name, n) in desk::pictures_of_campaigns() {
         let i = desk::campaign_picture(n);
         s.r.set(&s.gpu.device, &s.gpu.queue, id(name), i.w, i.h, &i.rgba);
