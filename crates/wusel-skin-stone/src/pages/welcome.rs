@@ -19,22 +19,27 @@ impl Build<'_> {
         if !rest.0.is_empty() || l.items.is_empty() {
             return None;
         }
-        // the question stands above its answers, not in the middle of the words
-        let (asked, told): (Vec<&str>, Vec<&str>) = text.split("\n\n").partition(|t| t.ends_with(['?', '？']));
+        // the question stands above its answers; beside them the chosen one with what it means
+        let chosen = l.chosen.and_then(|c| l.items.get(c)).map(|i| &*i.name);
+        let (chosen, told) = match chosen.and_then(|c| Some((c, text.strip_prefix(c)?.strip_prefix(':')?))) {
+            Some((c, t)) => (Some(c), t.trim_start()),
+            None => (None, &**text),
+        };
         let (inner, body_h, n) = (self.inner(), self.body_h(0.0), l.items.len());
         let side_w = (inner * 0.34).clamp(280.0, 570.0);
         let w = inner - side_w - 20.0;
-        let asked_h = asked.iter().map(|t| 48.0 * self.lines_of(t, 41.0, w - 60.0) as f32 + 6.0).sum::<f32>();
+        let asked = self.lines_of(title, 41.0, w - 60.0);
+        let asked_h = 48.0 * asked as f32 + 6.0;
         let rules_h = rules.map_or(0.0, |(_, o)| o.len() as f32 * (self.finger.max(60.0) + 14.0) + 46.0);
         // plates beside each other, as high as the rest leaves
         let one = (w - 44.0) / n as f32 - 8.0;
         let lines = l.items.iter().map(|i| self.lines_of(&i.name, 30.5, one - 30.0)).max().unwrap_or(1);
         let word = l.items.iter().flat_map(|i| i.name.split([' ', '\u{ad}'])).map(|t| self.skin.wide(t)).fold(0.0, f32::max) * 30.5;
         let names_h = lines as f32 * LINE_H + 30.0;
-        let high = (body_h - rules_h - asked_h - 60.0).min(names_h + 270.0);
+        let high = (body_h - rules_h - asked_h - 60.0).min(names_h + 340.0);
         let d = (high - names_h - 24.0).min(one - 50.0);
         let mut gap = 6.0;
-        let mut answers: Vec<Node> = asked.iter().map(|t| head(t).lines(3)).collect();
+        let mut answers = vec![head(title).lines(3)];
         if word < one - 30.0 && lines <= 3 && d >= 70.0 {
             let plates = l.items.iter().enumerate().map(|(k, i)| {
                 let face = sized(&format!("face.{}", HEADS[k % HEADS.len()]), d, d).anchor(0.5, 0.5);
@@ -50,7 +55,9 @@ impl Build<'_> {
         } else {
             // little room: one line each, close together
             answers.extend(l.items.iter().enumerate().map(|(k, i)| line(i, l.chosen == Some(k), true, false, false).wide().height(Len::Units(54.0f32.max(self.finger)))));
-            answers[..asked.len()].iter_mut().zip(&asked).filter(|(_, t)| self.lines_of(t, 41.0, w - 60.0) > 1).for_each(|(n, t)| *n = label(t).lines(3).tone(Tone::Note));
+            if asked > 1 {
+                answers[0] = label(title).lines(3).tone(Tone::Note);
+            }
             gap = 0.0;
         }
         let mut left = vec![tray(vec![column(answers).gap(gap).align(Align::Stretch, Align::Start)])];
@@ -60,7 +67,9 @@ impl Build<'_> {
             n
         }));
         let left = scroll("answers", column(left).gap(10.0)).width(Len::Fill(1.0)).tall();
-        let words = column(vec![head(title).lines(2), scroll("story", column(vec![rich(&told.join("\n\n"))]))]).gap(8.0).pad(8.0, 2.0).fill();
+        let mut words: Vec<Node> = chosen.map(|c| head(c).lines(2)).into_iter().collect();
+        words.push(scroll("story", column(vec![rich(told)])));
+        let words = column(words).gap(8.0).pad(8.0, 2.0).fill();
         let right = column(vec![tray(vec![words]).wide().tall(), self.buttons(act, 200.0)]).gap(8.0).width(Len::Units(side_w)).tall();
         let body = row(vec![left, right]).align(Align::Stretch, Align::Start).gap(20.0).fill();
         let mut all = self.whole(Vec::new(), vec![body], Vec::new(), 0.0);

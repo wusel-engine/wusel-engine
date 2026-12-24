@@ -487,7 +487,13 @@ impl Build<'_> {
         let beside = pic.zip(part).filter(|_| !roomy && below > 150.0 && w > 460.0 && self.lines_of(title, 41.0, w) == 1);
         if let Some((p, part)) = beside {
             let pic = land(p, badge, w * part, 100.0).tall();
-            let words = column(vec![rich(text)]).width(Len::Fill(1.0)).tall().align(Align::Stretch, Align::Center);
+            // (where not all of "4 players · 384 × 384 · Green land" fits in a line, each has its own)
+            let beside = w * (1.0 - part) - 34.0;
+            let one = |l: &str| if self.lines_of(l, 28.0, beside) > 1 { l.replace(" · ", "\n") } else { l.into() };
+            let parted = text.lines().map(one).collect::<Vec<String>>().join("\n");
+            let all: usize = parted.lines().map(|l| self.lines_of(l, 28.0, beside).max(1)).sum();
+            let words = rich(if 38.0 * all as f32 <= below + 1.0 { &parted } else { text });
+            let words = column(vec![words]).width(Len::Fill(1.0)).tall().align(Align::Stretch, Align::Center);
             let both = row(vec![pic, words]).gap(18.0).align(Align::Stretch, Align::Start).fill();
             return column(vec![head(title), both]).gap(10.0).plate(Plate::Panel).pad(6.0, 0.0);
         }

@@ -358,8 +358,10 @@ impl Build<'_> {
             let disc = tinted(sized("coin", d * 0.8, d * 0.8), [0xd6, 0xc4, 0x9a, 255]).anchor(0.5, 0.5);
             face.extend([disc, sign(Sign::Plus, d * 0.4).tone(Tone::Note).anchor(0.5, 0.5)]);
         }
-        // (its number at the shoulder, not over the face)
-        face.push(coin(&s.number.to_string(), s.color, 48.0).anchor(0.0, 1.0));
+        // (its number at the shoulder, not over the face; on a cloth of its colour light and dark
+        // are what one sees)
+        let of = if s.taken { [0xf0, 0xe4, 0xc8, 255] } else { s.color };
+        face.push(coin(&s.number.to_string(), of, 48.0).anchor(0.0, 1.0));
         let face = stack(face).width(Len::Units(d + 14.0)).tall();
         let mut right: Vec<Node> = Vec::new();
         match s.who {
