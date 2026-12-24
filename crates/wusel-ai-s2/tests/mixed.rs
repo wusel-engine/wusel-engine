@@ -61,7 +61,7 @@ fn one_match(folder: &Path, seed: u32) -> End {
     let end = if SLOW { 3_000 } else { 72_000 };
     let deep = std::env::var_os("WUSEL_DEEP").is_some();
 
-    let mut owners = BTreeMap::new();
+    let (mut owners, mut changed) = (BTreeMap::new(), BTreeMap::new());
     let (mut taken, mut first) = ([0; 2], [None::<u32>; 2]);
     while m.tick() < end - 1000 {
         // once both have taken something, and gone on with it for a while, all has been seen
@@ -73,6 +73,9 @@ fn one_match(folder: &Path, seed: u32) -> End {
         let mixed = m.mixed().unwrap();
         for pair in mixed.pairs() {
             if owners.insert(pair.s2, pair.owner).is_some_and(|before| before != pair.owner) {
+                // (one that goes back at once was taken in one of the games only)
+                let before = changed.insert(pair.s2, m.tick());
+                assert!(before.is_none_or(|t| t + 20 < m.tick()), "tick {}: {pair:?} goes back and forth", m.tick());
                 let side = usize::from(pair.owner) - 1;
                 taken[side] += 1;
                 first[side] = first[side].or(Some(m.tick()));
