@@ -40,9 +40,13 @@ fn seen(doc: &Document) -> Vec<(&'static str, Vec<String>)> {
     things.sort();
     let i: &Info = doc.info();
     let players = |f: &dyn Fn(&Player) -> String| i.players.iter().map(f).collect::<Vec<_>>();
-    // (the only one of its kind is there for everybody)
-    let alone = |t: &Text| i.texts.iter().filter(|o| o.kind == t.kind).count() == 1;
-    let mut texts: Vec<String> = i.texts.iter().filter(|t| !t.text.trim().is_empty()).map(|t| format!("{:?} {} {}", t.kind, if alone(t) { "*" } else { &t.language }, t.text)).collect();
+    // (the only one of its kind is there for everybody, and so is the English one)
+    let language = |t: &Text| {
+        let same: Vec<&Text> = i.texts.iter().filter(|o| o.kind == t.kind).collect();
+        let for_all = same.len() == 1 || t.language == "en" && !same.iter().any(|o| o.language == "*");
+        if for_all { "*".to_string() } else { t.language.clone() }
+    };
+    let mut texts: Vec<String> = i.texts.iter().filter(|t| !t.text.trim().is_empty()).map(|t| format!("{:?} {} {}", t.kind, language(t), t.text)).collect();
     texts.sort();
     // what the lobby offers anyway
     let usual = |s: &&Setup| s.name.is_empty() && s.places.iter().enumerate().all(|(n, p)| (usize::from(p.0), p.1) == (n, 0));

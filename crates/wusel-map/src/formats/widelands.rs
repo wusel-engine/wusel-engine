@@ -229,8 +229,9 @@ fn land_sum(doc: &Document) -> u32 {
 }
 
 fn text(info: &Info, kind: TextKind) -> String {
-    let of = |language: &str| info.texts.iter().find(|t| t.kind == kind && t.language == language);
-    let found = of("*").or_else(|| of("en")).or_else(|| info.texts.iter().find(|t| t.kind == kind));
+    let all = || info.texts.iter().filter(|t| t.kind == kind && !t.text.trim().is_empty());
+    let of = |language: &str| all().find(|t| t.language == language);
+    let found = of("*").or_else(|| of("en")).or_else(|| all().next());
     found.map(|t| t.text.trim().replace('\n', "<br>")).unwrap_or_default()
 }
 
@@ -377,11 +378,9 @@ pub(super) fn losses(doc: &Document, out: &mut Losses) {
         out.many(Lost::Size(w, h), 1);
     }
     out.many(Lost::Players(MOST_PLAYERS), info.players.len().saturating_sub(MOST_PLAYERS));
-    let other = info.texts.iter().filter(|t| {
-        let first = info.texts.iter().find(|o| o.kind == t.kind && o.language == "*");
-        first.is_some_and(|f| f.language != t.language)
-    });
-    out.many(Lost::Texts, other.count());
+    // (there is room for one of each kind)
+    let more = |kind| info.texts.iter().filter(|t| t.kind == kind && !t.text.trim().is_empty()).count().saturating_sub(1);
+    out.many(Lost::Texts, more(TextKind::Description) + more(TextKind::Tips));
     out.many(Lost::Script, usize::from(info.script.is_some()));
     out.many(Lost::Setups, info.setups.iter().filter(|s| !s.name.is_empty()).count());
     let settings = info.start_goods != StartGoods::Default || info.mode != mode(&kept(doc));

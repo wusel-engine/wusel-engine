@@ -172,7 +172,7 @@ action-editor-zoom-out = Alejar
 action-editor-zoom-reset = Zoom normal
 
 # Map editor
-action-editor-paint = Seleccionar o usar la herramienta
+action-editor-paint = Elegir o usar herramienta
 action-editor-erase = Borrar o bajar
 action-editor-paint-line = Línea desde el último punto
 action-editor-drop-tool = Guardar la herramienta

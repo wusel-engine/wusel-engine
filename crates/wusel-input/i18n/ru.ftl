@@ -172,7 +172,7 @@ action-editor-zoom-out = Отдалить
 action-editor-zoom-reset = Обычный масштаб
 
 # Map editor
-action-editor-paint = Выбрать или применить инструмент
+action-editor-paint = Выбрать / инструмент
 action-editor-erase = Стереть или опустить
 action-editor-paint-line = Линия от последней точки
 action-editor-drop-tool = Убрать инструмент
