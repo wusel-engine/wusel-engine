@@ -85,7 +85,9 @@ impl Minis {
             viewer: eyes.player.unwrap_or(wusel_view_s3::scene::NOBODY),
             numbers,
         };
+        let begun = std::time::Instant::now();
         let drawn = minimap::draw(&eyes.whole_map(state, crowd), options, size.0, size.1);
+        log::debug!("the small map took {:?}", begun.elapsed());
         let image = Arc::new(Picture {
             width: drawn.width,
             height: drawn.height,

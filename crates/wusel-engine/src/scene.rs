@@ -2961,7 +2961,10 @@ impl Scene {
             worn: &self.sprites.worn,
         };
         let others = || self.session.running().mixed().map(|m| m.people(GameId::S4)).unwrap_or_default();
-        if let Some(img) = self.minimap.update(&shown, std::time::Instant::now(), others) {
+        let begun = std::time::Instant::now();
+        let img = self.minimap.update(&shown, begun, others);
+        log::trace!("the small map took {:?}", begun.elapsed());
+        if let Some(img) = img {
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
                 None => {

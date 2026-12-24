@@ -491,7 +491,9 @@ impl Table {
                 }
                 let eyes = &self.viewers[place.viewer].eyes;
                 let (width, height) = minimap::size(eyes);
+                let begun = std::time::Instant::now();
                 let rgba = minimap::draw(eyes, state, self.view.colors(), minimap::Layers { numbers, ..place.shown.layers });
+                log::debug!("the small map took {:?}", begun.elapsed());
                 self.art.put(w.id, 0, Picture { width, height, rgba });
             }
         }
