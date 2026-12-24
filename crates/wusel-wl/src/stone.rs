@@ -44,7 +44,7 @@ pub fn enrich(map: &mut Map, ground: &Ground, players: u32) -> usize {
     let has_room = |d: &Option<Deposit>| d.is_none_or(|d| d.amount == 0 || Some(d.resource) == coal);
     let room: Vec<usize> = (0..size.count()).filter(|i| has_room(&map.resources[*i]) && rock(*i)).collect();
     let chosen = |every: u16| -> Vec<usize> {
-        // (no two of them are neighbours)
+        // (spread evenly: with every fifth or fourth no two of them are neighbours)
         let on = |i: &usize| {
             let p = size.point(*i);
             (u32::from(p.x) + 2 * u32::from(p.y)) % u32::from(every) == 0
