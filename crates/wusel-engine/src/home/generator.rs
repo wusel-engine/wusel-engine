@@ -77,9 +77,7 @@ fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
         let slanted = recipe.game().has_rings();
         let answer = |m| _ = send.send((n, m));
         let picture = |g: &Generator| {
-            let p = g.preview(SIDE, slanted, false).with_starts();
-            let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
-            answer(Made::Drawn(Image { w: p.width as u32, h: p.height as u32, rgba }));
+            answer(Made::Drawn(image(&g.preview(SIDE, slanted, false).with_starts())));
         };
         let newer = || asked.try_iter().last();
         if recipe.game() == Game::S1 {
@@ -143,8 +141,17 @@ fn whole(m: &Map, slanted: bool) -> Image {
         (x * picture.width / full, y * picture.height / h)
     };
     let starts = m.doc.info().players.iter().filter_map(|p| p.start).map(place).map(|(x, y)| (x, y, 0)).collect();
-    let p = wusel_mapgen::Preview { picture: picture.clone(), starts }.with_starts();
-    let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+    image(&wusel_mapgen::Preview { picture: picture.clone(), starts }.with_starts())
+}
+
+/// Nothing is seen where a slanted map has no land.
+fn image(p: &wusel_map::picture::Picture) -> Image {
+    let mut rgba: Vec<u8> = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+    for row in rgba.chunks_exact_mut(p.width * 4) {
+        let empty = |c: &&mut [u8]| c[..3] == [0; 3];
+        row.chunks_exact_mut(4).take_while(empty).for_each(|c| c[3] = 0);
+        row.chunks_exact_mut(4).rev().take_while(empty).for_each(|c| c[3] = 0);
+    }
     Image { w: p.width as u32, h: p.height as u32, rgba }
 }
 
