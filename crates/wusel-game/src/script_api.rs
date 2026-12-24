@@ -1582,7 +1582,9 @@ fn add_reef(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     }
     let mask = flag::BUILDING | flag::DIG | flag::WORK | flag::DECO;
     if ring_free(g, x, y, mask) {
-        place_object(g, Pos::new(x, y), t as u16);
+        let c = Pos::new(x, y);
+        place_object(g, c, t as u16);
+        g.world.note_ground(g.world.idx(c));
     }
     none()
 }
@@ -1593,6 +1595,7 @@ fn delete_reef(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         let c = Pos::new(x, y);
         if (107..=110).contains(&g.world.deco[g.world.idx(c)]) {
             remove_object(g, c);
+            g.world.note_ground(g.world.idx(c));
         }
     }
     none()

@@ -60,6 +60,8 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// Every sign over houses, and what all towers in view can hit.
+    pub(super) signs: bool,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -281,7 +283,7 @@ impl Scene {
         if placing {
             self.ui.cancel_selection();
         }
-        self.ui.leave_modes() | placing
+        self.ui.leave_modes() | self.ui.close_counters() | placing
     }
 
     /// One step back: from what the next click would do, or from what is selected.
@@ -534,6 +536,10 @@ impl Scene {
             }
             Action::Halt => self.stop_vehicles(),
             Action::SwitchLook if crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
+            Action::Chains if crate::options::may_open_chains() => {
+                let shown = self.ui.building_shown().and_then(|id| self.session.game().entities.building(id));
+                return Pressed::Event(UiEvent::Chains(shown.map(|b| wusel_game::ids::building::plain(b.btype))));
+            }
             Action::Ping | Action::PingAttack | Action::PingDefend => {
                 let at = self.cursor;
                 return done(crate::signals::of_action(action).is_some_and(|s| self.give_signal(s, at)));
@@ -547,6 +553,7 @@ impl Scene {
             Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
+            Action::AllSigns => self.hand.signs = !self.hand.signs,
             Action::RepeatBuilding => return event(self.place_again()),
             Action::NextGroup => return done(self.next_group(false)),
             Action::PreviousGroup => return done(self.next_group(true)),
@@ -563,7 +570,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::options::on("clock") {
+                    if clock.is_none_or(|c| c == 0) && (crate::options::on("clock") || crate::glance::on()) {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         return Pressed::Done;
                     }

@@ -433,6 +433,11 @@ pub fn choose<const N: usize>(values: [(&str, i32); N]) {
     }
 }
 
+/// The windows of the games lead to the chains of goods.
+pub fn may_open_chains() -> bool {
+    players_own("chains_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {
