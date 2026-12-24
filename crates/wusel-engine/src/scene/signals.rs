@@ -138,7 +138,8 @@ impl Scene {
             let at = landscape::point_pos(p.x as u32, p.y as u32, *world.height.get(world.idx(p))?);
             Some(to_screen(&self.camera, w, h, at))
         };
-        pictures.draw(&mut self.ui_batch, self.signs.all.of(m, viewer), open, signals::scale(h as f32), spot);
+        let all = self.signs.all.of(m, viewer).map(|s| (s, spot(s)));
+        pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32));
     }
 
     /// On the small map, under its frame.

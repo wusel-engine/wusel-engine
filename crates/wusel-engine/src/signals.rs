@@ -227,8 +227,9 @@ const PIN: f32 = 2.6;
 const TIP: f32 = 0.95;
 
 /// How a signal looks in a view. `at`: its place in the window; `open`: the part of the window
-/// where the view's land is seen; `k`: 1 for a small window.
-fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32) -> Vec<Stamp> {
+/// where the view's land is seen; `k`: 1 for a small window; `edge_used`: where others are at the
+/// edge.
+fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32, edge_used: &mut Vec<[f32; 2]>) -> Vec<Stamp> {
     let size = 30.0 * k;
     let fade = ((STAY - s.age) / FADE).clamp(0.0, 1.0);
     let tint = |[r, g, b]: [u8; 3], a: f32| [r, g, b, (255.0 * a * fade) as u8];
@@ -261,6 +262,8 @@ fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32) -> Vec<Stamp> {
         let reach = |d: f32, half: f32| if d == 0.0 { f32::INFINITY } else { half / d.abs() };
         let t = reach(dx, (x1 - x0) / 2.0).min(reach(dy, (y1 - y0) / 2.0));
         let middle = [(to[0] + dx * t).clamp(x0, x1), (to[1] + dy * t).clamp(y0, y1)];
+        let middle = beside(middle, [x0, y0, x1, y1], size * 1.4, edge_used);
+        edge_used.push(middle);
         let way = (dy.atan2(dx) / std::f32::consts::TAU * WAYS as f32).round() as i32;
         let beat = 1.0 + 0.12 * (s.age * 7.0).sin();
         out.push(Stamp(PINS + way.rem_euclid(WAYS as i32) as usize, square(middle, size * PIN * beat), tint(s.color, 1.0)));
@@ -268,6 +271,18 @@ fn stamps(s: &Seen, at: [f32; 2], open: [f32; 4], k: f32) -> Vec<Stamp> {
     };
     out.push(Stamp(sign, square(middle, size * 0.9), tint(ink(s.color), 1.0)));
     out
+}
+
+/// The nearest place along the edge of `[x0, y0, x1, y1]` that is not `used`: signals from the same
+/// direction do not cover each other.
+fn beside(at: [f32; 2], [x0, y0, x1, y1]: [f32; 4], gap: f32, used: &[[f32; 2]]) -> [f32; 2] {
+    let upright = at[0] <= x0 || at[0] >= x1;
+    let mut places = (0..=2 * used.len() as i32).map(|n| {
+        let by = gap * ((n + 1) / 2) as f32 * if n % 2 == 1 { 1.0 } else { -1.0 };
+        if upright { [at[0], (at[1] + by).clamp(y0, y1)] } else { [(at[0] + by).clamp(x0, x1), at[1]] }
+    });
+    let is_free = |p: &[f32; 2]| used.iter().all(|u| (u[0] - p[0]).hypot(u[1] - p[1]) > gap * 0.9);
+    places.find(is_free).unwrap_or(at)
 }
 
 /// How much larger everything is in a view of this height.
@@ -295,10 +310,11 @@ impl Pictures {
         Self(all.drain(..).map(&mut add).collect())
     }
 
-    /// Into the interface of a view. `spot`: where a place of an order is in the window.
-    pub fn draw<'a>(&self, batch: &mut Batch, all: impl Iterator<Item = &'a Seen>, open: [f32; 4], k: f32, spot: impl Fn(&Seen) -> Option<[f32; 2]>) {
-        for s in all {
-            for Stamp(n, rect, tint) in spot(s).map(|at| stamps(s, at, open, k)).unwrap_or_default() {
+    /// Into the interface of a view: signals, and where their places are in the window.
+    pub fn draw<'a>(&self, batch: &mut Batch, all: impl Iterator<Item = (&'a Seen, Option<[f32; 2]>)>, open: [f32; 4], k: f32) {
+        let mut edge_used = Vec::new();
+        for (s, at) in all {
+            for Stamp(n, rect, tint) in at.map(|at| stamps(s, at, open, k, &mut edge_used)).unwrap_or_default() {
                 batch.push_rect(&self.0[n], rect, tint);
             }
         }
@@ -540,10 +556,7 @@ impl Paint {
             if let Some(b) = buttons.get(i).filter(|_| e.button) {
                 self.pictures.draw_button(&mut self.batch, b, e.open);
             }
-            let all: Vec<&Seen> = signals.of(m, e.viewer).collect();
-            for (s, at) in all.iter().zip(&e.spots) {
-                self.pictures.draw(&mut self.batch, std::iter::once(*s), e.open, scale(e.height), |_| *at);
-            }
+            self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, scale(e.height));
         }
         if self.batch.is_empty() {
             return;
@@ -580,13 +593,13 @@ mod tests {
     #[test]
     fn at_the_place_or_at_the_edge() {
         let open = [100.0, 0.0, 800.0, 600.0];
-        let here = stamps(&seen(3.0), [400.0, 300.0], open, 1.0);
+        let here = stamps(&seen(3.0), [400.0, 300.0], open, 1.0, &mut Vec::new());
         let pin = here.iter().find(|s| s.0 >= PINS).unwrap();
         assert_eq!(pin.0, PINS + WAYS / 4, "it points down");
         assert!((pin.1[0] + pin.1[2] / 2.0 - 400.0).abs() < 0.5);
         assert!(here.iter().any(|s| s.0 == RING));
         for (at, way) in [([5000.0, 300.0], 0), ([500.0, 9000.0], WAYS / 4), ([-900.0, 300.0], WAYS / 2), ([500.0, -9.0], WAYS * 3 / 4)] {
-            let there = stamps(&seen(3.0), at, open, 1.0);
+            let there = stamps(&seen(3.0), at, open, 1.0, &mut Vec::new());
             assert_eq!(there[0].0, PINS + way, "{at:?}");
             assert!(there.iter().all(|s| s.0 != RING));
             let [x, y, w, h] = there[1].1;
@@ -594,9 +607,25 @@ mod tests {
         }
     }
 
+    /// Also in a corner, where there is only one way to go.
+    #[test]
+    fn beside_each_other_at_the_edge() {
+        let open = [0.0, 0.0, 800.0, 600.0];
+        for at in [[5000.0, 300.0], [400.0, 9000.0], [5000.0, 4000.0], [-900.0, -800.0]] {
+            let mut used = Vec::new();
+            for _ in 0..5 {
+                stamps(&seen(3.0), at, open, 1.0, &mut used);
+            }
+            for (n, a) in used.iter().enumerate() {
+                assert!(a[0] >= 0.0 && a[0] <= open[2] && a[1] >= 0.0 && a[1] <= open[3]);
+                assert!(used[..n].iter().all(|b| (a[0] - b[0]).hypot(a[1] - b[1]) > 30.0), "{at:?}: {used:?}");
+            }
+        }
+    }
+
     #[test]
     fn it_fades_away() {
-        let alpha = |age| stamps(&seen(age), [400.0, 300.0], [0.0, 0.0, 800.0, 600.0], 1.0).last().unwrap().2[3];
+        let alpha = |age| stamps(&seen(age), [400.0, 300.0], [0.0, 0.0, 800.0, 600.0], 1.0, &mut Vec::new()).last().unwrap().2[3];
         assert_eq!((alpha(1.0), alpha(STAY)), (255, 0));
     }
 
