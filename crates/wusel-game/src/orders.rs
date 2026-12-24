@@ -220,8 +220,9 @@ impl Game {
             return;
         };
         let old = p.groups.get(g).cloned().unwrap_or_default();
-        // empty the group first (the leader leaving clears the bonus)
-        for id in old {
+        // empty the group first, from its last member on: the leader leaving clears the bonus of
+        // all who came before him
+        for id in old.into_iter().rev() {
             self.remove_from_group(player, g, id);
         }
         let mut added = 0;
@@ -320,7 +321,20 @@ impl Game {
                     u.squad = false;
                 }
             }
+        } else if self.tweaks.leader_bonus {
+            // (in the original somebody who leaves alone goes on with it)
+            let led = self.is_led(player, id);
+            if let Some(u) = self.unit_mut(id) {
+                u.squad = led;
+            }
         }
+    }
+
+    /// Whether `id` is in a group that has a squad leader.
+    fn is_led(&self, player: u8, id: Id) -> bool {
+        let leads = |&m: &Id| self.entities.settler(m).is_some_and(|s| s.stype == SQUAD_LEADER);
+        let groups = self.mil.players.get(usize::from(player).wrapping_sub(1)).map_or(&[][..], |p| &p.groups);
+        groups.iter().any(|g| g.contains(&id) && g.iter().any(leads))
     }
 
     /// A unit ordered into a building leaves all control groups.
@@ -335,6 +349,9 @@ impl Game {
             .map_or(0, |p| p.groups.len());
         for g in 0..n {
             self.remove_from_group(owner, g, id);
+        }
+        if let Some(u) = self.unit_mut(id) {
+            u.squad = false;
         }
     }
 }
