@@ -3,6 +3,7 @@ menu-warp = Warp
 menu-warp-tip = Warp: продолжить с того места, где ты остановился
 menu-downloading-save = Загрузка сохранения…
 menu-sync-off = Синхронизация Warpzone выключена
+release-launcher = Войди из лаунчера Warpzone: он загрузит эту версию и запустит её.
 friends-now = Теперь вы с { $name } друзья
 friends-request-sent = Запрос отправлен: { $name }
 friends-accepted = Запрос принят

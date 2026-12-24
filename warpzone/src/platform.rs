@@ -573,6 +573,10 @@ impl Platform for Warpzone {
         true
     }
 
+    fn release_advice(&self, version: &str) -> Option<String> {
+        crate::release::advice(version)
+    }
+
     fn report_crash(&self, report: &CrashReport) -> bool {
         crate::crash::report(report)
     }
