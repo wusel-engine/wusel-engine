@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Which rules this program plays by, as one number per game.
+//!
+//! Two releases can play together, and show each other's replays, when the numbers of the games
+//! in the match are the same. The numbers are made while this crate is compiled, from the sources
+//! of the rules (see [`read`]): they change when a rule changes and stay when only menus,
+//! pictures, texts or sound do, and they are the same for every system, for a source archive as
+//! for a checkout, and for every program built from the same sources.
+//!
+//! Two things are not in them, because all releases have them in common: the compiler's version
+//! and its settings. The rules only calculate with whole numbers and sort by keys that differ.
+//! The *data* of the original games is not in them either: editions differ, and a match finds
+//! that out by itself.
+
+pub mod read;
+
+/// By tag: `s2` (Settlers I too), `s3`, `s4`, `wl`, and `mixed` for what holds several games in one
+/// match together.
+pub const NUMBERS: [(&str, u64); 5] = include!(concat!(env!("OUT_DIR"), "/numbers.rs"));
+
+/// Of one tag.
+pub fn number(tag: &str) -> Option<u64> {
+    NUMBERS.iter().find(|n| n.0 == tag).map(|n| n.1)
+}
+
+/// So that people can compare it: `4f1c·9a02`.
+pub fn short(number: u64) -> String {
+    format!("{:04x}·{:04x}", number >> 48, number >> 32 & 0xffff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read::{ASIDE, Code, Part, read, tokens};
+    use std::path::{Path, PathBuf};
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    fn hash(source: &str) -> u64 {
+        Code::read(source).hash
+    }
+
+    #[test]
+    fn what_was_built_in_is_what_is_there() {
+        let now: Vec<(&str, u64)> = read(&root()).unwrap().iter().map(|p| (p.tag, p.number())).collect();
+        assert_eq!(now, super::NUMBERS);
+        let mut all: Vec<u64> = now.iter().map(|n| n.1).collect();
+        all.dedup();
+        assert_eq!(all.len(), 5);
+    }
+
+    #[test]
+    fn remarks_and_tests_do_not_count() {
+        let one = "fn a() -> u32 { 1 + 2 }\n";
+        let same = "/// Adds.\r\n#[doc(hidden)] fn a()\r\n  -> u32 { /* a /* b */ c */ 1 + 2 } // sum\r\n\
+                    #[cfg(test)]\r\nmod tests { fn b(x: &'a str) -> char { '}' } }\r\n#[cfg(test)] mod more;\r\n"
+            .replace("#[doc(hidden)] ", "");
+        assert_eq!(hash(one), hash(&same));
+        assert_eq!(Code::read(&same).tests, ["more"]);
+        for other in ["fn a() -> u32 { 1 + 3 }", "fn a() -> u32 { 1 - 2 }", "fn a() -> u64 { 1 + 2 }", "fn a() -> u32 { 12 }", "#[test] fn a() -> u32 { 1 + 2 }"] {
+            assert_ne!(hash(one), hash(other), "{other}");
+        }
+        assert_ne!(hash("fn a(x: &[u8]) -> bool { b & &c }"), hash("fn a(x: &[u8]) -> bool { b && c }"));
+        assert_ne!(hash(r#"const A: &str = "a  b";"#), hash(r#"const A: &str = "a b";"#));
+        assert_ne!(hash(r#"const A: &str = "a // b";"#), hash(r#"const A: &str = "a // c";"#));
+    }
+
+    #[test]
+    fn only_the_test_goes() {
+        // whatever follows an item of a test still counts
+        let tests = [
+            "use super::{a, b::{c, d}};",
+            "fn a<T>(x: [u8; 2]) -> Vec<(u8, u8)> { if x { ';' } else { \"}\" } }",
+            "#[derive(Debug)] pub(crate) struct A { x: u8, }",
+            "const X: [u8; 2] = [1, 2];",
+            "impl A { fn b() {} }",
+        ];
+        for t in tests {
+            assert_eq!(hash(&format!("fn x() {{}} #[cfg(test)] {t} fn y() {{}}")), hash("fn x() {} fn y() {}"), "{t}");
+        }
+        let of = |t: &str| hash(&format!("struct A {{ a: u8, {t} b: u8 }}"));
+        assert_eq!(of("#[cfg(test)] pub seen: Vec<u8>,"), of(""));
+        assert_ne!(of("seen: Vec<u8>,"), of(""));
+        assert_eq!(hash("struct A { a: u8, #[cfg(test)] b: u8 } fn x() {}"), hash("struct A { a: u8, } fn x() {}"));
+    }
+
+    #[test]
+    fn signs_and_strings() {
+        let t = |s: &'static str| tokens(s).unwrap();
+        assert_eq!(t("a&&b & &c"), ["a", "&&", "b", "&", "&", "c"]);
+        assert_eq!(t(r##"r#"a"b"# b'"' '"' '\'' '\u{1F}' 'a 'é' b"\"" r"\" x"##), [r##"r#"a"b"#"##, "b'\"'", "'\"'", r"'\''", r"'\u{1F}'", "'a", "'é'", r#"b"\"""#, r#"r"\""#, "x"]);
+        assert_eq!(t("a / b //c\n/ d"), ["a", "/", "b", "/", "d"]);
+        for broken in ["fn a( {", "\"a", "/* a", "}", "a ` b"] {
+            assert!(tokens(broken).is_none(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn files_that_are_included() {
+        let c = Code::read(r#"const A: &str = include_str!("../data/a.txt"); const B: &[u8] = include_bytes!(concat!("a", "b"));"#);
+        assert_eq!(c.tables[0].as_deref(), Ok("../data/a.txt"));
+        assert!(c.tables[1].is_err() && c.tables.len() == 2);
+    }
+
+    fn part<'a>(all: &'a [Part], tag: &str) -> &'a Part {
+        all.iter().find(|p| p.tag == tag).unwrap()
+    }
+
+    #[test]
+    fn the_rules_are_in_and_nothing_else() {
+        let all = read(&root()).unwrap();
+        let has = |tag: &str, end: &str| part(&all, tag).files.keys().any(|f| f.ends_with(end));
+        for (tag, _) in super::NUMBERS.iter().filter(|n| n.0 != "mixed") {
+            assert!(has(tag, "wusel-match/src/lib.rs") && has(tag, "wusel-match/src/ai.rs"), "{tag}");
+            assert!(has(tag, "wusel-layout/Cargo.toml") && has(tag, "bincode 1.3.3"), "{tag}");
+            for f in part(&all, tag).files.keys() {
+                assert!(!f.contains("/tests") && !f.contains("/examples/") && !f.contains("/bin/") && !f.contains("/layouts/"), "{tag}: {f}");
+                for not in ["wusel-engine", "wusel-menu", "wusel-ui", "wusel-net", "wusel-options", "wusel-map", "wusel-ai", "wusel-rules", "src/mixed/"] {
+                    assert!(!f.contains(not), "{tag}: {f}");
+                }
+            }
+        }
+        for (tag, file) in [
+            ("s4", "wusel-game/data/tribes/romans.txt"),
+            ("s4", "wusel-formats/src/gfx.rs"),
+            ("s3", "wusel-s3/data/buildings-roman.txt"),
+            ("s3", "wusel-formats-s3/data/movables.txt"),
+            ("wl", "wusel-wl/src/script/prelude.lua"),
+            ("wl", "wusel-lua/src/prelude.lua"),
+            ("mixed", "wusel-match/src/mixed/mod.rs"),
+        ] {
+            assert!(has(tag, file), "{tag}: {file}");
+        }
+        // One game's rules are not another one's.
+        assert!(!has("s4", "wusel-s3/src/lib.rs") && !has("s3", "wusel-game/src/lib.rs") && !has("s2", "wusel-wl/src/lib.rs"));
+        // Pictures, sound and the setting up of a match do not count.
+        for (tag, file) in [("s4", "wusel-formats/src/sound.rs"), ("s3", "wusel-formats-s3/src/graphics.rs"), ("s4", "wusel-match/src/setup.rs"), ("s3", "wusel-match/src/options.rs")] {
+            assert!(root().join("crates").join(file).exists() && !has(tag, file), "{tag}: {file}");
+        }
+    }
+
+    /// A list of things that are not there any more helps nobody.
+    #[test]
+    fn everything_aside_is_there() {
+        for a in ASIDE {
+            assert!(root().join(format!("crates/{}/src/{}.rs", a.of, a.module)).exists() || root().join(format!("crates/{}/src/{}", a.of, a.module)).is_dir(), "{}: {}", a.of, a.module);
+            assert!(!a.why.is_empty());
+        }
+    }
+
+    #[test]
+    fn what_is_aside_counts_when_it_is_needed() {
+        let named = |s: &str| Code::read(s).named.into_iter().map(|(a, b, c)| format!("{a}|{b}|{c}")).collect::<Vec<_>>();
+        assert_eq!(named("use crate::setup::{Tribe, Setup as S};"), ["|setup|Setup", "|setup|Tribe"]);
+        assert_eq!(named("use wusel_match::{ai, setup};"), ["wusel-match|setup|*"]);
+        assert_eq!(named("fn a() { wusel_s3::load::start(1) }"), ["wusel-s3|load|start"]);
+        assert_eq!(named("fn a(setup: u8) { b(setup, options) }"), Vec::<String>::new());
+        assert_eq!(named("use wusel_formats::{map::{self, X}, sound::Y};"), ["wusel-formats|sound|Y"]);
+        assert_eq!(named("use crate::options::*;"), ["|options|*"]);
+    }
+}

@@ -5,7 +5,7 @@
 use super::start::device;
 use crate::{
     menu::{Menu, Over, color},
-    out::Out,
+    out::{Errand, Out},
     words::plain,
     world::*,
 };
@@ -435,6 +435,10 @@ impl Menu {
         if !missing.is_empty() {
             return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
         }
+        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } if s.at(n).any(|p| p.machine == machine));
+        if s.problems().into_iter().any(other) {
+            return Cell::Note(self.t("other-release").into());
+        }
         if s.machines.len() < 2 {
             return Cell::Sign(device(p.device));
         }
@@ -480,6 +484,12 @@ impl Menu {
             Problem::Files { machine, game: g } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-files", &[("name", name), ("game", &game(*g))])
+            }
+            Problem::Release { machine, game: g } => {
+                let m = s.machines.iter().find(|m| m.number == *machine);
+                let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
+                let what = g.map_or_else(|| self.t("several-games"), game);
+                self.tw("problem-release", &[("name", name), ("version", version), ("game", &what)])
             }
             Problem::Screens { machine } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
@@ -578,6 +588,20 @@ impl Menu {
         out
     }
 
+    /// How this match is won if that is not the usual way: nobody should have to open the rules to know.
+    fn other_goal(&self, s: &Setup) -> Option<String> {
+        if s.campaign {
+            return None;
+        }
+        if let Some(wl) = &s.wl {
+            let name = self.t(&format!("wl-goal-{}", wl.goal_name().replace('_', "-")));
+            return (Some(&wl.goal) != wl.goals().first()).then(|| format!("{}: {name}", self.t("wl-goal")));
+        }
+        let o = self.world.options.iter().find(|o| o.key == "goal" && self.fits_game(o, tag(s.map.game)))?;
+        let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
+        (value != 0).then(|| format!("{}: {}", self.option_name(o), self.value_name(o, value)))
+    }
+
     pub(crate) fn free(&self) -> Page {
         let w = &self.world;
         let title = self.t(if w.setup.as_ref().is_some_and(|s| s.campaign) { "free-mission" } else { "free" });
@@ -597,6 +621,8 @@ impl Menu {
             // not by accident where several people wait
             let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
             Item { hold, note: hint.into(), ..item }
+        } else if let Some(n) = self.release_here() {
+            self.release_button("other-release", n, "join")
         } else {
             let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
             let item = self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check));
@@ -631,7 +657,8 @@ impl Menu {
                 p = p.with("say", self.search("say", &self.at.free.say, "chat-hint"));
             }
         }
-        if let Some(s) = self.state(&w.lobby.state, "room-opening").filter(|_| w.together()).or_else(|| self.host_chooses()) {
+        let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
+        if let Some(s) = state.or_else(|| self.host_chooses()).or_else(|| self.other_goal(w.setup.as_ref()?)) {
             p = p.note(&s);
         }
         let mut more = Vec::new();
@@ -672,6 +699,11 @@ impl Menu {
             (What::Press, "maps") if host => {
                 self.at.maps.for_editor = false;
                 self.open(ui, "maps");
+            }
+            (What::Press, "other-release") => {
+                if let Some(n) = self.release_here().cloned() {
+                    self.to_release(ui, &n, Errand::Lobby);
+                }
             }
             (What::Press, "code" | "address") => {
                 let l = &self.world.lobby;

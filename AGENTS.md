@@ -37,6 +37,7 @@ game from the player's own installation.
 | `crates/wusel-menu` | All pages outside a match for all games (campaigns, free play, network, library, map generator, options), without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back (`wusel-engine/src/home/`). The table in `src/lib.rs` names every page and its parts |
 | `crates/wusel-skin-living` | Another look: places on a living map, campaigns as islands, missions as flags along a road. All pictures are drawn in code |
 | `crates/wusel-skin-storybook` | A look of these pages: a picture book of cut paper that stands in the running match. `land.rs` makes paper maps of any land |
+| `crates/wusel-skin-stone` | Another look: the masons' work, a gate and a hall in the style of the people somebody played last. Its pictures are rendered with Blender (`art/menu/stone/`), its files read in the background; `chisel.rs` lays the last hand on a painted page |
 | `crates/wusel-skin-toybox` | A look of these pages: big toy blocks with little settlers on them, over a running match. All pictures are drawn in code. The option `menu` chooses the look (`Look` in `wusel-engine/src/home/mod.rs`) |
 | `crates/wusel-skin-village` | The look they have unless one chooses another: a settlement seen from above, every page is a room of one of its houses. Pictures are made with Blender (`art/menu/village`), where everything stands is in `src/village.scene` |
 | `crates/wusel-skin-oak` | Another look: the carpenter's work. Boards hang on chains from beams over the running match, settlers sit on them, a lantern shows what has the focus. The pieces of wood are rendered one by one (`art/menu/oak`); `hall.rs` hangs the pages, `start.rs` the first one, `life.rs` cuts long boards, moves the settlers and brings the evening |
@@ -45,7 +46,8 @@ game from the player's own installation.
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-mapkeys` | The original games' own random maps: a `Key` of Settlers IV (`LSGN5SF0`) gives the same map as there, in whole numbers. There is no file: the name `RD_<key>.s4world` stands for the map in lists, matches, saves, replays and network games, and `open` makes it. **What a key gives must never change** (`tests/keys.rs`: sums, and numbers of a map the original made) |
 | `crates/wusel-players` | Any number of players: a set of them that grows, a colour and a number for everybody |
-| `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
+| `crates/wusel-net` | Lockstep multiplayer and its UDP transport; `release.rs` says which releases can play together |
+| `crates/wusel-rules` | The number of each game's rules, made from the sources ("Who can play with whom") |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs. `src/second` shows a match to the view of Settlers II instead, which draws it with the pictures of II, III or IV: `equals.rs` says which house, worker, ware, tree and ground stands for which (`cargo run -p wusel-view-wl --example stand-ins <data>` lists the stand-ins), `stage.rs` makes the scene, `own.rs` has Widelands' own pictures for whatever has no equal |
@@ -183,6 +185,41 @@ generator only, a fixed order of everything (no iteration over hash maps),
 no clocks, no threads. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
+
+## Who can play with whom
+
+Every push is a release, so two people seldom have the same one. They can play
+together, and watch each other's replays, if
+
+- the **rules** of the games in the match are the same. `crates/wusel-rules`
+  makes a number for each game when it is built, out of the sources a match runs
+  through: comments, layout and tests do not count, everything else does. Menus,
+  pictures, sound and texts have no part in it. A new file counts by itself;
+  what does not count is in one list with its reason (`ASIDE` in `src/read.rs`),
+  and a file of that list counts all the same as soon as one that counts uses
+  more of it than the list says. So a mistake makes the number new too often and
+  never too seldom.
+- each understands the **messages** of the other (`crates/wusel-net/src/msg.rs`).
+
+You need not do anything when you change a rule: the number changes, and players
+are told which release they need. But know that you do it. `rules.sh check` in
+`.github/scripts` says for which games the rules are new since the last release
+and which files did it, and every branch and release shows it as a warning. Keep
+what is not a rule out of the crates with the rules.
+
+Messages may grow without a new protocol:
+
+- a new kind of message or wish goes to the **end** of its `enum`; whoever does
+  not know it skips it. So nobody may have to answer it, and it may not change
+  the match (that is a `Command` and a rule);
+- a new field goes to the end of its message and must mean "as before" when it is
+  zero, empty or `None`: that is what whoever has it reads when it did not come;
+- everything in a `Setup` goes by name: `#[serde(default)]` above the new field.
+
+`cargo test -p wusel-net forms` compares the messages with those of the releases
+(`tests/messages.txt`) and says what is allowed; `WUSEL_WRITE_LAYOUT=1` adds the
+new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
+are still understood. Keep that as old as you can.
 
 ## Any number of players
 
@@ -333,6 +370,19 @@ patch or a distribution package:
   elsewhere. Accounts are `Platform::accounts` and `use_account`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
+- a match or a replay may need another release (above, "Who can play with
+  whom"). The engine fetches it from the project's releases, puts it beside
+  itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
+  installs the game it only says in words which release is needed, unless the
+  platform can do it: `Platform::release_way` and `start_release`. The other
+  release is started with `--invite <address or code>` or `--replay <file>`, and
+  `WUSEL_HOME` is the folder it may write to;
+- a service that lists rooms fills `RoomEntry::release`
+  (`wusel_net::release::Release::own()` of the host; as texts: `version`,
+  `protocol`, `oldest` and `rules.to_string()`). With `None` only the same
+  version can join. `Online::join_lobby` may return a `release::Other` as its
+  error: the menu then shows the way. `Rules::word` is one word for the rules of a
+  match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
@@ -389,5 +439,7 @@ trailer, in plain words for players:
     Changelog: Ships now unload at the nearest landing place.
 
 Releases without such lines say "Small fixes and improvements".
+The last line of the notes on GitHub is a comment for programs, with the protocol
+and the numbers of the rules.
 A later commit takes back a line that is not released yet with
 `Changelog-drop:` and the text it begins with.

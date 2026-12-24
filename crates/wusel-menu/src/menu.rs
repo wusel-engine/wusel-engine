@@ -428,7 +428,7 @@ impl Menu {
             self.id(&format!("behind:{slot}"));
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), ..p };
+        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
@@ -437,6 +437,15 @@ impl Menu {
         let setup = self.world.setup.as_ref();
         let own = setup.and_then(|s| s.place(s.person(self.world.machine, 0)?.place?)?.tribe);
         own.map_or_else(|| self.world.last_tribe.clone(), crate::world::tribe_tag)
+    }
+
+    /// The tribes of the places and of the people at this screen, if they are not left to chance.
+    fn folks(&self) -> Vec<(Id, Rc<str>)> {
+        let Some(s) = &self.world.setup else { return Vec::new() };
+        let of = |place: u8, row: String| Some((self.id(&row), crate::world::tribe_tag(s.place(place)?.tribe?).into()));
+        let places = s.players().into_iter().filter_map(|n| of(n, format!("place:{n}")));
+        let people = s.people.iter().filter(|p| p.machine == self.world.machine);
+        places.chain(people.filter_map(|p| of(p.place?, format!("seat:{}", p.local)))).collect()
     }
 
     // ---- sheets ----
@@ -640,6 +649,9 @@ impl Menu {
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor") && self.pick_row(kind, name);
             if self.look(kind, name) || chosen {
+                if kind == "maps" {
+                    self.describe();
+                }
                 self.show(ui);
             }
             return;

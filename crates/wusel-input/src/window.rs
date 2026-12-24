@@ -2,19 +2,20 @@
 //! the single mice of Windows.
 
 use crate::{
+    chord::Input,
     device::{EventKind, KEYBOARD, MOUSE, MouseButton, TOUCH, TouchPhase},
     devices::Devices,
     key::{Key, Mods},
 };
 use winit::{
-    event::{ElementState, Ime, MouseScrollDelta, WindowEvent},
+    event::{ElementState, Ime, KeyEvent, MouseScrollDelta, WindowEvent},
     keyboard::PhysicalKey,
 };
 
 /// Touchpads scroll by pixels: so many are one step of a wheel.
 const PIXELS: f32 = 50.0;
 
-pub(crate) fn mouse_button(b: winit::event::MouseButton) -> MouseButton {
+pub fn mouse_button(b: winit::event::MouseButton) -> MouseButton {
     use winit::event::MouseButton as W;
     match b {
         W::Left => MouseButton::Left,
@@ -34,6 +35,21 @@ fn key(place: PhysicalKey, meaning: &winit::keyboard::Key) -> Option<Key> {
         (PhysicalKey::Unidentified(_), winit::keyboard::Key::Named(n)) => Key::from_name(&format!("{n:?}")),
         _ => None,
     }
+}
+
+/// The character a key types on the player's keyboard, if it is one.
+fn char_of(e: &KeyEvent) -> Option<char> {
+    match &e.logical_key {
+        winit::keyboard::Key::Character(s) => only_char(s),
+        _ => None,
+    }
+}
+
+/// A key as [`crate::bindings::Bindings::find`] wants it: by its place and by what it
+/// types. For a game that takes winit's events itself.
+pub fn key_inputs(e: &KeyEvent) -> Vec<Input> {
+    let place = key(e.physical_key, &e.logical_key);
+    place.map_or_else(Vec::new, |k| crate::mapper::key_inputs(k, char_of(e)))
 }
 
 /// Up and right are positive.
@@ -69,10 +85,7 @@ impl Devices {
                 if *is_synthetic && down {
                     return;
                 }
-                let ch = match &event.logical_key {
-                    winit::keyboard::Key::Character(s) => only_char(s),
-                    _ => None,
-                };
+                let ch = char_of(event);
                 if let Some(key) = key(event.physical_key, &event.logical_key) {
                     self.window(KEYBOARD, EventKind::Key { key, ch, down, repeat: event.repeat });
                 }

@@ -11,6 +11,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
+use wusel_match::GameId;
 use std::rc::Rc;
 use wusel_ui::{
     node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, press, row, scroll},
@@ -26,8 +27,8 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
-/// How somebody wants to play, and the built-in preset for it.
-const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), ("manner-handy", "vanilla-plus"), ("manner-modern", "recommended")];
+/// Whose interface somebody wants, and the built-in preset for it.
+const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
 
 /// What stays for those who want the old games back: it belongs to the machine and to this menu. (The original menu
 /// starts Settlers IV only, and without the buttons nobody can play on a phone.)
@@ -69,11 +70,24 @@ impl Menu {
         p
     }
 
+    /// This release and its rules.
+    fn this_release(&self) -> Option<Credit> {
+        let w = &self.world;
+        if w.version.is_empty() {
+            return None;
+        }
+        let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
+        let numbers = w.rules.iter().map(|(g, n)| self.tw("rules-of", &[("game", &game(*g)), ("number", n)]));
+        let text = [self.tw("version", &[("version", &w.version)])].into_iter().chain(numbers).collect::<Vec<_>>().join("\n");
+        let text = if w.rules.is_empty() { text } else { format!("{text}\n\n{}", self.t("rules-same")) };
+        Some(Credit { name: "Wusel Engine".into(), text, page: Some("https://github.com/wusel-engine/wusel-engine".into()) })
+    }
+
     /// The projects this engine stands on, what the client adds, and the
     /// authors of everything that was loaded from the community.
     fn thanks(&self) -> Vec<(String, Credit)> {
         let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
-        let ours = ours.chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
+        let ours = self.this_release().into_iter().chain(ours).chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
         let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
             let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
             let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
@@ -156,11 +170,11 @@ impl Menu {
         let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
         let (mut title, mut text) = (self.t("welcome-title"), self.t("welcome-text"));
         let mut p = Page::new("welcome", "welcome", &self.t("welcome"));
-        // all answers can be seen at once; what the chosen one means stands in the text
+        // all answers can be seen at once, and for whom they are; what the chosen one means stands in the text
         let manner = self.manner();
         if let Some(at) = manner {
             let help = |m: &str| self.t(&format!("{m}-desc"));
-            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
+            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), note: self.t(&format!("{}-note", m.0)).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
             let items = Items { chosen: Some(at), ..Items::new("manners", MANNERS.iter().enumerate().map(item).collect()) };
             p = p.with("main", Body::Items(items));
             // the question is the heading beside its answers
@@ -178,13 +192,14 @@ impl Menu {
     fn manner(&self) -> Option<usize> {
         let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
         let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
-        all.then(|| self.at.manner.unwrap_or(now.base).min(2))
+        all.then(|| self.at.manner.unwrap_or((now.base > 0).into()).min(1))
     }
 
     /// The first start is over: play like that, campaigns too.
     fn use_manner(&mut self) {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
+        let base = self.world.presets[n].base;
         let kept: Vec<(String, i32)> =
             self.world.options.iter().filter(|o| at == 0 && KEPT.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
         let n = if kept.is_empty() {
@@ -197,8 +212,8 @@ impl Menu {
             n
         };
         self.use_preset(n);
-        self.world.campaign_preset = at;
-        self.out(Out::CampaignPreset(at));
+        self.world.campaign_preset = base;
+        self.out(Out::CampaignPreset(base));
     }
 
     pub(crate) fn loading(&self) -> Page {

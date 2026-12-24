@@ -34,6 +34,8 @@ pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &
                     players: r.players,
                     max_players: r.max_players,
                     version: r.game_version.clone(),
+                    release: Some(crate::release::of_room(r)),
+                    game: crate::net::game_of(&r.metadata),
                 });
             let in_this_game = f.online && (f.game.as_deref() == Some(game) || room.is_some());
             Friend {

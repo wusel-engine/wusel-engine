@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What allies show each other. The client draws it on the land; here is where that is, the
+//! small maps and the lines of text.
+
+use super::Table;
+use crate::seat::{Place, node_at};
+use wusel_gpu::WorldView;
+use wusel_players::marks::Mark;
+use wusel_s2::geometry::Pt;
+
+impl Table {
+    /// On the small maps of a seat from the next picture on.
+    pub fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
+        let viewer = self.places.get(seat).and_then(|p| self.viewers.get_mut(p.viewer));
+        if let Some(v) = viewer {
+            v.marks = marks;
+        }
+    }
+
+    /// Somebody shows this seat a place: a line, and the key for the last message leads there.
+    pub fn signal(&mut self, seat: usize, text: &str, (x, y): (u16, u16)) {
+        let clock = self.clock;
+        if let Some(p) = self.places.get_mut(seat) {
+            p.say(clock, text);
+            p.signal = Some(Pt::new(x, y));
+        }
+    }
+
+    /// Where a node is for a seat, in pixels of the land: the map has no edges and shows it
+    /// several times, and the nearest one counts.
+    pub fn spot(&self, seat: usize, (x, y): (u16, u16)) -> Option<[f32; 2]> {
+        let place = self.places.get(seat)?;
+        let land = &self.viewers.get(place.viewer)?.eyes.land;
+        let (at, [w, h]) = (land.place(x.into(), y.into()), land.extent());
+        let all = (-1..=1).flat_map(|j| (-1..=1).map(move |i| [at[0] + i as f32 * w, at[1] + j as f32 * h]));
+        let far = |p: &[f32; 2]| (p[0] - place.eye.center[0]).hypot(p[1] - place.eye.center[1]);
+        all.min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// The node at a point of a seat's view (pixels of the window); none under a window.
+    pub fn node_at(&self, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
+        let land = &self.viewers.get(p.viewer)?.eyes.land;
+        let at = [x - p.area.x as f32, y - p.area.y as f32];
+        if p.hit(at).is_some() {
+            return None;
+        }
+        let node = node_at(land, &p.eye.camera(p.k), p.area.size(), at);
+        Some((node.x, node.y))
+    }
+    /// What every seat sees of the land.
+    pub fn views(&self) -> Vec<WorldView> {
+        let one = |p: &Place| {
+            let area = [p.area.x, p.area.y, p.area.w, p.area.h];
+            WorldView { area, camera: p.eye.camera(p.k), player: p.seat.player }
+        };
+        self.places.iter().map(one).collect()
+    }
+
+    /// Somebody plays here with their fingers.
+    pub fn touched(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.touch)
+    }
+}
