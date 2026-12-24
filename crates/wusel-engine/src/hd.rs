@@ -296,6 +296,8 @@ impl Hd {
             self.offered.remove(&job.key);
         }
         self.taken.extend(self.offered.drain());
+        // first all the small ones: the whole view is HD soon, and gets sharp then
+        self.missing.sort_by_key(|j| j.key.full);
         q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
         self.offered.extend(q.jobs.iter().map(|j| j.key));
         drop(q);
