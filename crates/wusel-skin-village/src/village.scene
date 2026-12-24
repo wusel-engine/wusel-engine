@@ -25,7 +25,7 @@ pin = 0.5 0
 lit = village.desk-lit-easel 594 216 506 404 light
 area = 624,286 1000,286 1000,528 624,528
 shows = 643 302 338 201
-stand = 1074,706,143
+stand = 1084,790,159
 ways = left:campaigns right:free up:honours down:options
 
 [place files]
@@ -33,7 +33,7 @@ at = 828 540
 pin = 0.5 0
 lit = village.desk-lit-easel 594 216 506 404 light
 area = 624,286 1000,286 1000,528 624,528
-stand = 1074,706,143
+stand = 1084,790,159
 ways = left:campaigns right:free up:honours down:options
 
 [place campaigns]
@@ -163,7 +163,7 @@ ways = right:saves
 at = 1060 792 844 280
 
 [road campaigns continue]
-through = 640,706,143
+through = 640,706,143 1074,706,143
 
 [road saves campaigns]
 through = 596,900,181 590,716,145
@@ -175,10 +175,10 @@ through = 700,1046,210
 through = 900,1046,210
 
 [road online continue]
-through = 1070,960,193 1084,800,161
+through = 1070,960,193
 
 [road free continue]
-through = 1200,716,145
+through = 1200,716,145 1074,706,143
 
 [road free ranked]
 through = 1420,760,154
