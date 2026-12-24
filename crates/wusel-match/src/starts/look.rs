@@ -3,8 +3,7 @@
 
 use super::{Node, SQUARE};
 use crate::{GameId, Match, Part, Rulebook, Scenery, Wl, options};
-use crate::setup::{MapData, Setup};
-use wusel_formats_s1::map::World;
+use crate::setup::{FirstWorld, MapData, Setup};
 use wusel_formats_s3::map::MapFile as S3Map;
 use wusel_formats_wl::map::Map as WlMap;
 use wusel_formats_s2::Map as S2Map;
@@ -69,12 +68,12 @@ fn s2_land(map: &S2Map, (players, settings): (Vec<s2::PlayerSetup>, s2::Settings
 }
 
 fn s1_land(
-    world: &World,
+    world: &FirstWorld,
     (players, settings): (Vec<s2::PlayerSetup>, s2::Settings),
     second: &wusel_stats::Changes,
     first: &wusel_stats::Changes,
 ) -> Result<Match, String> {
-    Ok(wusel_s2::State::from_world(&world.map(), &[], &players, settings, second, first).map_err(|e| e.to_string())?.into())
+    Ok(wusel_s2::State::from_world(&world.map()?, &[], &players, settings, second, first).map_err(|e| e.to_string())?.into())
 }
 
 fn s3_land(map: &S3Map, setup: &Setup) -> Result<Match, String> {
@@ -96,7 +95,7 @@ pub(super) fn starts(map: &MapData) -> Result<Vec<Option<Node>>, String> {
         MapData::S3(m) => m.players().map_err(|e| e.to_string())?.iter().map(|p| node((p.start_x, p.start_y))).collect(),
         MapData::S2(m) => m.start_positions(),
         MapData::Wl(m) => m.starting_positions.clone(),
-        MapData::S1(_) => Vec::new(),
+        MapData::S1(world) => world.castles(),
     })
 }
 

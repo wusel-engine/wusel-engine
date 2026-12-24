@@ -163,6 +163,13 @@ map-fitting = Seulement où ça pousse
 map-fitting-help = Rien n’est planté là où c’est impossible.
 map-replace = Remplacer ce qui y est
 map-replace-help = Ce qui s’y trouve déjà disparaît.
+map-age = Âge
+map-age-help = L’âge des arbres. Les jeunes poussent, mais meurent sur un sol qui ne leur convient pas.
+map-age-mixed = Mélangé
+map-age-old = Vieux
+map-age-mature = Presque adultes
+map-age-pole = Jeunes
+map-age-sapling = Pousses
 map-amount = Quantité
 map-amount-help = Combien il y en a à chaque endroit.
 map-add = Ajouter
@@ -515,7 +522,6 @@ map-is-not-saved = Il y a de nouveaux changements
 map-saved = Enregistré : { $file }
 map-not-saved = Impossible d’enregistrer : { $why }
 map-no-try = Cette carte ne peut pas encore être essayée : { $why }
-map-no-try-here = Les cartes de ce jeu ne peuvent pas encore être essayées.
 map-cannot = Cela ne marche pas ici.
 map-start-bad = Il n’y a pas assez d’herbe plate pour le premier bâtiment.
 
@@ -727,6 +733,14 @@ map-word-colossus = Colosse
 map-word-moai = Tête de pierre
 map-word-alchemist = Alchimiste
 map-word-decoration = Décor
+map-word-pine = Pin
+map-word-palm = Palmier
+map-word-water-tree = Arbre dans l’eau
+map-word-sandstone = Grès
+map-word-cross = Croix
+map-word-stump = Souche
+map-word-skeleton = Squelette
+map-word-water-stone = Rocher dans l’eau
 
 # Words of names: animals and tribes
 

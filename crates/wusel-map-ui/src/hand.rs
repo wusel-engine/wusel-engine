@@ -10,6 +10,7 @@ use wusel_map::{
     rings::Grow,
     select::What,
     tools::{Amount, Tool, height_limits, most},
+    wl,
 };
 use wusel_ui::node::Sign;
 
@@ -40,7 +41,12 @@ impl Kit {
 
     /// The tools a map of this game has a use for.
     pub fn of(game: Game) -> Vec<Kit> {
-        Kit::ALL.into_iter().filter(|k| *k != Kit::Things || matches!(game, Game::S3 | Game::S4)).collect()
+        let has = |k: &Kit| match k {
+            Kit::Things => matches!(game, Game::S3 | Game::S4),
+            Kit::Areas => !areas(game).is_empty(),
+            _ => true,
+        };
+        Kit::ALL.into_iter().filter(has).collect()
     }
 
     /// It works with a brush that has a size.
@@ -75,7 +81,9 @@ pub fn areas(game: Game) -> &'static [Areas] {
     match game {
         Game::S2 | Game::Widelands => &[Areas::Animals, Areas::Harbour],
         Game::S4 => &[Areas::Owner, Areas::Dark],
-        _ => &[Areas::Owner],
+        Game::S3 => &[Areas::Owner],
+        // nobody owns land before the castles stand, and there are no animals
+        Game::S1 => &[],
     }
 }
 
@@ -116,6 +124,8 @@ pub struct Hand {
     pub spacing: u8,
     pub fitting: bool,
     pub replace: bool,
+    /// Trees of Widelands: 0 of every age, then from the oldest to the youngest.
+    pub age: u8,
     pub resource: Resource,
     pub amount: i32,
     pub add: bool,
@@ -139,6 +149,8 @@ pub struct Hand {
 
 const SHAPES: [(Shape, &str); 3] = [(Shape::Circle, "circle"), (Shape::Hexagon, "hexagon"), (Shape::Square, "square")];
 const EDGES: [(Edge, &str); 3] = [(Edge::Sharp, "sharp"), (Edge::Ragged, "ragged"), (Edge::Fuzzy, "fuzzy")];
+/// Backwards as in [`wl::AGES`], behind all of them.
+const AGES: [&str; 5] = ["mixed", "old", "mature", "pole", "sapling"];
 const GROWS: [(Grow, &str); 3] = [(Grow::Auto, "auto"), (Grow::Inside, "inside"), (Grow::Outside, "outside")];
 
 fn at<T: PartialEq + Copy>(list: &[(T, &'static str)], v: T) -> Value {
@@ -175,6 +187,7 @@ impl Hand {
             spacing: 2,
             fitting: true,
             replace: false,
+            age: 0,
             resource: Resource::Coal,
             amount: 8,
             add: false,
@@ -202,9 +215,11 @@ impl Hand {
         if self.ground.is_empty() {
             self.ground.extend(grounds.iter().find(|g| game != Game::S2 || g.name.starts_with("meadow")).or(grounds.first()).map(|g| (g.id, 1)));
         }
-        self.nature.retain(|n| n.0.mix.iter().all(|m| Game::of(&m.0) == Some(game)));
+        // (each world of Widelands has mixes of its own)
+        let stocks = look::stocks(game, doc.landscape());
+        self.nature.retain(|n| stocks.contains(&n.0));
         if self.nature.is_empty() {
-            self.nature.extend(look::stocks(game).into_iter().next().map(|s| (Rc::new(s), 1)));
+            self.nature.extend(stocks.into_iter().next().map(|s| (Rc::new(s), 1)));
         }
         if !look::resources(game).contains(&self.resource) {
             self.resource = Resource::Coal;
@@ -216,7 +231,7 @@ impl Hand {
             }
         }
         if !areas(game).contains(&self.areas) {
-            self.areas = areas(game)[0];
+            self.areas = areas(game).first().copied().unwrap_or(Areas::Owner);
         }
         if !Kit::of(game).contains(&self.kit) {
             self.kit = Kit::Ground;
@@ -289,7 +304,13 @@ impl Hand {
             Kit::Nature if self.nature.is_empty() => return None,
             Kit::Nature => {
                 let all = self.nature.iter().flat_map(|(s, share)| s.mix.iter().map(move |m| (m.0.clone(), m.1 * share)));
-                Tool::Objects { mix: all.collect(), spacing: self.spacing, fitting: self.fitting, replace: self.replace }
+                let mut mix: Vec<(String, u32)> = all.collect();
+                if let (Game::Widelands, Some(age)) = (doc.ground(), self.age.checked_sub(1)) {
+                    let grown = wl::AGES[wl::AGES.len() - 1 - usize::from(age).min(wl::AGES.len() - 1)];
+                    mix.retain(|m| wl::tree(m.0.trim_start_matches("wl:")).is_none() || m.0.ends_with(grown));
+                    mix.iter_mut().for_each(|m| m.1 = m.1.max(1));
+                }
+                Tool::Objects { mix, spacing: self.spacing, fitting: self.fitting, replace: self.replace }
             }
             Kit::Resources if other => Tool::Resource(None, Amount::Set(0)),
             Kit::Resources => Tool::Resource(Some(self.resource), if self.add { Amount::Add(self.amount) } else { Amount::Set(self.amount) }),
@@ -306,6 +327,11 @@ impl Hand {
     /// What the other button paints: grass, or water where grass is in the hand.
     fn opposite(&self, doc: &Document) -> u16 {
         let all = look::grounds(doc);
+        if doc.ground() == Game::Widelands {
+            // the map's own meadow and water come first
+            let of = |n: usize| all.get(n).map_or(0, |g| g.id);
+            return if self.ground.first().is_some_and(|g| g.0 == of(0)) { of(1) } else { of(0) };
+        }
         let find = |names: &[&str]| all.iter().find(|g| names.iter().any(|n| g.name.starts_with(n))).map(|g| g.id);
         let green = find(&["grass", "meadow 1", "pasture 1", "tundra 1", "taiga"]).unwrap_or(0);
         if self.ground.first().is_some_and(|g| g.0 == green) { find(&["water"]).unwrap_or(green) } else { green }
@@ -369,6 +395,9 @@ impl Hand {
                 add("spacing", Value::Slider(self.spacing.into(), 1, 8, 1, " "));
                 add("fitting", Value::Switch(self.fitting));
                 add("replace", Value::Switch(self.replace));
+                if game == Game::Widelands {
+                    add("age", Value::Choice(AGES.to_vec(), self.age.into()));
+                }
             }
             Kit::Resources => {
                 add("size", radius(b));
@@ -419,6 +448,7 @@ impl Hand {
             "spacing" => self.spacing = n.clamp(0, 20) as u8,
             "fitting" => self.fitting = on,
             "replace" => self.replace = on,
+            "age" => self.age = index.min(AGES.len() - 1) as u8,
             "amount" => self.amount = n.clamp(1, most(doc.ground(), self.resource)),
             "add" => self.add = on,
             "count" => self.count = n.clamp(1, 255) as u8,

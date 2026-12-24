@@ -311,11 +311,23 @@ impl Default for Tiles {
 #[derive(Clone, Debug)]
 pub(crate) enum Small {
     Patch([u8; 3]),
+    /// Ground with a name the canvas may have a picture for.
+    Ground(String, [u8; 3]),
     Coin([u8; 3]),
     /// Natural things: name of the picture, and what kind it is.
     Growth(String, wusel_map::names::ObjectKind),
     Thing(String),
     Pattern(wusel_map::doc::Game, Symmetry),
+}
+
+/// A world that Settlers I makes from a number cannot follow a sketch: then it is one of ours.
+fn drawn(recipe: &mut wusel_mapgen::Recipe) {
+    if recipe.is_world() {
+        let usual = wusel_mapgen::Recipe::new(recipe.game(), "").get("style").cloned();
+        if let Some(Err(e)) = usual.map(|style| recipe.set("style", style)) {
+            log::warn!("sketch: {e}");
+        }
+    }
 }
 
 /// Seconds between copies that nobody asked for.
@@ -887,7 +899,11 @@ impl Desk {
     fn stay(&mut self) {
         let [l, t, r, b] = self.bounds();
         if self.ed.grid().wraps && !self.on_paper() {
-            self.middle = (self.middle.0.rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
+            let m = self.canvas.measure();
+            // below the last row a slanted map goes on farther to the side
+            let times = self.middle.1.div_euclid(b - t);
+            let aside = if self.ed.doc().ground().is_slanted() { times * (b - t) / m.down / 2.0 * m.across } else { 0.0 };
+            self.middle = ((self.middle.0 + aside).rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
         } else {
             self.middle = (self.middle.0.clamp(l, r), self.middle.1.clamp(t, b));
         }
@@ -1235,7 +1251,7 @@ impl Desk {
     fn draw_mini(&mut self) {
         use wusel_map::picture::{Layout, render};
         let p = render(self.ed.doc(), 260, Layout::Slanted);
-        let slanted = !self.ed.doc().ground().has_triangles();
+        let slanted = self.ed.doc().ground().has_rings();
         // beside a leaning map there is nothing
         let clear = |c: &[u8]| if slanted && c == [0; 3] { 0 } else { 255 };
         let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], clear(c)]).collect();
@@ -1336,8 +1352,9 @@ impl Desk {
 
     /// Begins with a sheet for this recipe. `gives_recipe`: it is not the map that is wanted, but
     /// [`Out::Recipe`].
-    pub fn begin_sketch(&mut self, recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
+    pub fn begin_sketch(&mut self, mut recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
         self.close_sheet();
+        drawn(&mut recipe);
         self.recipe = Some(Box::new(recipe));
         self.gives_recipe = gives_recipe;
         self.paper = None;
@@ -1352,6 +1369,9 @@ impl Desk {
     /// The sheet as it was left, or a new one.
     pub(crate) fn open_sheet(&mut self) {
         self.finish();
+        if let Some(r) = &mut self.recipe {
+            drawn(r);
+        }
         self.close_all();
         if !self.on_paper() {
             self.map_view = (self.middle, self.zoom);
@@ -1745,6 +1765,7 @@ impl Desk {
             use crate::look;
             let image = match s {
                 Small::Patch(c) => look::patch(c),
+                Small::Ground(name, c) => self.canvas.picture(&name).map_or_else(|| look::patch(c), |i| look::cloth(&i)),
                 Small::Coin(c) => look::coin(c),
                 Small::Growth(name, kind) => self.canvas.picture(&name).map_or_else(|| look::growth(&name, kind), look::framed),
                 Small::Pattern(game, s) => match wusel_map::pattern::draw(game, s, look::PATTERN.0, look::PATTERN.1) {

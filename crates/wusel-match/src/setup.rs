@@ -15,13 +15,14 @@ use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, option
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
-use wusel_formats_s1::map::World;
+use wusel_formats_s1::map::{Map as S1Map, World};
 use wusel_formats_s2::Map as S2Map;
 use wusel_formats_s3::map::{MapFile as S3Map, StartGoods};
 use wusel_formats_wl::map::Map as WlMap;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos as S4Pos;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_map::doc::{Document, Game as Ground};
 use wusel_s2::first::Level;
 use wusel_s2::geometry::Pt;
 use wusel_s2::settings as s2;
@@ -261,8 +262,64 @@ pub enum MapData {
     S2(Box<S2Map>),
     S3(Box<S3Map>),
     Wl(Box<WlMap>),
+    S1(Box<FirstWorld>),
+}
+
+/// A world of Settlers I.
+pub enum FirstWorld {
     /// Made by a number, see [`World::path`].
-    S1(World),
+    Numbered(World),
+    /// Drawn by somebody: the game itself has no files for that, so it is one of the map editor.
+    Drawn(Document),
+}
+
+impl FirstWorld {
+    pub fn open(path: &Path) -> Result<FirstWorld, String> {
+        if let Some(world) = World::from_path(path) {
+            return Ok(FirstWorld::Numbered(world));
+        }
+        if path.extension().is_none_or(|e| e != wusel_map::file::EXTENSION) {
+            return Err("no world number".into());
+        }
+        let doc = wusel_map::file::load(path).map_err(|e| e.to_string())?;
+        if doc.ground() != Ground::S1 {
+            return Err("the land of another game".into());
+        }
+        Ok(FirstWorld::Drawn(doc))
+    }
+
+    /// The land.
+    pub fn map(&self) -> Result<S1Map, String> {
+        match self {
+            FirstWorld::Numbered(world) => Ok(world.map()),
+            FirstWorld::Drawn(doc) => wusel_map::s1::world(doc).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Columns and rows.
+    pub fn sides(&self) -> (u16, u16) {
+        match self {
+            FirstWorld::Numbered(world) => (world.size.columns() as u16, world.size.rows() as u16),
+            FirstWorld::Drawn(doc) => doc.size(),
+        }
+    }
+
+    /// How many can play.
+    pub fn parties(&self) -> u8 {
+        match self {
+            FirstWorld::Numbered(world) => s1_parties(world),
+            FirstWorld::Drawn(doc) => doc.info().players.len().clamp(1, most_players(GameId::S1)) as u8,
+        }
+    }
+
+    /// Where the map has the castles; whoever has none there looks for a place.
+    pub fn castles(&self) -> Vec<Option<Node>> {
+        let FirstWorld::Drawn(doc) = self else { return Vec::new() };
+        let (w, h) = doc.size();
+        // (the rows of a map lean, those of a match go to and fro)
+        let node = |(x, y): (u16, u16)| (((u32::from(x) + u32::from(w) * u32::from(h) - u32::from(y.div_ceil(2))) % u32::from(w)) as u16, y);
+        doc.info().players.iter().take(self.parties().into()).map(|p| p.start.map(node)).collect()
+    }
 }
 
 impl MapData {
@@ -279,7 +336,7 @@ impl MapData {
                 files.mount("map", path).map_err(|e| text(&e))?;
                 MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
             }
-            GameId::S1 => MapData::S1(World::from_path(path).ok_or_else(|| format!("{}: no world number", path.display()))?),
+            GameId::S1 => MapData::S1(Box::new(FirstWorld::open(path).map_err(|e| text(&e))?)),
         })
     }
 
@@ -395,7 +452,18 @@ impl Setup {
                 Ok(s)
             }
             MapData::S1(world) => {
-                Ok(Setup::new(about, vec![None; s1_parties(world).into()], host, games))
+                let mut s = Setup::new(about, vec![None; world.parties().into()], host, games);
+                if let FirstWorld::Drawn(doc) = &**world
+                    && let Some(of_map) = doc.info().setups.first()
+                {
+                    let team = |n: usize| of_map.places.get(n).map_or(0, |p| p.0);
+                    for n in 0..s.places.len() {
+                        // (a team of one is none)
+                        let is_shared = (0..s.places.len()).any(|other| other != n && team(other) == team(n));
+                        s.places[n].team = if is_shared { team(n) } else { 0 };
+                    }
+                }
+                Ok(s)
             }
             // (the tribes in the file are proposals)
             MapData::Wl(m) => {
@@ -1263,8 +1331,9 @@ impl Setup {
         Ok(m)
     }
 
-    fn begin_s1(&self, world: &World, seed: u64) -> Result<Match, String> {
+    fn begin_s1(&self, world: &FirstWorld, seed: u64) -> Result<Match, String> {
         use wusel_s2::first_land::node;
+        let map = world.map()?;
         self.numbers(GameId::S1)?;
         let (mut players, mut settings) = (self.s2_players(), self.s2_settings(seed));
         settings.options.influence = true;
@@ -1281,18 +1350,25 @@ impl Setup {
             let all = std::iter::once(own).chain(mission.opponents.iter().map(|o| (o.supplies, o.growth, o.castle)));
             for (i, (supplies, growth, castle)) in all.enumerate().take(players.len()) {
                 players[i].first = Some(Level { supplies, growth });
-                castles[i] = castle.map(|(column, row)| node(world.size, column.into(), row.into()));
+                castles[i] = castle.map(|(column, row)| node(map.size, column.into(), row.into()));
             }
             let task = if campaign == "s1:training" { S1_TASKS.get(name.parse::<usize>().unwrap_or(0).wrapping_sub(1)) } else { None };
             settings.objective = task.map_or(s2::Objective::Superiority, |t| s2::Objective::Task(*t));
         }
         let changes = |game| self.changes_for(game).cloned().unwrap_or_default();
         let (second, first) = (changes(GameId::S2), changes(GameId::S1));
-        let mut state = wusel_s2::State::from_world(&world.map(), &castles, &players, settings, &second, &first)
+        let mut state = wusel_s2::State::from_world(&map, &castles, &players, settings, &second, &first)
             .map_err(|e| e.to_string())?;
         for (player, at) in (0..).zip(self.begins(&[])) {
             if let Some((x, y)) = at.filter(|_| state.wants_castle(player)) {
                 state.place_castle(player, Pt::new(x, y)).map_err(|e| format!("a castle: {e:?}"))?;
+            }
+        }
+        // (a bad place on a map that somebody has drawn is as good as none)
+        let of_map = if self.starts_chosen() { Vec::new() } else { world.castles() };
+        for (player, at) in (0..).zip(self.begins(&of_map)) {
+            if let Some((x, y)) = at.filter(|_| state.wants_castle(player)) {
+                _ = state.place_castle(player, Pt::new(x, y));
             }
         }
         // computer players choose at once, people see where the others are

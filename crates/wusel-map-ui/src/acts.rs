@@ -412,12 +412,7 @@ impl Desk {
             },
             Do::Close => self.close_top(),
 
-            Do::Try => {
-                if !keep::can_try(self.ed.doc().ground()) {
-                    return self.tell("map-no-try-here");
-                }
-                self.try_it();
-            }
+            Do::Try => self.try_it(),
             Do::Save => self.save(),
             Do::Export => {
                 if self.study.losses.is_empty() { self.run(Do::ExportNow) } else { self.show(Sheet::Ask(Ask::Export)) }
@@ -504,7 +499,7 @@ impl Desk {
                 let (ow, oh) = doc.size();
                 // the old land stays in the middle
                 let (dx, dy) = ((i32::from(w) - i32::from(ow)) / 2, (i32::from(h) - i32::from(oh)) / 2 / 2 * 2);
-                let by = if doc.ground().has_triangles() { hex(dx + dy / 2, dy) } else { hex(dx, dy) };
+                let by = if !doc.ground().is_slanted() { hex(dx + dy / 2, dy) } else { hex(dx, dy) };
                 let fill = self.hand.ground.first().map_or(0, |g| g.0);
                 let done = whole::resize(doc, w, h, by, fill);
                 self.replaced("resize", done);
@@ -877,7 +872,7 @@ impl Desk {
         let object = doc.object(at).to_string();
         if !object.is_empty() {
             let stem = look::stem(&object);
-            if let Some(s) = look::stocks(game).into_iter().find(|s| s.name == stem) {
+            if let Some(s) = look::stocks(game, doc.landscape()).into_iter().find(|s| s.name == stem) {
                 self.hand.kit = Kit::Nature;
                 self.hand.mixing = false;
                 return self.run(Do::Stock(Rc::new(s)));

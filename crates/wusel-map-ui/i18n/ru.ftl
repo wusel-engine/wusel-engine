@@ -163,6 +163,13 @@ map-fitting = Только где растёт
 map-fitting-help = Ничего не сажается там, где не может стоять.
 map-replace = Заменять то, что есть
 map-replace-help = То, что уже стоит, исчезает.
+map-age = Возраст
+map-age-help = Сколько лет деревьям. Молодые растут, но гибнут на неподходящей земле.
+map-age-mixed = Разный
+map-age-old = Старые
+map-age-mature = Почти взрослые
+map-age-pole = Молодые
+map-age-sapling = Саженцы
 map-amount = Количество
 map-amount-help = Сколько лежит в каждом месте.
 map-add = Добавлять
@@ -515,7 +522,6 @@ map-is-not-saved = Есть новые изменения
 map-saved = Сохранено: { $file }
 map-not-saved = Не удалось сохранить: { $why }
 map-no-try = Эту карту пока нельзя попробовать: { $why }
-map-no-try-here = Карты этой игры пока нельзя попробовать.
 map-cannot = Здесь это не получится.
 map-start-bad = Для первого здания мало ровной травы.
 
@@ -727,6 +733,14 @@ map-word-colossus = Колосс
 map-word-moai = Каменная голова
 map-word-alchemist = Алхимик
 map-word-decoration = Украшение
+map-word-pine = Сосна
+map-word-palm = Пальма
+map-word-water-tree = Дерево в воде
+map-word-sandstone = Песчаник
+map-word-cross = Крест
+map-word-stump = Пень
+map-word-skeleton = Скелет
+map-word-water-stone = Скала в воде
 
 # Words of names: animals and tribes
 

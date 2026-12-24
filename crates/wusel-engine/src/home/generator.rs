@@ -19,8 +19,8 @@ use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
 
 /// Games a map can be written for.
-const GAMES: [(GameId, Game); 4] =
-    [(GameId::S4, Game::S4), (GameId::S3, Game::S3), (GameId::S2, Game::S2), (GameId::S1, Game::S1)];
+const GAMES: [(GameId, Game); 5] =
+    [(GameId::S4, Game::S4), (GameId::S3, Game::S3), (GameId::S2, Game::S2), (GameId::Wl, Game::Widelands), (GameId::S1, Game::S1)];
 /// Longer side of the picture.
 const SIDE: usize = 480;
 /// Whoever waits longer sees the land grow.
@@ -49,6 +49,9 @@ pub struct Workshop {
     /// Number of the newest recipe: answers to older ones come to nothing.
     newest: u64,
     recipe: Option<Recipe>,
+    /// The game whose settings the page has, and whether they are those of a world that the game
+    /// makes itself.
+    described: Option<(Game, bool)>,
     ready: Option<Playable>,
     /// Somebody wants to play on it as soon as it is ready.
     wanted: bool,
@@ -66,7 +69,7 @@ impl Default for Workshop {
         if let Err(e) = std::thread::Builder::new().name("random maps".into()).spawn(move || work(&asked, &send)) {
             log::error!("no thread for random maps: {e}");
         }
-        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, edits: false, image: None, shown: VecDeque::new() }
+        Self { ask, made, newest: 0, recipe: None, described: None, ready: None, wanted: false, edits: false, image: None, shown: VecDeque::new() }
     }
 }
 
@@ -74,13 +77,13 @@ impl Default for Workshop {
 fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
     let mut next = None;
     while let Some((n, recipe)) = next.take().or_else(|| asked.recv().ok()) {
-        let slanted = recipe.game().has_rings();
+        let slanted = recipe.game().is_slanted();
         let answer = |m| _ = send.send((n, m));
         let picture = |g: &Generator| {
             answer(Made::Drawn(image(&g.preview(SIDE, slanted, false).with_starts())));
         };
         let newer = || asked.try_iter().last();
-        if recipe.game() == Game::S1 {
+        if recipe.is_world() {
             let (number, size) = recipe.world();
             let repeat = recipe.repeat();
             answer(match wusel_catalog::worlds::repeated(&number, size, repeat.across, repeat.down) {
@@ -115,6 +118,10 @@ fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
         if next.is_none() {
             answer(match g.finish() {
                 Ok(m) => {
+                    if recipe.game() == Game::Widelands {
+                        // (whoever plays or works on it needs them, and that takes a moment)
+                        _ = files::widelands();
+                    }
                     if recipe.repeat().copies() > 1 {
                         // now also with the ways between the copies
                         answer(Made::Drawn(whole(&m, slanted)));
@@ -134,10 +141,16 @@ fn whole(m: &Map, slanted: bool) -> Image {
     let picture = render(&m.doc, SIDE, if slanted { Layout::Slanted } else { Layout::Square });
     let (w, h) = m.doc.size();
     let (w, h) = (usize::from(w), usize::from(h));
-    let full = if slanted { w + h / 2 } else { w };
+    // (a world of Settlers I leans as well, but goes on at its sides)
+    let rings = m.doc.ground().has_rings();
+    let full = if rings { w + h / 2 } else { w };
     let place = |(x, y): (u16, u16)| {
         let (x, y) = (usize::from(x), usize::from(y));
-        let x = if slanted { x + (h - 1 - y) / 2 } else { x };
+        let x = match slanted {
+            true if rings => x + (h - 1 - y) / 2,
+            true => (x + w * h - y.div_ceil(2)) % w,
+            false => x,
+        };
         (x * picture.width / full, y * picture.height / h)
     };
     let starts = m.doc.info().players.iter().filter_map(|p| p.start).map(place).map(|(x, y)| (x, y, 0)).collect();
@@ -214,7 +227,8 @@ fn plain(id: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
-fn dials(g: Game) -> Vec<Dial> {
+/// `is_world`: only those that matter for a world Settlers I makes itself.
+fn dials(g: Game, is_world: bool) -> Vec<Dial> {
     let one = |s: settings::Setting| Dial {
         id: s.id.into(),
         group: format!("gen-group-{}", s.group.name()),
@@ -230,7 +244,8 @@ fn dials(g: Game) -> Vec<Dial> {
         usual: setting(&s.default),
         kept: s.locked,
     };
-    settings::about(g).into_iter().map(one).collect()
+    let is_there = |s: &settings::Setting| !is_world || settings::OF_WORLD.contains(&s.id);
+    settings::about(g).into_iter().filter(is_there).map(one).collect()
 }
 
 fn templates(g: Game) -> Vec<(Named, BTreeMap<String, Setting>)> {
@@ -238,8 +253,7 @@ fn templates(g: Game) -> Vec<(Named, BTreeMap<String, Setting>)> {
         let values = p.changes(g).into_iter().map(|(id, v)| (id.to_string(), setting(&v))).collect();
         (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values)
     };
-    // (nothing but its size can be chosen for a world)
-    presets::presets().iter().filter(|_| g != Game::S1).map(one).collect()
+    presets::presets().iter().map(one).collect()
 }
 
 /// What the page shows before anybody has touched it.
@@ -251,7 +265,7 @@ pub fn world(old: world::Generator) -> world::Generator {
     if old.games == games {
         return old;
     }
-    world::Generator { dials: dials(g), presets: templates(g), games, ..old }
+    world::Generator { dials: dials(g, false), presets: templates(g), games, ..old }
 }
 
 /// A line about what the generator changed or does not know.
@@ -284,7 +298,7 @@ fn trouble(w: wusel_mapgen::sketch::Wrong) -> String {
 /// their own and can be thrown away together.
 fn write(map: &Map, name: &str) -> anyhow::Result<PathBuf> {
     let bytes = wusel_map::formats::for_playing(&map.doc)?;
-    let ending = if map.doc.ground() == Game::S2 { "swd" } else { "map" };
+    let ending = wusel_map::formats::Format::for_game(map.doc.ground()).map_or(wusel_map::file::EXTENSION, |f| f.extension());
     let name: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
     let folder = crate::paths::user_dir().join("maps").join("random");
     std::fs::create_dir_all(&folder)?;
@@ -310,21 +324,22 @@ impl Home {
         let w = &mut self.menu.world;
         (w.generator, w.can.generator) = (world(std::mem::take(&mut w.generator)), gather::can().generator);
         if let Some(r) = &self.workshop.recipe {
-            self.describe_generator(r.game());
+            self.describe_generator(r.game(), r.is_world());
         }
     }
 
     /// The settings are those of this game from now on.
-    fn describe_generator(&mut self, g: Game) {
+    fn describe_generator(&mut self, g: Game, is_world: bool) {
         let w = &mut self.menu.world.generator;
-        (w.dials, w.presets) = (dials(g), templates(g));
+        (w.dials, w.presets) = (dials(g, is_world), templates(g));
+        self.workshop.described = Some((g, is_world));
     }
 
     pub(super) fn generate(&mut self, r: &world::Recipe) {
         let new = recipe(r);
-        let before = self.workshop.recipe.as_ref().map(Recipe::game);
-        if before.map_or(Some(new.game()) != self.menu.world.generator.games.first().map(|g| game(*g)), |b| b != new.game()) {
-            self.describe_generator(new.game());
+        let first = || self.menu.world.generator.games.first().map(|g| (game(*g), false));
+        if self.workshop.described.or_else(first) != Some((new.game(), new.is_world())) {
+            self.describe_generator(new.game(), new.is_world());
         }
         let w = &mut self.workshop;
         if w.recipe.as_ref() == Some(&new) && w.ready.is_some() {
@@ -352,7 +367,7 @@ impl Home {
     pub(super) fn other_game(&mut self, r: &world::Recipe, g: GameId) {
         let mut new = recipe(r);
         new.set_game(game(g));
-        self.describe_generator(new.game());
+        self.describe_generator(new.game(), new.is_world());
         self.menu.recipe(shown(&new));
     }
 
@@ -371,7 +386,7 @@ impl Home {
             if !there {
                 return Err(tr!("gen-no-game"));
             }
-            let dials = dials(r.game());
+            let dials = dials(r.game(), false);
             Ok((shown(&r), notes.iter().map(|n| note(n, &dials)).collect()))
         });
         self.menu.recipe_read(&mut self.ui, read);
@@ -401,7 +416,11 @@ impl Home {
         let name = r.name();
         let map = match ready {
             Playable::Map(map) => map,
-            Playable::World(_) if w.edits => return self.menu.map_opened(&mut self.ui, Err(tr!("gen-no-game"))),
+            Playable::World(_) if w.edits => match r.world_map() {
+                Some(Ok(doc)) => return self.edit_doc(doc, &name),
+                Some(Err(e)) => return self.menu.map_opened(&mut self.ui, Err(e.to_string())),
+                None => return,
+            },
             Playable::World(path) => {
                 let path = path.clone();
                 return self.read_map(path, name, None, false);
@@ -517,7 +536,7 @@ mod tests {
             assert_eq!(recipe(&shown(&r)).seed, r.seed);
             // all dials have a value of their kind
             let page = shown(&r);
-            for d in dials(g) {
+            for d in dials(g, r.is_world()) {
                 let v = &page.values[&d.id];
                 assert!(matches!((&d.kind, v), (DialKind::Switch, Setting::On(_)) | (DialKind::Choice(_), Setting::Name(_)) | (DialKind::Amount { .. }, Setting::Number(_))), "{}", d.id);
             }

@@ -12,7 +12,7 @@ use crate::sketch::Sketch;
 use crate::{Error, GENERATOR, Note, Result, num};
 use serde_json::{Map, Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
-use wusel_map::doc::Game;
+use wusel_map::doc::{Document, Game};
 use wusel_map::repeat::Repeat;
 
 /// Settings that got another id: (old, new).
@@ -303,6 +303,12 @@ impl Recipe {
             _ => 3,
         };
         (number, size)
+    }
+
+    /// That world as a map that can be changed, if the recipe means one ([`Recipe::is_world`]).
+    pub fn world_map(&self) -> Option<Result<Document>> {
+        let ((number, size), repeat) = (self.world(), self.repeat());
+        self.is_world().then(|| Ok(wusel_map::s1::numbered_by(&number, size, (repeat.across, repeat.down))?))
     }
 
     /// How often the land that is made lies on the map.

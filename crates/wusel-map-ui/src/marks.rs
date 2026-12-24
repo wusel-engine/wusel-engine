@@ -14,7 +14,7 @@ use wusel_map::{
     brush::Brush,
     doc::{Document, Game, Layer, Resource, blocked},
     grid::{Grid, Images, Rows, hex},
-    s2,
+    sites::{Rules, site},
 };
 
 /// What can be shown over the ground.
@@ -104,7 +104,7 @@ impl Pencil<'_> {
                 let step = (6.0 / w).ceil().max(1.0) as i32;
                 let k = step as f32;
                 let layer = doc.layer(Layer::Resource);
-                let water = doc.ground() == Game::S2;
+                let water = matches!(doc.ground(), Game::S2 | Game::Widelands);
                 let sight = self.sight;
                 sight.each(step, |_, i, at| {
                     let Some((r, amount)) = layer.get(i).and_then(|v| Resource::read(*v)) else { return };
@@ -119,11 +119,10 @@ impl Pencil<'_> {
             }
             Show::Blocked => {
                 let layer = doc.layer(Layer::Blocked);
-                let rings = doc.ground().has_rings();
-                let rules = (!rings).then(|| s2::Rules::new(doc, &grid));
+                let rules = Rules::of(doc, &grid);
                 self.tint(|i| {
                     if let Some(r) = &rules {
-                        return (r.site(i) == s2::site::NOTHING).then_some([220, 40, 40, 90]);
+                        return (r.site(i) == site::NOTHING).then_some([220, 40, 40, 90]);
                     }
                     match layer.get(i).copied().unwrap_or(0) {
                         v if v & blocked::WALK != 0 => Some([220, 40, 40, 110]),
@@ -133,15 +132,14 @@ impl Pencil<'_> {
                     }
                 });
             }
-            Show::Sites if doc.ground() == Game::S2 => {
-                let rules = s2::Rules::new(doc, &grid);
+            Show::Sites if doc.ground().has_triangles() => {
+                let Some(rules) = Rules::of(doc, &grid) else { return };
                 let (w, h) = self.cell();
                 if w < 6.0 {
                     return;
                 }
                 let sight = self.sight;
                 sight.each(1, |_, i, at| {
-                    use s2::site;
                     let (form, size, c) = match rules.site(i) {
                         site::FLAG => (Form::Tip, 0.1, [250, 240, 200, 230]),
                         site::HUT => (Form::Square, 0.1, [250, 220, 60, 230]),

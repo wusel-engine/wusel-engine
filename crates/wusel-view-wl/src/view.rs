@@ -9,6 +9,7 @@ use crate::scene::{Land, ROW, Scene, WIDTH, Window};
 use anyhow::Result;
 use std::sync::Arc;
 use wusel_formats_wl::Files;
+use wusel_formats_wl::model::Data;
 use wusel_gpu::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use wusel_gpu::{Camera, Gpu};
 use wusel_wl::ground::MAX_HEIGHT;
@@ -49,7 +50,12 @@ impl View {
     /// `colors`: see [`Index::new`].
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, files: Arc<Files>, state: &State, colors: &[[u8; 3]]) -> Result<View> {
         let index = Arc::new(Index::new(&state.data, &files, colors));
-        let ground = Ground::new(gpu, format, &files, &state.data, &terrains(state))?;
+        Self::of(gpu, format, files, &state.data, index, &terrains(state))
+    }
+
+    /// For land without a match. `used`: which terrains it may have, by number.
+    pub fn of(gpu: &Gpu, format: wgpu::TextureFormat, files: Arc<Files>, data: &Data, index: Arc<Index>, used: &[bool]) -> Result<View> {
+        let ground = Ground::new(gpu, format, &files, data, used)?;
         let mut atlas = Atlas::new(&gpu.device);
         let white = atlas.add(&gpu.device, &gpu.queue, 2, 2, &[255; 16], [0.0; 2]);
         let pipeline = SpritePipeline::new(&gpu.device, format, &atlas);
@@ -133,7 +139,13 @@ impl View {
     /// The whole picture at once.
     pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), eyes: &Eyes, state: &State, camera: &Camera) {
         let scene = eyes.scene(state, window(camera, size), 0);
-        self.prepare(gpu, size, &eyes.land, &scene, camera, state.time);
+        self.draw_land(gpu, target, size, &eyes.land, &scene, camera, state.time);
+    }
+
+    /// The whole picture of land without a match.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_land(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), land: &Land, scene: &Scene, camera: &Camera, time: u32) {
+        self.prepare(gpu, size, land, scene, camera, time);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

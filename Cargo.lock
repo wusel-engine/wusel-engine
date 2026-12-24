@@ -4932,13 +4932,17 @@ dependencies = [
  "wgpu",
  "winit",
  "wusel-formats",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-gpu",
  "wusel-input",
+ "wusel-looks",
  "wusel-map",
  "wusel-mapgen",
  "wusel-menu",
+ "wusel-s2",
  "wusel-skin-living",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
@@ -4946,6 +4950,7 @@ dependencies = [
  "wusel-ui",
  "wusel-view-s2",
  "wusel-view-s3",
+ "wusel-view-wl",
 ]
 
 [[package]]

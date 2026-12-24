@@ -246,6 +246,11 @@ fn tribes(game: Game) -> &'static [&'static str] {
     }
 }
 
+/// Whether a map of this game can say which tribe somebody has.
+pub fn has_tribes(game: Game) -> bool {
+    !tribes(game).is_empty()
+}
+
 /// Tribes only this engine has in Settlers IV: the original game knows none of these numbers.
 pub const S4_OWN_TRIBES: std::ops::RangeInclusive<u32> = 5..=8;
 

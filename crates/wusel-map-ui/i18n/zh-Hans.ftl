@@ -163,6 +163,13 @@ map-fitting = 仅适合处
 map-fitting-help = 不会种在无法生长的地方。
 map-replace = 替换已有
 map-replace-help = 已有的内容会被移除。
+map-age = 树龄
+map-age-help = 树木的年龄。幼树会长大，但在不适合的土地上会枯死。
+map-age-mixed = 混合
+map-age-old = 老树
+map-age-mature = 将成熟
+map-age-pole = 小树
+map-age-sapling = 树苗
 map-amount = 数量
 map-amount-help = 每个位置的数量。
 map-add = 累加
@@ -515,7 +522,6 @@ map-is-not-saved = 有新的更改
 map-saved = 已保存：{ $file }
 map-not-saved = 无法保存：{ $why }
 map-no-try = 这张地图还不能试玩：{ $why }
-map-no-try-here = 这个游戏的地图还不能试玩。
 map-cannot = 此处无法这样做。
 map-start-bad = 平坦的草地不够放置第一座建筑。
 
@@ -727,6 +733,14 @@ map-word-colossus = 巨像
 map-word-moai = 石像头
 map-word-alchemist = 炼金术士
 map-word-decoration = 装饰
+map-word-pine = 松树
+map-word-palm = 棕榈
+map-word-water-tree = 水中的树
+map-word-sandstone = 砂岩
+map-word-cross = 十字架
+map-word-stump = 树桩
+map-word-skeleton = 骷髅
+map-word-water-stone = 水中岩石
 
 # Words of names: animals and tribes
 

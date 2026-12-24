@@ -163,6 +163,13 @@ map-fitting = Only where it grows
 map-fitting-help = Nothing is planted where it cannot stand.
 map-replace = Replace what is there
 map-replace-help = What stands there already goes away.
+map-age = Age
+map-age-help = How old the trees are. Young ones grow, but die on ground they do not like.
+map-age-mixed = Mixed
+map-age-old = Old
+map-age-mature = Nearly grown
+map-age-pole = Young
+map-age-sapling = Saplings
 map-amount = Amount
 map-amount-help = How much there is at each place.
 map-add = Add to it
@@ -515,7 +522,6 @@ map-is-not-saved = There are new changes
 map-saved = Saved: { $file }
 map-not-saved = It could not be saved: { $why }
 map-no-try = This map cannot be tried yet: { $why }
-map-no-try-here = Maps of this game cannot be tried yet.
 map-cannot = That does not work here.
 map-start-bad = There is not enough level grass for the first building.
 
@@ -727,6 +733,14 @@ map-word-colossus = Colossus
 map-word-moai = Stone head
 map-word-alchemist = Alchemist
 map-word-decoration = Decoration
+map-word-pine = Pine
+map-word-palm = Palm
+map-word-water-tree = Tree in the water
+map-word-sandstone = Sandstone
+map-word-cross = Cross
+map-word-stump = Tree stump
+map-word-skeleton = Skeleton
+map-word-water-stone = Rock in the water
 
 # Words of names: animals and tribes
 

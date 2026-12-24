@@ -7,7 +7,7 @@
 //! water gets lighter towards the shore, a desert has a border of three.
 //! Nobody paints these; they follow from what was painted ([`shades`]).
 
-use crate::doc::{Document, Game, Layer, Resource};
+use crate::doc::{Document, Game, Layer, MAX_PLAYERS, Player, Resource};
 use crate::grid::{Grid, SOUTH_EAST};
 use crate::names;
 use crate::s2::site;
@@ -15,7 +15,7 @@ use crate::sheet::Sheet;
 use crate::terrain::{Kind, layer_of};
 use crate::{Error, Result};
 use wusel_formats_s1::content::object;
-use wusel_formats_s1::map::{Cell, Map, Mineral, Size};
+use wusel_formats_s1::map::{Cell, Map, Mineral, Size, World};
 
 /// What is offered for painting: the innermost shade of each ground.
 pub const WATER: u16 = 0;
@@ -66,6 +66,11 @@ impl Class {
     fn bit(self) -> u8 {
         1 << self as u8
     }
+}
+
+/// The number somebody paints with for ground of this kind, whatever its shade.
+pub fn painted(number: u16) -> u16 {
+    PAINTED[Class::of(number) as usize]
 }
 
 pub fn kind(number: u16) -> Option<Kind> {
@@ -338,6 +343,29 @@ pub fn world(doc: &Document) -> Result<Map> {
     Ok(Map { size: size(doc)?, cells: (0..doc.cells()).map(cell).collect() })
 }
 
+/// A world by its number as a map of one's own, for as many as play in it. Nobody has a place
+/// there: they look for one when a match begins.
+pub fn numbered(world: &World) -> Result<Document> {
+    let mut doc = document(&world.map())?;
+    let digits = world.number.to_string();
+    let four = digits.as_bytes().chunks(4).map(|d| std::str::from_utf8(d).unwrap_or_default());
+    doc.info.title = four.collect::<Vec<_>>().join(" ");
+    let (across, down) = world.size.repeat();
+    let once = if world.size.number() < 5 { 4 } else { 8 };
+    let players = (once * usize::from(across) * usize::from(down)).min(MAX_PLAYERS);
+    doc.info.players = vec![Player::default(); players];
+    Ok(doc)
+}
+
+/// The same from what somebody types: 16 digits from 1 to 8, a size from 1 to 8, and how many of
+/// them there are side by side and below each other.
+pub fn numbered_by(number: &str, size: u8, (across, down): (u16, u16)) -> Result<Document> {
+    let number = number.parse().map_err(|e| Error::Invalid(format!("{e}")))?;
+    let once = Size::new(size).map_err(|e| Error::Invalid(e.to_string()))?;
+    let size = once.repeated(across, down).ok_or_else(|| Error::Invalid("the world would be too large".into()))?;
+    numbered(&World { number, size })
+}
+
 /// A world of the game as a map of one's own.
 pub fn document(map: &Map) -> Result<Document> {
     let (w, h) = (map.size.columns(), map.size.rows());
@@ -395,6 +423,17 @@ mod tests {
         let grid = doc.grid();
         let high = (0..grid.len()).filter(|&i| is_shore(&doc, &grid, i) && doc.get(Layer::Height, i) != 0).count();
         assert!(high * 50 < grid.len(), "{high}");
+    }
+
+    #[test]
+    fn a_world_by_what_somebody_types() {
+        let doc = numbered_by("8667715887436237", 3, (2, 1)).unwrap();
+        assert_eq!((doc.size(), doc.info().players.len()), ((128, 64), 8));
+        assert_eq!(doc.info().title, "8667 7158 8743 6237");
+        // nobody has a place, and that is as it should be
+        assert!(crate::check::is_playable(&crate::check::check(&doc)));
+        assert!(numbered_by("9667715887436237", 3, (1, 1)).is_err());
+        assert!(numbered_by("8667715887436237", 9, (1, 1)).is_err());
     }
 
     /// The rule finds the shades of the game's own worlds.

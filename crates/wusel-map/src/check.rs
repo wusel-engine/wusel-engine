@@ -317,7 +317,8 @@ impl Check<'_> {
             Game::S4 => 8,
             Game::S3 => 20,
             Game::S2 => 7,
-            Game::S1 => 4,
+            // (it has no files with maps)
+            Game::S1 => crate::doc::MAX_PLAYERS,
             Game::Widelands => 8,
         };
         if players.len() > most {
@@ -329,6 +330,10 @@ impl Check<'_> {
         for p in (0..players.len()).filter(|&p| !own[p]) {
             let n = p as u8;
             let Some(at) = starts[p] else {
+                // whoever has no place in Settlers I looks for one when the match begins
+                if doc.ground() == Game::S1 {
+                    continue;
+                }
                 self.add(severe, Fault::NoStart(n), 1, Vec::new(), None);
                 continue;
             };
@@ -619,8 +624,8 @@ mod tests {
     fn empty_maps() {
         for game in Game::ALL {
             let doc = Document::new(game, 0, 64, 64).unwrap();
-            assert!(faults(&doc, Severity::Error).contains(&Fault::NoStart(0)));
-            assert!(!is_playable(&check(&doc)));
+            assert_eq!(faults(&doc, Severity::Error).contains(&Fault::NoStart(0)), game != Game::S1);
+            assert_eq!(is_playable(&check(&doc)), game == Game::S1);
             // nothing but zeros
             let mut e = Editor::new(Document::blank(game, 0, 32, 32));
             assert!(faults(e.doc(), Severity::Error).contains(&Fault::NoPlayers));

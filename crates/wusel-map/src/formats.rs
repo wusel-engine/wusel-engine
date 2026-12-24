@@ -114,9 +114,7 @@ pub fn of_s1(map: &wusel_formats_s1::map::Map) -> Result<Document> {
 /// numbered world of Settlers I has a name instead of a file.
 pub fn open(path: &Path) -> Result<Document> {
     if let Some(world) = wusel_formats_s1::map::World::from_path(path) {
-        let mut doc = s1::document(&world.map())?;
-        doc.info.title = world.number.to_string();
-        return Ok(doc);
+        return s1::numbered(&world);
     }
     if path.is_dir() {
         let doc = widelands::read_folder(path)?;

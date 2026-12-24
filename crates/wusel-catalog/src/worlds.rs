@@ -2,15 +2,16 @@
 
 //! Settlers I has no files with maps: a number of 16 digits and a size make a world. The
 //! list of maps shows some that are good to play on, as names of files that do not exist
-//! (`wusel_formats_s1::map::World::path`).
+//! (`wusel_formats_s1::map::World::path`). Worlds that somebody has drawn are files of the map
+//! editor.
 
-use crate::ground::{Cell, Grid, Ground, Surface};
+use crate::ground::{Cell, Grid, Ground, Start, Surface};
 use crate::maps::{Land, MapEntry, What, random_maps};
 use crate::{Head, Text};
 use std::path::{Path, PathBuf};
 use wusel_formats_s1::map::{Size, World};
 use wusel_match::GameId;
-use wusel_match::setup::s1_parties;
+use wusel_match::setup::{FirstWorld, s1_parties};
 
 /// For each size from 1 to 8: every castle has room, wood, stones, water and all kinds of ore
 /// near it. Found with `cargo run --release -p wusel-match --example worlds`.
@@ -77,12 +78,28 @@ pub(crate) fn head(path: &Path) -> Result<Head, String> {
     })
 }
 
-pub(crate) fn ground(path: &Path, _details: bool) -> Result<Ground, String> {
-    ground_of(&world(path)?)
+/// Of a world that somebody has drawn.
+pub(crate) fn drawn_head(path: &Path) -> Result<Head, String> {
+    let h = wusel_map::file::peek_file(path).map_err(|e| e.to_string())?;
+    let filled = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    Ok(Head {
+        name: filled(h.title),
+        author: filled(h.author),
+        width: h.width.into(),
+        height: h.height.into(),
+        players: h.players,
+        single_player: h.players == 1,
+        ..Head::default()
+    })
 }
 
-pub(crate) fn ground_of(world: &World) -> Result<Ground, String> {
-    let (map, size) = (world.map(), world.size);
+pub(crate) fn ground(path: &Path, _details: bool) -> Result<Ground, String> {
+    ground_of(&FirstWorld::open(path)?)
+}
+
+pub(crate) fn ground_of(world: &FirstWorld) -> Result<Ground, String> {
+    let map = world.map()?;
+    let size = map.size;
     if size.cells() * 2 > crate::ground::MAX_CELLS {
         return Err("impossible size".into());
     }
@@ -102,12 +119,44 @@ pub(crate) fn ground_of(world: &World) -> Result<Ground, String> {
             cells.extend([c.up, c.down].map(|kind| Cell { surface: surface(kind), height: c.height, tree }));
         }
     }
-    Ok(Ground { width: size.columns() * 2, cells, grid: Grid::Triangles, starts: Vec::new(), shelf: 2, relief: 0.14 })
+    let place = |(i, p): (usize, Option<(u16, u16)>)| p.map(|(x, y)| Start { player: i as u8, x: f32::from(x) * 2.0 + 0.5, y: y.into() });
+    let starts = world.castles().into_iter().enumerate().filter_map(place).collect();
+    Ok(Ground { width: size.columns() * 2, cells, grid: Grid::Triangles, starts, shelf: 2, relief: 0.14 })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_map::doc::{Document, Game, Player};
+    use wusel_map::edit::Editor;
+
+    /// In the list are only those that can be played: files of the editor for other games are
+    /// work that somebody has begun.
+    #[test]
+    fn worlds_of_the_editor() {
+        let folder = std::env::temp_dir().join(format!("wusel-worlds-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for game in [Game::S1, Game::S2] {
+            let mut e = Editor::new(Document::new(game, 0, 64, 96).unwrap());
+            e.edit_info("test", |i| {
+                i.title = " Hills ".into();
+                i.players = vec![Player { start: Some((10, 21)), ..Player::default() }, Player::default()];
+            });
+            let path = folder.join(format!("{game:?}.wuselmap"));
+            wusel_map::file::save(e.doc(), &path).unwrap();
+            let format = crate::format_of(&path, &crate::FORMATS);
+            assert_eq!(format.map(|f| f.game), (game == Game::S1).then_some(GameId::S1));
+            let Some(f) = format else { continue };
+            let h = (f.head)(&path).unwrap();
+            assert_eq!((h.name.as_deref(), h.width, h.height, h.players), (Some("Hills"), 64, 96, 2));
+            let g = (f.ground)(&path, true).unwrap();
+            assert_eq!((g.width, g.cells.len(), g.starts.len()), (128, 64 * 96 * 2, 1));
+            // eleven to the left of where the leaning rows have it: 63 as there are 64
+            assert_eq!((g.starts[0].x, g.starts[0].y), (63.0 * 2.0 + 0.5, 21.0));
+            assert_eq!(g.land(), Land::Green);
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn worlds_in_the_list_can_be_drawn() {

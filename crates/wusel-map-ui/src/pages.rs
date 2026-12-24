@@ -296,7 +296,8 @@ impl Desk {
 
         if let (Some(pic), false) = (self.mini, small) {
             let (w, h) = self.ed.doc().size();
-            let slanted = !self.ed.doc().ground().has_triangles();
+            // (a world of Settlers I leans as well, but goes on at its sides)
+            let slanted = self.ed.doc().ground().has_rings();
             let wide = f32::from(w) + if slanted { f32::from(h) / 2.0 } else { 0.0 };
             // rows are closer together than points in a row
             let m = self.canvas.measure();
@@ -483,10 +484,10 @@ impl Desk {
                 }
             }
             Kit::Nature => {
-                let all: Vec<Rc<Stock>> = look::stocks(game).into_iter().map(Rc::new).collect();
+                let all: Vec<Rc<Stock>> = look::stocks(game, doc.landscape()).into_iter().map(Rc::new).collect();
                 let mut list: Vec<Rc<Stock>> = all.iter().take(most).cloned().collect();
                 let used = self.hand.nature.iter().map(|n| n.0.clone());
-                for s in used.chain(self.recent.stocks.iter().filter(|s| Game::of(&s.mix[0].0) == Some(game)).cloned()) {
+                for s in used.chain(self.recent.stocks.iter().filter(|s| all.contains(s)).cloned()) {
                     if !list.iter().any(|x| x.name == s.name) {
                         list.insert(0, s);
                     }
@@ -538,7 +539,7 @@ impl Desk {
                     }
                 }
                 Areas::Animals => {
-                    for (n, a) in look::ANIMALS.iter().enumerate() {
+                    for (n, a) in look::animals(game).iter().enumerate() {
                         let i = Item::new("", &self.words.name(a));
                         out.push((i, Do::Animal(n as u8 + 1), usize::from(self.hand.animal) == n + 1));
                     }
@@ -551,7 +552,10 @@ impl Desk {
     }
 
     fn ground_item(&mut self, g: &look::Ground) -> Item {
-        let pic = self.small_picture(&format!("ground {:?}", g.color), Small::Patch(g.color));
+        let pic = match g.name.contains(':') {
+            true => self.small_picture(&format!("ground {}", g.name), Small::Ground(g.name.clone(), g.color)),
+            false => self.small_picture(&format!("ground {:?}", g.color), Small::Patch(g.color)),
+        };
         Item { pic: Some(pic), ..Item::new("", &self.words.name(&g.name)) }
     }
 
@@ -634,7 +638,7 @@ impl Desk {
         let mut all: Vec<(Item, Do, bool)> = Vec::new();
         match self.hand.kit {
             Kit::Nature => {
-                for s in look::stocks(game) {
+                for s in look::stocks(game, self.ed.doc().landscape()) {
                     let s = Rc::new(s);
                     let on = self.hand.nature.iter().any(|x| x.0.name == s.name);
                     all.push((self.stock_item(&s), Do::Stock(s), on));
@@ -931,7 +935,7 @@ impl Desk {
             drop,
         };
         let mut columns = vec![column(&self.words, "", 0.3, 60.0, 0), column(&self.words, "column-start", 1.0, 170.0, 0)];
-        let tribes = matches!(game, Game::S3 | Game::S4);
+        let tribes = names::has_tribes(game);
         if tribes {
             columns.push(column(&self.words, "column-tribe", 1.0, 170.0, 0));
         }
@@ -1090,10 +1094,10 @@ impl Desk {
     fn file_tab(&mut self, p: Page) -> Page {
         let game = self.ed.doc().ground();
         let mut lines = vec![self.line_to_press("save", Do::Save)];
-        if keep::can_try(game) {
+        if keep::has_files(game) {
             lines.push(self.line_to_press("export", Do::Export));
-            lines.push(self.line_to_press("try", Do::Try));
         }
+        lines.push(self.line_to_press("try", Do::Try));
         lines.push(self.line_to_press("open", Do::Open));
         if wusel_mapgen::settings::GAMES.contains(&game) {
             lines.push(self.line_to_press("random", Do::Random));
@@ -1127,7 +1131,7 @@ impl Desk {
     }
 
     fn random_page(&mut self, group: usize) -> Page {
-        use wusel_mapgen::settings::{Group, Kind, Value as V, about};
+        use wusel_mapgen::settings::{Group, Kind, OF_WORLD, Value as V, about};
         let p = Page::new("random", "generator", &self.words.say("map-random"));
         let Some(r) = self.recipe.clone() else { return p };
         let table = about(r.game());
@@ -1139,7 +1143,9 @@ impl Desk {
         if group == 0 {
             lines.push(self.typed_line("seed", Do::Seed, r.seed.clone(), 60));
         }
-        for s in table.iter().filter(|s| Some(&s.group) == groups.get(group)) {
+        // a world of Settlers I that the game itself would make has only a size
+        let is_there = |s: &wusel_mapgen::settings::Setting| !r.is_world() || OF_WORLD.contains(&s.id);
+        for s in table.iter().filter(|s| Some(&s.group) == groups.get(group) && is_there(s)) {
             let key = format!("gen-{}", s.id.replace('_', "-"));
             let value = match (&s.kind, r.get(s.id).unwrap_or(&s.default)) {
                 (Kind::Switch, V::Switch(on)) => Value::Switch(*on),
@@ -1369,16 +1375,13 @@ impl Desk {
         }
         let ready = self.four.get(self.chosen).is_some_and(|f| f.1.picture.is_some());
         let chosen = Some(self.chosen).filter(|n| *n < list.len());
-        let game = self.recipe.as_ref().map_or(self.ed.doc().ground(), |r| r.game());
         let mut acts = Vec::new();
         let main = |i: Item| Item { rank: Rank::Main, locked: !ready, key: Some(Action::Extra), ..i };
         if self.gives_recipe {
             acts.push(main(self.item("sketch-use", Some(Sign::Check), Do::TakeFour(self.chosen))));
         } else {
             acts.push(main(self.item("take-map", Some(Sign::Check), Do::TakeFour(self.chosen))));
-            if keep::can_try(game) {
-                acts.push(Item { rank: Rank::Small, locked: !ready, ..self.item("sketch-play", Some(Sign::Play), Do::PlayFour) });
-            }
+            acts.push(Item { rank: Rank::Small, locked: !ready, ..self.item("sketch-play", Some(Sign::Play), Do::PlayFour) });
         }
         acts.push(Item { rank: Rank::Small, ..self.item("four-more", Some(Sign::Dice), Do::FourMore) });
         acts.push(Item { rank: Rank::Small, ..self.item("to-sketch", Some(Sign::Brush), Do::Close) });

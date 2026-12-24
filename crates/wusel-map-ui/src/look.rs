@@ -10,8 +10,9 @@ use wusel_input::draw::Image;
 use wusel_map::{
     doc::{Document, Game, Resource, ThingKind},
     names::{self, ObjectKind, object_kind},
-    picture,
-    terrain::Table,
+    picture, s1,
+    terrain::{Kind, Table},
+    wl,
 };
 
 use crate::words::word_and_number;
@@ -49,7 +50,8 @@ pub fn resources(game: Game) -> &'static [Resource] {
         Game::S2 => &[Coal, Iron, Gold, Stone, Fish, Water],
         Game::S3 => &[Coal, Iron, Gold, Sulfur, Gems, Fish],
         Game::S4 => &[Coal, Iron, Gold, Stone, Sulfur, Fish],
-        _ => &[Coal, Iron, Gold, Stone, Fish, Water],
+        Game::S1 => &[Coal, Iron, Gold, Stone, Fish],
+        Game::Widelands => &[Coal, Iron, Gold, Stone, Fish, Water],
     }
 }
 
@@ -73,11 +75,13 @@ pub fn grounds(doc: &Document) -> Vec<Ground> {
             let list = Landscape::from_map(doc.landscape()).map_or(&[][..], |l| l.terrains());
             list.iter().map(|t| Ground { id: t.id.into(), name: t.name.into(), color: t.minimap }).collect()
         }
-        Game::S1 | Game::Widelands => {
-            let colors = wusel_map::picture::colours(doc);
-            let list = doc.terrains().iter().enumerate();
-            list.map(|(n, t)| Ground { id: n as u16, name: t.clone(), color: colors.get(n).copied().unwrap_or([128; 3]) }).collect()
+        // (the numbers between these are shades, which come by themselves)
+        Game::S1 => {
+            let names = ["water", "grass", "desert", "mountain", "snow"];
+            let list = s1::PAINTED.into_iter().zip(names);
+            list.map(|(id, name)| Ground { id, name: name.into(), color: s1::COLOURS[usize::from(id)] }).collect()
         }
+        Game::Widelands => return world_grounds(doc),
     };
     let usual = [
         "grass", "meadow 1", "pasture 1", "taiga", "tundra 1", "water_1", "water", "moor", "mountain", "mountain 1", "desert", "desert 1",
@@ -88,8 +92,37 @@ pub fn grounds(doc: &Document) -> Vec<Ground> {
     all
 }
 
+/// The terrains of Widelands: those of the map's own world first, and of these one of each kind.
+fn world_grounds(doc: &Document) -> Vec<Ground> {
+    use Kind::*;
+    let colors = picture::colours(doc);
+    let theme = doc.landscape();
+    let mut seen: Vec<Kind> = Vec::new();
+    let mut all: Vec<(usize, Ground)> = Vec::new();
+    for (n, name) in doc.terrains().iter().enumerate() {
+        let known = wl::terrain(name, n);
+        let order = match known {
+            Some(t) if t.theme == theme && !seen.contains(&t.kind) && !name.contains("forested") => {
+                seen.push(t.kind);
+                [Grass, Water, Mountain, Beach, DryGrass, Desert, Snow, Swamp, Lava].iter().position(|k| *k == t.kind).unwrap_or(9)
+            }
+            Some(t) if t.theme == theme => 10,
+            Some(t) => 11 + usize::from(t.theme),
+            // from an add-on, or a newer version of the game
+            None => 20,
+        };
+        let color = colors.get(n).copied().unwrap_or([128; 3]);
+        all.push((order, Ground { id: n as u16, name: wl::full(name), color }));
+    }
+    all.sort_by_key(|g| g.0);
+    all.into_iter().map(|g| g.1).collect()
+}
+
 /// The ground people think of: between two terrains the one it leads to.
 pub fn meant(game: Game, mut id: u16) -> u16 {
+    if game == Game::S1 {
+        return s1::painted(id);
+    }
     if let Some(t) = Table::of(game) {
         for _ in 0..4 {
             match t.terrains.iter().find(|t| t.id == id) {
@@ -113,20 +146,52 @@ pub struct Stock {
 }
 
 /// Marks for other programs, sounds and the like: nothing somebody would plant.
-const NOT_OFFERED: [&str; 15] = [
+const NOT_OFFERED: [&str; 16] = [
     "s4:res", "s4:shield", "s4:boundary", "s4:statuspoint", "s4:mineset", "s4:darkmineset", "s4:peg", "s4:trojanhorse", "s4:wave",
-    "s4:base_morbus", "s4:gate", "s4:#", "s3:#", "s2:#", "wl:#",
+    "s4:base_morbus", "s4:gate", "s4:#", "s3:#", "s2:#", "s1:#", "wl:#",
 ];
 
-/// All natural objects of a game, mixes first.
-pub fn stocks(game: Game) -> Vec<Stock> {
-    let ids: Vec<u16> = match game {
-        Game::S2 => (0xC4..=0xCDu16).flat_map(|k| (0..=255).map(move |i| k << 8 | i)).collect(),
-        _ => (1..=255).collect(),
+/// The world of Widelands a thing belongs to, if to one more than to the others.
+fn world_of(name: &str) -> Option<u8> {
+    if let Some((tree, _)) = wl::tree(name) {
+        return Some(wl::TREES[tree].1);
+    }
+    let of = [
+        (wl::SUMMER, ["greenland_", "_summer"]),
+        (wl::WASTELAND, ["blackland_", "_wasteland"]),
+        (wl::WINTER, ["winterland_", "_winter"]),
+        (wl::DESERT, ["desert_", "_desert"]),
+    ];
+    let of = of.iter().find(|(_, w)| name.starts_with(w[0]) || name.ends_with(w[1]) || name.contains(&format!("{}_", w[1])));
+    of.map(|w| w.0).or_else(|| if name.starts_with("cactus") { Some(wl::DESERT) } else { (name == "snowman").then_some(wl::WINTER) })
+}
+
+/// How many of a hundred trees are so old: those of [`wl::AGES`].
+const OF_AGE: [u32; 4] = [5, 10, 20, 65];
+
+/// Names and shares of everything Widelands has, the map's own world first.
+fn world_things(theme: u8) -> Vec<(String, u32)> {
+    let mut trees: Vec<_> = wl::TREES.iter().collect();
+    trees.sort_by_key(|t| (t.1 != theme, t.1));
+    // (the grown ones first: they are on the pictures)
+    let ages = || wl::AGES.iter().zip(OF_AGE).rev();
+    let trees = trees.into_iter().flat_map(|t| ages().map(|(age, share)| (wl::full(&format!("{}_{age}", t.0)), share)));
+    let mut things: Vec<_> = wl::THINGS.iter().map(|t| t.0).collect();
+    things.sort_by_key(|t| world_of(t).map_or(1, |w| if w == theme { 0 } else { 2 + w }));
+    trees.chain(things.into_iter().map(|t| (wl::full(t), 1))).collect()
+}
+
+/// All natural objects of a game, mixes first. `landscape`: of the map; only Widelands has other
+/// things for each.
+pub fn stocks(game: Game, landscape: u8) -> Vec<Stock> {
+    let numbered = |ids: &mut dyn Iterator<Item = u16>| ids.map(|id| (id, names::object(game, id), 1)).collect();
+    let list: Vec<(u16, String, u32)> = match game {
+        Game::S2 => numbered(&mut (0xC4..=0xCDu16).flat_map(|k| (0..=255).map(move |i| k << 8 | i))),
+        Game::Widelands => world_things(landscape).into_iter().map(|(name, share)| (0, name, share)).collect(),
+        _ => numbered(&mut (1..=255)),
     };
     let mut all: Vec<Stock> = Vec::new();
-    for id in ids {
-        let name = names::object(game, id);
+    for (id, name, share) in list {
         if NOT_OFFERED.iter().any(|n| name.starts_with(n)) || is_never_seen(&name) {
             continue;
         }
@@ -140,8 +205,8 @@ pub fn stocks(game: Game) -> Vec<Stock> {
         }
         let stem = stem(&name);
         match all.iter_mut().find(|s| s.name == stem) {
-            Some(s) => s.mix.push((name, 1)),
-            None => all.push(Stock { name: stem, kind: object_kind(&name), mix: vec![(name, 1)] }),
+            Some(s) => s.mix.push((name, share)),
+            None => all.push(Stock { name: stem, kind: object_kind(&name), mix: vec![(name, share)] }),
         }
     }
     let mut mixes = Vec::new();
@@ -149,15 +214,18 @@ pub fn stocks(game: Game) -> Vec<Stock> {
         let of: Vec<&Stock> = all.iter().filter(|s| s.kind == kind && take(s)).collect();
         if of.len() > 1 {
             // every kind has the same share, however many pictures it has
-            let share = |s: &Stock| 60 / (s.mix.len() as u32).clamp(1, 60);
-            let mix = of.iter().flat_map(|s| s.mix.iter().map(|m| (m.0.clone(), share(s)))).collect();
+            let share = |s: &Stock, of: u32| (60 * of / s.mix.iter().map(|m| m.1).sum::<u32>().max(1)).max(1);
+            let mix = of.iter().flat_map(|s| s.mix.iter().map(|m| (m.0.clone(), share(s, m.1)))).collect();
             mixes.push(Stock { name: format!("mix:{name}"), kind, mix });
         }
     };
     let dark = |s: &Stock| s.name.starts_with("s4:dark") || s.name.starts_with("s4:evil") || s.name.starts_with("s4:mushroom_dark");
-    mix("trees", ObjectKind::Tree, &|s| !dark(s));
-    mix("stones", ObjectKind::Stone, &|s| !dark(s));
-    mix("plants", ObjectKind::Plant, &|s| !dark(s));
+    // trees of another world die
+    let foreign = |s: &Stock| s.name.strip_prefix("wl:").and_then(world_of).is_some_and(|w| w != landscape);
+    let usual = |s: &Stock| !dark(s) && !foreign(s);
+    mix("trees", ObjectKind::Tree, &usual);
+    mix("stones", ObjectKind::Stone, &usual);
+    mix("plants", ObjectKind::Plant, &usual);
     mix("desert-plants", ObjectKind::DesertPlant, &|_| true);
     mix("shore-plants", ObjectKind::ShorePlant, &|_| true);
     let order = [ObjectKind::Tree, ObjectKind::Stone, ObjectKind::Plant, ObjectKind::DesertPlant, ObjectKind::ShorePlant, ObjectKind::Reed];
@@ -177,6 +245,13 @@ fn is_never_seen(name: &str) -> bool {
 /// The stock an object belongs to.
 pub fn stem(name: &str) -> String {
     let (game, bare) = name.split_once(':').unwrap_or(("", name));
+    if game == Game::S1.prefix() {
+        // the numbers of trees are only how they sway
+        return format!("{game}:{}", bare.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_'));
+    }
+    if game == Game::Widelands.prefix() {
+        return format!("{game}:{}", world_stem(bare));
+    }
     // stones differ in how much of them is left
     for whole in ["stonemine", "darkstonemine", "cuttable_stone"] {
         if bare.starts_with(whole) {
@@ -190,6 +265,16 @@ pub fn stem(name: &str) -> String {
     format!("{game}:{}", &bare[..cut])
 }
 
+/// `oak_summer_old` is one of `oak_summer`, `greenland_rocks3` of `greenland_rocks`.
+fn world_stem(name: &str) -> String {
+    match name {
+        _ if wl::tree(name).is_some() => name.rsplit_once('_').map_or(name, |n| n.0).into(),
+        // two of the skeletons are none
+        "skeleton2" | "skeleton4" => "seashell".into(),
+        _ => name.chars().filter(|c| !c.is_ascii_digit()).collect(),
+    }
+}
+
 /// What can be put on a map by hand, by kind.
 pub fn things(game: Game, kind: ThingKind) -> Vec<String> {
     if !matches!(game, Game::S3 | Game::S4) || kind == ThingKind::Animal {
@@ -199,8 +284,11 @@ pub fn things(game: Game, kind: ThingKind) -> Vec<String> {
     all.filter(|n| !is_never_seen(n) && !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect()
 }
 
-/// Animals of Settlers II, by the number in the map (from 1).
-pub const ANIMALS: [&str; 6] = ["s2:rabbit", "s2:fox", "s2:stag", "s2:deer", "s2:duck", "s2:sheep"];
+/// The animals that can be set out on maps of a game, by the number in the map (from 1).
+pub fn animals(game: Game) -> Vec<String> {
+    let of = (1..=255).map(|n| names::thing(game, ThingKind::Animal, n));
+    if game == Game::S4 { Vec::new() } else { of.take_while(|n| !n.contains('#')).collect() }
+}
 
 /// Kinds of things in the order of the tool's tabs.
 pub const KINDS: [(ThingKind, &str); 4] =
@@ -261,6 +349,22 @@ pub fn patch(color: [u8; 3]) -> Image {
         let c = color.map(|c| (c as f32 * k).clamp(0.0, 255.0) as u8);
         over([0; 4], c, a)
     })
+}
+
+/// The same with the picture that covers such ground in the game.
+pub fn cloth(ground: &Image) -> Image {
+    if ground.w == 0 || ground.h == 0 {
+        return patch([128; 3]);
+    }
+    let mut out = patch([255; 3]);
+    for (i, to) in out.rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i as u32 % out.w % ground.w, i as u32 / out.w % ground.h);
+        let from = ((y * ground.w + x) * 4) as usize;
+        if let Some(c) = ground.rgba.get(from..from + 3) {
+            to[..3].copy_from_slice(c);
+        }
+    }
+    out
 }
 
 /// A disc in a colour, for resources and players.
@@ -379,12 +483,22 @@ mod tests {
 
     #[test]
     fn there_is_something_to_plant_in_every_game() {
-        for game in [Game::S2, Game::S3, Game::S4] {
-            let all = stocks(game);
+        let worlds = (0..4).map(|w| (Game::Widelands, w));
+        for (game, landscape) in [(Game::S1, 0), (Game::S2, 0), (Game::S3, 0), (Game::S4, 0)].into_iter().chain(worlds) {
+            let all = stocks(game, landscape);
             assert_eq!(all[0].name, "mix:trees", "{game:?}");
-            assert!(all.len() > 20 && all.len() < 200, "{game:?}: {}", all.len());
+            let few = if game == Game::S1 { 12 } else { 20 };
+            assert!(all.len() > few && all.len() < 200, "{game:?}: {}", all.len());
             for s in &all {
-                assert!(s.mix.iter().all(|m| names::object_number(game, &m.0).is_some()), "{s:?}");
+                if game == Game::Widelands {
+                    let known = |n: &str| wl::size(n.strip_prefix("wl:").unwrap()).is_some();
+                    assert!(s.mix.iter().all(|m| known(&m.0)), "{s:?}");
+                } else {
+                    assert!(s.mix.iter().all(|m| names::object_number(game, &m.0).is_some()), "{s:?}");
+                }
+                if !s.name.starts_with("mix:") {
+                    assert!(s.mix.iter().all(|m| stem(&m.0) == s.name), "{s:?}");
+                }
             }
             let mut names: Vec<&str> = all.iter().map(|s| &*s.name).collect();
             names.sort();
@@ -395,6 +509,24 @@ mod tests {
         assert_eq!(stem("s2:tree_3.4"), "s2:tree_3");
         assert_eq!(stem("s3:cuttable_stone_4"), "s3:cuttable_stone");
         assert_eq!(stem("s3:grave"), "s3:grave");
+        assert_eq!(stem("s1:water_tree_2"), "s1:water_tree");
+        assert_eq!(stem("wl:oak_summer_old"), "wl:oak_summer");
+        assert_eq!(stem("wl:standing_stone1_desert"), "wl:standing_stone_desert");
+    }
+
+    /// Everything Widelands has is somewhere in the lists, and a mix has nothing of another world.
+    #[test]
+    fn things_of_widelands() {
+        let all: Vec<Stock> = stocks(Game::Widelands, wl::WINTER);
+        let count: usize = all.iter().filter(|s| !s.name.starts_with("mix:")).map(|s| s.mix.len()).sum();
+        assert_eq!(count, wl::TREES.len() * wl::AGES.len() + wl::THINGS.len());
+        let rocks = all.iter().find(|s| s.name == "mix:trees").unwrap();
+        assert!(rocks.mix.iter().all(|m| world_of(&m.0[3..]) == Some(wl::WINTER)), "{rocks:?}");
+        assert_eq!(world_of("winterland_rocks2"), Some(wl::WINTER));
+        assert_eq!(world_of("standing_stone2_desert"), Some(wl::DESERT));
+        assert_eq!(world_of("pebble1"), None);
+        assert_eq!(animals(Game::Widelands).len(), wl::CRITTERS.len());
+        assert_eq!((animals(Game::S2).len(), animals(Game::S1).len()), (6, 0));
     }
 
     #[test]
@@ -405,6 +537,14 @@ mod tests {
             assert!(all.len() > 12, "{game:?}");
             assert_eq!(all[0].name.split(' ').next().unwrap(), first, "{game:?}");
         }
+        for (theme, first) in [(0, "wl:summer_meadow1"), (1, "wl:hardground1"), (2, "wl:winter_taiga1"), (3, "wl:meadow")] {
+            let all = grounds(&Document::new(Game::Widelands, theme, 64, 64).unwrap());
+            assert_eq!((all.len(), &*all[0].name), (69, first));
+            assert!(all[1].name.ends_with("water") || all[1].name.contains("ice"), "{}", all[1].name);
+        }
+        let all = grounds(&Document::new(Game::S1, 0, 64, 64).unwrap());
+        assert_eq!(all.iter().map(|g| &*g.name).collect::<Vec<_>>(), ["grass", "water", "mountain", "desert", "snow"]);
+        assert_eq!(meant(Game::S1, 12), s1::MOUNTAIN);
         assert!(!things(Game::S4, ThingKind::Building).is_empty());
         assert!(!things(Game::S3, ThingKind::Goods).is_empty());
         assert!(things(Game::S2, ThingKind::Building).is_empty());

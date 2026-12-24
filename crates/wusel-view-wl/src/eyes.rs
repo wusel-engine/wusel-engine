@@ -81,7 +81,7 @@ pub struct Eyes {
 
 /// How bright the node of a slope is: from its height above the neighbours in
 /// the west, east, north-west, north-east, south-west and south-east.
-fn slope_light([w, e, nw, ne, sw, se]: [i32; 6]) -> u8 {
+pub fn slope_light([w, e, nw, ne, sw, se]: [i32; 6]) -> u8 {
     const THIRD: f32 = 0.57735;
     const COS: f32 = 0.5;
     const SIN: f32 = 0.86603;
@@ -100,7 +100,8 @@ fn slope_light([w, e, nw, ne, sw, se]: [i32; 6]) -> u8 {
     (b * 255 / 160).min(255) as u8
 }
 
-fn main_animation(object: &wusel_formats_wl::model::Object) -> AnimationId {
+/// What a thing looks like as long as nothing happens.
+pub fn main_animation(object: &wusel_formats_wl::model::Object) -> AnimationId {
     let idle = animation(object, "idle");
     if idle == NO_ANIMATION && !object.animations.is_empty() { 0 } else { idle }
 }

@@ -20,6 +20,7 @@ use wusel_map::{
     file,
     formats::{self, Loss},
     heights, land,
+    picture::{Layout, Picture, render},
 };
 use wusel_mapgen::{Generator, Recipe, sketch::Trouble};
 
@@ -219,16 +220,27 @@ pub fn study_of(doc: &Document, state: u64) -> Study {
 
 fn make_map(recipe: &Recipe, picture: bool, number: u64, place: usize) -> Done {
     let failed = |e: wusel_mapgen::Error| Done::NotMade { why: e.to_string(), number, place };
+    let clear = |p: &Picture| Image {
+        w: p.width as u32,
+        h: p.height as u32,
+        rgba: p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], if c == [0; 3] { 0 } else { 255 }]).collect(),
+    };
+    // Settlers I would make this one itself
+    if let Some(world) = recipe.world_map() {
+        return match world {
+            Ok(doc) if picture => Done::Drawn { image: clear(&render(&doc, 420, Layout::Slanted)), number, place, troubles: Vec::new() },
+            Ok(doc) => Done::Made { doc: Box::new(doc), number },
+            Err(e) => failed(e),
+        };
+    }
     let mut g = match Generator::new(recipe) {
         Ok(g) => g,
         Err(e) => return failed(e),
     };
     while g.step() {}
     if picture {
-        let p = g.preview(420, recipe.game().has_rings(), false).with_starts();
-        let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], if c == [0; 3] { 0 } else { 255 }]).collect();
-        let image = Image { w: p.width as u32, h: p.height as u32, rgba };
-        return Done::Drawn { image, number, place, troubles: g.troubles().to_vec() };
+        let p = g.preview(420, recipe.game().is_slanted(), false).with_starts();
+        return Done::Drawn { image: clear(&p), number, place, troubles: g.troubles().to_vec() };
     }
     match g.finish() {
         Ok(m) => Done::Made { doc: Box::new(m.doc), number },
@@ -289,8 +301,9 @@ pub fn forget_copies(folder: &Path, title: &str) {
     }
 }
 
-/// Whether a map of this game can be tried in a match: its files can be written.
-pub fn can_try(game: Game) -> bool {
+/// Whether the original game has files with maps. (Settlers I has none: its maps are played from
+/// the editor's own file.)
+pub fn has_files(game: Game) -> bool {
     formats::Format::for_game(game).is_some()
 }
 
