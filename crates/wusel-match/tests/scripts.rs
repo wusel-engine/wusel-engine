@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Crowd, crowd};
-use wusel_match::script::state::{Area, Kind, Note, Setting};
+use wusel_match::script::state::{Area, GoalState, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
 use wusel_match::setup::{Device, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, ai, files, modes};
@@ -18,6 +18,7 @@ const EVERYTHING: &str = include_str!("scripts/everything.lua");
 const ONLY_BOWS: &str = include_str!("scripts/only_bows.lua");
 const KING: &str = include_str!("scripts/king_of_the_hill.lua");
 const WAVES: &str = include_str!("scripts/waves.lua");
+const BRIDGE: &str = include_str!("scripts/the_bridge.lua");
 const CUP: &str = include_str!("scripts/cup.lua");
 
 /// Two computer players on land that is large enough for both.
@@ -296,6 +297,49 @@ fn cup() {
         let mut m = twice(&c, begin, 90);
         assert!(!has_won(&m, 1) && !has_won(&m, 2), "{games:?}: {:?}", log(&m));
         assert!(until(&mut m, 300, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: {:?}", log(&m));
+        assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
+    });
+}
+
+/// A mission with a dialogue and goals one after the other. A second script does what the player
+/// would have to do.
+#[test]
+fn the_bridge() {
+    const HELP: &str = r#"
+local me, robbers = player(1), player(2)
+wait(8)
+me:give("board", 30)
+me:build("woodcutter", me.start)
+wait(10)
+robbers:buildings():remove()
+"#;
+    in_all(|games, c| {
+        let mut m = c.begin(3);
+        let [(x, y), (cx, cy)] = [1, 2].map(|p| common::first_house(&m, p).unwrap());
+        let head = format!("map{{ areas = {{ village = {{ {x}, {y}, 8 }}, bridge = {{ {x}, {y}, 5 }} }}, names = {{ [\"robbers' castle\"] = {{ {cx}, {cy} }} }} }}");
+        // (no iron on this land)
+        let text = quick(BRIDGE, 1).replacen('\n', &format!(" {head}\n"), 1).replace("iron_mine", "woodcutter");
+        m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("the bridge", &text) }, mode("help", HELP)])).unwrap();
+        let mut notes = Vec::new();
+        let mut step = |m: &mut Match, orders: &[(u8, Order)]| {
+            m.step(orders);
+            notes.extend(m.script_news(m.tick() - 1).cloned());
+        };
+        while m.script_time() < 4000 {
+            step(&mut m, &[]);
+        }
+        let (question, asked) = m.scripts().unwrap().all().flat_map(|s| s.questions()).next().map(|(n, q)| (n, q.clone())).expect("the elder asks");
+        assert_eq!((asked.player, asked.answers.iter().map(|a| a.0.as_str()).collect::<Vec<_>>()), (1, vec!["help", "gold"]), "{games:?}");
+        let gold = counts(&m, "gold")[0];
+        step(&mut m, &[(1, Order::Answer { script: 0, question, choice: 1 })]);
+        assert_eq!(counts(&m, "gold")[0], gold + 4, "{games:?}: {:?}", log(&m));
+        while !has_won(&m, 1) && m.script_time() < 60_000 {
+            step(&mut m, &[]);
+        }
+        assert!(has_won(&m, 1), "{games:?}: {:?}", log(&m));
+        assert!(m.scripts().unwrap().all().flat_map(|s| s.goals()).filter(|(_, g)| g.state == GoalState::Done).count() == 3, "{games:?}");
+        let said: Vec<String> = notes.iter().filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|_| String::new())) } else { None }).collect();
+        assert_eq!(said, ["Dann nimm unser letztes Gold, aber beeil dich.", "Wir wissen jetzt, wo ihre Burg steht!"], "{games:?}");
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
     });
 }
