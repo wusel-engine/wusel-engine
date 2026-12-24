@@ -349,6 +349,7 @@ opt-menu-living = Living map
 opt-menu-storybook = Storybook
 opt-menu-toybox = Toy box
 opt-menu-village = Village
+opt-menu-oak = Oak
 opt-menu-match = Match in the menu
 opt-menu-match-desc = Computer players build and fight behind the menu, on one of your maps; in the village, in the picture on the start page while there is nothing to continue. Off saves power and up to 400 MB of memory; devices with less than 5 GB never show it.
 opt-menu-hour = Time of day in the menu

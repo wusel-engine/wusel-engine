@@ -26,6 +26,7 @@ wusel-view-s3 = { path = "../wusel-view-s3" }
 png.workspace = true
 wusel-menu = { path = "../wusel-menu" }
 wusel-skin-living = { path = "../wusel-skin-living" }
+wusel-skin-oak = { path = "../wusel-skin-oak" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-skin-village = { path = "../wusel-skin-village" }

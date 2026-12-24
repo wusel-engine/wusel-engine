@@ -350,6 +350,7 @@ opt-menu-living = Carte vivante
 opt-menu-storybook = Livre d'images
 opt-menu-toybox = Coffre à jouets
 opt-menu-village = Village
+opt-menu-oak = Chêne
 opt-menu-match = Partie dans le menu
 opt-menu-match-desc = Derrière le menu, des joueurs IA construisent et combattent sur l'une de vos cartes ; dans le village, c'est dans le tableau de la page d'accueil, tant qu'il n'y a rien à reprendre. Désactivé, cela économise l'énergie et jusqu'à 400 Mo de mémoire ; les appareils de moins de 5 Go ne l'affichent jamais.
 opt-menu-hour = Heure de la journée dans le menu
