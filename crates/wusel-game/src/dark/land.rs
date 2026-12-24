@@ -159,6 +159,7 @@ impl Game {
             }
         }
         Some(BuildCheck {
+            btype,
             level: 1,
             cost: 1,
             dig: Vec::new(),

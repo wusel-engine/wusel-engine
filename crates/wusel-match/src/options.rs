@@ -325,6 +325,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
     options.stock_targets = value_in(values, "stock_targets") != 0;
+    options.signs_stay = value_in(values, "signs_stay") != 0;
     options.agreed = wusel_s3::agreed::Agreed {
         peace: peace_of(values),
         axis: value_in(values, "peace_axis") != 0,
@@ -347,6 +348,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
         ("stock_targets", o.stock_targets.into()),
+        ("signs_stay", o.signs_stay.into()),
         ("peaceful", (o.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, o.agreed.peace)),
         ("peace_axis", o.agreed.axis.into()),

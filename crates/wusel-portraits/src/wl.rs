@@ -18,9 +18,10 @@ pub struct Widelands {
 const BUILDINGS: &str = "tribes/buildings";
 const WORKERS: &str = "tribes/workers";
 const WARES: &str = "tribes/wares";
+const SHIPS: &str = "tribes/ships";
 
 /// `barbarians_well`: the tribe and its own name for it.
-fn parts(name: &str) -> Option<(&str, &str)> {
+pub fn parts(name: &str) -> Option<(&str, &str)> {
     WL_TRIBES.iter().find_map(|t| Some((*t, name.strip_prefix(*t)?.strip_prefix('_')?)))
 }
 
@@ -55,11 +56,16 @@ impl Source for Widelands {
 
     fn unit(&mut self, _who: Who, name: &str) -> Option<Portrait> {
         let (tribe, own) = parts(name)?;
+        if own == "ship" {
+            return self.idle(&format!("{SHIPS}/{tribe}/init.lua"), name);
+        }
         self.idle(&format!("{WORKERS}/{tribe}/{own}/init.lua"), name)
     }
 
     fn good(&mut self, _who: Who, name: &str) -> Option<Portrait> {
-        self.idle(&format!("{WARES}/{name}/init.lua"), name)
+        // what only one tribe has: `barbarians_bread` in `bread_barbarians`
+        let of_tribe = || parts(name).and_then(|(tribe, own)| self.idle(&format!("{WARES}/{own}_{tribe}/init.lua"), name));
+        self.idle(&format!("{WARES}/{name}/init.lua"), name).or_else(of_tribe)
     }
 
     fn typical(&self, tribe: u8) -> String {

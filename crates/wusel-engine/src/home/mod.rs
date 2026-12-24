@@ -7,6 +7,7 @@
 
 mod act;
 pub mod bench;
+pub(crate) mod chains;
 mod choosing;
 pub mod controls;
 mod drawn;
@@ -115,6 +116,7 @@ pub struct Mission {
 /// What was read in the background.
 enum Read {
     Described(PathBuf, Option<Description>),
+    Economies(Vec<wusel_menu::world::Known>),
 }
 
 /// A map, and the match it suggests. A mission of a campaign starts at once if
@@ -181,6 +183,7 @@ pub struct Home {
     keys: controls::Keys,
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
+    kitchen: chains::Kitchen,
     /// The match begins in so many frames.
     starting: Option<(u8, Box<Setup>)>,
     /// First everybody chooses where he begins; that land being made, and that
@@ -475,6 +478,7 @@ impl Home {
             keys,
             opening: None,
             reading: Vec::new(),
+            kitchen: Default::default(),
             starting: None,
             choosing: None,
             preparing: None,
@@ -538,20 +542,29 @@ impl Home {
         }
     }
 
-    /// The settings, over a match that runs. (It has the music, so no [`Home::wake`].)
-    pub fn over_match(&mut self) {
+    /// Pages over a match that runs. (It has the music, so no [`Home::wake`].)
+    pub fn over_match(&mut self, what: over::Goal) {
         self.input.devices.set_pads(settings::get().controller);
         self.below = Some(self.menu.page());
-        // a mission has the options of its campaign
-        self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
-        self.open("options");
+        match what {
+            over::Goal::Settings => {
+                // a mission has the options of its campaign
+                self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
+                self.open("options");
+            }
+            over::Goal::Chains { all, house, .. } => {
+                let tribe = all.tribes.first().copied();
+                self.menu.world.chains = *all;
+                self.menu.open_chains(&mut self.ui, tribe, house.as_deref());
+            }
+        }
     }
 
     pub fn ask_give_up(&mut self, player: u8) {
         self.menu.ask_give_up(&mut self.ui, player);
     }
 
-    /// Whoever came for the settings has left them.
+    /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
         self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
@@ -876,8 +889,13 @@ impl Home {
             Err(e) => e == std::sync::mpsc::TryRecvError::Empty,
         });
         for r in read {
-            let Read::Described(path, d) = r;
-            self.menu.described(&mut self.ui, &path, d);
+            match r {
+                Read::Described(path, d) => self.menu.described(&mut self.ui, &path, d),
+                Read::Economies(all) => {
+                    all.into_iter().for_each(|k| self.menu.world.chains.learn(k));
+                    changed = true;
+                }
+            }
         }
         if let Some(land) = self.surveying.as_ref().and_then(|r| r.try_recv().ok()) {
             self.surveying = None;
@@ -952,8 +970,8 @@ impl Home {
             return false;
         }
         self.shown = Some((setup.clone(), room.chat().len()));
-        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat) {
-            // (more people have come, and the land has grown)
+        if w.setup.as_ref().is_some_and(|s| s.repeat != setup.repeat || s.rules() != setup.rules()) {
+            // (more people have come, and the land has grown; or other tribes are to play)
             self.menu.forget_land();
         }
         let w = &mut self.menu.world;
@@ -1078,6 +1096,12 @@ impl Home {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
+        self.render_in(gpu, target, [0, 0, size.0, size.1]);
+    }
+
+    /// The same in a part of the picture (x, y, width and height).
+    pub fn render_in(&mut self, gpu: &Gpu, target: &TextureView, [x, y, w, h]: [u32; 4]) {
+        let size = (w, h);
         if let Some(desk) = self.desk() {
             return desk.render(gpu, target, size);
         }
@@ -1134,6 +1158,7 @@ impl Home {
             })],
             ..Default::default()
         });
+        pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         self.paint.draw(&mut pass);
         drop(pass);
         gpu.queue.submit([enc.finish()]);

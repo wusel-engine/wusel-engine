@@ -99,6 +99,7 @@ pub struct Table {
     pub(crate) places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     banner: Option<String>,
     /// How long the peace lasts, for example. `true`: a warning.
     sign: Option<(String, bool)>,
@@ -245,6 +246,7 @@ impl Table {
             places: Vec::new(),
             input,
             renderer: Renderer::new(&gpu.device, format, art),
+            sharpen: Default::default(),
             banner: None,
             sign: None,
             size: (640, 480),
@@ -870,6 +872,11 @@ impl Table {
             Action::ToggleZoom => place.eye.toggle_zoom(land, scale),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::Settings => self.out.push(Out::Settings),
+            Action::Chains(house) => {
+                let (player, area) = (place.seat.player.unwrap_or(0), place.area);
+                let area = [area.x, area.y, area.w, area.h];
+                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area });
+            }
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
                 let now = self.shared.mode.speed;
@@ -1284,6 +1291,8 @@ impl Table {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.shared.options.sharpen);
         loop {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1293,7 +1302,7 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
+                let mut pass = pass(&mut encoder, &land, load);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
@@ -1308,6 +1317,8 @@ impl Table {
                 break;
             }
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
     }
 
     /// Prepares the world of a seat's view.

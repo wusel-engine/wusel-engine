@@ -85,7 +85,7 @@ impl Game {
             s.order = Some((spell, at));
             s.chase = None;
         }
-        self.sched.register(id, 1);
+        self.heed(id);
     }
 
     /// Shaman hook of the unit state machine (combat.rs). Returns false to

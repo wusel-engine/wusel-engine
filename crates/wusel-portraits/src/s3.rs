@@ -77,13 +77,19 @@ fn has(people: People, kind: Settler) -> bool {
     contents::building(people, place).is_some()
 }
 
+/// Whether a people has such a building.
+pub fn is_theirs(people: People, kind: Building) -> bool {
+    // (nobody has a mine for stones in this game: matches on maps of Settlers IV add it)
+    kind == Building::Stonemine || contents::building(people, kind).is_some()
+}
+
 impl Source for Third {
     fn building(&mut self, who: Who, name: &str) -> Option<Portrait> {
         let people = self.people(who)?;
         let House { kind, own } = if who.is_guest() {
             s3_for_s4::building(guests::building_in_four(name, who.tribe.number)?, people)?
         } else {
-            House { kind: Building::from_name(name).filter(|b| contents::building(people, *b).is_some())?, own: None }
+            House { kind: Building::from_name(name).filter(|b| is_theirs(people, *b))?, own: None }
         };
         let info = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
         let mut parts = Parts::default();

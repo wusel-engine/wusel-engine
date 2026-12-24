@@ -121,10 +121,10 @@ fn tip(i: &Item) -> Option<Tone> {
 
 /// The picture on a sign of the post.
 fn icon(i: &Item) -> Option<&'static str> {
-    const ALL: [(&str, &str); 15] = [
+    const ALL: [(&str, &str); 16] = [
         ("online", "join"), ("saves", "load"), ("replays", "replays"), ("editor", "editor"), ("library", "maps"), ("minds", "minds"), ("options", "options"),
         ("honours", "honours"), ("files", "library"), ("credits", "thanks"), ("quit", "quit"), ("news", "news"), ("generator", "generator"), ("ranked", "ranked"),
-        ("extra", "library"),
+        ("extra", "library"), ("chains", "library"),
     ];
     ALL.iter().find(|a| id(a.0) == i.id).map(|a| a.1)
 }
@@ -133,7 +133,7 @@ fn icon(i: &Item) -> Option<&'static str> {
 const OWN: &str = "raising-5";
 
 /// Which of the signs may go behind a door first.
-const SELDOM: [&str; 10] = ["credits", "extra", "honours", "minds", "replays", "library", "quit", "editor", "saves", "online"];
+const SELDOM: [&str; 11] = ["credits", "extra", "honours", "chains", "minds", "replays", "library", "quit", "editor", "saves", "online"];
 
 impl<'a> Maker<'a> {
     /// `None`: there is no room for it, or something on it is unknown.
