@@ -14,7 +14,8 @@
 //! ones. Whoever has more land and soldiers when the time is up wins.
 //!
 //! `WUSEL_NUMBERS`: a file with numbers to try, a line for each: `5/sawmill.cost.stone 3` (tribe,
-//! name as in `numbers.txt`, value). `WUSEL_TRACE`: tells every ten minutes what each has.
+//! name as in `numbers.txt`, value). `WUSEL_TRACE`: tells every so many
+//! minutes what each has (1: every ten).
 //! `WUSEL_STURDY=0`: they stand still where the original's do.
 
 use std::collections::BTreeMap;
@@ -49,7 +50,8 @@ struct Terms {
     minutes: u32,
     level: u8,
     goods: u8,
-    trace: bool,
+    /// Minutes between two looks at what they have; 0: none.
+    trace: u32,
 }
 
 type Side = (String, u8);
@@ -144,7 +146,7 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
             }
         }
         let now = seconds(&m) / 60;
-        if t.trace && now >= told + 10 {
+        if t.trace > 0 && now >= told + t.trace {
             told = now;
             for p in 1..=2u8 {
                 let c = &g.ai.players[usize::from(p) - 1].census;
@@ -216,6 +218,11 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                     format!("{btype}:{}/{}/{}", places.len(), near.len(), near.iter().max().unwrap_or(&0))
                 }).collect();
                 let strike = g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if s.strike)).count();
+                // what became of the iron, besides swords and bows
+                let made = |goods: &[u8]| -> u32 { goods.iter().map(|k| u32::from(g.players[usize::from(p) - 1].produced[usize::from(*k)])).sum() };
+                let tools = made(&[good::AXE, good::HAMMER, good::PICKAXE, good::ROD, good::SAW, good::SCYTHE, good::SHOVEL]);
+                let special = made(&[good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT, good::SLING, good::FIRELANCE, good::NET]);
+                println!("  {now} min {} {} iron: tools {tools} special {special} armour {} land {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], made(&[good::ARMOR]), g.world.owner.iter().filter(|o| **o == p).count() / 40);
                 let folk = format!("could [{}] {} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", could.join(" "), people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));
             }
@@ -312,7 +319,7 @@ fn main() {
         new
     });
     let (maps, from) = (number(3, MAPS.len() as u32), number(4, 0));
-    let terms = Terms { minutes: number(5, 75), level: number(6, 3) as u8, goods: number(7, 3) as u8, trace: std::env::var("WUSEL_TRACE").is_ok() };
+    let terms = Terms { minutes: number(5, 75), level: number(6, 3) as u8, goods: number(7, 3) as u8, trace: std::env::var("WUSEL_TRACE").map_or(0, |t| t.parse().ok().filter(|t| *t > 1).unwrap_or(10)) };
     let rules = numbers_to_try(Rules::load(&install::find().expect("no files of Settlers IV"), false).expect("the rules"));
     play::install();
     let matches: Vec<([&Side; 2], u32)> =
