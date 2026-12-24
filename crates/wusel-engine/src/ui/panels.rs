@@ -472,6 +472,33 @@ impl Ui {
         }
     }
 
+    /// The graphics page as the History Edition has it: no choice of a
+    /// resolution, both engines fixed to the only (hardware) mode, texture
+    /// quality and filtering.
+    fn fill_original_graphics(&mut self) {
+        for (id, text) in [
+            (1161, 898),
+            (1162, 1724),
+            (1177, 903),
+            (1157, 899),
+            (1156, 897),
+            (1158, 900),
+            (1159, 1724),
+            (1164, 896),
+        ] {
+            let t = self.text_id(text);
+            self.set_text(36, id, t);
+        }
+        for id in [1152, 1153, 1154, 1155, 1165, 1166, 1167, 1163, 1172, 1160, 1170] {
+            self.set_hidden(36, id, true);
+        }
+        self.set_pressed(36, 1173, true);
+        self.set_pressed(36, 1171, true);
+        if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
+            self.set_pressed(36, 1169, true);
+        }
+    }
+
     /// The overview below the side panel.
     fn fill_overview(&mut self, g: &Game, s: &Stats, player: u8) {
         use wusel_game::ids::good;
@@ -1856,7 +1883,9 @@ impl Ui {
         let n = g.players.len();
         let me = self.player;
         let mut any = false;
-        let first = self.leaf(58, n, 577);
+        let first = self.leaf(58, n, &[]);
+        // (the game has pictures in eight colours: those of the statistics' page)
+        let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
         for i in 0..8u16 {
             let ids = [570 + i, 579 + i, 590 + i, 598 + i];
             let at = first + usize::from(i);
@@ -1871,14 +1900,12 @@ impl Ui {
             let name = self.player_name(g, p);
             self.set_text(58, ids[0], name);
             let foe = g.alliance(p) != g.alliance(me);
-            let color = self.worn.drawn(at as u8) as u16;
+            let color = listed.get(usize::from(i)).copied().unwrap_or(0) as u16;
             if let Some(k) = self.ctl(58, ids[0]) {
                 k.font = Some(if foe { 13 } else { 11 });
             }
             if let Some(k) = self.ctl(58, ids[2]) {
-                // (the game has eight colours for it)
                 k.image = Some((505 + color, 0));
-                k.hidden = at >= 8;
             }
             let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
             if let Some(k) = self.ctl(58, ids[3]) {
@@ -1891,24 +1918,6 @@ impl Ui {
         for id in [587, 588, 589] {
             self.set_disabled(58, id, !any);
         }
-    }
-
-    /// The first player (from 0) of the eight that a page has rows for. With more of them two
-    /// buttons under its last row, the control `last`, turn the leaves.
-    fn leaf(&mut self, c: usize, n: usize, last: u16) -> usize {
-        const ROWS: usize = 8;
-        let leaves = n.div_ceil(ROWS).max(1);
-        self.sel.leaf = self.sel.leaf.min(leaves - 1);
-        let first = self.sel.leaf * ROWS;
-        if leaves > 1 && let Some(cont) = self.container(c) {
-            let row = cont.controls.iter().find(|k| k.id == last).map_or((8, 0), |k| (k.x, k.y + k.height));
-            let (x, y) = ((cont.x + row.0) as f32, (cont.y + row.1) as f32 + 3.0);
-            let text = format!("{}-{} / {n}", first + 1, (first + ROWS).min(n));
-            self.extras.push(Extra::local([x, y, 24.0, 18.0], "<", Local::Leaf { next: false }));
-            self.extras.push(Extra::label([x + 30.0, y, 90.0, 18.0], text));
-            self.extras.push(Extra::local([x + 124.0, y, 24.0, 18.0], ">", Local::Leaf { next: true }));
-        }
-        first
     }
 
     /// Display name of player `p` (1-based) for the statistics rows.
@@ -1984,7 +1993,7 @@ impl Ui {
             }
         }
         // listed players: 1..N, row = id − 1 (goods page: the local player)
-        let first = rows.map_or(0, |[name0, _, _]| self.leaf(c, n, name0 + 7));
+        let first = rows.map_or(0, |rows| self.leaf(c, n, &rows));
         let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
         let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
             (first..n.min(first + 8))
@@ -2068,13 +2077,25 @@ impl Ui {
         self.sel.stat_range = 0;
         self.sel.stat_cursor = 15;
         self.sel.stat_hidden = Default::default();
-        self.sel.leaf = 0;
+        self.first_leaf();
         match c {
             28 => self.sel.war_mode = 0,
             75 => self.sel.land_mode = 0,
             _ => self.sel.stat_good = wusel_game::ids::good::LOG,
         }
         self.sel.stat_rescale = c != 76;
+    }
+
+    /// The first controls of the columns with players on a statistics page: names, switches, numbers.
+    #[cfg(test)]
+    pub(super) fn stat_rows(c: usize) -> Option<[u16; 3]> {
+        Self::stat_ids(c)?.1
+    }
+
+    /// The curves of the chart a little higher or lower.
+    pub(super) fn zoom_statistics(&mut self, higher: bool) {
+        let m = &mut self.sel.stat_max;
+        *m = if higher { (*m - *m / 10.0).max(10.0) } else { (*m + *m / 10.0).min(9999.0) };
     }
 
     pub(super) fn statistics_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
@@ -2093,10 +2114,9 @@ impl Ui {
             self.sel.stat_rescale = true;
             return Some(UiEvent::Clicked);
         }
-        let m = &mut self.sel.stat_max;
         match k.id {
-            id if id == ids.zoom_in => *m = (*m - *m / 10.0).max(10.0),
-            id if id == ids.zoom_out => *m = (*m + *m / 10.0).min(9999.0),
+            id if id == ids.zoom_in => self.zoom_statistics(true),
+            id if id == ids.zoom_out => self.zoom_statistics(false),
             id if id == ids.fwd => self.sel.stat_cursor = (self.sel.stat_cursor + 1).min(15),
             id if id == ids.back => self.sel.stat_cursor = self.sel.stat_cursor.saturating_sub(1),
             _ => {
@@ -2146,33 +2166,31 @@ impl Ui {
         }
         match c {
             36 => {
-                // History Edition graphics page: no resolution choice, both
-                // engines fixed to the only (hardware) mode, texture quality
-                // and filtering
-                for (id, text) in [
-                    (1161, 898),
-                    (1162, 1724),
-                    (1177, 903),
-                    (1157, 899),
-                    (1156, 897),
-                    (1158, 900),
-                    (1159, 1724),
-                    (1164, 896),
-                ] {
-                    let t = self.text_id(text);
-                    self.set_text(36, id, t);
-                }
-                for id in [1152, 1153, 1154, 1155, 1165, 1166, 1167, 1163, 1172, 1160, 1170] {
-                    self.set_hidden(36, id, true);
-                }
-                self.set_pressed(36, 1173, true);
-                self.set_pressed(36, 1171, true);
-                if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
-                    self.set_pressed(36, 1169, true);
+                let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y));
+                if crate::options::may_change_pictures() {
+                    // What the page was made for (size of the screen, two
+                    // engines, filtering) there is nothing to choose of: what
+                    // there is instead.
+                    for k in &cont.controls {
+                        self.set_hidden(36, k.id, true);
+                    }
+                    let mut top = y + 100.0;
+                    for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
+                        let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
+                        let v = crate::options::value(key);
+                        let shown = match act {
+                            Local::Fine => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
+                            _ => crate::options::label(o, v),
+                        };
+                        let text = format!("{}: {shown}", tr!(&o.name_key()));
+                        self.extras.push(Extra::local([x, top, 176.0, 26.0], text, act));
+                        top += 30.0;
+                    }
+                } else {
+                    self.fill_original_graphics();
                 }
                 if crate::options::may_switch_pictures() {
-                    let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 32.0);
-                    self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
+                    self.extras.push(Extra::local([x, y + 32.0, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
                 self.settings_button(36, 62.0);
             }
@@ -2390,6 +2408,9 @@ impl Ui {
 
     /// What a control does when activated.
     pub(super) fn action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        if self.leaf_action(k.id) {
+            return Some(UiEvent::Clicked);
+        }
         let name = self.tname(k.tooltip).to_string();
         if c == 0 {
             if let Some(bit) = minimap_bit(k.id) {

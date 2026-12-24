@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+wusel-files = { path = "../wusel-files" }
 anyhow.workspace = true
 bincode = "1"
 bytemuck = { version = "1.25.2", features = ["derive"] }

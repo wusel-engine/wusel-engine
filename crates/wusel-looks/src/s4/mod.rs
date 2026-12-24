@@ -6,8 +6,8 @@
 //! needed. What stands for what is written in [`crate::equals`], how large
 //! things are in [`place`].
 
-mod building;
-mod figure;
+pub(crate) mod building;
+pub(crate) mod figure;
 pub mod files;
 pub(crate) mod goods;
 mod ground;

@@ -25,7 +25,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::Path;
 
 pub const FILE: &str = "campaigns.json";
@@ -230,9 +229,9 @@ impl Progress {
         if let Ok(before) = std::fs::read_to_string(&file)
             && Self::parse(&before).is_ok()
         {
-            replace_file(&file.with_extension("old.json"), before.as_bytes())?;
+            wusel_files::replace(&file.with_extension("old.json"), before.as_bytes())?;
         }
-        replace_file(&file, self.to_text().as_bytes())
+        wusel_files::replace(&file, self.to_text().as_bytes())
     }
 
     /// Adds the won missions of this engine's earlier file: lines
@@ -353,15 +352,4 @@ fn keep(mine: &mut Map<String, Value>, other: Map<String, Value>) {
     for (k, v) in other {
         mine.entry(k).or_insert(v);
     }
-}
-
-/// Writes a file so that it is either the old or the new one, whatever
-/// happens meanwhile.
-pub(crate) fn replace_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let new = path.with_extension("new");
-    let mut file = std::fs::File::create(&new)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&new, path)
 }

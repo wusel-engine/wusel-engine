@@ -35,7 +35,8 @@ lines=$(git log "$range" --no-merges --format='%B%n' | awk '
     }
   }')
 if [ -z "$lines" ]; then
-  echo "Small fixes and improvements."
+  # Warpzone wants at least eight words.
+  echo "Small fixes and improvements inside the engine, nothing new to see this time."
 else
   echo "$lines" | sed 's/^/- /'
 fi

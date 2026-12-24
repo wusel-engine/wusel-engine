@@ -247,7 +247,10 @@ impl<T: Transport> Host<T> {
     /// Like [`Host::new`] with several people at this machine: the player
     /// number of each (0: watches).
     pub fn with_players(transport: T, game: impl Into<Match>, players: Vec<u8>, slots: Vec<u8>) -> Self {
-        let game = Live::from(game.into());
+        let mut game = game.into();
+        // (a match that somebody has played alone may go on here)
+        game.play_alone(false);
+        let game = Live::from(game);
         let next = game.tick() + 1;
         Host {
             transport,

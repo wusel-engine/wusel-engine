@@ -343,10 +343,12 @@ impl Home {
     /// Where on the open map there is room to begin.
     fn survey(&mut self) {
         let Some(map) = self.map.clone() else { return };
-        let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
+        let setup = self.menu.world.setup.as_ref();
+        let repeat = setup.map(|s| s.repeat.clone()).unwrap_or_default();
+        let rules = setup.map_or(map.game(), |s| s.rules());
         let (tx, rx) = channel();
         let text = |e: anyhow::Error| format!("{e:#}");
-        let look = move || Spots::of(&*map.land(&repeat).map_err(text)?, &online::rulebook(true).map_err(text)?);
+        let look = move || Spots::with_rules(&*map.land(&repeat).map_err(text)?, rules, &online::rulebook(true).map_err(text)?);
         match std::thread::Builder::new().name("survey".into()).spawn(move || _ = tx.send(look())) {
             Ok(_) => self.surveying = Some(rx),
             Err(e) => log::warn!("no thread for the land: {e}"),
@@ -583,7 +585,7 @@ impl Home {
         let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { ' ' } else { c }).collect();
         let clean = clean.trim_matches(['.', ' ']);
         let path = folder.join(format!("{}.txt", if clean.is_empty() { "presets" } else { clean }));
-        match std::fs::create_dir_all(&folder).and_then(|_| crate::paths::replace(&path, text)) {
+        match wusel_files::replace(&path, text.as_bytes()) {
             Ok(()) => {
                 self.ui.notify(&tr!("text-saved", file = path.display().to_string().as_str()), 6.0);
                 outside::folder(&folder);
@@ -608,7 +610,7 @@ impl Home {
         if self.menu.world.machine == 0
             && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
         {
-            for &game in game.guests() {
+            for game in online::played_on(game) {
                 s.set_changes(game, options::numbers(game));
             }
             if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {

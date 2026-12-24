@@ -55,6 +55,12 @@ impl Scheduler {
         self.slot_of(id) != 255
     }
 
+    /// In how many ticks `id` is updated again (0 = still in this one), `None` = not at all.
+    pub fn due(&self, id: Id) -> Option<u32> {
+        let slot = self.slot_of(id);
+        (slot != 255).then(|| ((slot as usize + SLOTS - self.current) % SLOTS) as u32)
+    }
+
     fn slot_of(&self, id: Id) -> u8 {
         self.reg.get(id as usize).copied().unwrap_or(255)
     }

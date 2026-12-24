@@ -4,8 +4,9 @@
 use wusel_game::game::Game;
 use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
+use wusel_match::cheats::Said;
 use wusel_match::live::Live;
-use wusel_match::{Match, Order};
+use wusel_match::{GameId, Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{DynLink, LinkEvent};
 use std::sync::Arc;
@@ -69,6 +70,12 @@ impl Kept {
     }
 }
 
+/// A match that one person plays alone.
+fn alone(mut game: Match, crew: Crew) -> Live {
+    game.play_alone(true);
+    Live::new(game, crew)
+}
+
 pub enum Session {
     Local {
         /// With its computer players.
@@ -81,6 +88,8 @@ pub enum Session {
         me: u8,
         /// What the savegame had for the screen, until that takes it.
         desk: Desk,
+        /// What they have written to themselves.
+        chat: Vec<(String, String)>,
     },
     Host(Box<Host<DynLink>>),
     Guest(Box<GuestSession<DynLink>>),
@@ -102,13 +111,13 @@ impl Session {
     }
 
     fn alone(game: Match, crew: Crew, me: u8, desk: Desk) -> Session {
-        Session::Local { game: Box::new(Live::new(game, crew)), pending: Vec::new(), begun: None, me, desk }
+        Session::Local { game: Box::new(alone(game, crew)), pending: Vec::new(), begun: None, me, desk, chat: Vec::new() }
     }
 
     /// Another match in place of the running one. False in a network game.
     pub fn replace(&mut self, saved: Loaded) -> bool {
         let Session::Local { game, pending, begun, desk, .. } = self else { return false };
-        **game = Live::new(saved.game, saved.crew);
+        **game = alone(saved.game, saved.crew);
         *desk = saved.desk;
         pending.clear();
         *begun = None;
@@ -154,6 +163,15 @@ impl Session {
         match self {
             Session::Local { game, .. } => game.thoughts(),
             _ => Vec::new(),
+        }
+    }
+
+    /// What a computer player tells about its plans; `None`: it does not think at this machine.
+    pub fn plans(&self, player: u8) -> Option<Vec<String>> {
+        match self {
+            Session::Local { game, .. } => game.plans(player),
+            Session::Host(h) => h.game.plans(player),
+            Session::Guest(_) | Session::Replay(_) => None,
         }
     }
 
@@ -248,6 +266,13 @@ impl Session {
         self.local_players().into_iter().find(own).unwrap_or_else(|| self.player())
     }
 
+    /// Whoever plays alone goes on as another player, as a cheat of the original has it.
+    pub fn play_as(&mut self, player: u8) {
+        if let Session::Local { me, .. } = self {
+            *me = player;
+        }
+    }
+
     /// The players of this machine's people, 0 for who watches.
     pub fn local_players(&self) -> Vec<u8> {
         match self {
@@ -293,7 +318,26 @@ impl Session {
     /// commands it ran (client state that follows the game tick by tick:
     /// fog, cosmetic events, the replay recording).
     pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
-        *acc += ms.min(1000.0);
+        let (began, before, mut ticks) = (Instant::now(), self.worked(), 0);
+        self.go_on(ms, acc, |m, orders| {
+            ticks += 1;
+            crate::debug_view::ticked(m);
+            on_tick(m, orders);
+        });
+        // (a tick that ran on another thread took longer than it kept this one busy)
+        crate::debug_view::ran(began.elapsed().max(self.worked().saturating_sub(before)), ticks);
+    }
+
+    /// See [`Live::worked`].
+    fn worked(&mut self) -> Duration {
+        self.live_mut().map_or(Duration::ZERO, |m| m.worked())
+    }
+
+    fn go_on(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
+        // (whoever watches counts the time at the speed they chose)
+        if !self.is_replay() {
+            *acc += ms.min(1000.0);
+        }
         crate::options::use_cores();
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
@@ -538,20 +582,31 @@ impl Session {
         }
     }
 
-    /// Chat line from us to everybody.
+    /// Chat line from us to everybody, or a cheat of the original where the match allows them.
     pub fn say(&mut self, text: &str) {
+        let (me, m) = (self.player(), self.running());
+        match m.cheats().read(m.game_of(me), me, text) {
+            Said::Cheat(trick) => return self.command(me, Order::Cheat(trick)),
+            Said::Nothing => return,
+            Said::Chat => {}
+        }
         match self {
-            Session::Local { .. } | Session::Replay(_) => {}
+            Session::Local { chat, .. } => chat.push((crate::platform::get().player_name(), text.to_owned())),
+            Session::Replay(_) => {}
             Session::Host(h) => h.say(text),
             Session::Guest(g) => g.say(text),
         }
     }
 
-    /// Free-text chat runs only in private rooms.
+    /// Free-text chat runs only in private rooms. Settlers IV has the line for whoever plays
+    /// alone, too: its cheats are typed there.
     pub fn chat_allowed(&self) -> bool {
         use wusel_net::transport::Transport;
         match self {
-            Session::Local { .. } | Session::Replay(_) => false,
+            Session::Local { game, me, .. } => {
+                game.game_of(*me) == GameId::S4 && game.s4().is_some_and(|g| !g.script.setup.tutorial)
+            }
+            Session::Replay(_) => false,
             Session::Host(h) => h.transport.chat_allowed(),
             Session::Guest(g) => g.transport.chat_allowed(),
         }
@@ -560,7 +615,8 @@ impl Session {
     /// Chat so far: (sender, text).
     pub fn chat(&self) -> &[(String, String)] {
         match self {
-            Session::Local { .. } | Session::Replay(_) => &[],
+            Session::Local { chat, .. } => chat,
+            Session::Replay(_) => &[],
             Session::Host(h) => &h.chat,
             Session::Guest(g) => &g.chat,
         }

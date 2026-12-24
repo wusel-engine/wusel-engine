@@ -10,6 +10,7 @@ mod dark;
 pub mod guise;
 mod history;
 pub mod keys;
+mod leaves;
 mod military;
 mod own_names;
 mod panels;
@@ -100,12 +101,14 @@ pub(super) enum Local {
     VehView(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(Id),
-    /// The next eight players of a page, or those before.
-    Leaf { next: bool },
     /// Other pictures, or the original's again.
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The finest pictures and ground, or the original's.
+    Fine,
+    /// The next of the choices how sharp the land is drawn.
+    Sharper,
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
     /// The good that the page with the goods in stock sets this for.
@@ -322,6 +325,8 @@ pub struct Ui {
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
+    /// How many there are in the match, once a page has listed them.
+    players: usize,
     /// Output size in pixels (for the tooltip box).
     pub screen: (u32, u32),
     /// Greyed building pictures (building set, image).
@@ -390,6 +395,7 @@ impl Ui {
             Ok((set, GuiDat::open(&path)?))
         };
         let (set, mut dat) = pages(folk::kin(tribe))?;
+        leaves::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -414,7 +420,8 @@ impl Ui {
                 let ornament = || tables::ornament(abbr).and_then(|name| building(&name));
                 if let Some(v) = listed.iter().find_map(|name| building(name)).or_else(ornament) {
                     match folk::own_building(tribe, v as u16) {
-                        Some(own) => drop(build_buttons.insert(k.id, own)),
+                        // (the shore turns ports and shipyards, not the player)
+                        Some(own) => drop(build_buttons.insert(k.id, wusel_game::ids::building::plain(own))),
                         None => gone_buttons.push(k.id),
                     }
                 }
@@ -532,6 +539,7 @@ impl Ui {
             touch: false,
             audio_saved: (100, 100),
             player: 1,
+            players: 0,
             screen: (1600, 900),
             grey_pics: HashMap::new(),
             small_pics: HashMap::new(),
@@ -754,6 +762,9 @@ impl Ui {
         if matches!(i, 28 | 75 | 76) {
             self.open_statistics(i);
         }
+        if i == 58 {
+            self.first_leaf();
+        }
         if i == 29 {
             // type reset; button 1240 only looks selected
             self.sel.find = 0;
@@ -899,7 +910,8 @@ impl Ui {
 
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
-        self.overlay_hit(x, y) || self.hit(x, y).is_some()
+        let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
+        self.overlay_hit(x, y) || self.hit(x, y).is_some() || extra()
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -982,8 +994,6 @@ impl Ui {
                     self.shaman_cast = on.then_some(s);
                 }
                 Some(Local::VehView(v)) => self.veh_view = v,
-                // (the page knows where it ends)
-                Some(Local::Leaf { next }) => self.sel.leaf = if next { self.sel.leaf + 1 } else { self.sel.leaf.saturating_sub(1) },
                 Some(Local::TradePick(id)) => {
                     let on = self.trade_pick != Some(id);
                     self.leave_modes();
@@ -993,6 +1003,14 @@ impl Ui {
                 Some(Local::TargetGood(good)) => self.sel.target_good = good,
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::Fine) => {
+                    let on = crate::options::on("hd_graphics");
+                    crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
+                }
+                Some(Local::Sharper) => {
+                    let next = crate::options::find("sharpen").map_or(0, |o| crate::options::step(o, crate::options::value(o.key), 1));
+                    crate::options::choose([("sharpen", next)]);
+                }
                 None => {}
             }
             return Some(match e.goto {
@@ -1730,6 +1748,7 @@ mod tests {
     /// that the tribe has (with the installed game only).
     #[test]
     fn buttons_of_all_tribes_do_something() {
+        use wusel_game::ids::building;
         let Some(dir) = wusel_formats::install::find() else { return };
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         for tribe in [0, 1, 2, 4] {
@@ -1744,7 +1763,13 @@ mod tests {
                         continue;
                     }
                     let b = ui.build_buttons.get(&id).copied();
-                    let known = b.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(b)));
+                    // (a port and a shipyard are there once for every direction, not as themselves)
+                    let kind = b.map(|b| match b {
+                        31 => building::SHIPYARDA,
+                        32 => building::PORTA,
+                        b => b,
+                    });
+                    let known = kind.is_some_and(|b| rules.data.buildings[usize::from(tribe)].contains_key(&i32::from(b)));
                     assert!(known, "tribe {tribe}, page {page}: {name} builds {b:?}");
                 }
             }

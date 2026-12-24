@@ -12,6 +12,7 @@
 
 pub mod adopted;
 pub mod ai;
+pub mod cheats;
 pub mod chronicle;
 pub mod crew;
 pub mod files;
@@ -21,16 +22,19 @@ pub mod live;
 pub mod load;
 pub mod mixed;
 pub mod options;
+pub mod plans;
 pub mod race;
 pub mod repeat;
 pub mod save_layout;
 pub mod setup;
 pub mod signals;
+pub mod spot;
 pub mod starts;
 pub mod stats;
 
 use ai::{Cheat, Computer};
 use chronicle::Chronicle;
+use cheats::{Cheats, Trick};
 use mixed::Mixed;
 use race::Race;
 use serde::{Deserialize, Serialize};
@@ -97,6 +101,8 @@ pub enum Order {
     /// Nothing for the rules: see [`signals`]. The place counts as in the only
     /// game of the match, with several games as in Settlers IV.
     Signal { signal: Signal, at: [u16; 2] },
+    /// Only where the match allows it: see [`cheats`].
+    Cheat(Trick),
 }
 
 impl From<S4Command> for Order {
@@ -190,6 +196,7 @@ pub struct Match {
     diary: Arc<Diary>,
     /// Another goal than the usual one, and how far everybody is ([`race`]).
     race: Option<Race>,
+    cheats: Cheats,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
@@ -215,8 +222,8 @@ pub enum Why {
 
 /// The pictures of the ground that a map of Settlers II has chosen. Its rules
 /// only know what can be done there, so this lies next to them: fixed when the
-/// match begins, saved with it, never part of the hash. Empty for the other
-/// games, whose rules know it.
+/// match begins, saved with it, never part of the hash. Also where Widelands'
+/// tribes play on such a map. Empty for the other games, whose rules know it.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Scenery {
     landscape: u8,
@@ -224,6 +231,11 @@ pub struct Scenery {
     /// copied often.
     #[serde(serialize_with = "shared::write", deserialize_with = "shared::read")]
     triangles: Arc<Vec<[u8; 2]>>,
+    /// Since format 5. What stands on the map and the rules of Widelands do not know like that:
+    /// node, type and number as the map's file has them, in the order of the nodes. Empty for a
+    /// match of Settlers II.
+    #[serde(serialize_with = "shared::write", deserialize_with = "shared::read")]
+    objects: Arc<Vec<(u32, u8, u8)>>,
 }
 
 impl Scenery {
@@ -233,7 +245,29 @@ impl Scenery {
         let nodes = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
         let triangles = Arc::new(nodes.map(|(x, y)| map.terrains(x, y).into()).collect());
         let landscape = LANDSCAPES.iter().position(|&l| l == landscape).unwrap_or(0) as u8;
-        Ok(Scenery { landscape, triangles })
+        Ok(Scenery { landscape, triangles, objects: Arc::default() })
+    }
+
+    /// The same for a match of Widelands on the map.
+    fn beside_widelands(map: &wusel_formats_s2::Map) -> wusel_formats_s2::Result<Scenery> {
+        use wusel_formats_s2::map::{Layer, Object};
+        let (width, height) = (map.header.width, map.header.height);
+        let nodes = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        // (all other trees are known by their kind)
+        let unknown = |o: Object| match o {
+            Object::Granite { .. } | Object::Decoration { .. } => true,
+            Object::Tree { kind, .. } => kind == 5,
+            Object::Headquarters { .. } | Object::Unknown { .. } => false,
+        };
+        let stands = (0u32..).zip(nodes).filter(|(_, (x, y))| map.object(*x, *y).is_some_and(unknown));
+        let objects = stands.map(|(i, (x, y))| (i, map.at(Layer::ObjectType, x, y), map.at(Layer::ObjectIndex, x, y)));
+        Ok(Scenery { objects: Arc::new(objects.collect()), ..Scenery::of(map)? })
+    }
+
+    /// Rocks, plants, ruins and so on where they were at the beginning: number of the node, type
+    /// and index of [`wusel_formats_s2::map::Object::read`]. Only for a match of Widelands.
+    pub fn objects(&self) -> impl Iterator<Item = (usize, u8, u8)> {
+        self.objects.iter().map(|(i, kind, index)| (*i as usize, *kind, *index))
     }
 
     pub fn landscape(&self) -> Landscape {
@@ -253,11 +287,11 @@ mod shared {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::sync::Arc;
 
-    pub fn write<S: Serializer>(v: &Arc<Vec<[u8; 2]>>, s: S) -> Result<S::Ok, S::Error> {
+    pub fn write<T: Serialize, S: Serializer>(v: &Arc<Vec<T>>, s: S) -> Result<S::Ok, S::Error> {
         v.as_ref().serialize(s)
     }
 
-    pub fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<[u8; 2]>>, D::Error> {
+    pub fn read<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<T>>, D::Error> {
         Vec::deserialize(d).map(Arc::new)
     }
 }
@@ -294,6 +328,8 @@ struct Extras {
     guises: Vec<Option<Tribe>>,
     /// Since format 4.
     race: Option<Race>,
+    /// Since format 5.
+    cheats: Cheats,
 }
 
 /// What [`Match::extras`] writes.
@@ -336,6 +372,7 @@ impl From<Part> for Match {
             chronicle: Arc::default(),
             diary: Arc::default(),
             race: None,
+            cheats: Cheats::default(),
             s2_news: News::new(),
             s3_news: News::new(),
             wl_news: News::new(),
@@ -645,6 +682,7 @@ impl Match {
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
         self.take_signals(orders);
+        self.take_cheats(orders);
         self.give_gifts(tick);
         self.run_race();
         let minute = (self.seconds() / 60) as u32;
@@ -881,9 +919,13 @@ impl Match {
             Part::Wl(g) => g.hash(),
             Part::Mixed(m) => m.hash(),
         };
-        match &self.race {
+        let hash = match &self.race {
             Some(race) => fnv(hash, &bincode::serialize(race).unwrap_or_default()),
             None => hash,
+        };
+        match self.cheats.used() {
+            true => fnv(hash, &bincode::serialize(&self.cheats).unwrap_or_default()),
+            false => hash,
         }
     }
 
@@ -891,6 +933,11 @@ impl Match {
     /// every second of a big match, and any difference reaches the generator
     /// soon.
     pub fn quick_hash(&self) -> u64 {
+        fnv(FNV ^ self.tick() as u64, &self.dice())
+    }
+
+    /// Where the random numbers of the match are now.
+    pub fn dice(&self) -> Vec<u8> {
         let rng = match &self.part {
             Part::S4(g) => bincode::serialize(&g.rng),
             Part::S2(g) => bincode::serialize(&g.rng),
@@ -901,7 +948,7 @@ impl Match {
                 (s2, s3) => bincode::serialize(&(s2.map(|g| &g.rng), &m.s4.rng, s3.map(S3::quick_hash))),
             },
         };
-        fnv(FNV ^ self.tick() as u64, &rng.unwrap_or_default())
+        rng.unwrap_or_default()
     }
 
     /// Hashes of the state's parts by name, to tell where two machines began
@@ -986,6 +1033,7 @@ impl Match {
             scenario: self.scenario.clone(),
             guises: self.guises.clone(),
             race: self.race.clone(),
+            cheats: self.cheats.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -1006,7 +1054,8 @@ impl Match {
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
-        self.race = extras.race;
+        (self.race, self.cheats) = (extras.race, extras.cheats);
+        self.tell_cheats();
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;

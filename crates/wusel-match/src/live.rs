@@ -36,6 +36,8 @@ pub struct Live {
     longest: Duration,
     /// How long the longest of the last copies took.
     copy: Duration,
+    /// See [`Live::worked`].
+    worked: Duration,
     /// What the map's script has said and nobody has asked for yet.
     script_output: Vec<ScriptOutput>,
 }
@@ -87,7 +89,7 @@ impl Deref for Live {
 impl Live {
     pub fn new(m: Match, crew: Crew) -> Live {
         let crew = Mutex::new(Thinkers { here: crew, ..Thinkers::default() });
-        Live { shown: Arc::new(m), next: None, crew, longest: Duration::ZERO, copy: Duration::ZERO, script_output: Vec::new() }
+        Live { shown: Arc::new(m), next: None, crew, longest: Duration::ZERO, copy: Duration::ZERO, worked: Duration::ZERO, script_output: Vec::new() }
     }
 
     /// The state that is shown, for somebody who wants to keep it while the match goes on.
@@ -131,6 +133,11 @@ impl Live {
     /// How long before its time a tick should be begun to be ready then.
     pub fn lead(&self) -> Duration {
         (self.longest + self.copy) * 3 / 2
+    }
+
+    /// What all ticks so far have taken, on whatever thread they ran.
+    pub fn worked(&self) -> Duration {
+        self.worked
     }
 
     /// Whether the next tick is in the making.
@@ -189,6 +196,7 @@ impl Live {
         if let Some(g) = Arc::get_mut(&mut self.shown).and_then(Match::s4_mut) {
             self.script_output.append(&mut g.script.outbox);
         }
+        self.worked += copy + took;
         self.longest = took.max(self.longest * 31 / 32);
         self.copy = copy.max(self.copy * 127 / 128);
     }
@@ -229,6 +237,11 @@ impl Live {
     /// See [`Crew::thoughts`].
     pub fn thoughts(&self) -> Vec<(u8, Vec<Thought>)> {
         self.thinkers().back().here.thoughts()
+    }
+
+    /// See [`Crew::plans`].
+    pub fn plans(&self, player: u8) -> Option<Vec<String>> {
+        self.thinkers().back().here.plans(player, &self.shown)
     }
 
     /// See [`Crew::to_bytes`].

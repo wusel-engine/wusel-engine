@@ -373,6 +373,13 @@ pub trait Brain: Send {
     fn thoughts(&self) -> Vec<Thought> {
         Vec::new()
     }
+
+    /// For the debug view, one line each: what it wants to build and where, how it stands with
+    /// its army, what it waits for. In the words of its own code: that is for whoever looks for
+    /// a fault in it.
+    fn plans(&self, _m: &Match) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// All tribes of these games that people can play, for [`About::tribes`]: also those of other

@@ -46,7 +46,7 @@ impl Scene {
     /// Shows the allies a point of the view. False if there is nothing to show, or it would be
     /// too much.
     pub(super) fn give_signal(&mut self, signal: Signal, (x, y): (f32, f32)) -> bool {
-        if self.session.is_replay() {
+        if self.session.is_replay() || self.looked.is_some() {
             return false;
         }
         let at = self.shown_cell(x, y).and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));

@@ -88,6 +88,12 @@ impl Crew {
         self.seats.iter().map(|(&player, (_, brain))| (player, brain.thoughts())).collect()
     }
 
+    /// What the brain of one player tells about its plans ([`Brain::plans`]); `None`: it does not
+    /// think here.
+    pub fn plans(&self, player: u8, m: &Match) -> Option<Vec<String>> {
+        self.seats.get(&player).map(|(_, brain)| brain.plans(m))
+    }
+
     /// What the brains want to keep, for a savegame.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut kept = self.kept.clone();
