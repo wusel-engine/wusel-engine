@@ -18,7 +18,7 @@ use std::rc::Rc;
 use crate::addon::{Addon, Category};
 use crate::files::Files;
 use crate::lua::{Host, Limits, Lua, Message, Value};
-use crate::model::Data;
+use crate::model::{Animation, Data};
 use crate::objects;
 use crate::start;
 use crate::tree::{self, Node, Res, Tree, Within};
@@ -554,4 +554,19 @@ pub fn load(files: &Files, addons: &[Addon], options: &Options) -> Result<Data> 
     data.warnings = loader.warnings;
     data.fingerprint = loader.fingerprint;
     Ok(data)
+}
+
+/// The pictures of the units that one script defines, by their names. For whoever needs no more
+/// than these: [`load`] runs all scripts.
+pub fn animations(files: &Files, script: &str) -> Result<Vec<(String, Vec<Animation>)>> {
+    let mut loader = Loader::new(files, &Options::default());
+    let mut units = || -> Res<Vec<(String, Vec<Animation>)>> {
+        let created = loader.run(script)?.created;
+        let tables = created.iter().filter_map(|(_, node)| match node {
+            Node::Table(table) => Some(table),
+            _ => None,
+        });
+        tables.map(|t| Ok((t.str("name")?, objects::animations(t)?))).collect()
+    };
+    units().map_err(|e| Error::Invalid(format!("{script}: {e}")))
 }

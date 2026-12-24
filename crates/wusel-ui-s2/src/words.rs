@@ -75,6 +75,7 @@ pub enum Word {
     Thoughts,
     NoThoughts,
     OtherPictures,
+    Settings,
 }
 
 impl Word {
@@ -137,6 +138,7 @@ impl Word {
             Thoughts => ["Computer players", "Computerspieler", "Joueurs ordinateur"],
             NoThoughts => ["No computer player is calculated here.", "Hier wird kein Computerspieler berechnet.", "Aucun joueur ordinateur n'est calculé ici."],
             OtherPictures => ["Other graphics, and back", "Andere Grafik und zurück", "Autres graphismes et retour"],
+            Settings => ["Settings", "Einstellungen", "Paramètres"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

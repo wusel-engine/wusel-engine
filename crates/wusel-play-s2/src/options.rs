@@ -5,6 +5,7 @@
 
 pub use crate::aid::Military;
 pub use wusel_input::defaults::PadStyle;
+pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s2::words::Language;
 use wusel_view_s2::look::Group;
 
@@ -80,6 +81,8 @@ pub struct Options {
     pub places: Places,
     /// Where military buildings can stand and what can be attacked.
     pub military_aid: Military,
+    /// Everybody's number on the small map and above military buildings.
+    pub numbers: Numbers,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only ignores it.
@@ -118,6 +121,7 @@ impl Options {
             road_preview: false,
             places: Places::Off,
             military_aid: Military::Off,
+            numbers: Numbers::Never,
             button_hints: false,
             explain_refusals: false,
             pause_to_read: true,
@@ -135,6 +139,7 @@ impl Options {
             free_zoom: true,
             quick_orders: true,
             places: Places::Touch,
+            numbers: Numbers::Alike,
             button_hints: true,
             explain_refusals: true,
             rumble: true,

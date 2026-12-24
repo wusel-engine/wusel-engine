@@ -20,12 +20,15 @@ use wusel_formats_s2::content::io::{self, ButtonColor::Grey};
 pub fn main(cx: &Ctx) -> Layout {
     let rules = cx.game.rules();
     // What the original does not have, in rows of three.
+    // (the wheels are taken when it is about the economy)
+    let wheels = if rules.economy { 173 } else { 196 };
     let extra: Vec<(usize, &str, Act)> = [
         (rules.build_order, 24, Word::BuildingSequence, Act::Open(Window::BuildOrder)),
         (cx.opt.diplomacy, 61, Word::Diplomacy, Act::Open(Window::Diplomacy)),
         (rules.economy, 196, Word::Economy, Act::Open(Window::Economy)),
         (cx.opt.thoughts, io::OBSERVE, Word::Thoughts, Act::Open(Window::Thoughts)),
         (cx.opt.look_switch, io::MAP, Word::OtherPictures, game(Action::SwitchLook)),
+        (cx.has_settings(), wheels, Word::Settings, game(Action::Settings)),
     ]
     .into_iter()
     .filter(|e| e.0)

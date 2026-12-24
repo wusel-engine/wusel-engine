@@ -8,7 +8,7 @@ use crate::{
     parts,
     screen::Measures,
     scroll::Scroll,
-    text::{Fonts, Laid},
+    text::{Fonts, Laid, Style},
     theme::{Look, Plate, Role, Theme, Tint, Token, ink_on},
     tree::{Lay, NONE, Tree},
 };
@@ -972,11 +972,12 @@ impl<'a> Painter<'a> {
             self.out.fill(at, at.w, color);
             on
         };
-        // on a small one the number is smaller, too
+        // on a small one the number is smaller, too, and one of three digits anywhere
         let s = &self.m.styles[Role::Label as usize];
         let size = s.size.min((at.h * if text.len() > 1 { 0.68 } else { 0.76 }).round());
-        let s = crate::text::Style { size, min: s.min.min((at.h * 0.4).round()), ..s.clone() };
-        let l = self.fonts.lay(text, false, &s, at.w, 1);
+        let s = Style { size, min: s.min.min((at.h * 0.4).round()), ..s.clone() };
+        let wide = if text.len() > 2 { at.w - self.m.px(3.0) } else { at.w };
+        let l = self.fonts.lay(text, false, &s, wide, 1);
         self.show(text, &l, at, 0.5, on, Role::Label, None);
     }
 

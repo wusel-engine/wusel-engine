@@ -64,7 +64,7 @@ impl Minis {
         self.list.borrow_mut().clear();
     }
 
-    fn get(&self, state: &State, eyes: &Eyes, ground: &Ground, layers: ui::Layers) -> Arc<Image> {
+    fn get(&self, state: &State, eyes: &Eyes, ground: &Ground, layers: ui::Layers, numbers: bool) -> Arc<Image> {
         let mut list = self.list.borrow_mut();
         let now = state.now();
         if let Some(mini) = list.iter().find(|m| m.layers == layers) {
@@ -75,7 +75,7 @@ impl Minis {
         }
         list.retain(|m| m.layers != layers);
         let shown =
-            minimap::Layers { territory: layers.territory, houses: layers.houses, roads: layers.roads };
+            minimap::Layers { territory: layers.territory, houses: layers.houses, roads: layers.roads, numbers };
         let scene = eyes.whole_map(state);
         let (rgba, (width, height)) = match layers.square as u32 {
             0 => (minimap::draw(&scene, ground, shown), minimap::size(&eyes.scene.land)),
@@ -110,6 +110,8 @@ pub struct Answers<'a> {
     pub player: u8,
     pub watches: bool,
     pub who: &'a [Who],
+    /// Everybody's number is to be seen beside their colour.
+    pub numbers: bool,
     pub letters: &'a Letters,
     pub eyes: &'a Eyes,
     pub ground: &'a Ground,
@@ -481,12 +483,12 @@ impl Game for Answers<'_> {
         let over = self.state.decided;
         // This player's own team first.
         let mut order: Vec<usize> = (0..contest.teams.len()).collect();
-        order.sort_by_key(|&t| contest.teams[t].players & 1 << self.player == 0);
+        order.sort_by_key(|&t| !contest.teams[t].players.contains(self.player));
         let team = |(n, t): (usize, usize)| {
             let known = over || self.watches || n == 0;
-            let players = contest.teams[t].players;
+            let players = &contest.teams[t].players;
             ui::Collected {
-                colors: (0..self.who.len()).filter(|i| players & 1 << i != 0).map(|i| self.who[i].color).collect(),
+                colors: (0..self.who.len()).filter(|&i| players.contains(i)).map(|i| self.who[i].color).collect(),
                 amounts: known.then(|| amounts[t].clone()),
                 leads: leads[t].iter().map(|&l| l && (over || self.watches)).collect(),
             }
@@ -667,7 +669,7 @@ impl Game for Answers<'_> {
     fn outline(&self, layers: ui::Layers) -> ui::Outline {
         let land = &self.eyes.scene.land;
         ui::Outline {
-            image: self.minis.get(self.state, self.eyes, self.ground, layers),
+            image: self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers),
             width: land.width,
             height: land.height,
             center: self.center,

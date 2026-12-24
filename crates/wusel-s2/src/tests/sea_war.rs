@@ -38,12 +38,12 @@ struct Shores {
 }
 
 fn see_everything(state: &mut State, player: usize) {
-    state.world.fog[player].fill(Fog::Visible);
+    state.world.sight[player].see_everything();
 }
 
 fn hide(state: &mut State, player: usize, p: Pt) {
     let node = state.world.index(p);
-    state.world.fog[player][node] = Fog::Remembered(Box::new(Memory::default()));
+    state.world.set_fog(node, player, Fog::Remembered(Box::new(Memory::default())));
 }
 
 /// The coast at a harbour place.
@@ -277,7 +277,7 @@ fn no_sea_attacks_on_friends() {
     }
     shores.refused(hq0, Refused::Forbidden);
     let node = shores.war.state.world.index(hq0);
-    shores.state().world.fog[1][node] = Fog::Visible;
+    shores.state().world.set_fog(node, 1, Fog::Visible);
     // The friend's harbour does not stand in the way.
     assert_eq!(shores.can_send(hq0), (0, 5));
     shores.sends(hq0, 1);

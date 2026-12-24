@@ -4,11 +4,12 @@
 //! the README; keep them alike.
 
 /// Name, text key, page. Fonts and projects whose code or work is in here.
-pub const ALL: [(&str, &str, &str); 12] = [
+pub const ALL: [(&str, &str, &str); 13] = [
     ("Return to the Roots", "credit-rttr", "https://www.siedler25.org/"),
     ("JSettlers", "credit-jsettlers", "https://github.com/jsettlers/settlers-remake"),
     ("JSettlers (Paul Wedeck)", "credit-jsettlers-fork", "https://github.com/paulwedeck/settlers-remake"),
     ("Widelands", "credit-widelands", "https://www.widelands.org/"),
+    ("monoSettlers", "credit-monosettlers", "https://github.com/meue/monogameSettlers"),
     ("Settlers.ts", "credit-settlers-ts", "https://github.com/tomsoftware/Settlers.ts"),
     ("Settlers United", "credit-settlers-united", "https://settlers-united.com/en/"),
     ("Freeserf", "credit-freeserf", "https://github.com/freeserf/freeserf"),

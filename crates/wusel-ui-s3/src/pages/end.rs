@@ -6,7 +6,7 @@ use super::Ctx;
 use crate::{
     game::{Action, End, Outcome},
     geom::{Rect, rect},
-    item::{Act, Item, Kind, Table, title, words},
+    item::{Act, Item, Kind, Table, button, text, title, words},
     layout::{Placed, SMALL, Sheet},
     look::{Look, Pic},
     words::Word,
@@ -44,17 +44,21 @@ fn table(look: &Look, end: &End, from: usize, to: usize) -> Table {
     }
 }
 
-/// On the whole screen; `None` if the view is too small for the picture.
-pub fn placed(look: &Look, end: &End, view: (i32, i32)) -> Option<Placed> {
+/// The lines the picture has room for.
+const LINES: usize = 20;
+
+/// On the whole screen, from the player `first` on; `None` if the view is too small for the picture.
+pub fn placed(look: &Look, end: &End, view: (i32, i32), first: usize) -> Option<Placed> {
     if view.0 < WHOLE.0 || view.1 < WHOLE.1 {
         return None;
     }
     let area = rect((view.0 - WHOLE.0) / 2, (view.1 - WHOLE.1) / 2, WHOLE.0, WHOLE.1);
     let at = |r: Rect| r.moved(area.x, area.y);
-    let mut t = table(look, end, 0, 9);
+    let (page, pages) = (first.min(end.rows.len().saturating_sub(1)) / LINES, end.rows.len().div_ceil(LINES));
+    let part = End { outcome: end.outcome, rows: end.rows.iter().skip(page * LINES).take(LINES).cloned().collect() };
+    let mut t = table(look, &part, 0, 9);
     t.columns = COLUMNS.iter().map(|x| x - PLACE.x).collect();
     t.head_height = 20;
-    // Twenty players at most.
     t.row_height = 24;
     let mut items = vec![
         Item::new(area, Kind::Pic { pic: Pic::File(PictureRef::gui(2, TABLE)) }),
@@ -62,6 +66,13 @@ pub fn placed(look: &Look, end: &End, view: (i32, i32)) -> Option<Placed> {
         title(at(rect(100, 27, 178, 26)), outcome(look, end)),
         Item::new(at(PLACE), Kind::Table(Box::new(t))),
     ];
+    if pages > 1 {
+        for (x, pic, to, tip) in [(18, 225, page.checked_sub(1), 77), (74, 228, Some(page + 1).filter(|p| *p < pages), 78)] {
+            let act = Act::First(to.unwrap_or(page) * LINES);
+            items.push(button(at(rect(x, 28, 24, 24)), Pic::File(PictureRef::gui(3, pic)), look.texts.menu(tip), act).off_if(to.is_none()));
+        }
+        items.push(text(at(rect(42, 30, 32, 20)), format!("{}/{pages}", page + 1)));
+    }
     items.push(words(at(rect(530, 24, 124, 32)), Word::KeepWatching.get(look.language), Act::Game(Action::KeepWatching)));
     items.push(words(at(rect(660, 24, 124, 32)), look.texts.game(260), Act::Game(Action::Quit)));
     Some(Placed { area, items, fold: 0, folds: 1 })

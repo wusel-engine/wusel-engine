@@ -85,6 +85,9 @@ pub trait Link: Transport + std::any::Any + Send {
     }
     /// Open the continuation of game `token` as its new host.
     fn host_continuation(&mut self, _token: u64, _max_players: u32) {}
+    /// Host: the map as the list of matches shows it, whose it is, and how many
+    /// places it has. Called every frame: only what is new goes anywhere.
+    fn announce(&mut self, _map: &str, _game: wusel_match::GameId, _places: usize) {}
     /// Peers connected now.
     fn peer_count(&self) -> usize;
     /// A rated match whose result is not reported yet.

@@ -61,11 +61,13 @@ pub mod upkeep;
 use news::Event;
 use plan::{Counts, Wanted};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use wusel_ai::budget::Budget;
 use wusel_ai::chance::Chance;
 use wusel_ai::jobs::Jobs;
 use wusel_ai::ratings::Ratings;
+use wusel_ai::sparse::Sparse;
 use wusel_ai::s2::roads::RoadFinder;
 use wusel_ai::s2::walks::Walks;
 use wusel_ai::s2::worth::Worth;
@@ -248,10 +250,11 @@ pub struct Mind {
     pub(crate) ratings: Vec<Ratings>,
     pub(crate) reach: places::Reach,
     /// How many farms want each node for their fields.
-    pub(crate) farmed: Vec<u8>,
+    pub(crate) farmed: Sparse<u8>,
     pub(crate) known: Known,
     pub(crate) lessons: Vec<Lesson>,
 
+    /// (These three are empty between two turns, see [`Notes`].)
     pub(crate) finder: Finder,
     pub(crate) roads: RoadFinder,
     pub(crate) walks: Walks,
@@ -308,7 +311,7 @@ impl Mind {
             must_expand: false,
             ratings: Worth::ALL.map(|w| Ratings::new(places, w.radius())).into(),
             reach: places::Reach::new(places),
-            farmed: vec![0; places],
+            farmed: Sparse::new(places),
             known: Known::default(),
             lessons: Vec::new(),
             finder: Finder::default(),
@@ -461,7 +464,29 @@ impl Mind {
     }
 }
 
+/// What searches write down on the way: up to 68 bytes for each node of the map. Nothing in it
+/// is needed after a search, so all computer players of a thread share it.
+#[derive(Default)]
+struct Notes {
+    finder: Finder,
+    roads: RoadFinder,
+    walks: Walks,
+}
+
+thread_local! {
+    static NOTES: RefCell<Notes> = RefCell::default();
+}
+
 impl Mind {
+    /// Takes the shared notes, or gives them back.
+    fn swap_notes(&mut self) {
+        NOTES.with_borrow_mut(|notes| {
+            std::mem::swap(&mut notes.finder, &mut self.finder);
+            std::mem::swap(&mut notes.roads, &mut self.roads);
+            std::mem::swap(&mut notes.walks, &mut self.walks);
+        });
+    }
+
     /// Does something with the match as this player sees it. `None` if there is no such player.
     pub fn with_view<R>(&mut self, m: &Match, act: impl FnOnce(&mut Self, View) -> R) -> Option<R> {
         let state = m.s2().filter(|s| s.players.len() > usize::from(self.me))?;
@@ -474,7 +499,9 @@ impl Mind {
                 Lesson::MinedOut(p, kind) => known.mined_out(size, p, kind),
             }
         }
+        self.swap_notes();
         let result = act(self, View::new(state, self.me, self.seat.sees_all, &known));
+        self.swap_notes();
         self.known = known;
         Some(result)
     }

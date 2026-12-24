@@ -131,6 +131,8 @@ pub struct Ctx<'a> {
     /// For a window in a small view: larger controls, no two of them closer
     /// than a finger is wide.
     pub small: bool,
+    /// A finger is used here.
+    pub touch: bool,
     pub size: Size,
 }
 

@@ -334,6 +334,9 @@ pub fn players(ask: &Ask) -> Page {
         }
         all.push(row(8.0, line));
     }
+    if all.len() > 12 {
+        all = vec![scroll(12.0 * 32.0, column(6.0, all))];
+    }
     if ask.player.is_some_and(|p| ask.rules(p)) {
         let sure = ask.window.child(Topic::Sure(Sure::Resign));
         all.push(row(0.0, vec![spring(), word_button(ask.t("Resign")).act(sure).tip(ask.t("Give up and become a spectator"))]).wide());

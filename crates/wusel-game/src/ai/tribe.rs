@@ -13,6 +13,7 @@ use crate::ids::good;
 use crate::military::{warrior_type, wt};
 use crate::world::flag;
 use serde::{Deserialize, Serialize};
+use wusel_players::Players;
 
 const MINUTE: u32 = 60 * TICKS_PER_SECOND;
 /// Ticks between two looks of an agent.
@@ -96,10 +97,10 @@ pub struct TribeAi {
     /// Dark squares without room for a farm, and how many squares were dark then.
     pub full: Vec<(i32, i32)>,
     pub dark_squares: u32,
-    /// The attack: how far it is, on whom (one bit per player), with how many groups, where,
+    /// The attack: how far it is, on whom (player numbers less one), with how many groups, where,
     /// by air, and when the next one may begin.
     pub raid: Raid,
-    pub against: u32,
+    pub against: Players,
     pub strength: u32,
     pub target: Pos,
     pub flies: bool,
@@ -163,7 +164,7 @@ impl TribeAi {
             };
             self.due[k] = g.tick + if wait == 0 { PERIOD } else { wait };
         }
-        if g.tick % 16 == u32::from(player) {
+        if g.tick % 16 == u32::from(player) % 16 {
             self.escort(g, player);
         }
     }
@@ -253,7 +254,7 @@ impl TribeAi {
     fn free_people(&self, g: &Game, player: u8, f: impl Fn(u16) -> bool) -> Vec<(Id, u32, Pos)> {
         let kept = g.has_script_units(player) && g.script_calls_units();
         g.entities
-            .iter()
+            .of(player)
             .filter(|e| e.alive && e.owner == player)
             .filter(|e| matches!(&e.kind, Kind::Settler(s) if s.visible && f(s.stype)))
             .filter(|e| g.on_map(e.id) && g.unit(e.id).is_none_or(|u| u.free()))
@@ -378,7 +379,6 @@ impl TribeAi {
 
     /// Squads stay with those they protect.
     fn escort(&mut self, g: &mut Game, player: u8) {
-        let mut units = None;
         for i in 0..self.groups.len() {
             let x = &self.groups[i];
             if x.kind != GroupKind::Squad || x.order != GroupOrder::Escort {
@@ -396,11 +396,8 @@ impl TribeAi {
             }
             if x.goal != Pos::default() {
                 let d = x.goal.dist(to);
-                let foes = |units: &mut Option<Vec<_>>| {
-                    let u = units.get_or_insert_with(|| MilAi::units(g));
-                    MilAi::influence(u, to, 32, |o| g.enemies(player, o)) > 0
-                };
-                if d <= 6 || d <= 12 && !foes(&mut units) {
+                let foes = || MilAi::influence(&MilAi::units(g), to, 32, |o| g.enemies(player, o)) > 0;
+                if d <= 6 || d <= 12 && !foes() {
                     continue;
                 }
             }
@@ -645,9 +642,9 @@ impl TribeAi {
             return wait;
         }
         // it lacks something: a gift, if the shamans have nobody to steal from
-        let all = (1..=g.players.len() as u8).filter(|&p| g.enemies(player, p)).fold(0, |m, p| m | 1 << (p - 1));
+        let all = (1..=g.players.len() as u8).filter(|&p| g.enemies(player, p)).map(|p| p - 1).collect();
         let at = super::building_offset(g, hall, false).unwrap_or(pa.base);
-        if Self::find_target(g, player, all, at, false).is_none() {
+        if Self::find_target(g, player, &all, at, false).is_none() {
             g.dark_fill_hall(hall);
             g.hall_makes_kopter(hall);
         }
@@ -678,12 +675,12 @@ impl TribeAi {
 
     /// `AI.AttackNow`: `n` groups (0: two) set out against `target` (0: the first player).
     pub fn attack_now(&mut self, g: &Game, player: u8, target: u8, n: u32) {
-        let against = 1 << (u32::from(target.max(1)) - 1);
+        let against = Players::one(target.max(1) - 1);
         self.begin_raid(g, player, against, if n == 0 { 2 } else { n });
         self.due[agent::ATTACK] = g.tick;
     }
 
-    fn begin_raid(&mut self, g: &Game, player: u8, against: u32, strength: u32) {
+    fn begin_raid(&mut self, g: &Game, player: u8, against: Players, strength: u32) {
         if self.raid != Raid::Idle {
             return;
         }
@@ -789,7 +786,7 @@ impl TribeAi {
                     && g.tick > pa.var(var::ATTACK_DELAY).max(0) as u32 * MINUTE
                     && self.ready()
                 {
-                    self.begin_raid(g, player, 1, 1);
+                    self.begin_raid(g, player, Players::one(0u8), 1);
                     return 10;
                 }
             }
@@ -804,7 +801,7 @@ impl TribeAi {
                 if air && !self.on_board(g, player) {
                     return 0;
                 }
-                let Some(target) = Self::find_target(g, player, self.against, pa.base, air) else {
+                let Some(target) = Self::find_target(g, player, &self.against, pa.base, air) else {
                     return 0;
                 };
                 self.target = target;
@@ -975,9 +972,9 @@ impl TribeAi {
         self.raid = Raid::Return;
     }
 
-    /// Where shamans can do the most harm to one of `against` (a bit per player): near a building
+    /// Where shamans can do the most harm to one of `against`: near a building
     /// where many people come together, a pile their hall needs or a field.
-    fn find_target(g: &mut Game, player: u8, against: u32, from: Pos, anywhere: bool) -> Option<Pos> {
+    fn find_target(g: &mut Game, player: u8, against: &Players, from: Pos, anywhere: bool) -> Option<Pos> {
         const HOMES: [u16; 4] = [41, 42, 4, 1];
         const BOARDS: [u16; 4] = [3, 34, 31, 23];
         const IRON: [u16; 4] = [22, 20, 34, 21];
@@ -998,13 +995,13 @@ impl TribeAi {
         let units = MilAi::units(g);
         let victims = victims(g, player);
         let mut best: Option<(i32, Pos)> = None;
-        for p in (1..=g.players.len() as u8).filter(|p| against & 1 << (p - 1) != 0) {
+        for p in (1..=g.players.len() as u8).filter(|&p| against.contains(p - 1)) {
             for k in 0..list.len() {
                 if k == list.len() - 1 && best.is_some() {
                     break;
                 }
                 let btype = list[(start + k) % list.len()];
-                for e in g.entities.iter().filter(|e| e.alive && e.owner == p) {
+                for e in g.entities.of(p).filter(|e| e.alive && e.owner == p) {
                     if !matches!(&e.kind, Kind::Building(b) if b.btype == btype) {
                         continue;
                     }

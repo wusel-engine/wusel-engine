@@ -10,6 +10,7 @@ use crate::ids::good;
 use crate::military::{bt, level, warrior_type, wt};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Agents of a normal sector AI, in the order they are added.
 pub mod ag {
@@ -31,6 +32,9 @@ pub mod ag {
 const AGENT_DELAYS: [u32; 13] = [100, 5, 10, 100, 100, 37, 100, 100, 250, 100, 100, 100, 150];
 const AGENT_COST: u32 = 256;
 const BUDGET: u32 = 511;
+
+/// A unit on the land: where, whose, its weight and settler type.
+pub(crate) type UnitThere = (Pos, u8, i32, u16);
 
 const SQUAD_MIN_FIGHTERS: usize = 10;
 const SQUAD_MIN_EXTRA: usize = 2;
@@ -453,8 +457,12 @@ impl MilAi {
 
     // --------------------------------------------------------------- evaluation
 
-    /// All units as (pos, owner, weight, stype).
-    pub(super) fn units(g: &Game) -> Vec<(Pos, u8, i32, u16)> {
+    /// All units, for all computer players that ask in this tick.
+    pub(super) fn units(g: &Game) -> Arc<Vec<UnitThere>> {
+        g.ai.units.get_or_init(|| Arc::new(Self::look_for_units(g))).clone()
+    }
+
+    fn look_for_units(g: &Game) -> Vec<UnitThere> {
         let mut v = Vec::new();
         for (&id, u) in &g.mil.units {
             if u.inside || u.recruit.is_some() {
@@ -473,7 +481,7 @@ impl MilAi {
         v
     }
 
-    pub(super) fn influence(units: &[(Pos, u8, i32, u16)], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
+    pub(super) fn influence(units: &[UnitThere], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
         units
             .iter()
             .filter(|u| f(u.1))
@@ -487,14 +495,9 @@ impl MilAi {
     /// Defence evaluation, about 5 towers per run.
     fn defence_eval(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
         let sector = Self::sector(g, pa);
-        let towers: Vec<(Id, u32, Pos)> = g
-            .mil
-            .towers
-            .iter()
-            .filter_map(|(&id, t)| {
-                let e = g.entities.get(id)?;
-                (e.alive && e.owner == player && e.uid == t.uid).then_some((id, e.uid, e.pos))
-            })
+        let towers: Vec<(Id, u32, Pos)> = own_towers(g, player)
+            .into_iter()
+            .filter_map(|(id, uid)| Some((id, uid, g.entities.get(id)?.pos)))
             .filter(|&(id, _, _)| {
                 Self::ensign(g, id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector)
             })
@@ -1675,7 +1678,7 @@ impl MilAi {
                     .then_some((id, e.pos, e.owner, s.stype))
             })
             .collect();
-        let foes: Vec<bool> = (0..=8u8).map(|o| g.enemies(player, o)).collect();
+        let foes: Vec<bool> = (0..=g.players.len() as u8).map(|o| g.enemies(player, o)).collect();
         let enemy = |o: u8| foes.get(o as usize).copied().unwrap_or(false);
         let enemies = units.iter().filter(|u| enemy(u.2)).count() as i64;
         let allies = units.iter().filter(|u| !enemy(u.2)).count() as i64;
@@ -1814,14 +1817,8 @@ impl MilAi {
 
 /// Own finished towers (id, uid).
 fn own_towers(g: &Game, player: u8) -> Vec<(Id, u32)> {
-    g.mil
-        .towers
-        .iter()
-        .filter_map(|(&id, t)| {
-            let e = g.entities.get(id)?;
-            (e.alive && e.uid == t.uid && e.owner == player).then_some((id, e.uid))
-        })
-        .collect()
+    let own = g.entities.of(player).filter(|e| e.alive);
+    own.filter(|e| g.mil.towers.get(&e.id).is_some_and(|t| t.uid == e.uid)).map(|e| (e.id, e.uid)).collect()
 }
 
 fn nearest_own_tower(g: &Game, player: u8, p: Pos) -> Option<(Id, u32)> {
@@ -1848,10 +1845,10 @@ fn territory_scores(g: &Game, player: u8, at: Pos) -> (i64, i64) {
                 1 => 4,
                 _ => 1,
             };
-            if s.owner[player as usize] > 0 {
+            if s.owned_by(player) > 0 {
                 o += w;
             }
-            if (1..s.owner.len()).any(|p| s.owner[p] > 0 && g.enemies(player, p as u8)) {
+            if s.owners().any(|p| g.enemies(player, p)) {
                 e += w;
             }
         }

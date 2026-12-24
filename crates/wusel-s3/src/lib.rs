@@ -489,5 +489,7 @@ mod terraform;
 pub mod timer;
 pub mod war;
 
+pub use wusel_players::Players;
+
 #[cfg(test)]
 mod tests;

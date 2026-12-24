@@ -186,7 +186,35 @@ pub fn soldiers(ask: &Ask) -> Page {
     Page::new(ask.t("Soldier Statistics"), tabs(all, ask.window.tab))
 }
 
-/// All players over the time. `marks`: who is hidden.
+/// More curves than this at once are a tangle.
+const CURVES: usize = 12;
+/// In the marks of a crowd: this player's curve is wanted though others lead.
+const WANTED: u32 = 1000;
+
+/// Whose curves are there, and what a press on a player's button does. Of a crowd these are the
+/// leading ones and one's own, until somebody presses the buttons of others.
+fn choice(ask: &Ask, players: &[u8], count: Count) -> Vec<(u8, bool, Act)> {
+    let marks = &ask.window.marks;
+    let (has, now) = (|n: u32| marks.contains(&n), ask.state.counts());
+    let mut order = players.to_vec();
+    order.sort_by_key(|p| (Some(*p) != ask.player, std::cmp::Reverse(now.get(usize::from(*p)).map_or(0, |c| c[count as usize]))));
+    if players.len() > CURVES {
+        order.truncate(CURVES);
+    }
+    let one = |p: &u8| {
+        let (off, wanted, leads) = (u32::from(*p), WANTED + u32::from(*p), order.contains(p));
+        let shown = !has(off) && (leads || has(wanted));
+        let act = match (has(off), leads || has(wanted)) {
+            (_, true) => Act::Mark(off),
+            (false, false) => Act::Mark(wanted),
+            (true, false) => Act::Both(Box::new(Act::Mark(off)), Box::new(Act::Mark(wanted))),
+        };
+        (*p, shown, act)
+    };
+    players.iter().map(one).collect()
+}
+
+/// All players over the time. `marks`: who is hidden, see [`choice`].
 pub fn general(ask: &Ask) -> Page {
     let (minutes, buttons) = spans(ask);
     let state = ask.state;
@@ -201,8 +229,8 @@ pub fn general(ask: &Ask) -> Page {
     let end = state.time as f32 / 60_000.0;
     let now = state.counts();
     let begin = (end - minutes as f32).max(0.0);
-    let shown = players.iter().filter(|p| !ask.window.marks.contains(&u32::from(**p)));
-    let lines = shown.map(|p| {
+    let choice = choice(ask, &players, count);
+    let lines = choice.iter().filter(|c| c.1).map(|(p, ..)| {
         let mut all = ask.client.curve(count, *p);
         all.extend(now.get(usize::from(*p)).map(|c| (end, c[count as usize] as f32)));
         // one value before the chart begins, so that lines come in from the edge
@@ -211,13 +239,17 @@ pub fn general(ask: &Ask) -> Page {
         (all[from..].iter().map(place).collect(), ask.color(*p))
     });
     let (node, most) = chart(lines.collect(), true);
-    let who = players.iter().map(|p| {
-        let off = ask.window.marks.contains(&u32::from(*p));
-        let face = Node::new(Kind::Swatch(if off { [60; 3] } else { ask.color(*p) })).least(22.0, 22.0);
+    let who = choice.iter().map(|(p, on, act)| {
+        let off = !on;
+        // (in a crowd one looks for a colour)
+        let color = ask.color(*p);
+        let face = Node::new(Kind::Swatch(if !off { color } else if choice.len() > CURVES { color.map(|c| c / 2) } else { [60; 3] })).least(22.0, 22.0);
         let mut b = Node::new(Kind::Button { color: Some(BROWN), down: !off }).with(vec![face]).least(34.0, 28.0);
-        b = b.act(Act::Mark(u32::from(*p))).tip(ask.name(*p));
+        b = b.act(act.clone()).tip(ask.name(*p));
         b
     });
+    let (lines_of, whose) = (choice.len().div_ceil(13), super::land::grid(who.collect(), 13));
+    let whose = if lines_of > 4 { scroll(4.0 * 28.0, whose) } else { whose };
     let name = |c: Count| match c {
         Count::Land => ("landsize", "Land"),
         Count::Workers => ("nrworkers", "Workers"),
@@ -245,6 +277,6 @@ pub fn general(ask: &Ask) -> Page {
         press(&picture).down(*c == count).act(Act::Tab(n)).tip(ask.t(tip))
     });
     let top = row(0.0, vec![text(ask.t(name(count).1)), spring(), text(format!("{most}")).px(12.0).plain()]).wide();
-    let body = vec![top, node, row(0.0, who.collect()), super::land::grid(sorts.collect(), 13), buttons];
+    let body = vec![top, node, whose, super::land::grid(sorts.collect(), 13), buttons];
     Page::new(ask.t("General Statistics"), column(6.0, body))
 }

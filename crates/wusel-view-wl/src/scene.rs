@@ -16,7 +16,11 @@ pub const WIDTH: i32 = 64;
 pub const ROW: i32 = 32;
 pub const LIFT: i32 = 5;
 
-/// The players' colours, from the first one on.
+/// Colour of a player from 0: the first sixteen are the game's own.
+pub fn color(player: usize) -> [u8; 3] {
+    COLORS.get(player).copied().unwrap_or_else(|| wusel_players::color::color(player))
+}
+
 pub const COLORS: [[u8; 3]; 16] = [
     [65, 105, 225],
     [255, 41, 0],

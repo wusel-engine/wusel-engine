@@ -259,7 +259,7 @@ impl Game {
         let sector = self.tiling().sector(&self.world, at);
         let donkey = self
             .entities
-            .iter()
+            .of(owner)
             .filter(|e| e.alive && e.owner == owner)
             .filter(|e| {
                 self.entities.settler(e.id).is_some_and(|s| {

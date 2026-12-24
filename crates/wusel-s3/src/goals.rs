@@ -16,6 +16,7 @@ use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
+use wusel_players::Players;
 
 /// Time between two looks at who has won and lost.
 const PERIOD: u32 = 5000;
@@ -127,9 +128,10 @@ impl World<'_> {
     /// Whoever has no finished tower or castle left has lost. Some missions
     /// begin with people only: they may go on as long as there are any.
     fn find_losers(&mut self) {
+        let is_tower = |b: &&Building| b.kind.is_military() && b.is_finished();
+        let with_tower: Players = self.s.buildings.iter().filter(is_tower).map(|b| b.player).collect();
         for i in 0..self.s.players.len() as u8 {
-            let is_tower = |b: &Building| b.player == i && b.kind.is_military() && b.is_finished();
-            let has_tower = self.s.buildings.iter().any(is_tower);
+            let has_tower = with_tower.contains(i);
             let player = &mut self.s.players[i as usize];
             player.settled |= has_tower;
             if !player.playing || player.lost || player.won || has_tower {

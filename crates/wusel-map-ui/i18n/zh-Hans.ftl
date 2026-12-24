@@ -244,9 +244,9 @@ map-show-owners-help = 游戏开始时土地属于谁。
 # Mirror images
 
 map-symmetry-none = 无对称
-map-symmetry-diagonal = 沿一条对角线
-map-symmetry-anti-diagonal = 沿另一条对角线
-map-symmetry-both-diagonals = 沿两条对角线
+map-symmetry-diagonal = 一条对角线
+map-symmetry-anti-diagonal = 另一条对角线
+map-symmetry-both-diagonals = 两条对角线
 map-symmetry-half-turn = 旋转半圈
 map-symmetry-left-right = 左右
 map-symmetry-up-down = 上下
@@ -259,7 +259,6 @@ map-symmetry-third-turns = 旋转三分之一圈
 map-symmetry-sixth-turns = 旋转六分之一圈
 map-symmetry-quarter-turns = 旋转四分之一圈
 map-symmetry-parts = { $n } 个相同部分
-map-symmetry-not = 此地图无法使用
 map-why-slanted = 此游戏的地图是倾斜的，不适用这种对称。
 map-why-not-slanted = 仅适用于倾斜的地图，如《工人物语》3代和4代。
 map-why-six = 每个位置有六个相邻点，无法旋转四分之一圈。
@@ -269,6 +268,27 @@ map-why-odd-width = 宽度必须是偶数。
 map-why-height-by-4 = 高度必须是 4 的倍数。
 map-why-odd-height = 高度必须是偶数。
 map-why-no-room = 这种大小的地图放不下。
+map-symmetry-repeat = 重复 { $n } 份
+map-symmetry-how = 选择后的效果
+map-symmetry-how-help = 绘制时保持：你做的一切会出现在每个部分。执行一次：现在把第一部分复制到其他部分。
+map-symmetry-how-keep = 绘制时保持
+map-symmetry-how-once = 对整张地图执行一次
+map-tiles = 相等的部分
+map-tiles-across = 横向份数
+map-tiles-across-help = 从左到右有多少份。
+map-tiles-down = 纵向份数
+map-tiles-down-help = 从上到下有多少份。
+map-tiles-fit = 把尺寸改为 { $size }
+map-tiles-fit-help = 这张地图无法分成这么多相等的部分。这是最接近的可行尺寸。
+map-tiles-never = 没有地图能这样划分
+map-enlarge-head = 扩大地图
+map-tiles-mirrored = 镜像
+map-tiles-mirrored-help = 每隔一份是镜像。
+map-enlarge = 重复 { $n } 份：{ $size }
+map-enlarge-help = 把整张地图反复铺在更大的土地上，每份都有自己的玩家。脚本和文字会被省略。可以撤销。
+map-enlarge-not = 地图不能这么大
+map-enlarge-memory = 更大的地图 { $n }：约需 { $need } GB 内存，本设备可提供 { $have } GB
+map-why-unequal = 地图无法分成这么多相等的部分。
 
 # Questions
 
