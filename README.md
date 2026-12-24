@@ -97,6 +97,9 @@ These are plain links: nobody pays us for them.
   shall lie in stock before the workshops pause.
 - **More ways to win** a free match of Settlers III and IV: hold most of the land,
   collect goods, have most settlers or be the last one standing, alone or as a team.
+- **What you agree on before a match is a rule of it**: peace until a minute with a
+  clock, mines that never fail, the same tribe for a team, hidden statistics, allies
+  who share ferries, and giving up while the others play on.
 - **Network games without a server**: on your local network, or directly
   by address. If someone drops out, they rejoin into their own settlement;
   if the host leaves, another player takes over and the game goes on.
