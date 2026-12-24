@@ -12,7 +12,8 @@ use wusel_game::ids::building;
 use wusel_game::military::bt;
 use wusel_game::rules::Rules;
 use wusel_game::world::{flag, ground};
-use wusel_game::{folk, grid::Pos as S4Pos, shore};
+use wusel_game::grid::{Pos as S4Pos, Spiral};
+use wusel_game::{folk, shore};
 use wusel_map::doc::{Document, Game, ThingKind};
 use wusel_map::grid::{Hex, hex};
 use wusel_map::houses::{self, Houses, Obstacle, Plan, Wish, piece, tribes};
@@ -82,7 +83,7 @@ impl Rulers {
                     walls: all(&b.blocked),
                     flat: if b.mine { Vec::new() } else { all(&b.area) },
                     door: hex(b.door.0, b.door.1),
-                    reach: wusel_s3::numbers::Numbers::default().house(kind).territory,
+                    land: s3_land(wusel_s3::numbers::Numbers::default().house(kind).territory),
                     places: (of(SoldierClass::Infantry), of(SoldierClass::Bowman)),
                 })
             }
@@ -97,7 +98,7 @@ impl Rulers {
                     walls: all(&b.block),
                     flat: if is_s4_mine(number) { Vec::new() } else { all(&b.dig) },
                     door: hex(b.door.0, b.door.1),
-                    reach: rules.numbers.territory_reach(number),
+                    land: s4_land(rules.numbers.territory_entries(number)),
                     places: if holds { (of(false), of(true)) } else { (0, 0) },
                 })
             }
@@ -216,6 +217,14 @@ fn s4_tribe(name: &str) -> Option<u8> {
     u8::try_from(number).ok()
 }
 
+/// The land of a guard house: so many of the nearest places after its own.
+fn s4_land(places: usize) -> Vec<Hex> {
+    if places == 0 {
+        return Vec::new();
+    }
+    Spiral::get().entries[..=places].iter().map(|e| hex(e.dx.into(), e.dy.into())).collect()
+}
+
 fn is_s4_mine(number: u16) -> bool {
     (14..=18).contains(&number)
 }
@@ -235,14 +244,11 @@ fn ask_s4(g: &mut S4, player: u8, number: u16, at: (i32, i32), plan: &Plan, free
             }
         }
     }
-    if plan.reach > 0 {
-        for d in Hex::within(plan.reach) {
-            let c = at.offset(d.a, d.b);
-            if g.world.inside(c) {
-                let i = g.world.idx(c);
-                if g.world.owner[i] == 0 {
-                    g.world.owner[i] = player;
-                }
+    for c in places(&plan.land, at) {
+        if g.world.inside(c) {
+            let i = g.world.idx(c);
+            if g.world.owner[i] == 0 {
+                g.world.owner[i] = player;
             }
         }
     }
@@ -293,6 +299,16 @@ fn why_s4(g: &S4, player: u8, number: u16, at: S4Pos, plan: &Plan) -> Obstacle {
 }
 
 // ---- Settlers III ----
+
+/// The land of a tower or castle.
+fn s3_land(radius: i32) -> Vec<Hex> {
+    if radius == 0 {
+        return Vec::new();
+    }
+    // (its places may not be negative everywhere)
+    let c = geo::at(100, 100);
+    geo::Land::new(c, radius).places().map(|p| hex(i32::from(p.x - c.x), i32::from(p.y - c.y))).collect()
+}
 
 fn s3_people(name: &str) -> Option<People> {
     let own = name.strip_prefix("s3:").unwrap_or("");

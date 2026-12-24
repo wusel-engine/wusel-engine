@@ -305,7 +305,7 @@ fn same_answers(game: Game, tribe: &str) {
                 _ => unreachable!(),
             };
             // a guard house may stand on the land of nobody, too
-            let foreign = plan.reach > 0 && grid.around(i, 8).iter().any(|c| doc.get(wusel_map::doc::Layer::Owner, *c) == 0);
+            let foreign = !plan.land.is_empty() && grid.around(i, 8).iter().any(|c| doc.get(wusel_map::doc::Layer::Owner, *c) == 0);
             match look.is_ok() {
                 ok if ok != really && !(ok && foreign) => other.push((name.clone(), (x, y), look, really)),
                 true => yes += 1,
@@ -356,7 +356,7 @@ fn borders() {
         let m = b.begin(e.doc(), &format!("borders-{}", game.prefix()));
         assert_eq!(b.standing(&m), b.wanted(e.doc()), "{game:?}");
         let between: Vec<usize> = (60..free + 8).map(at).collect();
-        for &i in &between {
+        for i in (0..grid.len()).filter(|i| !e.doc().is_water(*i)) {
             let (x, y) = grid.xy(i);
             let theirs = match (m.s4(), m.s3()) {
                 (Some(g), _) => u16::from(g.world.owner[g.world.idx(wusel_game::grid::Pos::new(x.into(), y.into()))]),
@@ -367,6 +367,10 @@ fn borders() {
                 _ => unreachable!(),
             };
             assert_eq!(theirs, owner(&e, i), "{game:?}: {x},{y}");
+            // the map says whose it is, and the guard houses hold just that
+            if let Some(g) = m.s4() {
+                assert_eq!(g.land_is_held(wusel_game::grid::Pos::new(x.into(), y.into())), theirs != 0, "{game:?}: {x},{y}");
+            }
         }
         // without the first tower
         let before = e.doc().clone();

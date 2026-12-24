@@ -11,6 +11,7 @@ use crate::edit::Editor;
 use crate::grid::{Grid, Hex};
 use crate::terrain::DEEP;
 use crate::names;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// What the rules say about a kind of building. All places are seen from that of the building.
@@ -23,8 +24,8 @@ pub struct Plan {
     /// Those that have to be level.
     pub flat: Vec<Hex>,
     pub door: Hex,
-    /// Land up to so many steps away belongs to whoever has soldiers inside; 0: none does.
-    pub reach: i32,
+    /// The land that belongs to whoever has soldiers inside.
+    pub land: Vec<Hex>,
     /// Places for soldiers with swords or spears, and for those with bows.
     pub places: (u8, u8),
 }
@@ -193,19 +194,26 @@ pub fn piece(doc: &Document, corner: (i32, i32), side: u16, instead: Option<usiz
     out
 }
 
+/// How many steps the land of a guard house goes at most.
+fn span(plan: &Plan) -> i32 {
+    plan.land.iter().map(|d| d.steps()).max().unwrap_or(0)
+}
+
 fn points(grid: &Grid, at: usize, places: &[Hex]) -> Vec<usize> {
     let p = grid.hex(at);
     places.iter().filter_map(|d| grid.at(p + *d)).collect()
 }
 
-/// A guard house with soldiers: its place, and how far its land goes.
-fn holds(doc: &Document, houses: &dyn Houses, grid: &Grid, t: &Thing) -> Option<(usize, i32)> {
+/// A guard house with soldiers: its place, and what the rules say about it.
+type Held = (usize, Arc<Plan>);
+
+fn holds(doc: &Document, houses: &dyn Houses, grid: &Grid, t: &Thing) -> Option<Held> {
     if t.kind != ThingKind::Building || t.amount == 0 {
         return None;
     }
     let tribe = tribes(doc, t.owner).first().copied().unwrap_or("").to_owned();
     let plan = houses.plan(doc.ground(), &tribe, doc.names().get(t.name))?;
-    Some((grid.index(t.x, t.y)?, plan.reach)).filter(|h| h.1 > 0)
+    Some((grid.index(t.x, t.y)?, plan)).filter(|h| !h.1.land.is_empty())
 }
 
 /// The plan of a building of the map.
@@ -290,8 +298,8 @@ impl Editor {
                 e.mark_floor(at, &plan, true);
                 // a place on the map and a name: this cannot fail
                 _ = e.add_thing(Thing { kind: ThingKind::Building, name, x, y, owner, ..thing.clone() });
-                if plan.reach > 0 && thing.amount > 0 {
-                    e.take_land(at, owner, plan.reach);
+                if thing.amount > 0 {
+                    e.take_land(at, owner, &plan);
                 }
             }
         });
@@ -309,8 +317,8 @@ impl Editor {
             if let (Some(plan), Some(at)) = (&plan, grid.index(t.x, t.y)) {
                 e.mark_floor(at, plan, false);
             }
-            if let Some((at, reach)) = held {
-                e.leave_land(houses, at, t.owner, reach);
+            if let Some((at, plan)) = held {
+                e.leave_land(houses, at, t.owner, &plan);
             }
         });
     }
@@ -338,11 +346,11 @@ impl Editor {
             if before == after && old.owner == new.owner {
                 return;
             }
-            if let Some((at, reach)) = before {
-                e.leave_land(houses, at, old.owner, reach);
+            if let Some((at, plan)) = before {
+                e.leave_land(houses, at, old.owner, &plan);
             }
-            if let Some((at, reach)) = after {
-                e.take_land(at, new.owner, reach);
+            if let Some((at, plan)) = after {
+                e.take_land(at, new.owner, &plan);
             }
             // whoever gets a building gets the ground under it
             if old.owner != new.owner && new.kind == ThingKind::Building {
@@ -352,31 +360,30 @@ impl Editor {
         });
     }
 
-    /// The land of nobody around a place becomes a player's.
-    pub fn take_land(&mut self, at: usize, owner: u8, reach: i32) {
+    /// The land of nobody around a guard house becomes a player's.
+    fn take_land(&mut self, at: usize, owner: u8, plan: &Plan) {
         let free = |e: &Editor, i: usize| e.doc().get(Layer::Owner, i) == 0 && !e.doc().is_water(i);
-        let land: Vec<usize> = self.grid().around(at, reach).into_iter().filter(|i| free(self, *i)).collect();
+        let land: Vec<usize> = points(self.grid(), at, &plan.land).into_iter().filter(|i| free(self, *i)).collect();
         self.step("owner", |e| land.into_iter().for_each(|i| e.set(Layer::Owner, i, owner.into())));
     }
 
     /// And that of a guard house which is not there any more nobody's, unless others hold it.
-    fn leave_land(&mut self, houses: &dyn Houses, at: usize, owner: u8, reach: i32) {
+    fn leave_land(&mut self, houses: &dyn Houses, at: usize, owner: u8, plan: &Plan) {
         let grid = *self.grid();
         let doc = self.doc();
-        let all = doc.things().iter().filter(|t| t.owner == owner);
-        let others: Vec<(usize, i32)> = all.filter_map(|t| holds(doc, houses, &grid, t)).filter(|h| grid.distance(h.0, at) <= h.1 + reach).collect();
-        let lost = |i: &usize| doc.get(Layer::Owner, *i) == owner.into() && others.iter().all(|h| grid.distance(h.0, *i) > h.1);
-        let land: Vec<usize> = grid.around(at, reach).into_iter().filter(lost).collect();
-        // two players' guard houses may stand near each other: the other one takes over
-        let mut foes: Vec<(usize, i32, u8)> = Vec::new();
-        for t in doc.things().iter().filter(|t| t.owner != owner) {
-            foes.extend(holds(doc, houses, &grid, t).filter(|h| grid.distance(h.0, at) <= h.1 + reach).map(|h| (h.0, h.1, t.owner)));
+        // two players' guard houses may stand near each other: the nearer one takes over
+        let mut heirs: HashMap<usize, (bool, i32, u8)> = HashMap::new();
+        for t in doc.things() {
+            let Some((there, other)) = holds(doc, houses, &grid, t).filter(|h| grid.distance(h.0, at) <= span(plan) + span(&h.1)) else { continue };
+            for i in points(&grid, there, &other.land) {
+                // (what the player has with another one stays)
+                let new = (t.owner != owner, grid.distance(there, i), t.owner);
+                let old = heirs.entry(i).or_insert(new);
+                *old = new.min(*old);
+            }
         }
-        let heir = |i: usize| {
-            let near = foes.iter().map(|f| (grid.distance(f.0, i), f)).filter(|(d, f)| *d <= f.1);
-            near.min_by_key(|(d, f)| (*d, f.2)).map_or(0, |(_, f)| u16::from(f.2))
-        };
-        let new: Vec<(usize, u16)> = land.into_iter().map(|i| (i, heir(i))).collect();
+        let land = points(&grid, at, &plan.land).into_iter().filter(|i| doc.get(Layer::Owner, *i) == owner.into());
+        let new: Vec<(usize, u16)> = land.map(|i| (i, heirs.get(&i).map_or(0, |h| h.2.into()))).collect();
         new.into_iter().for_each(|(i, v)| self.set(Layer::Owner, i, v));
     }
 
@@ -451,7 +458,7 @@ pub fn troubles(doc: &Document, houses: &dyn Houses) -> Troubles {
         if usize::from(t.owner) <= doc.info().players.len() && !doc.is_water(at) && doc.get(Layer::Owner, at) != u16::from(t.owner) {
             out.homeless.push(n);
         }
-        if plan.reach > 0 && (t.amount == 0 || t.garrison.iter().all(|g| g.1 == 0)) {
+        if !plan.land.is_empty() && (t.amount == 0 || t.garrison.iter().all(|g| g.1 == 0)) {
             out.empty.push(n);
         }
     }
@@ -474,8 +481,8 @@ impl Editor {
         let grid = *self.grid();
         let all: Vec<Thing> = self.doc().things().to_vec();
         for t in &all {
-            if let Some((at, reach)) = holds(self.doc(), houses, &grid, t) {
-                self.take_land(at, t.owner, reach);
+            if let Some((at, plan)) = holds(self.doc(), houses, &grid, t) {
+                self.take_land(at, t.owner, &plan);
             }
         }
         for n in troubles(self.doc(), houses).homeless {

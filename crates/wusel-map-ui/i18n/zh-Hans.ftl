@@ -587,6 +587,7 @@ map-is-not-saved = 有新的更改
 map-saved = 已保存：{ $file }
 map-not-saved = 无法保存：{ $why }
 map-no-try = 这张地图还不能试玩：{ $why }
+map-no-try-nobody = 此地图还不能试玩：没有玩家从这里开始。请放置起点或哨所。
 map-cannot = 此处无法这样做。
 map-start-bad = 平坦的草地不够放置第一座建筑。
 

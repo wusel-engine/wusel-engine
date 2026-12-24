@@ -109,10 +109,19 @@ fn save_open_and_try() {
     assert_eq!(again.info(), p.desk.doc().info());
     // another map with the same name does not write over it
     p.desk.open(island(Game::S4, 96), None);
+    // not without anybody
+    p.key(Key::F5);
+    p.wait(0.5);
+    assert!(p.reads("nobody begins on this map") && !p.out.iter().any(|o| matches!(o, Out::Try(_))), "{:?}", p.texts());
+    // whoever has nothing yet stays out
+    p.key(Key::Digit5);
+    p.click(id("kind:1"));
+    p.press(MouseButton::Left, p.land(0.0, 0.0));
     p.key(Key::F5);
     p.until(|p| p.out.iter().any(|o| matches!(o, Out::Try(_))));
     let Some(Out::Try(t)) = p.out.iter().find(|o| matches!(o, Out::Try(_))) else { unreachable!() };
-    assert_eq!((t.game, &*t.title), (Game::S4, "Island"));
+    assert_eq!((t.game, &*t.title, t.player), (Game::S4, "Island", 1));
+    assert!(t.idle.contains(&0) && !t.idle.contains(&1), "{:?}", t.idle);
     let read = wusel_map::formats::read(t.file.clone()).unwrap();
     assert_eq!(read.size(), (96, 96));
     p.click(id("save"));

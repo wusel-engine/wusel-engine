@@ -256,6 +256,9 @@ fn trial(t: Trial) -> Result<Begin> {
     }
     setup.apply(0, Wish::Join { local: 0, name: name.clone(), device: Device::Mouse });
     setup.apply(0, Wish::Sit { local: 0, place });
+    for n in t.idle.iter().filter_map(|n| u8::try_from(n + 1).ok()).filter(|n| Some(*n) != place) {
+        setup.set_closed(n, true);
+    }
     for n in 1..=setup.places.len() as u8 {
         let is_free = !setup.taken(n) && setup.place(n).is_some_and(|p| !p.closed);
         if let Some(c) = setup.usual_computer(n).filter(|_| is_free) {

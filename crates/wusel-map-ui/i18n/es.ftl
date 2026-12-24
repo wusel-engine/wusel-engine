@@ -587,6 +587,7 @@ map-is-not-saved = Hay cambios nuevos
 map-saved = Guardado: { $file }
 map-not-saved = No se pudo guardar: { $why }
 map-no-try = Este mapa aún no se puede probar: { $why }
+map-no-try-nobody = Este mapa aún no se puede probar: nadie empieza en él. Pon un inicio o una casa de guardia.
 map-cannot = Eso no funciona aquí.
 map-start-bad = No hay suficiente hierba llana para el primer edificio.
 

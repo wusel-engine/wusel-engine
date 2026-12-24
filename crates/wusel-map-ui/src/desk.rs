@@ -40,7 +40,7 @@ use wusel_input::{
 };
 use wusel_map::{
     brush::{self, Brush},
-    doc::{Document, Game, Layer},
+    doc::{Document, Game, Layer, ThingKind},
     edit::{Changed, Editor},
     grid::Symmetry,
     houses::Houses,
@@ -120,6 +120,9 @@ pub struct Trial {
     pub title: String,
     /// Which player's start is nearest to what is seen, from 0: the best place for whoever tries.
     pub player: usize,
+    /// Players who have nothing on the map yet, from 0. They stay out, or the match would be won
+    /// before it begins.
+    pub idle: Vec<usize>,
 }
 
 /// What the program has to do.
@@ -1440,6 +1443,10 @@ impl Desk {
 
     pub(crate) fn try_it(&mut self) {
         self.finish();
+        if self.idle().len() == self.ed.doc().info().players.len() {
+            let text = self.words.say("map-no-try-nobody");
+            return self.message(&text);
+        }
         self.keeper.ask(Task::Try { doc: Arc::new(self.ed.doc().clone()) });
     }
 
@@ -1610,7 +1617,10 @@ impl Desk {
                 }
                 Done::Try(file) => {
                     self.close_all();
-                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player: self.nearest_start() };
+                    let idle = self.idle();
+                    let who = (0..self.ed.doc().info().players.len()).find(|n| !idle.contains(n)).unwrap_or(0);
+                    let player = self.nearest_start().filter(|n| !idle.contains(n)).unwrap_or(who);
+                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player, idle };
                     self.out.push(Out::Try(trial));
                 }
                 Done::NoTry(why) => {
@@ -1663,9 +1673,17 @@ impl Desk {
         }
     }
 
-    fn nearest_start(&self) -> usize {
+    fn nearest_start(&self) -> Option<usize> {
         let at = self.sight().nearest((self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
-        self.start_near(at, i32::MAX).unwrap_or(0)
+        self.start_near(at, i32::MAX)
+    }
+
+    /// Players without a start and without anybody or anything of their own.
+    fn idle(&self) -> Vec<usize> {
+        let doc = self.ed.doc();
+        let has = |n: usize| doc.things().iter().any(|t| usize::from(t.owner) == n + 1 && matches!(t.kind, ThingKind::Building | ThingKind::Settler));
+        let players = doc.info().players.iter().enumerate();
+        players.filter(|(n, p)| p.start.is_none() && !has(*n)).map(|(n, _)| n).collect()
     }
 
     // ---- drawing ----
