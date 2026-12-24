@@ -6,7 +6,8 @@
 //!     cup <who/tribes> <who/tribes, or same> [maps] [first map] [minutes] [level] [goods 1-3] [at once]
 //!
 //! `who` is a style (`allrounder`), `own` (the computer player of the rules) or a recipe's file,
-//! `tribes` are numbers (`0,1,2`) or `all`. Everybody of the first list plays everybody of the
+//! with `:1` to `:3` behind it at that level and not at the one of the match (`own:3/all own:2/same`:
+//! who is better, and by how much); `tribes` are numbers (`0,1,2`) or `all`. Everybody of the first list plays everybody of the
 //! second one with another tribe, each map twice with changed sides; `own/same` is the same tribe
 //! with the other computer player. `each/…` is one style after the other, by the map. The maps
 //! are those for two players that come with the game; from number 100 on they are random mirrored
@@ -14,6 +15,7 @@
 //!
 //! `WUSEL_NUMBERS`: a file with numbers to try, a line for each: `5/sawmill.cost.stone 3` (tribe,
 //! name as in `numbers.txt`, value). `WUSEL_TRACE`: tells every ten minutes what each has.
+//! `WUSEL_STURDY=0`: they stand still where the original's do.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -70,6 +72,14 @@ fn map_of(number: u32) -> MapFile {
     map_for_path(Path::new(&name_of(&p))).expect("a random map")
 }
 
+/// Who it is, and at which level.
+fn level_of(who: &str, usual: u8) -> (&str, u8) {
+    match who.rsplit_once(':').map(|(name, level)| (name, level.parse())) {
+        Some((name, Ok(level @ 1..=3))) => (name, level),
+        _ => (who, usual),
+    }
+}
+
 /// `None`: the computer player of the rules.
 fn made(name: &str, number: u32) -> Option<Made> {
     let all = styles::of(wusel_match::GameId::S4);
@@ -95,16 +105,17 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
     setup.tribes = sides.iter().map(|s| s.1).collect();
     setup.tribes.resize(setup.slots.len(), 0);
     let mut g = Game::from_map_with(&map, rules.clone(), setup).expect("a match");
-    (g.tweaks.sturdy_computers, g.tweaks.make_way) = (true, true);
+    (g.tweaks.sturdy_computers, g.tweaks.make_way) = (std::env::var("WUSEL_STURDY").map_or(true, |s| s != "0"), true);
     assert_eq!([1, 2].map(|p| g.tribe_of(p)), sides.map(|s| s.1), "map {number} has tribes of its own");
-    let who = sides.map(|s| made(&s.0, number));
-    for (p, _) in (1..).zip(&who).filter(|w| w.1.is_none()) {
-        g.set_ai(p, t.level);
+    let levels = sides.map(|s| level_of(&s.0, t.level).1);
+    let who = sides.map(|s| made(level_of(&s.0, t.level).0, number));
+    for ((p, _), level) in (1..).zip(&who).zip(levels).filter(|((_, w), _)| w.is_none()) {
+        g.set_ai(p, level);
     }
     let mut m = Match::from(g);
     let mut minds: Vec<(u8, Box<dyn Brain>)> = Vec::new();
-    for (p, who) in (1..).zip(&who) {
-        let c = who.as_ref().map_or(Computer::new(S4_OWN, t.level), |w| Computer::of(w, t.level));
+    for ((p, who), level) in (1..).zip(&who).zip(levels) {
+        let c = who.as_ref().map_or(Computer::new(S4_OWN, level), |w| Computer::of(w, level));
         m.set_computer(p, Some(c.clone()));
         if let Some(w) = who {
             minds.push((p, w.begin(Seat::of(p, &c, number.into()), &m, None)));
