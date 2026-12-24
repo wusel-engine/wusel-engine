@@ -176,6 +176,24 @@ fn who_stands_does_not_follow() {
     assert_eq!(s.movables.get(guard).unwrap().pos, at(62, 60));
 }
 
+/// An enemy behind a wall is out of reach; when there is a gate, they meet.
+#[test]
+fn a_wall_between_enemies() {
+    let mut s = meadow(|_| Tile::default());
+    let height = s.size().1;
+    let wall = |s: &mut State, on: bool, rows: std::ops::Range<i32>| {
+        s.with(|w| rows.for_each(|y| w.g.set_blocked(at(75, y), on, on))).unwrap();
+    };
+    wall(&mut s, true, 0..height);
+    let (a, b) = s.with(|w| (w.add_movable(Swordsman1, 0, at(65, 60)), w.add_movable(Swordsman1, 1, at(85, 60)))).unwrap();
+    run(&mut s, 20);
+    let place = |s: &State, id| s.movables.get(id).unwrap().pos;
+    assert!(place(&s, a).x < 75 && place(&s, b).x > 75);
+    assert!(is_alert(&s, a) && is_alert(&s, b));
+    wall(&mut s, false, 55..65);
+    assert!(run_until(&mut s, 60, |s| s.movables.get(a).is_none() || s.movables.get(b).is_none()));
+}
+
 #[test]
 fn arrows_fly_and_hit_a_place() {
     let mut s = meadow(|_| Tile::default());

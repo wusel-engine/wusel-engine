@@ -28,6 +28,11 @@ use serde::{Deserialize, Serialize};
 const REACH_AT_DOOR: i32 = 2;
 /// Who follows an enemy looks around again after so many steps.
 const FOLLOW: i32 = 2;
+/// An enemy is followed on a way for which so many tiles have to be looked at: that is a detour of
+/// about a hundred steps. Behind longer ones, or behind a wall, the enemy is out of reach.
+const FOLLOW_TILES: u32 = 10_000;
+/// Milliseconds until a soldier looks for a way to an enemy again who was out of reach.
+const GIVES_UP_FOR: u32 = 1000;
 
 /// What binds a soldier to a tower. Bound soldiers take no orders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +60,8 @@ pub struct Soldier {
     pub stands: bool,
     /// Where it began to follow an enemy.
     follows_from: Option<Pos>,
+    /// There was no way to the enemy: it does not look for one before this time.
+    gave_up_until: u32,
 }
 
 impl Default for Soldier {
@@ -67,6 +74,7 @@ impl Default for Soldier {
             patrol: None,
             stands: false,
             follows_from: None,
+            gave_up_until: 0,
         }
     }
 }
@@ -478,7 +486,7 @@ fn follow() -> Node {
                     let pos = me(w, id).pos;
                     soldier_mut(w, id).follows_from = Some(pos);
                 }),
-                go_to_while(enemy_place, |w, id| {
+                go_a_way_while(way_to_enemy, |w, id| {
                     let from = soldier(w, id).follows_from;
                     let pos = me(w, id).pos;
                     !can_hit(w, id) && from.is_some_and(|p| p.distance(pos) <= FOLLOW)
@@ -486,6 +494,25 @@ fn follow() -> Node {
             ]),
         ),
     ])
+}
+
+/// The way to the enemy, if it is not too long. Looking for one takes long where there is none, so
+/// that is not done again at once.
+fn way_to_enemy(w: &mut World<'_>, id: MovableId) -> Option<Path> {
+    let to = enemy_place(w, id)?;
+    let now = w.s.now;
+    if now < soldier(w, id).gave_up_until {
+        return None;
+    }
+    let (who, pos) = (me(w, id).walker(), me(w, id).pos);
+    if pos == to {
+        return Some(Path::new(Vec::new()));
+    }
+    let path = w.find_path_within(who, pos, to, FOLLOW_TILES);
+    if path.is_none() {
+        soldier_mut(w, id).gave_up_until = now + GIVES_UP_FOR;
+    }
+    path
 }
 
 /// Whoever follows an enemy goes around others in a way of its own: one step

@@ -153,6 +153,11 @@ impl World<'_> {
         self.s.finder.find(&*self.g, who, from, to)
     }
 
+    /// The same, but gives up after `most` tiles.
+    pub(crate) fn find_path_within(&mut self, who: Walker, from: Pos, to: Pos, most: u32) -> Option<Path> {
+        self.s.finder.find_within(&*self.g, who, from, to, most)
+    }
+
     /// The way to the nearest place that fits, closer than `radius` to
     /// `center`.
     pub(crate) fn search_near(&mut self, who: Walker, center: Pos, radius: i32, goal: Goal) -> Option<Path> {
