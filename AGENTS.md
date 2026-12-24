@@ -386,3 +386,5 @@ trailer, in plain words for players:
     Changelog: Ships now unload at the nearest landing place.
 
 Releases without such lines say "Small fixes and improvements".
+A later commit takes back a line that is not released yet with
+`Changelog-drop:` and the text it begins with.
