@@ -536,5 +536,24 @@ fn told_of_an_army() {
         desk.mouse((size.0 as f32 * 0.6, size.1 as f32 * 0.45));
         desk.wait(0.2);
         desk.draw(&format!("army-{}-spell", size.0));
+        // Somebody attacks: red rings on the small map.
+        let attacks = |desk: &Desk| desk.table.shared().letters(Some(0)).attacks(desk.state.now).count();
+        assert_eq!(attacks(&desk), 0);
+        let home = desk.state.players[0].start;
+        let near = rings(home, 12, 20).filter(|&p| !desk.state.land().unwrap().is_blocked(p)).step_by(9).take(8);
+        for at in near.collect::<Vec<_>>() {
+            battle::enlist(&mut desk.state, 1, MovableKind::Swordsman1, at);
+        }
+        for _ in 0..30 {
+            if attacks(&desk) > 0 {
+                break;
+            }
+            desk.play(1);
+        }
+        assert!(attacks(&desk) > 0, "nobody was attacked");
+        let own = desk.table.place_mut(0);
+        own.show(if own.ui.is_small() { Page::Map } else { Page::Stock });
+        desk.wait(0.4);
+        desk.draw(&format!("army-{}-attacked", size.0));
     }
 }
