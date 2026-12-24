@@ -127,11 +127,33 @@ pub enum Kind {
     SpiderFarm,
     /// Spins gold into thread.
     GoldSpinner,
+    /// Digs clay.
+    ClayPit,
+    /// Keeps bees for honey.
+    Beekeeper,
+    /// Burns coal in clamps of earth, where the tribe has a kiln, [`Self::Charburner`], as well.
+    CoalBurner,
+    /// Sews clothes of fur, which others make better.
+    SewingRoom,
+    /// Plants berry bushes.
+    BerryFarm,
+    /// Gathers berries.
+    Collector,
+    /// Builds dikes against the sea.
+    Diker,
+    /// Bakes the better bread.
+    SecondBakery,
+    /// Takes worn weapons and armour apart.
+    RecyclingCentre,
+    /// A high tower with a wide view, for a few soldiers.
+    HighTower,
+    /// A small lookout for one or two soldiers.
+    Sentry,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 72] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -193,6 +215,17 @@ impl Kind {
         Self::FishBreeder,
         Self::SpiderFarm,
         Self::GoldSpinner,
+        Self::ClayPit,
+        Self::Beekeeper,
+        Self::CoalBurner,
+        Self::SewingRoom,
+        Self::BerryFarm,
+        Self::Collector,
+        Self::Diker,
+        Self::SecondBakery,
+        Self::RecyclingCentre,
+        Self::HighTower,
+        Self::Sentry,
     ];
 
     /// Its place in [`Self::ALL`].

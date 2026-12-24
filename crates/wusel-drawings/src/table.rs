@@ -467,6 +467,171 @@ static S2_VIKINGS_CITADEL: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S2_VIKINGS_OUTPOST: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-house.png"), [29, 53], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-shadow.png"), [-18, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-frame.png"), [23, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-frameshadow.png"), [22, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-door.png"), [-7, 1], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-winter.png"), [29, 53], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/outpost-winterdoor.png"), [-7, 1], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_TAILOR: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-house.png"), [29, 47], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-shadow.png"), [-20, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-frame.png"), [21, 49], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-frameshadow.png"), [19, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-winter.png"), [29, 47], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tailor-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_SMOKERY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-house.png"), [26, 44], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-shadow.png"), [-21, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-frame.png"), [20, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-frameshadow.png"), [17, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-winter.png"), [26, 44], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/smokery-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_FISHBREEDER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-house.png"), [33, 34], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-shadow.png"), [-14, 3], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-frame.png"), [30, 35], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-frameshadow.png"), [19, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-door.png"), [-7, -1], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-winter.png"), [33, 34], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/fishbreeder-winterdoor.png"), [-7, -1], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_CLAYPIT: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-house.png"), [31, 29], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-shadow.png"), [-10, 1], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-frame.png"), [27, 30], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-frameshadow.png"), [16, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-door.png"), [-7, -1], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-winter.png"), [31, 29], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/claypit-winterdoor.png"), [-7, -1], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_BEEKEEPER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-house.png"), [26, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-shadow.png"), [-10, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-frame.png"), [21, 36], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-frameshadow.png"), [18, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-door.png"), [-7, 0], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-winter.png"), [26, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/beekeeper-winterdoor.png"), [-7, 0], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_COALBURNER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-house.png"), [29, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-shadow.png"), [-1, 5], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-frame.png"), [26, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-frameshadow.png"), [20, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-door.png"), [-7, 1], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-winter.png"), [29, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/coalburner-winterdoor.png"), [-7, 1], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_SEWINGROOM: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-house.png"), [39, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-shadow.png"), [-19, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-frame.png"), [32, 47], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-frameshadow.png"), [31, 21], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-winter.png"), [39, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sewingroom-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_BERRYFARM: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-house.png"), [34, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-shadow.png"), [-15, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-frame.png"), [28, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-frameshadow.png"), [26, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-winter.png"), [34, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/berryfarm-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_COLLECTOR: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-house.png"), [36, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-shadow.png"), [-11, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-frame.png"), [30, 42], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-frameshadow.png"), [24, 18], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-winter.png"), [36, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/collector-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_DIKER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-house.png"), [58, 39], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-shadow.png"), [-20, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-frame.png"), [51, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-frameshadow.png"), [48, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-winter.png"), [58, 39], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/diker-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_SECONDBAKERY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-house.png"), [26, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-shadow.png"), [0, 10], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-frame.png"), [24, 39], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-frameshadow.png"), [18, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-door.png"), [-7, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-winter.png"), [26, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbakery-winterdoor.png"), [-7, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_RECYCLINGCENTRE: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-house.png"), [27, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-shadow.png"), [-13, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-frame.png"), [21, 42], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-frameshadow.png"), [20, 18], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-door.png"), [-7, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-winter.png"), [27, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/recyclingcentre-winterdoor.png"), [-7, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_HIGHTOWER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-house.png"), [36, 81], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-shadow.png"), [-28, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-frame.png"), [27, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-frameshadow.png"), [26, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-door.png"), [-6, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-winter.png"), [36, 81], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/hightower-winterdoor.png"), [-6, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_SENTRY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-house.png"), [41, 74], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-shadow.png"), [-8, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-frame.png"), [35, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-frameshadow.png"), [33, 4], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-door.png"), [-7, -1], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-winter.png"), [41, 74], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/sentry-winterdoor.png"), [-7, -1], false),
+];
+
+#[rustfmt::skip]
 static S2_NUBIANS_CHARBURNER: [Picture; 7] = [
     Picture::new(include_bytes!("../pictures/s2-nubians/charburner-house.png"), [42, 33], false),
     Picture::new(include_bytes!("../pictures/s2-nubians/charburner-shadow.png"), [-13, -5], true),
@@ -1618,7 +1783,7 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
 ];
 
-pub static ALL: [Art; 174] = [
+pub static ALL: [Art; 189] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -2074,6 +2239,171 @@ pub static ALL: [Art; 174] = [
         kind: Kind::Citadel,
         manner: Manner::S2Vikings,
         pictures: &S2_VIKINGS_CITADEL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Outpost,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_OUTPOST,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tailor,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_TAILOR,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Smokery,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_SMOKERY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [14, -43])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::FishBreeder,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_FISHBREEDER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ClayPit,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_CLAYPIT,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Beekeeper,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_BEEKEEPER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::CoalBurner,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_COALBURNER,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-14, 4])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::SewingRoom,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_SEWINGROOM,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::BerryFarm,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_BERRYFARM,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Collector,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_COLLECTOR,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Diker,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_DIKER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::SecondBakery,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_SECONDBAKERY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [-18, -30])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::RecyclingCentre,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_RECYCLINGCENTRE,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::HighTower,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_HIGHTOWER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Sentry,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_SENTRY,
         snow: true,
         door_y: 13,
         smoke: None,
