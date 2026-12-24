@@ -45,7 +45,7 @@ BUILDINGS += [(name, kind, "S2Nubians") for name, kind in AMAZON2.items()]
 # What its Atlanteans need, for the Japanese (atlantean2.py).
 ATLANTEAN2 = dict(jcharcoal="Charburner", jmarket="Market", jbarracks="Barracks", jblackroot="SecondCrop", jferry="FerryYard", jfish="FishBreeder",
                   jgold="GoldSpinner", jscout="ScoutHouse", jsmoke="Smokery", jspider="SpiderFarm", jweaving="WeavingMill", jarmor="ArmorSmithy",
-                  jlabyrinth="Arena", jdungeon="TrainingCamp", jguard="Outpost", jtower="HighTower")
+                  jlabyrinth="TrainingCamp", jdungeon="Arena", jguard="Outpost", jtower="HighTower")
 BUILDINGS += [(name, kind, "S2Japanese") for name, kind in ATLANTEAN2.items()]
 # What its Frisians need, for the Vikings again, with walls of brick (frisian2.py).
 FRISIAN2 = dict(foutpost="Outpost", fclaypit="ClayPit", fsmoke="Smokery", fbees="Beekeeper", fcoal="CoalBurner", fsewing="SewingRoom", faqua="FishBreeder",

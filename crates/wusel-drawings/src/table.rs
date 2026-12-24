@@ -930,24 +930,24 @@ static S2_JAPANESE_SCOUTHOUSE: [Picture; 7] = [
 
 #[rustfmt::skip]
 static S2_JAPANESE_ARENA: [Picture; 7] = [
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-house.png"), [76, 65], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-shadow.png"), [-11, 6], true),
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-frame.png"), [77, 62], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-frameshadow.png"), [74, 32], true),
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-door.png"), [-6, 2], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-winter.png"), [76, 65], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/arena-winterdoor.png"), [-6, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-house.png"), [49, 85], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-shadow.png"), [-34, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-frame.png"), [50, 82], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-frameshadow.png"), [48, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-door.png"), [-6, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-winter.png"), [49, 85], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/arena-winterdoor.png"), [-6, 5], false),
 ];
 
 #[rustfmt::skip]
 static S2_JAPANESE_TRAININGCAMP: [Picture; 7] = [
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-house.png"), [49, 85], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-shadow.png"), [-34, 19], true),
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-frame.png"), [50, 82], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-frameshadow.png"), [48, 19], true),
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-door.png"), [-6, 5], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-winter.png"), [49, 85], false),
-    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-winterdoor.png"), [-6, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-house.png"), [76, 65], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-shadow.png"), [-11, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-frame.png"), [77, 62], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-frameshadow.png"), [74, 32], true),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-door.png"), [-6, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-winter.png"), [76, 65], false),
+    Picture::new(include_bytes!("../pictures/s2-japanese/trainingcamp-winterdoor.png"), [-6, 2], false),
 ];
 
 #[rustfmt::skip]
