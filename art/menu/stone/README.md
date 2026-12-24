@@ -6,7 +6,7 @@ no pictures from elsewhere, no textures from files. Own work, GPL-3.0-or-later o
 | File | What |
 |---|---|
 | `mason.py` | the kit: stones with chipped edges, mouldings, columns, carving a settler or a building into a relief, materials, light, camera |
-| `roman.py`, `viking.py`, `egyptian.py` | one people each: materials, gate, hall, reliefs, the wall of the other pages. The ground plan is the same for all of them, so that every name lies at the same place |
+| `roman.py`, `viking.py`, `egyptian.py`, `mayan.py`, `trojan.py`, `asian.py` | one people each: materials, gate, hall, reliefs, the wall of the other pages. The ground plan is the same for all of them, so that every name lies at the same place |
 | `pieces.py` | puts together what is rendered: `blender -b --python pieces.py -- OUT.png TRIBE KIND [samples] [scale %]`. Kinds: `gate`, `hall`, `painted`, `room`, `sheet`, `cloths`, `crew`, `medals` |
 | `pack.py` | trims the finished pictures, writes the WebP files of the crate and a table of places: `python3 pack.py FOLDER TRIBE… medals` (Python with Pillow) |
 | `marks.py` | the signs on the stones (`marks.webp`), drawn without Blender |
@@ -26,7 +26,8 @@ scale of 133 %; for the Romans also `medals`. The pictures go to one folder as
 One unit is one pixel of a picture 1920 wide. The camera looks straight ahead and down by 14
 degrees without perspective, so a piece looks the same wherever it stands; `Z(sy, y)` is the
 height at which something in the depth `y` appears at the line `sy` of the picture. Shadows lie
-on an invisible wall behind the pieces and are part of the pictures.
+on an invisible wall behind the pieces and are part of the pictures (`pack.py` takes the grain of
+that wall out of them, which would be more than half of the files).
 
 ## Another people
 

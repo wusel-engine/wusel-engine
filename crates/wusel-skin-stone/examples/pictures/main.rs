@@ -20,7 +20,7 @@ mod real;
 #[allow(dead_code)]
 mod words;
 
-use desk::{Blind, Desk, screens};
+use desk::{Desk, screens};
 use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;

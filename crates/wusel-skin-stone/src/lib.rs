@@ -89,9 +89,20 @@ pub struct Stone {
 /// and number (`s4-1`) or a name (`viking`). Without pictures of their own the
 /// nearest ones.
 pub fn folk_of(played: &str) -> &'static str {
-    // the Vikings of both games, Barbarians and Frisians
-    const NORTH: [&str; 5] = ["s4-1", "s2-1", "wl-0", "wl-3", "viking"];
-    if NORTH.contains(&played) { "viking" } else { "roman" }
+    const NEAREST: [(&str, &[&str]); 5] = [
+        // the Vikings of both games, Barbarians and Frisians
+        ("viking", &["s4-1", "s2-1", "wl-0", "wl-3"]),
+        // the Dark Tribe has no masons of its own; Widelands' Amazons live in the jungle, too
+        ("mayan", &["s4-2", "s4-3", "wl-4"]),
+        // Amazons and Atlanteans
+        ("trojan", &["s4-4", "s3-3", "wl-2"]),
+        // Nubians
+        ("egyptian", &["s3-1", "s2-3"]),
+        // Japanese
+        ("asian", &["s3-2", "s2-2"]),
+    ];
+    let name = NEAREST.iter().find(|n| n.0 == played || n.1.contains(&played)).map_or("roman", |n| n.0);
+    FOLKS.iter().find(|f| f.name == name).map_or("roman", |f| f.name)
 }
 
 impl Stone {
@@ -205,8 +216,12 @@ mod tests {
 
     #[test]
     fn every_people_finds_its_masons() {
-        for (played, folk) in [("viking", "viking"), ("s4-1", "viking"), ("s4-0", "roman"), ("s3-2", "roman"), ("", "roman")] {
+        for (played, folk) in [("viking", "viking"), ("s4-1", "viking"), ("s4-0", "roman"), ("s1-0", "roman"), ("", "roman")] {
             assert_eq!(folk_of(played), folk, "{played}");
+        }
+        // whoever has pictures wears them
+        for f in &FOLKS {
+            assert_eq!(folk_of(f.name), f.name);
         }
     }
 }

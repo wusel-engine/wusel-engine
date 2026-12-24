@@ -126,6 +126,8 @@ fn everybody_has_a_place() {
                         let w = &mut d.menu.world;
                         (w.people, w.setup, w.lobby, w.machine, w.can.people) = (party.people, party.setup, party.lobby, party.machine, 12);
                         d.show("start");
+                        d.menu.refresh(&mut d.ui);
+                        d.wait(0.4);
                         let at = format!("{size} {language}, {here} here, {houses} machines{}", if long { ", long names" } else { "" });
                         out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
                         // the stones stay where they are

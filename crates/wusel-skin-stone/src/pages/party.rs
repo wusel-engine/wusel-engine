@@ -248,7 +248,7 @@ impl Build<'_> {
             at += line;
         }
         if let Some(m) = more {
-            kids.push((row(vec![label(&m).role(Role::Note).lines(1).brief().centered().wide().tone(Tone::Is(CREAM))]).align(Align::Center, Align::Center).pad(10.0, 0.0), (x + 20.0, at, w - 40.0, line - 6.0)));
+            kids.push((row(vec![label(&m).role(Role::Note).lines(1).brief().centered().wide().tone(Tone::Is([0xf6, 0xea, 0xd2, 255]))]).align(Align::Center, Align::Center).pad(10.0, 0.0), (x + 20.0, at, w - 40.0, line - 6.0)));
         }
         kids
     }
@@ -259,7 +259,7 @@ fn moved(parts: Vec<(Node, Box4)>, x: f32, y: f32) -> Vec<(Node, Box4)> {
 }
 
 /// A cloth without a colour: there is room for one more.
-fn linen(says: &str, lines: usize, (w, high): (f32, f32)) -> Vec<(Node, Box4)> {
+fn linen(says: &str, lines: u16, (w, high): (f32, f32)) -> Vec<(Node, Box4)> {
     let mut words = vec![label(says).lines(lines).centered()];
     if high >= 88.0 {
         words.insert(0, Mark::Own("people").node(28.0));
