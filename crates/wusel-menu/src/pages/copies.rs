@@ -72,7 +72,6 @@ impl Menu {
         if let Some(why) = &c.failed {
             parts.push(format!("*{}*", plain(&self.tw("own-failed", &[("why", why)]))));
         }
-        parts.push(plain(&self.tw(&format!("{}-desc", word(at)), &with)));
         if at == "own-make" {
             let free = c.free.map(Menu::megabytes);
             let line = |key: &str, free: &str| self.tw(key, &[("size", &sum(&wanted)), ("free", free), ("folder", &c.folder)]);
@@ -88,6 +87,8 @@ impl Menu {
                 parts.push(plain(&self.tw("own-begun", &[("size", &Menu::megabytes(begun))])));
             }
         }
+        // (after what counts now: some looks show only a few lines at once)
+        parts.push(plain(&self.tw(&format!("{}-desc", word(at)), &with)));
         let gone: Vec<&OwnCopy> = there.iter().filter(|r| r.gone).copied().collect();
         if at == "own-drop" && !gone.is_empty() {
             parts.push(format!("*{}*", plain(&self.tw("own-gone", &[("games", &self.own_names(&gone))]))));
