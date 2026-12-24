@@ -70,6 +70,9 @@ def main():
         to = os.path.join(out, n + ".webp")
         if kind == "signs":
             im = im.convert("RGBA")
+            if n == "post":                                # it is stretched to any height
+                x0, y0, x1, y1 = im.getbbox()
+                im = im.crop((x0 - 1, y0, x1 + 1, y1))
             if n in LIFTED:
                 im = shadow(im, LIFTED[n])
             im.save(to, quality=88, alpha_quality=90, method=6)

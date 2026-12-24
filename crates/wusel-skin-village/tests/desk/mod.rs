@@ -22,7 +22,7 @@ use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
     usual::Usual,
-    words::Say,
+    words::{self, Say},
     world::World,
 };
 use wusel_ui::{
@@ -64,41 +64,17 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
     ]
 }
 
-/// English and German are the menu's own. Of the others only letters and
-/// length are true: enough to see whether they fit and have a font.
+/// The words of the menu in its six languages; what only the made-up world
+/// has is English in four of them.
 pub fn say(language: &str) -> Say {
     let plain = sample::say(if language == "de" { "de" } else { "en" });
-    match language {
-        "ru" => Rc::new(move |key, with| Some(plain(key, with)?.chars().map(cyrillic).collect())),
-        "zh-Hans" => Rc::new(move |key, with| Some(chinese(&plain(key, with)?))),
-        _ => plain,
-    }
-}
-
-fn cyrillic(c: char) -> char {
-    const FROM: &str = "abcdefghijklmnopqrstuvwxyz";
-    const TO: [char; 26] = ['а', 'б', 'ц', 'д', 'е', 'ф', 'г', 'ж', 'и', 'й', 'к', 'л', 'м', 'н', 'о', 'п', 'щ', 'р', 'с', 'т', 'у', 'в', 'ш', 'х', 'ы', 'з'];
-    match FROM.find(c.to_ascii_lowercase()) {
-        Some(n) if c.is_uppercase() => TO[n].to_uppercase().next().unwrap_or(c),
-        Some(n) => TO[n],
-        None => c,
-    }
-}
-
-fn chinese(s: &str) -> String {
-    const SIGNS: [char; 16] = ['战', '役', '地', '图', '设', '置', '游', '戏', '自', '由', '继', '续', '玩', '关', '的', '在'];
-    let (mut out, mut n) = (String::new(), 0);
-    for c in s.chars() {
-        if c.is_alphabetic() {
-            if n % 3 == 0 {
-                out.push(SIGNS[(c as usize + n) % 16]);
-            }
-            n += 1;
-        } else if c != ' ' {
-            out.push(c);
+    match words::OTHERS.iter().find(|o| o.0 == language) {
+        Some(o) => {
+            let own = words::of_file(o.1);
+            Rc::new(move |key, with| own(key, with).or_else(|| plain(key, with)))
         }
+        None => plain,
     }
-    out
 }
 
 pub struct Desk {

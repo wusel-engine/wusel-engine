@@ -29,7 +29,15 @@ pub struct Stand {
     pub spread: bool,
     /// Height of what is pressed.
     pub t: f32,
+    /// Boards with little on them end here, above what stands on the floor of
+    /// the room. The same for all of them, so that a page is calm.
+    pub low: f32,
 }
+
+/// Between two boards.
+const GAP: f32 = 26.0;
+/// Above and below what is on a board.
+const EDGE: f32 = 60.0;
 
 /// Where the picture of a room has its beam, of 1080 lines.
 const BEAM: (f32, f32) = (30.0, 136.0);
@@ -53,7 +61,8 @@ impl Stand {
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
-        Stand { left, right, top, bottom, w, h, side, rack, spread: w >= 1080.0 && h >= 440.0, t }
+        let low = if rack { room.h * 0.7 - top } else { h };
+        Stand { left, right, top, bottom, w, h, side, rack, spread: w >= 1080.0 && h >= 440.0, t, low }
     }
 
     /// What there is inside one of two equal boards.
@@ -69,14 +78,15 @@ impl Stand {
 
 /// The boards in the room, and what hangs from the beam in front of them.
 pub fn standing(s: &Stand, boards: Node, beam: Vec<Node>) -> Node {
-    let all = column(vec![boards.fill()]).fill();
+    let all = column(vec![boards]).fill();
     let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
     stack(std::iter::once(all).chain(beam).collect()).fill()
 }
 
-/// Boards with a frame, or paper for what is told.
-fn board(paper: bool, inside: Node) -> Node {
-    column(vec![inside.fill()]).plate(if paper { Plate::Bar } else { Plate::Panel }).fill()
+/// A board with a frame, or paper for what is told, so high that it fits.
+fn board(paper: bool, (inside, high): (Node, f32), w: f32) -> Node {
+    let n = column(vec![inside.fill()]).plate(if paper { Plate::Bar } else { Plate::Panel });
+    n.width(Len::Units(w)).height(Len::Units(high + EDGE))
 }
 
 pub struct Maker<'a> {
@@ -93,10 +103,17 @@ struct Piece<'a> {
     make: Box<dyn FnOnce(f32) -> Node + 'a>,
     /// Height it needs at least.
     least: f32,
-    /// It takes what is left.
+    /// It takes what is left, but not more than this.
     grows: f32,
+    most: f32,
     /// Lower ones get their place first.
     rank: i32,
+}
+
+impl Piece<'_> {
+    fn most(self, most: f32) -> Self {
+        Piece { most, ..self }
+    }
 }
 
 impl<'a> Maker<'a> {
@@ -154,10 +171,10 @@ impl<'a> Maker<'a> {
         let mut kids = Vec::new();
         let tiny = self.room.w < 1100.0;
         if let Some(b) = self.back(tiny) {
-            let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 30.0) + 120.0).clamp(150.0, 330.0) };
+            let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 30.0) + 156.0).clamp(150.0, 350.0) };
             kids.push(b.width(Len::Units(w)).height(Len::Units(high)));
         }
-        let mut free = self.room.w - 2.0 * s.left.min(60.0) - 44.0 - extra.len() as f32 * (s.t + 80.0) - if kids.is_empty() { 0.0 } else { 250.0 };
+        let mut free = self.room.w - 2.0 * s.left.min(60.0) - 44.0 - extra.len() as f32 * (s.t + 80.0) - if kids.is_empty() { 0.0 } else { 286.0 };
         let mut shown = true;
         let name = (wide(&self.page.title, 40.0) + 80.0).min(620.0);
         let tabs = self.tabs();
@@ -230,11 +247,13 @@ impl<'a> Maker<'a> {
     }
 
     /// Puts the pieces under each other. What has no room gets a button that
-    /// opens it; such buttons stand together in rows.
-    fn fill(&self, mut pieces: Vec<Piece<'a>>, room: f32, w: f32, end: Option<(Node, f32)>) -> Node {
+    /// opens it; such buttons stand together in rows. Also says how high all
+    /// of it is.
+    fn fill(&self, mut pieces: Vec<Piece<'a>>, room: f32, w: f32, end: Option<(Node, f32)>) -> (Node, f32) {
         let gap = 14.0;
         // every size is rounded to whole pixels
-        let room = room + gap - end.as_ref().map_or(0.0, |e| e.1 + gap) - 4.0;
+        let other = end.as_ref().map_or(0.0, |e| e.1 + gap) + 4.0 - gap;
+        let room = room - other;
         let mut out: Vec<bool> = vec![false; pieces.len()];
         let widest = (((w + 12.0) / 242.0) as usize).max(1);
         // where there is hardly room for the page itself there is one row of
@@ -263,12 +282,32 @@ impl<'a> Maker<'a> {
             out[i] = false;
             out[i] = used(&out) > room;
         }
-        let free = (room - used(&out)).max(0.0);
+        // not higher than all of it is
+        let more = |(p, out): (&Piece, &bool)| if *out || p.grows == 0.0 { 0.0 } else { (p.most - p.least).max(0.0) };
+        let whole = used(&out) + pieces.iter().zip(&out).map(more).sum::<f32>();
+        let room = room.min(whole.max(self.stand.low - EDGE - other));
+        let mut free = (room - used(&out)).max(0.0);
         // what cannot go and still is too much: whatever can be moved in its
         // place gets less of it
         let soft: f32 = pieces.iter().zip(&out).filter(|(p, out)| !**out && p.grows > 0.0).map(|(p, _)| p.least).sum();
         let less = if soft > 0.0 { (1.0 - (used(&out) - room).max(0.0) / soft).max(0.2) } else { 1.0 };
-        let grow: f32 = pieces.iter().zip(&out).filter(|(_, out)| !**out).map(|(p, _)| p.grows).sum();
+        let mut highs: Vec<f32> = pieces.iter().map(|p| if p.grows > 0.0 { p.least * less } else { p.least }).collect();
+        // each gets its share until it has enough
+        for _ in 0..pieces.len() {
+            let wants: Vec<usize> = (0..pieces.len()).filter(|i| !out[*i] && pieces[*i].grows > 0.0 && highs[*i] + 0.5 < pieces[*i].most).collect();
+            let all: f32 = wants.iter().map(|i| pieces[*i].grows).sum();
+            let share = free;
+            for i in wants {
+                let more = (share * pieces[i].grows / all).min(pieces[i].most - highs[i]);
+                highs[i] += more;
+                free -= more;
+            }
+        }
+        // too little for a space of its own
+        let rest = free > gap + 1.0;
+        if !rest && let Some(i) = (0..pieces.len()).rfind(|i| !out[*i] && pieces[*i].grows > 0.0) {
+            highs[i] += free;
+        }
         let mut gone: Vec<usize> = (0..pieces.len()).filter(|i| out[*i] && pieces[*i].body.is_some() && pieces[*i].slot != "help").collect();
         let many = gone.len().clamp(1, widest);
         let all = tiny && gone.len() > widest;
@@ -297,7 +336,7 @@ impl<'a> Maker<'a> {
                 low = true;
                 foot = kids.len();
             }
-            let h = if p.grows > 0.0 { p.least * less + free * p.grows / grow } else { p.least };
+            let h = highs[i];
             kids.push((p.make)(h).height(Len::Units(h)));
         }
         if all {
@@ -308,11 +347,11 @@ impl<'a> Maker<'a> {
             kids.insert(foot, grid(100.0, many, row_of).gap(12.0));
             foot += 1;
         }
-        if !grows {
+        if !grows || rest {
             kids.insert(foot, space());
         }
         kids.extend(end.map(|e| e.0));
-        column(kids).gap(gap).fill()
+        (column(kids).gap(gap).fill(), room + other)
     }
 
     /// What a plank needs to have its name on one line.
@@ -431,7 +470,7 @@ impl<'a> Maker<'a> {
         // a pick cannot be narrower than its longest name
         let least = parts.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(pick_w(k, self.room).0) } else { None }).fold(0.0, f32::max);
         let fold = if one_board { fold } else { fold.max(((least + 68.0) / s.w).min(0.5)) };
-        let (wl, wr) = (s.w * fold, s.w * (1.0 - fold));
+        let (wl, wr) = ((s.w - GAP) * fold, (s.w - GAP) * (1.0 - fold));
         let (beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() });
         let tiny = s.h < 500.0;
         let (mut left, mut right, mut act): (Vec<Piece>, Vec<Piece>, Option<(Node, f32)>) = Default::default();
@@ -453,19 +492,19 @@ impl<'a> Maker<'a> {
                 names.push(note(&self.page.note).width(if s.side { Len::Fit } else { Len::Fill(1.0) }).spare());
             }
             if !names.is_empty() {
-                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
+                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, most: 46.0, rank: if tiny { 7 } else { 0 } });
             }
         }
         for p in parts {
             let iw = s.inner(if one_board { s.w } else if list_left && !matches!(p.body, Body::People(_)) { wl } else { wr });
-            let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, rank };
+            let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, most: f32::MAX, rank };
             match &p.body {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
                 Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
                     // many parts: signs under each other
                     let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(s.t.min(58.0).max(self.room.finger)))).collect();
                     let n = signs.len() as f32;
-                    left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1));
+                    left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1).most(n * (s.t + 7.0) + 24.0));
                 }
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
@@ -486,13 +525,16 @@ impl<'a> Maker<'a> {
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
-                    right.push(piece(people(x, iw), least, 5.0, 0));
+                    right.push(piece(people(x, iw), least, 5.0, 0).most(all + 20.0));
                 }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_board { s.w } else { wr }), ..*self.room };
-                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0 });
+                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, most: f32::MAX, rank: 0 });
                 }
-                Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0)),
+                Body::Options(o) if p.slot == "main" => {
+                    let all = o.iter().map(|e| entry_h(e, iw, self.room) + 10.0).sum::<f32>() + 24.0;
+                    right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0).most(all));
+                }
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
                     let to_right = table || (p.slot == "rules" && !one_board);
@@ -509,17 +551,17 @@ impl<'a> Maker<'a> {
                     let cut = matches!(&*self.page.kind, "campaign" | "campaigns" | "saves" | "replays" | "loading");
                     let mut pic = *pic;
                     if let (Some(x), true) = (pic, quiet) {
-                        left.push(Piece { slot: "picture", body: None, make: Box::new(move |h| column(vec![mounted(x, false).height(Len::Units(h.min(w * 0.72)))]).align(Align::Stretch, Align::Center)), least: 200.0, grows: 1.0, rank: 1 });
+                        left.push(Piece { slot: "picture", body: None, make: Box::new(move |h| column(vec![mounted(x, false).height(Len::Units(h.min(w * 0.72)))]).align(Align::Stretch, Align::Center)), least: 200.0, grows: 1.0, most: w * 0.72, rank: 1 });
                         pic = None;
                     }
                     let pic = pic.map(|x| mounted(x, cut));
                     let need = text_h(text, w);
                     let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
                     // on the left something may stand below it
-                    let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
+                    let all = title_h(title, w) + need + 24.0 + if pic.is_some() { w * 0.6 + 8.0 } else { 0.0 };
                     let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
                     let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else { 5 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 2.0, most: all, rank: if right_here { 0 } else { 5 } };
                     if right_here { right.push(n) } else { left.push(n) }
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
@@ -530,7 +572,7 @@ impl<'a> Maker<'a> {
                     act = Some(if one_board { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
                 }
                 Body::Items(l) if l.items.len() == 1 && !matches!(p.slot, "main" | "list") && l.items[0].pic.is_some() && l.items[0].progress.is_none() => {
-                    left.push(piece(self.portrait(&l.items[0], s.inner(if one_board { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2));
+                    left.push(piece(self.portrait(&l.items[0], s.inner(if one_board { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2).most(wl * 0.84));
                 }
                 Body::Items(l) if !buttons(l) => {
                     let w = if list_left { s.inner(wl) } else { iw };
@@ -539,7 +581,7 @@ impl<'a> Maker<'a> {
                     let n = if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
-                    let n = piece(n, least, 4.0, rank);
+                    let n = piece(n, least, 4.0, rank).most(if shelved { shelf_h(l, w, self.room.finger) } else { lines_h(l, w, self.room.finger) });
                     if list_left || one_board { left.push(n) } else { right.push(n) }
                 }
                 Body::Items(l) if l.items.is_empty() => {}
@@ -551,7 +593,7 @@ impl<'a> Maker<'a> {
                     // more than there is room for can be moved
                     let least = if main { h.min(s.h * 0.55) } else { h };
                     let make = Box::new(move |room| if room + 1.0 < h { scroll(id(p.slot).at(1), n.pad(4.0, 4.0)) } else { n });
-                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: if least < h { 3.0 } else { 0.0 }, rank: if main { 0 } else { 4 } };
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: if least < h { 3.0 } else { 0.0 }, most: h + 8.0, rank: if main { 0 } else { 4 } };
                     if to_right { right.push(n) } else { left.push(n) }
                 }
             }
@@ -575,7 +617,7 @@ impl<'a> Maker<'a> {
         if !hints.is_empty() {
             let least = hints.len() as f32 * 50.0 - 6.0;
             let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).height(Len::Units(44.0))).collect()).gap(6.0);
-            left.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9 });
+            left.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, most: least, rank: 9 });
         }
         // tools stand above the list they belong to, everything else below
         let place = |p: &Piece| match (p.slot, p.body) {
@@ -592,12 +634,12 @@ impl<'a> Maker<'a> {
         };
         left.sort_by_key(place);
         right.sort_by_key(|p| (p.grows == 0.0) as i32);
-        let h = s.h - 60.0;
+        let h = s.h - EDGE;
         if one_board {
             left.extend(right);
             left.sort_by_key(place);
             // here the main thing comes first
-            let pages = board(false, self.single(left, h, act));
+            let pages = board(false, self.fill(left, h, s.inner(s.w), act), s.w);
             return standing(&s, pages, beam);
         }
         // nothing for the right board: what is on the left goes there
@@ -605,10 +647,19 @@ impl<'a> Maker<'a> {
             let n = left.iter().position(|p| p.grows > 0.0);
             right.extend(n.map(|n| left.remove(n)));
         }
-        // Parts, not shares: a wide list must not push the other board aside.
-        let l = board(false, self.fill(left, h, s.inner(wl), None)).width(Len::Part(fold)).tall();
-        let r = board(!settings && !own, self.fill(right, h, s.inner(wr), act)).width(Len::Part(1.0 - fold)).tall();
-        standing(&s, row(vec![l, r]).gap(26.0), beam)
+        // hardly anything for the left one: a single board, and more of the room
+        let bare = left.iter().all(|p| p.body.is_none());
+        if bare {
+            left.append(&mut right);
+            left.sort_by_key(place);
+            std::mem::swap(&mut left, &mut right);
+        }
+        let mut boards = Vec::new();
+        if !bare {
+            boards.push(board(false, self.fill(left, h, s.inner(wl), None), wl));
+        }
+        boards.push(board(!settings && !own, self.fill(right, h, s.inner(wr), act), wr));
+        standing(&s, row(boards).gap(GAP).align(Align::Start, Align::Start), beam)
     }
 
     /// The first button of a page on a single board, and how wide and high it
@@ -651,10 +702,6 @@ impl<'a> Maker<'a> {
         }
         let act = self.act().and_then(|a| a.1.items.first());
         act.map(|i| plank(i, 320.0).width(Len::Units((wide(&i.name, 40.0) + 100.0).min(320.0)))).into_iter().collect()
-    }
-
-    fn single(&self, pieces: Vec<Piece<'a>>, h: f32, act: Option<(Node, f32)>) -> Node {
-        self.fill(pieces, h, self.stand.inner(self.stand.w), act)
     }
 }
 

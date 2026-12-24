@@ -90,8 +90,7 @@ def shell(walls="lime", floor_="boards", window=(BACK - 126, BACK - 60), foot=Tr
     k = (0, 0, 0, 0)
     if hole:
         a, b = wall(hole[0], hole[3]), wall(hole[2], hole[1])
-        k = (a.x, a.z, b.x, b.z)
-    inside = lambda x, z: hole and k[0] < x < k[2] and k[1] < z < k[3]
+        k = (a.x, Z0 + 6 if a.z - Z0 < 16 else a.z, b.x, b.z)   # a door stands on the floor
     parts = [(X0 - 8, X1 + 8, Z0, TOP + 40)] if not hole else [(X0 - 8, k[0], Z0, TOP + 40), (k[2], X1 + 8, Z0, TOP + 40), (k[0], k[2], Z0, k[1]), (k[0], k[2], k[3], TOP + 40)]
     for x0, x1, z0, z1 in parts:
         if x1 - x0 > 1 and z1 - z0 > 1:
@@ -100,7 +99,10 @@ def shell(walls="lime", floor_="boards", window=(BACK - 126, BACK - 60), foot=Tr
             else:
                 core("dark", x0, BACK + 3, x1, BACK + 6, z0, z1)
     if walls == "stone":
-        ashlar("stone", (X0, BACK), (X1, BACK), Z0, TOP + 40, high * 1.2, high * 2.4, 6, lambda q, z: inside(X0 + q, z + 4) or inside(X0 + q, z - 4), stones, bevel=1.4, out=2)
+        # whole courses above an opening, and stones of their own on each side of it
+        for x0, x1, z0, z1 in [(X0, X1, k[3], TOP + 40), (X0, k[0], Z0, k[3]), (k[2], X1, Z0, k[3]), (k[0], k[2], Z0, k[1] - 6)] if hole else [(X0, X1, Z0, TOP + 40)]:
+            if x1 - x0 > 3 and z1 - z0 > 3:
+                ashlar("stone", (x0, BACK), (x1, BACK), z0, z1, high * 1.2, high * 2.4, 6, None, stones, bevel=1.4, out=2)
     elif walls == "boards":
         n = 46
         for i in range(n):

@@ -55,13 +55,17 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
         Board::Large => (Plate::Main, true, 66.0, 16.0, 32.0),
         Board::Small => (Plate::Tab, false, 48.0, 4.0, 16.0),
-        Board::Dark => (Plate::Page, true, 38.0, 14.0, 11.0),
+        Board::Dark => (Plate::Bubble, false, 40.0, 14.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
     b.h = Len::Units(high.max(finger));
     (b.key, b.hold, b.first, b.off) = (i.key, i.hold, i.first, i.locked);
-    let b = skin::led(b.help(if i.help.is_empty() { &i.note } else { &i.help }), l);
-    let post = || picture("village.post", 9.0, legs).height(Len::Units(legs));
+    // what the first one does stands on it
+    if w != Board::Gold {
+        b = b.help(if i.help.is_empty() { &i.note } else { &i.help });
+    }
+    let b = skin::led(b, l);
+    let post = || picture("village.post", 11.0, legs).height(Len::Units(legs));
     let far = if w == Board::Gold { 46.0 } else { 26.0 };
     let posts = row(vec![post(), post()]).align(Align::Start, Align::Between).pad(far, 0.0).height(Len::Units(legs));
     column(vec![b, posts]).gap(0.0)

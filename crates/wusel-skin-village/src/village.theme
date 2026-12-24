@@ -167,19 +167,13 @@ field.note = d9c49a
 field.pad_x = 18
 # the name of a page, and what is said in passing
 bubble.picture = village.small-dark
+bubble.picture_focus = village.small-red
+bubble.picture_down = village.small-red
 bubble.edge = 50
 bubble.edge_scale = 0.5
 bubble.shadow = 14
 bubble.ink = fff3d6
 bubble.note = e2d3ae
-# (a board of the start page that is only also there)
-page.fill = 00000000
-page.picture_focus = village.small-red
-page.picture_chosen = village.small-dark
-page.picture_down = village.small-red
-page.edge = 50
-page.edge_scale = 0.5
-page.shadow = 14
 groove.fill = 3a2412
 groove.radius = 99
 level.fill = 4f7a35

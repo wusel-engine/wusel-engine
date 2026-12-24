@@ -200,24 +200,48 @@ fn with_letters(n: Node, l: &Items, finger: f32) -> Node {
     stack(vec![strip, n]).fill()
 }
 
+/// How many cards stand beside each other on a shelf `w` wide, and how wide
+/// each of them is.
+fn shelved(l: &Items, w: f32, finger: f32) -> (f32, f32) {
+    // beside the bar and the letters
+    let w = w + 12.0 - 20.0 - if l.sorted { finger.max(48.0) } else { 0.0 };
+    let n = (w / 212.0).floor().max(1.0);
+    (n, w / n - 12.0)
+}
+
+/// How high a shelf with all its cards is.
+pub fn shelf_h(l: &Items, w: f32, finger: f32) -> f32 {
+    let (n, one) = shelved(l, w, finger);
+    (l.items.len() as f32 / n).ceil() * ((one - 1.0) * 0.92 + 12.0) + 14.0
+}
+
 /// Cards beside each other, `w` wide.
 pub fn shelf(l: &Items, w: f32, told: bool, finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    // beside the bar and the letters
-    let w = w + 12.0 - 20.0 - if l.sorted { finger.max(48.0) } else { 0.0 };
-    let one = w / (w / 212.0).floor().max(1.0) - 12.0;
+    let one = shelved(l, w, finger).1;
     let least = one - 1.0;
     let n = cards(l.id, items.len(), least, least * 0.92, move |i| card(&items[i], chosen == Some(i), told, one));
     with_letters(named(n.gap(12.0), l), l, finger)
 }
 
-/// A list `w` wide.
-pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
-    let (items, chosen) = (l.items.clone(), l.chosen);
+/// What a line of a list `w` wide has for itself, and how high it is.
+fn line_size(l: &Items, w: f32, finger: f32) -> (f32, f32) {
     // two lines of text need more room
     let w = if l.sorted { w - finger.max(48.0) } else { w } - 28.0;
     let high = l.items.iter().take(200).any(|i| below(i) || lines_of(&i.name, 28.0, words_room(i, w)) > 1);
-    with_letters(named(rows(l.id, items.len(), if high { 82.0 } else { 62.0 }, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
+    (w, if high { 82.0 } else { 62.0 })
+}
+
+/// How high a list with all its lines is.
+pub fn lines_h(l: &Items, w: f32, finger: f32) -> f32 {
+    l.items.len() as f32 * (line_size(l, w, finger).1.max(finger) + 6.0) + 14.0
+}
+
+/// A list `w` wide.
+pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
+    let (items, chosen) = (l.items.clone(), l.chosen);
+    let (w, high) = line_size(l, w, finger);
+    with_letters(named(rows(l.id, items.len(), high, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
 }
 
 /// One of a few, with its name before it, or `above` it.

@@ -12,7 +12,7 @@ use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_ui::{node::id, screen::Screen};
 
 const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
-const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
     KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people"].contains(k))).collect()
