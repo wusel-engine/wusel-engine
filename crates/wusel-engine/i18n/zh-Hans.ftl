@@ -364,6 +364,8 @@ game-lacks-exe = 缺少文件 S4_Main.exe：其中有文字和按钮的名称。
 # in the name of a new savegame, after that of the map
 save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $year }/{ $month }/{ $day }
 opt-menu = 主菜单
 opt-menu-desc = 所有游戏共用的菜单，有多种风格，也可以使用《工人物语4》的原版菜单。使用原版菜单时只能启动《工人物语4》。
 opt-menu-living = 活地图

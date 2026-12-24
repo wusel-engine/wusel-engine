@@ -245,7 +245,7 @@ fn short() -> Vec<(String, Vec<String>)> {
 }
 
 fn news() -> Vec<News> {
-    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "2026-12-24".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
     let mut all = vec![
         of("0.3.0", true, &["One menu for all games.", "Campaigns of all games next to each other."]),

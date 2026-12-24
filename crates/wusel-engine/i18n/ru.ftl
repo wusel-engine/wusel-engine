@@ -366,6 +366,8 @@ game-lacks-exe = Не хватает файла S4_Main.exe: в нём назв�
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = янв фев мар апр мая июн июл авг сен окт ноя дек
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $day }.{ $month }.{ $year }
 opt-menu = Главное меню
 opt-menu-desc = Меню для всех игр в одном из нескольких стилей или оригинальное меню The Settlers IV. С оригинальным меню можно запустить только The Settlers IV.
 opt-menu-living = Живая карта

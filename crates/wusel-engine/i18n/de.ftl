@@ -364,6 +364,8 @@ game-lacks-exe = Die Datei S4_Main.exe fehlt: Darin stehen die Namen von Texten 
 # in the name of a new savegame, after that of the map
 save-date = { $day }. { $month } { $time }
 save-months = Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
+# a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
+date-day = { $day }.{ $month }.{ $year }
 opt-menu = Hauptmenü
 opt-menu-desc = Das Menü für alle Spiele in einem von mehreren Stilen oder das Original-Menü von Siedler IV. Mit dem Original-Menü lässt sich nur Siedler IV starten.
 opt-menu-living = Lebendige Karte
