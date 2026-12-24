@@ -414,7 +414,8 @@ impl Ui {
                 let ornament = || tables::ornament(abbr).and_then(|name| building(&name));
                 if let Some(v) = listed.iter().find_map(|name| building(name)).or_else(ornament) {
                     match folk::own_building(tribe, v as u16) {
-                        Some(own) => drop(build_buttons.insert(k.id, own)),
+                        // (the shore turns ports and shipyards, not the player)
+                        Some(own) => drop(build_buttons.insert(k.id, wusel_game::ids::building::plain(own))),
                         None => gone_buttons.push(k.id),
                     }
                 }

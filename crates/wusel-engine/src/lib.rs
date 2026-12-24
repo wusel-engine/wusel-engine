@@ -388,7 +388,7 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                         Some(p) => Some(p),
                         None => near(game, &|c| game.check_build(player, bt, c).is_some()),
                     };
-                    p.and_then(|p| Some((game.place_finished_building(player, bt, p)?, p)))
+                    p.and_then(|p| Some((game.place_finished_building(player, game.facing(player, bt, p), p)?, p)))
                 }
             }
             "s" => {
@@ -572,12 +572,13 @@ fn demo_builds(scene: &mut Scene, names: &[String]) {
             log::warn!("unknown building {name}");
             continue;
         }
+        let btype = wusel_game::ids::building::plain(btype as u16);
         let start = game.players[0].start;
         let spot = wusel_game::grid::Spiral::get()
             .up_to(30)
             .iter()
             .map(|e| start.offset(e.dx as i32, e.dy as i32))
-            .find(|&p| game.check_build(1, btype as u16, p).is_some());
+            .find(|&p| game.check_build(1, btype, p).is_some());
         if let Some(at) = spot {
             log::info!("building {name} at {at:?}");
             // apply immediately so the next placement sees this one
@@ -585,7 +586,7 @@ fn demo_builds(scene: &mut Scene, names: &[String]) {
                 1,
                 &Command::Build {
                     player: 1,
-                    btype: btype as u16,
+                    btype,
                     at,
                 },
             );
