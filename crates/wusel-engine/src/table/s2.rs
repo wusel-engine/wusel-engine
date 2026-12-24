@@ -295,6 +295,10 @@ impl Table for Screen {
         self.table.keep_to(area);
     }
 
+    fn read_keys(&mut self) {
+        self.table.set_controls(crate::home::controls::read());
+    }
+
     fn attach(&mut self, music: bool, others: bool) {
         let mut speaker = Speaker::new(Levels::default());
         let game = heard(self.game);

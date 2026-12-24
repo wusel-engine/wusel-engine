@@ -102,6 +102,8 @@ pub trait Table {
     /// and tests.) `others`: people at this screen play another game, so the
     /// client hands out the devices ([`Table::hand_out`]).
     fn attach(&mut self, _music: bool, _others: bool) {}
+    /// The keys as they were changed; [`Self::attach`] does it, too.
+    fn read_keys(&mut self) {}
     /// For tests that press buttons.
     fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
         None
@@ -381,6 +383,11 @@ impl Play {
 
     pub fn hand_out(&mut self, seat: usize, device: &str) {
         self.table.hand_out(seat, device);
+    }
+
+    /// For pictures without a window.
+    pub fn read_keys(&mut self) {
+        self.table.read_keys();
     }
 
     pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {

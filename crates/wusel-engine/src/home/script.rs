@@ -220,6 +220,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let on = if table::wanted(&b.session, &b.seats) {
                     let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
                     t.mission = b.mission.map(|m| (m.campaign, m.id));
+                    t.read_keys();
                     let end = Instant::now() + Duration::from_secs_f32(seconds);
                     let mut hashes = Hashes::default();
                     while Instant::now() < end {

@@ -205,6 +205,10 @@ impl Table for Screen {
         self.table.keep_to(area);
     }
 
+    fn read_keys(&mut self) {
+        self.table.set_controls(crate::home::controls::read());
+    }
+
     fn attach(&mut self, music: bool, others: bool) {
         if let Ok(own) = files::widelands() {
             let files = own.files.clone();
