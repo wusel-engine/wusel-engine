@@ -240,7 +240,7 @@ pub fn set_active(p: Preset) {
 /// What one key changes, to other pictures and back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pictures {
-    /// The land and its people in Settlers I, II and III.
+    /// The land and its people in Settlers I, II and III and in Widelands.
     Lands,
     /// The HD graphics of Settlers IV,
     Fine,
@@ -254,7 +254,18 @@ const PICTURES: [Pictures; 3] = [Pictures::Lands, Pictures::Fine, Pictures::Trib
 const LANDS: [&str; 5] = ["look_buildings", "look_settlers", "look_goods", "look_nature", "look_ground"];
 
 /// Who shows a people, whatever its game shows otherwise.
-const PEOPLES: [&str; 5] = ["look_first", "look_romans", "look_vikings", "look_japanese", "look_nubians"];
+const PEOPLES: [&str; 10] = [
+    "look_first",
+    "look_romans",
+    "look_vikings",
+    "look_japanese",
+    "look_nubians",
+    "look_barbarians",
+    "look_empire",
+    "look_atlanteans",
+    "look_frisians",
+    "look_amazons",
+];
 
 impl Pictures {
     /// Its options.
@@ -672,6 +683,23 @@ mod tests {
         assert_eq!(walk(&three, 4), [[0, 0, 0], [1, 1, 0], [2, 2, 0], [0, 0, 0]]);
         // what cannot be shown here is no step: Settlers II, or somebody of Settlers I
         assert_eq!(walk(&[("look_ground", 3), ("look_first", 1)], 3), [[1, 1, 0], [2, 2, 0], [0, 0, 0]]);
+    }
+
+    /// Widelands begins with Settlers II, which is most like it.
+    #[test]
+    fn widelands_goes_through_all_three() {
+        let stage = Stage { kind: Pictures::Lands, game: Game::Widelands, there: &[3, 2, 1] };
+        let mut preset = Preset::own("Mine", 2);
+        // (somebody of Settlers II plays no part here)
+        preset.set(find("look_nubians").unwrap(), 7);
+        let walk = |preset: &Preset| -> Vec<Shown> {
+            let mut a = Active { preset: preset.clone(), session: None, campaign: None, shown: Default::default() };
+            (0..5).map(|_| *a.shown[0].insert(stage.next(&a))).collect()
+        };
+        let [two, three, four] = [3, 2, 1].map(Shown::Game);
+        assert_eq!(walk(&preset), [two, three, four, Shown::Originals, two]);
+        preset.set(find("look_frisians").unwrap(), 11);
+        assert_eq!(walk(&preset), [Shown::Originals, two, three, four, Shown::Others]);
     }
 
     #[test]

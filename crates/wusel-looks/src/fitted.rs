@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A look worn by others than it was made for: by another nation, or on the land of Settlers I,
-//! whose fields are smaller and whose ground has other numbers.
+//! A look worn by others than it was made for: by another nation, or on the land of another game:
+//! the fields of Settlers I are smaller and its ground has other numbers, those of Widelands are
+//! larger.
 
 use std::sync::Arc;
+use wusel_drawings::wares::Ware;
 use wusel_formats_s1::content::object;
 use wusel_formats_s2::content::{Building, Good, MapPicture, Nation, map};
 use wusel_view_s2::look::{
@@ -14,6 +16,8 @@ use wusel_view_s2::look::{
 /// How large things are on other land than that of Settlers II.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sizes {
+    /// The numbers of the ground are those of Settlers I.
+    pub first_ground: bool,
     pub buildings: f32,
     /// The castle, which is larger there beside the other houses.
     pub castle: f32,
@@ -26,7 +30,14 @@ pub struct Sizes {
 impl Sizes {
     /// On the land of Settlers I a field is 32 land pixels wide and 20 high, not 56 and 28. Its
     /// own trees and huts are about half as large as those of the others, its people a bit more.
-    pub const FIRST: Self = Self { buildings: 0.6, castle: 0.76, people: 0.66, nature: 0.5, ground: 0.6 };
+    pub const FIRST: Self = Self { first_ground: true, buildings: 0.6, castle: 0.76, people: 0.66, nature: 0.5, ground: 0.6 };
+
+    /// On the land of Widelands a field is 64 land pixels wide and 32 high: everything is larger
+    /// by as much. Only the ground is painted as large as there.
+    pub const WIDELANDS: Self = {
+        let more = 8.0 / 7.0;
+        Self { first_ground: false, buildings: more, castle: more, people: more, nature: more, ground: 1.0 }
+    };
 }
 
 /// For each kind of ground of Settlers I the one of Settlers II that is most like it: four
@@ -61,7 +72,7 @@ pub struct Fitted {
     look: Arc<dyn Look>,
     /// Who everybody is.
     nation: Option<Nation>,
-    /// On the land of Settlers I.
+    /// On the land of another game.
     sizes: Option<Sizes>,
 }
 
@@ -156,6 +167,10 @@ impl Look for Fitted {
         self.door_at(kind, self.look.door(kind, self.who(nation)))
     }
 
+    fn has_own(&self, what: &BuildingInfo) -> bool {
+        self.look.has_own(&self.building_info(what))
+    }
+
     fn door_of(&self, what: &BuildingInfo) -> Door {
         self.door_at(what.kind, self.look.door_of(&self.building_info(what)))
     }
@@ -199,6 +214,10 @@ impl Look for Fitted {
         sized(out, self.size(|s| s.people), |out| self.look.good(good, place, out))
     }
 
+    fn foreign_good(&self, ware: Ware, place: GoodPlace, out: &mut Parts) -> bool {
+        sized(out, self.size(|s| s.people), |out| self.look.foreign_good(ware, place, out))
+    }
+
     fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
         let what = match what {
             NatureInfo::Decoration(MapPicture::First(object)) => match like_first(*object) {
@@ -221,8 +240,8 @@ impl Look for Fitted {
     fn ground(&self) -> Option<Ground> {
         let ground = self.look.ground()?;
         Some(match &self.sizes {
-            Some(sizes) => first_ground(ground, sizes.ground),
-            None => ground,
+            Some(sizes) if sizes.first_ground => first_ground(ground, sizes.ground),
+            _ => ground,
         })
     }
 }
@@ -252,6 +271,10 @@ mod tests {
         fn door(&self, _: Building, _: Nation) -> Door {
             Door::At([10.0, 20.0])
         }
+
+        fn has_own(&self, what: &BuildingInfo) -> bool {
+            what.nation == Nation::Romans
+        }
     }
 
     #[test]
@@ -266,6 +289,7 @@ mod tests {
         };
         let romans = Fitted::new(Arc::new(Plain), Some(Nation::Romans), None);
         assert_eq!((draw(&Plain).picture.0, draw(&romans).picture.0), (1, 0));
+        assert_eq!((Plain.has_own(&what), romans.has_own(&what)), (false, true));
         assert_eq!(draw(&romans).scale, 0.5);
         let small = Fitted::new(Arc::new(Plain), None, Some(sizes));
         let part = draw(&small);
