@@ -555,7 +555,23 @@ pub fn session_rules(m: &Match) -> Vec<(String, i32)> {
             r.1 = v;
         }
     }
+    // (guests who come later have to know it before they read the match)
+    if m.s4().is_some_and(|g| !g.rules().multiplayer) {
+        all.push((wusel_net::lockstep::VALUES_ALONE.into(), 1));
+    }
     all
+}
+
+/// A match with this among its options goes on from a replay.
+const PLAYS_ON: &str = "plays-on";
+
+/// The same for one that goes on from a replay: everybody has to know that it counts for nothing.
+pub fn session_rules_again(m: &Match) -> Vec<(String, i32)> {
+    session_rules(m).into_iter().chain([(PLAYS_ON.into(), 1)]).collect()
+}
+
+pub fn is_again(options: Option<&[(String, i32)]>) -> bool {
+    options.is_some_and(|o| o.iter().any(|(key, on)| key == PLAYS_ON && *on != 0))
 }
 
 /// A network game starts with the host's rules (`None`: it ended); unknown

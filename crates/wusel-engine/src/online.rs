@@ -139,8 +139,8 @@ pub trait Online: Send + Sync {
     /// Open a lobby for `map`.
     fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)>;
     /// Open a room for a replay that people watch together; `setup` has the settlements of its
-    /// match and this player as the only person. The host gives the replay to everybody through
-    /// the link, as in a match.
+    /// match and the people at this screen. The host gives the replay to everybody through the
+    /// link, as in a match, and all may play on from it: then the link stays, and the match has it.
     fn host_show(&self, _setup: Setup, _vis: HostVis) -> Result<HostLobby<DynLink>> {
         bail!("{}", tr!("show-not-here"))
     }
@@ -152,8 +152,6 @@ pub trait Online: Send + Sync {
     fn join(&self, code: &str, book: Rulebook) -> Result<(Session, u32)>;
     /// Host a saved network game again: its players get their seats back.
     fn host_resume(&self, path: &Path, book: Rulebook) -> Result<(Session, u32)>;
-    /// Play on from a replay with players who join.
-    fn host_replay(&self, r: crate::replay::Resumed) -> Result<(Session, u32)>;
     /// Watch a running game.
     fn spectate(&self, _target: &Target) -> Result<(Session, u32)> {
         bail!("watching games is not available here")
@@ -483,6 +481,18 @@ pub fn rulebook(multiplayer: bool) -> Result<Rulebook> {
     match wusel_formats::install::find() {
         Some(data) => Ok(Arc::new(Rules::load(&data, multiplayer)?).into()),
         None => Ok(Rulebook::default()),
+    }
+}
+
+/// A guest's match may need other values of Settlers IV than network games have: a mission, or one
+/// that goes on from a replay.
+pub fn fit_rules(g: &mut GuestSession<DynLink>) {
+    if g.needs_values_alone() == g.single_player_rules || wusel_formats::install::find().is_none() {
+        return;
+    }
+    match rulebook(!g.needs_values_alone()) {
+        Ok(book) => g.set_rules(book),
+        Err(e) => log::warn!("rules: {e:#}"),
     }
 }
 

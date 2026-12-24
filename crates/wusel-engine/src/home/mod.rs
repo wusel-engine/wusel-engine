@@ -17,6 +17,7 @@ mod generator;
 mod ground;
 pub(crate) mod leave;
 mod library;
+mod matching;
 pub(crate) mod over;
 mod pictures;
 mod places;
@@ -83,6 +84,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
+    /// Out of the match, back to the replay from which it goes on.
+    ToReplay,
     /// Show the system's window for folders, for this game (empty: any).
     ChooseFolder(String),
     /// Put the system's pointer there.
@@ -262,6 +265,8 @@ fn fonts() -> Fonts {
 struct Look {
     chosen: i32,
     unit: f32,
+    /// It is that of a game, whatever the menu looks like.
+    fixed: bool,
     /// Whose masons built it, for the look that follows the tribe.
     folk: &'static str,
     skin: Rc<dyn Skin>,
@@ -278,6 +283,14 @@ fn folk() -> &'static str {
 }
 
 impl Look {
+    /// That of the game below, or that of the menu where its pictures are missing.
+    fn over(game: GameId, unit: f32) -> Self {
+        match matching::skin(game) {
+            Some(skin) => Self { chosen: options::value("menu"), unit, fixed: true, folk: folk(), skin },
+            None => Self::new(unit),
+        }
+    }
+
     fn skin(chosen: i32, unit: f32) -> Rc<dyn Skin> {
         match chosen {
             1 => Rc::new(Living::new()),
@@ -298,11 +311,14 @@ impl Look {
     }
 
     fn of(chosen: i32, unit: f32) -> Self {
-        Self { chosen, unit, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
+        Self { chosen, unit, fixed: false, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
+        if self.fixed {
+            return false;
+        }
         let chosen = options::value("menu");
         (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
@@ -605,10 +621,10 @@ impl Home {
         }
     }
 
-    /// Play on from a replay, with players who join.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) {
-        let begun = self.rooms.host_replay(r);
-        self.connecting(begun);
+    /// The host of a match has gone back to a replay that is not here yet.
+    pub fn wait_for(&mut self, room: Room) {
+        self.rooms.room = Some(room);
+        self.news(News::Opened);
     }
 
     pub fn audio_mut(&mut self) -> Option<&mut audio::Audio> {

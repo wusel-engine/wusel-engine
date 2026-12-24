@@ -1375,7 +1375,7 @@ impl Scene {
         let player = self.own_player();
         let known = || self.session.player_names().remove(&player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
-        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], memory: Vec::new(), mission: None }
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], again: self.session.is_again(), ..Default::default() }
     }
 
     /// Write a savegame of a match that is played alone.
@@ -1546,10 +1546,17 @@ impl Scene {
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
-    /// sight, centred on their settlement.
+    /// sight, centred on their settlement. The panels are theirs, and stay so with the whole map.
     pub fn set_view(&mut self, view: u8) {
         self.shown_view = view;
-        self.player = view.max(1);
+        if view > 0 && view != self.player {
+            self.player = view;
+            self.clear_selection();
+            self.converting.clear();
+            self.ui.forget_player();
+            self.dress();
+        }
+        self.player = self.player.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
         self.looked = None;

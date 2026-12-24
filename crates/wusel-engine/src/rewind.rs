@@ -5,10 +5,11 @@
 //! ([`crate::home::playback`]) says about it and does with it, in all games.
 
 use crate::home::playback::Timeline;
+use crate::moments::Moments;
 use crate::replay::{Control, Step, clock};
 use crate::session::Session;
 use wusel_input::action::{Action, Context};
-use wusel_match::Match;
+use wusel_match::{GameId, Match};
 use wusel_match::ai::Crew;
 use wusel_net::show::{Live, Past, Way};
 
@@ -25,13 +26,15 @@ pub struct Turn {
     ways: bool,
     /// So many ticks that nobody has played yet are to pass at once.
     pub ahead: u32,
+    /// Where the player has fought and lost: somebody may want to go there.
+    moments: Moments,
 }
 
 impl Turn {
     pub fn new(game: &Match, crew: &Crew) -> Turn {
         // (half of what the machine has is what a match may take)
         let room = (wusel_map::memory::here() as usize / 16).clamp(LEAST, MOST);
-        Turn { past: Past::new(game, crew, room << 20), open: false, ways: false, ahead: 0 }
+        Turn { past: Past::new(game, crew, room << 20), open: false, ways: false, ahead: 0, moments: Moments::default() }
     }
 }
 
@@ -39,6 +42,8 @@ impl Turn {
 pub struct Hand<'a> {
     turn: &'a mut Turn,
     live: Live<'a>,
+    /// Who sits here.
+    me: u8,
     paused: &'a mut bool,
 }
 
@@ -59,12 +64,6 @@ impl Hand<'_> {
     /// The tick somebody looks at, or that is played.
     fn at(&self) -> u32 {
         if self.turn.past.is_back() { self.turn.past.goal() } else { self.live.game.tick() }
-    }
-
-    /// The time of the match, exactly where it stands still.
-    fn time_of(&self, tick: u32) -> String {
-        let whole = clock(self.seconds(tick));
-        if *self.paused { format!("{whole}.{}", u64::from(tick) * u64::from(self.tick_ms()) / 100 % 10) } else { whole }
     }
 
     fn by(&mut self, step: Step, forth: bool) {
@@ -92,7 +91,7 @@ impl Session {
         let Session::Local { game, crew, past, .. } = self else { return };
         let taught = game.s4().is_some_and(|g| g.script.setup.tutorial);
         if crate::options::on("turn_back") && !taught {
-            past.get_or_insert_with(|| Box::new(Turn::new(game, crew)));
+            past.get_or_insert_with(|| Box::new(Turn::new(game, crew))).moments.tend(game);
         } else if past.as_ref().is_some_and(|t| !t.past.is_back()) {
             *past = None;
         }
@@ -103,8 +102,8 @@ impl Session {
     pub fn timeline<'a>(&'a mut self, paused: &'a mut bool) -> Option<Box<dyn Timeline + 'a>> {
         match self {
             Session::Replay(v) => Some(Box::new(crate::home::playback::Watched(v))),
-            Session::Local { game, crew, pending, past: Some(turn), .. } => {
-                Some(Box::new(Hand { turn, live: Live { game, crew, pending }, paused }))
+            Session::Local { game, crew, pending, me, past: Some(turn), .. } => {
+                Some(Box::new(Hand { turn, live: Live { game, crew, pending }, me: *me, paused }))
             }
             _ => None,
         }
@@ -155,7 +154,9 @@ impl Session {
     /// was, and what it is now.
     pub fn take_turned(&mut self) -> Option<(u32, std::sync::Arc<wusel_net::show::Film>)> {
         let Session::Local { past: Some(turn), .. } = self else { return None };
-        turn.past.take_turned().map(|tick| (tick, turn.past.film().clone()))
+        let tick = turn.past.take_turned()?;
+        turn.moments = Moments::default();
+        Some((tick, turn.past.film().clone()))
     }
 }
 
@@ -164,12 +165,29 @@ impl Timeline for Hand<'_> {
         &[Context::Past]
     }
 
-    /// While the match stands still there is a button for it.
-    fn is_shown(&self) -> bool {
-        self.turn.open || *self.paused
+    fn game(&self, _: Option<GameId>) -> GameId {
+        self.live.game.game_of(self.me)
     }
 
-    fn rests(&self) -> bool {
+    fn is_open(&self) -> bool {
+        self.turn.open
+    }
+
+    fn open(&mut self) {
+        self.turn.open = true;
+    }
+
+    /// While the match stands still there is a button for it.
+    fn has_handle(&self) -> bool {
+        *self.paused
+    }
+
+    /// (Whoever looks back has to see that they do.)
+    fn stays(&self) -> bool {
+        *self.paused || self.turn.past.is_back()
+    }
+
+    fn stands(&self) -> bool {
         *self.paused
     }
 
@@ -178,43 +196,51 @@ impl Timeline for Hand<'_> {
         (self.seconds(self.at().saturating_sub(start)), self.seconds(end.max(self.at()) - start))
     }
 
-    fn status(&self) -> String {
-        if !self.turn.open {
-            return String::new();
+    /// The time of the match, exactly where it stands still.
+    fn passed(&self, at: u64) -> String {
+        let (start, tick) = (self.turn.past.span().0, self.at());
+        if at != self.time().0 {
+            return clock(self.seconds(start) + at);
         }
+        let whole = clock(self.seconds(tick));
+        if *self.paused { format!("{whole}.{}", u64::from(tick) * u64::from(self.tick_ms()) / 100 % 10) } else { whole }
+    }
+
+    fn rest(&self) -> String {
         let (_, end) = self.turn.past.span();
-        let now = self.time_of(self.at());
-        if !self.turn.past.is_back() {
-            return tr!("past-now", time = now.as_str());
-        }
-        let length = clock(self.seconds(end));
         match self.turn.past.progress().filter(|p| *p < 100) {
-            Some(percent) => tr!("past-jumps", time = now.as_str(), length = length.as_str(), percent = u32::from(percent)),
-            None => tr!("past-back", time = now.as_str(), length = length.as_str()),
+            _ if !self.turn.past.is_back() => tr!("past-now"),
+            // (it is on its way there)
+            Some(percent) => format!("{} · {percent} %", clock(self.seconds(end))),
+            None => clock(self.seconds(end)),
         }
+    }
+
+    fn about(&self) -> String {
+        tr!("opt-turn-back")
+    }
+
+    /// (What others did to each other nobody has told them.)
+    fn marks(&self) -> Vec<(f32, [u8; 4])> {
+        let from = self.seconds(self.turn.past.span().0);
+        let [r, g, b] = wusel_formats::gfx::player_color(self.live.game.color(self.me).into());
+        let own = self.turn.moments.list().iter().filter(|m| m.player == self.me);
+        own.filter_map(|m| Some((u64::from(m.second).checked_sub(from)? as f32, [r, g, b, 255]))).collect()
     }
 
     fn buttons(&self) -> Vec<Control> {
         use Control::*;
         use Step::*;
-        if !self.turn.open {
-            return vec![Open];
-        }
+        let ways = (self.turn.past.lines().len() > 1).then_some(Ways);
+        let last = if self.turn.past.is_back() { Present } else { Close };
         [(Minute, false), (Ten, false), (Second, false), (Tick, false)]
             .map(|(s, forth)| By(s, forth))
             .into_iter()
             .chain([Pause])
             .chain([(Tick, true), (Second, true), (Ten, true), (Minute, true)].map(|(s, forth)| By(s, forth)))
+            .chain(ways)
+            .chain([last])
             .collect()
-    }
-
-    fn more(&self) -> Vec<Control> {
-        if !self.turn.open {
-            return Vec::new();
-        }
-        let ways = (self.turn.past.lines().len() > 1).then_some(Control::Ways);
-        let last = if self.turn.past.is_back() { Control::Present } else { Control::Close };
-        ways.into_iter().chain([last]).collect()
     }
 
     fn list(&self) -> Vec<Control> {
@@ -234,7 +260,6 @@ impl Timeline for Hand<'_> {
 
     fn label(&self, control: Control) -> String {
         match control {
-            Control::Open => tr!("opt-turn-back"),
             Control::Pause if *self.paused => tr!("replay-play"),
             Control::Pause => tr!("replay-pause"),
             Control::Present => tr!("past-present"),
@@ -251,16 +276,19 @@ impl Timeline for Hand<'_> {
     }
 
     fn note(&self, control: Control) -> String {
-        if self.is_chosen(control) { tr!("past-way-now") } else { String::new() }
+        match control {
+            Control::Ways => self.turn.past.lines().len().to_string(),
+            _ if self.is_chosen(control) => tr!("past-way-now"),
+            _ => String::new(),
+        }
     }
 
     fn news(&self) -> String {
         if self.turn.past.is_back() && self.turn.open { tr!("past-from-here") } else { String::new() }
     }
 
-    fn press(&mut self, control: Control) -> bool {
+    fn press(&mut self, control: Control) {
         match control {
-            Control::Open => self.turn.open = true,
             Control::Pause => {
                 *self.paused ^= true;
                 self.turn.ahead = 0;
@@ -281,7 +309,6 @@ impl Timeline for Hand<'_> {
             Control::Close => (self.turn.open, self.turn.ways) = (false, false),
             _ => {}
         }
-        false
     }
 
     fn of_action(&self, _seat: usize, action: Action) -> Option<Control> {
@@ -296,17 +323,19 @@ impl Timeline for Hand<'_> {
         past.go(live, start.saturating_add(u32::try_from(ticks).unwrap_or(u32::MAX)));
     }
 
-    fn enter(&mut self, _seat: usize) {
+    fn enter(&mut self) {
         self.turn.open = true;
     }
 
-    /// (Whoever looks back still has to see that they do.)
+    fn step_back(&mut self) -> bool {
+        std::mem::take(&mut self.turn.ways)
+    }
+
     fn leave(&mut self) {
-        self.turn.ways = false;
         self.turn.open = self.turn.past.is_back();
     }
 
-    fn is_open(&self) -> bool {
+    fn holds(&self) -> bool {
         self.turn.ways
     }
 }

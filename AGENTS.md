@@ -275,6 +275,13 @@ every `Link`.
   see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
 - `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
   (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- Playing on (`wusel_net::again`, `setup/take.rs`, the engine's `again.rs`): with `Show::from` in the
+  set-up everybody chooses one of the settlements of that moment (`Setup::keeper` says who has it),
+  `Setup::go_on` makes the match, and `HostLobby::start` starts it as any other. The match keeps the
+  room (`again::Room`), so the host can go back to the replay with all who are there then. Whoever
+  watches alone does the same with a set-up of their own, and gets a room only if somebody is still to
+  come. The new recording names the old one (`Header::parent`). Such a match is played by the rules of
+  the replay, and `Session::is_again` says that it counts for nothing, also after saving and loading.
 - A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
   machine, and whoever has watched the one of a match they left cannot go back into it.
 

@@ -331,6 +331,9 @@ impl Screen {
         scene.company = if alone { Vec::new() } else { company.collect() };
         scene.session.keep_past();
         let bar = scene.session.timeline(&mut scene.net.local_paused).is_some().then(|| Playback::new(gpu, format));
+        if let Session::Replay(v) = &mut scene.session {
+            v.sit(seats.iter().take(views.len() + 1).map(|s| s.name.clone()).collect());
+        }
         Ok(Screen { scene, views, beside, bar })
     }
 

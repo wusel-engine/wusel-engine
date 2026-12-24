@@ -243,6 +243,11 @@ impl Shelf {
         }
     }
 
+    /// The match at the last state that is not after `tick`.
+    pub fn match_before(&self, tick: u32, book: &Rulebook) -> Option<Match> {
+        self.before(tick).and_then(|(_, packed)| read(&packed, book).ok())
+    }
+
     pub fn tick_before(&self, tick: u32) -> Option<u32> {
         let s = self.lock();
         let here = s.by_tick.range(..=tick).next_back().map(|(t, _)| *t);

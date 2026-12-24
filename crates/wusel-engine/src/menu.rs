@@ -505,12 +505,10 @@ impl Menu {
         self.begun(r, tr!("mp-watching"));
     }
 
-    /// Play on from a replay with players who join online: host it (in the
-    /// background); the game starts paused until they are in.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) {
-        self.screen = Screen::Join;
-        let r = self.rooms.host_replay(r);
-        self.begun(r, tr!("mp-connecting"));
+    /// The host of a match has gone back to a replay that is not here yet.
+    pub fn wait_for(&mut self, room: crate::rooms::Room) {
+        self.rooms.room = Some(room);
+        self.news(News::Opened);
     }
 
     /// Queue for a ranked 1v1 match (or leave the queue).
