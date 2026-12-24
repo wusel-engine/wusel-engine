@@ -923,6 +923,16 @@ impl<'a> Maker<'a> {
             let n = left.iter().position(|p| p.grows > 0.0);
             right.extend(n.map(|n| left.remove(n)));
         }
+        // what is told about a line stands on the other board if there is no
+        // room beside it: a bubble would lie on something
+        let need = |all: &[Piece]| all.iter().map(|p| p.least + 14.0).sum::<f32>() + 9.0;
+        if s.side
+            && need(&right) + act.as_ref().map_or(0.0, |a| a.1 + 14.0) > h
+            && let Some(n) = right.iter().position(|p| p.slot == "help")
+            && need(&left) + right[n].least + 14.0 <= h
+        {
+            left.push(right.remove(n));
+        }
         // Parts, not shares: a wide list must not push the other board aside.
         // One picture is enough
         let empty = right.is_empty() && act.is_none();
