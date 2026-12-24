@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! War machines: the computer player of the rules never builds one. They wait at the border,
-//! drive with the soldiers when those attack, and shoot at big towers and castles, which cost
-//! soldiers most. Whoever comes into the own land meets them too.
+//! drive with the soldiers when those attack, and shoot at the tower or castle they go for.
+//! Whoever comes into the own land meets them too.
 
 use super::{Body, scale};
 use crate::mind::Aims;
@@ -120,8 +120,8 @@ impl Body {
         }
         let attack = &own.mil.as_ref()?.attack;
         let e = g.entities.get(attack.target).filter(|e| attack.state > 0 && e.alive && e.uid == attack.target_uid && g.enemies(self.player, e.owner))?;
-        let strong = g.entities.building(e.id).is_some_and(|x| matches!(x.btype, bt::BIG_TOWER | bt::CASTLE));
-        Some((strong, e.pos))
+        let tower = g.entities.building(e.id).is_some_and(|x| (bt::SMALL_TOWER..=bt::CASTLE).contains(&x.btype));
+        Some((tower, e.pos))
     }
 
     /// The own tower nearest to a tower of an enemy it knows, or home.
