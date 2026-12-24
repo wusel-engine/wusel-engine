@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Dates and times as the reader's language writes them (`date-day` in `i18n/*.ftl`), the same
+//! in every menu: savegames, replays, releases.
+
+use jiff::{Timestamp, civil, tz::TimeZone};
+
+/// A day: 24.12.2026.
+pub fn day(d: civil::Date) -> String {
+    let month = usize::try_from(d.month()).unwrap_or(1);
+    tr!(
+        "date-day",
+        year = d.year().to_string().as_str(),
+        month = format!("{month:02}").as_str(),
+        name = tr!("save-months").split_whitespace().nth(month - 1).unwrap_or_default(),
+        day = format!("{:02}", d.day()).as_str(),
+        bare = d.day().to_string().as_str()
+    )
+}
+
+/// The same of a day as releases have it (`2026-12-24`); what is none stays as it is.
+pub fn day_of(iso: &str) -> String {
+    iso.parse().map_or_else(|_| iso.into(), day)
+}
+
+/// Day and time of a Unix time, where the player lives: 24.12.2026 20:15.
+pub fn moment(t: i64) -> String {
+    moment_in(t, TimeZone::system())
+}
+
+fn moment_in(t: i64, zone: TimeZone) -> String {
+    let at = Timestamp::from_second(t).unwrap_or_default().to_zoned_datetime(zone);
+    format!("{} {:02}:{:02}", day(at.date()), at.hour(), at.minute())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_people_write_them() {
+        assert_eq!(moment_in(1763550000, TimeZone::UTC), "19 Nov 2025 11:00");
+        assert_eq!(moment_in(1763550000, TimeZone::fixed(jiff::tz::offset(14))), "20 Nov 2025 01:00");
+        assert_eq!((day_of("2026-12-24").as_str(), day_of("2027-01-05").as_str()), ("24 Dec 2026", "5 Jan 2027"));
+        assert_eq!((day_of("").as_str(), day_of("soon").as_str()), ("", "soon"));
+        // (every language says all three, in its own order)
+        for (language, text) in crate::tr::CATALOGS {
+            let line = text.lines().find_map(|l| l.strip_prefix("date-day = ")).expect(language);
+            assert!((line.contains("$day") || line.contains("$bare")) && line.contains("$year") && (line.contains("$month") || line.contains("$name")), "{language}: {line}");
+        }
+    }
+}

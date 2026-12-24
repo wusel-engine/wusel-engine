@@ -10,6 +10,7 @@
 //! * On a land shared with other games the caller brings it along:
 //!   [`State::step_on`], [`State::apply_on`], [`State::with_ground`].
 
+use crate::agreed::Agreed;
 use crate::save_layout;
 use crate::arena::{Arena, BuildingId, MovableId, PartitionId};
 use crate::building::{Building, Part};
@@ -72,6 +73,8 @@ pub struct Options {
     pub stone_mine: bool,
     /// Signs of geologists stay until somebody builds there.
     pub signs_stay: bool,
+    /// What the players agreed on before the match.
+    pub agreed: Agreed,
 }
 
 impl Options {
@@ -83,7 +86,7 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, signs_stay: false }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, signs_stay: false, agreed: Agreed::default() }
     }
 }
 
@@ -152,7 +155,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 5;
+pub const SAVE_VERSION: u16 = 6;
 
 impl State {
     /// A game with a land of its own.
@@ -504,6 +507,7 @@ impl World<'_> {
     fn step(&mut self) {
         self.write_history();
         self.s.now += SLICE;
+        self.peace_turn();
         for task in self.s.timer.next() {
             match task {
                 Task::Movable(id, turn) => self.movable_turn(id, turn),

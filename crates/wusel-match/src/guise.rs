@@ -88,6 +88,7 @@ impl Setup {
             p.guise = guise;
         }
         self.check_guises();
+        self.share_tribes(Some(player));
         self.place(player).is_some_and(|p| p.guise == guise)
     }
 

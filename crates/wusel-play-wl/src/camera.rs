@@ -29,6 +29,12 @@ impl Eye {
         Camera { center: self.center, zoom: self.zoom * k }
     }
 
+    /// The opposite of [`Self::camera`].
+    pub fn put(&mut self, land: &Land, k: f32, camera: Camera) {
+        (self.center, self.zoom) = (camera.center, camera.zoom / k);
+        self.keep(land);
+    }
+
     fn keep(&mut self, land: &Land) {
         let whole = land.extent();
         self.center = [0, 1].map(|i| self.center[i].rem_euclid(whole[i]));

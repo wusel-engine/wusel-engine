@@ -83,6 +83,7 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
+        "leader_for_all",
         "signs_stay",
         "cheats",
         "blow_counts",
@@ -91,6 +92,12 @@ fn shared_or_personal() {
         "more_tribes",
         "open_map",
         "peaceful",
+        // what people agree on before a match
+        "peace_time",
+        "peace_axis",
+        "same_tribes",
+        "allied_ferries",
+        "giving_up",
         "economy_match",
         "goal",
         "goal_time",
@@ -298,6 +305,21 @@ fn texts_in_every_language() {
     }
 }
 
+/// The help of an option is read in passing: one or two sentences. The rest stands behind "Details".
+#[test]
+fn help_is_short() {
+    let english = catalog("en");
+    for lang in LANGUAGES {
+        let texts = catalog(lang);
+        for o in OPTIONS {
+            let (help, more) = (&texts[&o.desc_key()], o.desc_key().replace("-desc", "-more"));
+            let long = help.chars().count();
+            assert!(long <= 220, "{lang}: the help of {} has {long} letters; what goes beyond two short sentences is for {more}", o.key);
+            assert_eq!(texts.contains_key(&more), english.contains_key(&more), "{lang}: {more}");
+        }
+    }
+}
+
 #[test]
 fn search_and_filter() {
     let (en, de) = (catalog("en"), catalog("de"));
@@ -312,7 +334,7 @@ fn search_and_filter() {
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
     let of = |games: &[Game], cat| list(games, cat).map(|o| o.key).collect::<Vec<_>>();
-    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine"]);
+    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine", "endless_fish", "all_mines", "ground_stays"]);
     assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_graphics"));
     assert_eq!(of(&[], None).len(), OPTIONS.len());
 }

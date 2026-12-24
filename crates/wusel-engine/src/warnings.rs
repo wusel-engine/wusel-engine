@@ -111,6 +111,15 @@ pub fn icon(kind: u32) -> u16 {
     }
 }
 
+/// A notice about something the original does not know.
+pub fn own_words(what: Notice) -> Option<String> {
+    match what {
+        Notice::PeaceEnds => Some(tr!("peace-ends")),
+        Notice::PeaceOver => Some(tr!("peace-over")),
+        _ => None,
+    }
+}
+
 /// Name of the text and kind of a notice.
 pub fn line(what: Notice) -> Option<(&'static str, u32)> {
     use wusel_game::vehicle::vt;
@@ -185,6 +194,8 @@ pub fn line(what: Notice) -> Option<(&'static str, u32)> {
             0,
         ),
         Notice::StorageReady => ("AO_STORAGEAREA_READY", 0),
+        // (the game has no words for these: [`own_words`])
+        Notice::PeaceEnds | Notice::PeaceOver => return None,
     })
 }
 

@@ -461,9 +461,9 @@ impl Place {
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
-                if let Some(player) = self.seat.player.filter(|_| !self.over_window(a)) {
+                if !self.over_window(a) {
                     let Point { x, y } = self.node(a.shared);
-                    self.out.push(Out::Signal { player, what: input.action, at: (x, y) });
+                    self.out.push(Out::Signal { seat: self.number, what: input.action, at: (x, y) });
                 }
             }
             Do::NextOfKind | Do::PreviousOfKind if down => self.next_house(a, input.action == Do::PreviousOfKind),
