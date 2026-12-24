@@ -279,7 +279,8 @@ impl Ground {
     }
 
     /// Then which buildings fit; `alone` is from the first function.
-    fn caps_full(&self, p: Pt, real: bool, alone: u8) -> u8 {
+    /// `ports`: the places for ports in order, where there are many nodes to go through.
+    fn caps_full(&self, p: Pt, real: bool, alone: u8, ports: Option<&[Pt]>) -> u8 {
         let door = self.next(p, Dir::SE);
         let door_fine = if real {
             self[door].caps & caps::FLAG != 0 || self.flag(door).is_some()
@@ -315,7 +316,8 @@ impl Ground {
         if slope >= 3 || (fits >= caps::MEDIUM && self.size.rings(p, 2).any(|(q, r)| r == 2 && up(q).abs() >= 3)) {
             fits = caps::SMALL;
         }
-        let port = fits == caps::BIG && self.port_spaces.contains(&p) && !self.docks(p, !real).is_empty();
+        let space = || ports.map_or_else(|| self.port_spaces.contains(&p), |all| all.binary_search_by_key(&(p.y, p.x), |q| (q.y, q.x)).is_ok());
+        let port = fits == caps::BIG && space() && !self.docks(p, !real).is_empty();
         alone | fits | if port { caps::PORT } else { 0 }
     }
 
@@ -400,9 +402,15 @@ impl Ground {
             (n.border, n.caps, n.max_caps) = (border, real, max);
             alone.push(max);
         }
+        // (a large land repeated many times has thousands of places for ports)
+        let ports = (all.len() > 1000).then(|| {
+            let mut all = self.port_spaces.clone();
+            all.sort_unstable_by_key(|q| (q.y, q.x));
+            all
+        });
         for (&p, alone) in all.iter().zip(alone) {
-            let real = self.caps_full(p, true, self[p].caps);
-            let max = self.caps_full(p, false, alone);
+            let real = self.caps_full(p, true, self[p].caps, ports.as_deref());
+            let max = self.caps_full(p, false, alone, ports.as_deref());
             let n = &mut self[p];
             (n.caps, n.max_caps) = (real, max);
         }

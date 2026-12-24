@@ -136,7 +136,7 @@ pub fn wishes(m: &Match, player: u8, level: u8) -> Vec<(String, i32, bool)> {
     let Some(s) = m.wl() else { return Vec::new() };
     let book = Book::new(&s.data, usize::from(s.players[usize::from(player)].tribe));
     let mut memory = Memory::default();
-    let town = Town::look(s, player, &mut memory);
+    let town = Town::look(s, player, &mut memory, None);
     let look = Look { s, player, sees_all: false, book: &book, town: &town, memory: &memory };
     let level = &LEVELS[usize::from(level.max(1) - 1).min(LEVELS.len() - 1)];
     let flows = plan::Flows::new(look, level);
