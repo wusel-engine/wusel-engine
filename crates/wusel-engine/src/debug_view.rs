@@ -4,7 +4,8 @@
 //! take, how much memory the program has, where the random numbers are and whether two machines
 //! still have the same state, and all the rules know about the place under the pointer. It is
 //! there while the option `debug_view` is on; [`KEY`] with Ctrl hides it and brings it back. Its
-//! first line, and [`KEY`] with Shift, lead to the other players ([`crate::look`]).
+//! first line, and [`KEY`] with Shift, lead to the other players ([`crate::look`]); Escape leads
+//! back from them.
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
@@ -88,6 +89,8 @@ impl Under {
 pub struct Looks {
     pub may: bool,
     pub at: Option<u8>,
+    /// They play, so they have a view of their own to come back to.
+    pub plays: bool,
 }
 
 /// What somebody wants of the page.
@@ -97,6 +100,8 @@ pub enum Press {
     Done,
     /// Look at the next player, or at the one before.
     Look { back: bool },
+    /// The own view again.
+    Own,
 }
 
 pub struct DebugView {
@@ -106,6 +111,7 @@ pub struct DebugView {
     title: Option<[f32; 4]>,
     /// The mouse, or this finger, has come down on it.
     pressed: bool,
+    pointer: (f64, f64),
     finger: Option<u64>,
     looks: Looks,
     pane: Option<Pane>,
@@ -124,6 +130,7 @@ impl Default for DebugView {
             held: ModifiersState::empty(),
             title: None,
             pressed: false,
+            pointer: (-1.0, -1.0),
             finger: None,
             looks: Looks::default(),
             pane: None,
@@ -183,11 +190,13 @@ impl DebugView {
         !self.hidden && options::on("debug_view")
     }
 
-    /// Before anybody else gets an event of the window. `at`: where the mouse is.
-    pub fn event(&mut self, event: &WindowEvent, at: (f64, f64)) -> Option<Press> {
-        if let WindowEvent::ModifiersChanged(m) = event {
-            self.held = m.state();
-            return None;
+    /// Before anybody else gets an event of the window.
+    pub fn event(&mut self, event: &WindowEvent) -> Option<Press> {
+        match event {
+            WindowEvent::ModifiersChanged(m) => self.held = m.state(),
+            // (also that of a controller)
+            WindowEvent::CursorMoved { position, .. } => self.pointer = (position.x, position.y),
+            _ => {}
         }
         if !options::on("debug_view") {
             return None;
@@ -198,7 +207,7 @@ impl DebugView {
                 PhysicalKey::Unidentified(_) => None,
             },
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
-                let press = self.press(at)?;
+                let press = self.press(self.pointer)?;
                 self.pressed = true;
                 Some(press)
             }
@@ -220,7 +229,9 @@ impl DebugView {
 
     fn key(&mut self, code: KeyCode) -> Option<Press> {
         let (ctrl, shift) = (self.held.control_key(), self.held.shift_key());
-        if code != KEY {
+        if code == KeyCode::Escape && self.looks.plays && self.looks.at.is_some() {
+            Some(Press::Own)
+        } else if code != KEY {
             None
         } else if shift {
             (self.is_on() && self.looks.may).then_some(Press::Look { back: ctrl })

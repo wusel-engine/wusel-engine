@@ -1787,10 +1787,12 @@ impl ApplicationHandler for App {
             }
         }
         if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r)
-            && let Some(press) = r.debug.event(&event, r.mouse)
+            && let Some(press) = r.debug.event(&event)
         {
-            if let debug_view::Press::Look { back } = press {
-                look_further(r, back);
+            match press {
+                debug_view::Press::Look { back } => look_further(r, back),
+                debug_view::Press::Own => look_at(r, None),
+                debug_view::Press::Done => {}
             }
             r.window.request_redraw();
             return;
@@ -2083,28 +2085,37 @@ fn looked_at() -> Option<u8> {
 
 /// Whom the people at this screen look at with the debug view.
 fn looks(r: &Running) -> debug_view::Looks {
-    let (may, at) = match (&r.table, &r.scene) {
-        (Some(t), _) => (t.may_look(), t.looks_at()),
-        (_, Some(sc)) => (sc.may_look() && !r.is_split(), sc.looks_at()),
-        _ => (false, None),
-    };
-    debug_view::Looks { may, at }
+    match (&r.table, &r.scene) {
+        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay() },
+        (_, Some(sc)) => debug_view::Looks { may: sc.may_look() && !r.is_split(), at: sc.looks_at(), plays: !sc.session.is_replay() },
+        _ => debug_view::Looks::default(),
+    }
+}
+
+fn look_at(r: &mut Running, player: Option<u8>) {
+    if let Some(t) = &mut r.table {
+        t.look_at(player);
+    } else if let Some(sc) = &mut r.scene {
+        r.building = None;
+        sc.look_at(player);
+    }
 }
 
 /// At the next player, or the one before; after the last one it is the own view again.
 fn look_further(r: &mut Running, back: bool) {
-    let debug_view::Looks { may: true, at } = looks(r) else { return };
-    if let Some(t) = &mut r.table {
-        t.look_at(look::next(&t.session, at, back));
-    } else if let Some(sc) = &mut r.scene {
-        r.building = None;
-        sc.look_at(look::next(&sc.session, at, back));
+    let looks = looks(r);
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    if let Some(next) = session.filter(|_| looks.may).map(|s| look::next(s, looks.at, back)) {
+        look_at(r, next);
     }
 }
 
 /// The page for whoever looks for a fault, over the match.
 fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
     let (size, looks) = ((r.config.width, r.config.height), looks(r));
+    if looks.plays && looks.at.is_some() && !options::on("debug_view") {
+        look_at(r, None);
+    }
     let (session, under) = if let Some(t) = &r.table {
         let games = t.session.running().games();
         let at = t.node_at(0, r.mouse.0 as f32, r.mouse.1 as f32);
@@ -2583,7 +2594,7 @@ pub fn run() -> Result<()> {
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at() });
+                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true });
             });
         }
         let mut debug = debug_view::DebugView::for_picture();
@@ -2930,7 +2941,7 @@ pub fn run() -> Result<()> {
                 scene.loading()
             });
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at() };
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true };
             debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
         });
     }
