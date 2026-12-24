@@ -71,7 +71,7 @@ impl Menu {
             .with("people", Body::Party(self.party()));
         let news = match &w.update {
             Update::Ready(v) => Some(self.tw("news-update", &[("version", v)])),
-            _ if !w.news.is_empty() => Some(self.tw("news-new", &[("version", &w.version)])),
+            _ if w.news.iter().any(|n| n.new) => Some(self.tw("news-new", &[("version", &w.version)])),
             _ => None,
         };
         if let Some(n) = news {

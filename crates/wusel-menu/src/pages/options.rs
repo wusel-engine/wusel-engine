@@ -268,6 +268,9 @@ impl Menu {
         }
         more.push(self.small("controls", "controls", Some(Sign::Keyboard)));
         more.push(self.small("files", "files", None));
+        if !self.world.news.is_empty() {
+            more.push(self.small("news", "news-all", None));
+        }
         if self.world.presets.get(self.world.preset).is_some_and(|p| !p.built_in) && self.world.preset_fixed.is_none() {
             more.push(self.small("reset", "reset-options", None));
         }

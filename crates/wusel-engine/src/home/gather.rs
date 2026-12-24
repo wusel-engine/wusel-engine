@@ -6,7 +6,7 @@
 use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::platform::RemoteSave;
-use crate::{replay, savegame, settings, spmenu, updater};
+use crate::{replay, savegame, settings, spmenu, updater, whatsnew};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -418,6 +418,14 @@ pub fn update() -> Update {
         updater::Status::Ready(v) => Update::Ready(v),
         _ => Update::None,
     }
+}
+
+/// What every version brought, also the one that is ready to be installed.
+pub fn news(update: &Update) -> Vec<News> {
+    let next = if let Update::Ready(v) = update { Some(v.as_str()) } else { None };
+    let tell = settings::changelog_on();
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: r.date };
+    whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 
 /// Who is signed in at the platform's service.
