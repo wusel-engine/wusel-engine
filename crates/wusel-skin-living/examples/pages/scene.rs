@@ -24,7 +24,7 @@ use wusel_ui::{
 pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 /// What is opened for each picture that is no page of its own.
-const MORE: [&str; 9] = ["room", "world", "nobody", "nobody-list", "choose", "colors", "seat", "message", "behind"];
+const MORE: [&str; 12] = ["room", "world", "nobody", "nobody-list", "choose", "colors", "seat", "message", "behind", "crowd", "crowd-all", "crowd-end"];
 
 thread_local! {
     pub static SKIN: Rc<Watched> = Rc::default();
@@ -112,6 +112,7 @@ pub fn sit(kind: &str, language: &'static str, screen: Screen, look: Look) -> De
     let mut world = match kind {
         _ if look.empty => sample::empty(),
         "room" => sample::room_world(),
+        "crowd" | "crowd-all" | "crowd-end" => sample::crowd_world(),
         _ => sample::full(),
     };
     if let (Some(first), true) = (world.people.first().cloned(), look.people > 1) {
@@ -146,7 +147,12 @@ const PEOPLE: [&str; 12] = ["Alba", "Bruno", "Chiara", "Dimitri", "Élodie", "Fi
 
 fn go(d: &mut Desk, kind: &str) {
     match kind {
-        "room" => d.show("free"),
+        "room" | "crowd" => d.show("free"),
+        "crowd-all" => {
+            d.show("free");
+            press(d, "everybody");
+        }
+        "crowd-end" => d.show("result"),
         "world" => {
             d.menu.open_campaign(&mut d.ui, "s2:world");
             d.wait(1.0);
