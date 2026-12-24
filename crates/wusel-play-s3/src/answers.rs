@@ -18,7 +18,7 @@ use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
 use wusel_s3::data;
 use wusel_s3::geo::{Pos, rings};
-use wusel_s3::kinds::{Good as Ware, MovableKind, Passage, SoldierClass};
+use wusel_s3::kinds::{BuildingKind, Good as Ware, MovableKind, Passage, SoldierClass};
 use wusel_s3::magic::Spell;
 use wusel_s3::movable::Movable;
 use wusel_s3::read::Reader;
@@ -466,7 +466,10 @@ impl ui::Game for Answers<'_> {
     fn can_build(&self, house: House) -> bool {
         let people = self.own_player().map(|p| p.people);
         match (people, names::own_house(house, self.own_people())) {
-            (Some(people), Some(kind)) => self.player.is_some() && data::building(people, kind).is_some(),
+            (Some(people), Some(kind)) => {
+                let is_allowed = kind != BuildingKind::StoneMine || self.state.options.stone_mine;
+                self.player.is_some() && is_allowed && data::building(people, kind).is_some()
+            }
             _ => false,
         }
     }

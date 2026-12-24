@@ -12,7 +12,7 @@ use super::expand::{FEW_STONES, SOME_STONES};
 use super::food::FIRST_FARMS;
 use crate::jsettlers::explore::Explorers;
 use crate::jsettlers::home::Census;
-use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools};
+use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools, wants_stone_mine};
 use crate::jsettlers::sites::Finder;
 use crate::jsettlers::{Fixes, Scene, build};
 use serde::{Deserialize, Serialize};
@@ -157,7 +157,7 @@ fn waits_for_worker(b: &Building) -> bool {
 }
 
 fn mines(c: &Census) -> u32 {
-    [CoalMine, IronMine, GoldMine, GemsMine].iter().map(|&mine| c.all[mine]).sum()
+    [CoalMine, IronMine, GoldMine, GemsMine, StoneMine].iter().map(|&mine| c.all[mine]).sum()
 }
 
 /// A farm feeds more than one mine if its corn is not wasted, and each brewery needs one, too.
@@ -216,6 +216,10 @@ impl Mind {
         self.books.wants_house = houses.first().copied();
         // without these the sites there are would wait for ever
         let mut wishes: Vec<BuildingKind> = BASIC[..3].iter().copied().filter(|&kind| self.is_used_up(s, kind)).collect();
+        // (it waits for nothing it cannot pay: the stones it needs may be the last ones)
+        if wants_stone_mine(s) && self.can_afford(s, StoneMine) {
+            wishes.push(StoneMine);
+        }
         let (fewest, most) = self.level().sites;
         let more = if self.level().window > 0 { budget(s).into_iter().min().unwrap_or(0).max(0) / PLENTY } else { 0 };
         if sites(c) >= self.character.sites.clamp(fewest, most) + more as u32 {
@@ -402,7 +406,7 @@ impl Mind {
     pub(super) fn put_aside(&self, s: &Scene, kind: BuildingKind) -> [i64; 2] {
         let c = s.census;
         let is_first = c.all[kind] == 0 && matches!(kind, Lumberjack | Sawmill);
-        if kind == Stonecutter || is_first || self.is_used_up(s, kind) {
+        if matches!(kind, Stonecutter | StoneMine) || is_first || self.is_used_up(s, kind) {
             return [0; 2];
         }
         let is_basic = matches!(kind, Lumberjack | Sawmill | Toolsmith);

@@ -1427,6 +1427,11 @@ impl Setup {
         let starts: Vec<_> = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| S4Pos::new(x.into(), y.into()))).collect();
         let mut game = Game::from_map_at(map, rules, setup, &starts).map_err(|e| e.to_string())?;
         game.tweaks = options::s4(&self.options);
+        // (missions are as they are, and Settlers IV by itself has all it needs)
+        let stone_mine = game.tweaks.stone_mine && !self.campaign && others.contains(&GameId::S3);
+        if stone_mine {
+            game.enrich_rock(self.players().len() as u32);
+        }
         if mixed {
             let changes = |g| self.changes_for(g).cloned().unwrap_or_default();
             let s2 = || {
@@ -1439,7 +1444,7 @@ impl Setup {
             };
             let s3 = || PartS3 {
                 players: self.s3_players(),
-                options: self.s3_options(),
+                options: wusel_s3::state::Options { stone_mine, ..self.s3_options() },
                 seed,
                 goods: self.s3_goods(),
                 changes: changes(GameId::S3),

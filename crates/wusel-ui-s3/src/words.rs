@@ -56,6 +56,7 @@ words! {
     StoreFull = "Lager voll|Store full|Magazzino pieno|Stock plein|Magazyn pełny|Almacén lleno|보관소 가득 참|置き場が満杯",
     TargetReached = "Ziel erreicht|Target reached|Obiettivo raggiunto|Objectif atteint|Cel osiągnięty|Objetivo alcanzado|목표 달성|目標達成",
     NothingInArea = "Nichts im Arbeitsbereich|Nothing in the work area|Nulla nell'area di lavoro|Rien dans la zone de travail|Nic w obszarze pracy|Nada en la zona de trabajo|작업 구역에 할 일 없음|作業範囲に何もない",
+    StoneMine = "Steinmine|Stone mine|Miniera di pietra|Mine de pierre|Kopalnia kamienia|Mina de piedra|돌 광산|石の鉱山",
     NothingLeft = "Nichts mehr im Boden|Nothing left in the ground|Il suolo è esaurito|Plus rien dans le sol|W ziemi nic już nie ma|No queda nada en el suelo|땅속에 남은 것이 없음|地中に何も残っていない",
     NoOrders = "Kein Auftrag|No orders|Nessun ordine|Aucune commande|Brak zamówień|Sin encargos|주문 없음|注文なし",
     AnimalsGrow = "Die Tiere wachsen noch|The animals are growing|Gli animali crescono|Les animaux grandissent|Zwierzęta rosną|Los animales crecen|동물이 자라는 중|動物が成長中",

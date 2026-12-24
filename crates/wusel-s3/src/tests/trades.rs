@@ -47,6 +47,7 @@ pub(super) fn workshop_with(
     options: Options,
     numbers: &Changes,
 ) -> (State, BuildingId, BuildingId) {
+    let options = Options { stone_mine: kind == BuildingKind::StoneMine, ..options };
     let mut land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(kind, p));
     for i in 0..12 {
         let p = at(58 + 3 * i, 82);
@@ -236,6 +237,34 @@ fn every_trojan_trade_works() {
 #[test]
 fn every_trade_of_the_fourth_games_romans_works() {
     workshops(People::RomanFour).for_each(|kind| try_workshop(People::RomanFour, kind));
+}
+
+/// The mine for stones needs its option: without it there is no such house, and nobody gets less
+/// food because of it.
+#[test]
+fn stone_mines_need_the_option() {
+    for &people in People::ALL {
+        let new = |stone_mine| {
+            let options = Options { stone_mine, ..Default::default() };
+            let land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(BuildingKind::StoneMine, p));
+            let mut s = State::new(land, vec![Player::new(people, 0)], options, 3);
+            s.with(|w| settle(w, 0, at(50, 50))).unwrap();
+            s
+        };
+        let site = |s: &mut State| s.with(|w| w.nearest_site(0, BuildingKind::StoneMine, WORK)).unwrap();
+        let share = |s: &State, mine| {
+            let settings = &s.read().unwrap().partition(s.read().unwrap().partition_at(at(50, 50))).unwrap().settings;
+            settings.distribution(Good::Bread).unwrap().iter().find(|x| x.0 == mine).map(|x| x.1)
+        };
+        let (mut without, mut with) = (new(false), new(true));
+        assert_eq!((site(&mut without), share(&without, BuildingKind::StoneMine)), (None, None), "{people:?}");
+        let at = site(&mut with).unwrap_or_else(|| panic!("{people:?}: no place"));
+        assert!(share(&with, BuildingKind::StoneMine) > Some(0), "{people:?}");
+        let coal = [&without, &with].map(|s| share(s, BuildingKind::CoalMine));
+        assert_eq!(coal[0], coal[1], "{people:?}");
+        let order = Command::Build { kind: BuildingKind::StoneMine, at };
+        assert!(without.apply(0, &order).is_err() && with.apply(0, &order).is_ok(), "{people:?}");
+    }
 }
 
 /// With a target stock, a workshop stops when there is enough, says why, and goes on when the

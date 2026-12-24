@@ -434,7 +434,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(count, 153 + 151);
+        // (and a stone mine for each of the eight, see `Options::stone_mine`)
+        assert_eq!(count, 153 + 151 + 8);
     }
 
     /// What everybody needs to live, and what makes the peoples differ.

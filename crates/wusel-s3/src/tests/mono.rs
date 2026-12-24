@@ -25,6 +25,7 @@ const OFF: Options = Options {
     fast_trails: false,
     quick_steps: false,
     stock_targets: false,
+    stone_mine: false,
 };
 
 fn with(list: &[(&str, i32)]) -> Changes {

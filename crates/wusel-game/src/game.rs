@@ -394,6 +394,9 @@ pub struct Tweaks {
     /// Whoever has no tower left is not out yet: the match says when
     /// (`wusel_match::race`).
     pub towers_decide_later: bool,
+    /// Guests with the economy of Settlers III may have mines for stones, and with them in
+    /// the match the mountains of a map with few stones got some when it began (`granite.rs`).
+    pub stone_mine: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).

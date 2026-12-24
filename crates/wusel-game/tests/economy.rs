@@ -381,6 +381,38 @@ fn stone_mine() {
     mine_test("Map/Campaign/viking01.map", "STONEMINE", 5, "STONE");
 }
 
+/// A map with no stone in its rock or too few for everybody gets some below the rock, where nothing
+/// else is; others stay.
+#[test]
+fn poor_maps_get_stones_below_the_rock() {
+    use wusel_game::granite::STONES;
+    for map in ["Map/Multiplayer/Treasure Island.map", "Map/Singleplayer/Fortress.map"] {
+        let Some(mut g) = game(map) else { return };
+        let before = g.world.resource.clone();
+        // (two have enough on Treasure Island, but nothing is in the rock)
+        for few in [1, 2] {
+            let mut g = game(map).unwrap();
+            let there = g.stones();
+            assert!(g.enrich_rock(few) >= 4 && g.stones() > there, "{map}");
+        }
+        let players = (g.stones() / STONES + 1).max(2);
+        let amount = g.enrich_rock(players);
+        assert!((4..=12).contains(&amount), "{map}: {amount}");
+        let changed = (0..before.len()).filter(|&i| g.world.resource[i] != before[i]);
+        let is_right = |i: usize| before[i] & 15 == 0 && g.world.ground[i] == 0x20 && g.world.resource[i] == 0x50 | amount;
+        assert!(changed.clone().all(is_right) && changed.count() > 100, "{map}");
+        println!("{map}: {} stones for {players} now, {amount} each", g.stones());
+        // the same again on any machine, and no more than once
+        let mut again = game(map).unwrap();
+        again.enrich_rock(players);
+        assert_eq!(again.world.resource, g.world.resource);
+        assert!(g.stones() < players * STONES || g.enrich_rock(players) == 0);
+    }
+    let Some(mut g) = game("Map/Multiplayer/Rush Me.map") else { return };
+    let (before, players) = (g.world.resource.clone(), g.stones() / STONES);
+    assert_eq!((g.enrich_rock(players), g.world.resource == before), (0, true));
+}
+
 #[test]
 fn gold_mine() {
     mine_test("Map/Campaign/maya01.map", "GOLDMINE", 3, "GOLDORE");

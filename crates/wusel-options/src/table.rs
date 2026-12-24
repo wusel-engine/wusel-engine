@@ -343,6 +343,8 @@ pub const OPTIONS: &[Opt] = &[
     ),
     // (nothing changes until somebody sets a number)
     rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    // (only where somebody lives by the rules of Settlers III)
+    rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
     rule("endless_fish", C::Economy, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
     rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),

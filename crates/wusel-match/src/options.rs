@@ -345,6 +345,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         stock_targets: v("stock_targets") != 0,
         // (the goal of the match, `race`)
         towers_decide_later: false,
+        stone_mine: v("stone_mine") != 0,
     }
 }
 
@@ -358,6 +359,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("sturdy_computers", t.sturdy_computers.into()),
         ("archers_retreat", t.archers_retreat.into()),
         ("stock_targets", t.stock_targets.into()),
+        ("stone_mine", t.stone_mine.into()),
     ])
 }
 

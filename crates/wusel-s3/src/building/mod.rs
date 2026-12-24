@@ -265,6 +265,9 @@ impl<'a> Reader<'a> {
     /// 127. `None`: impossible here.
     pub fn site_effort(self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
         let people = self.s.players.get(player as usize)?.people;
+        if kind == BuildingKind::StoneMine && !self.s.options.stone_mine {
+            return None;
+        }
         let data = data::building(people, kind)?;
         let home = self.partition_at(pos.plus(*data.area.first()?));
         if self.partition(home)?.player != Some(player) {

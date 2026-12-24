@@ -19,6 +19,7 @@ pub mod game;
 pub mod gift;
 pub mod grid;
 pub mod guests;
+pub mod granite;
 pub mod idle;
 pub mod ids;
 pub mod job;
