@@ -338,8 +338,12 @@ impl Stage {
             self.sprites = sprites;
         }
         if sees {
-            for id in &state.ground[p].bobs {
-                self.somebody(state, eyes, *id, now);
+            // (whoever lets an animal go stands before it)
+            let animal = |id: &Id| state.as_bob(*id).is_some_and(|b| matches!(b.job, bob::Job::Critter(_)));
+            for animals in [true, false] {
+                for id in state.ground[p].bobs.iter().filter(|id| animal(id) == animals) {
+                    self.somebody(state, eyes, *id, now);
+                }
             }
         }
         if let (true, Some(player)) = (eyes.show.places, eyes.player)
@@ -797,7 +801,11 @@ fn busy(state: &State, b: &Bob, trade: folk::Trade, now: u32) -> Option<Clothes>
     let work = trade.work(&shown.name, &program.name)?;
     let number = folk::Work::all().iter().position(|w| std::ptr::eq(w, work))?;
     let step = now.saturating_sub(b.since) / work.step_ms.max(1) % work.pictures.len().max(1) as u32;
-    Some(Clothes::Busy { work: u8::try_from(number).ok()?, step: u8::try_from(step).ok()? })
+    // Fish and stakes belong into the water, which is drawn on the left.
+    let wet = |d: &Dir| state.ground.swimmable(state.ground.next(b.at, *d));
+    let mirrored = (matches!(trade, folk::Trade::FishBreeder | folk::Trade::Diker) || work.program == "breed_fish")
+        && [Dir::W, Dir::E, Dir::SW, Dir::SE, Dir::NW, Dir::NE].iter().position(wet).is_some_and(|n| n % 2 == 1);
+    Some(Clothes::Busy { work: u8::try_from(number).ok()?, step: u8::try_from(step).ok()?, mirrored })
 }
 
 /// Settlers II's own pace: what takes longer in Widelands is done again and again, only the

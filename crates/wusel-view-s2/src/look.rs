@@ -482,8 +482,9 @@ pub enum Clothes {
     /// Another pack animal than the donkey.
     Beast(folk::Beast),
     /// Somebody at work in the land, whatever his `pose` says to other looks: the number of what
-    /// he does in [`folk::Work::all`], and the step.
-    Busy { work: u8, step: u8 },
+    /// he does in [`folk::Work::all`], and the step. `mirrored`: he works to his other side, on
+    /// the right of the picture.
+    Busy { work: u8, step: u8, mirrored: bool },
 }
 
 /// Where a good is shown.
