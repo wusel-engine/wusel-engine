@@ -647,14 +647,19 @@ mod tests {
             let mut state = wusel_net::lockstep::game_from_save(&body, 7, rules.clone()).unwrap().0;
             state.script_loaded_from_save();
             let mut g = Match::from(state);
+            // (every map has a first player; the state in the file does not know of the computer)
             let guest = Some(Computer::new("somebody's", 3));
-            g.set_computer(2, guest.clone());
+            let mut seated = g.clone();
+            seated.set_computer(1, guest.clone());
+            assert_eq!(seated.computer(1), guest, "{}", f.display());
+            let extras = seated.extras();
+            g.set_extras(&extras).unwrap();
             let mut file = MAGIC.to_vec();
             file.extend_from_slice(&rules.hash.to_le_bytes());
             file.extend_from_slice(&2u32.to_le_bytes());
             file.extend_from_slice(&7u32.to_le_bytes());
             file.extend_from_slice(b"\x050.5.0");
-            let players = bincode::serialize(&(g.extras(), Crew::default().to_bytes())).unwrap();
+            let players = bincode::serialize(&(extras, Crew::default().to_bytes())).unwrap();
             file.extend_from_slice(&(players.len() as u32).to_le_bytes());
             file.extend_from_slice(&players);
             file.extend_from_slice(&body);
@@ -662,7 +667,7 @@ mod tests {
             std::fs::write(&path, &file).unwrap();
             assert_eq!(head_of_s4(&path), None, "{}", f.display());
             let mut h = load(&path, rules.clone()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
-            assert_eq!((h.texture_set, h.game.computer(2), &h.desk), (2, guest, &Desk::default()));
+            assert_eq!((h.texture_set, h.game.computer(1), &h.desk), (2, guest, &Desk::default()), "{}", f.display());
             for _ in 0..100 {
                 g.step(&[]);
                 h.game.step(&[]);
