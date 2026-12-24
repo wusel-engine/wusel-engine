@@ -293,7 +293,9 @@ def crew():
     s = Sheet(1480)
     wide, foot = 124, 8
 
-    def one(name, move, t, heading, size=2.9):
+    size = getattr(T, "CREW_SIZE", 2.9)
+
+    def one(name, move, t, heading):
         def make(x0, x1, s0, s1):
             a, b = figure(name, move, t)
             settler(a, b, ((x0 + x1) / 2, s1 - foot), size, 0, heading)

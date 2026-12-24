@@ -205,7 +205,7 @@ impl Build<'_> {
             words.push(note(&p.gate.note).centered().tone(Tone::Note));
         }
         let words = column(words).gap(0.0).align(Align::Stretch, Align::Center).fill().pad(26.0 * g.s, 0.0);
-        let tablet = stack(vec![piece("board"), words]).width(Len::Fill(1.0)).height(Len::Units(plate.3)).anchor(0.0, 1.0);
+        let tablet = stack(vec![piece("board.main"), words]).width(Len::Fill(1.0)).height(Len::Units(plate.3)).anchor(0.0, 1.0);
         kids.push(at(painted(p.gate, stack(vec![tablet]).fill()), (a.0, a.1, a.2, plate.1 + plate.3 - a.1), all));
         // the reliefs; their names all with the same letters
         let least = 341.0 * hall.s - 44.0;

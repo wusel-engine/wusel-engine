@@ -65,7 +65,8 @@ enum What {
     Bay(Spot),
     /// Bare or painted; the second one if somebody is at it.
     Medal(Spot, Spot),
-    Thing { cool: Spot, hot: Option<Spot>, kept: Option<Spot>, edge: [f32; 4] },
+    /// (`main`: of yellow marble while nobody is at it)
+    Thing { cool: Spot, hot: Option<Spot>, kept: Option<Spot>, edge: [f32; 4], main: bool },
     /// Some room in which they carry goods from left to right.
     Walk,
     /// Somebody at work: his pictures.
@@ -136,6 +137,7 @@ pub fn marks() -> Vec<String> {
         all.extend([format!("v:medal.{n}"), format!("v:medal.{n}.lit")]);
     }
     all.extend(THINGS.iter().map(|t| format!("v:{}", t.0)));
+    all.push("v:board.main".into());
     all.extend(["cool", "hot", "kept", "down"].map(|n| format!("stone:{n}")));
     all
 }
@@ -165,8 +167,12 @@ impl Chisel {
         for (n, edge) in THINGS {
             if let Some(cool) = spot(n) {
                 let (hot, kept) = (spot(&format!("{n}.hot")), spot(&format!("{n}.kept")));
-                what.insert(mark(n), What::Thing { cool, hot, kept, edge });
+                what.insert(mark(n), What::Thing { cool, hot, kept, edge, main: false });
             }
+        }
+        // the plate of what a page is for, of yellow marble
+        if let Some(cool) = spot("board") {
+            what.insert(mark("board.main"), What::Thing { cool, hot: spot("board.hot"), kept: None, edge: [34.0; 4], main: true });
         }
         let steps = |name: &str, n: usize| (0..n).filter_map(|i| spot(&format!("{name}.{i}"))).collect::<Vec<_>>();
         let walkers: Vec<_> = WALKERS.iter().map(|(name, n)| steps(name, *n)).filter(|w| !w.is_empty()).collect();
@@ -385,10 +391,11 @@ impl Chisel {
                     show(out, loads, lit, grown(lit), whole(lit), faded(tint, t));
                 }
             }
-            What::Thing { cool, hot, kept, edge } => {
+            What::Thing { cool, hot, kept, edge, main } => {
                 let base = kept.as_ref().filter(|_| held.kept).unwrap_or(cool);
                 let t = if hot.is_some() { held.hot } else { 0.0 };
                 if t < 1.0 {
+                    let tint = if *main { gilded(tint) } else { tint };
                     nine(out, loads, base, at, edge.map(|e| e * self.scale), px, tint);
                 }
                 if let Some(h) = hot.as_ref().filter(|_| t > 0.0) {
@@ -537,8 +544,14 @@ impl Chisel {
     }
 }
 
+/// Pale marble becomes yellow.
+fn gilded(c: Color) -> Color {
+    const GOLD: Color = [255, 214, 134, 255];
+    std::array::from_fn(|i| (c[i] as u16 * GOLD[i] as u16 / 255) as u8)
+}
+
 /// How much is left of the old paint on the reliefs of the first page.
-const WORN: f32 = 0.62;
+const WORN: f32 = 0.8;
 /// What hangs on a wall is in the shade.
 const HUNG: Color = [214, 204, 198, 255];
 

@@ -299,17 +299,17 @@ fn with_ids(mut n: Node, l: &Items) -> Node {
     n
 }
 
-/// A tile: a picture or a head, and its name. `noted`: its note is shown
+/// A tile: a picture or a head (which, and how large), and its name. `noted`: its note is shown
 /// elsewhere on the page. `most`: lines for the names, the same for all tiles
 /// of a list. `short`: without what is before the colon.
-fn tile(i: &Item, chosen: bool, head: Option<&str>, noted: bool, (most, short): (usize, bool)) -> Node {
+fn tile(i: &Item, chosen: bool, head: Option<(&str, f32)>, noted: bool, (most, short): (usize, bool)) -> Node {
     // what is before the colon is said by the head and on the large card
     let named = if short { i.name.rsplit(": ").next().unwrap_or(&i.name) } else { &i.name };
     let locked = i.locked || i.sign == Some(Sign::Lock);
     let mut over = Vec::new();
     match (head, i.pic) {
-        (Some(h), _) => {
-            let mut medal = sized(&format!("medal.{h}"), 128.0, 128.0).anchor(0.5, 0.5);
+        (Some((h, d)), _) => {
+            let mut medal = sized(&format!("medal.{h}"), d, d).anchor(0.5, 0.5);
             medal.off = locked;
             over.push(medal);
         }

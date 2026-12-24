@@ -18,25 +18,31 @@ impl Build<'_> {
     /// The area, so many units large. What stands on it stands at its right
     /// end and on its lower edge.
     pub(super) fn company(&self, p: &Party, (w, h): (f32, f32)) -> Node {
-        let mut kids = Vec::new();
+        let mut kids: Vec<(Node, Box4)> = Vec::new();
         let rack = if p.afar.is_empty() { 0.0 } else { (w * 0.31).clamp(224.0, 288.0) };
         let room = w - rack - if rack > 0.0 { 16.0 } else { 0.0 };
         match self.cloths(p, (room, h)) {
             Some(all) if h >= 128.0 => {
-                kids.extend(all.into_iter().map(|(n, b)| at(n, b, (w, h))));
+                kids.extend(all);
                 if rack > 0.0 {
-                    kids.extend(self.rack(p, (w - rack, 0.0, rack, h)).into_iter().map(|(n, b)| at(n, b, (w, h))));
+                    kids.extend(self.rack(p, (w - rack, 0.0, rack, h)));
                 }
             }
             _ => {
                 let one = w.min(420.0);
-                kids.push(at(self.one_cloth(p, (one, h)), (w - one, 0.0, one, h), (w, h)));
+                kids.push((self.one_cloth(p, (one, h)), (w - one, 0.0, one, h)));
             }
         }
+        // the button is no larger than what stands there
+        let least = |of: fn(&Box4) -> f32| kids.iter().map(|k| of(&k.1)).fold(f32::MAX, f32::min).max(0.0);
+        let (x, y) = (least(|b| b.0), least(|b| b.1));
+        let all = (w - x, h - y);
+        let kids = moved(kids, -x, -y).into_iter().map(|(n, b)| at(n, b, all)).collect();
         // for whoever hears the page or cannot read a long name
         let names: Vec<String> = p.here.iter().map(|g| g.name.to_string()).chain(p.afar.iter().map(House::label)).collect();
         let help = if names.len() > 1 || p.places == 1 { format!("{}. {}", names.join(", "), p.help) } else { p.help.to_string() };
-        press(p.id, stack(kids).fill()).plate(Plate::Page).help(&help)
+        let button = press(p.id, stack(kids).fill()).plate(Plate::Page).help(&help);
+        stack(vec![at(button, (x, y, all.0, all.1), (w, h))]).fill()
     }
 
     /// The same in a row of a page that is only a list.

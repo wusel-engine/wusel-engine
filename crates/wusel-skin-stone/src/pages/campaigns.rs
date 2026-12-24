@@ -7,6 +7,9 @@ use super::{usual::*, *};
 /// A stone of the way, with its number.
 const STONE: (f32, f32) = (124.0, 88.0);
 
+/// How large the heads are.
+const HEAD: f32 = 128.0;
+
 impl Build<'_> {
     pub(super) fn campaigns(&self) -> Option<Node> {
         let Some(Body::Items(l)) = self.page.part("main") else { return None };
@@ -45,15 +48,17 @@ impl Build<'_> {
         let wide = if self.w < 1000.0 { 200.0f32 } else { 236.0 }.max(word * 24.0 + 44.0);
         let told = tale.is_some();
         let most = self.name_lines(l, wide - 40.0, told);
-        let make = move |n: usize| tile(&items[n], chosen == Some(n), Some(heads[n]), told, most);
         let mut high = 172.0 + most.0 as f32 * LINE_H;
+        let mut head = HEAD;
         // no row that is half in sight, if a little more or less makes them fit
         let room = self.body_h(0.0) + 8.0 - if tools.is_empty() { 0.0 } else { BLOCK.max(self.finger) + 24.0 };
-        let rows = (room / (high + 8.0) + 0.3).floor().max(1.0);
-        let whole = room / rows - 8.0 - 1.0;
-        if (high * 0.86..high * 1.2).contains(&whole) {
-            high = whole;
+        let rows = (room / (high + 8.0)).floor().max(1.0);
+        let whole = |rows: f32| room / rows - 9.0;
+        if let Some(fits) = [whole(rows + 1.0), whole(rows)].into_iter().find(|h| (high - 38.0..high * 1.2).contains(h)) {
+            head = head.min(head + fits - high);
+            high = fits;
         }
+        let make = move |n: usize| tile(&items[n], chosen == Some(n), Some((heads[n], head)), told, most);
         let mut body = Vec::new();
         if !tools.is_empty() {
             body.push(turning(tools).gap(12.0));
