@@ -14,6 +14,7 @@ use wusel_play_wl::options::{Guise, Style};
 use wusel_play_wl::{Beside, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
+use wusel_wl::bob::{Bob, Job};
 use wusel_wl::diary::{Diary, Look};
 
 const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <steps> [options]
@@ -31,7 +32,8 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     road X,Y        begins a road at the warehouse's flag and goes on to there
     zoom Z  run SECONDS  close  shot NAME
     center X,Y      looks at a place, from the first warehouse on
-    find NAME       looks at a building of this kind, whoever it belongs to
+    find NAME       looks at a building of this kind, whoever it belongs to, or at somebody of this
+                    kind who is outside, a ferry or a ship
     look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
                     =s2 =s3 =s4 or without for Widelands' own; TRIBE=NUMBER for a tribe
     film NAME WHAT  the same without waiting; tells how long the pictures take that come meanwhile
@@ -203,10 +205,19 @@ fn main() -> Result<()> {
             "center" | "find" => {
                 let p = match name {
                     "center" => near(value)?,
-                    _ => {
-                        let kind = kind(value)?;
-                        state.things().find_map(|(id, _)| state.as_building(id).filter(|b| b.meant().index() == kind)).context("none there")?.at
-                    }
+                    _ => match kind(value) {
+                        Ok(kind) => state.things().find_map(|(id, _)| state.as_building(id).filter(|b| b.meant().index() == kind)).context("none there")?.at,
+                        Err(_) => {
+                            let outside = |b: &Bob| b.walking.is_some() || state.ground[b.at].standing.is_none();
+                            let is = |b: &&Bob| match &b.job {
+                                Job::Worker(w) if value == "ferry" => w.ferry.is_some(),
+                                Job::Worker(w) => state.data.worker(value) == Some(w.kind) && outside(b),
+                                Job::Critter(_) => false,
+                                Job::Ship(_) => value == "ship",
+                            };
+                            state.things().filter_map(|(id, _)| state.as_bob(id)).find(is).context("nobody there")?.at
+                        }
+                    },
                 };
                 place = land.place(p.x.into(), p.y.into());
                 table.show_place(p.x, p.y);
