@@ -594,7 +594,7 @@ fn heading(page: &Page, right: Vec<Node>) -> Option<Node> {
     if !is_inside(page) {
         return Some(skin::heading(page, right));
     }
-    let mut kids: Vec<Node> = (!page.note.is_empty()).then(|| note(&page.note).wide()).into_iter().collect();
+    let mut kids: Vec<Node> = (!page.note.is_empty()).then(|| note(&page.note).lines(2).wide()).into_iter().collect();
     if !right.is_empty() {
         kids.push(turning(right).gap(20.0).align(Align::End, Align::Center));
     }

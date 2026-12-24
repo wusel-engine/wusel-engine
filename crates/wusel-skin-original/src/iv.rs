@@ -392,8 +392,8 @@ fn figure(kind: &str) -> Option<(&'static str, f32)> {
 fn start(page: &Page, room: &Room, mut b: Ground, theme: &Theme) -> Node {
     let z = b.z;
     let mut s = Start::of(page);
-    // (one alone is what the game did not have)
-    let more = if s.small.len() == 1 { s.small.pop() } else { None };
+    // (one alone beside many others is what the game did not have)
+    let more = if s.small.len() == 1 && s.all.len() > 4 { s.small.pop() } else { None };
     let high = (30.0 * z).max(room.finger).max(50.0);
     let gap = (5.0 * z).max(6.0);
     let from = b.y + z * if b.low { 104.0 } else { 122.0 };
@@ -420,7 +420,7 @@ fn start(page: &Page, room: &Room, mut b: Ground, theme: &Theme) -> Node {
         below.push(party::arrange(p, room_there, 84.0, &Default::default()));
     }
     let small = [s.news, more];
-    below.extend(small.iter().flatten().map(|i| board::acts(i, press(i.id, label(&i.name).lines(1)).look("version")).own(Align::Start)));
+    below.extend(small.iter().flatten().map(|i| board::acts(i, press(i.id, label(&i.name).lines(1)).look("version")).least(room.finger.max(96.0), 0.0).own(Align::Start)));
     if !below.is_empty() {
         let h = if s.party.is_some() { 170.0 } else { 0.0 } + small.iter().flatten().count() as f32 * (high.max(64.0) + 8.0);
         b.stage.put(column(below).gap(8.0).align(Align::Start, Align::End), (b.x + SIDE * z).max(0.0), to - h, room_there, h);

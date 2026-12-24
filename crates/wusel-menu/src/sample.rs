@@ -70,7 +70,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-crashes-desc", "Without your name or your files.", "Ohne deinen Namen und deine Dateien."),
     ("opt-start-kind", "Start positions", "Startpositionen"),
     ("opt-start-kind-desc", "Where the settlements begin.", "Wo die Siedlungen beginnen."),
-    ("opt-start-kind-map", "As on the map", "Wie auf der Karte"),
+    ("opt-start-kind-map", "As on the map", "Laut Karte"),
     ("opt-start-kind-free", "Anywhere", "Überall"),
     ("opt-start-kind-areas", "Team areas", "Teamgebiete"),
     ("opt-start-choose", "Choose on the land", "Im Gelände wählen"),
