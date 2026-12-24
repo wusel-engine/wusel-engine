@@ -3158,7 +3158,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         sc.flow.exit = true;
         return true;
     }
-    if sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+    if sc.ui.answer_crush(false).is_some() || sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
         return true;
     }
     // the side panel asks before a match ends, as in the original

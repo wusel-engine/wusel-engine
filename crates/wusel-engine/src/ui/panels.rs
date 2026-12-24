@@ -55,6 +55,9 @@ pub(super) struct CtxInfo {
     pub next: Option<Id>,
     pub sidebar: Option<usize>,
     pub accept: u64,
+    /// A tower with enemies about: it cannot be pulled down.
+    pub besieged: bool,
+    pub last_tower: bool,
 }
 
 /// Values from the last update that the click handlers need.
@@ -755,11 +758,6 @@ impl Ui {
             c => c,
         };
         let (tribe, btype) = (e.tribe, b.btype);
-        if !self.is_open(c) {
-            self.close_slot(6);
-            self.close_slot(3);
-            self.open_container(c);
-        }
         let Some(cont) = self.container(c).cloned() else {
             return;
         };
@@ -797,7 +795,18 @@ impl Ui {
             next,
             sidebar,
             accept: b.accept,
+            besieged: g.besieged(id),
+            last_tower: g.last_tower(id),
         };
+        if self.asks_about(id) {
+            self.snap.ctx.container = super::crush::PAGE;
+            return;
+        }
+        if !self.is_open(c) {
+            self.close_slot(6);
+            self.close_slot(3);
+            self.open_container(c);
+        }
         let name = self.building_name(b.btype);
         let wa = info.as_ref().is_some_and(|i| i.working_area_radius > 0) || c == 22;
         // file y of the input/output separator (178×16 image)
@@ -811,7 +820,12 @@ impl Ui {
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             if n == "GUI_CT_DSTROY_TT" {
-                continue;
+                if crate::options::on("explain_refusals") {
+                    let why = self.snap.ctx.besieged.then(|| self.text_by_name("GUI_WARN_TOWER_NO_CRUSH"));
+                    if let Some(s) = self.ctl(c, k.id) {
+                        (s.disabled, s.tip) = (why.is_some(), why);
+                    }
+                }
             } else if n == "GUI_CT_STPWRK_TT" {
                 self.set_pressed(c, k.id, !b.working);
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {
@@ -1083,9 +1097,10 @@ impl Ui {
             }
         }
         let n = self.tname(k.tooltip).to_string();
-        if n == "GUI_CT_DSTROY_TT" {
-            self.commands.push(Command::Demolish { id: ctx.id });
-            self.close_context();
+        if c == super::crush::PAGE {
+            return self.answer_crush(n == "GUI_Q_YES_TT");
+        } else if n == "GUI_CT_DSTROY_TT" {
+            return Some(self.crush());
         } else if n == "GUI_CT_HIGHPRIORITY_TT" {
             self.commands.push(Command::SitePriority { id: ctx.id });
         } else if n == "GUI_CT_STPWRK_TT" {

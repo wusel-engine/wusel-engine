@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod crush;
 mod dark;
 pub mod glance;
 pub mod guise;
@@ -321,6 +322,8 @@ pub struct Ui {
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
+    /// What the panel asks before it pulls a building down.
+    question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
     tip: Option<(u16, u16, Option<String>)>,
     pub ext_tips: bool,
@@ -520,6 +523,7 @@ impl Ui {
             bindings: Vec::new(),
             trp_slots: None,
             context: Context::None,
+            question: None,
             work_area: None,
             units: Vec::new(),
             patrol: false,

@@ -63,6 +63,12 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
     if e.repeat && r.begun.iter().any(|b| inputs.contains(&b.input)) {
         return;
     }
+    if matches!(e.physical_key, PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter)) && !e.repeat
+        && r.scene.as_mut().is_some_and(|sc| sc.ui.answer_crush(true).is_some())
+    {
+        r.window.request_redraw();
+        return;
+    }
     let actions = keys(r).pressed(&inputs, held, e.repeat);
     let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || a == Action::DragMap;
     let (hands, once): (Vec<Action>, Vec<Action>) = actions.into_iter().partition(|a| hand(r, *a));

@@ -555,7 +555,7 @@ impl Scene {
             Action::PreviousOfKind => return done(self.next_of_kind(true)),
             Action::StopWork => return event(self.ui.press_on_panel(&["GUI_CT_STPWRK_TT"])),
             Action::StopWorkOfKind => return done(self.stop_kind()),
-            Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
+            Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT", "GUI_Q_YES_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
             Action::AllSigns => self.hand.signs = !self.hand.signs,
