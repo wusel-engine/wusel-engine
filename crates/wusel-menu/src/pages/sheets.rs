@@ -66,14 +66,10 @@ impl Menu {
         let all = self.tribe_choices(s, n);
         let make = |(i, p): (usize, &Played)| {
             let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{i}")), "") };
-            // the pictures of another game: whose economy goes with them stands beside, and in
-            // the name, since a narrow list leaves out notes
+            // the pictures of another game: whose economy goes with them stands in the name (no
+            // note says it again: a narrow list needs the room for the picture)
             let item = match (p.guise, p.tribe) {
-                (Some(_), Some(t)) => Item {
-                    note: self.tw("guise-note", &[("tribe", &self.tribe_name(t))]).into(),
-                    help: self.t("guise-help").into(),
-                    ..item
-                },
+                (Some(_), Some(_)) => Item { help: self.t("guise-help").into(), ..item },
                 _ => item,
             };
             match &p.guise.or(p.tribe) {
