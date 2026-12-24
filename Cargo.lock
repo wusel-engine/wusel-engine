@@ -5446,6 +5446,7 @@ dependencies = [
  "bincode",
  "serde",
  "serde-reflection",
+ "wusel-formats-s2",
  "wusel-formats-wl",
  "wusel-layout",
  "wusel-lua",
