@@ -82,7 +82,9 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
-        "first_fog", "open_map",
+        "first_fog",
+        "more_tribes",
+        "open_map",
         "peaceful",
         "economy_match",
         // hides what the others could see
@@ -109,6 +111,7 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "menu_match",
+        "menu_hour",
         "resizable_window",
         "fullscreen_key",
         "hd_graphics",

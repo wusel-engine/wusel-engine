@@ -127,6 +127,7 @@ pub mod demo;
 pub mod game;
 pub mod geom;
 pub mod gpu;
+pub mod guest;
 pub mod input;
 pub mod item;
 pub mod kinds;

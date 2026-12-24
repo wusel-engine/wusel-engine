@@ -82,6 +82,14 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // of the menus that are a painted scene
+    local(
+        "menu_hour",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("clock", "opt-menu-hour-clock"), ("day", "opt-menu-hour-day"), ("evening", "opt-menu-hour-evening")]),
+        [1, 0, 0],
+    ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local(
@@ -185,6 +193,8 @@ pub const OPTIONS: &[Opt] = &[
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
+    // (tribes to choose besides the game's own: nothing changes for whoever does not)
+    rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),

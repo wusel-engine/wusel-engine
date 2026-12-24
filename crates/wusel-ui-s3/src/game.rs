@@ -4,6 +4,7 @@
 //! of its own client. The interface asks only for what is on the screen at the
 //! moment, once per picture and event.
 
+use crate::guest::Guest;
 use crate::kinds::{Arm, House, Miracle};
 use crate::look::Thing;
 use std::sync::Arc;
@@ -35,7 +36,11 @@ pub enum Spot {
 pub trait Game {
     // --- The player ---
 
+    /// Of a [`Guest`]: the one it is most like.
     fn people(&self) -> People;
+    fn guest(&self) -> Option<Guest> {
+        None
+    }
     /// The look that shows this thing of the player on the map, if it is not
     /// the usual one: the panel shows the same, see [`crate::look::Pic::Lent`].
     fn lent(&self, _thing: Thing) -> Option<u8> {
@@ -249,7 +254,10 @@ pub enum Work {
 pub struct HouseInfo {
     pub id: Id,
     pub house: House,
+    /// Whose pictures show it.
     pub people: People,
+    /// Who has built it, if not they.
+    pub guest: Option<Guest>,
     pub work: Work,
     /// Whether it can be stopped: workshops and building sites.
     pub can_stop: bool,

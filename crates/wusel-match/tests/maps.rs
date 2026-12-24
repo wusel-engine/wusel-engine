@@ -207,13 +207,14 @@ fn mixed(book: &Rulebook, game: GameId) -> Option<Match> {
 /// What the stored layouts say is what a real match writes, byte for byte: that lets later
 /// versions convert it. With `WUSEL_SAVE_FIXTURE=1` the states are kept in the folder
 /// `WUSEL_MATCH_FIXTURES` (they hold data of the games' maps, so they never go into the
-/// repository); do that for every release. All that are there have to load and go on.
+/// repository); do that for every release.
 #[test]
-fn savegames_of_every_version_load() {
+fn stored_layouts_are_true() {
     let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
     let book = Rulebook { s4, wl: None };
     let folder = std::env::var_os("WUSEL_MATCH_FIXTURES").map(PathBuf::from);
     let all = GameId::ALL.into_iter().map(|g| (format!("{g:?}"), begin(g, &book, &[]).map(|b| b.0)));
+    let mut wrong = Vec::new();
     for (name, m) in all.chain([("mixed".to_owned(), mixed(&book, GameId::S2)), ("mixed3".to_owned(), mixed(&book, GameId::S3))]) {
         let Some(mut m) = m else { continue };
         if name == "S1" {
@@ -226,10 +227,13 @@ fn savegames_of_every_version_load() {
         for _ in 0..2000 {
             m.step(&[]);
         }
-        let same = |history: &wusel_layout::History, body: &[u8]| {
+        let mut same = |history: &wusel_layout::History, body: &[u8]| {
             let layout = history.current().registry();
-            let again = history.convert(body, &layout, &layout).unwrap_or_else(|e| panic!("{name}, {}: {e}", history.root));
-            assert!(again == body, "{name}: {}", history.root);
+            match history.convert(body, &layout, &layout) {
+                Ok(again) if again == body => println!("{name}, {}: ok", history.root),
+                Ok(_) => wrong.push(format!("{name}, {}: other bytes", history.root)),
+                Err(e) => wrong.push(format!("{name}, {}: {e}", history.root)),
+            }
         };
         if let Some(g) = m.s2() {
             let file = g.save().unwrap();
@@ -256,9 +260,25 @@ fn savegames_of_every_version_load() {
             std::fs::write(folder.join(format!("{}-f{game}-{beside}-{name}.bin", env!("CARGO_PKG_VERSION"))), state).unwrap();
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// All savegames that were kept load and go on, see [`stored_layouts_are_true`].
+#[test]
+fn savegames_of_every_version_load() {
+    let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
+    let book = Rulebook { s4, wl: None };
+    let folder = std::env::var_os("WUSEL_MATCH_FIXTURES").map(PathBuf::from);
     let kept = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path());
+    let mut wrong = Vec::new();
     for path in kept {
-        let mut m = Match::from_bytes(&std::fs::read(&path).unwrap(), &book).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut m = match Match::from_bytes(&std::fs::read(&path).unwrap(), &book) {
+            Ok(m) => m,
+            Err(e) => {
+                wrong.push(format!("{}: {e}", path.display()));
+                continue;
+            }
+        };
         for _ in 0..500 {
             m.step(&[]);
         }
@@ -266,6 +286,7 @@ fn savegames_of_every_version_load() {
         assert_eq!(again.state_hash(), m.state_hash(), "{}", path.display());
         println!("{}: ok", path.display());
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Options with another balancing are in the match, stay in its savegame, and nothing of them is

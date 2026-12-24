@@ -817,6 +817,8 @@ pub struct Running {
     pub window: Arc<Window>,
     /// None while the app is in the background (Android drops the window).
     pub surface: Option<wgpu::Surface<'static>>,
+    /// The last picture taken from it was not shown (yet), see [`next_frame`].
+    unshown: bool,
     pub config: wgpu::SurfaceConfiguration,
     pub gpu: Gpu,
     pub format: wgpu::TextureFormat,
@@ -1024,6 +1026,7 @@ impl App {
         self.run = Some(Running {
             window,
             surface: Some(surface),
+            unshown: false,
             config,
             gpu,
             format,
@@ -1453,6 +1456,7 @@ impl ApplicationHandler for App {
                         r.config.height = size.height.max(1);
                         s.configure(&r.gpu.device, &r.config);
                         r.surface = Some(s);
+                        r.unshown = false;
                         r.window.request_redraw();
                         if r.notice.is_some() {
                             // back from the settings or the file manager
@@ -1984,20 +1988,7 @@ impl ApplicationHandler for App {
                 r.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
-                let Some(surface) = &r.surface else { return };
-                let frame = match surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(f) => f,
-                    wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
-                        surface.configure(&r.gpu.device, &r.config);
-                        f
-                    }
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        surface.configure(&r.gpu.device, &r.config);
-                        r.window.request_redraw();
-                        return;
-                    }
-                    _ => return,
-                };
+                let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
                 border_scroll(r, interval.as_secs_f32());
@@ -2043,7 +2034,7 @@ impl ApplicationHandler for App {
                         .unwrap()
                         .render(&r.gpu, &view, r.config.width, r.config.height);
                 }
-                r.gpu.queue.present(frame);
+                show(r, frame);
                 r.fps.frame(interval, now.elapsed(), sim);
                 r.window.request_redraw();
             }
@@ -2062,22 +2053,43 @@ fn not_started(r: &mut Running, why: &str) {
     }
 }
 
-/// The next picture of the window to draw on; `None`: not now.
-fn next_frame(r: &Running) -> Option<wgpu::SurfaceTexture> {
+/// The next picture of the window to draw on; `None`: not now. [`show`] it when it is done.
+///
+/// One that is dropped instead, because a match began or ended just then, is lost: Vulkan does
+/// not take it back. There are only two or three, so on a phone the window stood still for good
+/// after a few matches. Setting the surface up again makes new ones.
+fn next_frame(r: &mut Running) -> Option<wgpu::SurfaceTexture> {
+    use wgpu::CurrentSurfaceTexture as Got;
     let surface = r.surface.as_ref()?;
-    match surface.get_current_texture() {
-        wgpu::CurrentSurfaceTexture::Success(f) => Some(f),
-        wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
-            surface.configure(&r.gpu.device, &r.config);
+    let renew = || surface.configure(&r.gpu.device, &r.config);
+    if std::mem::take(&mut r.unshown) {
+        renew();
+    }
+    let mut got = surface.get_current_texture();
+    if let Got::Suboptimal(f) = got {
+        // (not while it is still out)
+        drop(f);
+        renew();
+        got = surface.get_current_texture();
+    }
+    match got {
+        Got::Success(f) | Got::Suboptimal(f) => {
+            r.unshown = true;
             Some(f)
         }
-        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-            surface.configure(&r.gpu.device, &r.config);
+        Got::Outdated | Got::Lost | Got::Timeout => {
+            renew();
             r.window.request_redraw();
             None
         }
         _ => None,
     }
+}
+
+/// The picture of [`next_frame`] is done.
+fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
+    r.gpu.queue.present(frame);
+    r.unshown = false;
 }
 
 /// An event of the window while a match of another game runs.
@@ -2110,7 +2122,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
             t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
-            r.gpu.queue.present(frame);
+            show(r, frame);
             r.fps.frame(interval, now.elapsed(), sim);
             r.window.request_redraw();
         }
@@ -3413,21 +3425,12 @@ fn notice_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             }
         }
         WindowEvent::RedrawRequested => {
-            let Some(surface) = &r.surface else { return };
-            let frame = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(f)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-                _ => {
-                    surface.configure(&r.gpu.device, &r.config);
-                    r.window.request_redraw();
-                    return;
-                }
-            };
+            let Some(frame) = next_frame(r) else { return };
             let view = frame.texture.create_view(&Default::default());
             if let Some(n) = r.notice.as_mut() {
                 n.render(&r.gpu, &view, r.config.width, r.config.height);
             }
-            r.gpu.queue.present(frame);
+            show(r, frame);
         }
         _ => {}
     }
@@ -3487,19 +3490,11 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         return;
     }
     if let WindowEvent::RedrawRequested = event {
-        let Some(surface) = &r.surface else { return };
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-            _ => {
-                surface.configure(&r.gpu.device, &r.config);
-                r.window.request_redraw();
-                return;
-            }
-        };
+        let Some(frame) = next_frame(r) else { return };
+        let Some(player) = r.video.as_mut() else { return };
         let view = frame.texture.create_view(&Default::default());
         player.render(&r.gpu, r.format, &view, r.config.width, r.config.height);
-        r.gpu.queue.present(frame);
+        show(r, frame);
         r.window.request_redraw();
     }
 }
@@ -3756,19 +3751,11 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
                 r.window.request_redraw();
                 return;
             }
-            let Some(surface) = &r.surface else { return };
-            let frame = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(f)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-                _ => {
-                    surface.configure(&r.gpu.device, &r.config);
-                    r.window.request_redraw();
-                    return;
-                }
-            };
+            let Some(frame) = next_frame(r) else { return };
+            let Some(menu) = r.menu.as_mut() else { return };
             let view = frame.texture.create_view(&Default::default());
             menu.render(&r.gpu, &view, r.config.width, r.config.height);
-            r.gpu.queue.present(frame);
+            show(r, frame);
             r.window.request_redraw();
         }
         _ => {}

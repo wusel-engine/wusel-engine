@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     demo::{Demo, scenes},
     game::*,
+    guest::Guest,
     input::Mods,
     kinds::Arm,
     words::Language,
@@ -40,9 +41,12 @@ fn looks() -> Vec<Arc<Look>> {
 }
 
 /// The game and the interface with a scene's page open.
-fn open(look: &Arc<Look>, people: People, scene: &str, (w, h, seat): (u32, u32, Seat), options: Options) -> (Demo, Ui) {
+fn open(look: &Arc<Look>, people: People, scene: &str, view: (u32, u32, Seat), options: Options) -> (Demo, Ui) {
+    open_with(Demo::new(people, 12), look, scene, view, options)
+}
+
+fn open_with(mut demo: Demo, look: &Arc<Look>, scene: &str, (w, h, seat): (u32, u32, Seat), options: Options) -> (Demo, Ui) {
     let (_, page, selection) = scenes().into_iter().find(|s| s.0 == scene).expect("scene");
-    let mut demo = Demo::new(people, 12);
     let mut ui = Ui::new(look.clone(), options, w, h, seat);
     ui.tick(&demo, 1);
     if page == Page::End {
@@ -129,6 +133,10 @@ fn check(what: &str, demo: &Demo, ui: &Ui, real: bool) {
 }
 
 fn everything(people: People) {
+    everything_of(people, None);
+}
+
+fn everything_of(people: People, guest: Option<Guest>) {
     for (n, look) in looks().iter().enumerate() {
         for (scene, ..) in scenes() {
             for (v, view) in VIEWS.into_iter().enumerate() {
@@ -139,12 +147,12 @@ fn everything(people: People) {
                     continue;
                 }
                 for options in all {
-                    let (demo, mut ui) = open(look, people, scene, view, options);
+                    let (demo, mut ui) = open_with(Demo::of(people, guest, 12), look, scene, view, options);
                     let folds = ui.shown(&demo).folds;
                     assert!(folds == 1 || ui.small || scene == "end");
                     for fold in 0..folds {
                         ui.fold = fold;
-                        let what = format!("{people:?} {scene} {view:?} {} fold {fold}", look.language as u8);
+                        let what = format!("{people:?} {guest:?} {scene} {view:?} {} fold {fold}", look.language as u8);
                         check(&what, &demo, &ui, n > 0);
                     }
                 }
@@ -171,6 +179,29 @@ fn asians_have_their_place() {
 #[test]
 fn amazons_have_their_place() {
     everything(People::Amazon);
+}
+
+/// Their own names are as long as they are, their pages have more or fewer buttons.
+#[test]
+fn guests_have_their_place() {
+    std::thread::scope(|s| {
+        for guest in Guest::ALL {
+            s.spawn(move || everything_of(guest.like(), Some(guest)));
+        }
+    });
+}
+
+/// A machine that needs no ammunition has no button for any.
+#[test]
+fn thors_hammer_needs_nothing() {
+    let look = Arc::new(Look::plain());
+    let makes = |guest| {
+        let demo = Demo::of(People::Roman, Some(guest), 2);
+        let (demo, ui) = open_with(demo, &look, "hall", VIEWS[1], Options::all());
+        let is_make = |i: &&Item| matches!(i.act, Act::Game(Action::Make { .. }));
+        ui.shown(&demo).items.iter().filter(is_make).count()
+    };
+    assert_eq!((makes(Guest::Viking), makes(Guest::Mayan)), (1, 2));
 }
 
 /// From the first choice, the cross reaches every control of every page.
@@ -526,7 +557,7 @@ fn the_small_map() {
 #[test]
 fn modes() {
     let (mut demo, mut ui) = plain("resources");
-    let house = crate::kinds::House::menu(0, People::Roman)[0];
+    let house = crate::kinds::House::menu(0, People::Roman, None)[0];
     let name = format!("Text {}", house.name(People::Roman));
     let spot = Spot::View { x: 500, y: 300 };
     press(&mut demo, &mut ui, &name);
@@ -559,14 +590,14 @@ fn modes() {
     }
     for &people in People::ALL {
         let (mut demo, mut ui) = open(&Arc::new(Look::plain()), people, "priests", VIEWS[1], Options::vanilla());
-        let cheap = crate::kinds::Miracle { people, number: 0 };
+        let cheap = crate::kinds::Miracle { people, guest: None, number: 0 };
         press(&mut demo, &mut ui, &format!("Text {}", cheap.text()));
         assert_eq!(ui.mode(), Some(Mode::Miracle(cheap)));
         assert_ne!(ui.cursor(), PictureRef::settler(4, 14, 0));
         let done = click(&mut demo, &mut ui, (500, 300), Button::Left);
         assert_eq!(done, [Action::Miracle { miracle: cheap, at: spot }]);
         // Those that cost too much cannot be chosen.
-        let dear = format!("Text {}", crate::kinds::Miracle { people, number: 7 }.text());
+        let dear = format!("Text {}", crate::kinds::Miracle { people, guest: None, number: 7 }.text());
         let items = ui.shown(&demo).items;
         assert!(items.iter().all(|i| i.tip != dear || !i.is_live()));
     }

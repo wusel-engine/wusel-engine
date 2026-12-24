@@ -211,7 +211,7 @@ impl Menu {
     }
 
     pub(crate) fn tribe_name(&self, t: wusel_match::setup::Tribe) -> String {
-        self.t(&format!("tribe-{}-{}", crate::world::tag(t.game), t.number))
+        self.t(&format!("tribe-{}", crate::world::tribe_tag(t)))
     }
 
     pub(crate) fn badges(games: &[GameId]) -> String {

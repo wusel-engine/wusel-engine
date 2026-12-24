@@ -9,6 +9,7 @@ mod looks;
 
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
+use std::collections::BTreeMap;
 use wusel_input::device::PadButton as B;
 use wusel_menu::{sample, usual, world::World};
 use wusel_ui::{node::id, page::Body, screen::Screen, ui::What};
@@ -69,7 +70,16 @@ fn everywhere(looks: &[&str], languages: &[&str], page: &str, check: impl Fn(&mu
         let all: Vec<_> = all_screens().into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    // one of each kind for every look and size, and how many like it
+    let mut kinds: BTreeMap<String, (usize, &String)> = BTreeMap::new();
+    for w in &wrong {
+        let (at, what) = w.split_once(": ").unwrap_or((w, ""));
+        let place: Vec<&str> = at.split(' ').take(2).collect();
+        let kind: Vec<&str> = what.split(' ').take(3).collect();
+        kinds.entry(format!("{} {}", place.join(" "), kind.join(" "))).or_insert((0, w)).0 += 1;
+    }
+    let lines: Vec<String> = kinds.values().map(|(n, w)| format!("{n} x {w}")).collect();
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines[..lines.len().min(80)].join("\n"));
 }
 
 fn whole(d: &mut Desk) -> Vec<String> {
@@ -169,11 +179,13 @@ fn twelve_people_on_one_button() {
                 d.push(1, B::East);
                 d.wait(0.5);
             }
+            // (with very large letters the options are behind a door)
+            let name = ["options", "campaigns"].into_iter().find(|n| d.ui.rect(id(n)).is_some()).unwrap();
             for seat in 0..12 {
-                d.ui.focus(seat, "options", 0);
+                d.ui.focus(seat, name, 0);
             }
             d.wait(1.0);
-            let on = (0..12).filter(|s| d.ui.focused(*s).is_some_and(|f| f.id == id("options"))).count();
+            let on = (0..12).filter(|s| d.ui.focused(*s).is_some_and(|f| f.id == id(name))).count();
             assert_eq!(on, 12, "{look} {size}");
             assert!(d.ui.problems().is_empty(), "{look} {size}: {:?}", d.ui.problems());
         }
