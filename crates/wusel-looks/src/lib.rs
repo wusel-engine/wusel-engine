@@ -54,7 +54,8 @@
 //! - [`s4_for_s3`]: the same for matches on the rules of Settlers III, whose view has an
 //!   interface of its own.
 //! - [`s1`]: the look of Settlers I, also for its own matches.
-//! - [`fitted`]: any of them for another nation, or on the smaller land of Settlers I.
+//! - [`fitted`]: any of them for another nation, or on the land of another game.
+//! - [`wardrobe`]: all looks of one match: which ones the options want, opened when they do.
 //!
 //! # Sizes
 //!
@@ -76,4 +77,5 @@ pub mod s3;
 pub mod s3_for_s4;
 pub mod s4;
 pub mod s4_for_s3;
+pub mod wardrobe;
 pub use wusel_view_s2::look;

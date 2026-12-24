@@ -11,7 +11,6 @@ use crate::mission::{Book, Texts};
 use crate::options::Options;
 use crate::orders::Wishes;
 use crate::terrain::Terrain;
-use crate::wardrobe::Wardrobe;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,6 +18,7 @@ use wusel_formats_s2::Image;
 use wusel_gpu::Gpu;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
+use wusel_looks::wardrobe::{Choice, Wardrobe};
 use wusel_s2::State;
 use wusel_s2::path::Finder;
 use wusel_ui_s2::game::Point;
@@ -134,7 +134,7 @@ impl Shared {
             desks: state.players.iter().map(|_| Desk::default()).collect(),
             nobody: Letters::default(),
             viewers: Vec::new(),
-            worn: wardrobe.looks(&options),
+            worn: wardrobe.looks(&options.looks(state.world.land.steep())),
             wardrobe,
             colors,
             terrain,
@@ -179,9 +179,14 @@ impl Shared {
         self.terrain.landscape
     }
 
+    /// Whose pictures the options want.
+    pub(crate) fn choice(&self) -> Choice {
+        self.options.looks(self.wardrobe.is_first())
+    }
+
     /// The pictures that the options say, in all views that there are.
     pub fn dress(&mut self, gpu: &Gpu) -> anyhow::Result<()> {
-        self.worn = self.wardrobe.looks(&self.options);
+        self.worn = self.wardrobe.looks(&self.choice());
         for viewer in &mut self.viewers {
             viewer.view.change_looks(gpu, self.worn.clone())?;
             viewer.minis.forget();
@@ -191,7 +196,7 @@ impl Shared {
 
     /// All views make ready what the options say, for [`Self::dress`]. False: it is shown already.
     pub fn rehearse(&mut self, gpu: &Gpu) -> bool {
-        let next = self.wardrobe.looks(&self.options);
+        let next = self.wardrobe.looks(&self.choice());
         let other = !next.is_like(&self.worn);
         for viewer in &mut self.viewers {
             match other {
