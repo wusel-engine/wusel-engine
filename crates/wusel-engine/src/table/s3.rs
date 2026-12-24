@@ -236,7 +236,7 @@ impl Screen {
 
     /// How the match stands for those who sit here: their own numbers and those of their
     /// allies, and everybody's for those who only watch.
-    fn standing(&self, m: &Match) -> Standing {
+    fn standing(&mut self, m: &Match) -> Standing {
         let own: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
         let all = self.watches || self.open || own.is_empty();
         let names = (1..).zip(self.table.who().iter().map(|w| w.name.clone())).collect();
