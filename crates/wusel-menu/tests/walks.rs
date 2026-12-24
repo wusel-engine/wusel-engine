@@ -79,7 +79,12 @@ fn the_news_of_all_versions() {
     d.show("news");
     d.wait(0.5);
     // two versions since the last time: both at once
-    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    assert!(d.reads("2 new versions") && d.reads("2 versions since the last time") && d.reads("One menu for all games."));
+    // which are new is said in a word, not by a sign that pushes the day away
+    assert!(d.reads("0.2.41 · new") && !d.reads("0.2.9 · new"));
+    let shown = d.menu.shown();
+    let list = shown.parts.iter().find_map(|p| if let ("list", wusel_ui::page::Body::Items(l)) = (p.slot, &p.body) { Some(l.clone()) } else { None }).unwrap();
+    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..].iter().all(|i| &*i.note == "24.12.2026"));
     let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
     assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
     assert!(dots(&d).is_some());
@@ -98,7 +103,7 @@ fn the_news_of_all_versions() {
     d.wait(0.5);
     d.click("news");
     assert_eq!(d.menu.page(), "news");
-    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+    assert!(d.reads("Version 0.3.0") && !d.reads("2 versions since the last time"));
 }
 
 /// With a controller the button beside a list takes what is shown there; a mouse on its way to
