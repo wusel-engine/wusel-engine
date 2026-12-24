@@ -59,9 +59,7 @@ impl Question {
                 let mut stats = stats::stats(game, &self.book);
                 // (options that have other numbers are rules of the match, no changes of somebody's own)
                 for (_, base) in stats::bases(game).iter().filter(|(option, _)| self.rules.iter().any(|(key, on)| key == option && *on != 0)) {
-                    for s in &mut stats {
-                        s.original = if base.value(s) != s.original { base.value(s) } else { s.original };
-                    }
+                    stats.iter_mut().for_each(|s| s.original = base.value(s));
                 }
                 (!stats.is_empty()).then(|| (Numbers { tribes, ..gather::with_words(game, stats, &files::folders(game), language) }, changes))
             })
@@ -69,7 +67,7 @@ impl Question {
         let of_four = numbers.iter().find(|n| n.0.tag == tag(GameId::S4));
         let mut tables = Vec::new();
         if let (Some((n, _)), Some(s)) = (of_four, &self.soldiers) {
-            tables.extend(s.tables(&n.titles, &|number| decimal(language, number)));
+            tables.extend(s.tables(&n.titles, &|number: &str| decimal(language, number)));
             tables.push(signs());
         }
         let seen = self.asked.seen.into_iter().map(|s| Sight { name: s.name, note: s.note, pictured: false });

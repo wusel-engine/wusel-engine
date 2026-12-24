@@ -380,9 +380,12 @@ impl Ui {
             let selected = cx.word(crate::words::Word::Selected).to_string();
             all.push((sized(bearer, Size::Small), selected, Act::Show(Page::Selected)));
         }
-        let area = self.strip_area(all.len() as i32);
+        let count = all.len() as i32;
+        let area = self.strip_area(count + i32::from(self.options.help));
         let place = |i: i32| rect(area.x + 3 + STRIP_BUTTON * i, area.y + 3, STRIP_BUTTON, STRIP - 3);
-        all.into_iter().enumerate().map(|(i, (pic, tip, act))| button(place(i as i32), pic, &tip, act)).collect()
+        let help = words(place(count), "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help));
+        let all = all.into_iter().enumerate().map(|(i, (pic, tip, act))| button(place(i as i32), pic, &tip, act));
+        all.chain(self.options.help.then_some(help)).collect()
     }
 
     fn placed(&self, game: &dyn Game) -> Option<Placed> {
