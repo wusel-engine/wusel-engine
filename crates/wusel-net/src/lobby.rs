@@ -429,12 +429,13 @@ impl<T: Transport> HostLobby<T> {
     /// here, and everybody is told so.
     fn files(&mut self, machine: u32, games: Vec<GameId>) {
         let guest = self.releases.get(&machine).cloned().unwrap_or_else(|| self.release.clone());
-        let same = |games: &[GameId]| self.release.apart(&guest, games, self.setup.scripted()).is_none();
+        let same = |games: &[GameId]| self.release.apart(&guest, games, false).is_none();
         let (games, apart): (Vec<GameId>, Vec<GameId>) = games.into_iter().partition(|g| same(&[*g]));
         let unmixed = !guest.rules.same_mix(&self.release.rules);
+        let unscripted = !guest.rules.same_scripts(&self.release.rules);
         if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == machine) {
-            m.release = if apart.is_empty() && !unmixed { String::new() } else { guest.version };
-            (m.apart, m.unmixed) = (apart, unmixed);
+            m.release = if apart.is_empty() && !unmixed && !unscripted { String::new() } else { guest.version };
+            (m.apart, m.unmixed, m.unscripted) = (apart, unmixed, unscripted);
         }
         self.setup.apply(machine, Wish::Files { games });
         self.publish();

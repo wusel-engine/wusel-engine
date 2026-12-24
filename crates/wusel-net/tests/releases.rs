@@ -5,6 +5,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use wusel_match::modes::Mode;
+use wusel_match::script::state::{Kind, Setting};
 use wusel_match::setup::{Map, Problem, Setup, Tribe};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
@@ -102,6 +104,36 @@ fn another_map_shows_who_cannot_follow() {
         s.places[0].tribe = Some(Tribe { game: GameId::S2, number: 0 });
     });
     assert_eq!(release_problems(&lobby.setup), [Problem::Release { machine: 1, game: None }]);
+}
+
+/// The host adds a mode, and scripts go another way with the guest's release.
+#[test]
+fn a_mode_shows_who_cannot_follow() {
+    let hub = Hub::new(20);
+    let mut lobby = HostLobby::new(end(&hub, 1), setup());
+    hub.borrow_mut().join(1, 2);
+    let mut g = guest(&hub, 2, release("9.9.1", &["script"]));
+    run(&hub, &mut lobby, &mut [&mut g]);
+    g.wish(wusel_match::setup::Wish::Files { games: GameId::ALL.to_vec() });
+    run(&hub, &mut lobby, &mut [&mut g]);
+    let m = lobby.setup.machines[1].clone();
+    assert_eq!((m.apart, m.release.as_str(), m.unmixed, m.unscripted), (vec![], "9.9.1", false, true));
+    let scripts = |s: &Setup| s.problems().contains(&Problem::Scripts { machine: 1 });
+    assert!(!scripts(&lobby.setup));
+    let mode = Mode::read(Kind::Mode, "mode", "mode{ name = \"M\", settings = { n = { default = 3, from = 1, to = 9 } } }").unwrap();
+    lobby.change(|s| _ = s.add_mode(mode));
+    lobby.change(|s| _ = s.choose(Some("mode"), "n", Setting::Number(20)));
+    run(&hub, &mut lobby, &mut [&mut g]);
+    let seen = g.lobby.clone().expect("it stays in the room");
+    assert!(scripts(&seen) && scripts(&lobby.setup));
+    // guests read what it says about itself and what is chosen; the script itself stays here
+    assert_eq!(seen.modes[0].value("n"), Some(Setting::Number(9)));
+    assert!(seen.missing_mode().is_some() && lobby.setup.missing_mode().is_none());
+    // whoever comes now is not let in
+    hub.borrow_mut().join(1, 3);
+    let mut late = guest(&hub, 3, release("9.9.2", &["script"]));
+    run(&hub, &mut lobby, &mut [&mut g, &mut late]);
+    assert_eq!(late.other.map(|o| o.why), Some(Why::Rules));
 }
 
 #[test]

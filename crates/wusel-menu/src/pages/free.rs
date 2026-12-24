@@ -440,7 +440,7 @@ impl Menu {
         if !missing.is_empty() {
             return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
         }
-        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } if s.at(n).any(|p| p.machine == machine));
+        let other = |x: Problem| matches!(x, Problem::Release { machine, .. } | Problem::Scripts { machine } if s.at(n).any(|p| p.machine == machine));
         if s.problems().into_iter().any(other) {
             return Cell::Note(self.t("other-release").into());
         }
@@ -496,6 +496,11 @@ impl Menu {
                 let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
                 let what = g.map_or_else(|| self.t("several-games"), game);
                 self.tw("problem-release", &[("name", name), ("version", version), ("game", &what)])
+            }
+            Problem::Scripts { machine } => {
+                let m = s.machines.iter().find(|m| m.number == *machine);
+                let (name, version) = m.map_or(("?", "?"), |m| (m.name.as_str(), m.release.as_str()));
+                self.tw("problem-release", &[("name", name), ("version", version), ("game", &self.t("modes"))])
             }
             Problem::Screens { machine } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());

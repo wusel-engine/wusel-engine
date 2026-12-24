@@ -136,6 +136,9 @@ pub struct Machine {
     /// The same for what holds several games in one match together.
     #[serde(default)]
     pub unmixed: bool,
+    /// And for the scripts of maps and modes.
+    #[serde(default)]
+    pub unscripted: bool,
 }
 
 /// How somebody plays (shown next to the name).
@@ -357,6 +360,8 @@ pub enum Problem {
     Files { machine: u32, game: GameId },
     /// Its release plays the game by other rules; `None`: matches of several games.
     Release { machine: u32, game: Option<GameId> },
+    /// Scripts go another way with its release.
+    Scripts { machine: u32 },
     /// This mode, or the script of the map.
     Mode { id: String, why: Unfit },
     /// Two people at one machine whose games cannot be shown side by side.
@@ -1186,6 +1191,9 @@ impl Setup {
             v.extend(games.iter().filter(|g| !m.games.contains(g)).map(|&g| missing(g)));
             if m.unmixed && is_mix(&games) {
                 v.push(Problem::Release { machine: m.number, game: None });
+            }
+            if m.unscripted && self.scripted() {
+                v.push(Problem::Scripts { machine: m.number });
             }
         }
         v.extend(self.mode_problems());

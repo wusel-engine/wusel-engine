@@ -65,6 +65,11 @@ impl Rules {
         self.0.get("mixed") == other.0.get("mixed")
     }
 
+    /// The same for scripts of maps and modes.
+    pub fn same_scripts(&self, other: &Rules) -> bool {
+        self.0.get("script") == other.0.get("script")
+    }
+
     /// Those that matter for these games: what a room keeps.
     pub fn of(&self, games: &[GameId]) -> Rules {
         let parts = Rules::parts(games, false);

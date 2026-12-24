@@ -451,7 +451,7 @@ pub fn missing_files(s: &Setup) -> Vec<String> {
             let m = s.machines.iter().find(|m| m.number == machine)?;
             Some(tr!("lobby-missing-files", name = m.name.as_str(), game = game.title()))
         }
-        Problem::Release { machine, .. } => {
+        Problem::Release { machine, .. } | Problem::Scripts { machine } => {
             let m = s.machines.iter().find(|m| m.number == machine)?;
             Some(tr!("lobby-other-release", name = m.name.as_str(), version = m.release.as_str()))
         }
