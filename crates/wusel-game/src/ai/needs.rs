@@ -20,7 +20,7 @@ const SULFUR: i32 = 64;
 const MOUNTAIN_STONES: i32 = 80;
 pub(super) const ROCKS: i32 = 96;
 /// With less of something in its ground than this it goes for more.
-const LITTLE: u32 = 40;
+pub(super) const LITTLE: u32 = 40;
 /// Bread (meat) in the count of what the buildings can make that a mine wants for itself.
 const BREAD_EACH: i32 = 14;
 const MEAT_EACH: i32 = 20;

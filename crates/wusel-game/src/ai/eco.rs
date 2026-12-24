@@ -1649,9 +1649,13 @@ impl EcoAi {
                 }
             } else if need[1] > census.stock(good::STONE) && census.built(b::STONECUTTER) == 0 {
                 alert = b::STONECUTTER;
-                // where there are no rocks left only the mine helps
-                if pa.sturdy(g) && self.in_ground(g, player, super::needs::ROCKS) == 0 {
-                    alert = if census.built(b::STONEMINE) == 0 { b::STONEMINE } else { 0 };
+                // (a mine brings stones, too, and where there are hardly any rocks left only that)
+                if pa.sturdy(g) {
+                    alert = match census.built(b::STONEMINE) {
+                        0 if self.in_ground(g, player, super::needs::ROCKS) < super::needs::LITTLE => b::STONEMINE,
+                        0 => b::STONECUTTER,
+                        _ => 0,
+                    };
                 }
             }
             let now = g.tick;
