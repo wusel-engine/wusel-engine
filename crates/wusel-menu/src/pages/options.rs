@@ -316,7 +316,7 @@ impl Menu {
         }
     }
 
-    /// Whether this player is sure that he gives up.
+    /// Is this player sure about giving up?
     pub fn ask_give_up(&mut self, ui: &mut Ui, player: u8) {
         let Some((_, name)) = self.world.may_give_up.iter().find(|p| p.0 == player) else { return };
         let mut q = self.question("ask-give-up", "ask-give-up-text", &["no", "give-up"]);

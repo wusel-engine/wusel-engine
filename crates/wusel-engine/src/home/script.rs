@@ -258,6 +258,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "settings" => {
                 let on = played.as_mut().context("no match was played")?;
                 if h.is_done() || h.below.is_none() {
+                    h.menu.world.may_give_up = super::over::givers(on.session(), &[]);
                     h.over_match();
                 }
                 frames(&mut h, size, &mut begun, |_| true)?;

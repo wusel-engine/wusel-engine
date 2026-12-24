@@ -6,6 +6,7 @@
 
 use super::{Act, Home, Prepared, window};
 use crate::session::Session;
+use crate::table::Seat;
 use crate::{Args, Running, options};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
@@ -25,7 +26,7 @@ pub struct Over {
     asks: Option<u8>,
 }
 
-/// Player `player` wants to give up: is he sure?
+/// Player `player` wants to give up: are they sure?
 pub(crate) fn ask_give_up(r: &mut Running, player: u8) {
     open(r);
     if let Some(o) = r.over.as_mut().filter(|o| o.home.is_none()) {
@@ -45,8 +46,15 @@ fn session(r: &mut Running) -> Option<&mut Session> {
 fn may_give_up(r: &mut Running) -> Vec<(u8, String)> {
     let tables = [r.table.as_ref(), r.beside.as_ref().map(|b| &b.play)];
     let seats: Vec<_> = tables.into_iter().flatten().flat_map(|t| t.seats.clone()).collect();
-    let Some(session) = session(r).filter(|s| !s.is_replay() && !options::campaign()) else { return Vec::new() };
-    let mut names = crate::table::names(session, &seats);
+    session(r).map_or(Vec::new(), |s| givers(s, &seats))
+}
+
+/// Who at this screen can give up in this match, by name.
+pub(super) fn givers(session: &Session, seats: &[Seat]) -> Vec<(u8, String)> {
+    if session.is_replay() || options::campaign() {
+        return Vec::new();
+    }
+    let mut names = crate::table::names(session, seats);
     let players = session.local_players();
     let able = players.into_iter().filter(|p| session.running().giving_up(*p).is_some());
     able.map(|p| (p, names.remove(&p).unwrap_or_else(|| tr!("player-number", n = u32::from(p))))).collect()
