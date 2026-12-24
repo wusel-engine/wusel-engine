@@ -624,7 +624,7 @@ impl<'a> Maker<'a> {
                     let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
                     left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
                 }
-                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, pick(k, false))),
+                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, tool(k))),
                 Body::Search { .. } if drawer => tools.push((260.0, search(&p.body).unwrap_or_else(space))),
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name

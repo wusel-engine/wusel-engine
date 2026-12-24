@@ -278,6 +278,11 @@ pub fn pick(k: &Pick, above: bool) -> Node {
     Node { holds: true, ..if above { column(kids) } else { turning(kids) } }.plate(Plate::Quiet).gap(8.0).help(&k.help)
 }
 
+/// The same in a row of tools, which is only one line high: rather with smaller words than on two.
+pub fn tool(k: &Pick) -> Node {
+    Node { kind: Kind::Row { turns: false }, ..pick(k, false) }
+}
+
 /// What the control of a pick needs at least, and with its name beside it.
 pub fn pick_w(k: &Pick, room: &Room) -> (f32, f32) {
     let finger = room.finger.max(44.0);
