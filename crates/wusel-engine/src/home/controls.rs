@@ -280,7 +280,7 @@ fn name(info: &ActionInfo, titles: &Titles) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc"].contains(&key)
+    ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc", "opt-building-places-desc"].contains(&key)
 }
 
 /// The keys of these actions as they are set now, once if all games have the same.
@@ -313,24 +313,29 @@ pub fn help_of_s2() -> Option<Arc<str>> {
 
 fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
     // (while the option is off, the key it would have)
-    [("full", "global.fullscreen", "F11"), ("look", "match.switch_look", "F7"), ("settings", "match.settings", "Shift+F12")]
-        .map(|(name, id, usual)| {
-            let mut keys: Vec<(String, Vec<&str>)> = Vec::new();
-            for s in games {
-                let Some(key) = s.label(id) else { continue };
-                match keys.iter_mut().find(|k| k.0 == key) {
-                    Some(k) => k.1.push(s.game()),
-                    None => keys.push((key, vec![s.game()])),
-                }
+    [
+        ("full", "global.fullscreen", "F11"),
+        ("look", "match.switch_look", "F7"),
+        ("settings", "match.settings", "Shift+F12"),
+        ("places", "match.building_sites", "Space"),
+    ]
+    .map(|(name, id, usual)| {
+        let mut keys: Vec<(String, Vec<&str>)> = Vec::new();
+        for s in games {
+            let Some(key) = s.label(id) else { continue };
+            match keys.iter_mut().find(|k| k.0 == key) {
+                Some(k) => k.1.push(s.game()),
+                None => keys.push((key, vec![s.game()])),
             }
-            // (the key of the most games comes first)
-            keys.sort_by_key(|k| std::cmp::Reverse(k.1.len()));
-            let mut keys = keys.into_iter();
-            let first = keys.next().map_or_else(|| usual.into(), |k| k.0);
-            let others: Vec<String> = keys.map(|(key, games)| format!("{}: {key}", games.join(", "))).collect();
-            (name, if others.is_empty() { first } else { format!("{first} ({})", others.join("; ")) })
-        })
-        .into()
+        }
+        // (the key of the most games comes first)
+        keys.sort_by_key(|k| std::cmp::Reverse(k.1.len()));
+        let mut keys = keys.into_iter();
+        let first = keys.next().map_or_else(|| usual.into(), |k| k.0);
+        let others: Vec<String> = keys.map(|(key, games)| format!("{}: {key}", games.join(", "))).collect();
+        (name, if others.is_empty() { first } else { format!("{first} ({})", others.join("; ")) })
+    })
+    .into()
 }
 
 /// The games whose files are here.
@@ -724,7 +729,7 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "F7", "Shift+F12"]);
+        assert_eq!(of(SAME), ["F11", "F7", "Shift+F12", "Space"]);
         assert_eq!(of(Layout::default())[1], "F7 (IV: Shift+F7)");
     }
 }
