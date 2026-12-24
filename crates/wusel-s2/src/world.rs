@@ -15,7 +15,7 @@ use crate::data::Quality;
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::{Ground, Land, Surface, SurfaceKind, Use};
 use crate::seas::Seas;
-use crate::visibility::Fog;
+use crate::visibility::{Fog, Sight};
 use serde::{Deserialize, Serialize};
 
 /// The road between two neighbouring nodes.
@@ -49,14 +49,19 @@ pub struct World {
     /// Someone is on the way to work here.
     reserved: Vec<bool>,
     pub seas: Seas,
-    /// What each player knows.
+    /// What each player knows, as savegames up to format 2 have it: now in `sight`.
     pub(crate) fog: Vec<Vec<Fog>>,
     /// Military buildings, headquarters and harbours by square of the map.
     squares: Vec<Vec<ObjId>>,
+    /// What each player knows.
+    pub(crate) sight: Vec<Sight>,
+    /// The land before the start, if the players know it from the beginning.
+    pub(crate) first_look: Vec<Fog>,
 }
 
 impl World {
-    pub fn new(land: Land, players: usize, fog: &Fog) -> Self {
+    /// `visible`: everybody sees everything.
+    pub fn new(land: Land, players: usize, visible: bool) -> Self {
         let size = land.size();
         let count = size.count();
         let squares = usize::from(size.w.div_ceil(SQUARE)) * usize::from(size.h.div_ceil(SQUARE));
@@ -71,8 +76,10 @@ impl World {
             figures: vec![Vec::new(); count],
             reserved: vec![false; count],
             seas: Seas::empty(count),
-            fog: vec![vec![fog.clone(); count]; players],
+            fog: Vec::new(),
             squares: vec![Vec::new(); squares],
+            sight: vec![Sight::new(count, visible); players],
+            first_look: Vec::new(),
         }
     }
 

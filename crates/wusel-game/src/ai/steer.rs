@@ -248,12 +248,12 @@ impl Game {
         let (w, h) = (self.ai.res.w, self.ai.res.h);
         for y in 0..h {
             for x in 0..w {
-                if self.ai.res.sq[(y * w + x) as usize].owner[usize::from(player)] > 0 {
+                if self.ai.res.sq[(y * w + x) as usize].owned_by(player) > 0 {
                     f(x, y);
                 }
             }
         }
-        for e in self.entities.iter().filter(|e| e.alive && e.owner == player) {
+        for e in self.entities.of(player).filter(|e| e.alive && e.owner == player) {
             let sight = match &e.kind {
                 Kind::Settler(s) if !matches!(warrior_type(s.stype), 0 | crate::military::wt::DOOR) && self.on_map(e.id) => 15,
                 Kind::Building(b) if b.site.is_none() => match b.btype {
@@ -430,7 +430,7 @@ impl EcoAi {
     /// Somebody who has learnt what a building needs, and has no work.
     pub(super) fn has_jobless(g: &Game, player: u8, btype: u16) -> bool {
         let who = info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
-        who > 0 && g.entities.iter().any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if i32::from(s.stype) == who && s.is_idle()))
+        who > 0 && g.entities.of(player).any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if i32::from(s.stype) == who && s.is_idle()))
     }
 
     /// There are no stones (boards) left, and what would bring new ones is a site and lacks

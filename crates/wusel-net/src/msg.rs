@@ -6,7 +6,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 14;
+pub const PROTOCOL: u32 = 15;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Msg {
@@ -67,11 +67,11 @@ pub enum Msg {
         from: String,
         text: String,
     },
-    /// Host → guest: the match as arranged so far, and the guest's machine
-    /// number in it.
+    /// Host → guest: the match as arranged so far ([`pack`]ed: with many
+    /// places most of it repeats), and the guest's machine number in it.
     Lobby {
         machine: u32,
-        setup: Setup,
+        setup: Vec<u8>,
     },
     /// Host → guests (in game): who plays which seat, so the guests can
     /// carry on with a new host if this one goes away.
@@ -105,6 +105,9 @@ pub enum Msg {
         local: u8,
         why: No,
     },
+    /// Either way: another message, compressed ([`frames`] does that with
+    /// large ones, such as the orders of a hundred players in one tick).
+    Packed(Vec<u8>),
 }
 
 /// Also the head of network savegames: a change of its layout needs the
@@ -162,6 +165,25 @@ impl From<RosterV1> for Roster {
     }
 }
 
+/// The setup of a match as [`Msg::Lobby`] carries it.
+pub fn pack(s: &Setup) -> Vec<u8> {
+    compress(&bincode::serialize(s).expect("encode setup"))
+}
+
+pub fn unpack(data: &[u8]) -> Option<Setup> {
+    bincode::deserialize(&inflate(data)?).ok()
+}
+
+/// Of a message that is not a game state.
+fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+    miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_MESSAGE).ok()
+}
+
+/// More bytes than any message has, unpacked.
+const MAX_MESSAGE: usize = 64 << 20;
+/// From this size on it is worth trying to make a message smaller.
+const WORTH: usize = 200;
+
 pub fn encode(m: &Msg) -> Vec<u8> {
     bincode::serialize(m).expect("encode message")
 }
@@ -170,11 +192,18 @@ pub fn decode(b: &[u8]) -> Option<Msg> {
     bincode::deserialize(b).ok()
 }
 
-/// The datagrams of a message: itself, or `Msg::Part`s when it is too
-/// large for one (they need a reliable, ordered link).
+/// The datagrams of a message: itself, or compressed, or `Msg::Part`s when
+/// it is too large for one (they need a reliable, ordered link).
 pub fn frames(m: &Msg) -> Vec<Vec<u8>> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-    let bytes = encode(m);
+    let mut bytes = encode(m);
+    let small = matches!(m, Msg::SnapshotPart { .. } | Msg::Lobby { .. } | Msg::Land(_));
+    if bytes.len() >= WORTH && !small {
+        let packed = encode(&Msg::Packed(compress(&bytes)));
+        if packed.len() < bytes.len() {
+            bytes = packed;
+        }
+    }
     if bytes.len() <= MAX_DATAGRAM {
         return vec![bytes];
     }
@@ -197,6 +226,13 @@ pub struct Joiner {
 impl Joiner {
     /// A datagram from `peer`: the message, once it is complete.
     pub fn push(&mut self, peer: crate::transport::PeerId, data: &[u8]) -> Option<Msg> {
+        match self.join(peer, data)? {
+            Msg::Packed(data) => decode(&inflate(&data)?),
+            m => Some(m),
+        }
+    }
+
+    fn join(&mut self, peer: crate::transport::PeerId, data: &[u8]) -> Option<Msg> {
         match decode(data)? {
             Msg::Part { id, index, count, data } => {
                 let e = self.open.entry(peer).or_insert((id, 0, Vec::new()));
@@ -280,7 +316,8 @@ mod part_tests {
 
     #[test]
     fn large_messages_travel_in_parts() {
-        let ids: Vec<u16> = (0..2500).collect();
+        // (numbers that do not repeat, or they would be packed into one datagram)
+        let ids: Vec<u32> = (0..2500u32).map(|i| i.wrapping_mul(0x9e37_79b1).rotate_left(i % 31)).collect();
         let m = Msg::Commands {
             cmds: vec![(1, Order::S4(wusel_game::game::Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 }))],
         };
@@ -308,5 +345,18 @@ mod part_tests {
         }
         assert_eq!(got, Some(m));
         assert_eq!(frames(&Msg::Progress { tick: 1 }).len(), 1);
+    }
+
+    /// The orders of a hundred players in one tick look much alike.
+    #[test]
+    fn what_repeats_travels_packed() {
+        let flag = |p: u8| Order::S2(wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new(100 + u16::from(p), 7) });
+        let m = Msg::Bundle { tick: 9, cmds: (1..=100).map(|p| (p, flag(p))).collect() };
+        let f = frames(&m);
+        assert!(f.len() == 1 && f[0].len() * 2 < encode(&m).len(), "{} of {}", f[0].len(), encode(&m).len());
+        assert_eq!(Joiner::default().push(3, &f[0]), Some(m));
+        // damage is no message, and no panic
+        assert_eq!(Joiner::default().push(3, &f[0][..f[0].len() / 2]), None);
+        assert_eq!(Joiner::default().push(3, &encode(&Msg::Packed(vec![1, 2, 3]))), None);
     }
 }

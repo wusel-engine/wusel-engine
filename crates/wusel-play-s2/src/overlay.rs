@@ -26,6 +26,7 @@ use wusel_s2::object::Kind;
 use wusel_ui_s2::geom::{Rect, rect};
 use wusel_ui_s2::look::Font;
 use wusel_ui_s2::paint::{Align, Draw, GREY, Painter, RED, WHITE, YELLOW, ink};
+use wusel_view_s2::scene::Fog;
 use wusel_view_s2::view::Window;
 
 /// Names and productivity of the player's buildings, below the windows.
@@ -91,6 +92,42 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
             if let Some((text, color)) = line.filter(|_| place.productivity) {
                 p.text(Font::Small, &text, x, y, Align::Center, ink(color));
             }
+        }
+    }
+}
+
+/// Everybody's number above their military buildings, headquarters and harbours, as far as they
+/// can be seen: colours alone do not tell many players apart.
+pub fn numbers(place: &Place, a: Around, window: &Window, p: &mut Painter) {
+    if !a.shared.numbers() || place.eye.zoom < 0.4 {
+        return;
+    }
+    let (state, land) = (a.state, place.land(a.shared));
+    let scale = place.ui.scale() as f32;
+    let camera = place.eye.camera(place.ui.scale());
+    let size = [place.area.w as f32, place.area.h as f32];
+    let high = p.look.height(Font::Small);
+    for y in window.y..window.y + window.rows as i32 {
+        for x in window.x..window.x + window.columns as i32 {
+            let (nx, ny) = land.wrap(x, y);
+            if land.fog[land.index(nx, ny)] != Fog::Visible {
+                continue;
+            }
+            let object = state.object_at(Pt::new(nx, ny)).and_then(|id| state.obj(id));
+            let Some(Kind::Building(b)) = object.map(|o| &o.kind) else { continue };
+            if !matches!(b.what, What::Military(_)) && !matches!(b.typ, BuildingType::Headquarters | BuildingType::HarborBuilding) {
+                continue;
+            }
+            let Some(who) = a.shared.who.get(usize::from(b.node.player)) else { continue };
+            let at = land.place(x, y);
+            let [x, y] = [0, 1].map(|i| (((at[i] - camera.center[i]) * camera.zoom + size[i] / 2.0) / scale) as i32);
+            // beside the door, below the names
+            let (text, y) = ((u32::from(b.node.player) + 1).to_string(), y + (6.0 * place.eye.zoom) as i32);
+            let wide = p.look.width(Font::Small, &text) + 6;
+            let ([r, g, b], ink_of) = (who.color, wusel_players::color::ink(who.color));
+            p.fill(rect(x - wide / 2 - 1, y - 1, wide + 2, high + 2), [0, 0, 0, 200]);
+            p.fill(rect(x - wide / 2, y, wide, high), [r, g, b, 255]);
+            p.text(Font::Small, &text, x, y, Align::Center, ink(ink_of));
         }
     }
 }

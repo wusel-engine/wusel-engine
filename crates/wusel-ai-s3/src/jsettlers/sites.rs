@@ -175,6 +175,19 @@ impl Finder<'_> {
         })
     }
 
+    /// The place nearest to another one, closer to it than `reach`.
+    pub fn find_towards(&self, kind: BuildingKind, target: Pos, reach: i32) -> Option<Pos> {
+        /// Farther away nobody sees a tile more or less.
+        const FAR_AWAY: i32 = 40;
+        let data = data::building(self.v.people(), kind)?;
+        let rate = |p: Pos| Some(p.distance(target)).filter(|&d| d < reach);
+        let (step, within) = match reach {
+            FAR_AWAY.. => (2, None),
+            _ => (1, Some(Area::around(target, reach, self.v.size()))),
+        };
+        self.best(data, Rule { on_fields: Some(30), step, within, ..Rule::new(rate) })
+    }
+
     fn is_enough_wine(&self) -> bool {
         let temples = self.census.all[BuildingKind::Temple] + 1;
         self.v.people().drink_maker() != BuildingKind::Winegrower || self.home.vines >= temples * VINES_PER_TEMPLE

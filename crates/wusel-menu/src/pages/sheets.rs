@@ -9,9 +9,10 @@ use crate::{
     words::plain,
     world::*,
 };
+use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
     ai::{self, Cheat, Computer},
-    setup::{COLORS, Setup, Tribe, Wish},
+    setup::{Setup, Tribe, Wish},
 };
 use wusel_ui::{
     node::{Sign, id},
@@ -55,7 +56,9 @@ impl Menu {
     }
 
     fn team_choices(s: &Setup) -> Vec<u8> {
-        (0..=(s.places.len() as u8).min(8)).collect()
+        // as many as there are places, but nobody wants to look through a hundred: the numbers in use and some more
+        let most = s.places.iter().map(|p| p.team).max().unwrap_or(0).saturating_add(2).max(8);
+        (0..=(s.places.len() as u8).min(most)).collect()
     }
 
     fn tribe_items(&self, s: &Setup, n: u8, name: &str) -> Items {
@@ -78,7 +81,8 @@ impl Menu {
                 Some(t) => {
                     // (at home in one game and by the rules of another: those who play at home are there as well)
                     let rules = self.t(&format!("game-{}", tag(t.game)));
-                    let text = |key: &str| self.tw(key, &[("game", &rules)]).into();
+                    // (short in the list, which is narrow; the whole name below)
+                    let text = |key: &str| self.tw(key, &[("game", &rules), ("short", badge(tag(t.game)))]).into();
                     let item = match t.is_adopted() {
                         true => Item { note: text("tribe-adopted"), help: text("tribe-adopted-help"), ..item },
                         false => item,
@@ -93,14 +97,22 @@ impl Menu {
         Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
     }
 
+    /// "Red"; from the twenty-first on they only have a number.
+    pub(crate) fn color_name(&self, color: u8) -> String {
+        if usize::from(color) < PLAYER_COLORS.len() {
+            return self.t(&format!("color-{color}"));
+        }
+        self.tw("color-number", &[("n", &(u32::from(color) + 1).to_string())])
+    }
+
     fn color_items(&self, s: &Setup, n: u8, name: &str) -> Items {
         let make = |c: u8| {
             // a colour somebody plays with stays theirs
             let theirs = (1..=s.places.len() as u8).any(|o| o != n && s.places[o as usize - 1].color == c && s.at(o).next().is_some());
-            let item = Item { rank: Rank::Small, pic: Some(id(&format!("color:{c}"))), ..Item::new(self.id(&format!("{name}:{c}")), &self.t(&format!("color-{c}"))) };
+            let item = Item { rank: Rank::Small, pic: Some(id(&format!("color:{c}"))), ..Item::new(self.id(&format!("{name}:{c}")), &self.color_name(c)) };
             if theirs { Item { locked: true, help: self.t("color-taken").into(), ..item } } else { item }
         };
-        Items { chosen: s.place(n).map(|p| p.color as usize), ..Items::new(name, (0..COLORS).map(make).collect()) }
+        Items { chosen: s.place(n).map(|p| p.color as usize), ..Items::new(name, (0..s.colors()).map(make).collect()) }
     }
 
     /// A short list next to a cell.
@@ -257,7 +269,7 @@ impl Menu {
         Some(page.with("help", Body::Explain(2)).first(first))
     }
 
-    fn ai_text(&self, a: &ai::About) -> String {
+    pub(crate) fn ai_text(&self, a: &ai::About) -> String {
         self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
     }
 

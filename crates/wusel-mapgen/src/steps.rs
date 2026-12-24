@@ -14,6 +14,7 @@ use crate::{Error, GENERATOR, Note, Result, land, mountains, nature, num, starts
 use wusel_map::doc::{Document, Game};
 use wusel_map::edit::Editor;
 use wusel_map::grid::Grid;
+use wusel_map::repeat::{Joined, Repeat};
 
 type Run = fn(&mut Plan, &Values, u64);
 
@@ -188,7 +189,12 @@ impl Generator {
     /// A picture of what is there so far. `slanted`: as Settlers III and IV
     /// show their maps.
     pub fn preview(&self, side: usize, slanted: bool, ores: bool) -> Preview {
-        draw(&self.plan, &self.set, side, slanted, ores)
+        let repeat = self.recipe.repeat();
+        if repeat.copies() == 1 {
+            return draw(&self.plan, &self.set, side, slanted, ores);
+        }
+        let one = (side / usize::from(repeat.across.max(repeat.down))).max(2);
+        draw(&self.plan, &self.set, one, false, ores).several(repeat, slanted && !self.plan.has_triangles())
     }
 
     /// Runs what is left and writes the map.
@@ -202,11 +208,38 @@ impl Generator {
         if self.recipe.generator > GENERATOR {
             notes.push(Note::Newer { generator: self.recipe.generator });
         }
-        notes.extend(write::losses(&self.plan));
+        notes.extend(write::losses(&self.plan, self.recipe.repeat().copies()));
         let mut seen = Vec::new();
         notes.retain(|n| !seen.contains(n) && { seen.push(n.clone()); true });
-        Ok(Map { doc, report, teams: self.plan.teams, notes, troubles, kept })
+        let one = Map { doc, report, teams: self.plan.teams, notes, troubles, kept };
+        several(one, self.recipe.repeat())
     }
+}
+
+/// The finished map as often as the recipe says: every copy with its own
+/// players and teams, one as good as the other.
+fn several(one: Map, repeat: Repeat) -> Result<Map> {
+    let players = one.report.goods.len();
+    if repeat.copies() == 1 || players == 0 {
+        return Ok(one);
+    }
+    let large = wusel_map::repeat::document_for(&one.doc, repeat, players)?;
+    let copies = (large.doc.info().players.len() / players).max(1);
+    let Report { goods, reach, lands, difference } = one.report;
+    // whoever lives on one land can walk to the next copy as well
+    let apart = large.joined == Joined::BySea || lands.iter().any(|l| *l != lands[0]);
+    let next = lands.iter().max().map_or(0, |l| l + 1);
+    let groups = one.teams.iter().copied().max().unwrap_or(0);
+    let of_copy = 0..copies;
+    let team = |copy: usize, t: u8| if t == 0 { 0 } else { u8::try_from(copy * usize::from(groups) + usize::from(t)).unwrap_or(0) };
+    let report = Report {
+        goods: of_copy.clone().flat_map(|_| goods.iter().copied()).collect(),
+        reach,
+        lands: of_copy.clone().flat_map(|c| lands.iter().map(move |l| l + if apart { c as u32 * next } else { 0 })).collect(),
+        difference,
+    };
+    let teams = of_copy.flat_map(|c| one.teams.iter().map(move |t| team(c, *t))).collect();
+    Ok(Map { doc: large.doc, report, teams, ..one })
 }
 
 /// The symmetry a drawing has by itself, or only equal surroundings.

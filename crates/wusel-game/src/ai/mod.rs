@@ -158,8 +158,21 @@ pub struct SqStat {
     pub res: [u16; 8],
     /// Cells per ground class (ground >> 4).
     pub ground: [u16; 16],
-    /// Cells per owner (0: nobody).
-    pub owner: [u16; crate::MAX_PLAYERS + 1],
+    /// Cells per owner (0: nobody), of those who have any here, by number.
+    pub owners: Vec<(u8, u16)>,
+}
+
+impl SqStat {
+    /// Cells that belong to a player.
+    pub fn owned_by(&self, player: impl Into<usize>) -> u16 {
+        let player = player.into();
+        self.owners.iter().find(|o| usize::from(o.0) == player).map_or(0, |o| o.1)
+    }
+
+    /// Whose land is here, without nobody's.
+    pub fn owners(&self) -> impl Iterator<Item = u8> + '_ {
+        self.owners.iter().map(|o| o.0).filter(|&o| o != 0)
+    }
 }
 
 /// AI resource map: per-square statistics refreshed in slices.
@@ -275,9 +288,18 @@ pub struct Ai {
     /// `AI.NewSquad`: script units, suicide squads, ship orders.
     #[serde(default)]
     pub script: script_squads::ScriptSquads,
+    /// See [`mil::MilAi::units`].
+    #[serde(skip)]
+    units: std::sync::OnceLock<std::sync::Arc<Vec<mil::UnitThere>>>,
 }
 
 impl Ai {
+    /// The units may stand elsewhere now. Whatever comes between two calls is the same on all
+    /// machines, also on one that has just loaded the match: nothing is kept from tick to tick.
+    pub(crate) fn units_moved(&mut self) {
+        self.units.take();
+    }
+
     pub fn active(&self) -> bool {
         self.players.iter().any(|p| p.level > 0)
     }
@@ -438,18 +460,21 @@ impl Game {
 
     /// AI update, step 2 of the tick.
     pub(crate) fn ai_update(&mut self) {
+        self.ai.units_moved();
         self.script_squads_tick();
         if !self.ai.active() {
             return;
         }
         self.ai_resmap_slice();
-        // player evaluation: one player every 15 ticks
+        // player evaluation: one player every 15 ticks, more at once if there are more than eight
         if self.tick >= self.ai.eval_next {
             self.ai.eval_next = self.tick + 15;
             let n = self.players.len() as u8;
-            let p = self.ai.eval_player % n + 1;
-            self.ai.eval_player = p;
-            self.ai_evaluate(p);
+            for _ in 0..n.div_ceil(8) {
+                let p = self.ai.eval_player % n + 1;
+                self.ai.eval_player = p;
+                self.ai_evaluate(p);
+            }
         }
         for i in 0..self.ai.players.len() {
             if self.ai.players[i].level == 0 {
@@ -466,7 +491,7 @@ impl Game {
             {
                 continue;
             }
-            if self.tick % 64 == i as u32 && self.ai.players[i].blind() {
+            if self.tick % 64 == i as u32 % 64 && self.ai.players[i].blind() {
                 self.ai_look_around(player);
             }
             let mut pa = std::mem::take(&mut self.ai.players[i]);
@@ -506,7 +531,7 @@ impl Game {
     /// else small tower.
     pub(crate) fn ai_pick_base(&self, player: u8) -> Option<Pos> {
         for t in [bt::CASTLE, bt::BIG_TOWER, bt::SMALL_TOWER] {
-            for e in self.entities.iter() {
+            for e in self.entities.of(player) {
                 if e.owner != player || !e.alive {
                     continue;
                 }
@@ -558,7 +583,7 @@ impl Game {
             }
         }
         let special = crate::production::special_weapon(self.tribe_of(p));
-        for e in self.entities.iter() {
+        for e in self.entities.of(p) {
             if e.owner != p || !e.alive {
                 continue;
             }
@@ -595,7 +620,7 @@ impl Game {
         c.settlers = vec![0; crate::numbers::SETTLERS];
         c.stock = vec![0; good::COUNT];
         c.occupied.clear();
-        for e in self.entities.iter() {
+        for e in self.entities.of(player) {
             if e.owner != player || !e.alive {
                 continue;
             }
@@ -663,13 +688,16 @@ impl Game {
                     s.res[k] = s.res[k].saturating_add((r & 15) as u16);
                 }
                 s.ground[(w.ground[i] >> 4) as usize] += 1;
-                s.owner[(w.owner[i] as usize).min(crate::MAX_PLAYERS)] += 1;
+                match s.owners.binary_search_by_key(&w.owner[i], |o| o.0) {
+                    Ok(at) => s.owners[at].1 += 1,
+                    Err(at) => s.owners.insert(at, (w.owner[i], 1)),
+                }
             }
         }
         s
     }
 
-    fn ai_resmap_full(&mut self) {
+    pub(crate) fn ai_resmap_full(&mut self) {
         let (w, h) = self.world.squares(SQ);
         let mut sq = Vec::with_capacity((w * h) as usize);
         for sy in 0..h {

@@ -390,7 +390,7 @@ impl DarkAi {
     fn lead_shamans(g: &mut Game, player: u8) {
         let own: Vec<(Id, Pos)> = g
             .entities
-            .iter()
+            .of(player)
             .filter(|e| e.alive && e.owner == player)
             .filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == SHAMAN && s.visible))
             .map(|e| (e.id, e.pos))

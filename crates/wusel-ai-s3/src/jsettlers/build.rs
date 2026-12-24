@@ -9,7 +9,7 @@
 use super::home::Census;
 use super::minister::{self, Goods, Situation};
 use super::plan::{PerKind, building_counts};
-use super::shortage::has_tool;
+use super::shortage::{fishes_in_vain, has_tool, is_hungry};
 use super::sites::Finder;
 use super::world::Thing;
 use super::{Mind, Scene};
@@ -25,6 +25,8 @@ use wusel_s3::kinds::{Arm, Good, MovableKind, People, Priority};
 
 /// With fewer carriers a house is urgent.
 const FEWEST_BEARERS: u32 = 10;
+/// With fewer of them without work goods lie around.
+const FEW_IDLE: u32 = 5;
 /// Goods of all kinds that fit into a store.
 const ROOM_OF_STOCK: u32 = 48;
 /// How long nobody looks again for a place that was not there.
@@ -77,6 +79,7 @@ impl Mind {
             finished: &c.finished,
             soldiers: c.soldiers(),
             quick_start: self.fixes.quick_start,
+            right_food: self.fixes.right_food,
             enemies: (!enemies.is_empty()).then_some((&of_enemies, enemies.len() as u32)),
         };
         minister::buildings(&situation)
@@ -89,6 +92,7 @@ impl Mind {
             || lumberjacks >= 8
             || lumberjacks >= self.level().industry.of(self.counts[Lumberjack])
             || c.finished[Weaponsmith] >= 1
+            || (self.fixes.gets_carriers && c.idle_bearers() < FEW_IDLE && c.finished[Sawmill] > 0)
     }
 
     /// What is of no use any more is torn down: one building at a time.
@@ -120,7 +124,7 @@ impl Mind {
         }
         if self.fixes.clear_used_up {
             let empty = [CoalMine, IronMine, GoldMine, GemsMine, Fisher].into_iter().find_map(idle);
-            let empty = empty.or_else(|| c.of(Fisher).find(|b| self.fishes_in_vain(b, s.v.now())));
+            let empty = empty.or_else(|| c.of(Fisher).find(|b| fishes_in_vain(&self.catches, b, s.v.now())));
             if let Some(b) = empty {
                 return destroy(b);
             }
@@ -182,29 +186,6 @@ impl Mind {
         })
     }
 
-    /// Bricklayers take all hammers there are. Without one there is no toolsmith, and without that
-    /// no hammer. So there are fewer of them until the first smiths work, and never so many that
-    /// all iron becomes hammers and blades.
-    pub(super) fn limit_builders(&self, s: &Scene, commands: &mut Vec<Command>) {
-        /// Too many of them, and nobody carries anything.
-        const MOST: u32 = 14;
-        let c = s.census;
-        let Some(partition) = s.v.reader().partition(c.base).filter(|_| self.fixes.measured_building) else { return };
-        let has_smiths = [Toolsmith, Weaponsmith].iter().all(|&kind| c.of(kind).any(Building::is_occupied));
-        let hammers = c.offered(Good::Hammer) + c.movables(MovableKind::Bricklayer);
-        let now = &partition.settings.professions;
-        let most = (now.workers.max(0) as u32 / 4).clamp(3, MOST);
-        let bricklayers = if has_smiths { most } else { hammers.saturating_sub(4).clamp(3, most) };
-        for (kind, limit, target) in
-            [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, most)]
-        {
-            let target = target as i32;
-            if limit.relative || limit.target != target {
-                commands.push(Command::SetProfessionLimit { at: c.center, kind, relative: false, target });
-            }
-        }
-    }
-
     /// What there is to build in this round, the most urgent first. The first one that finds a
     /// place is built.
     pub(super) fn wish(&mut self, s: &Scene) {
@@ -234,6 +215,7 @@ impl Mind {
         if self.fixes.quick_start {
             self.wishes.extend(self.producer(s).map(Wish::Build));
         }
+        self.wishes.extend(self.first_needs(s).into_iter().map(Wish::Build));
         let shortage = if self.fixes.quick_start { self.shortage(s) } else { Vec::new() };
         self.wishes.extend(shortage.iter().copied().map(Wish::Build));
         if self.fixes.early_towers && self.wants_land(s) {
@@ -289,29 +271,9 @@ impl Mind {
         is_enough(0) && is_enough(1)
     }
 
-    /// Sites of those who make what has run out get their material first, and the mill its corn
-    /// when miners are hungry.
-    pub(super) fn hurry(&self, s: &Scene, commands: &mut Vec<Command>) {
-        let c = s.census;
-        let [no_planks, no_stones] = MATERIAL.map(|good| c.offered(good) < 2);
-        let is_hungry = self.is_hungry(s);
-        for b in c.buildings.iter().filter(|b| !b.is_finished() || matches!(b.kind, Mill | Baker)) {
-            let is_urgent = match b.kind {
-                Fisher | Farm | Mill | Baker | Waterworks => is_hungry,
-                Stonecutter => no_stones,
-                Lumberjack | Sawmill | Forester => no_planks,
-                MediumResidence | SmallResidence => c.idle_bearers() < 5,
-                _ => false,
-            };
-            if is_urgent && self.fixes.measured_building && b.priority == Priority::Low {
-                commands.push(Command::SetPriority { building: b.id, priority: Priority::High });
-            }
-        }
-    }
-
     /// An enemy is close to a border that no tower holds, and all towers so far are manned.
     fn needs_guard(&self, s: &Scene) -> bool {
-        s.census.of(Tower).all(|b| b.is_occupied()) && !threatened(s).is_empty()
+        s.census.of(Tower).all(|b| b.is_occupied()) && !self.unguarded(s).is_empty()
     }
 
     /// Towers for more land: not too many at once, and only when somebody can go in.
@@ -412,7 +374,7 @@ impl Mind {
         let finder = Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &self.fixes };
         let place = match wish {
             Wish::Build(kind) => finder.find(kind),
-            Wish::Guard => finder.find_guard(&threatened(s)),
+            Wish::Guard => finder.find_guard(&self.unguarded(s)),
         };
         let Some(at) = place else {
             self.pauses.push((wish, now + PAUSE));
@@ -423,8 +385,59 @@ impl Mind {
     }
 }
 
+/// Bricklayers take all hammers there are. Without one there is no toolsmith, and without that
+/// no hammer. So there are fewer of them until the first smiths work, and never so many that
+/// all iron becomes hammers and blades. `spares_iron`: there is little of it, so whoever has nothing
+/// to build is a carrier again.
+pub fn limit_builders(s: &Scene, spares_iron: bool, commands: &mut Vec<Command>) {
+    /// Too many of them, and nobody carries anything.
+    const MOST: u32 = 14;
+    let c = s.census;
+    let Some(partition) = s.v.reader().partition(c.base) else { return };
+    let has_smiths = [Toolsmith, Weaponsmith].iter().all(|&kind| c.of(kind).any(Building::is_occupied));
+    let hammers = c.offered(Good::Hammer) + c.movables(MovableKind::Bricklayer);
+    let now = &partition.settings.professions;
+    let most = (now.workers.max(0) as u32 / 4).clamp(3, MOST);
+    let bricklayers = if has_smiths { most } else { hammers.saturating_sub(4).clamp(3, most) };
+    let [bricklayers, diggers] = if spares_iron {
+        let blades = c.offered(Good::Blade) + c.movables(MovableKind::Digger);
+        let busy = 3 + 3 * (c.all.sum() - c.finished.sum());
+        [(bricklayers, hammers), (most, blades)].map(|(most, tools)| most.min(tools).min(busy).max(3))
+    } else {
+        [bricklayers, most]
+    };
+    for (kind, limit, target) in
+        [(MovableKind::Bricklayer, now.bricklayers, bricklayers), (MovableKind::Digger, now.diggers, diggers)]
+    {
+        let target = target as i32;
+        if limit.relative || limit.target != target {
+            commands.push(Command::SetProfessionLimit { at: c.center, kind, relative: false, target });
+        }
+    }
+}
+
+/// Sites of those who make what has run out get their material first, and the mill its corn
+/// when miners are hungry.
+pub fn hurry(s: &Scene, commands: &mut Vec<Command>) {
+    let c = s.census;
+    let [no_planks, no_stones] = MATERIAL.map(|good| c.offered(good) < 2);
+    let is_hungry = is_hungry(s);
+    for b in c.buildings.iter().filter(|b| !b.is_finished() || matches!(b.kind, Mill | Baker)) {
+        let is_urgent = match b.kind {
+            Fisher | Farm | Mill | Baker | Waterworks => is_hungry,
+            Stonecutter => no_stones,
+            Lumberjack | Sawmill | Forester => no_planks,
+            MediumResidence | SmallResidence => c.idle_bearers() < 5,
+            _ => false,
+        };
+        if is_urgent && b.priority == Priority::Low {
+            commands.push(Command::SetPriority { building: b.id, priority: Priority::High });
+        }
+    }
+}
+
 /// Places at the own border with an enemy close by that no tower holds. Every tenth is looked at.
-fn threatened(s: &Scene) -> Vec<Pos> {
+pub(super) fn threatened(s: &Scene) -> Vec<Pos> {
     let is_open = |p: &Pos| s.v.reader().tile(*p).is_some_and(|t| !s.v.state().economy.is_guarded(t));
     let radius = s.v.numbers().house(Tower).territory;
     let border = s.home.border.iter().step_by(10).filter(is_open);
@@ -437,7 +450,7 @@ fn working(c: &Census, kind: BuildingKind) -> usize {
 }
 
 /// What nobody has brought to a site yet, by [`MATERIAL`].
-fn missing(s: &Scene, site: &Building) -> [u32; 2] {
+pub fn missing(s: &Scene, site: &Building) -> [u32; 2] {
     let r = s.v.reader();
     let numbers = s.v.numbers();
     let left = 1000 - site.progress(numbers);

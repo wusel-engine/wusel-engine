@@ -644,8 +644,8 @@ impl Game {
     /// A unit changes owner/type and is re-created at full health.
     fn convert_unit(&mut self, id: Id, owner: u8, stype: u16) {
         let tribe = self.tribe_of(owner);
+        self.entities.set_owner(id, owner);
         if let Some(e) = self.entities.get_mut(id) {
-            e.owner = owner;
             e.tribe = tribe;
         }
         if let Some(s) = self.entities.settler_mut(id) {

@@ -7,8 +7,12 @@ use crate::world::{World, flag, ground};
 use std::collections::VecDeque;
 
 pub const SQUARE: i32 = 16;
-/// Tile ids below this are per-owner pseudo tiles of excluded cells.
-pub const FIRST_REAL: u32 = 10;
+/// Tile ids below this are per-owner pseudo tiles of excluded cells: one for every number an
+/// owner can have.
+pub const FIRST_REAL: u32 = u8::MAX as u32 + 1;
+
+/// The bits of [`Tile::ty`] with the owner.
+const OWNER: u32 = 0xFF;
 
 pub const CLASS_LANDING: u32 = 1 << 26;
 pub const CLASS_CATAPULT: u32 = 1 << 27;
@@ -30,7 +34,7 @@ pub struct Tile {
 
 impl Tile {
     pub fn owner(&self) -> u8 {
-        (self.ty & 15) as u8
+        (self.ty & OWNER) as u8
     }
 }
 
@@ -55,8 +59,7 @@ fn cell_type(w: &World, p: Pos) -> Option<u32> {
     if !water && w.flags[i] & flag::BLOCKED != 0 {
         return None;
     }
-    let owner = w.owner[i] as u32;
-    let mut t = owner | (16 << owner);
+    let mut t = w.owner[i] as u32;
     t |= if water { CLASS_WATER } else { CLASS_LAND };
     if props & ground::SLOW != 0 {
         t |= CLASS_SLOW;
@@ -294,32 +297,44 @@ impl Tiling {
         for id in touched {
             self.relink(w, id);
         }
-        self.canonicalize();
+        self.canonicalize(w, &squares);
         self.recompute_components();
     }
 
     /// Renumber tiles in square order, as `new` would number them, so the
     /// tiling only depends on the world and not on its update history
     /// (snapshots rebuild it; multiplayer resync needs identical paths).
-    fn canonicalize(&mut self) {
+    /// `changed`: the squares that were cut anew, sorted. In all others the
+    /// numbers follow each other already.
+    fn canonicalize(&mut self, w: &World, changed: &[(i32, i32)]) {
         let mut map = vec![0u32; self.tiles.len()];
-        let mut tiles: Vec<Tile> = (0..FIRST_REAL).map(|_| Tile::default()).collect();
-        for sq in &mut self.by_square {
+        let mut tiles: Vec<Tile> = Vec::with_capacity(self.tiles.len());
+        tiles.extend((0..FIRST_REAL).map(|_| Tile::default()));
+        for (si, sq) in self.by_square.iter_mut().enumerate() {
+            let Some(&first) = sq.first() else { continue };
+            let now = tiles.len() as u32;
             for id in sq.iter_mut() {
                 let nid = tiles.len() as u32;
                 map[*id as usize] = nid;
                 tiles.push(std::mem::take(&mut self.tiles[*id as usize]));
                 *id = nid;
             }
+            let (sx, sy) = (si as i32 % self.across, si as i32 / self.across);
+            let anew = changed.binary_search(&(sx, sy)).is_ok();
+            if !anew && first == now {
+                continue;
+            }
+            for y in sy * SQUARE..((sy + 1) * SQUARE).min(w.h) {
+                let row = w.idx(Pos::new(sx * SQUARE, y));
+                let long = SQUARE.min(w.w - sx * SQUARE) as usize;
+                for v in self.tile_of[row..row + long].iter_mut().filter(|v| **v >= FIRST_REAL) {
+                    *v = if anew { map[*v as usize] } else { *v - first + now };
+                }
+            }
         }
         for t in &mut tiles[FIRST_REAL as usize..] {
             for l in &mut t.links {
                 *l = map[*l as usize];
-            }
-        }
-        for v in &mut self.tile_of {
-            if *v >= FIRST_REAL {
-                *v = map[*v as usize];
             }
         }
         self.tiles = tiles;
@@ -343,5 +358,55 @@ impl Tiling {
 
     pub fn eco(&self, w: &World, p: Pos) -> u32 {
         self.tile(w, p).map_or(0, |t| t.eco)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{Edge, tests::world};
+
+    /// However the land came to be as it is: the tiles are those of a new tiling, in the same order.
+    #[test]
+    fn changed_or_new_is_the_same() {
+        let mut w = world(70, 53, Edge::End);
+        let mut n = 1u32;
+        let mut next = |below: usize| {
+            n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (n >> 8) as usize % below
+        };
+        for _ in 0..600 {
+            let i = next(w.cells());
+            w.flags[i] |= flag::BLOCKED;
+            w.ground[i] = 16;
+        }
+        let mut t = Tiling::new(&w);
+        for round in 0..60 {
+            // a few cells here and there, sometimes a whole area
+            let mut cells = Vec::new();
+            for _ in 0..1 + next(3) {
+                let (at, size) = (w.pos(next(w.cells())), [1, 1, 3, 20][next(4)]);
+                let (what, owner) = (next(3), next(4) as u8);
+                for (x, y) in (0..size).flat_map(|y| (0..size).map(move |x| (x, y))) {
+                    let p = at.offset(x, y);
+                    if !w.inside(p) {
+                        continue;
+                    }
+                    let i = w.idx(p);
+                    match what {
+                        0 => w.flags[i] ^= flag::BLOCKED,
+                        1 => w.ground[i] = 16,
+                        _ => w.owner[i] = owner,
+                    }
+                    cells.push(p);
+                }
+            }
+            t.update(&w, &cells);
+            let new = Tiling::new(&w);
+            assert_eq!(t.tile_of, new.tile_of, "round {round}");
+            assert_eq!(t.by_square, new.by_square, "round {round}");
+            let told = |t: &Tiling| t.tiles.iter().map(|t| (t.ty, t.size, t.center, t.sector, t.eco, t.links.clone())).collect::<Vec<_>>();
+            assert_eq!(told(&t), told(&new), "round {round}");
+        }
     }
 }

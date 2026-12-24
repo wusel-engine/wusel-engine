@@ -17,7 +17,7 @@
 //! | [`plan`] | `AiMapInformation`, `AiBuildingConstants` |
 //! | [`minister`] | `BuildingListEconomyMinister` |
 //! | [`build`] | `WhatToDoAi` |
-//! | [`shortage`] | new |
+//! | [`shortage`], [`iron`] | new |
 //! | [`sites`] | the `…ConstructionPositionFinder`s |
 //! | [`pioneers`] | `PioneerAi`, `PioneerGroup`, the `…TargetFinder`s |
 //! | [`explore`] | `WhatToDoAi.sendGeologists`; the rest is new |
@@ -48,6 +48,7 @@ pub mod build;
 pub mod explore;
 pub mod healing;
 pub mod home;
+pub mod iron;
 pub mod minister;
 pub mod pioneers;
 pub mod plan;
@@ -65,7 +66,7 @@ use pioneers::Pioneers;
 use plan::PerKind;
 use regroup::Guards;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use wusel_ai::s3::{Known, View};
 use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
@@ -73,7 +74,7 @@ use wusel_match::{GameId, Match, Order};
 use wusel_s3::arena::BuildingId;
 use wusel_s3::building::mine;
 use wusel_s3::command::Command;
-use wusel_s3::kinds::BuildingKind::Fisher;
+use wusel_s3::kinds::BuildingKind::{Farm, Fisher};
 use wusel_s3::state::State;
 use world::World;
 
@@ -163,11 +164,56 @@ pub struct Fixes {
     /// Puts fishers where most fish are, tears down empty mines and fishers who catch nothing,
     /// and digs no mine where there is next to nothing.
     pub clear_used_up: bool,
+    /// Gives coal miners bread and iron miners meat, which last them five times as long as other
+    /// food, and has the first of both made as soon as there are mines. Fish is for whoever makes
+    /// what the smiths lack. The original gives everybody the same and has pigs late, see [`iron`].
+    pub right_food: bool,
+    /// Makes only tools somebody needs for food, wood or ore while there is little iron, not
+    /// more shovels and hammers for the sites.
+    pub saves_iron: bool,
+    /// Without coal or iron in its land it goes there first, before trees and more stones.
+    pub ore_first: bool,
+    /// Builds a tower beside mines that none holds, and sends pioneers first to land that is cut
+    /// off with buildings on it. Otherwise pioneers of an enemy take the way to the mines, and
+    /// whatever is dug there stays there.
+    pub holds_mines: bool,
+    /// Without any stonecutter nor stones in its land it sends pioneers for some, however few
+    /// carriers are left. The original always keeps ten of them, and may stand still for ever.
+    pub gets_stones: bool,
+    /// Builds houses as soon as all carriers are busy. The original waits for its eighth
+    /// lumberjack or its first weapon smith, and until then its goods may lie where they are made.
+    pub gets_carriers: bool,
 }
+
+/// Every switch by its name, for programs that compare them.
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 15] = [
+    ("mixed_army", |f| &mut f.mixed_army),
+    ("dry_marches", |f| &mut f.dry_marches),
+    ("keep_work_areas", |f| &mut f.keep_work_areas),
+    ("early_towers", |f| &mut f.early_towers),
+    ("measured_building", |f| &mut f.measured_building),
+    ("quick_start", |f| &mut f.quick_start),
+    ("nearest_first", |f| &mut f.nearest_first),
+    ("right_counts", |f| &mut f.right_counts),
+    ("clear_used_up", |f| &mut f.clear_used_up),
+    ("right_food", |f| &mut f.right_food),
+    ("saves_iron", |f| &mut f.saves_iron),
+    ("ore_first", |f| &mut f.ore_first),
+    ("holds_mines", |f| &mut f.holds_mines),
+    ("gets_stones", |f| &mut f.gets_stones),
+    ("gets_carriers", |f| &mut f.gets_carriers),
+];
 
 impl Fixes {
     pub const ALL: Self = Self::with(true);
     pub const NONE: Self = Self::with(false);
+
+    /// All but these.
+    pub fn without(names: &[&str]) -> Self {
+        let mut fixes = Self::ALL;
+        SWITCHES.iter().filter(|s| names.contains(&s.0)).for_each(|s| *s.1(&mut fixes) = false);
+        fixes
+    }
 
     const fn with(on: bool) -> Self {
         Self {
@@ -180,6 +226,12 @@ impl Fixes {
             nearest_first: on,
             right_counts: on,
             clear_used_up: on,
+            right_food: on,
+            saves_iron: on,
+            ore_first: on,
+            holds_mines: on,
+            gets_stones: on,
+            gets_carriers: on,
         }
     }
 }
@@ -244,6 +296,12 @@ const LIGHT: u32 = 1_000;
 const HEAVY: u32 = 10_000;
 /// Tiles of the own land to look at in a tick.
 const TILES: i32 = 3_000;
+
+/// When the player begins to act: one after the other, so that not all think in the same tick, but
+/// also of a crowd the last one after half a minute.
+fn turn(v: View) -> u32 {
+    1250.min(30_000 / v.state().players.len().max(1) as u32) * u32::from(v.me())
+}
 
 /// What it is doing. In every tick there is time for a part of it only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,10 +414,10 @@ impl Mind {
     fn act(&mut self, state: &State) -> Vec<Command> {
         let mut commands = Vec::new();
         if self.phase == Phase::Rest && state.now >= self.next_heavy {
-            self.learn(state);
+            learn(&mut self.known, state, self.me);
         }
         if state.now >= self.next_light {
-            self.watch_fishers(state);
+            shortage::watch_fishers(state, self.me, &mut self.catches, &mut self.known);
         }
         let known = mem::take(&mut self.known);
         if let Some(v) = View::new(state, self.me, self.sees_all, &known).filter(|v| !v.own().lost) {
@@ -367,18 +425,6 @@ impl Mind {
         }
         self.known = known;
         commands
-    }
-
-    /// Remembers what it sees now.
-    fn learn(&mut self, state: &State) {
-        self.known.look(state, self.me);
-        for b in state.buildings.iter().filter(|b| b.player == self.me && b.is_finished() && b.cannot_work) {
-            if b.kind == Fisher && !self.known.is_fished_out(b.work_center) {
-                self.known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
-            } else if let Some((resource, _)) = b.kind.mined() {
-                self.known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
-            }
-        }
     }
 
     fn go_on(&mut self, v: View, commands: &mut Vec<Command>) {
@@ -389,8 +435,8 @@ impl Mind {
         self.world.look(v);
         // not everybody at the same time
         if self.next_light == 0 {
-            self.next_light = now + 100 * u32::from(self.me) + 1;
-            self.next_heavy = now + 1250 * u32::from(self.me) + 1;
+            self.next_light = now + turn(v) * 2 / 25 + 1;
+            self.next_heavy = now + turn(v) + 1;
         }
         if now >= self.next_light {
             self.next_light = now + LIGHT;
@@ -424,10 +470,16 @@ impl Mind {
             Phase::Clear => {
                 self.plan(s);
                 commands.extend(self.clear(s));
-                self.limit_builders(s, commands);
-                self.hurry(s, commands);
+                if self.fixes.measured_building {
+                    build::limit_builders(s, self.spares_iron(s), commands);
+                    build::hurry(s, commands);
+                }
                 self.share_alike(s, commands);
-                self.order_tools(s, commands);
+                self.share_food(s, commands);
+                if self.fixes.quick_start {
+                    let first_farms = if self.fixes.saves_iron { iron::FIRST_FARMS } else { 0 };
+                    shortage::order_tools(s, first_farms, self.counts[Farm], commands);
+                }
                 Phase::Pioneers
             }
             Phase::Pioneers => {
@@ -439,7 +491,7 @@ impl Mind {
                 Phase::Explore
             }
             Phase::Explore => {
-                self.explore(s, commands);
+                self.explorers.explore(s, &BTreeSet::new(), commands);
                 self.wish(s);
                 Phase::Build
             }
@@ -448,6 +500,18 @@ impl Mind {
                 if self.wishes.is_empty() { Phase::Rest } else { Phase::Build }
             }
         };
+    }
+}
+
+/// Remembers what the player sees now.
+pub fn learn(known: &mut Known, state: &State, me: u8) {
+    known.look(state, me);
+    for b in state.buildings.iter().filter(|b| b.player == me && b.is_finished() && b.cannot_work) {
+        if b.kind == Fisher && !known.is_fished_out(b.work_center) {
+            known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
+        } else if let Some((resource, _)) = b.kind.mined() {
+            known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
+        }
     }
 }
 

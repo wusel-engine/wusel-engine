@@ -6,7 +6,7 @@
 use super::tables;
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
-use wusel_game::entity::{Activity, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
 use std::collections::HashMap;
@@ -46,10 +46,10 @@ pub(super) struct Stats {
 /// What the open context panel is about (kept for the click handlers).
 #[derive(Default, Clone)]
 pub(super) struct CtxInfo {
-    pub id: u16,
+    pub id: Id,
     pub container: usize,
     pub working: bool,
-    pub next: Option<u16>,
+    pub next: Option<Id>,
     pub sidebar: Option<usize>,
     pub accept: u64,
 }
@@ -77,17 +77,17 @@ pub(super) struct Snap {
     pub pending: Vec<(Pend, i32, u32)>,
     pub tick: u32,
     /// Selected units: positions, and the wounded ones.
-    pub units_pos: Vec<(u16, wusel_game::grid::Pos)>,
-    pub wounded: Vec<u16>,
+    pub units_pos: Vec<(Id, wusel_game::grid::Pos)>,
+    pub wounded: Vec<Id>,
     /// Tower menu: (control, kind 0 sword / 1 bow, index), wishes.
     pub tower_slots: Vec<(u16, u8, u8)>,
     pub tower_wish: [u8; 2],
     /// Selected wheeled vehicles (crush button).
-    pub wheelers: Vec<u16>,
+    pub wheelers: Vec<Id>,
     /// The selection is a manakopter.
     pub kopter: bool,
     /// Workshop: vehicle under construction, order counts.
-    pub workshop_current: Option<u16>,
+    pub workshop_current: Option<Id>,
     pub workshop_orders: [u8; wusel_game::vehicle::vt::COUNT],
     /// Vehicle bar rows (radio id, vehicle type); trade bar goods (radio id, good).
     pub bar_rows: Vec<(u16, u8)>,
@@ -429,6 +429,7 @@ impl Ui {
                     {
                         self.set_text(34, k, t);
                     }
+                    self.settings_button(34, 32.0);
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -447,6 +448,16 @@ impl Ui {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The way to all settings, at the top of a page that is free there.
+    fn settings_button(&mut self, c: usize, y: f32) {
+        if !self.touch && !crate::options::may_open_settings() {
+            return;
+        }
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-all-settings"), Local::Settings));
         }
     }
 
@@ -683,7 +694,7 @@ impl Ui {
         };
         let info = g.building_info(e.tribe, b.btype);
         // next building of the same type
-        let mut same: Vec<u16> = g
+        let mut same: Vec<Id> = g
             .entities
             .iter()
             .filter(|x| x.alive && x.owner == self.player)
@@ -1828,29 +1839,34 @@ impl Ui {
     /// type icon (human bars / computer) and message filter toggle (only
     /// for other human players); the All/Allies/Enemies buttons need one.
     fn fill_chat_page(&mut self, g: &Game) {
-        let n = g.players.len().min(8);
+        let n = g.players.len();
         let me = self.player;
         let mut any = false;
+        let first = self.leaf(58, n, 577);
         for i in 0..8u16 {
             let ids = [570 + i, 579 + i, 590 + i, 598 + i];
-            let exists = (i as usize) < n;
+            let at = first + usize::from(i);
+            let exists = at < n;
             for id in ids {
                 self.set_hidden(58, id, !exists);
             }
             if !exists {
                 continue;
             }
-            let p = i as u8 + 1;
+            let p = at as u8 + 1;
             let name = self.player_name(g, p);
             self.set_text(58, ids[0], name);
             let foe = g.alliance(p) != g.alliance(me);
+            let color = self.worn.drawn(at as u8) as u16;
             if let Some(k) = self.ctl(58, ids[0]) {
                 k.font = Some(if foe { 13 } else { 11 });
             }
             if let Some(k) = self.ctl(58, ids[2]) {
-                k.image = Some((505 + (i % 8), 0));
+                // (the game has eight colours for it)
+                k.image = Some((505 + color, 0));
+                k.hidden = at >= 8;
             }
-            let ai = g.ai.players.get(i as usize).is_some_and(|a| a.level > 0);
+            let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
             if let Some(k) = self.ctl(58, ids[3]) {
                 k.image = Some((if ai { 321 } else { 318 }, 0));
             }
@@ -1861,6 +1877,24 @@ impl Ui {
         for id in [587, 588, 589] {
             self.set_disabled(58, id, !any);
         }
+    }
+
+    /// The first player (from 0) of the eight that a page has rows for. With more of them two
+    /// buttons under its last row, the control `last`, turn the leaves.
+    fn leaf(&mut self, c: usize, n: usize, last: u16) -> usize {
+        const ROWS: usize = 8;
+        let leaves = n.div_ceil(ROWS).max(1);
+        self.sel.leaf = self.sel.leaf.min(leaves - 1);
+        let first = self.sel.leaf * ROWS;
+        if leaves > 1 && let Some(cont) = self.container(c) {
+            let row = cont.controls.iter().find(|k| k.id == last).map_or((8, 0), |k| (k.x, k.y + k.height));
+            let (x, y) = ((cont.x + row.0) as f32, (cont.y + row.1) as f32 + 3.0);
+            let text = format!("{}-{} / {n}", first + 1, (first + ROWS).min(n));
+            self.extras.push(Extra::local([x, y, 24.0, 18.0], "<", Local::Leaf { next: false }));
+            self.extras.push(Extra::label([x + 30.0, y, 90.0, 18.0], text));
+            self.extras.push(Extra::local([x + 124.0, y, 24.0, 18.0], ">", Local::Leaf { next: true }));
+        }
+        first
     }
 
     /// Display name of player `p` (1-based) for the statistics rows.
@@ -1936,32 +1970,37 @@ impl Ui {
             }
         }
         // listed players: 1..N, row = id − 1 (goods page: the local player)
+        let first = rows.map_or(0, |[name0, _, _]| self.leaf(c, n, name0 + 7));
+        let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
         let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
-            (0..n.min(8))
-                .filter(|p| self.sel.stat_hidden & (1 << p) == 0)
-                .map(|p| (p, tables::PLAYER_COLORS[p % 8]))
+            (first..n.min(first + 8))
+                .zip(&listed)
+                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p))
+                .map(|(p, color)| (p, tables::PLAYER_COLORS[*color]))
                 .collect()
         } else {
             let p = self.player.saturating_sub(1) as usize;
-            vec![(p, tables::PLAYER_COLORS[p % 8])]
+            vec![(p, tables::PLAYER_COLORS[self.worn.drawn(p as u8)])]
         };
         if let Some([name0, toggle0, value0]) = rows {
             for i in 0..8u16 {
-                let exists = (i as usize) < n;
+                let at = first + usize::from(i);
+                let exists = at < n;
                 for id in [name0 + i, toggle0 + i, value0 + i] {
                     self.set_hidden(c, id, !exists);
                 }
                 if !exists {
                     continue;
                 }
-                let name = self.player_name(g, i as u8 + 1);
+                let name = self.player_name(g, at as u8 + 1);
                 self.set_text(c, name0 + i, name);
                 // toggle images by the player's colour
                 let imgs = [(153, 154), (151, 152), (149, 150), (147, 148), (145, 146), (143, 144), (141, 142), (136, 140)];
                 if let Some(k) = self.ctl(c, toggle0 + i) {
-                    k.image = Some(imgs[i as usize % 8]);
+                    k.image = Some(imgs[listed.get(usize::from(i)).copied().unwrap_or(0)]);
                 }
-                self.set_pressed(c, toggle0 + i, self.sel.stat_hidden & (1 << i) == 0);
+                let shown = !self.sel.stat_hidden.contains(at);
+                self.set_pressed(c, toggle0 + i, shown);
             }
         }
         // labels
@@ -1988,7 +2027,7 @@ impl Ui {
             match rows {
                 Some([_, _, value0]) => {
                     for ((p, _), v) in shown.iter().zip(&at) {
-                        self.set_text(c, value0 + *p as u16, v.to_string());
+                        self.set_text(c, value0 + (*p - first) as u16, v.to_string());
                     }
                 }
                 None => {
@@ -2014,7 +2053,8 @@ impl Ui {
         self.sel.stat_max = 100.0;
         self.sel.stat_range = 0;
         self.sel.stat_cursor = 15;
-        self.sel.stat_hidden = 0;
+        self.sel.stat_hidden = Default::default();
+        self.sel.leaf = 0;
         match c {
             28 => self.sel.war_mode = 0,
             75 => self.sel.land_mode = 0,
@@ -2053,7 +2093,7 @@ impl Ui {
                     }
                 } else if let Some([_, toggle0, _]) = rows {
                     if (toggle0..toggle0 + 8).contains(&k.id) {
-                        self.sel.stat_hidden ^= 1 << (k.id - toggle0);
+                        self.sel.stat_hidden.toggle(self.sel.leaf * 8 + usize::from(k.id - toggle0));
                         self.sel.stat_rescale = true;
                     }
                 }
@@ -2120,6 +2160,7 @@ impl Ui {
                     let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 32.0);
                     self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
+                self.settings_button(36, 62.0);
             }
             37 => {
                 let a = self.audio_cur;

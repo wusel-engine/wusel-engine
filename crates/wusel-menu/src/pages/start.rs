@@ -22,7 +22,8 @@ impl Menu {
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = &w.last {
-            let pic = last.save.as_ref().and_then(|s| self.pic(Picture::Save(s.clone())));
+            let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
+            let pic = save.and_then(|s| self.pic(s.picture.clone()?));
             let note = Menu::line(&[&last.title, &last.note]);
             main.push(Item { note: note.into(), pic, ..self.button("continue", "continue", Some(Sign::Right), Rank::Main) });
         }

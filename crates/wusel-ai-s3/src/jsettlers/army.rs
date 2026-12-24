@@ -7,7 +7,6 @@
 //! Towers, weapons, defence and attack (`MountTowerModule`, `SoldierProductionModule`,
 //! `UpgradeSoldiersModule`, `SimpleDefenseStrategy`, `SimpleAttackStrategy`).
 
-use super::home::Census;
 use super::{Mind, Scene};
 use std::collections::BTreeSet;
 use wusel_s3::arena::MovableId;

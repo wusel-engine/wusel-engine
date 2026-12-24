@@ -113,7 +113,7 @@ impl Table {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
         let Beside { files, texts, folder, mut who } = beside;
         for n in who.len()..state.players.len().saturating_sub(1) {
-            let color = wusel_view_wl::scene::COLORS[n % 16];
+            let color = wusel_view_wl::scene::color(n);
             who.push(Who { name: format!("{}", n + 1), color, computer: false });
         }
         let view = View::new(gpu, format, files.clone(), state, &who.iter().map(|w| w.color).collect::<Vec<_>>())?;
@@ -293,6 +293,11 @@ impl Table {
     pub fn message(&mut self, text: &str) {
         let clock = self.clock;
         self.places.iter_mut().for_each(|p| p.say(clock, text));
+    }
+
+    /// A message is no longer true.
+    pub fn take_back(&mut self, text: &str) {
+        self.places.iter_mut().for_each(|p| p.unsay(text));
     }
 
     /// A text that stays until it is taken away: "Waiting for ...".
@@ -475,6 +480,7 @@ impl Table {
         let nodes = state.ground.size.count() as u32;
         // (soldiers blink twice a second; large maps take longer to draw)
         let pace = 500 * nodes.div_ceil(1 << 15).min(6);
+        let numbers = self.options.numbers.now(self.who.iter().map(|w| w.color));
         let mut open = Vec::new();
         for place in &self.places {
             for w in place.windows.iter().filter(|w| w.topic == Topic::SmallMap && !w.minimal) {
@@ -485,7 +491,7 @@ impl Table {
                 }
                 let eyes = &self.viewers[place.viewer].eyes;
                 let (width, height) = minimap::size(eyes);
-                let rgba = minimap::draw(eyes, state, self.view.colors(), place.shown.layers);
+                let rgba = minimap::draw(eyes, state, self.view.colors(), minimap::Layers { numbers, ..place.shown.layers });
                 self.art.put(w.id, 0, Picture { width, height, rgba });
             }
         }
@@ -689,6 +695,9 @@ impl Table {
         for i in 0..self.places.len() {
             let a = around!(self, state, self.places[i].viewer);
             let mut pen = crate::art::Pen { art: &mut self.art, gpu, batch: &mut self.batch, clip: [0.0; 4] };
+            let eyes = &self.viewers[self.places[i].viewer].eyes;
+            let sees = |p| eyes.owner(state, p).is_some_and(|known| known.1);
+            crate::overlay::numbers(&self.places[i], a, sees, &mut pen);
             desk::paint(&self.places[i], a, &mut pen, self.banner.as_deref(), &mut self.cuts);
             if self.places.len() > 1 || self.area.is_some() {
                 border(&self.places[i], &mut pen);

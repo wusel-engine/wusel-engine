@@ -4,6 +4,7 @@
 //! the three presets.
 
 pub use wusel_input::defaults::PadStyle;
+pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
 use wusel_view_s3::look::Group;
 
@@ -56,6 +57,8 @@ pub struct Options {
     pub site_houses: bool,
     /// The building under the pointer, and its work area, before it is placed.
     pub placement_preview: bool,
+    /// Everybody's number on the small map and above military buildings.
+    pub numbers: Numbers,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only beeps, or does nothing.
@@ -86,6 +89,7 @@ impl Options {
             more_keys: false,
             site_houses: true,
             placement_preview: false,
+            numbers: Numbers::Never,
             button_hints: false,
             explain_refusals: false,
             rumble: false,
@@ -101,6 +105,7 @@ impl Options {
             zoom: (0.125, 3.0),
             free_zoom: true,
             more_keys: true,
+            numbers: Numbers::Alike,
             button_hints: true,
             explain_refusals: true,
             rumble: true,

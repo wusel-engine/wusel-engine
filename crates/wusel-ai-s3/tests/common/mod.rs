@@ -5,7 +5,8 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
-use std::sync::Once;
+use std::sync::{LazyLock, Once};
+use std::time::{Duration, Instant};
 use wusel_ai_s3::jsettlers::{Fixes, JSettlers};
 use wusel_match::ai::{self, Cheat, Computer, Crew};
 use wusel_match::{Match, Order};
@@ -30,6 +31,17 @@ pub fn computer(id: &str, level: u8, sight: bool) -> Computer {
     computer
 }
 
+/// Microseconds for all players in a tick, on average; more without optimization.
+pub const THINKING: u128 = if cfg!(debug_assertions) { 50_000 } else { 3_000 };
+
+/// The time this thread has had a processor, where the system tells: others may want it, too.
+fn clock() -> Duration {
+    static BEGIN: LazyLock<Instant> = LazyLock::new(Instant::now);
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let own = text.and_then(|t| t.split_whitespace().next()?.parse().ok());
+    own.map_or_else(|| BEGIN.elapsed(), Duration::from_nanos)
+}
+
 /// A match with everything around it.
 pub struct Table {
     pub m: Match,
@@ -38,11 +50,12 @@ pub struct Table {
     pub ordered: u32,
     /// Refused orders by their name and why.
     pub refused: BTreeMap<String, u32>,
+    pub thinking: Duration,
 }
 
 impl Table {
     pub fn new(m: Match) -> Self {
-        Self { m, crew: Crew::default(), orders: Vec::new(), ordered: 0, refused: BTreeMap::new() }
+        Self { m, crew: Crew::default(), orders: Vec::new(), ordered: 0, refused: BTreeMap::new(), thinking: Duration::ZERO }
     }
 
     pub fn play(&mut self, ticks: u32) {
@@ -54,12 +67,19 @@ impl Table {
                 let Order::S3(command) = &refusal.order else { panic!("not for Settlers III: {:?}", refusal.order) };
                 *self.refused.entry(format!("{}: {:?}", name(command), refusal.why)).or_default() += 1;
             }
+            let start = clock();
             self.orders = self.crew.think(&self.m);
+            self.thinking += clock() - start;
         }
     }
 
     pub fn refusals(&self) -> u32 {
         self.refused.values().sum()
+    }
+
+    /// Microseconds of a tick, on average.
+    pub fn thinks(&self) -> u128 {
+        self.thinking.as_micros() / u128::from(self.m.tick().max(1))
     }
 
     pub fn state(&self) -> &State {

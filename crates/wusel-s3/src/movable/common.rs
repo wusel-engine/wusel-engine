@@ -376,12 +376,22 @@ pub fn go_to_while(
     to: impl Fn(&World, MovableId) -> Option<Pos> + Send + Sync + 'static,
     go_on: impl Fn(W, MovableId) -> bool + Send + Sync + 'static,
 ) -> Node {
+    let way = move |w: W, id| {
+        let to = to(w, id)?;
+        let pos = me(w, id).pos;
+        // whoever is there already has no step to go
+        if pos == to { Some(Path::new(Vec::new())) } else { plan_to(w, id, pos, to) }
+    };
+    go_a_way_while(way, go_on)
+}
+
+pub(super) fn go_a_way_while(
+    way: impl Fn(W, MovableId) -> Option<Path> + Send + Sync + 'static,
+    go_on: impl Fn(W, MovableId) -> bool + Send + Sync + 'static,
+) -> Node {
     seq(vec![
         test(move |w, id| {
-            let Some(to) = to(w, id) else { return false };
-            let pos = me(w, id).pos;
-            // whoever is there already has no step to go
-            let path = if pos == to { Some(Path::new(Vec::new())) } else { plan_to(w, id, pos, to) };
+            let path = way(w, id);
             let found = path.is_some();
             me_mut(w, id).path = path;
             found

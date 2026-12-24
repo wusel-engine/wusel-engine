@@ -21,6 +21,7 @@ wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
 wusel-layout = { path = "../wusel-layout" }
 wusel-map = { path = "../wusel-map" }
+wusel-players = { path = "../wusel-players" }
 wusel-stats = { path = "../wusel-stats" }
 
 # (most of them for the example `monkey`, which plays everything there is)

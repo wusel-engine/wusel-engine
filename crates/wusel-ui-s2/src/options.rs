@@ -62,6 +62,10 @@ pub struct Options {
     pub thoughts: bool,
     /// A button for the pictures of another game, and back.
     pub look_switch: bool,
+    /// A button for the settings of the program.
+    pub settings: bool,
+    /// The same for whoever plays with fingers.
+    pub touch_settings: bool,
 }
 
 impl Options {
@@ -94,6 +98,8 @@ impl Options {
             ranges: false,
             thoughts: false,
             look_switch: false,
+            settings: false,
+            touch_settings: false,
         }
     }
 
@@ -134,6 +140,8 @@ impl Options {
             ranges: true,
             thoughts: true,
             look_switch: true,
+            settings: true,
+            touch_settings: true,
             ..Self::plus()
         }
     }

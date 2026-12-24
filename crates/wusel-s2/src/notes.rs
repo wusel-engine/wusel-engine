@@ -25,6 +25,7 @@
 //! | ship constructed | [`Note::ShipBuilt`] |
 //! | expedition waiting, colony founded | [`Note::ExpeditionWaits`], [`Note::ColonyFounded`] |
 
+use crate::Players;
 use crate::arena::ObjId;
 use crate::buildings::warehouse::Item;
 use crate::data::{BuildingType, Good, Job};
@@ -119,7 +120,7 @@ pub enum Note {
     ShipBuilt { player: u8, ship: ObjId },
     Defeated { player: u8 },
     /// The match is decided. A bit per player who won.
-    Won { players: u32 },
+    Won { players: Players },
     /// Something has happened in a mission of a campaign: a text to show.
     Mission(crate::campaign::Page),
 }

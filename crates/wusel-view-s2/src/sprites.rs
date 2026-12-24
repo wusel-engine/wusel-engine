@@ -7,9 +7,9 @@
 //! player's colour, must be drawn strictly one after another (so all atlas
 //! pages are layers of one texture), and are enlarged in two ways.
 
-use crate::look::{Image, PictureId};
+use crate::look::{Image, Look, PictureId};
 use bytemuck::{Pod, Zeroable};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Width and height of an atlas page.
 const PAGE: u32 = 2048;
@@ -41,6 +41,54 @@ impl Entry {
         let i = y * w + x;
         x < w && y < h && self.mask[i / 8] >> (i % 8) & 1 != 0
     }
+}
+
+/// A look's number and one of its pictures.
+pub(crate) type Key = (usize, PictureId);
+
+/// A picture as the graphics card gets it, without its empty border.
+pub(crate) struct Ready {
+    width: u32,
+    height: u32,
+    /// Its own colours, then the layer in the player's.
+    layers: Vec<Vec<u8>>,
+    offset: [f32; 2],
+    mask: Vec<u8>,
+}
+
+/// Everything about a picture that needs no graphics card.
+pub(crate) fn ready(look: &dyn Look, picture: PictureId) -> Option<Ready> {
+    let image = look.image(picture)?;
+    let bytes = image.width as usize * image.height as usize * 4;
+    let layers = [Some(&image.rgba), image.player.as_ref()];
+    if bytes == 0 || layers.iter().flatten().any(|l| l.len() != bytes) {
+        log::warn!("picture of {}x{} with wrong size", image.width, image.height);
+        return None;
+    }
+    let [left, top, w, h] = trim(&image);
+    if w == 0 {
+        return None;
+    }
+    let mut mask = vec![0u8; (w as usize * h as usize).div_ceil(8)];
+    let mut cut = |pixels: &Vec<u8>| {
+        let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+        for row in top..top + h {
+            let start = (row * image.width + left) as usize * 4;
+            for p in pixels[start..start + w as usize * 4].chunks_exact(4) {
+                if p[3] > 0 {
+                    let i = data.len() / 4;
+                    mask[i / 8] |= 1 << (i % 8);
+                }
+                let a = p[3] as u32;
+                let by = |c: u8| ((c as u32 * a + 127) / 255) as u8;
+                data.extend([by(p[0]), by(p[1]), by(p[2]), p[3]]);
+            }
+        }
+        data
+    };
+    let layers = layers.into_iter().flatten().map(&mut cut).collect();
+    let offset = [(left as i32 - image.origin[0]) as f32, (top as i32 - image.origin[1]) as f32];
+    Some(Ready { width: w, height: h, layers, offset, mask })
 }
 
 struct Shelf {
@@ -144,7 +192,7 @@ pub(crate) struct Draw {
 pub(crate) struct Sprites {
     shelves: Shelves,
     /// By look and picture. `None`: there is no such picture.
-    known: HashMap<(usize, PictureId), Option<u32>>,
+    known: HashMap<Key, Option<u32>>,
     entries: Vec<Entry>,
     texture: wgpu::Texture,
     layout: wgpu::BindGroupLayout,
@@ -157,6 +205,8 @@ pub(crate) struct Sprites {
     /// Entry and owner of each instance.
     behind: Vec<(u32, u32)>,
     buffer: wgpu::Buffer,
+    /// Nothing is drawn, only what is missing for it is written down.
+    noted: Option<HashSet<Key>>,
 }
 
 fn new_texture(device: &wgpu::Device, layers: u32) -> wgpu::Texture {
@@ -305,7 +355,31 @@ impl Sprites {
             list: Vec::new(),
             behind: Vec::new(),
             buffer: new_buffer(device, 4096),
+            noted: None,
         }
+    }
+
+    /// Nobody gets an entry from now on, until [`Self::missing`].
+    pub fn only_note(&mut self) {
+        self.noted = Some(HashSet::new());
+    }
+
+    /// The pictures of those entries that are not there yet.
+    pub fn missing(&mut self) -> HashSet<Key> {
+        self.noted.take().unwrap_or_default()
+    }
+
+    /// One of them; `None`: there is no such picture.
+    pub fn put(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: Key, ready: Option<Ready>) -> Option<u32> {
+        if let Some(&known) = self.known.get(&key) {
+            return known;
+        }
+        let number = ready.and_then(|r| self.add(device, queue, r)).map(|e| {
+            self.entries.push(e);
+            self.entries.len() as u32 - 1
+        });
+        self.known.insert(key, number);
+        number
     }
 
     /// Forgets the pictures of the last frame.
@@ -319,38 +393,21 @@ impl Sprites {
     }
 
     /// Number of an entry; loads the picture the first time.
-    pub fn entry(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        look: usize,
-        picture: PictureId,
-        load: impl FnOnce() -> Option<Image>,
-    ) -> Option<u32> {
-        if let Some(&known) = self.known.get(&(look, picture)) {
-            return known;
+    pub fn entry(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: Key, look: &dyn Look) -> Option<u32> {
+        let known = self.known.get(&key).copied();
+        if let Some(noted) = &mut self.noted {
+            if known.is_none() {
+                noted.insert(key);
+            }
+            return None;
         }
-        let entry = load().and_then(|image| self.add(device, queue, &image));
-        let number = entry.map(|e| {
-            self.entries.push(e);
-            self.entries.len() as u32 - 1
-        });
-        self.known.insert((look, picture), number);
-        number
+        known.unwrap_or_else(|| self.put(device, queue, key, ready(look, key.1)))
     }
 
-    fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> Option<Entry> {
-        let bytes = image.width as usize * image.height as usize * 4;
-        let layers = [Some(&image.rgba), image.player.as_ref()];
-        if bytes == 0 || layers.iter().flatten().any(|l| l.len() != bytes) {
-            log::warn!("picture of {}x{} with wrong size", image.width, image.height);
-            return None;
-        }
-        let [left, top, w, h] = trim(image);
-        if w == 0 {
-            return None;
-        }
-        let double = if image.player.is_some() { 2 * w + GAP } else { w };
+    fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, ready: Ready) -> Option<Entry> {
+        let Ready { width: w, height: h, layers, offset, mask } = ready;
+        let player = layers.len() > 1;
+        let double = if player { 2 * w + GAP } else { w };
         let Some((layer, x, y)) = self.shelves.place(double, h) else {
             log::warn!("picture of {w}x{h} is too large");
             return None;
@@ -363,21 +420,7 @@ impl Sprites {
         if layer >= have {
             self.grow(device, queue, have * 2);
         }
-        let mut mask = vec![0u8; (w as usize * h as usize).div_ceil(8)];
-        for (i, pixels) in layers.into_iter().flatten().enumerate() {
-            let mut data = Vec::with_capacity(w as usize * h as usize * 4);
-            for row in top..top + h {
-                let start = (row * image.width + left) as usize * 4;
-                for p in pixels[start..start + w as usize * 4].chunks_exact(4) {
-                    if p[3] > 0 {
-                        let i = data.len() / 4;
-                        mask[i / 8] |= 1 << (i % 8);
-                    }
-                    let a = p[3] as u32;
-                    let by = |c: u8| ((c as u32 * a + 127) / 255) as u8;
-                    data.extend([by(p[0]), by(p[1]), by(p[2]), p[3]]);
-                }
-            }
+        for (i, data) in layers.iter().enumerate() {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.texture,
@@ -385,7 +428,7 @@ impl Sprites {
                     origin: wgpu::Origin3d { x: x + i as u32 * (w + GAP), y, z: layer },
                     aspect: wgpu::TextureAspect::All,
                 },
-                &data,
+                data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(w * 4),
@@ -394,16 +437,7 @@ impl Sprites {
                 wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
             );
         }
-        Some(Entry {
-            layer: layer as u16,
-            texels: [x, y, w, h].map(|v| v as u16),
-            offset: [
-                (left as i32 - image.origin[0]) as f32,
-                (top as i32 - image.origin[1]) as f32,
-            ],
-            player: image.player.is_some(),
-            mask,
-        })
+        Some(Entry { layer: layer as u16, texels: [x, y, w, h].map(|v| v as u16), offset, player, mask })
     }
 
     /// A larger texture with the same pictures.

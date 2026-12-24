@@ -562,7 +562,7 @@ impl Game {
                 if self.world.inside(c) {
                     let j = self.world.idx(c);
                     if self.world.map_obj[j] == 0 {
-                        self.world.map_obj[j] = d as u16 + 1;
+                        self.world.map_obj[j] = Id::from(d) + 1;
                     }
                 }
             }
@@ -582,7 +582,7 @@ impl Game {
                 let c = pos.step(d);
                 if self.world.inside(c) {
                     let j = self.world.idx(c);
-                    if self.world.map_obj[j] == d as u16 + 1 {
+                    if self.world.map_obj[j] == Id::from(d) + 1 {
                         self.world.map_obj[j] = 0;
                     }
                 }
@@ -1180,7 +1180,7 @@ impl Game {
             } else {
                 (15, "WheelerRepairRate")
             };
-            let near = self.entities.iter().any(|b| {
+            let near = self.entities.of(owner).any(|b| {
                 b.alive
                     && b.owner == owner
                     && b.pos.dist(pos) <= range
@@ -1211,7 +1211,7 @@ impl Game {
         let piles: Vec<Id> = if is_ship(v.vtype) {
             // the ammunition pile of an own shipyard of the same tribe within 20
             self.entities
-                .iter()
+                .of(owner)
                 .filter(|b| {
                     b.alive
                         && b.owner == owner

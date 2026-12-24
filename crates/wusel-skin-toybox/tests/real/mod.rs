@@ -90,7 +90,7 @@ pub fn sizes() -> Vec<(&'static str, Screen)> {
 /// `list:3` is a line of a list.
 pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
     let mut all: Vec<(String, &str, &[&str])> = KINDS.iter().filter(|k| !["mind", "files"].contains(k)).map(|k| (k.to_string(), *k, &[][..])).collect();
-    let more: [(&str, &str, &[&str]); 17] = [
+    let more: [(&str, &str, &[&str]); 21] = [
         ("empty-start", "start", &[]),
         ("empty-campaigns", "campaigns", &[]),
         ("empty-maps", "maps", &[]),
@@ -108,6 +108,10 @@ pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
         ("twelve-start", "start", &[]),
         ("twelve-people", "people", &[]),
         ("twelve-options", "options", &[]),
+        ("crowd-free", "free", &[]),
+        ("crowd-all", "free", &["behind:*", "everybody"]),
+        ("crowd-repeat", "repeat", &[]),
+        ("crowd-end", "result", &[]),
     ];
     all.extend(more.into_iter().map(|m| (m.0.to_string(), m.1, m.2)));
     all
@@ -194,6 +198,7 @@ impl Desk {
         let world = match scene {
             "lobby" | "rest-lobby" => sample::room_world(),
             s if s.starts_with("empty") => sample::empty(),
+            s if s.starts_with("crowd") => sample::crowd_world(),
             _ => sample::full(),
         };
         let mut d = Desk::new(skin, fonts, language, screen, world);
@@ -221,6 +226,15 @@ impl Desk {
                     d.push(1, B::Up);
                     d.ui.focus(0, id(list), n.parse().unwrap());
                     d.wait(0.02);
+                    d.push(1, B::South);
+                }
+                // (one may have to scroll there)
+                _ if *p == "everybody" => {
+                    d.plug(1);
+                    d.wait(0.02);
+                    d.push(1, B::Up);
+                    d.ui.focus(0, id(p), 0);
+                    d.wait(0.3);
                     d.push(1, B::South);
                 }
                 _ => d.click(p),

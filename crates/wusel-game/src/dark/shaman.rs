@@ -505,11 +505,11 @@ impl Game {
         self.detach_settler(t);
         let uid = self.entities.get(t).map_or(0, |e| e.uid);
         let tick = self.tick;
+        self.entities.set_owner(t, by);
         let Some(e) = self.entities.get_mut(t) else {
             return;
         };
         let at = e.pos;
-        e.owner = by;
         e.tribe = crate::military::DARK_TRIBE;
         e.health = 0;
         if let Kind::Settler(s) = &mut e.kind {

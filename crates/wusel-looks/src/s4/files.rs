@@ -138,6 +138,14 @@ impl Files {
         slot.get_or_init(open).as_ref()
     }
 
+    /// Closes a graphics set, which some need for a moment only: those of settlers have 20 MB each.
+    /// It opens again when it is asked for.
+    pub fn close(&mut self, number: u8) {
+        if let Some(slot) = self.sets.get_mut(number as usize) {
+            *slot = OnceLock::new();
+        }
+    }
+
     pub fn gfx_folder(&self) -> &Path {
         &self.gfx
     }

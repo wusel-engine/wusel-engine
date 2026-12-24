@@ -106,6 +106,8 @@ fn shared_or_personal() {
         "start_apart",
         "start_secret",
         "pace",
+        // the same land for all
+        "repeat_map",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
@@ -118,6 +120,7 @@ fn shared_or_personal() {
         "hd_ground",
         "hd_memory",
         "soft_fog",
+        "match_settings",
         "touch_buttons",
         "replays",
         "repeat_build",
@@ -142,6 +145,8 @@ fn shared_or_personal() {
         "quick_orders",
         "road_preview",
         "building_places",
+        // the colours say the same
+        "player_numbers",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",
