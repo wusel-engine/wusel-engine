@@ -6,7 +6,7 @@ use crate::sheet::Sheet;
 use crate::small::{Small, Spell, Ware};
 
 #[rustfmt::skip]
-pub static ALL: [(Small, Sheet); 104] = [
+pub static ALL: [(Small, Sheet); 112] = [
     (Small::Pile(Ware::Sling), Sheet::new(include_bytes!("../small/sling-pile.png"), [1, 8], [13, 12])),
     (Small::Carried(Ware::Sling), Sheet::new(include_bytes!("../small/sling-back.png"), [6, 1], [12, 28])),
     (Small::Icon(Ware::Sling, 32), Sheet::new(include_bytes!("../small/sling-icon.png"), [1, 1], [0, 0])),
@@ -94,6 +94,14 @@ pub static ALL: [(Small, Sheet); 104] = [
     (Small::Spell(Spell::Forest, 34), Sheet::new(include_bytes!("../small/spell-forest34.png"), [1, 2], [0, 0])),
     (Small::Spell(Spell::NoArrows, 34), Sheet::new(include_bytes!("../small/spell-noarrows34.png"), [1, 2], [0, 0])),
     (Small::Spell(Spell::CallHelp, 34), Sheet::new(include_bytes!("../small/spell-callhelp34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::FishToMeat, 34), Sheet::new(include_bytes!("../small/spell-fishmeat34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::StoneToIron, 34), Sheet::new(include_bytes!("../small/spell-stoneiron34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::GoldToStone, 34), Sheet::new(include_bytes!("../small/spell-goldstone34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::IronToGold, 34), Sheet::new(include_bytes!("../small/spell-irongold34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::Drain, 34), Sheet::new(include_bytes!("../small/spell-drain34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::Thaw, 34), Sheet::new(include_bytes!("../small/spell-thaw34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::MakeDesert, 34), Sheet::new(include_bytes!("../small/spell-todesert34.png"), [1, 2], [0, 0])),
+    (Small::Spell(Spell::MakeMeadow, 34), Sheet::new(include_bytes!("../small/spell-tomeadow34.png"), [1, 2], [0, 0])),
     (Small::Effect(Spell::Bloodlust), Sheet::new(include_bytes!("../small/fx-bloodlust.png"), [1, 24], [40, 82])),
     (Small::Effect(Spell::Fear), Sheet::new(include_bytes!("../small/fx-fear.png"), [1, 24], [39, 76])),
     (Small::Effect(Spell::WrathOfThor), Sheet::new(include_bytes!("../small/fx-wrath.png"), [1, 12], [45, 124])),

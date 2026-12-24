@@ -17,7 +17,8 @@ WARES = dict(sling="Sling", lance="FireLance", net="Net", standard="Standard", p
              bundle="ArrowBundle", charge="PowderCharge")
 FOUR = ("gems", "medic", "bundle", "charge")
 SPELLS = dict(bloodlust="Bloodlust", fear="Fear", wrath="WrathOfThor", punish="PunishBowmen", ranks="RaiseRank", mines="RestockMines", gates="FortifyDoors", unseen="Invisibility", peace="Pacify",
-              lightning="Lightning", riches="MoreResources", pioneers="Pioneers", forestfire="BurnWood", forest="Forest", noarrows="NoArrows", callhelp="CallHelp")
+              lightning="Lightning", riches="MoreResources", pioneers="Pioneers", forestfire="BurnWood", forest="Forest", noarrows="NoArrows", callhelp="CallHelp",
+              fishmeat="FishToMeat", stoneiron="StoneToIron", goldstone="GoldToStone", irongold="IronToGold", drain="Drain", thaw="Thaw", todesert="MakeDesert", tomeadow="MakeMeadow")
 SHADOW = {3: 136, 4: 128}
 
 

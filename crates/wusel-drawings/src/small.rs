@@ -74,7 +74,8 @@ impl Ware {
 }
 
 /// A miracle or spell that no tribe of the other game has. The first eleven are those of the tribes
-/// of IV, for the panels of III; the others those of the peoples of III.
+/// of IV, for the panels of III; the others those of the peoples of III, at last what they make of
+/// what: goods of goods and one ground of another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Spell {
     Bloodlust,
@@ -98,10 +99,22 @@ pub enum Spell {
     NoArrows,
     /// Soldiers come from afar.
     CallHelp,
+    FishToMeat,
+    StoneToIron,
+    GoldToStone,
+    IronToGold,
+    /// Meadow instead of a swamp.
+    Drain,
+    /// Rock instead of snow.
+    Thaw,
+    /// Desert instead of a meadow.
+    MakeDesert,
+    /// The other way round.
+    MakeMeadow,
 }
 
 impl Spell {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 24] = [
         Self::Bloodlust,
         Self::Fear,
         Self::WrathOfThor,
@@ -118,6 +131,14 @@ impl Spell {
         Self::Forest,
         Self::NoArrows,
         Self::CallHelp,
+        Self::FishToMeat,
+        Self::StoneToIron,
+        Self::GoldToStone,
+        Self::IronToGold,
+        Self::Drain,
+        Self::Thaw,
+        Self::MakeDesert,
+        Self::MakeMeadow,
     ];
 
     /// By a name like `RAISE_RANK`, or like that of the variant.
@@ -129,8 +150,18 @@ impl Spell {
     /// Whose panels have the button: it is made like its neighbours there.
     pub const fn panel(self) -> u8 {
         match self {
-            Self::Pioneers | Self::BurnWood | Self::Forest | Self::NoArrows | Self::CallHelp => 4,
-            _ => 3,
+            Self::Bloodlust
+            | Self::Fear
+            | Self::WrathOfThor
+            | Self::PunishBowmen
+            | Self::RaiseRank
+            | Self::RestockMines
+            | Self::FortifyDoors
+            | Self::Invisibility
+            | Self::Pacify
+            | Self::Lightning
+            | Self::MoreResources => 3,
+            _ => 4,
         }
     }
 }

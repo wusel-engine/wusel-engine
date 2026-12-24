@@ -14,7 +14,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dress import *
 from figure import MAN, MAN4, Body, Shape, V, turn, unit
-from goods import arrow, axes, bow
+from goods import arrow, axes, bow, ham
 from moves import stand
 from outfits import F
 import fighters
@@ -22,6 +22,8 @@ import wares
 
 C = wares.C
 LOOKS = {**wares.LOOKS, **dict(
+    soil=C(104, 62, 28, vary=.3), bog=C(70, 92, 40, vary=.35), sand=C(246, 204, 104, vary=.1), dune=C(206, 146, 54, vary=.12), ice=C(136, 176, 222, vary=.1, shine=.4),
+    meat=C(196, 52, 34, vary=.2, shine=.25), meatcut=C(240, 128, 108), bone=C(246, 240, 224),
     team=C(200, 34, 26, vary=.05),
     hand=C(250, 176, 62, shine=.35, glow=.14, vary=0), hand2=C(186, 100, 12, vary=0), star=C(150, 236, 255, glow=.85, vary=0), red2=C(255, 66, 84, glow=.8, vary=0), lilac=C(196, 128, 255, glow=.75, vary=0), sun=C(255, 176, 30, glow=.62, vary=0), green2=C(150, 255, 120, glow=.7, vary=0),
     steel=C(150, 164, 178, shine=.7, rough=.3), edge=C(214, 226, 236, shine=.7, rough=.25), dark2=C(58, 66, 78, shine=.4), wood2=C(186, 104, 40, vary=.25, grain=(1.6, .5, .3), bump=.4), wood3=C(120, 62, 22, vary=.2), bone2=C(236, 226, 200, vary=.05), bone3=C(176, 158, 128), pit=C(24, 14, 22, vary=0),
@@ -399,8 +401,126 @@ def callhelp(s):
     stars(s, ((-6.8, 6.4, 3.0), (-1.0, 11.0, 2.4), (13.6, -7.4, 2.8)))
 
 
+def ingots(s, x, z, front, top, k=1.0):
+    """Three bars, one on top of two."""
+    for dx, dz, y in ((-3.4, -4.6, 0), (4.4, -5.4, -1), (.4, .6, -3)):
+        p = V(x + dx * k, y, z + dz * k)
+        s.plate([(-5.4 * k, -2.5 * k), (5.4 * k, -2.5 * k), (4.4 * k, 1.9 * k), (-4.4 * k, 1.9 * k)], 2.4, front, p)
+        s.plate([(-4.4 * k, 1.9 * k), (4.4 * k, 1.9 * k), (6.0 * k, 4.7 * k), (-2.6 * k, 4.7 * k)], 1.6, top, p + V(0, .2, 0))
+
+
+def lumps(s, x, z, k=1.0):
+    """Broken stone, as it comes from the quarry."""
+    for i, (a, b, u, w, m) in enumerate(((-3.6, -4.2, 5.2, 4.4, "rock"), (4.2, -4.8, 4.8, 3.9, "rock2"), (.4, 1.6, 5.4, 4.6, "rock"))):
+        s.blob(V(x + a * k, -i, z + b * k), (u * k, 4 * k, w * k), m, turn(0, 25 * i), (5, 7), rough=.26, seed=i + 5)
+
+
+def one_fish(s, x, z, a, k=1.0, y=0):
+    R = turn(0, a)
+    p = lambda *v: V(x, y, z) + R @ (V(*v) * k)
+    s.lathe(p(-7.4, 0, 0), R @ turn(0, 90), [(.1, 0), (2.1 * k, 1.6 * k), (3.3 * k, 5.2 * k), (2.8 * k, 9 * k), (1.2 * k, 12.4 * k), (.6 * k, 13.4 * k)], "fish", 13)
+    s.plate([(5.2 * k, 0), (9.6 * k, 3.8 * k), (8.4 * k, 0), (9.6 * k, -3.8 * k)], .8, "fish", p(0, 0, 0), R)
+    s.plate([(-3 * k, 2.4 * k), (-.6 * k, 5 * k), (2.4 * k, 2.2 * k)], .8, "fish", p(0, 0, 0), R)
+    s.blob(p(-5.4, -2.6, .8), (.8 * k,) * 3, "pit", n=(6, 7))
+
+
+def fishmeat(s):
+    """Fish become meat."""
+    one_fish(s, -13.4, 4.6, 14)
+    one_fish(s, -13.0, -5.6, 14, 1.0, -2)
+    to(s, 0, -.4, 1.0)
+    ham(s, V(10.4, 0, 3.4), V(1, 0, -.75), 1.9)
+
+
+def stoneiron(s):
+    lumps(s, -13.6, 0, 1.0)
+    to(s, 0, -.4, 1.0)
+    ingots(s, 13.4, 0, "steel", "edge", .98)
+
+
+def goldstone(s):
+    ingots(s, -13.4, 0, "gold2", "ore", .98)
+    to(s, 0, -.4, 1.0)
+    lumps(s, 13.6, 0, 1.0)
+
+
+def irongold(s):
+    ingots(s, -13.6, 0, "steel", "edge", .98)
+    to(s, 0, -.4, 1.0)
+    ingots(s, 13.2, 0, "gold2", "ore", .98)
+    stars(s, ((21.6, 8.6, 2.8),), "sun")
+
+
+def clod(s, x, z, top, side="soil", k=1.0):
+    """A piece of land, cut out."""
+    r = 9.6 * k
+    s.plate([(-r, 0), (0, -r * .62), (r, 0), (r, -4.4 * k), (0, -r * .62 - 5 * k), (-r, -4.4 * k)], 1.6, side, V(x, 1.4, z))
+    s.plate([(-r, .4), (-r * .5, r * .34), (0, r * .64), (r * .5, r * .34), (r, .4), (r * .5, -r * .3), (0, -r * .6), (-r * .5, -r * .3)], 1.6, top, V(x, 0, z))
+
+
+def flowers(s, x, z):
+    for i, (a, b) in enumerate(((-4.6, .6), (-.8, -2.6), (3.8, .2), (.4, 2.8))):
+        s.rod(V(x + a, -3, z + b), V(x + a, -3, z + b + 3.4), .45, "twig", n=5)
+        s.blob(V(x + a, -4, z + b + 4.2), (1.5, 1, 1.4), ("red2", "sun", "snow", "lilac")[i], n=(6, 7))
+
+
+def reeds(s, x, z):
+    s.plate([(-5.4, 0), (-1.4, 2.4), (4.4, 1.2), (5.0, -1.2), (.4, -3.0)], .8, "glass2", V(x, -2, z - .4))
+    for a, b, h in ((-6.0, .2, 9.4), (-3.6, 1.8, 11.4), (3.2, 1.8, 10.0), (5.4, 0, 8.0)):
+        s.rod(V(x + a, -3, z + b), V(x + a * 1.1, -3, z + b + h), .6, "twig", n=5)
+        s.rod(V(x + a * 1.05, -3.4, z + b + h * .62), V(x + a * 1.1, -3.4, z + b + h), 1.2, "wood3", n=7)
+
+
+def dunes(s, x, z):
+    for dz, w in ((2.6, 4.0), (.2, 6.4), (-2.4, 4.0)):
+        s.tube([V(x - w, -2, z + dz), V(x - w * .3, -2.6, z + dz + 1.1), V(x + w * .4, -2, z + dz - .1), V(x + w, -2, z + dz + .7)], (.3, .8, .8, .3), "dune", 7, 5)
+    s.rod(V(x + 1.6, -4, z + .4), V(x + 1.6, -4, z + 10.4), 1.5, "leaf", n=9)
+    s.blob(V(x + 1.6, -4, z + 10.4), (1.5,) * 3, "leaf", n=(6, 9))
+    for m, h in ((-1, 4.6), (1, 6.2)):
+        s.tube([V(x + 1.6, -4, z + h - 1), V(x + 1.6 + m * 3.4, -4, z + h - .4), V(x + 1.6 + m * 3.8, -4, z + h + 3)], (1, 1.05, 1), "leaf", 7, 5)
+
+
+def drain(s):
+    """Swamp becomes meadow."""
+    clod(s, -13.0, -2.0, "bog")
+    reeds(s, -13.0, -2.0)
+    to(s, 0, -.4, .9)
+    clod(s, 13.0, -2.0, "grass")
+    flowers(s, 13.0, -2.0)
+
+
+def thaw(s):
+    """Snow melts from the rock."""
+    clod(s, -13.0, -4.0, "snow", "ice")
+    for x, z, k in ((-17.0, -2.6, .5), (-11.2, -1.4, .72)):
+        s.plate([(-7 * k, 0), (-2.4 * k, 9 * k), (0, 13 * k), (3 * k, 8.4 * k), (7 * k, 0)], 1.4, "ice", V(x, -2, z))
+        s.plate([(-4.6 * k, 5 * k), (-2.4 * k, 9 * k), (0, 13 * k), (3 * k, 8.4 * k), (4.6 * k, 5.4 * k), (2 * k, 3.6 * k), (0, 5.4 * k), (-2 * k, 3.4 * k)], 1.8, "snow", V(x, -2.6, z))
+    to(s, 0, -.4, .9)
+    clod(s, 13.0, -4.0, "rock", "rock2")
+    for i, (x, z, k) in enumerate(((9.4, -1.6, .6), (15.0, .2, .84), (12.0, -4.4, .4))):
+        s.blob(V(x, -3 - i, z + 2.4), (6.6 * k, 4 * k, 7.4 * k), ("rock2", "rock", "rock")[i], turn(0, 20 * i), (5, 7), rough=.26, seed=i + 3)
+    stars(s, ((20.6, 10.4, 3.0),), "sun")
+
+
+def todesert(s):
+    clod(s, -13.0, -2.0, "grass")
+    flowers(s, -13.0, -2.0)
+    to(s, 0, -.4, .9)
+    clod(s, 13.0, -2.0, "sand", "dune")
+    dunes(s, 13.0, -2.0)
+
+
+def tomeadow(s):
+    clod(s, -13.0, -2.0, "sand", "dune")
+    dunes(s, -13.0, -2.0)
+    to(s, 0, -.4, .9)
+    clod(s, 13.0, -2.0, "grass")
+    flowers(s, 13.0, -2.0)
+
+
 THREE = dict(bloodlust=bloodlust, fear=fear, wrath=wrath, punish=punish, ranks=ranks, mines=mines, gates=gates, unseen=unseen, peace=peace, lightning=lightning, riches=riches)
-FOUR = dict(pioneers=pioneers, forestfire=forestfire, forest=forest, noarrows=noarrows, callhelp=callhelp)
+FOUR = dict(pioneers=pioneers, forestfire=forestfire, forest=forest, noarrows=noarrows, callhelp=callhelp, fishmeat=fishmeat, stoneiron=stoneiron, goldstone=goldstone, irongold=irongold,
+            drain=drain, thaw=thaw, todesert=todesert, tomeadow=tomeadow)
 
 
 def main(out, which, times):
