@@ -550,6 +550,13 @@ impl Lua {
         went
     }
 
+    /// Where a thread is that waits or was paused, the innermost first, as in [`Error::places`].
+    pub fn places(&self, thread: Ref) -> Vec<String> {
+        let mut e = Error::new("");
+        self.place(self.heap.threads.get(thread), 0, &mut e);
+        e.places
+    }
+
     /// Instructions of the last [`Lua::go_on`] or [`Lua::resume`].
     pub fn steps(&self) -> u64 {
         self.steps

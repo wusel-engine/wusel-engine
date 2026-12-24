@@ -237,7 +237,7 @@ impl Match {
     }
 
     /// Somebody has won or lost by the rules of the games already.
-    fn is_decided(&self) -> bool {
+    pub(crate) fn is_decided(&self) -> bool {
         match &self.part {
             Part::S4(g) => g.winner().is_some(),
             Part::Mixed(m) => m.s4.winner().is_some(),
@@ -247,7 +247,7 @@ impl Match {
     }
 
     /// Whether two players win together.
-    fn wins_with(&self, a: u8, b: u8) -> bool {
+    pub(crate) fn wins_with(&self, a: u8, b: u8) -> bool {
         match &self.part {
             Part::S3(g) => g.read().is_some_and(|r| r.same_team(a - 1, b - 1)),
             Part::S4(g) => a == b || g.alliance(a) == g.alliance(b),
@@ -305,7 +305,7 @@ impl Match {
     }
 
     /// Points of the map that are not water, and how many of them everybody has.
-    fn dry_land(&self) -> (u32, Vec<u32>) {
+    pub(crate) fn dry_land(&self) -> (u32, Vec<u32>) {
         let mut owned = vec![0u32; usize::from(self.players())];
         let mut land = 0;
         let of_s4 = |g: &Game, owned: &mut Vec<u32>, land: &mut u32| {
@@ -415,7 +415,7 @@ impl Match {
     }
 
     /// The team of the first of them wins, and the match is over in all of its games.
-    fn decide(&mut self, winners: &[u8]) {
+    pub(crate) fn decide(&mut self, winners: &[u8]) {
         let Some(&first) = winners.first() else { return };
         let s4 = |g: &mut Game| {
             let team = g.alliance(first);

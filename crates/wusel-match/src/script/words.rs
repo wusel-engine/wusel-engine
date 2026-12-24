@@ -214,7 +214,7 @@ pub fn plain(name: &str) -> String {
 }
 
 /// `SETTLER_BOWMAN_02` without its first part and its level.
-fn own_name(symbol: &str, prefix: &str) -> String {
+fn bare(symbol: &str, prefix: &str) -> String {
     let name = symbol.strip_prefix(prefix).unwrap_or(symbol).to_lowercase();
     let levels = ["_01", "_02", "_03", "_l1", "_l2", "_l3"];
     levels.iter().find_map(|l| name.strip_suffix(l)).unwrap_or(&name).to_owned()
@@ -272,16 +272,16 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
     let symbols = |list: &'static [(i32, &'static str)]| list.iter().filter(|x| x.0 > 0);
     let in4 = |s4: In4| What { s4, ..What::default() };
     for &(n, name) in symbols(defines::GOODS) {
-        put(format!("s4:{}", own_name(name, "GOOD_")), in4(In4 { goods: vec![n as u8], ..In4::default() }));
+        put(format!("s4:{}", bare(name, "GOOD_")), in4(In4 { goods: vec![n as u8], ..In4::default() }));
     }
     for &(n, name) in symbols(defines::BUILDING_TYPES) {
-        put(format!("s4:{}", own_name(name, "BUILDING_")), in4(In4 { houses: vec![n as u16], ..In4::default() }));
+        put(format!("s4:{}", bare(name, "BUILDING_")), in4(In4 { houses: vec![n as u16], ..In4::default() }));
     }
     for &(n, name) in symbols(defines::SETTLER_TYPES).filter(|x| is_somebody(x.0 as u16)) {
-        put(format!("s4:{}", own_name(name, "SETTLER_")), in4(In4 { people: vec![n as u16], ..In4::default() }));
+        put(format!("s4:{}", bare(name, "SETTLER_")), in4(In4 { people: vec![n as u16], ..In4::default() }));
     }
     for &(n, name) in symbols(defines::VEHICLE_TYPES) {
-        put(format!("s4:{}", own_name(name, "VEHICLE_")), in4(In4 { vehicles: vec![n as u8], ..In4::default() }));
+        put(format!("s4:{}", bare(name, "VEHICLE_")), in4(In4 { vehicles: vec![n as u8], ..In4::default() }));
     }
     for (n, name) in (0u8..).zip(SPELLS_4) {
         put(format!("s4:spell_{name}"), in4(In4 { spells: vec![n], ..In4::default() }));
@@ -294,7 +294,7 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
         put(format!("s3:{}", kind.name().to_lowercase()), in3(In3 { houses: vec![kind], ..In3::default() }));
     }
     for &kind in MovableKind::ALL {
-        let name = own_name(kind.name(), "");
+        let name = bare(kind.name(), "");
         // (many workers are called like the house they work in)
         let worker = if BuildingKind::from_name(kind.name()).is_some() { "_worker" } else { "" };
         put(format!("s3:{name}{worker}"), in3(In3 { people: vec![kind], ..In3::default() }));
@@ -397,6 +397,21 @@ pub fn name_of(thing: Thing) -> &'static str {
     NAMES.get(&thing).copied().unwrap_or("")
 }
 
+/// The name in its own game, which says most: there is one for everything.
+pub fn own_name(thing: Thing) -> &'static str {
+    static NAMES: LazyLock<HashMap<Thing, &'static str>> = LazyLock::new(|| {
+        let own = all().iter().filter(|w| !w.is_group && w.text.is_none());
+        own.flat_map(|w| things(&w.what).into_iter().map(|t| (t, w.name.as_str()))).collect()
+    });
+    NAMES.get(&thing).copied().unwrap_or("")
+}
+
+/// The name that all games have for something called like this in one of them.
+pub fn common_name(own: &str) -> &str {
+    let thing = find(own).and_then(|w| things(&w.what).first().copied());
+    thing.map(name_of).filter(|n| !n.is_empty()).unwrap_or(own)
+}
+
 fn things(w: &What) -> Vec<Thing> {
     let s4 = w.s4.goods.iter().map(|&x| Thing::Good4(x)).chain(w.s4.houses.iter().map(|&x| Thing::House4(x)));
     let s4 = s4.chain(w.s4.people.iter().map(|&x| Thing::Unit4(x))).chain(w.s4.vehicles.iter().map(|&x| Thing::Vehicle4(x)));
@@ -435,20 +450,20 @@ fn distance(a: &str, b: &str) -> usize {
     rows[a.len()][b.len()]
 }
 
-/// ` Did you mean "board"?`, or nothing.
+/// `. Did you mean "board"?`, or nothing.
 pub fn did_you_mean<'a>(wrong: &str, there: impl IntoIterator<Item = &'a str>) -> String {
     let wrong = plain(wrong);
     let most = (wrong.chars().count() / 3).clamp(1, 3);
     let near = there.into_iter().map(|w| (distance(&wrong, w.split_once(':').map_or(w, |x| if wrong.contains(':') { w } else { x.1 })), w));
     match near.filter(|n| n.0 <= most).min_by_key(|n| (n.0, n.1.contains(':'))) {
-        Some((_, w)) => format!(" Did you mean \"{w}\"?"),
+        Some((_, w)) => format!(". Did you mean \"{w}\"?"),
         None => String::new(),
     }
 }
 
 /// Why this is no word.
 pub fn unknown(name: &str) -> String {
-    format!("there is no \"{name}\".{}", did_you_mean(name, all().iter().map(|w| w.name.as_str())))
+    format!("there is no \"{name}\"{}", did_you_mean(name, all().iter().map(|w| w.name.as_str())))
 }
 
 #[cfg(test)]
@@ -504,7 +519,8 @@ mod tests {
         }
         let medics = find("s4:medic").unwrap();
         assert_eq!(medics.what.s4.people, [35, 36, 37]);
-        assert!(all().iter().flat_map(|w| things(&w.what)).all(|t| !name_of(t).is_empty()));
+        assert!(all().iter().flat_map(|w| things(&w.what)).all(|t| !name_of(t).is_empty() && own_name(t).contains(':')));
+        assert_eq!((common_name("s4:guardtowersmall"), common_name("coal"), common_name("s3:gemsmine")), ("tower", "coal", "s3:gemsmine"));
     }
 
     #[test]
@@ -512,7 +528,7 @@ mod tests {
         assert_eq!(unknown("borad"), "there is no \"borad\". Did you mean \"board\"?");
         assert_eq!(unknown("Swordsmen"), "there is no \"Swordsmen\". Did you mean \"swordsman\"?");
         assert_eq!(unknown("s4:medik"), "there is no \"s4:medik\". Did you mean \"s4:medic\"?");
-        assert_eq!(unknown("spaceship"), "there is no \"spaceship\".");
+        assert_eq!(unknown("spaceship"), "there is no \"spaceship\"");
         assert_eq!(find("Iron-mine").unwrap().name, "iron_mine");
     }
 

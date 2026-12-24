@@ -26,6 +26,7 @@ pub mod repeat;
 pub mod agreed;
 pub mod save_layout;
 pub mod same_tribes;
+pub mod script;
 pub mod setup;
 pub mod signals;
 pub mod spot;
@@ -38,6 +39,7 @@ use chronicle::Chronicle;
 use cheats::{Cheats, Trick};
 use mixed::Mixed;
 use race::Race;
+use script::state::{Note, Scripts};
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe, WL_TRIBES};
 use signals::{Shown, Signal};
@@ -198,11 +200,14 @@ pub struct Match {
     /// Another goal than the usual one, and how far everybody is ([`race`]).
     race: Option<Race>,
     cheats: Cheats,
+    /// Shared, too.
+    scripts: Option<Arc<Scripts>>,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
     refused: News<Refusal>,
     signals: News<Shown>,
+    script_news: News<Note>,
 }
 
 /// An order that the rules of Settlers II or III did not allow.
@@ -304,6 +309,7 @@ struct Extras {
     race: Option<Race>,
     /// Since format 5.
     cheats: Cheats,
+    scripts: script::Saved,
 }
 
 /// What [`Match::extras`] writes.
@@ -347,11 +353,13 @@ impl From<Part> for Match {
             diary: Arc::default(),
             race: None,
             cheats: Cheats::default(),
+            scripts: None,
             s2_news: News::new(),
             s3_news: News::new(),
             wl_news: News::new(),
             refused: News::new(),
             signals: News::new(),
+            script_news: News::new(),
         }
     }
 }
@@ -658,6 +666,7 @@ impl Match {
         self.take_signals(orders);
         self.take_cheats(orders);
         self.give_gifts(tick);
+        self.run_scripts();
         self.run_race();
         let minute = (self.seconds() / 60) as u32;
         if self.chronicle.wants(minute) {
@@ -892,9 +901,13 @@ impl Match {
             Some(race) => fnv(hash, &bincode::serialize(race).unwrap_or_default()),
             None => hash,
         };
-        match self.cheats.used() {
+        let hash = match self.cheats.used() {
             true => fnv(hash, &bincode::serialize(&self.cheats).unwrap_or_default()),
             false => hash,
+        };
+        match &self.scripts {
+            Some(scripts) => fnv(hash, &bincode::serialize(&**scripts).unwrap_or_default()),
+            None => hash,
         }
     }
 
@@ -917,7 +930,11 @@ impl Match {
                 (s2, s3) => bincode::serialize(&(s2.map(|g| &g.rng), &m.s4.rng, s3.map(S3::quick_hash))),
             },
         };
-        rng.unwrap_or_default()
+        let mut dice = rng.unwrap_or_default();
+        for s in self.scripts.iter().flat_map(|s| s.all()) {
+            dice.extend(s.dice.to_le_bytes());
+        }
+        dice
     }
 
     /// Hashes of the state's parts by name, to tell where two machines began
@@ -1003,6 +1020,7 @@ impl Match {
             guises: self.guises.clone(),
             race: self.race.clone(),
             cheats: self.cheats.clone(),
+            scripts: script::Saved(self.scripts.clone()),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -1023,7 +1041,7 @@ impl Match {
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
-        (self.race, self.cheats) = (extras.race, extras.cheats);
+        (self.race, self.cheats, self.scripts) = (extras.race, extras.cheats, extras.scripts.0);
         self.tell_cheats();
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
