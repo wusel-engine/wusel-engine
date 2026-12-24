@@ -200,6 +200,15 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+/// How much sharper the land is drawn, in percent.
+pub fn sharpen() -> i32 {
+    match value("sharpen") {
+        0 => 0,
+        1 => 40,
+        _ => 90,
+    }
+}
+
 /// Choose the active preset (kept in settings.cfg).
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());

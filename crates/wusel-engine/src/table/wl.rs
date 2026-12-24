@@ -415,6 +415,7 @@ fn options() -> wl::Options {
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
+        sharpen: crate::options::sharpen(),
         ..wl::Options::vanilla()
     }
 }

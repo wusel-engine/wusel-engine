@@ -73,6 +73,8 @@ pub struct Options {
     pub look_switch: String,
     /// Pictures of other games without visible pixels.
     pub smooth: bool,
+    /// How much sharper the land is drawn, in percent.
+    pub sharpen: i32,
     /// With the ground of another game the land fades out where nobody has been.
     pub soft_fog: bool,
 }
@@ -101,6 +103,7 @@ impl Options {
             guises: Vec::new(),
             look_switch: String::new(),
             smooth: false,
+            sharpen: 0,
             soft_fog: true,
         }
     }

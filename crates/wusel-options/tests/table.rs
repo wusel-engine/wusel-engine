@@ -155,6 +155,7 @@ fn shared_or_personal() {
         "look_switch",
         "national_catapults",
         "smooth_pixels",
+        "sharpen",
         "free_zoom",
         "window_comfort",
         "quick_orders",

@@ -177,6 +177,13 @@ pub const OPTIONS: &[Opt] = &[
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, Widelands], Kind::Switch, [0, 0, 0]),
+    local(
+        "sharpen",
+        C::Display,
+        ALL,
+        Kind::Choice(&[("off", "opt-sharpen-off"), ("light", "opt-sharpen-light"), ("strong", "opt-sharpen-strong")]),
+        [0, 0, 0],
+    ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),

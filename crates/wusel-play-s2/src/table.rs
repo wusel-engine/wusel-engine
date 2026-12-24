@@ -99,6 +99,7 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     banner: Option<String>,
     size: (u32, u32),
     observed: Vec<Observed>,
@@ -242,6 +243,7 @@ impl Table {
             places: Vec::new(),
             input,
             renderer: Renderer::new(&gpu.device, format, art),
+            sharpen: Default::default(),
             banner: None,
             size: (640, 480),
             observed: Vec::new(),
@@ -1255,6 +1257,8 @@ impl Table {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.shared.options.sharpen);
         loop {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1264,7 +1268,7 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
+                let mut pass = pass(&mut encoder, &land, load);
                 for &i in &round {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
@@ -1279,6 +1283,8 @@ impl Table {
                 break;
             }
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
     }
 
     /// Prepares the world of a seat's view.

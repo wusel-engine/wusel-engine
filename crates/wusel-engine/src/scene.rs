@@ -770,6 +770,7 @@ pub struct Scene {
     pub camera: Camera,
     pub session: Session,
     sprites: SpriteCache,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     sets: Sets,
     tree_falls: objects::TreeFalls,
     sprite_pipe: SpritePipeline,
@@ -1088,6 +1089,7 @@ impl Scene {
             world_version: u64::MAX,
             session,
             sprites,
+            sharpen: Default::default(),
             sets,
             tree_falls: Default::default(),
             sprite_pipe,
@@ -2682,15 +2684,32 @@ impl Scene {
         self.prepare_in(gpu, [0, 0, gw, gh]);
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        {
-            let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-            let mut pass = pass(&mut enc, target, load);
+        let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+        let land = self.sharpen.land(gpu, target, crate::options::sharpen());
+        let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(rect[0], rect[1], w, h);
-            self.paint_world(gpu, &mut pass);
+        };
+        let interface = |pass: &mut wgpu::RenderPass| {
             let under = if windowed { self.ui.above_window.min(self.ui_batch.len()) } else { self.ui_batch.len() };
-            self.ui_pipe.draw_some(&mut pass, &self.sprites.atlas, &self.ui_batch, 0..under);
+            self.ui_pipe.draw_some(pass, &self.sprites.atlas, &self.ui_batch, 0..under);
+        };
+        {
+            let mut pass = pass(&mut enc, &land, load);
+            into_part(&mut pass);
+            self.paint_world(gpu, &mut pass);
+            if !self.sharpen.is_on() {
+                interface(&mut pass);
+            }
+        }
+        if self.sharpen.is_on() {
+            gpu.queue.submit([enc.finish()]);
+            self.sharpen.put(gpu, target, load, [rect]);
+            enc = gpu.device.create_command_encoder(&Default::default());
+            let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
+            into_part(&mut pass);
+            interface(&mut pass);
         }
         gpu.queue.submit([enc.finish()]);
         if windowed {
