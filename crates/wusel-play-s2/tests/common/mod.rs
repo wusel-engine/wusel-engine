@@ -6,8 +6,9 @@
 use std::path::PathBuf;
 use wusel_formats_s2::terrain::Landscape;
 use wusel_gpu::Gpu;
-use wusel_input::device::{EventKind, MOUSE, MouseButton, PadAxis, PadButton, TOUCH, TouchPhase};
+use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadAxis, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
+use wusel_input::key::Key;
 use wusel_play_s2::{Beside, Files, Heard, Options, Out, Seat, Table, Terrain, Who};
 use wusel_s2::State;
 use wusel_s2::animals::Species;
@@ -32,6 +33,16 @@ pub fn folders() -> Vec<PathBuf> {
         eprintln!("skipped: WUSEL_DATA_S2 names no folder of The Settlers II");
     }
     all
+}
+
+/// The folder with the files of Settlers IV.
+pub fn folder4() -> Option<PathBuf> {
+    let list = std::env::var_os("WUSEL_DATA").unwrap_or_default();
+    let found = std::env::split_paths(&list).find(|p| p.is_dir());
+    if found.is_none() {
+        eprintln!("skipped: WUSEL_DATA names no folder of The Settlers IV");
+    }
+    found
 }
 
 /// A graphics card, or a program that acts as one.
@@ -198,6 +209,26 @@ impl Desk {
         pixels
     }
 
+    /// Milliseconds until a picture is drawn, without looking at it.
+    pub fn milliseconds(&mut self) -> f32 {
+        let (width, height) = self.size;
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let target = texture.create_view(&Default::default());
+        let begun = std::time::Instant::now();
+        self.table.render(&self.gpu, &target, self.size, &self.state);
+        self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        begun.elapsed().as_secs_f32() * 1000.0
+    }
+
     // --- What people aim at ---
 
     pub fn at_node(&self, seat: usize, p: Pt) -> (f32, f32) {
@@ -248,6 +279,16 @@ impl Desk {
         self.mouse(at);
         self.button(MouseButton::Left, true);
         self.button(MouseButton::Left, false);
+    }
+
+    // --- Keyboard ---
+
+    /// A key without a letter.
+    pub fn key(&mut self, key: Key) {
+        for down in [true, false] {
+            self.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch: None, down, repeat: false });
+            self.frame();
+        }
     }
 
     // --- Fingers ---

@@ -180,6 +180,11 @@ const NOBODY: u32 = u32::MAX;
 pub struct View {
     looks: Looks,
     ground: GroundRenderer,
+    /// Which look it is from.
+    ground_of: usize,
+    /// The one that was shown before: people go to and fro between two.
+    ground_before: Option<(usize, GroundRenderer)>,
+    format: wgpu::TextureFormat,
     sprites: Sprites,
     /// Enlarged pictures: smooth, or with square pixels.
     pub smooth: bool,
@@ -244,9 +249,13 @@ fn cycles(up: i32) -> f32 {
 impl View {
     /// `format` is that of the pictures it will draw on.
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, looks: Looks) -> anyhow::Result<Self> {
-        let ground = looks.ground().ok_or_else(|| anyhow::anyhow!("no look has a ground"))?;
+        let ground = looks.grounds().find_map(|i| Some((i, looks.get(i).ground()?)));
+        let (ground_of, ground) = ground.ok_or_else(|| anyhow::anyhow!("no look has a ground"))?;
         Ok(Self {
             ground: GroundRenderer::new(&gpu.device, &gpu.queue, format, ground)?,
+            ground_of,
+            ground_before: None,
+            format,
             sprites: Sprites::new(&gpu.device, format),
             looks,
             smooth: false,
@@ -263,9 +272,28 @@ impl View {
         &self.looks
     }
 
-    /// For [`Looks::prefer`]. A change of [`Group::Ground`] needs a new view.
-    pub fn looks_mut(&mut self) -> &mut Looks {
-        &mut self.looks
+    /// For [`Looks::prefer`] and [`Looks::add`] while the match goes on. Pictures that are on
+    /// the graphics card stay there.
+    pub fn change_looks(&mut self, gpu: &Gpu, change: impl FnOnce(&mut Looks)) -> anyhow::Result<()> {
+        change(&mut self.looks);
+        for i in self.looks.grounds() {
+            if i == self.ground_of {
+                break;
+            }
+            let mut other = match self.ground_before.take_if(|b| b.0 == i) {
+                Some((_, ground)) => ground,
+                None => {
+                    let Some(ground) = self.looks.get(i).ground() else { continue };
+                    GroundRenderer::new(&gpu.device, &gpu.queue, self.format, ground)?
+                }
+            };
+            // (it was not told what has changed since)
+            other.forget();
+            let old = std::mem::replace(&mut self.ground, other);
+            self.ground_before = Some((std::mem::replace(&mut self.ground_of, i), old));
+            break;
+        }
+        Ok(())
     }
 
     /// The ground in use, for [`crate::minimap`].

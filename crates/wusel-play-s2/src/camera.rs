@@ -84,6 +84,12 @@ impl Eye {
         self.zoom_to(land, scale, if self.large { 2.0 } else { 1.0 }, [0.0; 2]);
     }
 
+    /// Zooms to one of the original's two sizes, the one that is nearer.
+    pub fn settle_zoom(&mut self, land: &Land, scale: u32) {
+        self.large = self.zoom > 1.5;
+        self.zoom_to(land, scale, if self.large { 2.0 } else { 1.0 }, [0.0; 2]);
+    }
+
     /// The node in the middle and the size of the view in nodes, for the frame
     /// on the small map.
     pub fn frame(&self, land: &Land, scale: u32, size: (u32, u32)) -> ((u16, u16), (u16, u16)) {

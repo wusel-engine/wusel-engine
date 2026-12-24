@@ -57,6 +57,7 @@ action-match-drag-map = Тянуть карту
 action-match-zoom-in = Приблизить
 action-match-zoom-out = Отдалить
 action-match-zoom-reset = Обычный масштаб
+action-match-switch-look = Другая графика и обратно
 
 # Match: orders
 action-match-select = Выбрать, обвести рамкой

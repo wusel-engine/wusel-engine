@@ -24,6 +24,9 @@ pub enum Out {
     Load(String),
     /// Open the client's own settings.
     Settings,
+    /// Other pictures instead of the original's, or those again: with
+    /// [`crate::Table::set_options`].
+    SwitchLook,
     Fullscreen,
     Screenshot,
     /// End the match, or this machine's part in it.
