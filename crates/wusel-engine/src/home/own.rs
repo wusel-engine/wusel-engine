@@ -77,7 +77,8 @@ fn hd_plan() -> Option<Plan> {
 }
 
 fn plan(tag: &str) -> Option<Plan> {
-    if tag == HD { hd_plan() } else { game_plan(gather::game_of(tag)?) }.filter(|p| !p.is_empty())
+    let plan = if tag == HD { hd_plan() } else { game_plan(gather::game_of(tag)?) };
+    plan.filter(|p| !p.is_empty())
 }
 
 fn title(tag: &str) -> &'static str {
@@ -168,6 +169,7 @@ impl Home {
         let Some(c) = &mut self.menu.world.own_copies else { return };
         (c.folder, c.looking) = (home::copies().display().to_string(), c.rows.is_empty());
         self.work_on(Vec::new(), 0, |_, _, _| Ok(()));
+        self.menu.refresh(&mut self.ui);
     }
 
     fn copy_games(&mut self) {
