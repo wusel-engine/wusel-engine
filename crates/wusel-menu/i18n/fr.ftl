@@ -677,6 +677,7 @@ page-hint-unbind = Détails
 page-unbind = Enlever
 page-reset-keys = Rétablir
 page-ask-reset-keys = Remettre toutes les touches de « { $name } » comme au début ?
+page-import-keys = Importer
 page-take-keys = Touches de Settlers United
 page-ask-take-keys = Reprendre les touches que tu as réglées pour The Settlers IV dans Settlers United ? Elles comptent alors dans The Settlers IV à la place de celles d’ici.
 page-take-over = Reprendre

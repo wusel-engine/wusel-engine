@@ -267,9 +267,9 @@ const PAD: Table = &[
     ("editor.menu", "PadMenu"),
 ];
 
-/// Settlers III and IV have armies to lead, the others have not: these share two buttons of
+/// Settlers III and IV have armies to lead, the others have not: these share buttons of
 /// a controller.
-const LEADS: [&str; 2] = ["match.next_group", "match.previous_group"];
+const LEADS: [&str; 3] = ["match.next_group", "match.previous_group", "match.build_menu"];
 const LEADS_NOT: [&str; 2] = ["match.building_sites", "match.messages"];
 
 /// All defaults of a profile. An action may appear more than once.

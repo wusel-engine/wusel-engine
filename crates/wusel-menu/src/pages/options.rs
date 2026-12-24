@@ -368,7 +368,7 @@ impl Menu {
         let names = vec![self.t("keyboard"), self.t("controller")];
         let mut act = vec![self.small("reset", "reset-keys", None)];
         if w.other_keys && !finding {
-            act.push(self.small("take-keys", "take-keys", None));
+            act.push(self.small("take-keys", "import-keys", None));
         }
         p.with("device", Body::Pick(self.pick("device", "", names, c.pad as usize)))
             .with("search", self.search("search", &c.text, "search"))

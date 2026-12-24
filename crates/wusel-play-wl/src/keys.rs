@@ -299,7 +299,9 @@ mod tests {
                 let (now, before) = (keys.bindings(pad, true, alone), Keys::default().bindings(pad, true, alone));
                 for i in keys.actions.list().iter().filter(|i| i.context == Context::Match) {
                     for slot in [Slot::KeysAndMouse, Slot::Pad] {
-                        let has = |b: &Bindings| b.chords(i.context, i.action).iter().any(|c| Slot::of(c) == slot);
+                        // (whoever has only the keyboard does without the mouse)
+                        let counts = |c: &Chord| Slot::of(c) == slot && !(alone && c.input.is_mouse());
+                        let has = |b: &Bindings| b.chords(i.context, i.action).iter().any(counts);
                         assert!(has(&now) || !has(&before), "{} {slot:?} {:?} {pad:?} {alone}", i.id, keys.layout);
                     }
                 }

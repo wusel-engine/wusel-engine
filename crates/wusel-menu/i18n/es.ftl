@@ -677,6 +677,7 @@ page-hint-unbind = Detalles
 page-unbind = Quitar
 page-reset-keys = Restablecer
 page-ask-reset-keys = ¿Dejar todas las teclas de «{ $name }» como al principio?
+page-import-keys = Importar
 page-take-keys = Teclas de Settlers United
 page-ask-take-keys = ¿Adoptar las teclas que has puesto para The Settlers IV en Settlers United? Contarán en The Settlers IV en lugar de las de aquí.
 page-take-over = Adoptar
