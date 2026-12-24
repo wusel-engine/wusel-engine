@@ -1006,7 +1006,7 @@ impl Ui {
             Act::Pick(n) => s.pick = Some(n),
             Act::Count(n) => s.count = n,
             Act::Flip(bit) => s.flags ^= 1 << bit,
-            Act::Hide(player) => s.hidden.toggle(player.into()),
+            Act::Hide(player) => s.hidden.toggle(player),
             Act::Scroll(by) => {
                 let p = self.place(game, &self.windows[i]);
                 let page = p.items.iter().find(|i| matches!(i.kind, Kind::Page { .. }));

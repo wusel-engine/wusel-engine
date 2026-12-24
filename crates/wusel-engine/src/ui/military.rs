@@ -44,9 +44,8 @@ impl Ui {
             return;
         }
         self.context = Context::Units;
-        self.work_area = None;
+        self.leave_modes();
         self.veh_view = 0;
-        self.shaman_cast = None;
         self.close_slot(3);
         self.close_slot(6);
         self.open_container(45);
@@ -96,7 +95,7 @@ impl Ui {
             x.1 += hp;
             x.2 += max;
             self.snap.units_pos.push((id, e.pos));
-            if hp < max {
+            if hp < max / 2 {
                 self.snap.wounded.push(id);
             }
         }
@@ -180,7 +179,11 @@ impl Ui {
                     self.units = self.snap.wounded.clone();
                 }
             }
-            "GUI_CT_PATROL_TT" => self.patrol = !self.patrol,
+            "GUI_CT_PATROL_TT" => {
+                let on = !self.patrol;
+                self.leave_modes();
+                self.patrol = on;
+            }
             "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
             "GUI_CT_SBMAGIC_TT" => self.toggle_sidebar(56),
             "GUI_CT_STAND_TT" => {

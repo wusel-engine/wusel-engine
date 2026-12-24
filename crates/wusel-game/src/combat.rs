@@ -78,6 +78,43 @@ impl Game {
         }
     }
 
+    /// Soldier `id` stands about, nobody is next to him, and it is not time
+    /// to look for enemies yet: nothing to do in this tick.
+    pub(crate) fn stands_alone(&self, id: Id) -> bool {
+        let Some(e) = self.entities.get(id) else {
+            return false;
+        };
+        let Kind::Settler(s) = &e.kind else {
+            return false;
+        };
+        if !matches!(s.activity, crate::entity::Activity::Military)
+            || s.anim != 0
+            || s.displacement != 0
+            || !matches!(s.walker.state, State::Idle | State::Failed | State::Arrived)
+        {
+            return false;
+        }
+        let (tick, w, pos) = (self.tick, &self.world, e.pos);
+        self.unit(id).is_some_and(|u| {
+            tick < u.next_full
+                && u.dest.is_none()
+                && u.target == 0
+                && u.building == 0
+                && u.attack_until == 0
+                && u.frozen_until <= tick
+                && u.frightened_until <= tick
+                && !u.inside
+                && !u.guard
+                && u.recruit.is_none()
+                && u.spell.is_none()
+        }) && !w.blocked(pos)
+            && w.move_class(pos) != crate::world::cost::REPELLED
+            && (0..6u8).all(|d| {
+                let c = pos.step(d);
+                !w.inside(c) || w.map_obj[w.idx(c)] == 0
+            })
+    }
+
     /// An idle unit standing around may be pushed aside by passers, like
     /// idle civilians.
     pub fn unit_pushable(&self, id: Id) -> bool {
@@ -291,17 +328,14 @@ impl Game {
             u.dest.map(|d| (d, flags, false, 1))
         };
         let Some((goal, flags, replan, what)) = goal else {
-            // a building put onto him: he steps off its footprint first
-            if !u.inside
-                && self.world.blocked(pos)
-                && let Some(t) = self.idle_walk(id, pos)
-            {
+            // nowhere to go: he steps away from whoever stands next to him,
+            // from doors and piles and from a building put onto him
+            if let Some(t) = self.idle_walk(id, pos) {
                 self.sched.register(id, t);
                 return;
             }
             self.set_still(id);
-            let wait = next_full.saturating_sub(tick).clamp(1, 31);
-            self.sched.register(id, wait);
+            self.sched.register(id, 1);
             return;
         };
         // a squad leader waits for followers far behind (squad.rs)

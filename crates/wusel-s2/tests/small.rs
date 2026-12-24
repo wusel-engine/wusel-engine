@@ -130,8 +130,9 @@ fn wares_go_from_hand_to_hand() {
         let id = state.building_at(at).expect("not finished");
         assert!(state.building(id).has_worker());
     }
-    let wares = |state: &State| state.players[0].wares.len();
-    assert_eq!(wares(&state), 0, "all wares are where they belong");
+    // (The woodcutter is at work already.)
+    let material = |ware: &&wusel_s2::ObjId| state.ware(**ware).good != Good::Wood;
+    assert_eq!(state.players[0].wares.iter().filter(material).count(), 0, "all wares are where they belong");
     // The flag goes, both roads and the second building with it.
     state.command(0, &Command::DestroyFlag { at: between }).unwrap();
     run(&mut state, 3000);

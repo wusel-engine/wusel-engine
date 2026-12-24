@@ -7,6 +7,8 @@
 //! Tests with small worlds that look at the insides, most of them after the tests of Return
 //! to the Roots, with the numbers from there. Tests that only use what everybody can use are
 //! in `tests/`.
+//!
+//! All of them go at the pace of Return to the Roots; [`pace`] has those for the original's.
 
 mod addons;
 mod borders;
@@ -14,6 +16,8 @@ mod campaign;
 mod colony;
 mod crowd;
 mod guests;
+mod mistakes;
+mod pace;
 mod paths;
 mod quality;
 mod queries;
@@ -29,16 +33,25 @@ mod war;
 use crate::{Players, State};
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
-use crate::data::{BuildingType, Nation, Quality};
+use crate::data::{BuildingType, Nation, Quality, RANKS};
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::{Land, S2Ground, Surface};
-use crate::settings::{PlayerSetup, Settings};
+use crate::settings::{Options, Pace, PlayerSetup, Settings};
+
+/// The rules of Return to the Roots without add-ons.
+fn roots() -> Options {
+    Options { pace: Pace::Roots, ..Options::default() }
+}
+
+fn settings() -> Settings {
+    Settings { options: roots(), ..Settings::default() }
+}
 
 /// Flat meadow without players' buildings.
 fn meadow(w: u16, h: u16, players: usize) -> State {
     let players = vec![PlayerSetup::human(Nation::Romans); players];
     let land = Land::S2(S2Ground::flat(Size::new(w, h), Surface::MEADOW));
-    let mut state = State::new(land, &players, Settings::default()).unwrap();
+    let mut state = State::new(land, &players, settings()).unwrap();
     for p in state.world.size().points() {
         state.update_quality(p);
     }
@@ -81,6 +94,13 @@ fn put(state: &mut State, player: u8, typ: BuildingType, at: Pt) -> ObjId {
 
 fn order(state: &mut State, command: Command) -> Result<(), Refused> {
     state.command(0, &command)
+}
+
+/// A warehouse keeps no soldiers back.
+fn no_reserve(state: &mut State, at: Pt) {
+    for rank in 0..RANKS as u8 {
+        order(state, Command::Reserve { at, rank, count: 0 }).unwrap();
+    }
 }
 
 fn road(state: &mut State, from: Pt, dir: Dir, steps: usize) -> Result<(), Refused> {

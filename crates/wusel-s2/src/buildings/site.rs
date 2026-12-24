@@ -104,7 +104,7 @@ impl State {
         if matches!(self.needs(player, typ), Quality::House | Quality::Castle | Quality::Harbor) {
             let height = self.levelled_height(p);
             let uneven = |&d: &Dir| d != Dir::SE && self.world.height(self.world.next(p, d)) != height;
-            self.site_mut(id).planing = Dir::ALL.iter().any(uneven);
+            self.site_mut(id).planing = self.world.height(p) != height || Dir::ALL.iter().any(uneven);
         }
         self.site_wants_worker(id);
         self.order_material(id);

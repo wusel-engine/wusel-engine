@@ -208,6 +208,20 @@ impl Game {
         }
     }
 
+    /// Those who have just been sent somewhere with [`Game::order_specialists`] only go
+    /// there and wait.
+    pub(crate) fn only_walk(&mut self, ids: &[Id]) {
+        for &id in ids {
+            let Some(to) = self.specialists.units.get(&id).filter(|x| x.phase == Phase::GoOrder).map(|x| x.order) else {
+                continue;
+            };
+            self.specialists.units.remove(&id);
+            if let Some(s) = self.entities.settler_mut(id) {
+                s.activity = Activity::GoTo { to, enter: false };
+            }
+        }
+    }
+
     /// Selected specialists standing in their own eco-sector become
     /// carriers again (message 5021).
     pub fn dismiss_specialists(&mut self, player: u8, ids: &[Id]) {
@@ -943,8 +957,10 @@ impl Game {
 
     /// An idle saboteur looks about by himself (every 30 ticks); true if he found something.
     pub(crate) fn idle_saboteur(&mut self, id: Id) -> bool {
-        self.sched.register(id, LOOK);
         let Some((b, spot)) = self.saboteur_target(id) else {
+            // he steps away from whoever stands next to him
+            let step = self.idle_walk(id, self.entity_pos(id));
+            self.sched.register(id, step.unwrap_or(LOOK));
             return false;
         };
         let uid = self.entities.get(id).map_or(0, |e| e.uid);

@@ -44,6 +44,7 @@ use crate::data::{Good, Job};
 use crate::geometry::{Dir, Pt};
 use crate::numbers::Numbers;
 use crate::object::{Kind, Walk};
+use crate::settings::Pace;
 use crate::walking::STEP;
 use crate::wares::Next;
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,8 @@ const WANDER_WAY_MORE: u32 = 20;
 const WANDER_TRIES: u16 = 3;
 const WANDER_RADIUS: u32 = 10;
 const SOLDIER_TRIES: u16 = 6;
+/// Steps after which somebody lost looks for a home again.
+const LOOKS: u32 = 8;
 const SOLDIER_RADIUS: u32 = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +327,9 @@ impl State {
                 let figure = self.fig_mut(id);
                 figure.road_pos = 0;
                 figure.road_back = back;
+                if let Some(road) = road {
+                    self.road_is_used(road);
+                }
             }
             (Some(node), Some((Next::Ship, harbor))) if self.is_harbor(node) => {
                 self.fig_mut(id).road = None;
@@ -389,8 +395,16 @@ impl State {
     // Without a home
 
     pub(crate) fn start_wandering(&mut self, id: ObjId, warehouse: Option<u32>) {
-        let way = WANDER_WAY + self.rng.rand(WANDER_WAY_MORE);
-        let tries = if self.fig(id).job.is_soldier() { self.soldier_tries() } else { WANDER_TRIES };
+        let soldier = self.fig(id).job.is_soldier();
+        let (way, tries) = match self.pace(self.fig(id).player) {
+            Pace::Roots => {
+                let way = WANDER_WAY + self.rng.rand(WANDER_WAY_MORE);
+                (way, if soldier { self.soldier_tries() } else { WANDER_TRIES })
+            }
+            // So many steps until he dies; now and then he looks for a home.
+            Pace::Original if soldier => (32 * LOOKS * u32::from(self.soldier_tries()) / u32::from(SOLDIER_TRIES), 1),
+            Pace::Original => ((4 + self.rng.rand(13)) * LOOKS, 1),
+        };
         let figure = self.fig_mut(id);
         figure.phase = Phase::Wander;
         figure.road = None;
@@ -434,14 +448,18 @@ impl State {
             self.wander_to_flag(id);
             return;
         };
-        if way == 0 {
-            if let Some(flag) = self.find_flag_for_wanderer(id) {
+        let original = self.pace(self.fig(id).player) == Pace::Original;
+        if way == 0 || original && u32::from(way) % LOOKS == 0 {
+            let flag = if original { self.home_on_foot(id) } else { self.find_flag_for_wanderer(id) };
+            if let Some(flag) = flag {
                 let wander = &mut self.fig_mut(id).wander;
                 wander.way = None;
                 wander.flag = Some(flag);
                 self.wander_to_flag(id);
                 return;
             }
+        }
+        if way == 0 {
             let wander = &mut self.fig_mut(id).wander;
             wander.tries -= 1;
             if wander.tries == 0 {
@@ -458,6 +476,20 @@ impl State {
         } else {
             self.die(id);
         }
+    }
+
+    /// The rule of the original game: the flag of the nearest warehouse that takes him in, if
+    /// he can walk there.
+    fn home_on_foot(&mut self, id: ObjId) -> Option<ObjId> {
+        const FAR: u32 = 60;
+        let (pos, player, job) = (self.pos(id), self.fig(id).player, self.fig(id).job);
+        let size = self.world.size();
+        let homes = self.player(player).warehouses.iter().copied();
+        let home = homes
+            .filter(|&w| !self.warehouse(w).job_orders(job).stop)
+            .min_by_key(|&w| (size.straight(pos, self.pos(w)), w))?;
+        let flag = self.flag_of(home);
+        self.way_on_foot(pos, self.pos(flag), FAR, false).map(|_| flag)
     }
 
     /// The nearest own flag from where a warehouse can be reached.

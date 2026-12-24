@@ -23,7 +23,7 @@ fn material_comes_back() {
     for (quarters, emergency, in_emergency, back) in
         [(0, false, false, 0), (0, true, false, 0), (0, true, true, 2), (1, true, true, 0), (2, false, false, 2), (4, false, false, 4)]
     {
-        let options = Options { refund_quarters: quarters, refund_in_emergency: emergency, ..Options::default() };
+        let options = Options { refund_quarters: quarters, refund_in_emergency: emergency, ..roots() };
         let (mut state, id) = workshop(BuildingType::Slaughterhouse, options);
         state.player_mut(0).emergency = in_emergency;
         let (at, flag) = (state.pos(id), state.flag_of(id));
@@ -64,7 +64,7 @@ fn mines_last_longer() {
         (MineBehavior::Lasts3, 12, 28),
         (MineBehavior::Lasts4, 7, 23),
     ] {
-        let (mut state, id) = workshop(BuildingType::IronMine, Options { mines: [behavior; 4], ..Options::default() });
+        let (mut state, id) = workshop(BuildingType::IronMine, Options { mines: [behavior; 4], ..roots() });
         let near: Vec<Pt> = state.world.size().around(state.pos(id), 2).collect();
         for &p in &near {
             state.world.land.set_resource(p, Resource::new(ResourceKind::Iron, 15));
@@ -140,7 +140,7 @@ fn where_foresters_plant() {
 #[test]
 fn how_far_people_go_to_work() {
     let reach = |far: u8| {
-        let radius = Options { woodcutter_radius: far, ..Options::default() };
+        let radius = Options { woodcutter_radius: far, ..roots() };
         let (mut state, id) = workshop(BuildingType::Woodcutter, radius);
         let tree = right(state.pos(id), 9);
         state.plant_tree(tree, 0, 3);
@@ -206,8 +206,8 @@ fn long_waterways() {
         for p in Size::new(30, 30).points().filter(|p| (13..16).contains(&p.y) && (5..25).contains(&p.x)) {
             land.set_surfaces(p, Surface::WATER, Surface::WATER);
         }
-        let options = Options { waterway_length, ..Options::default() };
-        let settings = Settings { options, ..Settings::default() };
+        let options = Options { waterway_length, ..roots() };
+        let settings = Settings { options, ..settings() };
         let mut state = State::new(Land::S2(land), &[PlayerSetup::human(Nation::Romans)], settings).unwrap();
         empty_headquarters(&mut state, 0, Pt::new(15, 10));
         let from = Pt::new(10, 13);
@@ -309,7 +309,7 @@ fn whose_statistics_are_shown() {
 fn contest(minutes: u16, options: Options, seed: u64) -> State {
     let player = |team| PlayerSetup::new(Control::Human, Nation::Romans, team);
     let players = [player(Some(0)), player(None), player(Some(0)), PlayerSetup::new(Control::Nobody, Nation::Romans, None)];
-    let settings = Settings { objective: Objective::Economy { minutes }, options, seed, ..Settings::default() };
+    let settings = Settings { objective: Objective::Economy { minutes }, options, seed, ..settings() };
     let land = Land::S2(S2Ground::flat(Size::new(64, 64), Surface::MEADOW));
     let mut state = State::new(land, &players, settings).unwrap();
     state.start(&[Some(Pt::new(16, 16)), Some(Pt::new(48, 16)), Some(Pt::new(16, 48)), None]).unwrap();
@@ -320,7 +320,7 @@ fn contest(minutes: u16, options: Options, seed: u64) -> State {
 fn goods_of_a_contest() {
     let mut drawn = std::collections::BTreeSet::new();
     for seed in 0..60 {
-        let options = Options { wine: seed % 2 == 0, leather: seed % 3 == 0, ..Options::default() };
+        let options = Options { wine: seed % 2 == 0, leather: seed % 3 == 0, ..roots() };
         let (wine, leather) = (options.wine, options.leather);
         let state = contest(30, options, seed);
         let contest = state.contest.as_ref().unwrap();
@@ -335,14 +335,14 @@ fn goods_of_a_contest() {
         drawn.extend(contest.goods.iter().map(|&g| g as usize).filter(|_| wine && leather));
     }
     assert!([Good::Wine, Good::Leather].iter().any(|&g| drawn.contains(&(g as usize))));
-    let none = contest(30, Options { gold_deposits: GoldDeposits::Remove, ..Options::default() }, 1);
+    let none = contest(30, Options { gold_deposits: GoldDeposits::Remove, ..roots() }, 1);
     assert!(!none.contest.unwrap().goods.contains(&Good::Gold));
     assert_eq!(one_player(20, 20).0.contest, None);
 }
 
 #[test]
 fn what_counts_in_a_contest() {
-    let mut state = contest(30, Options::default(), 7);
+    let mut state = contest(30, roots(), 7);
     let stock = &mut state.player_mut(1).stock;
     (stock.goods, stock.people) = Default::default();
     stock.goods[Good::Beer] = 3;
@@ -363,7 +363,7 @@ fn what_counts_in_a_contest() {
 
 #[test]
 fn the_end_of_a_contest() {
-    let mut state = contest(15, Options::default(), 3);
+    let mut state = contest(15, roots(), 3);
     let end = state.contest.clone().unwrap().end.unwrap();
     assert_eq!(state.settings.exploration, Exploration::FogOfWar);
     // Somebody alone against two, but with much more.
@@ -388,7 +388,7 @@ fn the_end_of_a_contest() {
     }
     assert_eq!(state.winners, Players::one(1u8));
 
-    let mut endless = contest(0, Options::default(), 3);
+    let mut endless = contest(0, roots(), 3);
     for _ in 0..end + 100 {
         endless.step();
     }

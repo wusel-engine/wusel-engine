@@ -22,6 +22,7 @@ use crate::notes::Note;
 use crate::object::{Blocking, Kind};
 use crate::pile::PileState;
 use crate::queries::WorkNear;
+use crate::settings::Pace;
 
 /// Longest way to the place of work, and home again.
 const FAR: u32 = 20;
@@ -148,6 +149,7 @@ impl State {
     fn goes_out(&mut self, id: ObjId, building: ObjId, place: Pt) {
         self.usual_mut(building).working = true;
         self.usual_stops_idling(building);
+        self.pause_begins(id, building);
         self.world.set_reserved(place, true);
         self.start_walking(id, Dir::SE);
         let typ = self.building(building).typ;
@@ -314,7 +316,8 @@ impl State {
             }
         }
         let granite = |n| self.object_at(n).is_some_and(|id| matches!(self.get(id).kind, Kind::Granite(_)));
-        if options.foresters_avoid_granite && size.neighbours(p).into_iter().any(granite) {
+        let free_way = options.foresters_avoid_granite || self.world_pace() == Pace::Original;
+        if free_way && size.neighbours(p).into_iter().any(granite) {
             return false;
         }
         if options.foresters_avoid_harbors {

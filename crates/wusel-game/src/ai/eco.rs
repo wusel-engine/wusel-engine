@@ -444,7 +444,9 @@ pub struct Search {
     pub btype: u16,
     pub squares: Vec<(i32, i32)>,
     pub sq_i: usize,
+    /// Squares so far that have any place for it (older saves: the next cell of the square).
     pub cell_i: u32,
+    /// Only from older saves: today the places found are in [`PlanJob::chosen`].
     pub best: Option<(i64, Pos)>,
     pub reference: Pos,
     pub target: Option<Pos>,
@@ -467,10 +469,13 @@ pub struct PlanJob {
     pub step: usize,
     pub kind: u8,
     pub target: Option<Pos>,
-    /// Sites reserved by this plan.
+    /// Sites reserved by this plan, one for every step done; behind them, while a search goes on,
+    /// the best places so far, the best first (type and 256 · level of the place). A plan for the
+    /// weakest link keeps nothing for its steps but the best place of all of them, in front.
     pub chosen: Vec<(u16, Pos)>,
     pub search: Option<Search>,
-    /// Tower plan: border squares to search around.
+    /// Tower plan: border squares to search around. Weakest link: for every step the position to
+    /// look around.
     pub squares: Vec<(i32, i32)>,
     /// First position for problem 9.
     pub at: Pos,
@@ -482,6 +487,8 @@ pub struct PlanJob {
 const JOB_CHAIN: u8 = 0;
 const JOB_NEAR: u8 = 1;
 const JOB_TOWER: u8 = 2;
+/// The weakest link of a good: one step for every group of buildings that makes it, one site.
+const JOB_WEAKEST: u8 = 3;
 
 /// A planned or placed site (building event).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -615,8 +622,11 @@ pub struct EcoAi {
 const NEW_LAND: usize = 150;
 const NEW_LAND_STEP: usize = 7;
 
-const CHECKS_PER_TICK: u32 = 24;
-const CELLS_PER_TICK: u32 = 1024;
+const SQUARES_PER_TICK: u32 = 4;
+
+/// Rounds before a manager of resources asks for a single building (hunter's hut, stone mine,
+/// charcoal maker), again and at the start.
+const SINGLE_BUILDINGS: u32 = 200;
 
 fn bbox_of(g: &Game, tribe: u8, btype: u16) -> (i32, i32, i32, i32) {
     let Some(info) = super::info(g, tribe, btype) else {
@@ -701,6 +711,67 @@ fn tribe_ground(tribe: u8, class: u8) -> bool {
     }
 }
 
+/// Buildings near each other that make a good together (see [`EcoAi::groups`]).
+struct Group {
+    /// How much of the good they can make.
+    capacity: i32,
+    /// What should be built, and near where.
+    weakest: (u16, Pos),
+}
+
+impl Group {
+    /// `types` and `twin`: the places in the production tree, and which two of them are the same
+    /// type; what such a type makes is shared out by what the two places it is needed for can do.
+    fn new(types: &[u16; 7], twin: &[Option<usize>; 7], all: &[(u16, Pos)]) -> Group {
+        let sum = |i: usize| all.iter().filter(|b| b.0 == types[i]).count() as i32 * prod(types[i]).map_or(0, |p| p.cap);
+        let mut able = [0i32; 7];
+        let (mut weak, mut worst, mut lacks) = (0, 0, 0);
+        let mut capacity = 0;
+        for i in (0..7).rev().filter(|&i| types[i] != 0) {
+            able[i] = match twin[i].filter(|_| i > 0) {
+                None => sum(i),
+                Some(k) if k == 0 => sum(i),
+                Some(k) => {
+                    let (here, there) = (sum((i - 1) / 2), sum((k - 1) / 2));
+                    if here + there > 0 { sum(i) * here / (here + there) } else { sum(i) }
+                }
+            };
+            if sum(i) == 0 && twin[i].is_none() {
+                weak = i;
+                break;
+            }
+            if i < 3 {
+                for j in [2 * i + 1, 2 * i + 2].into_iter().filter(|&j| types[j] != 0) {
+                    if able[j] < able[i] {
+                        able[i] = able[j];
+                        lacks = sum(i) - able[j];
+                    }
+                    if lacks > worst {
+                        (worst, weak, lacks) = (lacks, j, 0);
+                    }
+                }
+            }
+            if i == 0 {
+                capacity = able[0];
+            }
+        }
+        // near those that wait for it, or near those that make what it needs
+        let at = |places: &[usize]| {
+            let v: Vec<Pos> = places.iter().filter(|&&i| types[i] != 0).flat_map(|&i| all.iter().filter(move |b| b.0 == types[i]).map(|b| b.1)).collect();
+            mean(&v)
+        };
+        let near = if weak > 0 { at(&[(weak - 1) / 2]) } else { at(&[1, 2]) };
+        let near = near.or_else(|| mean(&all.iter().map(|b| b.1).collect::<Vec<_>>())).unwrap_or(all[0].1);
+        Group { capacity, weakest: (types[weak], near) }
+    }
+}
+
+/// Middle of some positions.
+fn mean(v: &[Pos]) -> Option<Pos> {
+    let n = v.len() as i32;
+    (n > 0).then(|| Pos::new(v.iter().map(|p| p.x).sum::<i32>() / n, v.iter().map(|p| p.y).sum::<i32>() / n))
+}
+
 impl EcoAi {
     pub fn new(g: &mut Game, player: u8, pa: &PlayerAi) -> Self {
         let tribe = g.tribe_of(player);
@@ -741,7 +812,7 @@ impl EcoAi {
         for &code in &RES_CODES[..N_RES] {
             ai.add(Entry::Resource {
                 code,
-                countdown: 0,
+                countdown: SINGLE_BUILDINGS,
                 pending: None,
             });
         }
@@ -822,6 +893,12 @@ impl EcoAi {
             .count()
     }
 
+    /// Somebody asks for a place for a building of this type at present.
+    fn looked_for(&self, btype: u16) -> bool {
+        self.requests.iter().any(|r| matches!(r.goal, Goal::Near { btype: t, .. } if t == btype))
+            || self.job.as_ref().is_some_and(|j| j.kind == JOB_NEAR && j.steps.contains(&btype))
+    }
+
     /// Sites that are planned, but not placed yet.
     pub(super) fn unplaced(&self) -> usize {
         self.entries.iter().filter(|(_, e)| matches!(e, Entry::Site(s) if s.state <= 2)).count()
@@ -850,23 +927,10 @@ impl EcoAi {
             .any(|x| x.btype == btype && (x.built || x.progress > p))
     }
 
+    /// Middle of the first two buildings of a type.
     pub(super) fn mean_pos(pa: &PlayerAi, btype: u16) -> Option<Pos> {
-        let v: Vec<Pos> = pa
-            .census
-            .buildings
-            .iter()
-            .filter(|x| x.btype == btype)
-            .take(2)
-            .map(|x| x.pos)
-            .collect();
-        if v.is_empty() {
-            return None;
-        }
-        let n = v.len() as i32;
-        Some(Pos::new(
-            v.iter().map(|p| p.x).sum::<i32>() / n,
-            v.iter().map(|p| p.y).sum::<i32>() / n,
-        ))
+        let all = pa.census.buildings.iter().filter(|x| x.btype == btype);
+        mean(&all.take(2).map(|x| x.pos).collect::<Vec<_>>())
     }
 
     pub fn execute(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi) {
@@ -1076,93 +1140,56 @@ impl EcoAi {
         }
     }
 
-    /// Effective capacity of a building type's slot (one cluster per
-    /// player).
-    fn eff_type(&self, pa: &PlayerAi, tribe: u8, t: u16, depth: u32) -> i32 {
-        let Some(pr) = prod(t) else { return 0 };
-        let mut v = self.count_all(pa, t) as i32 * pr.cap;
-        if depth < 3 {
-            for &inp in &pr.inputs {
-                if inp == 0 {
-                    continue;
-                }
-                let inp = if inp == gd::ANIMAL {
-                    animal(tribe)
-                } else {
-                    inp
-                };
-                if let Some(pt) = producer(inp, tribe) {
-                    v = v.min(self.eff_type(pa, tribe, pt, depth + 1));
-                }
+    /// The groups of buildings that make a good: buildings of its production tree (the one that
+    /// makes it, those that make what it needs, and what those need) of which each is near
+    /// another one of the group. Every group has a weakest link.
+    fn groups(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> Vec<Group> {
+        // place 0 is the last building, 1 and 2 make its two inputs, 3 to 6 the inputs of those
+        let mut types = [0u16; 7];
+        types[0] = match producer(good_, tribe) {
+            Some(t) => t,
+            None => return Vec::new(),
+        };
+        let mut twin = [None; 7];
+        for i in 1..7 {
+            let inp = prod(types[(i - 1) / 2]).map_or(0, |p| p.inputs[(i - 1) % 2]);
+            let inp = if inp == gd::ANIMAL { animal(tribe) } else { inp };
+            types[i] = match inp {
+                0 | good::WATER => 0,
+                _ => producer(inp, tribe).unwrap_or(0),
+            };
+            if types[i] != 0
+                && let Some(k) = types[..i].iter().position(|&t| t == types[i])
+            {
+                (twin[i], twin[k]) = (Some(k), Some(i));
             }
         }
-        v
+        let reach = prod(types[0]).map_or(0, |p| p.max_dist);
+        let planned = self.entries.iter().filter_map(|(_, e)| match e {
+            Entry::Site(s) if s.state <= 2 => Some((s.btype, s.pos)),
+            _ => None,
+        });
+        let mut rest: Vec<(u16, Pos)> = pa
+            .census
+            .buildings
+            .iter()
+            .map(|b| (b.btype, b.pos))
+            .chain(planned)
+            .filter(|b| types.contains(&b.0))
+            .collect();
+        let mut groups = Vec::new();
+        while !rest.is_empty() {
+            let mut group = vec![rest.remove(0)];
+            while let Some(k) = rest.iter().position(|b| group.iter().any(|m| m.1.dist(b.1) < reach)) {
+                group.push(rest.remove(k));
+            }
+            groups.push(Group::new(&types, &twin, &group));
+        }
+        groups
     }
 
     fn capacity(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
-        producer(good_, tribe).map_or(0, |t| self.eff_type(pa, tribe, t, 1))
-    }
-
-    /// Is there any building of a type's production tree, if only planned?
-    /// The waterworks doesn't count.
-    fn any_of_tree(&self, pa: &PlayerAi, tribe: u8, t: u16, depth: u32) -> bool {
-        if self.count_all(pa, t) > 0 {
-            return true;
-        }
-        let Some(pr) = prod(t) else { return false };
-        depth < 3
-            && pr.inputs.iter().any(|&inp| {
-                let inp = if inp == gd::ANIMAL {
-                    animal(tribe)
-                } else {
-                    inp
-                };
-                inp != 0
-                    && inp != good::WATER
-                    && producer(inp, tribe)
-                        .is_some_and(|pt| self.any_of_tree(pa, tribe, pt, depth + 1))
-            })
-    }
-
-    /// The weakest slot of a good's production tree; none as long as nothing
-    /// of the tree stands or is planned (then only the whole chain helps).
-    fn weakest(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> Option<u16> {
-        let mut t = producer(good_, tribe)?;
-        if !self.any_of_tree(pa, tribe, t, 1) {
-            return None;
-        }
-        for depth in 1..=3 {
-            if self.count_all(pa, t) == 0 {
-                return Some(t);
-            }
-            let pr = prod(t)?;
-            let own = self.count_all(pa, t) as i32 * pr.cap;
-            if depth == 3 {
-                return Some(t);
-            }
-            let mut worst: Option<(i32, u16)> = None;
-            for &inp in &pr.inputs {
-                if inp == 0 {
-                    continue;
-                }
-                let inp = if inp == gd::ANIMAL {
-                    animal(tribe)
-                } else {
-                    inp
-                };
-                if let Some(pt) = producer(inp, tribe) {
-                    let e = self.eff_type(pa, tribe, pt, depth + 1);
-                    if worst.is_none_or(|w| e < w.0) {
-                        worst = Some((e, pt));
-                    }
-                }
-            }
-            match worst {
-                Some((e, pt)) if e < own => t = pt,
-                _ => return Some(t),
-            }
-        }
-        Some(t)
+        self.groups(pa, tribe, good_).iter().map(|x| x.capacity).sum()
     }
 
     /// Material manager; returns "yielded".
@@ -1187,7 +1214,6 @@ impl EcoAi {
             };
             *pending = None;
             *state = if ok || *state >= 4 { 1 } else { *state + 1 };
-            return false;
         }
         if *exp != 0 {
             let Some(i) = self.exp_results.iter().position(|r| r.0 == key) else {
@@ -1196,10 +1222,11 @@ impl EcoAi {
             let ok = self.exp_results.remove(i).1;
             *exp = 0;
             *state = if ok || *state >= 4 { 1 } else { *state + 1 };
-            return false;
         }
+        // the first time it looks at once, then every fifth time
+        let looks = *act % 5 == 0;
         *act += 1;
-        if *act % 5 != 0 {
+        if !looks {
             return false;
         }
         if self.target(g, pa, tribe, good_) <= self.capacity(pa, tribe, good_) {
@@ -1208,17 +1235,12 @@ impl EcoAi {
         let single = matches!(good_, good::FISH | good::STONE | gd::WINE);
         if *state == 1 && single {
             *state = 2;
+            return false;
         }
         match *state {
-            1 => match self.weakest(pa, tribe, good_) {
-                Some(t) => {
-                    let at = Self::mean_pos(pa, t)
-                        .or_else(|| producer(good_, tribe).and_then(|f| Self::mean_pos(pa, f)))
-                        .unwrap_or(pa.base);
-                    *pending = Some(self.request(Goal::Near { btype: t, at }));
-                }
-                None => *state = 2,
-            },
+            // (as long as nothing of it stands or is planned only the whole chain helps)
+            1 if self.groups(pa, tribe, good_).is_empty() => *state = 2,
+            1 => *pending = Some(self.request(Goal::Weakest { good: good_ })),
             2 => {
                 let key_type = match good_ {
                     good::BOARD => Some(b::SAWMILL),
@@ -1334,52 +1356,33 @@ impl EcoAi {
         list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         list.truncate(8);
         self.lists[idx] = list;
-        // single buildings (countdown 200 activations)
+        // single buildings, a long time apart
         if let Some(id) = *pending {
             if self.take_result(id).is_none() {
                 return true;
             }
             *pending = None;
         }
+        let tribe = g.tribe_of(player);
+        // what to build, near what, and what has to work already
+        let (btype, beside, needs) = match code {
+            112 => (b::HUNTER, b::IRONMINE, b::WEAPONSMITH),
+            80 => (b::STONEMINE, b::IRONMINE, b::WEAPONSMITH),
+            16 if tribe == 1 => (b::CHARCOAL, b::WOODCUTTER, b::BIGTEMPLE),
+            _ => return false,
+        };
+        // (counts only while one is missing)
+        if self.count_all(pa, btype) >= Self::cap(pa, tribe, g.ai.eco_flags, btype) {
+            return false;
+        }
         if *countdown > 0 {
             *countdown -= 1;
             return false;
         }
-        let tribe = g.tribe_of(player);
-        let flags = g.ai.eco_flags;
-        let weaponsmith = Self::working(pa, b::WEAPONSMITH) > 0;
-        let near = |t: u16| Self::mean_pos(pa, t).unwrap_or(pa.base);
-        let goal = match code {
-            112 if weaponsmith
-                && self.count_all(pa, b::HUNTER) < Self::cap(pa, tribe, flags, b::HUNTER) =>
-            {
-                Some(Goal::Near {
-                    btype: b::HUNTER,
-                    at: near(b::IRONMINE),
-                })
-            }
-            80 if weaponsmith
-                && self.count_all(pa, b::STONEMINE) < Self::cap(pa, tribe, flags, b::STONEMINE) =>
-            {
-                Some(Goal::Near {
-                    btype: b::STONEMINE,
-                    at: near(b::IRONMINE),
-                })
-            }
-            16 if tribe == 1
-                && Self::working(pa, b::BIGTEMPLE) > 0
-                && self.count_all(pa, b::CHARCOAL) < Self::cap(pa, tribe, flags, b::CHARCOAL) =>
-            {
-                Some(Goal::Near {
-                    btype: b::CHARCOAL,
-                    at: near(b::WOODCUTTER),
-                })
-            }
-            _ => None,
-        };
-        if let Some(goal) = goal {
-            *pending = Some(self.request(goal));
-            *countdown = 200;
+        let at = Self::mean_pos(pa, beside).unwrap_or(pa.base);
+        if Self::working(pa, needs) > 0 {
+            *pending = Some(self.request(Goal::Near { btype, at }));
+            *countdown = SINGLE_BUILDINGS;
         }
         false
     }
@@ -1913,6 +1916,8 @@ impl EcoAi {
                 }
                 return (false, true);
             }
+            // (it asks for the tower at its next turn, after those who asked meanwhile)
+            return (false, false);
         }
         if self.border.is_empty() {
             return (false, false);
@@ -2172,6 +2177,47 @@ impl EcoAi {
         }
     }
 
+    /// What square (sx, sy) holds for a building of `btype`: trees and stones only where one can
+    /// stand on the land `eco` to fell or break them.
+    fn content(g: &Game, btype: u16, sx: i32, sy: i32, eco: u32) -> u32 {
+        let (kind, beside) = match btype {
+            b::STONECUTTER => (6, 2),
+            b::FISHER => return g.ai.res.get(sx, sy).map_or(0, |s| s.res[0].into()),
+            _ => (7, 1),
+        };
+        let cells = (0..SQ * SQ).map(|k| Pos::new(sx * SQ + k % SQ, sy * SQ + k / SQ)).filter(|&p| g.world.inside(p));
+        cells
+            .map(|p| (p, g.world.resource[g.world.idx(p)]))
+            .filter(|&(p, r)| r >> 4 == kind && r & 15 > 0 && g.eco_of(p.offset(beside, beside)) == eco)
+            .map(|(_, r)| u32::from(r & 15))
+            .sum()
+    }
+
+    /// The work area goes to the square around the building with the most in it, if that is more
+    /// than in the present one. True if it was moved.
+    fn best_work_area(&self, g: &mut Game, player: u8, c: &Ctrl, now: Pos) -> bool {
+        let eco = g.entity_eco(c.id);
+        let (x, y) = sq_of(now);
+        let mut most = Self::content(g, c.btype, x, y, eco);
+        let mut best = None;
+        let (x, y) = sq_of(c.pos);
+        for (sx, sy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy))) {
+            // fish only at the border and in rivers
+            let shore = || self.border.contains(&(sx, sy)) || g.ai.res.get(sx, sy).is_some_and(|s| s.ground[6] > 0);
+            if c.btype == b::FISHER && !shore() {
+                continue;
+            }
+            let there = Self::content(g, c.btype, sx, sy, eco);
+            if there > most {
+                (most, best) = (there, Some(sq_center(sx, sy)));
+            }
+        }
+        if let Some(at) = best {
+            g.ai_cmd(player, Command::SetWorkArea { id: c.id, at });
+        }
+        best.is_some()
+    }
+
     /// Productivity controller; returns "dead".
     fn controller(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi, c: &mut Ctrl) -> bool {
         let Some(e) = g
@@ -2202,50 +2248,27 @@ impl EcoAi {
         let radius =
             super::info(g, tribe, c.btype).map_or(10, |i| i.working_area_radius.clamp(4, 30));
         match c.btype {
-            b::WOODCUTTER if built => {
-                let trees = count_cells(g, work_center, radius, |g, i| {
-                    g.world.resource[i] >> 4 == 7 && g.world.resource[i] & 15 > 0
-                });
-                // move the work area to the best square around
+            // (areas are chosen and foresters asked for as soon as the site is there)
+            b::WOODCUTTER => {
+                self.best_work_area(g, player, c, work_center);
                 let (sx, sy) = sq_of(c.pos);
-                let mut best = (trees as u32, work_center);
-                for dy in -1..=1 {
-                    for dx in -1..=1 {
-                        let a =
-                            g.ai.res
-                                .get(sx + dx, sy + dy)
-                                .map_or(0, |s| s.res[7] as u32);
-                        let ctr = sq_center(sx + dx, sy + dy);
-                        if a > best.0 + 10 && ctr.dist(c.pos) <= 24 {
-                            best = (a, ctr);
-                        }
-                    }
-                }
-                if best.1 != work_center && best.1.dist(work_center) > 6 {
-                    g.ai_cmd(
-                        player,
-                        Command::SetWorkArea {
-                            id: c.id,
-                            at: best.1,
-                        },
-                    );
-                }
-                let near = |t: u16| pa.census.buildings.iter().filter(|x| x.btype == t && x.pos.dist(c.pos) <= 50).count();
+                let trees = Self::content(g, c.btype, sx, sy, g.entity_eco(c.id));
+                let near = |t: u16| pa.census.buildings.iter().filter(|x| x.btype == t && x.pos.dist(c.pos) < 50).count();
                 // (those from state 4 on are among the buildings)
                 let planned = |until: u8| {
-                    let is = |e: &Entry| matches!(e, Entry::Site(s) if s.state <= until && s.btype == b::FORESTER && s.pos.dist(c.pos) <= 50);
+                    let is = |e: &Entry| matches!(e, Entry::Site(s) if s.state <= until && s.btype == b::FORESTER && s.pos.dist(c.pos) < 50);
                     self.entries.iter().filter(|(_, e)| is(e)).count()
                 };
-                let forester_near = if pa.sturdy(g) {
+                let enough = if pa.sturdy(g) {
                     // one forester does not keep more than two woodcutters going
                     2 * (near(b::FORESTER) + planned(2)) >= near(b::WOODCUTTER)
+                        || self.count_all(pa, b::FORESTER) >= Self::cap(pa, tribe, g.ai.eco_flags, b::FORESTER)
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };
-                if !forester_near
+                if !enough
+                    && !self.looked_for(b::FORESTER)
                     && trees as i32 <= prod(b::WOODCUTTER).unwrap().min_wl
-                    && self.count_all(pa, b::FORESTER)
-                        < Self::cap(pa, tribe, g.ai.eco_flags, b::FORESTER)
                 {
                     c.pending = Some(self.request(Goal::Near {
                         btype: b::FORESTER,
@@ -2271,24 +2294,16 @@ impl EcoAi {
                     g.ai_cmd(player, Command::SetWorking { id: c.id, on: true });
                 }
             }
-            b::STONECUTTER | b::FISHER if built => {
-                let content = if c.btype == b::STONECUTTER {
-                    let eco = g.entity_eco(c.id);
-                    count_cells(g, work_center, radius, |g, i| {
-                        let p = g.world.pos(i);
-                        g.search_target_ok(crate::nature::Search::Stone, p, eco)
-                    })
-                } else {
-                    count_cells(g, work_center, radius, |g, i| {
-                        let r = g.world.resource[i];
-                        crate::world::ground::is_water(g.world.ground[i])
-                            && r >> 4 == 0
-                            && r & 15 > 0
-                    })
-                };
-                if content == 0 && bld.worker_inside {
-                    g.ai_cmd(player, Command::Demolish { id: c.id });
-                    return true;
+            b::HUNTER => {
+                self.best_work_area(g, player, c, work_center);
+            }
+            b::STONECUTTER | b::FISHER => {
+                if !self.best_work_area(g, player, c, work_center) && built {
+                    let (sx, sy) = sq_of(work_center);
+                    if Self::content(g, c.btype, sx, sy, g.entity_eco(c.id)) == 0 {
+                        g.ai_cmd(player, Command::Demolish { id: c.id });
+                        return true;
+                    }
                 }
             }
             b::BAKERY | b::RANCH => {
@@ -2392,16 +2407,16 @@ impl EcoAi {
                     }
                 }
                 Goal::Weakest { good: gd_ } => {
-                    let steps = self.weakest(pa, tribe, gd_).into_iter().collect();
+                    let links: Vec<(u16, Pos)> = self.groups(pa, tribe, gd_).iter().map(|x| x.weakest).collect();
                     PlanJob {
                         id: req.id,
-                        steps,
+                        steps: links.iter().map(|x| x.0).collect(),
                         step: 0,
-                        kind: JOB_NEAR,
+                        kind: JOB_WEAKEST,
                         target: None,
                         chosen: Vec::new(),
                         search: None,
-                        squares: Vec::new(),
+                        squares: links.iter().map(|x| (x.1.x, x.1.y)).collect(),
                         at: pa.base,
                         widened: false,
                         everywhere: false,
@@ -2445,19 +2460,35 @@ impl EcoAi {
             job.search = Some(self.start_search(g, player, pa, &job));
         }
         let mut search = job.search.take().unwrap();
-        let done = self.search_step(g, player, &mut search, &job.chosen);
+        let done = self.search_step(g, player, &mut search, &mut job);
         if !done || g.tick < search.ends {
             job.search = Some(search);
             self.job = Some(job);
             return;
         }
-        // too few squares around the reference: widen once
-        let Some((_, pos)) = search.best else {
-            if job.kind == JOB_NEAR && !job.widened {
-                job.widened = true;
+        // of the five best squares, by another measure; the last one of equal ones
+        let kept = job.kept();
+        let found: Vec<(u16, Pos)> = job.chosen.drain(kept..).collect();
+        let worth = |c: &(u16, Pos)| self.last_value(g, player, &search, job.kind, c.1, (c.0 >> 8) as u8);
+        let mut best = found.into_iter().max_by_key(worth).or(search.best.map(|b| (search.btype, b.1)));
+        if job.kind == JOB_WEAKEST {
+            // the best one of all groups
+            if let Some(&(t, pos)) = job.chosen.first() {
+                let before = self.last_value(g, player, &Search { btype: t & 255, ..search.clone() }, job.kind, pos, (t >> 8) as u8);
+                if best.as_ref().is_none_or(|b| worth(b) < before) {
+                    best = Some((t, pos));
+                }
+            }
+            job.step += 1;
+            job.chosen.clear();
+            job.chosen.extend(best);
+            job.widened = best.is_some();
+            if job.step < job.steps.len() {
                 self.job = Some(job);
                 return;
             }
+        }
+        let Some((t, pos)) = best else {
             // the only one of its kind may stand anywhere
             let only = pa.sturdy(g) && job.kind == JOB_NEAR && self.count_all(pa, search.btype) == 0;
             if only && !self.no_place.iter().any(|x| x.0 == search.btype) {
@@ -2472,12 +2503,16 @@ impl EcoAi {
             self.others_first = true;
             return;
         };
-        job.chosen.push((search.btype, pos));
-        job.step += 1;
-        job.widened = false;
-        if job.step < job.steps.len() {
-            self.job = Some(job);
-            return;
+        if job.kind == JOB_WEAKEST {
+            job.chosen = vec![(t & 255, pos)];
+        } else {
+            job.chosen.push((t & 255, pos));
+            job.step += 1;
+            job.widened = false;
+            if job.step < job.steps.len() {
+                self.job = Some(job);
+                return;
+            }
         }
         for &(btype, pos) in &job.chosen {
             let key = self.next_key;
@@ -2495,56 +2530,46 @@ impl EcoAi {
         self.others_first = true;
     }
 
-    /// How long a computer player looks for a place for a building. It goes through the whole
-    /// land around, one piece of a square per tick (pieces as large as what the building blocks),
-    /// and does nothing else meanwhile: that is what sets its pace.
-    fn search_ticks(&self, g: &Game, player: u8, btype: u16, job: &PlanJob) -> u32 {
+    /// The squares a computer player looks at for a building, and whether that is all its land:
+    /// for the raw materials what lies around the richest squares of them, for a link that is
+    /// missing or the first building of a chain with a target what lies around that.
+    fn region(&self, own: &[(i32, i32)], btype: u16, at: Option<Pos>) -> (Vec<(i32, i32)>, bool) {
         const REACH: i32 = 6;
         const FAR: i32 = 80;
-        let tribe = g.tribe_of(player);
-        let own = self.own_squares(g, player);
-        let at = match job.kind {
-            JOB_CHAIN => job.target,
-            JOB_NEAR => Some(job.at),
-            _ => None,
+        let centers: Vec<(i32, i32)> = match btype {
+            b::WOODCUTTER | b::STONECUTTER | b::FISHER | b::STONEMINE | b::GOLDMINE | b::COALMINE | b::SULFURMINE => {
+                let list = prod(btype)
+                    .and_then(|p| RES_CODES[..N_RES].iter().position(|&c| c == p.res))
+                    .map(|i| self.lists[i].iter().map(|x| x.0));
+                let near = |q: &(i32, i32)| at.is_none_or(|p| sq_center(q.0, q.1).dist(p) <= FAR);
+                list.into_iter().flatten().filter(near).collect()
+            }
+            b::WATERWORKS | b::IRONMINE | b::SMALLTEMPLE | b::BIGTEMPLE => Vec::new(),
+            _ => at.map(sq_of).into_iter().collect(),
         };
+        if centers.is_empty() {
+            return (own.to_vec(), true);
+        }
         let around = |c: &(i32, i32), q: &(i32, i32)| {
             let (dx, dy) = (q.0 - c.0, q.1 - c.1);
             (-REACH - 1..=REACH).contains(&dx) && (-REACH - 1..=REACH).contains(&dy)
         };
-        let resource = matches!(
-            btype,
-            b::WOODCUTTER | b::STONECUTTER | b::FISHER | b::STONEMINE | b::GOLDMINE | b::COALMINE | b::SULFURMINE
-        );
-        let centers: Option<Vec<(i32, i32)>> = match (resource, at) {
-            (true, _) => {
-                let list = prod(btype)
-                    .and_then(|p| RES_CODES[..N_RES].iter().position(|&c| c == p.res))
-                    .map(|i| self.lists[i].iter().map(|x| x.0));
-                let near = |q: &(i32, i32)| at.is_none_or(|p| sq_center(q.0, q.1).dist(p) < FAR);
-                Some(list.into_iter().flatten().filter(near).collect())
-            }
-            (_, Some(_)) if matches!(btype, b::WATERWORKS | b::IRONMINE | b::SMALLTEMPLE | b::BIGTEMPLE) => None,
-            (_, at) => at.map(|p| vec![sq_of(p)]),
-        };
-        let squares: Vec<(i32, i32)> = match &centers {
-            Some(c) => own.iter().copied().filter(|q| c.iter().any(|c| around(c, q))).collect(),
-            None => own.clone(),
-        };
+        (own.iter().copied().filter(|q| centers.iter().any(|c| around(c, q))).collect(), false)
+    }
+
+    /// How long a computer player looks for a place for a building. It goes through all the
+    /// squares, one piece of a square per tick (pieces as large as the building), and does nothing
+    /// else meanwhile: that is what sets its pace.
+    fn search_ticks(&self, g: &Game, tribe: u8, btype: u16, squares: &[(i32, i32)], whole: Option<usize>) -> u32 {
         // (without a place to look around at it first has to find its land)
-        let finding = if centers.is_none() { own.len() as u32 / 2 } else { 1 };
-        let blocks = super::info(g, tribe, btype).map_or(1, |i| i.block.cells(i.hotspot).count()).max(1);
+        let finding = whole.map_or(1, |own| own as u32 / 2);
+        let size = super::info(g, tribe, btype).map_or(1, |i| i.footprint.cells(i.hotspot).count()).max(1);
+        let class = if is_mine(btype) { 2 } else { 1 };
         let looking: u32 = squares
             .iter()
             .filter(|q| self.suitable(g, tribe, btype, q.0, q.1))
             .filter_map(|q| g.ai.res.get(q.0, q.1))
-            .map(|s| {
-                let ground: u32 = (0..16u8)
-                    .filter(|&c| if is_mine(btype) { c == 2 } else { tribe_ground(tribe, c) })
-                    .map(|c| u32::from(s.ground[usize::from(c)]))
-                    .sum();
-                (ground / blocks as u32).max(1) + 1
-            })
+            .map(|s| (u32::from(s.ground[class]) / size as u32).max(1) + 1)
             .sum();
         finding + looking
     }
@@ -2553,82 +2578,57 @@ impl EcoAi {
     fn start_search(&self, g: &Game, player: u8, pa: &PlayerAi, job: &PlanJob) -> Search {
         let tribe = g.tribe_of(player);
         let btype = job.steps[job.step];
-        let pr = prod(btype);
-        let own = self.own_squares(g, player);
         let p = player as usize;
-        let suitable = |&(sx, sy): &(i32, i32)| self.suitable(g, tribe, btype, sx, sy);
-        let mut squares: Vec<(i32, i32)>;
+        let own = self.own_squares(g, player);
+        let link = |i: usize| job.squares.get(i).map(|&(x, y)| Pos::new(x, y));
+        let middle = |p: Pos| sq_center(sq_of(p).0, sq_of(p).1);
+        let at = match job.kind {
+            JOB_CHAIN if job.step == 0 => job.target,
+            JOB_WEAKEST => link(job.step).map(middle),
+            _ => None,
+        };
+        let (mut region, whole) = self.region(&own, btype, at);
+        region.retain(|q| self.suitable(g, tribe, btype, q.0, q.1));
+        let squares: Vec<(i32, i32)>;
         let reference;
         match job.kind {
             JOB_TOWER => {
-                squares = Vec::new();
+                let mut v = Vec::new();
                 for &(sx, sy) in &job.squares {
-                    for dy in -1..=1 {
-                        for dx in -1..=1 {
+                    for dx in -1..=1 {
+                        for dy in -1..=1 {
                             let q = (sx + dx, sy + dy);
-                            if g.ai.res.get(q.0, q.1).is_some_and(|s| s.owned_by(p) > 0)
-                                && !squares.contains(&q)
-                            {
-                                squares.push(q);
+                            if g.ai.res.get(q.0, q.1).is_some_and(|s| s.owned_by(p) > 0) && !v.contains(&q) {
+                                v.push(q);
                             }
                         }
                     }
                 }
+                squares = v;
                 // the border square nearest to the target
                 reference = job.squares.first().map_or(job.at, |q| sq_center(q.0, q.1));
             }
             JOB_CHAIN if job.step == 0 => {
-                // chain start: all own squares (resource buildings: with resource)
-                squares = own.iter().copied().filter(suitable).collect();
-                if let Some(code) = pr.map(|p| p.res).filter(|&c| c != NONE) {
-                    squares.retain(|&(sx, sy)| sq_amount(g, sx, sy, code) > 0 || is_mine(btype));
-                    let mut scored: Vec<(u32, (i32, i32))> = squares
-                        .iter()
-                        .map(|&(sx, sy)| (sq_amount(g, sx, sy, code), (sx, sy)))
-                        .collect();
-                    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-                    squares = scored.into_iter().take(24).map(|x| x.1).collect();
-                } else {
-                    let base = job.target.unwrap_or(pa.base);
-                    squares.sort_by_key(|&(sx, sy)| (sq_center(sx, sy).dist(base), sx, sy));
-                    squares.truncate(24);
-                }
+                squares = region.clone();
                 reference = Pos::new(0, 0);
             }
             _ => {
-                let center = if job.kind == JOB_CHAIN {
-                    job.chosen.last().map_or(job.at, |c| c.1)
-                } else {
-                    job.at
+                reference = match job.kind {
+                    JOB_CHAIN => job.chosen.last().map_or(job.at, |c| c.1),
+                    JOB_WEAKEST => link(job.step).unwrap_or(job.at),
+                    _ => job.at,
                 };
-                let (r0, r1, min) = if job.kind == JOB_CHAIN {
-                    (pr.map_or(1, |p| p.max_dist / 16 + 1), 3, 2)
-                } else {
-                    (4, 8, 5)
+                squares = match job.everywhere {
+                    true => region.clone(),
+                    false => near_squares(&region, reference, reach(job.kind, btype).0),
                 };
-                let r = if job.widened { r1.max(r0) } else { r0 };
-                let (cx, cy) = sq_of(center);
-                let around = |r: i32| -> Vec<(i32, i32)> {
-                    let mut v: Vec<(i32, i32)> = own
-                        .iter()
-                        .copied()
-                        .filter(|&(sx, sy)| (sx - cx).abs() <= r && (sy - cy).abs() <= r)
-                        .filter(suitable)
-                        .collect();
-                    v.sort_by_key(|&(sx, sy)| (sq_center(sx, sy).dist(center), sx, sy));
-                    v
-                };
-                squares = around(r);
-                if job.everywhere {
-                    squares = around(g.ai.res.w.max(g.ai.res.h));
-                } else {
-                    if squares.len() < min && !job.widened {
-                        squares = around(r1.max(r));
-                    }
-                    squares.truncate(32);
-                }
-                reference = center;
             }
+        }
+        // (what an earlier group had it look at is known already)
+        let mut fresh = region;
+        for i in (0..job.step).filter(|&i| job.kind == JOB_WEAKEST && job.steps[i] == btype) {
+            let (known, _) = self.region(&own, btype, link(i).map(middle));
+            fresh.retain(|q| !known.contains(q));
         }
         Search {
             btype,
@@ -2642,10 +2642,9 @@ impl EcoAi {
             anywhere: job.kind == JOB_TOWER && job.widened,
             sturdy: pa.sturdy(g),
             bbox: bbox_of(g, tribe, btype),
-            // (what it has found is still there when it takes places further away, too)
-            ends: match job.kind == JOB_NEAR && job.widened {
+            ends: match job.everywhere {
                 true => g.tick,
-                false => g.tick + self.search_ticks(g, player, btype, job),
+                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())),
             },
         }
     }
@@ -2682,13 +2681,15 @@ impl EcoAi {
         }
     }
 
-    /// Continue a site search; returns true when finished.
-    fn search_step(&self, g: &Game, player: u8, s: &mut Search, chosen: &[(u16, Pos)]) -> bool {
+    /// Continue a site search; returns true when finished. It takes a few whole squares a tick, so
+    /// that it is through in half the time it has. Of every square the best place counts, and of
+    /// all squares the five best are kept (of equal ones the earlier ones).
+    fn search_step(&self, g: &Game, player: u8, s: &mut Search, job: &mut PlanJob) -> bool {
         let tribe = g.tribe_of(player);
-        let mut checks = 0;
-        let mut cells = 0;
+        let kept = job.kept();
         // reserved sites: other planned events and this plan's choices
-        let mut reserved: Vec<(Pos, (i32, i32, i32, i32))> = chosen
+        let own = if job.kind == JOB_WEAKEST { 0 } else { kept };
+        let mut reserved: Vec<(Pos, (i32, i32, i32, i32))> = job.chosen[..own]
             .iter()
             .map(|&(t, p)| (p, bbox_of(g, tribe, t)))
             .collect();
@@ -2701,73 +2702,97 @@ impl EcoAi {
                 }
             }
         }
-        let mine = is_mine(s.btype);
-        let w = &g.world;
-        while s.sq_i < s.squares.len() {
-            let (sx, sy) = s.squares[s.sq_i];
-            while s.cell_i < 256 {
-                if checks >= CHECKS_PER_TICK || cells >= CELLS_PER_TICK {
-                    return false;
-                }
-                let k = s.cell_i;
-                s.cell_i += 1;
-                // every second cell in both directions
-                let (dx, dy) = ((k % 16) as i32, (k / 16) as i32);
-                if dx % 2 != 0 || dy % 2 != 0 {
+        let (left, time) = (s.squares.len().saturating_sub(s.sq_i) as u32, s.ends.saturating_sub(g.tick));
+        for _ in 0..(2 * left).div_ceil(time + 1).clamp(1, SQUARES_PER_TICK) {
+            let Some(&q) = s.squares.get(s.sq_i) else {
+                break;
+            };
+            s.sq_i += 1;
+            let places = self.places(g, player, s, q);
+            s.cell_i += u32::from(!places.is_empty());
+            let mut best: Option<(i64, u8, Pos)> = None;
+            for &(c, level) in places.iter().step_by(places.len() / 20 + 1) {
+                if reserved.iter().any(|&(p, bb)| p.dist(c) < 5 || boxes_overlap(c, s.bbox, p, bb)) {
                     continue;
                 }
-                cells += 1;
-                let c = Pos::new(sx * SQ + dx, sy * SQ + dy);
-                if !w.inside(c) {
-                    continue;
-                }
-                let i = w.idx(c);
-                if w.owner[i] != player || w.flags[i] & crate::world::flag::PLACEMENT != 0 {
-                    continue;
-                }
-                let r = w.resource[i];
-                if (r >> 4 == 6 || r >> 4 == 7) && r & 15 > 0 {
-                    continue;
-                }
-                let class = w.ground[i] >> 4;
-                if mine {
-                    if class != 2 && w.ground[i] != 0x11 {
-                        continue;
-                    }
-                } else if !tribe_ground(tribe, class) {
-                    continue;
-                }
-                if g.eco_of(c) != self.eco && !mine {
-                    continue;
-                }
-                if reserved
-                    .iter()
-                    .any(|&(p, bb)| p.dist(c) < 5 || boxes_overlap(c, s.bbox, p, bb))
-                {
-                    continue;
-                }
-                checks += 1;
-                let Some(chk) = g.check_build(player, s.btype, c) else {
-                    continue;
-                };
-                // the flag cell must be in the eco-sector (reachable)
-                if mine {
-                    if let Some(info) = super::info(g, tribe, s.btype) {
-                        let f = c.offset(info.flag.0, info.flag.1);
-                        if g.eco_of(f) != self.eco {
-                            continue;
-                        }
-                    }
-                }
-                let v = self.value(g, player, s, c, chk.level);
-                if v > 0 && s.best.is_none_or(|b| v > b.0) {
-                    s.best = Some((v, c));
+                let v = self.value(g, player, s, c, level);
+                if v > best.map_or(0, |b| b.0) {
+                    best = Some((v, level, c));
                 }
             }
-            s.sq_i += 1;
-            s.cell_i = 0;
+            if let Some((v, level, c)) = best {
+                let found = &job.chosen[kept..];
+                let i = found.iter().take_while(|x| self.value(g, player, s, x.1, (x.0 >> 8) as u8) >= v).count();
+                job.chosen.insert(kept + i, (s.btype + 256 * u16::from(level), c));
+                job.chosen.truncate(kept + 5);
+            }
+        }
+        if s.sq_i < s.squares.len() {
+            return false;
+        }
+        // too few squares with a place around the reference: once more, further away
+        let (_, wider, enough) = reach(job.kind, s.btype);
+        if matches!(job.kind, JOB_NEAR | JOB_CHAIN) && !(job.kind == JOB_CHAIN && job.step == 0) && !job.widened && !job.everywhere && s.cell_i < enough {
+            job.widened = true;
+            let own: Vec<(i32, i32)> = self.own_squares(g, player).into_iter().filter(|q| self.suitable(g, tribe, s.btype, q.0, q.1)).collect();
+            s.squares = near_squares(&own, s.reference, wider);
+            s.sq_i = 0;
+            return s.squares.is_empty();
         }
         true
+    }
+
+    /// All places in a square for the building looked for, with their levels.
+    fn places(&self, g: &Game, player: u8, s: &Search, (sx, sy): (i32, i32)) -> Vec<(Pos, u8)> {
+        let tribe = g.tribe_of(player);
+        let mine = is_mine(s.btype);
+        let w = &g.world;
+        let mut places = Vec::new();
+        for k in 0..256 {
+            let c = Pos::new(sx * SQ + k % 16, sy * SQ + k / 16);
+            if !w.inside(c) {
+                continue;
+            }
+            let i = w.idx(c);
+            if w.owner[i] != player || w.flags[i] & crate::world::flag::PLACEMENT != 0 {
+                continue;
+            }
+            let r = w.resource[i];
+            if (r >> 4 == 6 || r >> 4 == 7) && r & 15 > 0 {
+                continue;
+            }
+            let class = w.ground[i] >> 4;
+            if mine {
+                if class != 2 && w.ground[i] != 0x11 {
+                    continue;
+                }
+            } else if !tribe_ground(tribe, class) || g.eco_of(c) != self.eco {
+                continue;
+            }
+            let Some(chk) = g.check_build(player, s.btype, c) else {
+                continue;
+            };
+            // the flag cell must be in the eco-sector (reachable)
+            if mine
+                && let Some(info) = super::info(g, tribe, s.btype)
+                && g.eco_of(c.offset(info.flag.0, info.flag.1)) != self.eco
+            {
+                continue;
+            }
+            places.push((c, chk.level));
+        }
+        places
+    }
+
+    /// What decides between the five best squares: near a position only the distance counts then
+    /// (and nothing at all for houses and barracks), for the weakest link only the ground.
+    fn last_value(&self, g: &Game, player: u8, s: &Search, kind: u8, pos: Pos, level: u8) -> i64 {
+        match (kind, s.btype) {
+            (JOB_NEAR, t) if is_processing(t) => 4000 - 220 * i64::from(pos.dist(s.reference)),
+            (JOB_NEAR, b::BARRACKS | 40 | b::RES_MEDIUM | b::RES_BIG | b::BIGTEMPLE) => 1000,
+            (JOB_WEAKEST, t) if is_processing(t) => 3000 - 10 * i64::from(level),
+            _ => self.value(g, player, s, pos, level),
+        }
     }
 
     /// Site value.
@@ -2776,10 +2801,10 @@ impl EcoAi {
         let level = level as i64;
         let (sx, sy) = sq_of(pos);
         if is_resource_building(t) {
-            return 10 * self.resource_amount(g, t, pos) - 10 * self.penalty(g, player, t, sx, sy);
+            return 10 * self.resource_amount(g, s, pos) - 10 * self.penalty(g, t, sx, sy);
         }
         if is_processing(t) {
-            let mut v = 2000 - 10 * level - 30 * self.penalty(g, player, t, sx, sy);
+            let mut v = 2000 - 10 * level;
             let r = s.reference;
             v += 1000 - 10 * pos.dist(r) as i64;
             if let Some(tg) = s.target {
@@ -2826,7 +2851,7 @@ impl EcoAi {
                     .filter(|e| {
                         e.alive
                             && e.owner == player
-                            && e.pos.dist(pos) <= 20
+                            && e.pos.dist(pos) < 20
                             && matches!(&e.kind, Kind::Building(x) if x.btype == t)
                     })
                     .count() as i64;
@@ -2847,12 +2872,13 @@ impl EcoAi {
     }
 
     /// ResourceAmount.
-    fn resource_amount(&self, g: &Game, t: u16, pos: Pos) -> i64 {
+    fn resource_amount(&self, g: &Game, s: &Search, pos: Pos) -> i64 {
+        let t = s.btype;
         let Some(pr) = prod(t) else { return 0 };
         let code = pr.res;
         let idx = RES_CODES[..N_RES].iter().position(|&c| c == code);
         match t {
-            b::STONECUTTER => {
+            b::STONECUTTER if s.sturdy => {
                 // stones the stonecutter can actually work
                 let tribe = g.tribe_of(g.world.owner_at(pos));
                 let Some(info) = super::info(g, tribe, t) else {
@@ -2866,7 +2892,7 @@ impl EcoAi {
                     g.search_target_ok(crate::nature::Search::Stone, p, eco)
                 }) as i64
             }
-            b::WOODCUTTER | b::FISHER | b::HUNTER => {
+            b::WOODCUTTER | b::STONECUTTER | b::FISHER | b::HUNTER => {
                 let mut s = 0i64;
                 if let Some(i) = idx {
                     for &((sx, sy), a) in &self.lists[i] {
@@ -2901,7 +2927,8 @@ impl EcoAi {
                     for &((sx, sy), a) in &self.lists[i] {
                         let d = sq_center(sx, sy).dist(pos) as i64;
                         let v = 10 * a as i64 - if d > pr.max_dist as i64 { d } else { 0 };
-                        best = best.max(v);
+                        // (the original means to take the best one, too, but takes the last)
+                        best = if s.sturdy || t == b::SUNFLOWERFARM { best.max(v) } else { v };
                     }
                 }
                 if best == 0 {
@@ -2913,33 +2940,36 @@ impl EcoAi {
         }
     }
 
-    /// OtherResourcePenalty (resource lists matched by square).
-    fn penalty(&self, g: &Game, player: u8, t: u16, sx: i32, sy: i32) -> i64 {
-        if matches!(t, b::WATERWORKS | b::FISHER | b::SMALLTOWER) {
-            return 0;
-        }
+    /// What speaks against a square: other things are found there or further on (to the lower
+    /// right, as far as the original's test goes).
+    fn penalty(&self, g: &Game, t: u16, sx: i32, sy: i32) -> i64 {
         let mut p = 0i64;
         let res = &g.ai.res;
-        let water = (-1..=1).any(|dy| {
-            (-1..=1).any(|dx| {
-                res.get(sx + dx, sy + dy)
-                    .is_some_and(|q| q.ground[0] > 0 || q.ground[6] > 0)
-            })
-        });
-        if water {
-            p += 2;
+        if !matches!(t, b::WATERWORKS | b::FISHER | b::SMALLTOWER) {
+            let water = (-1..=1).any(|dy| {
+                (-1..=1).any(|dx| {
+                    res.get(sx + dx, sy + dy)
+                        .is_some_and(|q| q.ground[0] > 0 || q.ground[6] > 0)
+                })
+            });
+            if water {
+                p += 2;
+            }
+            if self.border.contains(&(sx, sy)) {
+                p += 10;
+            }
         }
-        if self.border.contains(&(sx, sy)) {
-            p += 10;
+        // desert
+        if res.get(sx, sy).is_some_and(|q| q.ground[4] > 0) {
+            p += 30;
         }
-        let _ = player;
         for (i, list) in self.lists.iter().enumerate() {
-            if !list.iter().any(|x| x.0 == (sx, sy)) {
+            if !list.iter().any(|x| sx <= x.0.0 && sy <= x.0.1) {
                 continue;
             }
             p += 1;
             p += match RES_CODES[i] {
-                0 => 1,
+                0 if !matches!(t, b::WATERWORKS | b::FISHER) => 1,
                 16 | 32
                     if !matches!(
                         t,
@@ -2956,6 +2986,33 @@ impl EcoAi {
         }
         p
     }
+}
+
+impl PlanJob {
+    /// How many of `chosen` are not places of the search that goes on.
+    fn kept(&self) -> usize {
+        let n = if self.kind == JOB_WEAKEST { usize::from(self.widened) } else { self.step };
+        n.min(self.chosen.len())
+    }
+}
+
+/// How many squares around its reference a building is looked for, how many if there are too few
+/// squares with a place, and how many would be enough.
+fn reach(kind: u8, btype: u16) -> (i32, i32, u32) {
+    let related = prod(btype).map_or(1, |p| p.max_dist / 16 + 1);
+    match kind {
+        JOB_CHAIN => (related, 3, 2),
+        JOB_WEAKEST => (related, 2, 1),
+        _ => (4, 8, 5),
+    }
+}
+
+/// Those of the squares that are at most `r` away from that of `at`, column by column.
+fn near_squares(squares: &[(i32, i32)], at: Pos, r: i32) -> Vec<(i32, i32)> {
+    let (cx, cy) = sq_of(at);
+    let mut v: Vec<(i32, i32)> = squares.iter().copied().filter(|&(sx, sy)| (sx - cx).abs() <= r && (sy - cy).abs() <= r).collect();
+    v.sort_unstable();
+    v
 }
 
 /// Number of cells within `r` of `p` satisfying `f`.

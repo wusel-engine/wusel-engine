@@ -13,7 +13,9 @@ use crate::commands::TempleMode;
 use crate::data::{BuildingType, Good};
 use crate::event::Timer;
 use crate::notes::Message;
+use crate::pace::beats;
 use crate::queries::Wanted;
+use crate::settings::Pace;
 use serde::{Deserialize, Serialize};
 
 const ORDER: u32 = 0;
@@ -23,6 +25,8 @@ const ORDER_WAIT: u32 = 210;
 /// Length of a period for the productivity; the average goes over this one and those before.
 const PERIOD: u32 = 400;
 const PERIODS: usize = 6;
+/// The original looks after this time.
+const LONG_PERIOD: u32 = beats(20);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Usual {
@@ -57,6 +61,15 @@ pub struct Usual {
     pub temple: TempleMode,
     /// Catapults only.
     pub shooting: Option<crate::catapults::Shooting>,
+}
+
+/// The productivity in the original game follows slowly: two thirds of what it was, and a
+/// little more than a third of what the house did last.
+pub(crate) fn approaches(before: u16, last: u16) -> u16 {
+    // What a house that never rests adds.
+    const FULL: u16 = 35;
+    let now = (2 * before + 3 * (FULL * last / 100)) / 3;
+    if now >= 97 { 100 } else { now }
 }
 
 impl State {
@@ -112,9 +125,13 @@ impl State {
         let others = &self.player(player).usual[typ];
         let sum: u32 = others.iter().map(|&b| u32::from(self.productivity(b))).sum();
         let average = sum.checked_div(others.len() as u32).unwrap_or(0) as u16;
+        let start = match self.pace(player) {
+            Pace::Roots => average / 2,
+            Pace::Original => average,
+        };
         let usual = self.usual_mut(id);
-        usual.productivity = average / 2;
-        usual.last = [average / 2; PERIODS];
+        usual.productivity = start;
+        usual.last = [start; PERIODS];
     }
 
     pub(super) fn end_usual(&mut self, id: ObjId) {
@@ -142,10 +159,17 @@ impl State {
             ORDER => self.usual_orders(id),
             PRODUCTIVITY => {
                 let now = self.idle_percent(id);
-                let timer = self.events.add(id, PERIOD, PRODUCTIVITY);
+                let timer = self.events.add(id, self.productivity_period(id), PRODUCTIVITY);
+                let average = self.pace(self.node(id).player) == Pace::Roots;
                 let usual = self.usual_mut(id);
                 usual.productivity_timer = Some(timer);
-                usual.productivity = (usual.last.iter().sum::<u16>() + now) / (PERIODS as u16 + 1);
+                usual.productivity = if average {
+                    (usual.last.iter().sum::<u16>() + now) / (PERIODS as u16 + 1)
+                } else if usual.exhausted {
+                    0
+                } else {
+                    approaches(usual.productivity, now)
+                };
                 usual.last.rotate_right(1);
                 usual.last[0] = now;
             }
@@ -215,7 +239,7 @@ impl State {
     }
 
     pub(crate) fn usual_worker_arrived(&mut self, id: ObjId) {
-        let timer = self.events.add(id, PERIOD, PRODUCTIVITY);
+        let timer = self.events.add(id, self.productivity_period(id), PRODUCTIVITY);
         let usual = self.usual_mut(id);
         usual.occupied = true;
         usual.productivity_timer = Some(timer);
@@ -252,8 +276,8 @@ impl State {
         }
     }
 
-    /// Uses up what one step of work needs of each good, or of what there is most of, and
-    /// orders more.
+    /// Uses up what one step of work needs of each good, or of what there is most of (in the
+    /// original game: of the first there is), and orders more.
     pub fn consume_goods(&mut self, id: ObjId) {
         let typ = self.building(id).typ;
         let (info, input) = (typ.info(), self.house(id).input);
@@ -261,6 +285,13 @@ impl State {
         let goods = self.usual(id).goods;
         let used = if info.one_of_each {
             0..info.goods.len()
+        } else if self.pace(player) == Pace::Original {
+            // Fish before bread before meat.
+            let order = [Good::Fish, Good::Bread, Good::Meat];
+            let mut kinds: Vec<usize> = (0..info.goods.len()).collect();
+            kinds.sort_by_key(|&i| order.iter().position(|&g| g == info.goods[i]));
+            let next = kinds.into_iter().find(|&i| goods[i] >= input[i]).unwrap_or(0);
+            next..next + 1
         } else {
             // The first of the largest.
             let mut best = 0;
@@ -347,9 +378,17 @@ impl State {
         }
     }
 
+    fn productivity_period(&self, id: ObjId) -> u32 {
+        match self.pace(self.node(id).player) {
+            Pace::Roots => PERIOD,
+            Pace::Original => LONG_PERIOD,
+        }
+    }
+
     /// Productivity of the period that ends now.
     fn idle_percent(&mut self, id: ObjId) -> u16 {
         let now = self.events.now();
+        let period = self.productivity_period(id);
         let usual = self.usual_mut(id);
         if usual.exhausted {
             return 0;
@@ -358,7 +397,7 @@ impl State {
             usual.idle += now - *since;
             *since = now;
         }
-        let idle = std::mem::take(&mut usual.idle).min(PERIOD);
-        ((PERIOD - idle) * 100 / PERIOD) as u16
+        let idle = std::mem::take(&mut usual.idle).min(period);
+        ((period - idle) * 100 / period) as u16
     }
 }

@@ -21,7 +21,11 @@ macro_rules! layout {
 pub static HISTORY: History = History {
     root: "State",
     current: SAVE_FORMAT,
-    layouts: &[layout!(3, "0.4.351 –", "3.json"), layout!(2, "0.4.350", "2.json"), layout!(1, "0.4.0 – 0.4.205", "1.json")],
+    layouts: &[
+        layout!(3, "0.4.354 –", "3.json"),
+        layout!(2, "0.4.350 – 0.4.353", "2.json"),
+        layout!(1, "0.4.0 – 0.4.205", "1.json"),
+    ],
     renames: &[],
 };
 
@@ -34,6 +38,13 @@ pub fn upgrade(state: &mut crate::State, from: u32) {
         // Garrisons, the castle's knights and the order of leaving a store came to the first game.
         for first in state.players.iter_mut().filter_map(|p| p.first.as_mut()) {
             *first = first.with_usual_orders();
+        }
+    }
+    if from < 3 {
+        // Goods in a warehouse have a queue of their own.
+        let warehouses: Vec<_> = state.players.iter().flat_map(|p| p.warehouses.iter().copied()).collect();
+        for id in warehouses {
+            state.schedule_goods(id);
         }
     }
 }
@@ -100,6 +111,7 @@ mod tests {
             crate::roads::RoadKind,
             crate::seas::ShipDir,
             crate::settings::StartWares,
+            crate::settings::Pace,
             crate::settings::Exploration,
             crate::settings::Objective,
             crate::settings::Task,

@@ -205,16 +205,20 @@ impl Game {
         }
     }
 
+    /// People of a player change places where they would stand in each other's way: those of
+    /// steered players, and all with `Tweaks::make_way`.
+    pub(crate) fn makes_way(&self, owner: u8) -> bool {
+        self.tweaks.make_way || self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.steer.is_some())
+    }
+
     /// Two people of a player have both stood in each other's crowd for a long time: people who
-    /// walk in a ring wait for each other for ever unless two of them change places. That is for
-    /// steered players, and for all with `Tweaks::make_way`.
+    /// walk in a ring wait for each other for ever unless two of them change places.
     pub(crate) fn ai_in_a_jam(&self, id: Id, other: Id) -> bool {
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
-        let steered = self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.steer.is_some());
         let stands = |id: Id| self.entities.settler(id).is_some_and(|s| s.step_start + JAM < self.tick);
         // whoever works on his cell stays there
         let may_go = |id: Id| self.entities.settler(id).is_some_and(|s| s.is_idle() || !matches!(s.walker.state, State::Idle | State::Arrived | State::Failed));
-        (steered || self.tweaks.make_way) && self.entities.get(other).is_some_and(|e| e.alive && e.owner == owner) && stands(id) && stands(other) && may_go(other)
+        self.makes_way(owner) && self.entities.get(other).is_some_and(|e| e.alive && e.owner == owner) && stands(id) && stands(other) && may_go(other)
     }
 
     /// Mark the squares that a player's people see now.

@@ -161,6 +161,7 @@ pub mod notes;
 pub mod numbers;
 pub mod object;
 pub mod opening;
+pub mod pace;
 pub mod pacts;
 pub mod path;
 pub mod pile;
@@ -382,6 +383,8 @@ impl State {
         }
         let (format, body) = data.split_first_chunk::<4>().ok_or(SaveError::Damaged)?;
         let (mut state, from) = save_layout::HISTORY.read::<Self>(body, u32::from_le_bytes(*format)).map_err(SaveError::Format)?;
+        let pace = state.settings.options.pace;
+        state.numbers = std::mem::take(&mut state.numbers).at_pace(pace);
         if let Some(from) = from {
             save_layout::upgrade(&mut state, from.format);
         }

@@ -271,6 +271,10 @@ impl State {
     fn start_healing(&mut self, id: ObjId) {
         if self.soldier(id).hit_points < self.full_health(id) {
             let least = self.numbers.healing_pause;
+            if least == 0 {
+                self.soldier_mut(id).hit_points = self.full_health(id);
+                return;
+            }
             let wait = least + self.rng.rand(least);
             self.soldier_mut(id).healing = Some(self.events.add(id, wait, HEAL));
         }

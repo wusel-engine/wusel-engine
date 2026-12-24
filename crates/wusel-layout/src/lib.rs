@@ -357,6 +357,8 @@ fn encode(to: To, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &str) -> R
                 Some(V::Int(i)) => *i,
                 Some(V::UInt(u)) => i128::try_from(*u).map_err(|_| format!("{path}: out of range"))?,
                 Some(V::Bool(b)) => *b as i128,
+                // (and back: tests write states in older layouts)
+                Some(V::Numbers(Format::U64, b)) if b.len() <= 8 => b.iter().rev().fold(0, |x, b| x << 8 | i128::from(*b)),
                 _ => return bad("expected an integer"),
             };
             let fits = |lo: i128, hi: i128| {
@@ -578,7 +580,10 @@ mod tests {
         // a set of up to 32 players is the first word of one of any number
         let (old, new) = (game(&[("a", Format::U32)]), game(&[("a", list(Format::U64))]));
         let body = 0x8000_0001u32.to_le_bytes();
-        assert_eq!(WORLD.convert(&body, &old, &new).unwrap(), bincode::serialize(&vec![0x8000_0001u64]).unwrap());
+        let set = bincode::serialize(&vec![0x8000_0001u64]).unwrap();
+        assert_eq!(WORLD.convert(&body, &old, &new).unwrap(), set);
+        assert_eq!(WORLD.convert(&set, &new, &old).unwrap(), body);
+        assert_eq!(WORLD.convert(&bincode::serialize(&Vec::<u64>::new()).unwrap(), &new, &old).unwrap(), [0; 4]);
     }
 
     /// A renamed field is found under its old name in old states and under

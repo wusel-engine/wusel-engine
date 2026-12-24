@@ -807,20 +807,28 @@ impl Game {
         let end = sp.last(ring);
         for e in &sp.entries[..end] {
             let at = Pos::new(x + e.dx as i32, y + e.dy as i32);
-            if !self.can_place_script(p, btype, at, military) {
-                continue;
+            let id = self.script_building_at(p, btype, at, military);
+            if id != 0 {
+                return id;
             }
-            let Some(id) = self.place_finished_building(p, btype, at) else {
-                continue;
-            };
-            if crate::military::bt::is_tower(btype) && self.ensure_tower(id) {
-                // One start soldier; entering occupies the tower and
-                // claims the land.
-                self.add_soldier_to_start_tower(id, 29); // swordsman L1
-            }
-            return id;
         }
         0
+    }
+
+    /// The building if it can stand at this very place, else 0.
+    pub(crate) fn script_building_at(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> Id {
+        if !self.can_place_script(p, btype, at, military) {
+            return 0;
+        }
+        let Some(id) = self.place_finished_building(p, btype, at) else {
+            return 0;
+        };
+        if crate::military::bt::is_tower(btype) && self.ensure_tower(id) {
+            // One start soldier; entering occupies the tower and
+            // claims the land.
+            self.add_soldier_to_start_tower(id, 29); // swordsman L1
+        }
+        id
     }
 
     /// Normal placement rules; in the military placement mode unowned land
