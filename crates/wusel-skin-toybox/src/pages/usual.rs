@@ -295,12 +295,15 @@ impl Build<'_> {
         let mut blocks = None;
         for p in rest.take(is_tabs) {
             let Body::Pick(k) = &p.body else { continue };
-            let high = k.names.len() as f32 * (BLOCK.max(self.finger) + 4.0);
             let long = k.names.iter().any(|n| n.chars().count() > 4);
             // (the buttons at the foot need a row of their own)
             let foot = if low && self.page.part("act").is_some() { BLOCK.max(self.finger) + 8.0 } else { 0.0 };
-            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.h - foot - if low { 140.0 } else { 290.0 } {
-                blocks = Some(self.tab_blocks(k));
+            // (lower where there are many of them, if no name needs two lines)
+            let most = BLOCK.max(self.finger);
+            let least = if k.names.iter().any(|n| self.text_w(n) > 320.0) { most } else { most.min(self.finger.max(64.0)) };
+            let each = ((self.h - foot - if low { 140.0 } else { 290.0 }) / k.names.len().max(1) as f32 - 4.0).min(most);
+            if self.w >= 1500.0 && long && !two && blocks.is_none() && each >= least {
+                blocks = Some(self.tab_blocks(k, each));
             } else if low && self.pick_w(k, false) + 14.0 < free {
                 free -= self.pick_w(k, false) + 14.0;
                 top.push(pick(k));
@@ -623,9 +626,9 @@ impl Build<'_> {
     }
 
     /// Parts of a page as blocks under each other.
-    fn tab_blocks(&self, k: &Pick) -> Node {
+    fn tab_blocks(&self, k: &Pick, high: f32) -> Node {
         let blocks = skin::pick_items(k, |_, name| row(vec![label(name).lines(2).wide()]));
-        let blocks: Vec<Node> = blocks.into_iter().map(|b| b.plate(Plate::Button).least(0.0, BLOCK)).collect();
+        let blocks: Vec<Node> = blocks.into_iter().map(|b| b.plate(Plate::Button).least(0.0, high)).collect();
         column(blocks).gap(4.0).width(Len::Units(370.0)).id(k.id)
     }
 

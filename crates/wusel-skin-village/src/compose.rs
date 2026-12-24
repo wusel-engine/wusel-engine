@@ -494,9 +494,23 @@ impl<'a> Maker<'a> {
         self.planks(&l.items, l.chosen, w, 170.0)
     }
 
+    /// How high a line of the contents page is: many parts are closer together, before the last ones
+    /// are out of sight.
+    fn contents_line(&self, n: f32) -> f32 {
+        let ways = |p: &Part| if let (Body::Items(l), false) = (&p.body, ["main", "bar", "act"].contains(&p.slot)) { l.items.len() } else { 0 };
+        let ways = self.page.parts.iter().map(ways).sum::<usize>() as f32;
+        let words = if self.page.note.is_empty() { 0.0 } else { 60.0 };
+        let room = self.stand.h - EDGE - words - ways * (self.way() + 4.0) - 14.0 - 32.0;
+        (room / n - 7.0).min(self.stand.t).max(46.0).max(self.room.finger)
+    }
+
+    fn way(&self) -> f32 {
+        52.0f32.max(self.room.finger)
+    }
+
     /// Other pages below the parts of this one, without boards of their own.
     fn ways(&self, l: &Items) -> (Node, f32) {
-        let h = self.stand.t.min(58.0).max(self.room.finger);
+        let h = self.way();
         let one = |(n, i): (usize, &Item)| {
             let kids = vec![label(&i.name).lines(1).wide(), sign(if i.locked { Sign::Lock } else { Sign::Right }, 22.0).tone(Tone::Note)];
             let mut b = press(i.id, row(kids)).plate(Plate::Quiet).chosen(l.chosen == Some(n)).height(Len::Units(h)).help(&i.help).pad(2.0, 0.0);
@@ -621,9 +635,10 @@ impl<'a> Maker<'a> {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
                 Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 || drawer) && !lists => {
                     // many parts: signs under each other
-                    let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(if drawer { s.t } else { s.t.min(58.0).max(self.room.finger) }))).collect();
-                    let n = signs.len() as f32;
-                    let all = n * (s.t + 7.0) + 24.0;
+                    let n = k.names.len() as f32;
+                    let high = if drawer { self.contents_line(n) } else { s.t.min(58.0).max(self.room.finger) };
+                    let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(high))).collect();
+                    let all = n * (if drawer { high } else { s.t } + 7.0) + 24.0;
                     // a contents page with a few lines is as long as these
                     let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
                     left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
