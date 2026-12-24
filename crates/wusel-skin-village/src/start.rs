@@ -36,7 +36,7 @@ fn weight(i: &Item) -> Board {
 /// A board with its posts. What to do with it stands in its first child.
 fn board(i: &Item, l: &Layout, finger: f32) -> Node {
     let w = weight(i);
-    let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Note).tone(Tone::Is(CREAM));
+    let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Body).tone(Tone::Is(CREAM));
     // a long name is put on two lines, so that neighbours keep apart
     let two = match w {
         Board::Small if wide(&i.name, 30.0) > 190.0 => halved(&i.name, 30.0),
@@ -64,7 +64,7 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
         Board::Large => (Plate::Main, true, 66.0, 16.0, 14.0),
         Board::Small => (Plate::Tab, false, 48.0, 4.0, 16.0),
-        Board::Dark => (Plate::Bubble, false, 40.0, 2.0, 13.0),
+        Board::Dark => (Plate::Bubble, false, 44.0, 4.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
     b.h = Len::Units((high + if two.is_some() { 34.0 } else { 0.0 }).max(finger));
@@ -115,6 +115,10 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
             }
             _ => return None,
         }
+    }
+    // nothing to go on with: something hangs there all the same
+    if !page.parts.iter().any(|p| matches!(&p.body, Body::Items(all) if all.items.iter().any(|i| l.place(i.id).is_some_and(|p| p.shows.is_some())))) {
+        kids.push((id("continue").at(1), full("village.painting")));
     }
     if !rest.is_empty() {
         // a post with many signs leads to them

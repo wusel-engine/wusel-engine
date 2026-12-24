@@ -417,7 +417,7 @@ impl<'a> Maker<'a> {
 
     /// What a plank needs to have its name on one line.
     fn need(i: &Item) -> f32 {
-        let size = if i.rank == Rank::Main { 40.0 } else { 28.0 };
+        let size = if i.rank == Rank::Main { 40.0 } else { 29.5 };
         let signs = if i.sign.is_some() || i.locked { size * 1.5 } else { 0.0 } + if i.key.is_some() { 62.0 } else { 0.0 };
         (wide(&i.name, size) * 1.06).max((wide(&i.note, 27.0) * 1.06).min(260.0)) + 62.0 + signs + if i.pic.is_some() { 110.0 } else { 0.0 }
     }
@@ -454,7 +454,7 @@ impl<'a> Maker<'a> {
         let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
         let mut most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
         // many under each other: rather long names on two lines
-        if most == 1 && l.len() > 3 && l.iter().all(|i| Self::need(i) - wide(&i.name, 28.0) * 1.06 + word(&i.name, 28.0) * 1.06 <= (w - 12.0) / 2.0) {
+        if most == 1 && l.len() > 3 && l.iter().all(|i| Self::need(i) - wide(&i.name, 29.5) * 1.06 + word(&i.name, 29.5) * 1.06 <= (w - 12.0) / 2.0) {
             most = 2;
         }
         let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;
@@ -485,6 +485,19 @@ impl<'a> Maker<'a> {
             return (n, 70.0);
         }
         self.planks(&l.items, l.chosen, w, 170.0)
+    }
+
+    /// Other pages below the parts of this one, without boards of their own.
+    fn ways(&self, l: &Items) -> (Node, f32) {
+        let h = self.stand.t.min(58.0).max(self.room.finger);
+        let one = |(n, i): (usize, &Item)| {
+            let kids = vec![label(&i.name).lines(1).wide(), sign(if i.locked { Sign::Lock } else { Sign::Right }, 22.0).tone(Tone::Note)];
+            let mut b = press(i.id, row(kids)).plate(Plate::Quiet).chosen(l.chosen == Some(n)).height(Len::Units(h)).help(&i.help).pad(2.0, 0.0);
+            (b.key, b.hold, b.first, b.off) = (i.key, i.hold, i.first, i.locked);
+            b
+        };
+        let n = l.items.len() as f32;
+        (column(l.items.iter().enumerate().map(one).collect()).gap(4.0), n * (h + 4.0) - 4.0)
     }
 
     /// The map of a match, or anything else that is one thing with a picture.
@@ -542,7 +555,8 @@ impl<'a> Maker<'a> {
         } else if crowd {
             0.66
         } else if table {
-            0.37
+            // (a long name of a computer player on one line)
+            if s.rack { 0.34 } else { 0.37 }
         } else {
             0.5
         };
@@ -696,7 +710,7 @@ impl<'a> Maker<'a> {
                     let main = p.slot == "main" || p.slot == "bar";
                     let to_right = !one_board && ((p.slot == "more" && table && has(&|p| p.slot == "chat")) || (p.slot == "bar"));
                     let w = s.inner(if one_board { s.w } else if to_right { wr } else { wl });
-                    let (n, h) = if p.slot == "main" { self.acts(l, w) } else { self.small(l, w) };
+                    let (n, h) = if p.slot == "main" { self.acts(l, w) } else if drawer { self.ways(l) } else { self.small(l, w) };
                     // more than there is room for can be moved
                     let least = if main { h.min(s.h * 0.55) } else { h };
                     let soft = least < h || main && s.h < 500.0;

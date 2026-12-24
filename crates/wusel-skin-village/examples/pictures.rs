@@ -43,19 +43,29 @@ impl Maps {
         let p = d.menu.picture(pic)?;
         let map = matches!(p, Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Save(_) | Replay(_));
         let n = id(&format!("{p:?}")).0 as u32 % 6;
-        map.then(|| self.0.entry(n).or_insert_with(|| made(n).unwrap_or(Image { w: 0, h: 0, rgba: Vec::new() })).clone()).filter(|i| i.w > 0)
+        // (whole ones as in the lists, a slanted land with nothing beside it)
+        let layout = if matches!(p, Mission(..) | Save(_) | Replay(_)) { Layout::Square } else { Layout::Slanted };
+        let n = n * 2 + (layout == Layout::Slanted) as u32;
+        map.then(|| self.0.entry(n).or_insert_with(|| made(n / 2, layout).unwrap_or(Image { w: 0, h: 0, rgba: Vec::new() })).clone()).filter(|i| i.w > 0)
     }
 }
 
-fn made(n: u32) -> Option<Image> {
+fn made(n: u32, layout: Layout) -> Option<Image> {
     let set = |r: &mut Recipe, key: &str, v| r.set(key, wusel_mapgen::settings::Value::Number(v)).ok();
     let mut r = Recipe::new(Game::S4, ["amber falcon", "green valley", "quiet harbour", "seven hills", "old mill", "north wind"][n as usize % 6]);
     set(&mut r, "players", 4)?;
     set(&mut r, "size", 256)?;
     let mut g = Generator::new(&r).ok()?;
     while g.step() {}
-    let p = render(&g.finish().ok()?.doc, 512, Layout::Square);
-    Some(Image { w: p.width as u32, h: p.height as u32, rgba: p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect() })
+    let p = render(&g.finish().ok()?.doc, 512, layout);
+    let mut rgba: Vec<u8> = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+    if layout == Layout::Slanted {
+        for (y, line) in rgba.chunks_exact_mut(p.width * 4).enumerate() {
+            let (x, land) = ((p.height - 1 - y) / 2, p.width - p.height / 2);
+            line.chunks_exact_mut(4).enumerate().filter(|(n, _)| *n < x || *n >= x + land).for_each(|(_, c)| c[3] = 0);
+        }
+    }
+    Some(Image { w: p.width as u32, h: p.height as u32, rgba })
 }
 
 impl Studio {

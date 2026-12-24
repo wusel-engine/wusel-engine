@@ -190,7 +190,7 @@ impl Menu {
 
     pub(crate) fn preset_pick(&self) -> Pick {
         let names = self.world.presets.iter().map(|p| self.preset_name(p)).collect();
-        let pick = self.pick("preset", "rules-word", names, self.world.preset);
+        let pick = self.pick("preset", "preset-word", names, self.world.preset);
         match (&self.world.preset_fixed, self.world.presets.get(self.world.preset)) {
             (Some(why), _) => Pick { help: why.as_str().into(), names: vec![pick.names[pick.at].clone()], at: 0, ..pick },
             (_, Some(p)) => Pick { help: self.preset_text(p).into(), ..pick },

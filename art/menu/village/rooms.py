@@ -305,9 +305,9 @@ def hall_room():
     beams("oak_", tint=(.86, .84, .82), roof="tile", tones=REDS)
     hanging(98, 210, 96, 420, (.66, .06, .05), "tower")
     hanging(1806, 190, 92, 520, (.66, .06, .05), "tower")
-    torch(430, 640)                                        # (left of the boards of a page)
+    torch(392, 640)                                        # (left of the boards of a page)
     # the map table with a little land on it
-    a, b = floor(70, 1030), floor(560, 1030)
+    a, b = floor(22, 1030), floor(512, 1030)
     c = V(((a.x + b.x) / 2 + 6, a.y + 34, Z0))
     with at(c.x, c.y, Z0):
         for s in (-1, 1):

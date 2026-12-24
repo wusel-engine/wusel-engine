@@ -64,7 +64,7 @@ fn plank_room(i: &Item, w: f32) -> (f32, f32) {
     room -= if i.pic.is_some() { 110.0 } else { 0.0 };
     room -= if sign_of(i).is_some() { if main { 58.0 } else { 44.0 } } else { 0.0 };
     room -= if i.key.is_some() { 62.0 } else { 0.0 };
-    (room.max(60.0), if main { 40.0 } else { 28.0 })
+    (room.max(60.0), if main { 40.0 } else { 29.5 })
 }
 
 /// How high a plank has to be for its words.

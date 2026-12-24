@@ -101,7 +101,7 @@ stand = 560,262,56
 ways = right:honours down:campaigns
 
 [place honours]
-at = 812 200
+at = 806 200
 pin = 0.5 0
 lit = village.desk-lit-monument 716 60 180 184 light
 line = 760 200 840 200
@@ -110,7 +110,7 @@ stand = 740,262,56
 ways = left:replays right:minds down:continue
 
 [place minds]
-at = 1016 212
+at = 1024 212
 pin = 0.5 0
 lit = village.desk-lit-lab 850 16 260 264 light
 line = 970 212 1110 212
@@ -122,7 +122,7 @@ ways = left:honours right:editor down:free
 at = 1524 196
 pin = 0.5 0
 lit = village.desk-lit-table_land 1448 84 184 182 light
-line = 1490 196 1540 196
+line = 1464 196 1540 196
 area = 1470,150 1540,108 1604,150 1540,196
 stand = 1440,250,53
 ways = left:minds right:library down:ranked
@@ -131,25 +131,25 @@ ways = left:minds right:library down:ranked
 at = 1695 202
 pin = 0.5 0
 lit = village.desk-lit-map_stall 1588 52 200 184 light
-line = 1650 202 1730 202
+line = 1650 202 1748 202
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
 stand = 1620,270,57
 ways = left:editor right:extra down:credits
 
 [place extra]
-at = 1838 258
+at = 1836 262
 pin = 0.5 0
 stand = 1740,300,63
 ways = left:library down:credits
 
 [place credits]
-at = 1838 305
+at = 1836 312
 pin = 0.5 0
 stand = 1650,380,79
 ways = left:library up:extra down:quit
 
 [place quit]
-at = 1838 352
+at = 1836 362
 pin = 0.5 0
 stand = 1770,420,87
 ways = up:credits

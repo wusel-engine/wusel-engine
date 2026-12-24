@@ -164,8 +164,9 @@ fn few(p: &Party, g: &mut Ground, k: f32) {
             g.guest(x, at(i).0, at(i).1, 1.34 * k);
         }
     }
-    if n < p.places {
-        let (x, y) = at(n);
+    // where the next ones can stand
+    for i in n..p.places.min(4.max(n + 1)) {
+        let (x, y) = at(i);
         g.stand("place", x, y, 1.34 * k);
     }
     let mut right = 0.0;
@@ -233,7 +234,7 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
                     g.words(word, None, x, y + 33.0, most + 14.0);
                 }
             }
-            _ => g.words(&more, None, x, y, most),
+            _ => g.words(&more, None, x, y, most + 8.0),
         }
     }
     let y = g.h - 44.0;
