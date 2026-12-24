@@ -168,9 +168,10 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
         art::lay(&mut sea, &sky, Cut(0, 0, NAME.2, NAME.3), (-6, 0), Fade { bottom: 14, ..Fade::NONE });
         p.add("ii.name", art::faded(name, Fade { right: 12, bottom: 12, ..Fade::NONE }));
     }
-    // its outermost column is a dark line
-    let second = art::crop(&sea, Cut(2, 0, 1, H));
-    (0..2).for_each(|x| art::put(&mut sea, &second, (x, 0)));
+    // its outermost column is a dark line: what lies beside it goes on there, as a mirror shows it
+    // (one column again and again would be a stripe in the sky)
+    let beside = art::mirrored(&art::crop(&sea, Cut(3, 0, 2, H)));
+    art::put(&mut sea, &beside, (0, 0));
     p.add("ii.sky", art::onward(&sea, SKY, 330));
     p.add("ii.ship", sea);
     for (name, file) in PLACES {

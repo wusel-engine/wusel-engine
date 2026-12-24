@@ -502,7 +502,12 @@ impl Lay<'_> {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let (whole, word) = self.fonts.widths(&x.text, x.rich, &s);
-                let w = if x.lines == 1 { whole } else { word };
+                let w = match x.lines {
+                    1 => whole,
+                    // (every line but the last is full up to the word that did not fit)
+                    n if n > 1 && self.t.items[i].node.roomy => ((whole + (n - 1) as f32 * word) / n as f32).max(word).min(whole),
+                    _ => word,
+                };
                 let w = (w * s.min / s.size).ceil() + 1.0;
                 // it moves past if there is less
                 if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
