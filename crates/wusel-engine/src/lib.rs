@@ -727,7 +727,8 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     };
     let me = setup.players().first().copied().unwrap_or(1);
     setup.options = options::rules(&[game]);
-    let game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
+    let mut game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
+    seat_computers(&mut game);
     Ok(Some((session::Session::local(game, me), 0)))
 }
 
