@@ -323,7 +323,9 @@ pub struct Ui {
     /// How much of the evening was shown.
     dimmed: f32,
     /// Help was shown in the last picture.
-    tipped: bool,
+    tipped: Option<(Rc<str>, Rect)>,
+    /// Nothing moved after the last picture: the next movement begins now.
+    rested: bool,
     /// The texts of help and messages.
     floating: Vec<Painted>,
     notes: Vec<Note>,
@@ -391,7 +393,8 @@ impl Ui {
             ticked: 0,
             dt: 0.0,
             dimmed: 0.0,
-            tipped: false,
+            tipped: None,
+            rested: true,
             floating: Vec::new(),
             notes: Vec::new(),
             events: Vec::new(),
@@ -462,10 +465,7 @@ impl Ui {
     }
 
     pub fn room(&self) -> Room {
-        let (a, k) = (self.m.area, self.m.k);
-        let s = self.m.screen;
-        let screen = Rect::new((s.x - a.x) / k, (s.y - a.y) / k, s.w / k, s.h / k);
-        Room { w: a.w / k, h: a.h / k, touch: self.screen.touch, finger: if self.screen.touch { self.m.target / k } else { 0.0 }, screen }
+        self.screen.room(&self.th)
     }
 
     pub fn measures(&self) -> &Measures {
@@ -1165,21 +1165,37 @@ impl Ui {
 
     /// Where the page itself says that a push leads (`Node::ways`). Over things
     /// that cannot be used now it goes on in the same direction.
-    fn led(&self, l: usize, seat: usize, from: usize, dir: Dir) -> Option<usize> {
+    fn led(&self, l: usize, seat: usize, from: Spot, rect: Rect, dir: Dir) -> Option<Spot> {
         let t = &self.layers[l].tree;
         let n = DIRS.iter().position(|d| *d == dir)?;
-        let mut at = from;
+        let mut at = t.find(from.id)?;
         for _ in 0..t.items.len() {
             let to = t.items[at].node.ways[n];
-            at = t.find(to).filter(|_| !to.is_none())?;
-            if at == from {
+            if to.is_none() {
                 return None;
             }
-            if self.allowed(l, at, seat) {
-                return Some(at);
+            if let Some(i) = t.find(to).filter(|i| self.allowed(l, *i, seat)) {
+                return Some(self.enter(l, i, seat, rect)).filter(|s| *s != from);
             }
+            if let Some(s) = self.named(l, seat, to) {
+                return Some(s).filter(|s| *s != from);
+            }
+            if let Some(b) = self.box_of(l, to) {
+                let all = self.candidates(l, seat, NONE).into_iter().filter(|c| t.is_inside(c.0, b));
+                return focus::nearest(rect, all).map(|i| self.enter(l, i, seat, rect));
+            }
+            // (nobody can go there now: on, the same way)
+            at = t.find(to)?;
         }
         None
+    }
+
+    /// What stands in this box of the scene.
+    fn box_of(&self, l: usize, name: Id) -> Option<usize> {
+        self.layers[l].tree.items.iter().find_map(|it| match &it.node.kind {
+            Kind::Scene(s) => it.kids.get(s.at.iter().position(|a| *a == name)?).copied(),
+            _ => None,
+        })
     }
 
     /// Where a push in this direction leads.
@@ -1187,8 +1203,8 @@ impl Ui {
         let t = &self.layers[l].tree;
         let i = t.find(from.id)?;
         let rect = self.spot_rect(l, from)?;
-        if let Some(to) = self.led(l, seat, i, dir) {
-            return Some(self.enter(l, to, seat, rect));
+        if let Some(to) = self.led(l, seat, from, rect, dir) {
+            return Some(to);
         }
         let aim = self.seats[seat].aim.filter(|a| a.0 == matches!(dir, Dir::Up | Dir::Down)).map(|a| a.1);
         if let Kind::Rows(r) = &t.items[i].node.kind {
@@ -2405,7 +2421,7 @@ impl Ui {
         self.now = now;
         let dt = (now - self.painted_at).clamp(0.0, 0.1) as f32;
         self.painted_at = now;
-        self.dt = dt;
+        self.dt = if self.rested { dt.min(1.0 / 60.0) } else { dt };
         if self.art.files.pass(now) {
             self.stir();
         }
@@ -2443,7 +2459,7 @@ impl Ui {
         let stirs = stirs || (dimmed - self.dimmed).abs() > 0.004;
         self.dimmed = if stirs { dimmed } else { self.dimmed };
         let moving = self.leaving.is_some() || self.layers.iter().any(|l| l.enter.is_some());
-        if changed || moving || stirs || self.moves || !self.notes.is_empty() || tip.is_some() || self.tipped {
+        if changed || moving || stirs || self.moves || !self.notes.is_empty() || tip != self.tipped {
             self.moves = false;
             self.compose(tip);
             changed = true;
@@ -2453,12 +2469,34 @@ impl Ui {
         }
         again |= moving || self.moves || self.art.files.busy() || !self.notes.is_empty() || self.tip_soon();
         self.fresh = false;
+        self.rested = !again;
         let next = match (again, self.lively && !self.calm) {
             (true, _) => 0.0,
             (_, true) => ((tick + 1) as f64 / scene::PICTURES - now).max(0.001),
             _ => f64::INFINITY,
         };
         Frame { list: &self.out, changed, again, next }
+    }
+
+    /// Seconds until `paint` has something new to show; 0: now. After `tick`,
+    /// for a program that draws only when it has to.
+    pub fn due(&self) -> f64 {
+        let seen = |l: usize| self.is_seen(l) && (!self.layers[l].painted || self.layers[l].again || self.layers[l].enter.is_some());
+        let near = if self.calm { 0.0 } else { f64::from(self.th.quick) } + 0.05;
+        let now = self.fresh
+            || self.moves
+            || self.leaving.is_some()
+            || !self.notes.is_empty()
+            || self.art.files.busy()
+            || (0..self.layers.len()).any(seen)
+            || self.seats.iter().any(|s| s.used && s.shown && self.now - s.since < near)
+            || (scene::dusk(self.hour) - self.dimmed).abs() > 0.004
+            || self.tip_soon();
+        match (now, self.lively && !self.calm) {
+            (true, _) => 0.0,
+            (_, true) => ((self.ticked + 1) as f64 / scene::PICTURES - self.now).max(0.0),
+            _ => f64::INFINITY,
+        }
     }
 
     /// Windows of a page move on.
@@ -2843,6 +2881,9 @@ impl Ui {
     }
 
     fn behind(&mut self, b: &Backdrop, alpha: f32, page: Option<usize>) {
+        if alpha <= 0.0 {
+            return;
+        }
         if let Backdrop::Scene(s) = b {
             return self.stage(s, alpha, page);
         }
@@ -2940,7 +2981,7 @@ impl Ui {
                 self.sprite(&d, d.at, tint, None);
             }
         }
-        self.tipped = tip.is_some();
+        self.tipped.clone_from(&tip);
         if let Some((text, r)) = tip {
             let gap = self.m.px(10.0);
             let node = column(vec![crate::node::text(&text)]).most(720.0, 0.0).plate(Plate::Bubble);

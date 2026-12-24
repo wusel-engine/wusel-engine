@@ -44,6 +44,8 @@
 //! | [`page`] | What a page offers. Written once, for all skins |
 //! | [`skin`] | How pages are arranged and move; the usual arrangement of every page |
 //! | [`theme`] | Colours, sizes, fonts, frames, sounds, as a struct and a text file |
+//! | [`scene`] | A page that is a picture, with places on it; a text file as well |
+//! | [`files`] | Large pictures, read when a page shows them |
 //! | [`node`] | The widgets, for skins and pages of their own kind |
 //! | [`ui`] | Pages on top of each other, focus of everybody, input, events |
 //! | [`draw`], [`render`] | The list of things to draw, and wgpu drawing it |
@@ -66,7 +68,44 @@
 //! * `go` and `motion`: how one page follows another. For flights of a camera
 //!   the program reads `Ui::flight`,
 //! * `fonts` and `pictures`: files and images by the names the theme uses. A
-//!   frame called `slip` may have `slip.focus`, `slip.chosen`, `slip.down`.
+//!   frame called `slip` may have `slip.focus`, `slip.chosen`, `slip.down`,
+//! * `files`: large pictures as WebP files. They are read in a thread, only
+//!   as fine as the window shows them, and freed when no page has them. With
+//!   a `hall.tiny`, a few dozen pixels wide, there is something of `hall` at
+//!   once; else the picture before stays until it is read. Frames of a theme,
+//!   signs and everything on a scene may be files, too.
+//!
+//! A page as a picture, with a board at each house, is a [`scene::Scene`]:
+//!
+//! ```
+//! use std::rc::Rc;
+//! use wusel_ui::{node::Node, page::Page, scene::Scene, screen::Room, skin::{self, Backdrop, Skin}, theme::Theme};
+//!
+//! struct Village(Theme, Rc<Scene>);
+//!
+//! impl Skin for Village {
+//!     fn theme(&self) -> &Theme {
+//!         &self.0
+//!     }
+//!     // what is behind it: pages in the same scene keep it
+//!     fn backdrop(&self, _: &Page) -> Backdrop {
+//!         Backdrop::Scene(self.1.clone())
+//!     }
+//!     // what stands on it; `None` if no layout suits the window: the usual
+//!     // arrangement comes, over the same picture
+//!     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+//!         match &*page.kind {
+//!             "start" => skin::scene(&self.1, page, room, &self.0, |item| skin::item_button(item, room)),
+//!             _ => None,
+//!         }
+//!     }
+//! }
+//! ```
+//!
+//! The scene says where boards stand, what lights up at which entry, what
+//! moves, where each direction leads and the roads a marker (`Theme::marker`,
+//! a settler or a lantern) walks. `Ui::hour` is the hour of the day: a scene
+//! with a second picture gets dark. `Scene::check` finds mistakes.
 //!
 //! `Ui::wear` puts on another skin at any time; pages, focus, typed text and
 //! places in lists stay.
@@ -76,6 +115,9 @@
 //! * Sizes are units: pixels of a screen 1080 high. Text never gets smaller
 //!   than its minimum; it wraps, then shrinks, then its window scrolls.
 //! * Nothing is reached by one kind of device alone.
+//! * What moves by itself does so [`scene::PICTURES`] times a second at most,
+//!   and not at all with `Ui::calm`. A program that draws only when it has to
+//!   asks `Ui::due`.
 //! * `Ui::problems` finds cut and covered texts, `Ui::unreachable` what a
 //!   stick cannot reach. New pages and skins belong into such a test for all
 //!   languages and sizes; see `tests/pages.rs`.

@@ -194,6 +194,11 @@ impl List {
         self.push(State { clip: Some(r), ..State::default() });
     }
 
+    /// There is mist: the wind moves it from picture to picture.
+    pub fn is_windy(&self) -> bool {
+        self.cmds.iter().any(|c| matches!(c, Cmd::Shape(s) if s.billow > 0.0))
+    }
+
     /// Everything of another list, after this.
     pub fn append(&mut self, o: &List) {
         let base = self.glyphs.len() as u32;
