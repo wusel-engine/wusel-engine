@@ -224,6 +224,7 @@ action-match-s3-patrol = Patrol, or work there
 action-match-s3-wounded = Only the wounded ones
 action-match-s3-keep-group = Make a new group
 action-match-s3-last-place = Back to the last place
+action-match-s3-next-place = Forward to the next place
 action-match-s3-bar = To the panel and back
 action-match-s3-louder = Louder
 action-match-s3-quieter = Quieter

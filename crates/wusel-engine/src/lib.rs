@@ -34,6 +34,7 @@ pub mod online;
 pub mod platform;
 pub mod input;
 mod hands;
+mod signals;
 pub mod keys;
 pub mod netui;
 pub mod notice;

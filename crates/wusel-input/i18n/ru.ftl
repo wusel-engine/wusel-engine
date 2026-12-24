@@ -224,6 +224,7 @@ action-match-s3-patrol = Патруль или работа там
 action-match-s3-wounded = Только раненые
 action-match-s3-keep-group = Создать новую группу
 action-match-s3-last-place = К прошлому месту
+action-match-s3-next-place = К следующему месту
 action-match-s3-bar = К панели и обратно
 action-match-s3-louder = Громче
 action-match-s3-quieter = Тише

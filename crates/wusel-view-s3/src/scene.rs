@@ -390,6 +390,8 @@ pub struct EffectView {
 pub struct Marks {
     /// Centre and radius of a work area.
     pub work_area: Option<(u16, u16, f32)>,
+    /// Work areas of many buildings at once: only their edges.
+    pub work_areas: Vec<(u16, u16, f32)>,
     /// Places where the chosen building fits, and how much digging it needs
     /// there: 0 nothing, 1 very much.
     pub construction: Vec<(u16, u16, f32)>,

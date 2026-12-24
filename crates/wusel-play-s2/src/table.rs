@@ -2,6 +2,8 @@
 
 //! The table: everybody at this screen, playing one match.
 
+mod signals;
+
 use crate::aid::{self, Military};
 use crate::answers::ClientInfo;
 use crate::doing::{Act, Now};
@@ -939,6 +941,9 @@ impl Table {
                 continue;
             }
             self.out.push(Out::Order { player, command });
+        }
+        if let Action::Build(_, kind) = action {
+            self.places[i].placed = Some(kind);
         }
         if let Action::BuildRoad(road) = action {
             let clock = self.shared.clock;

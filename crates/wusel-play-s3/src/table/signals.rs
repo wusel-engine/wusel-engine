@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What allies show each other. The client draws it on the land; here is where that is, the
+//! small maps and the lines of text.
+
+use super::Table;
+use crate::seat::Around;
+use crate::words::Words;
+use wusel_players::marks::Mark;
+use wusel_s3::geo::Pos;
+use wusel_s3::state::State;
+
+impl Table {
+    /// On the small maps of a seat from the next picture on.
+    pub fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
+        let viewer = self.places.get(seat).and_then(|p| self.shared.viewers.get_mut(p.me.viewer));
+        if let Some(v) = viewer {
+            v.minis.marks = marks;
+        }
+    }
+
+    /// Somebody shows this seat a place: a line, and the key for the last message leads there.
+    pub fn signal(&mut self, seat: usize, text: &str, at: (u16, u16)) {
+        let clock = self.shared.clock;
+        if let Some(p) = self.places.get_mut(seat) {
+            p.say(clock, None, Words::Plain(text.to_string()));
+            p.signal = Some(at);
+        }
+    }
+
+    /// Where a point is for a seat, in pixels of the land.
+    pub fn spot(&self, seat: usize, (x, y): (u16, u16)) -> Option<[f32; 2]> {
+        let place = self.places.get(seat)?;
+        let (x, y) = Pos::new(x.into(), y.into()).xy();
+        Some(place.land(&self.shared).heights().place(x, y))
+    }
+
+    /// The point at one of a seat's view (pixels of the window); none under the interface.
+    pub fn node_at(&self, state: &State, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
+        let at = [x - p.area.x as f32, y - p.area.y as f32];
+        if p.item_at(Around { shared: &self.shared, state, can_warp: false }, at).0 {
+            return None;
+        }
+        self.shared.viewers.get(p.me.viewer)?.eyes.pick(p.me.eye.to_land(at))
+    }
+
+    /// So many pixels of a seat's view are under the panel at the left.
+    pub fn covered(&self, seat: usize) -> u32 {
+        self.places.get(seat).map_or(0, |p| p.ui.panel_width())
+    }
+    /// Somebody plays here with their fingers.
+    pub fn touched(&self, seat: usize) -> bool {
+        self.places.get(seat).is_some_and(|p| p.touch)
+    }
+}

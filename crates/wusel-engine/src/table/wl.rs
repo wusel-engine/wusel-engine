@@ -6,15 +6,18 @@
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
 use crate::options::{on, value};
+use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::player_color;
+use wusel_gpu::WorldView;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, PadStyle, Places};
 use wusel_play_wl::table as play;
 use wusel_play_wl::{self as wl, Beside, Who};
+use wusel_players::marks::Mark;
 use wusel_sound::speaker::Settings as Levels;
 use wusel_sound::wl::{Speaker, Wanted, pieces};
 
@@ -95,6 +98,7 @@ impl Screen {
     fn translate(&mut self, out: wl::Out) -> Option<Out> {
         Some(match out {
             wl::Out::Order { player, order } => Out::Order(player, Order::Wl(order)),
+            wl::Out::Signal { player, what, at } => Out::Order(player, Order::Signal { signal: of_action(what)?, at: at.into() }),
             wl::Out::Say { seat, text, team } => {
                 if team {
                     // everybody would read it
@@ -157,6 +161,36 @@ impl Table for Screen {
 
     fn patient(&mut self) {
         self.table.patient(true);
+    }
+
+    fn spot(&self, seat: usize, at: (u16, u16)) -> Option<[f32; 2]> {
+        self.table.spot(seat, at)
+    }
+
+    fn views(&self) -> Vec<WorldView> {
+        self.table.views()
+    }
+
+    fn node_at(&self, _m: &Match, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
+        self.table.node_at(seat, x, y)
+    }
+
+    fn touched(&self, seat: usize) -> bool {
+        self.table.touched(seat)
+    }
+
+    fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
+        self.table.mark(seat, marks);
+    }
+
+    fn signal(&mut self, seat: usize, text: &str, at: (u16, u16)) {
+        self.table.signal(seat, text, at);
+    }
+
+    fn signal_sound(&mut self, kind: wusel_sound::signal::Kind) {
+        if let Some(speaker) = self.speaker.as_mut().filter(|_| may_sound()) {
+            speaker.signal(kind);
+        }
     }
 
     fn show_place(&mut self, x: u16, y: u16) {

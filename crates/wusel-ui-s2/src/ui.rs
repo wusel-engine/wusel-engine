@@ -396,6 +396,13 @@ impl Ui {
         }
     }
 
+    /// Closes this one if it is open.
+    pub fn shut(&mut self, window: Window) {
+        if let Some(i) = self.windows.iter().position(|w| w.window == window) {
+            self.close(i);
+        }
+    }
+
     pub fn close_all(&mut self) {
         while !self.windows.is_empty() {
             self.close(self.windows.len() - 1);

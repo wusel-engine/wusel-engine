@@ -204,6 +204,11 @@ pub struct Home {
 /// of `wusel-menu`, too.
 fn say() -> Say {
     Rc::new(|key, with| {
+        if let Some(who) = key.strip_prefix("opt-signals-of-") {
+            let (n, text) = who.strip_suffix("-desc").map_or((who, "signals-of"), |n| (n, "signals-of-desc"));
+            let who = crate::signals::person(&format!("{}{n}", crate::signals::SWITCH))?;
+            return Some(crate::tr::format(text, &[("who", who.as_str().into())]));
+        }
         let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
         let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
         let key = form.as_deref().unwrap_or(key);

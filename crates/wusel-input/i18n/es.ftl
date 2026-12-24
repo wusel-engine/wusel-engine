@@ -224,6 +224,7 @@ action-match-s3-patrol = Patrullar o trabajar allí
 action-match-s3-wounded = Solo los heridos
 action-match-s3-keep-group = Formar un grupo nuevo
 action-match-s3-last-place = Volver al último lugar
+action-match-s3-next-place = Ir al lugar siguiente
 action-match-s3-bar = Al panel y de vuelta
 action-match-s3-louder = Más alto
 action-match-s3-quieter = Más bajo

@@ -10,12 +10,13 @@ use crate::options::{Drag, PadStyle, Places};
 use crate::out::Out;
 use crate::shared::{Shared, Viewpoint};
 use std::collections::{HashMap, VecDeque};
+use wusel_formats_s2::content::Building;
 use wusel_input::action::{Action as Do, Context};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s2::State;
 use wusel_s2::arena::ObjId;
-use wusel_ui_s2::game::{Action, Game, Point, Road};
+use wusel_ui_s2::game::{Action, Game, Inside, Point, Road};
 use wusel_ui_s2::input::{Button, Event, Key, Way};
 use wusel_ui_s2::item::{Act, Item, Kind, row_height};
 use wusel_ui_s2::window::Window;
@@ -106,6 +107,10 @@ pub struct Place {
     chosen: Option<Point>,
     /// To be done by the table, in this order.
     pub todo: Vec<Action>,
+    /// The place somebody has shown last, until they went there.
+    pub signal: Option<(u16, u16)>,
+    /// The building that was placed last.
+    pub placed: Option<Building>,
     pub out: Vec<Out>,
     /// Where the system's pointer should be.
     pub warp: Option<(f32, f32)>,
@@ -165,6 +170,8 @@ impl Place {
             held: None,
             chosen: None,
             todo: Vec::new(),
+            signal: None,
+            placed: None,
             out: Vec::new(),
             warp: None,
             pages: VecDeque::new(),
@@ -450,6 +457,25 @@ impl Place {
                 self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::Ping | Do::PingAttack | Do::PingDefend if down => {
+                if let Some(player) = self.seat.player.filter(|_| !self.over_window(a)) {
+                    let Point { x, y } = self.node(a.shared);
+                    self.out.push(Out::Signal { player, what: input.action, at: (x, y) });
+                }
+            }
+            Do::NextOfKind | Do::PreviousOfKind if down => self.next_house(a, input.action == Do::PreviousOfKind),
+            Do::StopWork | Do::StopWorkOfKind if down => self.stop_work(a, input.action == Do::StopWorkOfKind),
+            Do::RepeatBuilding if down => {
+                if let Some(kind) = self.placed.filter(|_| self.seat.player.is_some() && !self.over_window(a)) {
+                    self.todo.push(Action::Build(self.node(a.shared), kind));
+                }
+            }
+            Do::LastMessage if down => {
+                let last = self.seat.player.and_then(|p| a.shared.desks.get(usize::from(p))).and_then(|d| d.letters.last_place());
+                if let Some(at) = self.signal.take().or(last) {
+                    self.eye.jump(&a.shared.viewers[self.viewer].eyes.scene.land, at);
+                }
+            }
             Do::SwitchLook if down => {
                 if a.shared.options.ui.look_switch {
                     self.out.push(Out::SwitchLook);
@@ -475,6 +501,49 @@ impl Place {
             }
             _ => {}
         }
+    }
+
+    /// The building whose window is open.
+    fn open_house(&self) -> Option<Point> {
+        self.ui.windows().iter().rev().find_map(|w| if let Window::House(p) = w { Some(*p) } else { None })
+    }
+
+    /// All buildings of the kind of the one there, which comes first, in the order in which
+    /// its window goes on to the next.
+    fn alike(game: &dyn Game, at: Point) -> Vec<Point> {
+        let mut all = vec![at];
+        while let Some(next) = all.last().and_then(|p| game.next_house(*p)).filter(|p| !all.contains(p)) {
+            all.push(next);
+        }
+        all
+    }
+
+    /// From the open window of a building to that of another one of its kind.
+    fn next_house(&mut self, a: Around, back: bool) {
+        let Some(at) = self.open_house() else { return };
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let all = Self::alike(&game, at);
+        let next = if back { all.last() } else { all.get(1) };
+        if let Some(&next) = next.filter(|p| **p != at) {
+            self.ui.shut(Window::House(at));
+            self.ui.open(&game, Window::House(next));
+            self.todo.push(Action::GoTo(next));
+            self.focus = true;
+        }
+    }
+
+    /// The building whose window is open stops or goes on, or all of its kind do the same.
+    fn stop_work(&mut self, a: Around, all: bool) {
+        let Some(at) = self.open_house().filter(|_| self.seat.player.is_some()) else { return };
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let stopped = |at: Point| match game.house(at)?.inside {
+            Inside::Work(w) => Some(w.stopped),
+            _ => None,
+        };
+        let Some(now) = stopped(at) else { return };
+        let all = if all { Self::alike(&game, at) } else { vec![at] };
+        let all: Vec<Point> = all.into_iter().filter(|p| stopped(*p) == Some(now)).collect();
+        self.todo.extend(all.into_iter().map(|at| Action::Production { at, stopped: !now }));
     }
 
     fn open(&mut self, a: Around, window: Window) {
@@ -572,9 +641,14 @@ impl Place {
 
     /// Is the pointer over one of the windows?
     pub fn over_window(&self, a: Around) -> bool {
+        self.has_window_at(a, self.local())
+    }
+
+    /// The same for another point of the view.
+    pub fn has_window_at(&self, a: Around, at: [f32; 2]) -> bool {
         let game = a.shared.answers(a.state, self.viewpoint(a.shared));
         let scale = self.ui.scale() as f32;
-        let [x, y] = self.local().map(|v| (v / scale) as i32);
+        let [x, y] = at.map(|v| (v / scale) as i32);
         self.ui.shown(&game).iter().any(|w| w.at.contains(x, y))
     }
 

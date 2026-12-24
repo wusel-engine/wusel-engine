@@ -29,6 +29,7 @@ pub enum Own {
     /// The selected ones become the first group that is free.
     KeepGroup,
     LastPlace,
+    NextPlace,
     /// To the panel, and back to the map.
     Bar,
     Louder,
@@ -42,7 +43,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 27] = [
+const OWN: [(Own, &str, &str, Use); 28] = [
     (Own::SelectKind, "s3_select_kind", "Select all of a kind", Use::Hold),
     (Own::SelectNear, "s3_select_near", "Select everybody nearby", Use::Hold),
     (Own::Straight, "s3_straight", "Go there without fighting", Use::Press),
@@ -50,6 +51,7 @@ const OWN: [(Own, &str, &str, Use); 27] = [
     (Own::Wounded, "s3_wounded", "Only the wounded ones", Use::Press),
     (Own::KeepGroup, "s3_keep_group", "Make a new group", Use::Press),
     (Own::LastPlace, "s3_last_place", "Back to the last place", Use::Press),
+    (Own::NextPlace, "s3_next_place", "Forward to the next place", Use::Press),
     (Own::Bar, "s3_bar", "To the panel and back", Use::Press),
     (Own::Louder, "s3_louder", "Louder", Use::Press),
     (Own::Quieter, "s3_quieter", "Quieter", Use::Press),
@@ -116,6 +118,7 @@ const TABLE: &[Line] = {
         (A(SelectSoldiers), "", "Ctrl+'a'", None, "PadLeftBumper", ""),
         (O(Own::Wounded), "Tab", "", None, "PadRightTrigger+PadLeftBumper", ""),
         (A(NextOfKind), "", "'n'", None, "PadRightBumper", ""),
+        (A(PreviousOfKind), "", "Shift+'n'", None, "", ""),
         (A(NextGroup), "", "", None, "PadRight", ""),
         (A(PreviousGroup), "", "", None, "PadLeft", ""),
         (O(Own::KeepGroup), "", "'g'", None, "PadRightTrigger+PadRight", ""),
@@ -124,10 +127,18 @@ const TABLE: &[Line] = {
         (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),
+        // (they do nothing without their option)
+        (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
+        (A(PingAttack), "", "Ctrl+'j'", None, "PadLeftTrigger+PadLeftStick", ""),
+        (A(PingDefend), "", "Shift+'j'", None, "PadLeftTrigger+PadRightStick", ""),
         (A(GoHome), "", "Home", None, "PadDown", ""),
         (O(Own::LastPlace), "", "'b'", None, "PadRightTrigger+PadDown", ""),
+        (O(Own::NextPlace), "", "Shift+'b'", None, "", ""),
         (A(WorkArea), "", "'k'", None, "PadRightTrigger+PadUp", ""),
+        (A(AllWorkAreas), "", "Shift+'k'", None, "", ""),
         (A(StopWork), "", "'o'", None, "", ""),
+        (A(StopWorkOfKind), "", "Shift+'o'", None, "", ""),
+        (A(RepeatBuilding), "", "'u'", None, "", ""),
         (A(Demolish), "", "Delete", None, "", ""),
         (A(Pause), "'p'", "Pause", None, "PadLeftTrigger+PadMenu", ""),
         (A(Faster), "", "Ctrl+NumpadAdd, Ctrl+'+'", None, "PadLeftTrigger+PadUp", ""),

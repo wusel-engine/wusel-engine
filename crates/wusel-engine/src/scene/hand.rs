@@ -508,6 +508,10 @@ impl Scene {
             }
             Action::Halt => self.stop_vehicles(),
             Action::SwitchLook if crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
+            Action::Ping | Action::PingAttack | Action::PingDefend => {
+                let at = self.cursor;
+                return done(crate::signals::of_action(action).is_some_and(|s| self.give_signal(s, at)));
+            }
             Action::LastMessage => return event(self.ui.newest_message()),
             Action::SelectSoldiers => return done(self.select_soldiers()),
             Action::NextOfKind => return done(self.next_of_kind(false)),

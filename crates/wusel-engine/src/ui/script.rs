@@ -89,6 +89,13 @@ impl Ui {
         self.push_msg(text, pos, if error { 168 } else { 165 }, false, false);
     }
 
+    /// A player shows a place: the key for the last message leads there.
+    pub fn push_signal(&mut self, text: String, at: Pos, from: u8) {
+        self.script.messages.retain(|m| m.text != text);
+        let icon = 505 + self.worn.drawn(from.saturating_sub(1)) as u16;
+        self.push_msg(text, Some(at), icon, false, false);
+    }
+
     /// How something is now: said anew, also if it was so before.
     pub fn push_state(&mut self, text: String) {
         self.script.messages.retain(|m| m.text != text);

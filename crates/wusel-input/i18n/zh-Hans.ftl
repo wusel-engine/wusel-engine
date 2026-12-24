@@ -224,6 +224,7 @@ action-match-s3-patrol = 巡逻或在那里工作
 action-match-s3-wounded = 仅选伤员
 action-match-s3-keep-group = 编成新队伍
 action-match-s3-last-place = 回到上一个地点
+action-match-s3-next-place = 前往下一个地点
 action-match-s3-bar = 切换到面板或返回
 action-match-s3-louder = 提高音量
 action-match-s3-quieter = 降低音量

@@ -20,6 +20,7 @@ use wusel_match::{GameId, Match};
 
 mod extra;
 pub mod hand;
+mod signals;
 pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
@@ -801,6 +802,7 @@ pub struct Scene {
     /// Fog of war, missiles, angels, unit selection.
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
+    signs: signals::Signs,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -983,7 +985,7 @@ impl Scene {
         if !self.touch_ui {
             return false;
         }
-        if self.replay_click(x, y) {
+        if self.replay_click(x, y) || self.signal_tap(x, y) {
             return true;
         }
         if !crate::options::on("touch_buttons") {
@@ -1105,6 +1107,7 @@ impl Scene {
             minimap_mask: 7,
             mil,
             hand: Default::default(),
+            signs: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -2990,9 +2993,12 @@ impl Scene {
             }
         }
         self.tower_numbers(gpu, w, h);
+        self.look_for_signals();
+        self.draw_signals(gpu, (w, h));
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
+        self.mark_signals();
         crate::fps::lap(4);
         self.ui.draw(
             &gpu.device,
@@ -3036,6 +3042,7 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
+        self.draw_signal_button((w, h));
         if self.touch_ui && crate::options::on("touch_buttons") {
             // touch buttons: 1:1 zoom, pan / select mode
             let white = self.white(gpu);

@@ -153,6 +153,8 @@ fn shared_or_personal() {
         "building_places",
         // the colours say the same
         "player_numbers",
+        // allies could tell each other in the chat
+        "signals",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",

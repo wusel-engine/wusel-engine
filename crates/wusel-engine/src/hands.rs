@@ -162,6 +162,8 @@ fn press(r: &mut Running) -> bool {
     let Some(sc) = r.scene.as_mut() else { return true };
     if sc.replay_click(cx, cy) {
         r.window.request_redraw();
+    } else if sc.signal_chosen(cx, cy) {
+        // (with the button for fingers)
     } else if sc.minimap_click(cx, cy) {
         // the view moved
     } else if sc.ui.covers(cx, cy) {
