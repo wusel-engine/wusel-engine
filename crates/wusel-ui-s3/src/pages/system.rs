@@ -126,7 +126,8 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.all_settings || cx.touch && cx.options.touch_settings {
         all.push((cx.word(Word::AllSettings), Act::Game(Action::AllSettings), false));
     }
-    if cx.options.chains {
+    // (on a small screen everything is on one page only without it, and the help leads there)
+    if cx.options.chains && !(cx.small && cx.options.help) {
         all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
     }
     // (there is a key for it, too)
