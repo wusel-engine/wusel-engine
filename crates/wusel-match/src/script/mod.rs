@@ -234,7 +234,7 @@ impl One {
     /// What is not saved, or has another number in this version.
     fn wake_up(&mut self) {
         self.lua.set_memory(self.memory);
-        self.lua.set_most(lines::MEMORY);
+        self.lua.set_most(if self.own.kind == Kind::Map { lines::MEMORY } else { lines::MEMORY_OF_A_MODE });
         let number = |name: &str| api::natives().iter().position(|n| n.name == name).map(|n| n as u32);
         self.lua.renumber(|name| Some(number(name).unwrap_or(u32::MAX)));
         self.natives = (0u32..).zip(api::natives()).map(|(i, n)| self.lua.add(&n.name, i)).collect();

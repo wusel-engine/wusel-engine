@@ -400,7 +400,7 @@ impl Desk<'_> {
             return land.get(usize::from(p) - 1).copied().unwrap_or(0);
         }
         if let Some(a) = area.filter(|_| what.land) {
-            lua.charge(u64::from(a.radius).pow(2) / 2);
+            lua.charge(u64::from(a.radius).pow(2) * 3);
         }
         lua.charge(self.m.steps_through(p));
         self.m.count(p, what, area)

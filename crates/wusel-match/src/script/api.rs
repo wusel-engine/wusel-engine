@@ -427,7 +427,7 @@ rows! {
         });
         "holder" ("") Other "The team that owns more than half of its land, or nil." "print(area(player(1).start, 9):holder() == player(1).team)" Do(|d, lua, me, _| {
             let area = area_of(me);
-            lua.charge(u64::from(area.radius).pow(2) / 2);
+            lua.charge(u64::from(area.radius).pow(2) * 3);
             Ok(vec![d.shared.holder(d.m, area).map_or(Value::Nil, |t| object((class::TEAM, t.into())))])
         });
     }

@@ -448,10 +448,13 @@ fn rep(lua: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
 
 /// `pattern::find` as part of the script's work.
 fn search(lua: &mut Lua, s: &[u8], p: &[u8], at: usize) -> Result<Option<Match>> {
-    const WORK: usize = 20_000_000;
-    let mut left = WORK;
-    let m = pattern::find(s, p, at, &mut left).map_err(Error::new)?;
-    lua.spend(WORK - left)?;
+    // (enough for a long text; only a pattern that tries out everything needs more, and nobody can
+    // interrupt it)
+    let most = 500_000 + 20 * s.len();
+    let mut left = most;
+    let m = pattern::find(s, p, at, &mut left);
+    lua.spend(most - left)?;
+    let m = m.map_err(Error::new)?;
     Ok(m)
 }
 

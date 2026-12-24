@@ -17,8 +17,10 @@ use wusel_lua::{Error, Lua, Table, Value, Went};
 pub const STEPS: u64 = 200_000;
 /// Steps of a line that never waits: longer than that is a mistake.
 pub const WITHOUT_WAITING: u64 = 5_000_000;
-/// Bytes of a script.
-pub const MEMORY: u64 = 16 << 20;
+/// Bytes of the map's script, and of a mode. All of it is in every savegame and in the sums that
+/// machines compare.
+pub const MEMORY: u64 = 8 << 20;
+pub const MEMORY_OF_A_MODE: u64 = 2 << 20;
 /// What a script has not heard of yet.
 const MOST_NEWS: usize = 10_000;
 /// Errors until a handler is switched off.
@@ -55,13 +57,23 @@ impl Scripts {
         // everybody gets the same share, and what others leave
         let steps = STEPS.saturating_sub(shared.debt);
         shared.debt = shared.debt.saturating_sub(STEPS);
-        let share = steps / all.len().max(1) as u64;
+        let count = all.len().max(1);
+        let share = steps / count as u64;
         let mut used = 0;
-        for most in [Some(share), None] {
-            for one in all.iter_mut() {
-                let most = most.unwrap_or(steps.saturating_sub(used));
-                used += one.run(m, shared, &mut common, now, most);
+        let first = usize::from(shared.first);
+        'rounds: for most in [share, STEPS] {
+            for i in (0..all.len()).map(|i| (first + i) % count) {
+                let left = steps.saturating_sub(used);
+                if left == 0 {
+                    // (somebody did a lot in one go: the next one begins when that is paid for)
+                    if most == share {
+                        shared.first = i as u8;
+                    }
+                    break 'rounds;
+                }
+                used += all[i].run(m, shared, &mut common, now, most.min(left));
             }
+            shared.first = 0;
         }
         shared.debt += used.saturating_sub(steps);
         // what they did themselves is news of the next tick

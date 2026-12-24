@@ -305,6 +305,8 @@ pub(super) struct Shared {
     pub made: Vec<Handle>,
     /// Steps more than there were for the last ticks.
     pub debt: u64,
+    /// The script that begins in the next tick, if there were no steps left for it.
+    pub first: u8,
     /// The last second that was looked at.
     pub second: u64,
     /// The end of the match was reported.
@@ -334,6 +336,11 @@ pub enum Note {
 impl Scripts {
     pub fn all(&self) -> impl Iterator<Item = &Own> {
         self.all.iter().map(|s| &s.own)
+    }
+
+    /// Steps of the last ticks beyond what there is for one: they are missing in the next ones.
+    pub fn debt(&self) -> u64 {
+        self.shared.debt
     }
 
     /// The players of each team, as at the beginning.
