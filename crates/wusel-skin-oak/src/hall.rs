@@ -670,7 +670,10 @@ impl<'a> Maker<'a> {
                 Body::Explain(n) => {
                     // next to what it is about
                     let to = if set && !single { &mut right } else { &mut left };
-                    to.push(piece(explain(*n).pad(INSET, 0.0), *n as f32 * 37.0, 0.0, 8));
+                    let (n, h) = (explain(*n).pad(INSET, 0.0), *n as f32 * 37.0);
+                    // a batten lies between the lines and what is told about one
+                    let split = set && !single && s.h > 700.0;
+                    to.push(if split { piece(column(vec![batten(), n]).gap(4.0), h + 30.0, 0.0, 8) } else { piece(n, h, 0.0, 8) });
                 }
                 Body::Party(party) => {
                     let w = s.inner(if single { s.w } else { wl });

@@ -156,6 +156,11 @@ pub fn full(pic: impl Into<Pic>) -> Node {
     picture(pic, 1.0, 1.0).fill()
 }
 
+/// A thin timber across a board, from one side to the other.
+pub fn batten() -> Node {
+    full("oak.shelf").height(Len::Units(26.0)).wide()
+}
+
 /// All of a picture, never cut.
 pub fn whole(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
     let mut n = picture(pic, w, h);
@@ -306,14 +311,16 @@ pub fn line(i: &Item, chosen: bool, w: f32) -> Node {
 /// to know stands elsewhere.
 pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
     let mut over = Vec::new();
+    // (it ends below the timber of its frame)
+    let inside = |n: Node| column(vec![n]).pad(5.0, 5.0).fill();
     match i.pic {
         // what is not open yet is still dark
         Some(p) if i.sign == Some(Sign::Lock) || i.locked => {
-            over.push(full("oak.dark"));
-            over.push(full(p).tone(Tone::Is([255, 255, 255, 90])));
+            over.push(inside(full("oak.dark")));
+            over.push(inside(full(p).tone(Tone::Is([255, 255, 255, 90]))));
         }
-        Some(p) => over.push(full(p)),
-        None => over.push(full("oak.dark")),
+        Some(p) => over.push(inside(full(p))),
+        None => over.push(inside(full("oak.dark"))),
     }
     over.push(decor(Plate::Field));
     if !i.badge.is_empty() {

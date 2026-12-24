@@ -142,6 +142,8 @@ fn long() -> &'static HashMap<Pic, (f32, f32)> {
 /// Over the running match behind the boards: by day, and in the evening.
 const DAY: Color = [18, 20, 8, 96];
 const NIGHT: Color = [10, 10, 34, 124];
+/// So much more behind boards full of words: there the land is calm.
+const CALM: u8 = 64;
 
 fn works() -> &'static HashMap<Pic, Work> {
     static ALL: OnceLock<HashMap<Pic, Work>> = OnceLock::new();
@@ -229,7 +231,10 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
     // nobody works on the land where there are beams
     let beams = [id("oak.beam"), id("oak.post")];
     if late > 0.0 || list.cmds.iter().any(|c| matches!(c, Cmd::Picture { pic, .. } if beams.contains(pic))) {
-        let dark = mixed(DAY, NIGHT, late);
+        let mut dark = mixed(DAY, NIGHT, late);
+        if list.cmds.iter().any(|c| matches!(c, Cmd::Picture { pic, .. } if *pic == id("oak.frame"))) {
+            dark[3] += CALM;
+        }
         list.cmds.insert(0, Cmd::Shape(Shape { at: Rect::new(-64.0, -64.0, 16000.0, 16000.0), fill: dark, fill2: dark, ..Shape::default() }));
     }
     let (mut next, works) = (f64::INFINITY, works());
@@ -429,6 +434,11 @@ mod tests {
         l.hour = 12.0;
         go_on(&mut l, 0.0, true);
         assert!(matches!(l.cmds[..], [Cmd::Shape(Shape { fill: DAY, .. }), Cmd::Picture { tint: WHITE, .. }]));
+        let mut b = List { hour: 12.0, ..List::default() };
+        b.picture(id("oak.beam"), Rect::new(0.0, 0.0, 800.0, 100.0), 0.0, WHITE);
+        b.picture(id("oak.frame"), Rect::new(0.0, 100.0, 800.0, 600.0), 0.0, WHITE);
+        go_on(&mut b, 0.0, true);
+        assert!(matches!(b.cmds[0], Cmd::Shape(Shape { fill, .. }) if fill[3] == DAY[3] + CALM));
         l.cmds.remove(0);
         l.hour = 22.0;
         go_on(&mut l, 0.0, true);
