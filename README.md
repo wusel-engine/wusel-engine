@@ -120,6 +120,9 @@ These are plain links: nobody pays us for them.
   everybody looks where they like, and points at what the others should see.
   A bar in the style of the game has a line of time you can pull, with marks where
   people fought and lost houses, and shows the match as any of the players saw it.
+- **Turn back a match** that you play alone, in every game: by a step, a second, a minute
+  or to any place on the bar, and give your next order there. The other way is kept until
+  you leave, so you can go and see which one was better. (No achievements after that.)
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
