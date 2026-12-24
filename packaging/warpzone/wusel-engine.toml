@@ -4,17 +4,23 @@ id = "wusel-engine"
 name = "Wusel Engine"
 # (one game: the one whose files the launcher looks for)
 plays = "The Settlers IV"
-tagline = "The Settlers IV with all add-ons on a new open-source engine, and The Settlers I to III and Widelands with it — native on Linux, Windows, macOS and Android, multiplayer over Warpzone."
+tagline = "The Settlers I to IV in one new open-source engine: each like the original or with modern comfort, alone or together, and freely mixed. Native on Linux, Windows, macOS and Android."
 description = """
-Wusel Engine plays The Settlers IV from your own copy of the game: the economy, all tribes, the military, the campaigns and the add-on missions, with saves — natively on Linux, Windows and macOS, no Wine needed, and on Android phones and tablets (preview). Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
+Wusel Engine has one goal: The Settlers I, II, III and IV in one modern open-source engine, each as you remember it, and more comfortable where you want that. You play with your own copies of the games.
 
-If you also own The Settlers II or III or the first Settlers, the engine finds and plays them, too: The Settlers II with free games and all its campaigns, the other two playable and still young. So is Widelands, whose free data can be downloaded in the game.
+What you can play today: The Settlers IV with all tribes, campaigns, add-ons and multiplayer. The Settlers II with free games and all its campaigns. The Settlers III and the first Settlers are playable and still growing.
 
-Every game comes with three presets: Vanilla as the original, Vanilla+ with obvious conveniences and Recommended. Or mix them: Settlers II with the buildings of Settlers IV, or both on one map against each other, each with its own economy. With a map editor, a map generator, many computer players, and an editor to build your own.
+You decide how close to the original it is. Vanilla plays like the original, Vanilla+ adds obvious conveniences and bug fixes, Recommended goes a little further, and every single change can be switched on or off.
 
-Multiplayer runs over Warpzone: public games in the room list, private code rooms, a ranked 1 vs 1 ladder and map mods, with reconnect, host migration and automatic repair when a game gets out of sync. Friends: see who plays, host games for your friends only and join theirs from the menu. Every game is recorded as a replay you can watch again or play on from any moment; running games can be watched as a spectator, and 14 achievements wait to be earned. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms.
+Or mix the games: tribes of The Settlers II, III and IV against each other on one map, each with its own economy, or one game with the graphics of another. A map editor, a map generator, many computer players and an editor to build your own are part of it.
 
-Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, or the Gold Edition from GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition)."""
+Play together: public games in the room list, private rooms with a code, a ranked 1 vs 1 ladder, games for friends only, up to twelve players at one screen. A match goes on when somebody loses the connection or the host leaves. Every match is recorded, to watch it again or to play on from any moment.
+
+It runs natively, without Wine, on Linux, Windows and macOS and as a preview on Android phones and tablets, with mouse, keyboard, touch or controller. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms. The free game Widelands can be played with the same engine, too.
+
+Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
+
+Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, or the Gold Edition from GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); your other Settlers games are found by themselves or chosen in the menu."""
 accent = "#b45309"
 motif = "castle"
 tier = 3
@@ -178,7 +184,8 @@ spectators = true
 replay_resume = true
 translations = ["en", "de", "fr", "es", "zh-Hans", "ru"]
 bot_training = "n/a"
-unsupported_reason = { online_native = "The original plays only by exact simulation lockstep (and the History Edition only over Ubisoft's services); a clean-room engine cannot stay in sync with it.", leaderboards = "Rankings come from the 1 vs 1 ladder.", bot_training = "Training bots is out of reach for a full RTS AI." }
+platforms_equal = true
+unsupported_reason = { online_native = "Online you play with everybody who has Wusel Engine, not with players of the original program." }
 
 [[data]]
 id = "game"

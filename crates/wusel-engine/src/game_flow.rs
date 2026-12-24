@@ -41,6 +41,7 @@ pub struct Flow {
     out: bool,
     /// Tick of the next autosave.
     next_autosave: Option<u32>,
+    pub(crate) cheats: crate::cheats::Seen,
 }
 
 impl GameInfo {
@@ -136,7 +137,8 @@ impl Scene {
             self.script_output(out);
         }
         self.check_end();
-        if !self.session.is_replay() && !self.hold && !self.frozen {
+        self.follow_cheats();
+        if self.counts() && !self.hold && !self.frozen {
             let new = crate::platform::get().progress(self);
             self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
         }
@@ -149,6 +151,9 @@ impl Scene {
     /// A carrier the player had made into a specialist (geologist, pioneer,
     /// thief, …) is selected once he has his tool, like in the original.
     fn select_new_specialists(&mut self) {
+        if self.looked.is_some() {
+            return;
+        }
         use wusel_game::entity::{Activity, Kind};
         let player = self.player;
         let g = self.session.game();
@@ -222,7 +227,7 @@ impl Scene {
             }
             ScriptOutput::Clock(s) => self.ui.script.clock = Some(s),
             ScriptOutput::PlayerLost(p) => {
-                if p != self.player {
+                if p != self.own_player() {
                     let t = self
                         .ui
                         .text_named("GUI_SYS_PLAYER_DESTROYED")
@@ -231,7 +236,7 @@ impl Scene {
                 }
             }
             ScriptOutput::TeamWon { team, win, lose } => {
-                let me = self.game().alliance(self.player);
+                let me = self.game().alliance(self.own_player());
                 let won = team != 0 && team == me;
                 self.end(won, if won { win } else { lose });
             }
@@ -276,13 +281,15 @@ impl Scene {
             }
             ScriptOutput::SelectNextBuilding(t) => self.select_next_building(t),
             ScriptOutput::RevealMap(on) => {
-                if let Some(f) = self.mil.fog.as_mut() {
+                if let Some(f) = self.own_mil().fog.as_mut() {
                     f.set_reveal(on);
                 }
             }
             ScriptOutput::ResetFog => {
-                if self.mil.fog.is_some() {
-                    self.mil.fog = Some(wusel_game::fog::Fog::new(self.session.game(), self.player));
+                if self.own_mil().fog.is_some() {
+                    let fog = wusel_game::fog::Fog::new(self.session.game(), self.own_player());
+                    self.own_mil().fog = Some(fog);
+                    self.flow.cheats.sight = false;
                 }
             }
             ScriptOutput::Exit => self.flow.exit = true,
@@ -333,9 +340,9 @@ impl Scene {
         };
         self.ui.script.banner = Some(text);
         self.audio.gui_sound(4);
-        if won && !self.session.is_replay() {
+        if won && self.counts() {
             let g = self.session.game();
-            let me = self.player;
+            let me = self.own_player();
             let foes: Vec<u8> = (1..=g.players.len() as u8).filter(|&p| g.alliance(p) != g.alliance(me)).collect();
             let win = crate::platform::Win {
                 campaign: self.flow.info.campaign.map(|(c, i)| {
@@ -371,7 +378,7 @@ impl Scene {
         if g.script.setup.mode == 5 {
             return;
         }
-        let me = self.player;
+        let me = self.own_player();
         let m = self.session.running();
         let r = match g.winner() {
             Some(team) => Some(team != 0 && team == g.alliance(me)),

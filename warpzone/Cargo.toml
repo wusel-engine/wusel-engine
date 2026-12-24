@@ -15,6 +15,7 @@ name = "wusel-engine-wz"
 path = "src/main.rs"
 
 [dependencies]
+wusel-files = { path = "../crates/wusel-files" }
 anyhow.workspace = true
 bincode = "1"
 log.workspace = true

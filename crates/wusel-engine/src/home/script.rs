@@ -28,9 +28,10 @@
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
-//! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+N`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
+//! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
+//! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
@@ -316,6 +317,21 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     "" => ensure!(bar.press(v, first), "nothing on the bar is called {first}"),
                     seconds => v.go_to(seconds.parse()?),
                 }
+            }
+            "write" | "say" => {
+                let on = played.as_mut().context("no match was played")?;
+                match on {
+                    On::Scene(s) if what == "write" => {
+                        s.scene.net.open_chat(&s.scene.session);
+                        s.scene.net.input = s.scene.net.input.take().map(|_| rest.into());
+                    }
+                    On::Scene(s) => {
+                        s.scene.net.input = None;
+                        s.scene.session.say(rest);
+                    }
+                    On::Table(_) => bail!("only in Settlers IV"),
+                }
+                on.go(0.1, size);
             }
             "go" | "run" => {
                 let on = played.as_mut().context("no match was played")?;

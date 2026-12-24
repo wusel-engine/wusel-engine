@@ -7,24 +7,30 @@ use super::{Scene, landscape};
 use crate::session::Session;
 
 impl Scene {
+    /// The view that the replay asks for, if it has changed.
+    pub(crate) fn follow_view(&mut self) {
+        let Session::Replay(v) = &self.session else { return };
+        let (view, open) = (v.views.get(self.place).copied().unwrap_or(0), v.open && self.place == 0);
+        if (view, open) == (self.shown_view, self.shown_open) {
+            return;
+        }
+        let camera = v.with(self.place).map(|_| self.camera);
+        self.shown_open = open;
+        self.set_view(view);
+        // (whoever looks along with somebody is on the way there)
+        self.camera = camera.unwrap_or(self.camera);
+        if let Session::Replay(v) = &mut self.session {
+            v.forget(self.place);
+        }
+    }
+
     /// Before a picture. `place`: which of the people at this screen has the view; `below`: so far
     /// down the bar of the replay reaches into it, in its pixels; `dt`: seconds since the last one.
     pub fn look_along(&mut self, place: usize, below: f32, dt: f32) {
         (self.place, self.below) = (place, below);
         let Session::Replay(v) = &mut self.session else { return };
         let goal = v.goal(place);
-        let along = v.with(place).is_some();
-        let view = v.views.get(place).copied().unwrap_or(0);
-        if view != self.shown_view {
-            let camera = self.camera;
-            self.set_view(view);
-            if along {
-                self.camera = camera;
-            }
-            if let Session::Replay(v) = &mut self.session {
-                v.forget(place);
-            }
-        }
+        self.follow_view();
         let screen = self.ui.screen;
         let left = self.open_land(screen)[0];
         let (w, h) = (screen.0 as f32, screen.1 as f32);

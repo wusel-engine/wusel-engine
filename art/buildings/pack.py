@@ -10,6 +10,7 @@ import os
 import re
 import sys
 from PIL import Image
+import places3
 import places4
 
 HOME = os.path.dirname(os.path.abspath(__file__))
@@ -61,6 +62,8 @@ BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker
               ("sulfur_roman", "SulfurMine", "S3Romans"), ("sulfur_egypt", "SulfurMine", "S3Egyptians")]
 BUILDINGS += [("gems_roman", "GemsMine", "S3Romans"), ("gems_asian", "GemsMine", "S3Asians"), ("lab_roman", "Laboratory", "S3Romans"),
               ("lab_egypt", "Laboratory", "S3Egyptians"), ("lab_asian", "Laboratory", "S3Asians"), ("hunter_asian", "Hunter", "S3Asians")]
+BUILDINGS += [(f"{name}_{who}", kind, manner) for name, kind in (("head", "Headquarters"), ("guard", "GuardHut"), ("cata", "Catapult"))
+              for who, manner in zip(("roman", "egypt", "asian", "amazon"), PEOPLES.values())]
 BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
 KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"] + [k for k in VIKING2.values() if k != "Charburner"]
 KINDS += ["Vineyard", "Winery", "SheepFarm", "Stonemason", "Colosseum", "Outpost", "Barrier"]
@@ -187,6 +190,14 @@ def cut(src, name):
         about = dict(door_y=0, yard=dict(zip(("flag", "door", "goods"), spots)))
         if len(spots) > 3:
             about["smoke"] = [0, *spots[3]]
+    elif name in places3.PLACES:
+        unit, *points = places3.PLACES[name]
+        stand = [places3.STAND[name]] if name in places3.STAND else []
+        node, *spots = [[round(v) for v in pixel(unit, *p, places3.CORNER)] for p in points + stand]
+        spots = [[x - node[0], y - node[1]] for x, y in spots]
+        about = dict(door_y=0, yard=dict(zip(("flag", "door", "goods"), spots)))
+        if stand:
+            about["stand"] = spots[3]
     elif name.startswith("ornament"):
         node, about = (72, 136), dict(door_y=0)
     else:

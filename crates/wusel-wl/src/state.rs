@@ -55,7 +55,7 @@ pub fn number(item: Item) -> usize {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Thing {
     /// 0: nobody's.
     pub owner: u8,
@@ -64,7 +64,7 @@ pub struct Thing {
     pub what: What,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum What {
     Immovable(Immovable),
     Flag(Flag),

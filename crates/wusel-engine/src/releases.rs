@@ -131,7 +131,7 @@ impl Kept {
     }
 
     fn write(&self, folder: &Path) -> Result<()> {
-        Ok(paths::replace(&folder.join("release.json"), &serde_json::to_string(self)?)?)
+        Ok(wusel_files::replace(&folder.join("release.json"), serde_json::to_string(self)?.as_bytes())?)
     }
 }
 

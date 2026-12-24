@@ -783,6 +783,8 @@ pub struct Viewer {
     pub along: Along,
     /// What everybody at this screen sees: what a player saw, or (0) the whole map.
     pub views: Vec<u8>,
+    /// The first of them sees all without fog, with the panels of that player ([`crate::look`]).
+    pub open: bool,
     pub texture_set: u32,
     pub map: String,
     /// Seats being chosen to play on from here (`resumed`).
@@ -839,6 +841,7 @@ impl Viewer {
             room: None,
             along: Along::default(),
             views: vec![0],
+            open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
             seats: None,
@@ -1113,9 +1116,19 @@ impl Viewer {
         };
         let was_along = self.with(i).is_some();
         self.look_along(i, next);
+        self.open = false;
         if let Some(view) = self.views.get_mut(i).filter(|_| next.is_none()) {
             *view = if *view < players && !was_along { *view + 1 } else { 0 };
         }
+    }
+
+    /// All of what a player has, without fog; `None`: with fog again.
+    pub fn look_at(&mut self, player: Option<u8>) {
+        if let (Some(view), Some(player)) = (self.views.first_mut(), player) {
+            *view = player;
+        }
+        self.look_along(0, None);
+        self.open = player.is_some();
     }
 
     /// Whether the people here may pause and jump.

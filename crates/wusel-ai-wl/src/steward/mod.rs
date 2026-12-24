@@ -178,6 +178,39 @@ impl Brain for Mind {
     fn memory(&self) -> Vec<u8> {
         bincode::serialize(&self.memory).unwrap_or_default()
     }
+
+    fn plans(&self, m: &Match) -> Vec<String> {
+        const MOST: usize = 12;
+        let (Some(s), Some(book)) = (m.wl(), &self.book) else { return Vec::new() };
+        let now = s.time / 1000;
+        let name = |kind: wusel_formats_wl::model::BuildingId| s.data.buildings[kind.index()].object.name.as_str();
+        let look = Look { s, player: self.seat.player, sees_all: self.seat.sees_all, book, town: &self.town, memory: &self.memory };
+        let wishes = plan::wishes(look, self.level, &plan::Flows::new(look, self.level));
+        let (nowhere, there): (Vec<&plan::Wish>, Vec<_>) = wishes.iter().partition(|w| self.memory.nowhere.get(&w.kind.0).is_some_and(|t| *t > now));
+        let mut lines = Vec::new();
+        for (what, all) in [("wants (of 100)", there), ("no place for", nowhere)] {
+            if !all.is_empty() {
+                let more = if all.len() > MOST { " …" } else { "" };
+                let all: Vec<String> = all.iter().take(MOST).map(|w| format!("{} {}", name(w.kind), w.urgency)).collect();
+                lines.push(format!("{what}: {}{more}", all.join(", ")));
+            }
+        }
+        if self.longing.mountains || self.longing.enemies {
+            lines.push(format!("wants land: {:?}", self.longing));
+        }
+        if self.cramped > 0 && self.cramped + 60 > now {
+            lines.push("has no room".into());
+        }
+        if !self.memory.unreached.is_empty() {
+            lines.push(format!("flags without a way to the town: {}", self.memory.unreached.len()));
+        }
+        let last = self.memory.tried.iter().max_by_key(|t| t.1.1).map(|(at, (force, when))| format!(", the last one with {force} at {at:?} {} s ago", now.saturating_sub(*when)));
+        lines.push(format!("{} attacks{}", self.memory.attacked, last.unwrap_or_default()));
+        if self.level.peace > now {
+            lines.push(format!("peace for another {} s", self.level.peace - now));
+        }
+        lines
+    }
 }
 
 macro_rules! look {

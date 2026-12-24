@@ -49,7 +49,7 @@ pub struct Mode {
     pub network: bool,
     /// Free text is allowed in this game, and somebody can read it.
     pub chat: bool,
-    /// Nobody plays here: a replay, or a match of others.
+    /// Nobody plays here: a replay, a match of others, or somebody looks at another player.
     pub watches: bool,
 }
 
@@ -115,6 +115,11 @@ pub trait Table {
     fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
         None
     }
+    /// For the same tests: a key that goes down, before the devices hear of it. True: it was for the
+    /// cheats of the original.
+    fn cheat_key(&mut self, _key: wusel_input::key::Key, _ch: Option<char>) -> bool {
+        false
+    }
     /// From now on this device belongs to a seat.
     fn hand_out(&mut self, _seat: usize, _device: &str) {}
     /// Only this part of the window (x, y, width and height) is the table's;
@@ -151,6 +156,8 @@ pub trait Table {
     fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
+    /// Without the world: only the interface is drawn.
+    fn blind(&mut self, on: bool);
     fn mute(&mut self, on: bool);
     /// It draws the pointers of the people itself.
     fn hides_pointer(&self) -> bool {
@@ -183,8 +190,9 @@ pub trait Table {
     fn show_place(&mut self, _x: u16, _y: u16) {}
     /// For a picture without a window: it waits for everything that is read beside the match.
     fn patient(&mut self) {}
-    /// Each person watches this player from now on, or everybody.
-    fn watch(&mut self, _gpu: &Gpu, _m: &Match, _players: &[Option<u8>]) {}
+    /// Each person watches this player from now on, or everybody. `open`: they see the whole land
+    /// without fog, whoever's windows they have.
+    fn watch(&mut self, _gpu: &Gpu, _m: &Match, _players: &[Option<u8>], _open: bool) {}
     /// For each person: what the buttons of a controller mean before anything else ([`Out::Bar`]).
     fn before(&mut self, _all: Vec<&'static [Context]>) {}
     /// Moves the view of a seat; the camera as in [`Table::views`].
@@ -299,8 +307,13 @@ pub struct Play {
     options: u32,
     /// The bar of somebody who watches a replay or somebody else's match.
     playback: Option<Playback>,
-    /// Whose views they chose last.
-    views: Vec<u8>,
+    /// What the table shows: a player instead of the own ones, or those that the people here follow
+    /// in a replay, and whether without fog ([`crate::look`]).
+    view: (Vec<u8>, bool),
+    /// The first person looks at this player instead of their own.
+    looked: Option<u8>,
+    /// What they come back to.
+    kept: Option<Kept>,
     /// They want to play on from here.
     play_on: bool,
     format: wgpu::TextureFormat,
@@ -311,6 +324,13 @@ pub struct Play {
     buttons: Vec<Button>,
     /// There are some on the small maps.
     marked: bool,
+}
+
+/// What the first person comes back to who looks at another player.
+struct Kept {
+    memory: Vec<(u8, String)>,
+    /// What was in the middle.
+    at: Option<(u16, u16)>,
 }
 
 /// What a table beside the scene of Settlers IV needs of it for a frame.
@@ -342,9 +362,8 @@ impl Play {
         let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
         play.session = session;
         if let Session::Replay(v) = &play.session {
-            play.playback = Some(Playback::new(gpu, format));
             // (the seats begin with it, `seen_as`)
-            play.views = vec![v.view(); play.seats.len()];
+            (play.playback, play.view) = (Some(Playback::new(gpu, format)), (vec![v.view(); play.seats.len()], v.open));
         }
         play.tell_mode();
         play.remember();
@@ -371,7 +390,9 @@ impl Play {
             mode: None,
             options,
             playback: None,
-            views: Vec::new(),
+            view: (vec![0], false),
+            looked: None,
+            kept: None,
             play_on: false,
             format,
             signals: Signals::default(),
@@ -412,6 +433,10 @@ impl Play {
         self.table.devices()
     }
 
+    pub fn cheat_key(&mut self, key: wusel_input::key::Key, ch: Option<char>) -> bool {
+        self.table.cheat_key(key, ch)
+    }
+
     /// What the savegame remembered of the people here.
     pub fn recall(&mut self, memory: &[(u8, String)]) {
         self.table.remember(self.session.running(), memory);
@@ -419,7 +444,10 @@ impl Play {
 
     /// What a savegame is to remember of them.
     pub fn memory(&mut self) -> Vec<(u8, String)> {
-        self.table.memory()
+        match &self.kept {
+            Some(kept) => kept.memory.clone(),
+            None => self.table.memory(),
+        }
     }
 
     /// Those of Settlers IV who follow the match tick by tick.
@@ -438,12 +466,15 @@ impl Play {
         if !desk.map.is_empty() {
             (self.title, self.named) = (desk.map.clone(), None);
         }
+        if let Some(kept) = &mut self.kept {
+            *kept = Kept { memory: desk.memory.clone(), at: None };
+        }
         self.table.remember(self.session.running(), &desk.memory);
     }
 
     fn desk(&mut self) -> Desk {
         let people = self.seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))).collect();
-        Desk { map: self.title.clone(), people, memory: self.table.memory(), mission: self.mission.clone() }
+        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone() }
     }
 
     /// Write a savegame. That of a network game can be hosted again by
@@ -789,6 +820,8 @@ impl Play {
                         self.play_on |= p.pad(v, seat, &act);
                     }
                 }
+                // (whoever looks at another player plays for nobody)
+                Out::Order(..) if self.looked.is_some() => {}
                 Out::Order(player, order) => {
                     if self.seats.iter().any(|s| s.player == Some(player)) {
                         self.session.command(player, order);
@@ -811,23 +844,7 @@ impl Play {
         if std::mem::replace(&mut self.options, options) != options {
             self.table.refresh(gpu, self.session.running());
         }
-        if let Session::Replay(v) = &mut self.session
-            && let views = (0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect::<Vec<_>>()
-            && views != self.views
-        {
-            let players: Vec<Option<u8>> = views.iter().map(|v| (*v > 0).then_some(*v)).collect();
-            let before = self.table.views();
-            self.table.watch(gpu, v.game(), &players);
-            for (i, old) in before.into_iter().enumerate().filter(|(i, _)| views.get(*i) != self.views.get(*i)) {
-                v.forget(i);
-                // (whoever looks along with somebody is on the way there)
-                if v.with(i).is_some() {
-                    self.table.look_at(i, old.camera);
-                }
-            }
-            self.seats.iter_mut().zip(players).for_each(|(s, p)| s.player = p);
-            self.views = views;
-        }
+        self.follow_view(gpu);
         self.render_table(gpu, target, size, owner);
         self.draw_signals(gpu, target, size);
         if let Some(p) = &mut self.playback {
@@ -835,8 +852,81 @@ impl Play {
         }
     }
 
+    /// The table shows whom it is to show, if that is somebody else now.
+    pub fn follow_view(&mut self, gpu: &Gpu) {
+        let view = match &self.session {
+            Session::Replay(v) => ((0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect(), v.open),
+            _ => (vec![self.looked.unwrap_or(0)], self.looked.is_some()),
+        };
+        if view == self.view {
+            return;
+        }
+        let before = std::mem::replace(&mut self.view, view);
+        self.tell_mode();
+        let (players, open): (Vec<Option<u8>>, bool) = (self.view.0.iter().map(|v| (*v > 0).then_some(*v)).collect(), self.view.1);
+        if let Session::Replay(v) = &mut self.session {
+            let cameras: Vec<Camera> = self.table.views().into_iter().map(|v| v.camera).collect();
+            self.table.watch(gpu, v.game(), &players, open);
+            for (i, camera) in cameras.into_iter().enumerate().filter(|(i, _)| before.0.get(*i) != self.view.0.get(*i)) {
+                v.forget(i);
+                // (whoever looks along with somebody is on the way there)
+                if v.with(i).is_some() {
+                    self.table.look_at(i, camera);
+                }
+            }
+            self.seats.iter_mut().zip(players).for_each(|(s, p)| s.player = p);
+            return;
+        }
+        let player = players[0];
+        if open && self.kept.is_none() {
+            let middle = self.table.views().first().map(|v| v.area.map(|n| n as f32)).map(|[x, y, w, h]| (x + w / 2.0, y + h / 2.0));
+            let at = middle.and_then(|(x, y)| self.node_at(0, x, y));
+            self.kept = Some(Kept { memory: self.table.memory(), at });
+        }
+        let m = self.session.running();
+        if open {
+            // (this table has no windows for the people of another one: it shows the land)
+            let table = |game: GameId| if game == GameId::S1 { GameId::S2 } else { game };
+            let same = |p: &u8| Some(table(m.game_of(*p))) == game_at(m, &self.seats).map(table);
+            self.table.watch(gpu, m, &[player.filter(same)], true);
+        } else if let Some(kept) = self.kept.take() {
+            self.table.watch(gpu, m, &[self.seats.first().and_then(|s| s.player)], false);
+            self.table.remember(m, &kept.memory);
+            if let Some((x, y)) = kept.at {
+                self.table.show_place(x, y);
+            }
+        }
+    }
+
+    /// The first person looks at this player with the debug view; `None`: at their own again.
+    pub fn look_at(&mut self, player: Option<u8>) {
+        if let Session::Replay(v) = &mut self.session {
+            return v.look_at(player);
+        }
+        let plays = |p: &u8| self.session.running().plays(*p);
+        self.looked = player.filter(|p| plays(p) && self.seats.iter().all(|s| s.player != Some(*p)));
+        if self.looked.is_some() {
+            crate::look::note(&mut self.session);
+        }
+    }
+
+    /// The player somebody looks at now.
+    pub fn looks_at(&self) -> Option<u8> {
+        match &self.session {
+            Session::Replay(v) => v.open.then_some(v.view()),
+            _ => self.looked,
+        }
+    }
+
+    /// Several people at one screen have no room for this, and each other's secrets.
+    pub fn may_look(&self) -> bool {
+        self.seats.len() < 2 && crate::look::may(&self.session)
+    }
+
     fn render_table(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), mut owner: Option<&mut Scene>) {
-        if let Some(backdrop) = &mut self.backdrop {
+        let blind = crate::options::hides_world();
+        self.table.blind(blind);
+        if let Some(backdrop) = self.backdrop.as_mut().filter(|_| !blind) {
             let views = self.table.views();
             match backdrop.prepare(gpu, &mut self.session, &views, self.acc, owner.as_deref_mut()) {
                 Ok(()) => {
@@ -864,7 +954,7 @@ impl Play {
             }
             return;
         }
-        let Some(player) = player else { return };
+        let Some(player) = player.filter(|_| self.looked.is_none()) else { return };
         if let Some(order) = self.signals.give(player, signal, at) {
             self.session.command(player, order);
         }
@@ -973,7 +1063,7 @@ impl Play {
             },
             network: self.session.is_shared(),
             chat: self.session.chat_allowed(),
-            watches: self.session.is_replay(),
+            watches: self.session.is_replay() || self.looked.is_some(),
         };
         if self.mode.replace(mode) != Some(mode) {
             self.table.mode(mode);
@@ -1010,6 +1100,7 @@ impl Play {
         }
         self.acc = 0.0;
         self.autosave = None;
+        self.looked = None;
         self.table.reset(self.session.running());
         self.remember();
         self.record();
