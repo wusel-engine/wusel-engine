@@ -109,8 +109,9 @@ fn try_out(game: GameId, path: &PathBuf, (across, down, mirrored): (u16, u16, bo
     let many = Spots::of(&large, book)?;
     let m = s.begin(&large, Some(path), book, 1)?;
     let mut wrong = Vec::new();
-    // (some have a little less: sea at the edges is left out)
-    let fits = |want: u16, is: u16| (want / 4 * 3..=want).contains(&is);
+    // (maps with an edge have less: the sea there is left out)
+    let edge = matches!(game, GameId::S3 | GameId::S4);
+    let fits = |want: u16, is: u16| is == want || edge && (want / 2..want).contains(&is);
     let (want, is) = (s.repeat.sides().unwrap(), large.sides());
     if !fits(want.0, is.0) || !fits(want.1, is.1) {
         wrong.push(format!("the land is to be {want:?}"));
