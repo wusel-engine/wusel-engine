@@ -746,7 +746,7 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Space"]);
+        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Shift + F1", "Space"]);
         assert_eq!(of(Layout::default())[1], "F7 (IV: Shift + F7)");
     }
 }
