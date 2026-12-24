@@ -88,6 +88,11 @@ impl Game {
         if k > 7 || !self.world.inside(at) {
             return;
         }
+        // (the mana would be gone for nothing)
+        let of = self.entities.get(priest).map_or((0, 0), |e| (e.owner, e.tribe));
+        if self.peace() && Game::spell_against(of.1, k) || self.spared(of.0, at) {
+            return;
+        }
         if !self
             .entities
             .settler(priest)
@@ -243,13 +248,13 @@ impl Game {
         let enemy = |g: &Game, id: Id| {
             g.entities
                 .get(id)
-                .is_some_and(|e| g.enemies(owner, e.owner))
+                .is_some_and(|e| g.at_war(owner, e.owner))
         };
         let (like, what) = match folk::effect(tribe, k) {
             Effect::Of(like, what) => (like, what),
             Effect::Pioneers => return self.spell_pioneers(owner, at, radius, limit),
-            Effect::BurnWood => return self.spell_burn_wood(at, radius, limit),
-            Effect::Forest => return self.spell_forest(at, radius, limit),
+            Effect::BurnWood => return self.spell_burn_wood(owner, at, radius, limit),
+            Effect::Forest => return self.spell_forest(owner, at, radius, limit),
             Effect::NoArrows => return self.spell_no_arrows(owner, at, radius, limit, dur),
             Effect::CallHelp => return self.spell_call_help(priest, owner, at, radius, limit),
         };
@@ -366,7 +371,7 @@ impl Game {
                             e.alive
                                 && matches!(e.kind, Kind::Building(_))
                                 && !self.dark_untouchable(e)
-                                && self.enemies(owner, e.owner)
+                                && self.at_war(owner, e.owner)
                         })
                     });
                 if let Some(b) = target {
@@ -544,7 +549,7 @@ impl Game {
         let ids: Vec<Id> = self
             .settlers_in(at, radius)
             .into_iter()
-            .filter(|&i| self.entities.get(i).is_some_and(|e| self.enemies(owner, e.owner) && e.tribe != DARK_TRIBE))
+            .filter(|&i| self.entities.get(i).is_some_and(|e| self.at_war(owner, e.owner) && e.tribe != DARK_TRIBE))
             .filter(|&i| self.unit_wt(i) == bow && self.unit(i).is_some_and(|u| !u.inside))
             .take(limit)
             .collect();
@@ -562,17 +567,18 @@ impl Game {
     }
 
     /// Trees burn down, from the target outwards.
-    fn spell_burn_wood(&mut self, at: Pos, radius: i32, limit: usize) -> usize {
+    fn spell_burn_wood(&mut self, owner: u8, at: Pos, radius: i32, limit: usize) -> usize {
         let near = Spiral::get().up_to(radius as usize).iter().map(|s| at.offset(s.dx as i32, s.dy as i32));
         let trees: Vec<Pos> = near
             .filter(|&c| self.world.inside(c) && crate::nature::is_tree(self.world.deco[self.world.idx(c)]))
+            .filter(|&c| !self.spared(owner, c))
             .collect();
         // (one that is cut down already or too small stays)
         trees.into_iter().filter(|&c| self.gather_from(c)).take(limit).count()
     }
 
     /// Saplings come up around the target, wherever a forester could plant.
-    fn spell_forest(&mut self, at: Pos, radius: i32, limit: usize) -> usize {
+    fn spell_forest(&mut self, owner: u8, at: Pos, radius: i32, limit: usize) -> usize {
         use crate::world::flag;
         let mut n = 0;
         for s in Spiral::get().up_to(radius as usize) {
@@ -581,7 +587,7 @@ impl Game {
                 break;
             }
             // (not side by side, or nobody comes through)
-            if (c.x + 2 * c.y).rem_euclid(5) != 0 || !self.world.inside(c) {
+            if (c.x + 2 * c.y).rem_euclid(5) != 0 || !self.world.inside(c) || self.spared(owner, c) {
                 continue;
             }
             let w = &self.world;
@@ -600,7 +606,7 @@ impl Game {
         let until = self.tick + ticks;
         let bow = crate::military::wt::BOW;
         let foes = self.settlers_in(at, radius).into_iter().filter(|&i| {
-            self.unit_wt(i) == bow && self.unit(i).is_some() && self.entities.get(i).is_some_and(|e| self.enemies(owner, e.owner))
+            self.unit_wt(i) == bow && self.unit(i).is_some() && self.entities.get(i).is_some_and(|e| self.at_war(owner, e.owner))
         });
         let ids: Vec<Id> = foes.take(limit).collect();
         for &i in &ids {

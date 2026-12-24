@@ -112,6 +112,11 @@ impl Home {
                 self.files_changed(r);
             }
             Out::WatchReplay(id) => self.acts.push(Act::Watch(id.into())),
+            Out::ShowReplay { id, door } => {
+                self.close_room();
+                let r = self.rooms.host_show(Path::new(&id), gather::vis(door), self.joining());
+                self.connecting(r);
+            }
             Out::KeepReplay { id, keep } => {
                 let r = replay::keep(Path::new(&id), keep);
                 self.files_changed(r);
@@ -175,7 +180,6 @@ impl Home {
                     log::warn!("stars and groups of the presets are not saved: {e}");
                 }
             }
-            Out::KeepView(view) => settings::update(|s| s.options_view = view.into()),
             Out::SaveText { name, text } => self.save_text(&name, &text),
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
@@ -231,6 +235,7 @@ impl Home {
             }
             Out::Next => self.next_mission(),
             Out::Again => self.again(),
+            Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -314,7 +319,7 @@ impl Home {
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
                 if let Some(Room::Host { map: hosted, .. }) = &mut self.rooms.room {
-                    *hosted = map.clone();
+                    *hosted = Some(map.clone());
                 }
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));
@@ -486,6 +491,19 @@ impl Home {
         self.release.going(&target);
         let r = self.rooms.join(target);
         self.connecting(r);
+    }
+
+    /// The people at this screen as others get to know them.
+    pub(super) fn joining(&self) -> Vec<Wish> {
+        let one = |p: &wusel_menu::world::Local| Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device };
+        // (the first one has the name of the account, and that is there already)
+        self.menu.world.people.iter().filter(|p| p.seat > 0).map(one).collect()
+    }
+
+    /// The people at this screen as those who watch something.
+    pub(super) fn watchers(&self) -> Vec<crate::table::Seat> {
+        let device = |seat| self.input.seats.device_name(seat, &self.input.devices);
+        self.menu.world.people.iter().map(|p| crate::table::Seat { player: None, name: p.name.clone(), device: device(p.seat) }).collect()
     }
 
     fn friend(&mut self, op: friends::Op) {

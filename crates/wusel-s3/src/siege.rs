@@ -130,7 +130,7 @@ impl World<'_> {
     pub(crate) fn break_building(&mut self, id: BuildingId, hit: Hit) {
         let Some(b) = self.s.buildings.get(id) else { return };
         let (owner, kind) = (b.player, b.kind);
-        if self.same_team(owner, hit.player) {
+        if !self.at_war(owner, hit.player) {
             return;
         }
         self.notify_hit(owner, hit.player, hit.from);
