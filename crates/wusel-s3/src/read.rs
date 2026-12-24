@@ -67,14 +67,15 @@ impl<'a> Reader<'a> {
     /// What a place is worth for a building. `None`: impossible here.
     pub fn site(self, player: u8, kind: BuildingKind, at: Pos) -> Option<Site> {
         let effort = self.site_effort(player, kind, at)?;
-        let data = data::building(self.s.players.get(player as usize)?.people, kind)?;
+        let people = self.s.players.get(player as usize)?.people;
+        let data = data::building(people, kind)?;
         let resources = kind.mined().map_or(0, |(resource, _)| {
             let below = data.blocked_at(at).map(|p| self.g.resource(p));
             below.filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
         });
         let work_places = Goal::of(kind).map_or(0, |goal| {
             let who = Walker { pos: at.plus(data.door), player, own_ground: true, ship: false, large: false };
-            let around = rings(at.plus(data.work_center), 0, self.s.numbers.house(kind).radius - 1);
+            let around = rings(at.plus(data.work_center), 0, self.s.numbers.house_of(people, kind).radius - 1);
             around.filter(|&p| self.fits(goal, p, who)).count() as u32
         });
         Some(Site { at, effort, work_places, resources })

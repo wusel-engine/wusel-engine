@@ -28,6 +28,7 @@ fn begin_on(game: GameId, map: &str, tribes: &[Tribe]) -> Option<(Match, Ruleboo
     let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).unwrap())), wl: None };
     let games = vec![GameId::S2, GameId::S3, GameId::S4];
     let mut setup = Setup::for_map(&map, "Test", "Host", games.clone()).unwrap();
+    setup.set_options(vec![("more_tribes".into(), 1)]);
     for (machine, &tribe) in (0u32..).zip(tribes) {
         let n = machine as u8 + 1;
         if machine > 0 {
@@ -152,7 +153,11 @@ fn until_taken(m: &mut Match, pair: TowerPair, player: u8) {
         run(m, 1);
         let owner = m.mixed().unwrap().s3_pairs().iter().find(|p| p.s4 == pair.s4).map(|p| p.owner);
         if owner == Some(player) {
-            return run(m, 100);
+            // (at once in both, though nobody is inside yet)
+            assert_eq!(m.mixed().unwrap().check(), Vec::<String>::new(), "taken in tick {}", m.tick());
+            run(m, 100);
+            let still = m.mixed().unwrap().s3_pairs().iter().any(|p| (p.s4, p.uid, p.owner) == (pair.s4, pair.uid, player));
+            return assert!(still, "another tower stands there now");
         }
     }
     panic!("nobody has taken the tower: {:?}", m.mixed().unwrap().s3_pairs());
@@ -199,6 +204,33 @@ fn egyptians_take_the_tower_of_the_mayans() {
     assert!(m.defeated(2) && !m.defeated(1), "it was the only tower");
     run(&mut m, 40);
     assert!(m.won(1), "nobody else is left");
+}
+
+/// Tribes of Settlers IV who live by the rules of Settlers III, beside one that lives by its own:
+/// their fighters stand in both games, too.
+#[test]
+fn adopted_tribes_take_the_tower_of_the_mayans() {
+    for (number, fighter) in [
+        (4, MovableKind::AxeWarrior3),
+        (5, MovableKind::Blowgunner3),
+        (6, MovableKind::BackpackCatapultist3),
+        (7, MovableKind::Medic3),
+    ] {
+        let tribe = Tribe { game: GameId::S3, number };
+        let Some((mut m, book)) = begin(&[tribe, MAYANS]) else { return };
+        assert_eq!((m.tribe(1), m.game_of(1)), (tribe, GameId::S3));
+        run(&mut m, 20);
+        let other = *m.mixed().unwrap().s3_pairs().iter().find(|p| !p.real_in_s3).unwrap();
+        let (s3, _) = parts(&mut m);
+        let door = s3.buildings.get(other.s3).unwrap().door();
+        let mut army = s3.spawn_for_test(0, fighter, 15, door.plus((6, 10)));
+        army.extend(s3.spawn_for_test(0, MovableKind::Swordsman3, 15, door.plus((-6, 10))));
+        m.step(&[(1, S3Command::Move { movables: army, to: door }.into())]);
+        until_taken(&mut m, other, 1);
+        assert!(m.defeated(2) && !m.defeated(1), "{fighter:?}");
+        let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+        assert_eq!(again.state_hash(), m.state_hash());
+    }
 }
 
 /// Two troops meet in the open: each fights by its own rules, and every wound counts.

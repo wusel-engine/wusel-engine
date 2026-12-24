@@ -83,7 +83,7 @@ pub fn players(all: &[Player]) -> Vec<u8> {
             Some(People::Egyptian) => 1,
             Some(People::Asian) => 2,
             Some(People::Amazon) => 3,
-            None => 255,
+            None => p.guest.map_or(255, u32::from),
         };
         out.extend(ints(&[people, p.start_x, p.start_y]));
         out.extend(name(&p.name));

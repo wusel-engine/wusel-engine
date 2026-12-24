@@ -365,9 +365,10 @@ pub trait Brain: Send {
     }
 }
 
-/// All tribes of these games that people can play, for [`About::tribes`].
+/// All tribes of these games that people can play, for [`About::tribes`]: also those of other
+/// games that are [full tribes](crate::adopted) of one of them.
 pub fn tribes_of(games: &[GameId]) -> Vec<Tribe> {
-    games.iter().flat_map(|&game| game.tribes().iter().map(move |&number| Tribe { game, number })).collect()
+    games.iter().flat_map(|&game| game.all_tribes().map(move |number| Tribe { game, number })).collect()
 }
 
 /// Seats as text, for tests and the command line: `"3:2,4:lazy:1"` puts the
@@ -568,7 +569,7 @@ impl S4Own {
             author: "Wusel Engine".into(),
             text: "Plays like the computer in the original game.".into(),
             // the Dark Tribe too, where a map has it
-            tribes: (0..5).map(|number| Tribe { game: GameId::S4, number }).collect(),
+            tribes: (0..5).chain(GameId::S4.adopted().iter().map(|a| a.0)).map(|number| Tribe { game: GameId::S4, number }).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
             cheats: vec![(1, Cheat::Sight), (1, Cheat::Mines), (2, Cheat::Strength)],
             choices: Cheat::GIFTS.to_vec(),

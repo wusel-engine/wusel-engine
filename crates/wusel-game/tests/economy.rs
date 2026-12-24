@@ -915,6 +915,35 @@ fn supply_distribution_shares_bread() {
     assert_eq!(g.players[0].delivered[st], before);
 }
 
+/// Only what the sliders gave out counts for the shares: iron ore, which nobody shares out, does
+/// not use up a smelter's coal.
+#[test]
+fn goods_without_shares_do_not_count() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let smelter = place(&mut g, 1, "SMELTIRON");
+    let kind = bt("SMELTIRON") as usize;
+    let holds = |g: &Game, good: u8| {
+        let piles = &g.entities.building(smelter).unwrap().piles;
+        piles.iter().filter_map(|&p| g.entities.pile(p)).filter(|p| p.good == good).map(|p| p.amount).sum::<u8>()
+    };
+    let (ore, coal) = (gd("IRONORE"), gd("COAL"));
+    give(&mut g, 1, ore, 8);
+    run_until(&mut g, 4000, |g| holds(g, ore) >= 3).expect("ore is brought");
+    // (some coal may lie on the map from the start: each unit counts once, when its carrier sets off)
+    let brought = g.players[0].delivered[kind];
+    let piles = g.entities.building(smelter).unwrap().piles.clone();
+    let coming: u32 = (piles.iter().filter_map(|&p| g.entities.pile(p)))
+        .filter(|p| p.good == coal)
+        .map(|p| u32::from(p.coming))
+        .sum();
+    let had = u32::from(holds(&g, coal)) + coming + 1 + produced(&g, 1, gd("IRONBAR"));
+    assert!(u32::from(brought) <= had, "{brought} of {had}");
+    give(&mut g, 1, coal, 8);
+    run_until(&mut g, 4000, |g| g.players[0].delivered[kind] >= brought + 3).expect("coal counts");
+}
+
 #[test]
 fn ripe_crops_rot() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else {

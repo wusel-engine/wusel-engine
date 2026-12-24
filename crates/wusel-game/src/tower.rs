@@ -428,6 +428,11 @@ impl Game {
 
     /// A soldier reached the door of the building he was ordered to.
     pub fn enter_building(&mut self, unit: Id, tower: Id) {
+        self.enter(unit, tower, false);
+    }
+
+    /// `of_map`: the map puts him there, and the map says whose the land is too.
+    fn enter(&mut self, unit: Id, tower: Id, of_map: bool) {
         if !self.ensure_tower(tower) {
             self.free_unit(unit);
             return;
@@ -496,7 +501,11 @@ impl Game {
             t.occupied = true;
             self.remove_door(tower);
             self.create_door(tower, false);
-            self.territory_update(at, 0);
+            if of_map {
+                self.hold_land(tower);
+            } else {
+                self.territory_update(at, 0);
+            }
         }
         self.reseat(tower);
         if !self.sched.is_registered(tower) {
@@ -997,6 +1006,10 @@ impl Game {
 
     /// Start resources: a soldier created and entered at once.
     pub fn add_soldier_to_start_tower(&mut self, tower: Id, stype: u16) {
+        self.add_soldier_inside(tower, stype, false);
+    }
+
+    pub(crate) fn add_soldier_inside(&mut self, tower: Id, stype: u16, of_map: bool) {
         let Some((owner, _, _)) = self.tower_info(tower) else {
             return;
         };
@@ -1023,7 +1036,7 @@ impl Game {
         if let Some(u) = self.unit_mut(id) {
             u.building = tower;
         }
-        self.enter_building(id, tower);
+        self.enter(id, tower, of_map);
     }
 
     /// Destroy a military building (0 hp, burnt, demolished).

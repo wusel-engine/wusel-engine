@@ -77,18 +77,17 @@ pub struct Production {
 }
 
 impl Production {
-    fn new(numbers: &Numbers) -> Self {
+    fn new(people: People, numbers: &Numbers) -> Self {
+        let [sword, special, bow] = people.weapons();
         let none = |goods: &[Good]| Shares::new(goods.iter().map(|&g| (g, 0)));
         Production {
-            weapon_shares: Shares::new([Good::Bow, Good::Spear, Good::Sword].map(|w| (w, numbers.weapon_share(w)))),
+            weapon_shares: Shares::new([bow, special, sword].map(|w| (w, numbers.weapon_share(w)))),
             tool_shares: none(&Good::TOOLS),
-            weapon_orders: none(&Good::WEAPONS),
+            weapon_orders: none(&people.weapons()),
             tool_orders: none(&Good::TOOLS),
         }
     }
-}
 
-impl Production {
     /// Orders are made from the top of the list to its end, as the game's
     /// manual says; JSettlers draws one of them.
     fn next_order(orders: &mut Shares<Good>) -> Option<Good> {
@@ -342,7 +341,7 @@ impl Settings {
         Settings {
             priorities: priorities.to_vec(),
             distribution: distributed.filter_map(|g| Some((g, Self::first_shares(people, g, numbers)?))).collect(),
-            production: Production::new(numbers),
+            production: Production::new(people, numbers),
             stock: Good::droppable().iter().map(|&g| numbers.is_stored(g, people)).collect(),
             professions: Professions::new(numbers),
         }
@@ -375,11 +374,22 @@ impl Settings {
     pub fn set_priorities(&mut self, order: &[Good]) -> bool {
         let mut sorted = order.to_vec();
         sorted.sort();
-        if sorted != Good::droppable() {
+        let is_native = sorted == Good::droppable()[..Good::NATIVE];
+        if !is_native && sorted != Good::droppable() {
             return false;
         }
         self.priorities = order.to_vec();
+        self.add_goods();
         true
+    }
+
+    /// Orders and saved games from before there were the goods of the peoples
+    /// from The Settlers IV do not name these: they come last.
+    pub(crate) fn add_goods(&mut self) {
+        let missing = Good::DEFAULT_PRIORITIES.iter().filter(|g| !self.priorities.contains(g));
+        let missing: Vec<Good> = missing.copied().collect();
+        self.priorities.extend(missing);
+        self.stock.resize(Good::DROPPABLE, false);
     }
 }
 
@@ -400,7 +410,7 @@ mod tests {
     #[test]
     fn orders_come_first() {
         let mut rng = Rng::new(3);
-        let mut p = Production::new(&Numbers::default());
+        let mut p = Production::new(People::Roman, &Numbers::default());
         assert!(p.order(Good::Spear, 2) && p.order(Good::Saw, 1) && !p.order(Good::Fish, 1));
         assert_eq!((p.next_weapon(&mut rng, |_| true), p.next_weapon(&mut rng, |_| true)), (Some(Good::Spear), Some(Good::Spear)));
         assert_eq!(p.ordered(Good::Spear), 0);
@@ -475,6 +485,10 @@ mod tests {
         assert!(s.set_priorities(&order));
         order[0] = order[1];
         assert!(!s.set_priorities(&order));
+        let mut old = Good::droppable()[..Good::NATIVE].to_vec();
+        old.reverse();
+        assert!(s.set_priorities(&old), "a list of an older version");
+        assert!(s.priorities.len() == Good::DROPPABLE && s.priorities.starts_with(&old));
         assert!(s.set_share(Good::Coal, BuildingKind::IronMelt, 20));
         assert!(!s.set_share(Good::Coal, BuildingKind::Farm, 20));
     }

@@ -8,19 +8,22 @@
 //!
 //! They strike in turn. Before each blow both throw a die that is larger for higher ranks;
 //! only if the attacker's shows more he hits, and the other one loses a hit point (or as many
-//! as the [`numbers`](crate::numbers) say). During
+//! as the [`numbers`](crate::numbers) say). In the original game the one who strikes may miss
+//! and the other one may parry, both by their rank, and the blows are faster. During
 //! the fight the soldiers are not on the map themselves, the fight stands there instead.
 
 use crate::State;
 use crate::arena::ObjId;
 use crate::event::Timer;
 use crate::object::{Blocking, Kind};
-use crate::settings::RankStrength;
+use crate::pace::clock;
+use crate::settings::{Pace, RankStrength};
 use crate::statistics::Stat;
 use serde::{Deserialize, Serialize};
 
 /// Frames for a blow, and for stepping apart at the start.
 pub const BLOW: u32 = 15;
+const QUICK_BLOW: u32 = clock(8);
 /// Frames the loser needs to die.
 pub const DYING: u32 = 30;
 /// Ways to parry.
@@ -84,7 +87,7 @@ impl State {
             doomed: None,
             timer: None,
         })));
-        let timer = Some(self.events.add(id, BLOW, 0));
+        let timer = Some(self.events.add(id, self.blow(), 0));
         if let Some(fight) = self.fight_mut(id) {
             fight.timer = timer;
         }
@@ -131,6 +134,32 @@ impl State {
         self.strike(id, next, fighters);
     }
 
+    fn blow(&self) -> u32 {
+        match self.world_pace() {
+            Pace::Roots => BLOW,
+            Pace::Original => QUICK_BLOW,
+        }
+    }
+
+    /// The dice of the original game: does this one hit the other one?
+    pub(crate) fn hits(&mut self, striker: Option<ObjId>, other: Option<ObjId>) -> bool {
+        /// Of these many tries a soldier hits or parries as often as he has skill.
+        const STRIKE: u32 = 130;
+        const PARRY: u32 = 160;
+        let step = match self.settings.options.rank_strength {
+            RankStrength::Maximum => 15,
+            RankStrength::Medium => 10,
+            RankStrength::Minimum => 0,
+        };
+        let [skill, defence] = [striker, other].map(|fighter| {
+            let rank = fighter.map_or(0, |f| self.soldier_rank(f));
+            let strength = fighter.map_or(100, |f| self.book(self.fig(f).player).rank(rank).strength);
+            (70 + step * rank as u32) * strength / 100
+        });
+        // Whatever the numbers say, a fight ends some time.
+        self.rng.rand(STRIKE) < skill.max(5) && self.rng.rand(PARRY) >= defence.min(PARRY - 10)
+    }
+
     fn strike(&mut self, id: ObjId, by: u8, fighters: [Option<ObjId>; 2]) {
         let mut results = [0; 2];
         for (result, fighter) in results.iter_mut().zip(fighters) {
@@ -151,10 +180,11 @@ impl State {
         };
         let hits = match doomed {
             Some(loser) => loser != by && results[0] % 2 == 0,
+            None if self.world_pace() == Pace::Original => self.hits(fighters[attacker], fighters[1 - attacker]),
             None => results[attacker] > results[1 - attacker],
         };
         let parry = if hits { None } else { Some(self.rng.rand(PARRIES) as u8) };
-        let timer = Some(self.events.add(id, BLOW, 0));
+        let timer = Some(self.events.add(id, self.blow(), 0));
         if let Some(fight) = self.fight_mut(id) {
             fight.phase = FightPhase::Blow { by, parry };
             fight.timer = timer;

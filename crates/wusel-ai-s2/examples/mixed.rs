@@ -5,12 +5,13 @@
 //!
 //! ```text
 //! mixed <map> <seat,seat…> [--minutes 30] [--every 5] [--seed 1] [--check 100] [--sturdy 1]
+//!       [--pace 1]
 //! ```
 //!
 //! A seat is `s2:0:aijh:3` (game, tribe, computer player, level) or `s4:1`, which is played
 //! by the game's own computer player; with `--sturdy 1` it goes on where the original's stands
-//! still. `--check` looks every so many ticks whether the two
-//! games agree.
+//! still. `--pace 1` is the pace of Return to the Roots for Settlers II. `--check` looks every so
+//! many ticks whether the two games agree.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -146,6 +147,7 @@ fn run() -> Result<(), String> {
     if number("sturdy", 0) != 0 {
         setup.options = ["make_way", "sturdy_computers"].map(|key| (key.to_owned(), 1)).to_vec();
     }
+    setup.options.push(("pace".to_owned(), number("pace", 0) as i32));
     let begun = Instant::now();
     let mut m = setup.begin(&data, Some(path), &book, number("seed", 1).into())?;
     println!("begun after {:?}", begun.elapsed());

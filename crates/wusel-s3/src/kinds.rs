@@ -44,17 +44,115 @@ macro_rules! named {
 }
 
 named! {
-    /// The four peoples.
+    /// The four peoples of the game, and those who come from The Settlers IV
+    /// and live by the same rules with their own numbers.
     People:
     Roman = "ROMAN",
     Egyptian = "EGYPTIAN",
     Asian = "ASIAN",
     Amazon = "AMAZON",
+    Viking = "VIKING",
+    Mayan = "MAYAN",
+    Trojan = "TROJAN",
+    /// The Romans of The Settlers IV.
+    RomanFour = "ROMAN_IV",
+}
+
+impl People {
+    /// Those the game itself has.
+    pub const NATIVE: [People; 4] = [People::Roman, People::Egyptian, People::Asian, People::Amazon];
+
+    pub fn is_native(self) -> bool {
+        self.index() < Self::NATIVE.len()
+    }
+
+    /// What the priests are given.
+    pub fn drink(self) -> Good {
+        match self {
+            People::Roman | People::RomanFour => Good::Wine,
+            People::Egyptian => Good::Keg,
+            People::Asian => Good::Liquor,
+            People::Amazon | People::Viking => Good::Mead,
+            People::Mayan => Good::AgaveSpirit,
+            People::Trojan => Good::SunflowerOil,
+        }
+    }
+
+    /// Where the drink is made.
+    pub fn drink_maker(self) -> BuildingKind {
+        match self {
+            People::Roman | People::RomanFour => BuildingKind::Winegrower,
+            People::Egyptian => BuildingKind::Brewery,
+            People::Asian => BuildingKind::Distillery,
+            People::Amazon | People::Viking => BuildingKind::MeadBrewery,
+            People::Mayan => BuildingKind::AgaveDistillery,
+            People::Trojan => BuildingKind::OilPress,
+        }
+    }
+
+    /// The farm that grows what the drink is made of, if it is another house.
+    pub fn drink_farm(self) -> Option<BuildingKind> {
+        Some(match self {
+            People::Roman | People::RomanFour => return None,
+            People::Egyptian => BuildingKind::Farm,
+            People::Asian => BuildingKind::RiceFarm,
+            People::Amazon | People::Viking => BuildingKind::Beekeeping,
+            People::Mayan => BuildingKind::AgaveFarm,
+            People::Trojan => BuildingKind::SunflowerFarm,
+        })
+    }
+
+    /// The weapon that makes a soldier of an arm. The peoples of The Settlers
+    /// IV have no pikemen, but fighters of their own.
+    pub fn weapon(self, arm: Arm) -> Good {
+        match (arm, self) {
+            (Arm::Swordsman, _) => Good::Sword,
+            (Arm::Bowman, _) => Good::Bow,
+            (Arm::Pikeman, People::Viking) => Good::BattleAxe,
+            (Arm::Pikeman, People::Mayan) => Good::Blowgun,
+            (Arm::Pikeman, People::Trojan) => Good::BackpackCatapult,
+            (Arm::Pikeman, People::RomanFour) => Good::MedicBag,
+            (Arm::Pikeman, _) => Good::Spear,
+        }
+    }
+
+    /// In the order of [`Good::WEAPONS`].
+    pub fn weapons(self) -> [Good; 3] {
+        [Arm::Swordsman, Arm::Pikeman, Arm::Bowman].map(|arm| self.weapon(arm))
+    }
+
+    /// Who fights in the place of the pikemen, on the first level.
+    fn special(self) -> MovableKind {
+        match self {
+            People::Viking => MovableKind::AxeWarrior1,
+            People::Mayan => MovableKind::Blowgunner1,
+            People::Trojan => MovableKind::BackpackCatapultist1,
+            People::RomanFour => MovableKind::Medic1,
+            _ => MovableKind::Pikeman1,
+        }
+    }
+
+    pub fn soldier(self, arm: Arm, level: u8) -> MovableKind {
+        match arm {
+            Arm::Pikeman => MovableKind::ALL[self.special().index() + level.min(2) as usize],
+            _ => MovableKind::soldier(arm, level),
+        }
+    }
+
+    /// Where soldiers of an arm stand in a tower.
+    pub fn soldier_class(self, arm: Arm) -> SoldierClass {
+        self.soldier(arm, 0).soldier_class().unwrap_or(SoldierClass::Infantry)
+    }
+
+    /// Somebody of the usual start, as this people has them.
+    pub(crate) fn own(self, kind: MovableKind) -> MovableKind {
+        kind.arm().map_or(kind, |arm| self.soldier(arm, kind.level()))
+    }
 }
 
 named! {
-    /// Everything a settler can carry. The first [`Good::DROPPABLE`] kinds can
-    /// lie on the ground; the rest are only pictures in a settler's hand.
+    /// Everything a settler can carry. Those of [`Good::droppable`] can lie on
+    /// the ground; the rest are only pictures in a settler's hand.
     Good:
     Axe = "AXE",
     Bow = "BOW",
@@ -100,18 +198,47 @@ named! {
     EmptyBucket = "EMPTY_BUCKET",
     Chemicals = "CHEMICALS",
     Metals = "METALS",
+    // of the peoples from The Settlers IV
+    Agave = "AGAVE",
+    AgaveSpirit = "AGAVE_SPIRIT",
+    Sunflower = "SUNFLOWER",
+    SunflowerOil = "SUNFLOWER_OIL",
+    BattleAxe = "BATTLE_AXE",
+    Blowgun = "BLOWGUN",
+    BackpackCatapult = "BACKPACK_CATAPULT",
+    MedicBag = "MEDIC_BAG",
 }
 
 impl Good {
     /// Number of kinds that can lie on the ground.
-    pub const DROPPABLE: usize = 34;
+    pub const DROPPABLE: usize = Self::NATIVE + 8;
+    /// So many of them the game itself has: the first ones.
+    pub const NATIVE: usize = 34;
+    /// The kinds after those are only pictures, up to this one.
+    const LATER: usize = Self::Agave as usize;
 
+    /// In their order in [`Good::ALL`]. Lists by [`Good::slot`] have it, too.
     pub fn droppable() -> &'static [Good] {
-        &Self::ALL[..Self::DROPPABLE]
+        static LIST: [Good; Good::DROPPABLE] = {
+            let mut list = [Good::Axe; Good::DROPPABLE];
+            let mut i = 0;
+            while i < Good::DROPPABLE {
+                list[i] = Good::ALL[if i < Good::NATIVE { i } else { i - Good::NATIVE + Good::LATER }];
+                i += 1;
+            }
+            list
+        };
+        &LIST
     }
 
     pub fn is_droppable(self) -> bool {
-        self.index() < Self::DROPPABLE
+        self.index() < Self::NATIVE || self.index() >= Self::LATER
+    }
+
+    /// The number of a good that can lie on the ground among all of them.
+    pub fn slot(self) -> usize {
+        let i = self.index();
+        if i < Self::NATIVE { i } else { (i + Self::NATIVE).saturating_sub(Self::LATER).max(Self::NATIVE) }
     }
 
     /// Goods whose distribution between buildings the player can set.
@@ -127,12 +254,17 @@ impl Good {
             Plank, Stone, Trunk, Iron, IronOre, Coal, Bread, Fish, Meat, Flour, Crop, Pig, Water,
             Sword, Bow, Spear, Blade, Hammer, Axe, Pick, Saw, FishingRod, Scythe, GoldOre, Gold,
             Wine, Mead, Honey, Gems, Sulfur, Rice, Keg, Liquor, GunPowder,
+            BattleAxe, Blowgun, BackpackCatapult, MedicBag, AgaveSpirit, SunflowerOil, Agave, Sunflower,
         ]
     };
 
     pub const TOOLS: [Good; 7] =
         [Good::Hammer, Good::Blade, Good::Pick, Good::Axe, Good::Saw, Good::Scythe, Good::FishingRod];
     pub const WEAPONS: [Good; 3] = [Good::Sword, Good::Spear, Good::Bow];
+    /// With those that only peoples of The Settlers IV make.
+    pub const ALL_WEAPONS: [Good; 7] = [
+        Good::Sword, Good::Spear, Good::Bow, Good::BattleAxe, Good::Blowgun, Good::BackpackCatapult, Good::MedicBag,
+    ];
 }
 
 named! {
@@ -190,9 +322,36 @@ named! {
     Ballista = "BALLISTA",
     Cannon = "CANNON",
     Gong = "GONG",
+    // of the peoples from The Settlers IV
+    AgaveFarmer = "AGAVE_FARMER",
+    AgaveDistiller = "AGAVE_DISTILLER",
+    SunflowerFarmer = "SUNFLOWER_FARMER",
+    OilPresser = "OIL_PRESSER",
+    /// Strikes hard and breaks doors, but falls soon.
+    AxeWarrior1 = "AXE_WARRIOR_L1",
+    AxeWarrior2 = "AXE_WARRIOR_L2",
+    AxeWarrior3 = "AXE_WARRIOR_L3",
+    /// Whoever is hit may be unable to move for a while.
+    Blowgunner1 = "BLOWGUNNER_L1",
+    Blowgunner2 = "BLOWGUNNER_L2",
+    Blowgunner3 = "BLOWGUNNER_L3",
+    /// Hits everybody around the place, too.
+    BackpackCatapultist1 = "BACKPACK_CATAPULTIST_L1",
+    BackpackCatapultist2 = "BACKPACK_CATAPULTIST_L2",
+    BackpackCatapultist3 = "BACKPACK_CATAPULTIST_L3",
+    /// Heals soldiers of the own side.
+    Medic1 = "MEDIC_L1",
+    Medic2 = "MEDIC_L2",
+    Medic3 = "MEDIC_L3",
+    /// Takes mana for every blow, and no ammunition.
+    ThorsHammer = "THORS_HAMMER",
+    PowderThrower = "POWDER_THROWER",
+    ArrowThrower = "ARROW_THROWER",
+    StoneThrower = "STONE_THROWER",
 }
 
-/// The three arms of soldiers.
+/// The three arms of soldiers. The special fighters of the peoples from The
+/// Settlers IV are in the place of the pikemen ([`People::soldier`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Arm {
     Swordsman,
@@ -212,7 +371,9 @@ impl MovableKind {
     /// and cannot be ordered about.
     pub fn needs_own_ground(self) -> bool {
         let i = self.index();
-        i <= Self::Digger.index() || (Self::Brewer.index()..Self::Catapult.index()).contains(&i)
+        i <= Self::Digger.index()
+            || (Self::Brewer.index()..Self::Catapult.index()).contains(&i)
+            || (Self::AgaveFarmer.index()..=Self::OilPresser.index()).contains(&i)
     }
 
     pub fn is_controllable(self) -> bool {
@@ -228,9 +389,17 @@ impl MovableKind {
         matches!(self, Self::Ferry | Self::CargoShip)
     }
 
-    /// Catapults, ballistas, cannons and gongs.
+    /// Catapults, ballistas, cannons, gongs and what the peoples from The
+    /// Settlers IV have.
     pub fn is_machine(self) -> bool {
-        self.index() >= Self::Catapult.index()
+        let i = self.index();
+        (Self::Catapult.index()..=Self::Gong.index()).contains(&i) || i >= Self::ThorsHammer.index()
+    }
+
+    /// Its blows take mana ([`crate::numbers::Machine::mana`]), and it has no
+    /// ammunition.
+    pub fn takes_mana(self) -> bool {
+        self == Self::ThorsHammer
     }
 
     /// The machine a people builds.
@@ -240,6 +409,10 @@ impl MovableKind {
             People::Egyptian => Self::Ballista,
             People::Asian => Self::Cannon,
             People::Amazon => Self::Gong,
+            People::Viking => Self::ThorsHammer,
+            People::Mayan => Self::PowderThrower,
+            People::Trojan => Self::ArrowThrower,
+            People::RomanFour => Self::StoneThrower,
         }
     }
 
@@ -275,8 +448,35 @@ impl MovableKind {
             _ if (Self::Swordsman1.index()..=Self::Swordsman3.index()).contains(&i) => Arm::Swordsman,
             _ if (Self::Pikeman1.index()..=Self::Pikeman3.index()).contains(&i) => Arm::Pikeman,
             _ if (Self::Bowman1.index()..=Self::Bowman3.index()).contains(&i) => Arm::Bowman,
+            _ if self.is_special_fighter() => Arm::Pikeman,
             _ => return None,
         })
+    }
+
+    /// The fighters only peoples from The Settlers IV have.
+    pub fn is_special_fighter(self) -> bool {
+        (Self::AxeWarrior1.index()..=Self::Medic3.index()).contains(&self.index())
+    }
+
+    pub fn is_axe_warrior(self) -> bool {
+        matches!(self, Self::AxeWarrior1 | Self::AxeWarrior2 | Self::AxeWarrior3)
+    }
+
+    pub fn is_blowgunner(self) -> bool {
+        matches!(self, Self::Blowgunner1 | Self::Blowgunner2 | Self::Blowgunner3)
+    }
+
+    pub fn is_backpack_catapultist(self) -> bool {
+        matches!(self, Self::BackpackCatapultist1 | Self::BackpackCatapultist2 | Self::BackpackCatapultist3)
+    }
+
+    pub fn is_medic(self) -> bool {
+        matches!(self, Self::Medic1 | Self::Medic2 | Self::Medic3)
+    }
+
+    /// Soldiers who hit from afar, and nobody who is close.
+    pub fn shoots(self) -> bool {
+        self.arm() == Some(Arm::Bowman) || self.is_blowgunner() || self.is_backpack_catapultist()
     }
 
     pub fn is_soldier(self) -> bool {
@@ -286,11 +486,13 @@ impl MovableKind {
     /// Level of a soldier, 0 to 2.
     pub fn level(self) -> u8 {
         match self.arm() {
+            Some(_) if self.is_special_fighter() => ((self.index() - Self::AxeWarrior1.index()) % 3) as u8,
             Some(_) => ((self.index() - Self::Swordsman1.index()) % 3) as u8,
             None => 0,
         }
     }
 
+    /// One of the game itself. What a people has: [`People::soldier`].
     pub fn soldier(arm: Arm, level: u8) -> Self {
         let first = match arm {
             Arm::Swordsman => Self::Swordsman1,
@@ -300,11 +502,17 @@ impl MovableKind {
         Self::ALL[first.index() + level.min(2) as usize]
     }
 
+    /// The same kind on another level; everybody else stays what they are.
+    pub fn with_level(self, level: u8) -> Self {
+        match self.arm() {
+            Some(_) => Self::ALL[self.index() - self.level() as usize + level.min(2) as usize],
+            None => self,
+        }
+    }
+
     pub fn soldier_class(self) -> Option<SoldierClass> {
-        Some(match self.arm()? {
-            Arm::Bowman => SoldierClass::Bowman,
-            _ => SoldierClass::Infantry,
-        })
+        self.arm()?;
+        Some(if self.shoots() { SoldierClass::Bowman } else { SoldierClass::Infantry })
     }
 
     /// Time for one step, in milliseconds.
@@ -312,6 +520,8 @@ impl MovableKind {
         // measured in the original: 7, 8, 9 and 11 beats of 64 ms, here in
         // whole slices of time
         match self.arm() {
+            // (those of the peoples from The Settlers IV like pikemen, or a little slower)
+            Some(_) if self.is_backpack_catapultist() => 600,
             Some(Arm::Swordsman) => 450,
             Some(Arm::Pikeman) => 525,
             Some(Arm::Bowman) => 575,
@@ -323,8 +533,13 @@ impl MovableKind {
     /// Full health in [`HEALTH_UNIT`]s. The soldiers of the Amazons have
     /// [`AMAZONS_LESS`].
     pub fn health(self) -> i32 {
+        let level = self.level() as usize;
         let points = match self {
-            _ if self.is_soldier() => [101, 121, 151][self.level() as usize],
+            _ if self.is_axe_warrior() => [121, 141, 171][level],
+            _ if self.is_blowgunner() => [106, 111, 116][level],
+            _ if self.is_backpack_catapultist() => [71, 86, 111][level],
+            _ if self.is_medic() => [101, 121, 141][level],
+            _ if self.is_soldier() => [101, 121, 151][level],
             _ if self.is_machine() => 501,
             Self::Mage => 81,
             Self::Pioneer | Self::Geologist | Self::Thief => 21,
@@ -335,7 +550,12 @@ impl MovableKind {
 
     /// Strength of one hit, in health points.
     pub fn strength(self) -> i32 {
+        let level = self.level() as usize;
         match self.arm() {
+            Some(_) if self.is_axe_warrior() => [22, 28, 36][level],
+            Some(_) if self.is_blowgunner() => [3, 4, 5][level],
+            Some(_) if self.is_backpack_catapultist() => [8, 9, 11][level],
+            Some(_) if self.is_medic() => [4, 5, 6][level],
             Some(Arm::Swordsman) => [10, 14, 20][self.level() as usize],
             Some(Arm::Pikeman) => [4, 5, 6][self.level() as usize],
             Some(Arm::Bowman) => [5, 6, 7][self.level() as usize],
@@ -359,7 +579,7 @@ pub const HEALTH_UNIT: i32 = 1000;
 pub const AMAZONS_LESS: i32 = 20 * HEALTH_UNIT;
 
 named! {
-    /// Every kind of building of the four peoples.
+    /// Every kind of building of all peoples.
     BuildingKind:
     Stonecutter = "STONECUTTER",
     Forester = "FORESTER",
@@ -408,6 +628,11 @@ named! {
     /// Every people builds its machine of war here.
     MachineHall = "MACHINE_HALL",
     PowderMaker = "POWDER_MAKER",
+    // of the peoples from The Settlers IV
+    AgaveFarm = "AGAVE_FARM",
+    AgaveDistillery = "AGAVE_DISTILLERY",
+    SunflowerFarm = "SUNFLOWER_FARM",
+    OilPress = "OIL_PRESS",
 }
 
 impl BuildingKind {
@@ -642,6 +867,36 @@ mod tests {
         for g in Good::droppable() {
             assert_eq!(Good::DEFAULT_PRIORITIES.iter().filter(|p| *p == g).count(), 1, "{g:?}");
         }
+    }
+
+    #[test]
+    fn goods_on_the_ground_have_a_number() {
+        for (i, g) in Good::droppable().iter().enumerate() {
+            assert!(g.is_droppable() && g.slot() == i, "{g:?}");
+        }
+        assert_eq!(Good::ALL.iter().filter(|g| g.is_droppable()).count(), Good::DROPPABLE);
+        assert!(Good::ALL.iter().all(|g| g.slot() < Good::DROPPABLE || !g.is_droppable()));
+        assert_eq!((Good::GunPowder.slot(), Good::Agave.slot()), (33, 34));
+    }
+
+    #[test]
+    fn everybody_has_three_arms() {
+        for &people in People::ALL {
+            for (arm, weapon) in [Arm::Swordsman, Arm::Pikeman, Arm::Bowman].into_iter().zip(people.weapons()) {
+                assert!(weapon.is_droppable() && people.weapon(arm) == weapon);
+                for level in 0..3 {
+                    let soldier = people.soldier(arm, level);
+                    assert_eq!((soldier.arm(), soldier.level()), (Some(arm), level), "{people:?}");
+                    assert_eq!(people.own(MovableKind::soldier(arm, level)), soldier);
+                    assert_eq!(soldier.with_level(2).with_level(level), soldier);
+                    assert!(!soldier.needs_own_ground() && !soldier.is_machine() && soldier.strength() > 0);
+                }
+            }
+            assert_eq!(people.is_native(), People::NATIVE.contains(&people));
+            assert!(MovableKind::machine_of(people).is_machine());
+        }
+        assert!(MovableKind::Blowgunner2.shoots() && !MovableKind::AxeWarrior2.shoots());
+        assert!(MovableKind::OilPresser.needs_own_ground() && !MovableKind::OilPresser.is_machine());
     }
 
     #[test]

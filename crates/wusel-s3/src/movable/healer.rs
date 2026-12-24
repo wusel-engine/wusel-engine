@@ -74,7 +74,7 @@ fn call_wounded(w: &mut World<'_>, id: MovableId) {
         return;
     }
     let Some(b) = home(w, id) else { return };
-    let (area, player) = (Circle::new(b.work_center, w.s.numbers.house(b.kind).radius), b.player);
+    let (area, player) = (Circle::new(b.work_center, w.s.numbers.house_of(b.people, b.kind).radius), b.player);
     let wounded = area
         .places()
         .filter_map(|p| w.movable_at(p))

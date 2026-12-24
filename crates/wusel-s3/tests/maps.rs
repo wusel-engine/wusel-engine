@@ -279,7 +279,7 @@ fn a_whole_economy() {
     let Some(maps) = maps() else { return };
     let path = maps.iter().find(|p| p.ends_with("Krakula.map")).expect("a map of the game");
     let mut setup = Setup::of_map(&MapFile::open(path).unwrap()).unwrap();
-    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::ALL.iter().copied()) {
+    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::NATIVE.iter().copied()) {
         seat.people = people;
     }
     let (mut state, _) = start(&MapFile::open(path).unwrap(), &setup).unwrap();

@@ -81,7 +81,7 @@ fn soldier_for_s4(kind: MovableKind) -> u16 {
     // (level 1 each)
     const SWORDSMAN_01: u16 = 29;
     const BOWMAN_01: u16 = 32;
-    let first = if kind.arm() == Some(Arm::Bowman) { BOWMAN_01 } else { SWORDSMAN_01 };
+    let first = if kind.shoots() { BOWMAN_01 } else { SWORDSMAN_01 };
     first + u16::from(kind.level())
 }
 
@@ -112,7 +112,7 @@ pub fn plays(s3: &S3, player: u8) -> bool {
 pub struct TowerPair {
     pub s3: BuildingId,
     pub s4: Id,
-    uid: u32,
+    pub(super) uid: u32,
     /// In this game it is real.
     pub real_in_s3: bool,
     /// Whose it is, counted from 1.

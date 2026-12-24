@@ -6,7 +6,10 @@
 //! Savegames of every released version must keep loading in every later one: never drop a layout
 //! from [`HISTORY`], never use a format number twice. How to make a new one: the test below says it.
 
-use crate::state::SAVE_VERSION;
+use crate::arena::BuildingId;
+use crate::building::Part;
+use crate::kinds::Good;
+use crate::state::{SAVE_VERSION, State};
 pub use wusel_layout::{History, Layout};
 
 macro_rules! layout {
@@ -19,15 +22,28 @@ macro_rules! layout {
 pub static HISTORY: History = History {
     root: "State",
     current: SAVE_VERSION as u32,
-    layouts: &[layout!(3, "0.4.351 –", "3.json"), layout!(2, "0.4.0 – 0.4.350", "2.json")],
+    layouts: &[layout!(3, "0.4.354 –", "3.json"), layout!(2, "0.4.0 – 0.4.353", "2.json")],
     renames: &[],
 };
 
 /// Fix-ups of a converted state whose new fields need more than their zero value; `from` is the
 /// format it was written in. Keep each step, oldest first, so that a save of any age goes
 /// through all of them.
-pub fn upgrade(_state: &mut crate::state::State, from: u32) {
+pub fn upgrade(state: &mut State, from: u32) {
     debug_assert!(from <= HISTORY.current);
+    if from < 3 {
+        // the peoples from The Settlers IV brought goods and spells
+        state.economy.add_goods();
+        for player in &mut state.players {
+            player.mana.add_spells();
+            player.statistics.produced.resize(Good::COUNT, 0);
+        }
+        for id in state.buildings.ids::<BuildingId>() {
+            if let Some(Part::Stock(stock)) = state.buildings.get_mut(id).map(|b| &mut b.part) {
+                stock.add_goods();
+            }
+        }
+    }
 }
 
 #[cfg(test)]

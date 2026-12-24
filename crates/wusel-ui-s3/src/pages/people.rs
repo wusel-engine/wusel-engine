@@ -58,7 +58,7 @@ pub fn population(cx: &Ctx) -> Sheet {
 /// Who carries, digs and builds, and specialists.
 pub fn jobs(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(238));
-    let women = cx.game.people() == People::Amazon;
+    let women = cx.game.people() == People::Amazon && cx.game.guest().is_none();
     let p = cx.game.professions();
     let rows = [
         (Setting::Carriers, p.carriers, 239, 103),
@@ -113,7 +113,7 @@ pub fn jobs(cx: &Ctx) -> Sheet {
 pub fn army(cx: &Ctx) -> Sheet {
     let mut s = Sheet::new(cx.t(242));
     let a = cx.game.army();
-    let women = cx.game.people() == People::Amazon;
+    let women = cx.game.people() == People::Amazon && cx.game.guest().is_none();
     let g = s.group(0, 27, 157, 52);
     g.add(title(rect(0, 0, 157, 20), cx.filled(271, a.offensive as u32)));
     let wide = if a.promoting.is_some() { 117 } else { 148 };
@@ -129,7 +129,7 @@ pub fn army(cx: &Ctx) -> Sheet {
         let Some(pics) = [ui::PROMOTE_SWORDSMEN, ui::PROMOTE_BOWMEN, ui::PROMOTE_PIKEMEN][i].get(level) else { continue };
         let can = a.can_promote[i] && a.promoting.is_none();
         let pic = cx.pic(if can || a.promoting == Some(arm) { pics.active } else { pics.normal });
-        let tip = cx.t([169, 170, 171][i] + if women { 217 } else { 0 });
+        let tip = cx.arm_tip(arm, [169, 170, 171][i] + if women { 217 } else { 0 });
         let act = if can { Act::Game(Action::Promote(arm)) } else { Act::Nothing };
         g.add(button(rect(48 * i as i32, 0, 48, 32), pic, tip, act));
     }
@@ -148,7 +148,7 @@ pub fn army(cx: &Ctx) -> Sheet {
             } else {
                 (rect([55, 72, 112, 128][n], 0, 16, 24), narrow)
             };
-            g.add(cx.set(at, pic, tip, setting, now, now as i32 + by));
+            g.add(cx.set(at, pic, tip, setting, now, now as i32 + by).tip(cx.arm_tip(arm, tip)));
         }
         let at = if cx.small { rect(105, 4, 22, 16) } else { rect(89, 4, 22, 16) };
         g.add(text(at, now.to_string()).number(setting, now));
@@ -166,7 +166,7 @@ pub fn priest(cx: &Ctx) -> Sheet {
     use super::Mode;
     use crate::kinds::Miracle;
     let mut s = Sheet::new(cx.t(267));
-    for (i, miracle) in Miracle::all(cx.game.people()).enumerate() {
+    for (i, miracle) in Miracle::all(cx.game.people(), cx.game.guest()).enumerate() {
         let g = s.group(8, 24 + 32 * i as i32, 146, 32);
         let percent = cx.game.manna(miracle).min(100);
         let mode = Mode::Miracle(miracle);
@@ -176,8 +176,9 @@ pub fn priest(cx: &Ctx) -> Sheet {
             _ if percent == 100 => Act::Mode(mode),
             _ => Act::Nothing,
         };
-        g.add(button(rect(7, 0, 48, 32), cx.pic(miracle.icon()), cx.t(miracle.text()), act).dark_if(chosen));
-        g.add(Item::new(rect(59, 7, 85, 17), Kind::Meter { percent }).tip(cx.t(miracle.text())));
+        let name = miracle.own_name(cx.look.language).unwrap_or(cx.t(miracle.text()));
+        g.add(button(rect(7, 0, 48, 32), cx.pic(miracle.icon()), name, act).dark_if(chosen));
+        g.add(Item::new(rect(59, 7, 85, 17), Kind::Meter { percent }).tip(name));
     }
     s
 }

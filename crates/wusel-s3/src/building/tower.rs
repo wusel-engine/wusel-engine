@@ -17,7 +17,7 @@ use crate::arena::{BuildingId, MovableId};
 use crate::data::GarrisonPlace;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
-use crate::kinds::{Arm, SoldierClass};
+use crate::kinds::{Arm, MovableKind, People, SoldierClass};
 use crate::movable::soldier;
 use crate::notify::Notice;
 use crate::objects::Effect;
@@ -122,13 +122,8 @@ impl Tower {
         self.places.iter().position(|p| p.soldier() == Some(id))
     }
 
-    /// Asks for one more soldier; false when there is no place.
-    fn want(&mut self, garrison: &[GarrisonPlace], wish: Wish) -> bool {
-        let class = match wish {
-            Wish::Class(class) => class,
-            Wish::Arm(Arm::Bowman) => SoldierClass::Bowman,
-            Wish::Arm(_) => SoldierClass::Infantry,
-        };
+    /// Asks for one more soldier of a class; false when there is no place.
+    fn want(&mut self, garrison: &[GarrisonPlace], class: SoldierClass, wish: Wish) -> bool {
         let mut places = self.places.iter_mut().zip(garrison);
         let place = places.find(|(p, g)| **p == Place::Empty && g.class == class);
         place.map(|(p, _)| *p = Place::Wanted(wish)).is_some()
@@ -187,7 +182,7 @@ pub(super) fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     t.places = vec![Place::Empty; garrison.len()];
     t.door = health;
     if !is_guest {
-        t.want(garrison, Wish::Class(SoldierClass::Infantry));
+        t.want(garrison, SoldierClass::Infantry, Wish::Class(SoldierClass::Infantry));
     }
     w.s.war.towers.push((door, id));
     // not all towers of a map at the same time
@@ -271,19 +266,21 @@ fn free_place(w: &World<'_>, p: Pos) -> Option<Pos> {
 /// Calls the nearest soldier who is wanted.
 fn call_soldier(w: &mut World<'_>, id: BuildingId) {
     let Some((b, t)) = tower(w.s, id) else { return };
-    let wishes: Vec<Wish> =
-        t.places.iter().filter_map(|p| if let Place::Wanted(wish) = p { Some(*wish) } else { None }).collect();
+    let places = t.places.iter().zip(garrison(w.s, b));
+    let wishes: Vec<(Wish, SoldierClass)> =
+        places.filter_map(|(p, g)| if let Place::Wanted(wish) = p { Some((*wish, g.class)) } else { None }).collect();
     if wishes.is_empty() || w.s.now < t.pause {
         return;
     }
     let (door, player) = (b.door(), b.player);
-    let fits = |arm: Arm| {
-        // the place for exactly this arm first
-        let class = if arm == Arm::Bowman { SoldierClass::Bowman } else { SoldierClass::Infantry };
-        [Wish::Arm(arm), Wish::Class(class)].into_iter().find(|wish| wishes.contains(wish))
+    let fits = |kind: MovableKind| {
+        // the place for exactly this arm first; whoever changed sides may stand elsewhere than
+        // the others of the arm
+        let (arm, class) = (kind.arm()?, kind.soldier_class()?);
+        [Wish::Arm(arm), Wish::Class(class)].into_iter().find(|&wish| wishes.contains(&(wish, class)))
     };
     let candidates = w.s.movables.iter().filter(|m| m.player == player).filter_map(|m| {
-        let wish = fits(m.kind.arm()?)?;
+        let wish = fits(m.kind)?;
         let distance = m.pos.distance(door);
         (distance <= w.s.numbers.call_radius && soldier::is_free(w.s, m.id) && w.g.connected(m.pos, door, false))
             .then_some((distance, m.id, wish))
@@ -342,9 +339,15 @@ fn settle_in(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
     }
 }
 
+/// Where soldiers of an arm of the owner stand.
+fn class_of(s: &State, id: BuildingId, arm: Arm) -> SoldierClass {
+    let owner = s.buildings.get(id).and_then(|b| s.players.get(b.player as usize));
+    owner.map_or(People::Roman, |p| p.people).soldier_class(arm)
+}
+
 /// Puts a new soldier into a tower, as on the maps; `None` if there is no
 /// place.
-pub(crate) fn station(w: &mut World<'_>, id: BuildingId, kind: crate::kinds::MovableKind) -> Option<MovableId> {
+pub(crate) fn station(w: &mut World<'_>, id: BuildingId, kind: MovableKind) -> Option<MovableId> {
     let class = kind.soldier_class()?;
     let (b, t) = tower(w.s, id)?;
     let (player, at) = (b.player, b.door());
@@ -415,8 +418,9 @@ pub(crate) fn fill(w: &mut World<'_>, id: BuildingId) {
 
 /// One more soldier is wanted.
 pub(crate) fn want(w: &mut World<'_>, id: BuildingId, arm: Arm) -> bool {
+    let class = class_of(w.s, id, arm);
     let Some((t, garrison)) = with_garrison(w.s, id) else { return false };
-    t.want(garrison, Wish::Arm(arm))
+    t.want(garrison, class, Wish::Arm(arm))
 }
 
 /// Everyone but one goes out.
@@ -453,7 +457,7 @@ pub(crate) fn send_out(w: &mut World<'_>, id: BuildingId, arm: Arm) -> bool {
     if t.places.iter().filter(stays).count() <= 1 {
         return false;
     }
-    let class = if arm == Arm::Bowman { SoldierClass::Bowman } else { SoldierClass::Infantry };
+    let class = class_of(w.s, id, arm);
     let find = |wish: Wish| t.places.iter().position(|p| *p == Place::Wanted(wish));
     if let Some(i) = find(Wish::Arm(arm)).or(find(Wish::Class(class))) {
         if let Some(t) = tower_mut(w, id) {
@@ -484,6 +488,16 @@ pub(crate) fn can_be_hit(b: &Building) -> bool {
     b.is_finished() && matches!(&b.part, Part::Tower(t) if t.door > 0 || t.defender().is_some())
 }
 
+/// A door holds longer: for so many percent of a new one more.
+pub(crate) fn fortify(w: &mut World<'_>, id: BuildingId, percent: i32) {
+    let Some(whole) = w.s.buildings.get(id).map(|b| w.s.numbers.house(b.kind).door) else { return };
+    if let Some(t) = tower_mut(w, id)
+        && t.door > 0
+    {
+        t.door = t.door.max(whole / 100 * (100 + percent));
+    }
+}
+
 /// Somebody hits the door or its defender.
 pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let Some((b, t)) = tower(w.s, id) else { return };
@@ -497,8 +511,9 @@ pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
         w.s.hits.insert(id, now);
     }
     if is_closed {
+        let by = hit.by.and_then(|id| w.s.movables.get(id)).map_or(100, |m| w.s.numbers.person(m.kind).door);
         let Some(t) = tower_mut(w, id) else { return };
-        t.door = (t.door as i64 - hit.strength as i64 * hit.magic as i64 / 200).max(0) as i32;
+        t.door = (t.door as i64 - hit.strength as i64 * hit.magic as i64 * by as i64 / 20_000).max(0) as i32;
         if t.door == 0 {
             w.put_effect(door, Effect::Ghost, player, GHOST_TIME);
             next_defender(w, id, hit);
@@ -559,7 +574,7 @@ fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     t.leaving.clear();
     t.door = mended;
     let wish = Wish::Class(SoldierClass::Infantry);
-    t.want(garrison, wish);
+    t.want(garrison, SoldierClass::Infantry, wish);
     let holds_land = t.holds_land;
     coming.into_iter().for_each(|s| soldier::dismiss(w, s));
     w.notify(Notice::TowerConquered { building: id, player: loser, by: hit.player, at });

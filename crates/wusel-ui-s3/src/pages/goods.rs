@@ -82,7 +82,7 @@ pub fn shares(cx: &Ctx) -> Sheet {
         g.column = i == 0;
         // (the rules have the share of all building sites there)
         let for_sites = house == House(Building::LookoutTower);
-        let name = cx.t(if for_sites { BUILDING_SITE } else { house.name(cx.game.people()) });
+        let name = if for_sites { cx.t(BUILDING_SITE) } else { cx.house_name(house, cx.game.people(), cx.game.guest()) };
         g.add(text(rect(0, 0, 121, 17), name).left());
         g.add(text(rect(3, 20, 37, 16), format!("{}%", (share * 100 + sum / 2) / sum)).left());
         let setting = Setting::Share(good, house);
@@ -146,7 +146,7 @@ pub fn output(cx: &Ctx) -> Sheet {
     for (i, good) in GOODS.into_iter().enumerate() {
         let at = rect(24 * (i as i32 % 6), 24 * (i as i32 / 6), 24, 24);
         let b = button(at, cx.good_pic(good), cx.good_tip(good), Act::Good(good));
-        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people())));
+        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people(), cx.game.guest())));
     }
     s
 }

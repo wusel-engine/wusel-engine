@@ -18,7 +18,7 @@ use crate::war::Hit;
 use serde::{Deserialize, Serialize};
 
 /// How long the dust of a hit is seen.
-const DUST_TIME: u32 = 600;
+pub(crate) const DUST_TIME: u32 = 600;
 
 /// A stone, a bolt or a ball in the air, or the sound of a gong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,7 +50,9 @@ pub fn ammunition(machine: MovableKind) -> Option<Good> {
     Some(match machine {
         MovableKind::Catapult => Good::CatapultAmmo,
         MovableKind::Ballista => Good::BallistaAmmo,
-        MovableKind::Cannon => Good::CannonAmmo,
+        MovableKind::Cannon | MovableKind::PowderThrower => Good::CannonAmmo,
+        MovableKind::ArrowThrower => Good::BallistaAmmo,
+        MovableKind::StoneThrower => Good::CatapultAmmo,
         _ => return None,
     })
 }
@@ -125,7 +127,7 @@ impl World<'_> {
 
     /// Breaks a part of a building, unless it belongs to a friend. In the end
     /// it falls down, and whoever is inside has to go.
-    fn break_building(&mut self, id: BuildingId, hit: Hit) {
+    pub(crate) fn break_building(&mut self, id: BuildingId, hit: Hit) {
         let Some(b) = self.s.buildings.get(id) else { return };
         let (owner, kind) = (b.player, b.kind);
         if self.same_team(owner, hit.player) {

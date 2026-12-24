@@ -9,13 +9,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use wusel_s2::State;
 use wusel_s2::numbers::{Numbers, stats};
 use wusel_s2::rng::Rng;
+use wusel_s2::settings::Pace;
 use wusel_stats::{Changes, Stat, Subject, Unit};
+
+/// Both have the same names; a change means the same number.
+const PACE: Pace = Pace::Original;
 
 /// `numbers.txt` has every name there ever was. It only grows: presets that people keep name
 /// them. `WUSEL_WRITE_NUMBERS=1` adds the new ones.
 #[test]
 fn names_are_for_ever() {
-    let list = stats();
+    let list = stats(PACE);
     let mut now = BTreeSet::new();
     for s in &list {
         assert!(now.insert(s.name.clone()), "{} is there twice", s.name);
@@ -43,7 +47,7 @@ fn names_are_for_ever() {
 }
 
 fn numbers(list: &[(&str, i32)]) -> Changes {
-    let known = stats();
+    let known = stats(PACE);
     for (name, value) in list {
         let s = known.iter().find(|s| s.name == *name).unwrap_or_else(|| panic!("no number {name}"));
         assert!((s.min..=s.max).contains(value), "{name} = {value} is outside {}..={}", s.min, s.max);
@@ -54,12 +58,12 @@ fn numbers(list: &[(&str, i32)]) -> Changes {
 #[test]
 fn no_change_changes_nothing() {
     let usual = Numbers::default();
-    assert_eq!(Numbers::new(Changes::default()), usual);
+    assert_eq!(Numbers::new(PACE, Changes::default()), usual);
     // Written out, or unknown.
     let mut all = Changes::default();
     all.0.insert("moon.cost.cheese".into(), 3);
-    all.0.extend(stats().into_iter().map(|s| (s.name, s.original)));
-    let same = Numbers::new(all.clone());
+    all.0.extend(stats(PACE).into_iter().map(|s| (s.name, s.original)));
+    let same = Numbers::new(PACE, all.clone());
     assert_eq!(same.changes(), &all, "a preset passes through unharmed");
     let story = |changes: &Changes| Story { hashes: Vec::new(), ..play(4000, None, changes) };
     assert_eq!(story(&all), story(&Changes::default()));
@@ -68,8 +72,8 @@ fn no_change_changes_nothing() {
 /// Every number alone makes a difference, and all of them together do not get mixed up.
 #[test]
 fn every_number_arrives() {
-    let list = stats();
-    let bare = |changes: Changes| format!("{:?}", Numbers::new(changes)).split_once("houses").unwrap().1.to_owned();
+    let list = stats(PACE);
+    let bare = |changes: Changes| format!("{:?}", Numbers::new(PACE, changes)).split_once("houses").unwrap().1.to_owned();
     let usual = bare(Changes::default());
     let mut seen = BTreeMap::new();
     for s in &list {
@@ -87,7 +91,7 @@ fn every_number_arrives() {
 /// A match with every number as `choose` says.
 fn whole_match(name: &str, choose: &mut dyn FnMut(&Stat) -> i32) -> Story {
     let mut changes = Changes::default();
-    for s in &stats() {
+    for s in &stats(PACE) {
         let value = choose(s);
         changes.set(s, value);
     }

@@ -84,7 +84,7 @@ pub(super) fn unit<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Un
 
 pub(super) fn tree(kind: MovableKind) -> Node {
     if kind.is_soldier() {
-        return soldier::tree();
+        return soldier::tree(kind);
     }
     if kind == MovableKind::Mage {
         return mage::tree();

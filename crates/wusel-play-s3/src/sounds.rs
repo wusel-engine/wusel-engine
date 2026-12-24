@@ -120,10 +120,10 @@ pub fn event(notice: &Notice) -> Option<(Pos, Event)> {
 
 fn shot(machine: MovableKind) -> Option<Event> {
     Some(match machine {
-        MovableKind::Catapult => Event::Catapult,
-        MovableKind::Ballista => Event::Ballista,
-        MovableKind::Cannon => Event::Cannon,
-        MovableKind::Gong => Event::Gong,
+        MovableKind::Catapult | MovableKind::StoneThrower => Event::Catapult,
+        MovableKind::Ballista | MovableKind::ArrowThrower => Event::Ballista,
+        MovableKind::Cannon | MovableKind::PowderThrower => Event::Cannon,
+        MovableKind::Gong | MovableKind::ThorsHammer => Event::Gong,
         _ => return None,
     })
 }

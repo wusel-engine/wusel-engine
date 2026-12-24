@@ -72,7 +72,7 @@ impl Mind {
             let Some(patient) = self.patients.get_mut(&m.id) else { continue };
             let Some(b) = hospitals.iter().find(|b| b.id == patient.hospital) else { continue };
             let is_new = patient.sent == 0;
-            if m.pos.distance(b.pos) >= v.numbers().house(b.kind).radius && (is_new || v.now() >= patient.sent + AGAIN) {
+            if m.pos.distance(b.pos) >= v.numbers().house_of(b.people, b.kind).radius && (is_new || v.now() >= patient.sent + AGAIN) {
                 patient.sent = v.now().max(1);
                 commands.push(Command::MoveAs { movables: vec![m.id], to: b.door(), mode: Mode::Walk });
             }

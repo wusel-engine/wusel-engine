@@ -199,6 +199,10 @@ pub struct PlacedSprite {
 #[derive(Default)]
 pub struct TreeFalls(HashMap<(usize, u8), u32>);
 
+/// Object type `MINESET1`: how rocks look. The types of the map file (one per size) have
+/// pictures for the editor only, without a shadow.
+const ROCK: usize = 41;
+
 /// Tree stage that plays the falling animation, and the first stage of the
 /// stump's disappearing (one frame per stage from there on).
 const STAGE_FALLING: u8 = 4;
@@ -241,8 +245,10 @@ pub fn deco_sprites(
                 continue;
             }
             let stage = world.deco_stage[i];
-            let Some(mut job) = plant_job(obj, stage).or_else(|| object_job(gfx, obj as usize))
-            else {
+            // a rock: one type for all, a direction for every number of stones
+            let rock = wusel_game::nature::stone_size(obj);
+            let kind = rock.map_or(obj as usize, |_| ROCK);
+            let Some(mut job) = plant_job(obj, stage).or_else(|| object_job(gfx, kind)) else {
                 continue;
             };
             let tree = wusel_game::nature::is_tree(obj);
@@ -274,7 +280,7 @@ pub fn deco_sprites(
                 let phase = (x * 7 + y * 13) as u32;
                 ((anim_tick + phase) as usize) % frames
             };
-            let Some(image) = gfx.frame(job, 0, frame) else {
+            let Some(image) = gfx.frame(job, rock.unwrap_or(0) as usize, frame) else {
                 continue;
             };
             let Some(sprite) = cache.get(device, queue, gfx, image, 0) else {

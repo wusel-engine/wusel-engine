@@ -54,6 +54,9 @@ These are plain links: nobody pays us for them.
   each with their own economy, rules and screen: on maps of Settlers IV and of
   Settlers III. Or play one game with the graphics of another: Settlers II or III
   with the buildings, people and land of Settlers IV.
+- **More tribes for Settlers III**: the Vikings, Mayans, Trojans and Romans of
+  Settlers IV as tribes of their own, by the rules of III but with their own
+  buildings, drinks, special fighters, war machines and spells.
 - **Play the Dark Tribe of Settlers IV** in free play and online: it lives on
   mana from mushroom farms, spreads dark land and makes slaves of its enemies.
 - **One menu for all games**, for mouse, touch and controller, with three

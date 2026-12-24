@@ -1370,7 +1370,7 @@ impl Ui {
         let line = self.look.height(Font::Text, p.size);
         let mut y = 6;
         let mode = self.state.mode.map(|m| match m {
-            Mode::Build(house) => cx.t(house.name(game.people())),
+            Mode::Build(house) => cx.house_name(house, game.people(), game.guest()),
             Mode::WorkArea(_) => cx.t(234),
             Mode::Miracle(_) => cx.t(266),
             Mode::Dock(_) => cx.t(149),

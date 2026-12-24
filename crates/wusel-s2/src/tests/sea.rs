@@ -39,8 +39,8 @@ const STOP: Orders = Orders { stop: true, send: false, collect: false };
 
 fn water(w: u16, h: u16, players: usize) -> State {
     let players = vec![PlayerSetup::human(Nation::Romans); players];
-    let options = Options { ship_speed: 4, ..Options::default() };
-    let settings = Settings { exploration: Exploration::Classic, options, ..Settings::default() };
+    let options = Options { ship_speed: 4, ..roots() };
+    let settings = Settings { exploration: Exploration::Classic, options, ..settings() };
     State::new(Land::S2(S2Ground::flat(Size::new(w, h), Surface::WATER)), &players, settings).unwrap()
 }
 

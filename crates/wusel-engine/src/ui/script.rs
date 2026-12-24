@@ -279,29 +279,34 @@ impl Ui {
             (_, 958..=961) => {
                 let row = (k.id - 958) as usize;
                 let vi = self.script.rows.get(row).copied().flatten()?;
-                let idx = self
-                    .script
-                    .messages
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| !m.hidden)
-                    .nth(vi)
-                    .map(|(i, _)| i)?;
-                let m = &mut self.script.messages[idx];
-                let pos = m.pos;
-                if m.ttl >= 0 {
-                    m.hidden = true;
-                }
-                if pos == self.script.unread {
-                    self.script.unread = None;
-                }
-                let n = self.script.messages.iter().filter(|m| !m.hidden).count();
-                self.script.bottom = self.script.bottom.min(n.saturating_sub(1));
-                return Some(pos.map_or(UiEvent::Clicked, UiEvent::GoTo));
+                let mut shown = (0..self.script.messages.len()).filter(|&i| !self.script.messages[i].hidden);
+                let idx = shown.nth(vi)?;
+                return Some(self.follow_message(idx));
             }
             _ => {}
         }
         Some(UiEvent::Clicked)
+    }
+
+    /// A click on a message: it goes, and the view goes where it tells of.
+    fn follow_message(&mut self, idx: usize) -> UiEvent {
+        let m = &mut self.script.messages[idx];
+        let pos = m.pos;
+        if m.ttl >= 0 {
+            m.hidden = true;
+        }
+        if pos == self.script.unread {
+            self.script.unread = None;
+        }
+        let n = self.script.messages.iter().filter(|m| !m.hidden).count();
+        self.script.bottom = self.script.bottom.min(n.saturating_sub(1));
+        pos.map_or(UiEvent::Clicked, UiEvent::GoTo)
+    }
+
+    /// The same for the message that came last.
+    pub fn newest_message(&mut self) -> Option<UiEvent> {
+        let idx = self.script.messages.iter().rposition(|m| !m.hidden)?;
+        Some(self.follow_message(idx))
     }
 
     /// Whether a control may be used under the tutorial's control mask.
@@ -346,12 +351,12 @@ impl Ui {
         [x, 10.0, w, h]
     }
 
-    /// Clock rectangle (container 74): top-right corner.
+    /// Clock rectangle (container 74): in the top right corner, whatever its file says.
     fn clock_rect(&self) -> [f32; 4] {
         let (w, h) = self
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
-        [self.screen.0 as f32 - w - 34.0, 20.0, w, h]
+        [self.screen.0 as f32 - w, 0.0, w, h]
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -544,7 +549,7 @@ impl Ui {
                     (hms(left), 6)
                 }
             };
-            batch.push_rect(white, r, [0, 0, 0, 160]);
+            batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(
                 device,
                 queue,

@@ -24,7 +24,8 @@ pub(crate) const PROMOTIONS: [u32; 6] = [10, 20, 30, 50, 60, 30];
 macro_rules! spells {
     ($($(#[$doc:meta])* $id:ident = $price:literal $people:ident $presence:ident;)*) => {
         /// The acts of the gods: eight for each people. The numbers are part
-        /// of recorded games, so new ones come at the end.
+        /// of recorded games, so new ones come at the end. The peoples from The
+        /// Settlers IV share some with the others: [`People::spells`].
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
         #[repr(u8)]
         pub enum Spell {
@@ -104,6 +105,43 @@ spells! {
     CallGoods = 2 Amazon far;
     /// The arrows of the enemy do no harm to the own soldiers.
     DestroyArrows = 20 Amazon near;
+    /// The own fighters with close weapons are stronger everywhere.
+    Bloodlust = 20 Viking near;
+    /// Enemies run about and do not fight.
+    Fear = 20 Viking near;
+    /// Hits the nearest building of an enemy.
+    WrathOfThor = 30 Viking near;
+    /// Hurts bowmen of the enemy.
+    PunishBowmen = 20 Mayan near;
+    /// The own soldiers become better ones.
+    RaiseRank = 30 Mayan near;
+    /// The own miners have food for some time.
+    RestockMines = 15 Trojan near;
+    /// Doors of the own towers hold longer.
+    FortifyDoors = 15 Trojan near;
+    /// Nobody attacks the own soldiers until they fight themselves.
+    Invisibility = 20 Trojan near;
+    /// Soldiers of the enemy become pioneers.
+    Pacify = 40 Trojan near;
+    /// Hurts soldiers of the enemy.
+    Lightning = 25 RomanFour near;
+    /// Mountains hold more again.
+    MoreResources = 20 RomanFour near;
+}
+
+impl People {
+    /// What the priests of a people from The Settlers IV can do; `None`: a
+    /// people of the game itself has those of [`Spell::data`].
+    fn spells(self) -> Option<[Spell; 8]> {
+        use Spell::*;
+        Some(match self {
+            People::Viking => [Gifts, MeltStone, SummonFish, MeltSnow, FreezeFoes, Bloodlust, Fear, WrathOfThor],
+            People::Mayan => [Gifts, Gilding, GreenThumb, Desertification, SummonStone, SendFoes, PunishBowmen, RaiseRank],
+            People::Trojan => [Gifts, ConvertFood, RomanEye, DrainMoor, RestockMines, FortifyDoors, Invisibility, Pacify],
+            People::RomanFour => [Gifts, Gilding, SummonFish, Irrigate, Shield, Lightning, MoreResources, Defect],
+            _ => return None,
+        })
+    }
 }
 
 impl Spell {
@@ -118,7 +156,10 @@ impl Spell {
     }
 
     pub fn is_known_to(self, people: People) -> bool {
-        self.data().1.is_none_or(|p| p == people)
+        match people.spells() {
+            Some(spells) => spells.contains(&self),
+            None => self.data().1.is_none_or(|p| p == people),
+        }
     }
 
     /// The sequence of pictures in the original's file of map objects that
@@ -128,11 +169,11 @@ impl Spell {
         use Spell::*;
         Some(match self {
             Gifts => 114,
-            IncreaseMorale | MotivateSwordsman => 115,
-            Defeatism | Shield | DestroyArrows | FreezeFoes => 116,
+            IncreaseMorale | MotivateSwordsman | Bloodlust | RaiseRank | Invisibility => 115,
+            Defeatism | Shield | DestroyArrows | FreezeFoes | Fear | FortifyDoors | Pacify => 116,
             Defect => 119,
-            CurseMountain => 120,
-            RemoveGold | Gilding | ConvertFood | MeltStone | SendFoes | CallHelp => 121,
+            CurseMountain | WrathOfThor | Lightning | PunishBowmen => 120,
+            RemoveGold | Gilding | ConvertFood | MeltStone | SendFoes | CallHelp | RestockMines | MoreResources => 121,
             Irrigate => 125,
             RomanEye | AmazonEye => 126,
             Desertification | DrainMoor | MeltSnow => 127,
@@ -148,7 +189,7 @@ impl Spell {
             Gifts => 78,
             RomanEye | AmazonEye => 80,
             RemoveGold | Gilding | ConvertFood | MeltStone | Defect => 95,
-            CurseMountain => 100,
+            CurseMountain | WrathOfThor | Lightning | PunishBowmen => 100,
             _ => return None,
         })
     }
@@ -180,6 +221,11 @@ impl Mana {
     pub(crate) fn add(&mut self, amount: u32) {
         self.amount = self.amount.saturating_add(amount);
         self.made = self.made.saturating_add(amount);
+    }
+
+    /// Saved by a version with fewer spells.
+    pub(crate) fn add_spells(&mut self) {
+        self.casts.resize(Spell::ALL.len(), 0);
     }
 
     /// Level of new soldiers of an arm, 0 to [`MAX_LEVEL`].
@@ -271,10 +317,16 @@ pub enum Influence {
     Frozen,
     /// What is planted grows faster.
     GreenThumb,
+    /// Stronger everywhere.
+    Bloodlust,
+    /// Runs about and does not fight.
+    Afraid,
+    /// Nobody attacks them.
+    Invisible,
 }
 
 impl Influence {
-    pub const ALL: [Influence; 7] = [
+    pub const ALL: [Influence; 10] = [
         Self::Motivated,
         Self::Morale,
         Self::Defeatism,
@@ -282,6 +334,9 @@ impl Influence {
         Self::NoArrows,
         Self::Frozen,
         Self::GreenThumb,
+        Self::Bloodlust,
+        Self::Afraid,
+        Self::Invisible,
     ];
 
     /// How long it usually works, in milliseconds. A game has its own times:
@@ -290,6 +345,8 @@ impl Influence {
         match self {
             Self::Frozen => 15_000,
             Self::GreenThumb => 300_000,
+            Self::Afraid => 18_000,
+            Self::Invisible => 60_000,
             _ => 25_000,
         }
     }
@@ -297,7 +354,7 @@ impl Influence {
 
 /// The influences somebody is under: when each of them ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Influences([u32; 7]);
+pub struct Influences([u32; Influence::ALL.len()]);
 
 impl Influences {
     pub fn has(&self, influence: Influence, now: u32) -> bool {
@@ -312,6 +369,10 @@ impl Influences {
     pub(crate) fn begin(&mut self, influence: Influence, now: u32, time: u32) {
         self.0[influence as usize] = now + time;
     }
+
+    pub(crate) fn end(&mut self, influence: Influence) {
+        self.0[influence as usize] = 0;
+    }
 }
 
 #[cfg(test)]
@@ -323,6 +384,12 @@ mod tests {
         for &people in People::ALL {
             assert_eq!(Spell::ALL.iter().filter(|s| s.is_known_to(people)).count(), 8, "{people:?}");
         }
+        for &spell in Spell::ALL {
+            assert!(People::ALL.iter().any(|&p| spell.is_known_to(p)), "{spell:?}");
+        }
+        let sets: std::collections::BTreeSet<Vec<_>> =
+            People::ALL.iter().map(|&p| Spell::ALL.iter().filter(|s| s.is_known_to(p)).collect()).collect();
+        assert_eq!(sets.len(), People::COUNT, "nobody has the same as somebody else");
     }
 
     #[test]
