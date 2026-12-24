@@ -29,20 +29,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p wusel-match --example crowd --test threads
-      # (the same without the rules that came from elsewhere since: its states must be those of the program before)
+      # (do matches go as they did with the program from before all of this?)
       - run: |
-          mkdir -p out
-          for h in 9d824737 6df94e89; do
-            git worktree add -q ../at-$h $h
-            (cd ../at-$h && cargo build --release -p wusel-match --example crowd --target-dir ../built)
-            cp ../built/release/examples/crowd crowd-$h
-          done
+          mkdir -p out; git worktree add -q ../before 9d824737
+          (cd ../before && cargo build --release -p wusel-match --example crowd --target-dir ../built)
+          cp ../built/release/examples/crowd crowd-before; cp target/release/examples/crowd crowd-now
           one() { # <game> <players> <ticks> <size>
-            for h in 9d824737 6df94e89; do timeout 900 ./crowd-$h table $1 $2 $3 1 $4 $h-$1-$2.state > /dev/null 2>&1 & done; wait
-            if [ -s 9d824737-$1-$2.state ] && cmp 9d824737-$1-$2.state 6df94e89-$1-$2.state; then echo "$1, $2 players, $3 ticks: the same ($(stat -c %s 6df94e89-$1-$2.state) bytes)"; else echo "$1, $2 players, $3 ticks: DIFFERENT"; fi
+            for h in before now; do timeout 900 ./crowd-$h table $1 $2 $3 1 $4 $h-$1-$2.state > /dev/null 2>&1 & done; wait
+            if [ -s before-$1-$2.state ] && cmp before-$1-$2.state now-$1-$2.state; then echo "$1, $2 players, $3 ticks: the same ($(stat -c %s now-$1-$2.state) bytes)"; else echo "$1, $2 players, $3 ticks: DIFFERENT"; fi
             rm -f *-$1-$2.state
           }
-          (one s1 40 15000 512; one s2 40 15000 512; one s3 40 10000 768; one s3 100 3000 1024; one s2 250 4000 1024) | tee out/same.txt
+          (one s1 40 15000 512; one s2 40 15000 512; one s3 40 12000 768; one s3 100 4000 1024; one s3 250 1500 1536) | tee out/same.txt
       - run: |
           mkdir -p out; sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           cp target/release/examples/crowd out/; zstd -q -9 --rm out/crowd
