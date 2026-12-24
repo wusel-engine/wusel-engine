@@ -482,7 +482,8 @@ impl Menu {
         }
         let Some(s) = self.world.setup.as_ref().filter(|_| f.waiting.is_none()) else { return Some(self.t("map-reading")) };
         let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
-        let problems = s.problems();
+        let mut problems = s.problems();
+        problems.extend(s.missing_mode().filter(|_| self.world.host()));
         let Some(problem) = problems.first() else { return self.wrong_start(s) };
         Some(match problem {
             Problem::Empty => self.t("problem-empty"),

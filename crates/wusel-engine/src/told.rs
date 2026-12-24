@@ -79,7 +79,7 @@ pub fn asked(m: &Match, me: Option<u8>, names: &BTreeMap<u8, String>) -> Option<
         id,
         who: q.who.as_ref().map(read).unwrap_or_default(),
         text: read(&q.text),
-        answers: q.answers.iter().map(|(word, text)| text.as_ref().map_or_else(|| word.clone(), read)).collect(),
+        answers: q.answers.iter().map(|(_, text)| text.as_ref().map_or_else(|| tr!("page-ok"), read)).collect(),
         left: q.ends.map(left),
     })
 }

@@ -214,6 +214,12 @@ impl Setup {
         all
     }
 
+    /// Host: a script that is not on this machine. (Guests never have them.)
+    pub fn missing_mode(&self) -> Option<Problem> {
+        let m = self.scripts().find(|m| m.text.is_empty())?;
+        Some(Problem::Mode { id: m.id.clone(), why: Unfit::Missing })
+    }
+
     /// What the scripts begin with, if there are any.
     pub(crate) fn start_of_scripts(&self, seed: u64) -> Result<Option<Start>, String> {
         if !self.scripted() {
