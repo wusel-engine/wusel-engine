@@ -800,11 +800,17 @@ page-press-key = Appuie sur une touche…
 page-press-button = Appuie sur un bouton…
 page-key-help = Appuie dessus, puis sur la nouvelle touche. « Détails » enlève des touches.
 page-key-clash = La même touche sert aussi à : { $with }
+page-key-common = Comme dans tous les jeux
+page-key-other = Autre touche dans { $games }.
 page-hint-bind = Nouvelle touche
 page-hint-unbind = Détails
 page-unbind = Enlever
 page-reset-keys = Rétablir
 page-ask-reset-keys = Remettre toutes les touches de « { $name } » comme au début ?
+page-import-keys = Importer
+page-take-keys = Touches de Settlers United
+page-ask-take-keys = Reprendre les touches que tu as réglées pour The Settlers IV dans Settlers United ? Elles comptent alors dans The Settlers IV à la place de celles d’ici.
+page-take-over = Reprendre
 
 # Numbers
 

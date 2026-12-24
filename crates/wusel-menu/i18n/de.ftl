@@ -799,11 +799,17 @@ page-press-key = Taste drücken…
 page-press-button = Knopf drücken…
 page-key-help = Drück darauf, dann die neue Taste. „Details“ nimmt Tasten weg.
 page-key-clash = Dieselbe Taste tut auch: { $with }
+page-key-common = Wie in allen Spielen
+page-key-other = Andere Taste in { $games }.
 page-hint-bind = Neue Taste
 page-hint-unbind = Details
 page-unbind = Wegnehmen
 page-reset-keys = Zurücksetzen
 page-ask-reset-keys = Alle Tasten von „{ $name }“ wie am Anfang?
+page-import-keys = Importieren
+page-take-keys = Tasten aus Settlers United
+page-ask-take-keys = Die Tasten übernehmen, die du in Settlers United für Die Siedler IV eingestellt hast? Sie gelten dann in Die Siedler IV statt der Tasten hier.
+page-take-over = Übernehmen
 
 # Numbers
 

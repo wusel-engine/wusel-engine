@@ -86,6 +86,8 @@ pub struct World {
     pub preset_fixed: Option<String>,
     pub numbers: Vec<Numbers>,
     pub controls: Vec<Control>,
+    /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
+    pub other_keys: bool,
     pub pad: PadKind,
     /// Control (id) that waits for a key.
     pub listening: Option<String>,
@@ -494,6 +496,10 @@ pub struct Control {
     pub changed: bool,
     /// What else has the same key, ready to read.
     pub clash: Option<String>,
+    /// All games have it, and this line is about one of them: it comes last.
+    pub common: bool,
+    /// The games that have another key for what is one line for all.
+    pub others: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
