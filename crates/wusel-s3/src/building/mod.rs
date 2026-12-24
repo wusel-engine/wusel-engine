@@ -630,6 +630,9 @@ impl World<'_> {
         }
         b.work_center = center;
         b.cannot_work = false;
+        if let Some(worker) = b.worker {
+            crate::movable::worker::forget_vain_searches(self, worker);
+        }
         true
     }
 

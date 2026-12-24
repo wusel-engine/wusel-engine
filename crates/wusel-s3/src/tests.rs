@@ -342,6 +342,34 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
 }
 
 #[test]
+fn a_worker_sent_elsewhere_reports_again_that_there_is_no_work() {
+    let mut s = village();
+    let cutter = s
+        .with(|w| {
+            people(w, 0, MovableKind::Lumberjack, 1, at(55, 60));
+            w.add_building(0, BuildingKind::Lumberjack, at(45, 65), true).unwrap()
+        })
+        .unwrap();
+    let reports = |s: &State| {
+        s.notices.iter().filter(|n| matches!(n, Notice::NoWork { building, .. } if *building == cutter)).count()
+    };
+    let is_out_of_work = |s: &State| s.buildings.get(cutter).unwrap().cannot_work;
+    assert!(run_until(&mut s, 60, is_out_of_work), "there are no trees at all");
+    assert_eq!(reports(&s), 1);
+    // told once, not again and again
+    run(&mut s, 60);
+    assert_eq!(reports(&s), 1);
+
+    for (moved, center) in [at(50, 70), at(40, 60)].into_iter().enumerate() {
+        s.apply(0, &Command::SetWorkCenter { building: cutter, center }).unwrap();
+        assert!(!is_out_of_work(&s), "it has not looked there yet");
+        assert!(run_until(&mut s, 60, is_out_of_work), "there are no trees there either");
+        assert_eq!(reports(&s), 2 + moved);
+    }
+    check(&mut s);
+}
+
+#[test]
 fn land_changes_hands() {
     let mut s = village();
     let (home, count) = s.with(|w| (w.partition_at(at(50, 50)), w.partition(w.partition_at(at(50, 50))).unwrap().tiles)).unwrap();
