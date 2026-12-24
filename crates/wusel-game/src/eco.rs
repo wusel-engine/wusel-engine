@@ -126,7 +126,7 @@ impl Game {
             }
         }
         // hauling to storage
-        let waits_too = self.tweaks.transport_order != 0 && crate::haul::ideas().store;
+        let waits_too = self.tweaks.transport_order != 0 && wusel_haul::ideas::ideas().store;
         if waits_too {
             // (`haul.rs`)
         } else if (role == PileRole::Production && avail >= 2)
