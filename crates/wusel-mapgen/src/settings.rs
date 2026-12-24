@@ -158,6 +158,11 @@ pub const WORLD: &str = "world";
 /// The settings that such a world has.
 pub const OF_WORLD: [&str; 4] = ["style", "world_size", "tiles_across", "tiles_down"];
 
+/// Whether a setting does anything: such a world has few, and only it has a size of its own.
+pub fn matters(id: &str, is_world: bool) -> bool {
+    if is_world { OF_WORLD.contains(&id) } else { id != "world_size" }
+}
+
 pub const SYMMETRIES: [(&str, &str); 15] = [
     ("none", "None"),
     ("auto", "Fits the players"),
@@ -427,5 +432,8 @@ mod tests {
         let style = old.iter().find(|s| s.id == "style").unwrap();
         assert!(style.before == Value::from(WORLD) && style.default != style.before);
         assert!(OF_WORLD.iter().all(|id| old.iter().any(|s| s.id == *id)));
+        // each has one size: the world of a number its own, any other map that of every game
+        assert!(matters("world_size", true) && !matters("size", true));
+        assert!(matters("size", false) && !matters("world_size", false));
     }
 }

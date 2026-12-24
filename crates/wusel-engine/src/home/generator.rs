@@ -244,7 +244,7 @@ fn dials(g: Game, is_world: bool) -> Vec<Dial> {
         usual: setting(&s.default),
         kept: s.locked,
     };
-    let is_there = |s: &settings::Setting| !is_world || settings::OF_WORLD.contains(&s.id);
+    let is_there = |s: &settings::Setting| settings::matters(s.id, is_world);
     settings::about(g).into_iter().filter(is_there).map(one).collect()
 }
 

@@ -51,7 +51,8 @@ fn fs(v: Out) -> @location(0) vec4f {
         // pixels from the middle of the nearest line
         let d = abs(fract(along) - 0.5) * g.every * 0.7071;
         let line = clamp(g.every * 0.11 - d + 0.5, 0.0, 1.0);
-        a *= mix(0.2, 1.0, line);
+        // (light adds up: little between the lines is much on a dark sea)
+        a *= mix(0.08, 1.0, line);
     }
     let c = select(v.color.rgb, linear(v.color.rgb), g.srgb > 0.5);
     return vec4f(c * a, a);

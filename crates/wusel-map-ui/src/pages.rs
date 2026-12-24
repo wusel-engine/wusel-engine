@@ -1134,7 +1134,7 @@ impl Desk {
     }
 
     fn random_page(&mut self, group: usize) -> Page {
-        use wusel_mapgen::settings::{Group, Kind, OF_WORLD, Value as V, about};
+        use wusel_mapgen::settings::{Group, Kind, Value as V, about, matters};
         let p = Page::new("random", "generator", &self.words.say("map-random"));
         let Some(r) = self.recipe.clone() else { return p };
         let table = about(r.game());
@@ -1147,8 +1147,7 @@ impl Desk {
             lines.push(self.typed_line("seed", Do::Seed, r.seed.clone(), 60));
         }
         // a world of Settlers I that the game itself would make has only a size
-        let is_there = |s: &wusel_mapgen::settings::Setting| !r.is_world() || OF_WORLD.contains(&s.id);
-        for s in table.iter().filter(|s| Some(&s.group) == groups.get(group) && is_there(s)) {
+        for s in table.iter().filter(|s| Some(&s.group) == groups.get(group) && matters(s.id, r.is_world())) {
             let key = format!("gen-{}", s.id.replace('_', "-"));
             let value = match (&s.kind, r.get(s.id).unwrap_or(&s.default)) {
                 (Kind::Switch, V::Switch(on)) => Value::Switch(*on),

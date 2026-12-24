@@ -212,7 +212,7 @@ impl Pencil<'_> {
                 let of = *study.areas.nearest.get(i).filter(|n| **n > 0)?;
                 // lines where nobody can walk to: water, and islands without a start
                 let on_foot = study.areas.on_foot.get(i).is_some_and(|w| *w);
-                let ([r, g, b], (strong, weave)) = (owner_color(of), if on_foot { (44, Weave::Full) } else { (110, Weave::Rising) });
+                let ([r, g, b], (strong, weave)) = (owner_color(of), if on_foot { (36, Weave::Full) } else { (90, Weave::Rising) });
                 Some(Tint { color: [r, g, b, strong], weave, of })
             }),
             Show::Owners => {
@@ -221,7 +221,7 @@ impl Pencil<'_> {
                     (Some(d), _) if *d != 0 => Some(Tint { color: [90, 20, 110, 110], weave: Weave::Full, of: u8::MAX }),
                     (_, Some(o)) if *o != 0 => {
                         let [r, g, b] = owner_color(*o as u8);
-                        Some(Tint { color: [r, g, b, 44], weave: Weave::Full, of: *o as u8 })
+                        Some(Tint { color: [r, g, b, 36], weave: Weave::Full, of: *o as u8 })
                     }
                     _ => None,
                 });
