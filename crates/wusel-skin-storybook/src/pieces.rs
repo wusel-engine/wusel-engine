@@ -382,8 +382,15 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Keys { .. } | Value::Text { .. } => 200.0,
     };
     let star = if e.changed { 84.0 } else { 0.0 };
-    if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 36.0 {
-        return t;
+    let need = wide(&e.name, 28.0) * 1.03 + 20.0 + star;
+    if need + control <= w - 36.0 {
+        // with its arrows a long choice may leave less for the name: then that has two lines
+        let arrows = 2.0 * room.finger.max(44.0) + 52.0;
+        let all = match &e.value {
+            Value::Choice { names, .. } => names.iter().map(|n| wide(n, 28.0) * 1.03 + arrows).fold(control, f32::max),
+            _ => control,
+        };
+        return if need + all <= w - 36.0 { t } else { t.max(84.0) };
     }
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }
 }
