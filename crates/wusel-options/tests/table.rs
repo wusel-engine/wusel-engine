@@ -82,11 +82,18 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
+        "leader_for_all",
         "signs_stay",
         "first_fog",
         "more_tribes",
         "open_map",
         "peaceful",
+        // what people agree on before a match
+        "peace_time",
+        "peace_axis",
+        "same_tribes",
+        "allied_ferries",
+        "giving_up",
         "economy_match",
         "goal",
         "goal_time",
@@ -286,7 +293,7 @@ fn search_and_filter() {
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
     let of = |games: &[Game], cat| list(games, cat).map(|o| o.key).collect::<Vec<_>>();
-    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine"]);
+    assert_eq!(of(&[Game::S4], Some(Category::Economy)), ["stock_targets", "stone_mine", "endless_fish", "all_mines", "ground_stays"]);
     assert!(of(&[Game::S3], None).contains(&"replays") && !of(&[Game::S3], None).contains(&"hd_graphics"));
     assert_eq!(of(&[], None).len(), OPTIONS.len());
 }
