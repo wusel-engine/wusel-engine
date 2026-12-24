@@ -178,7 +178,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         low.push(if is_solid(theme, Plate::Button) { n } else { n.plate(bar_plate(theme)) });
     }
     if let Some(Body::Options(o)) = page.part("size") {
-        low.extend(o.iter().map(|e| line(e).plate(under_lines(theme)).width(Len::Units(420.0))));
+        // (the name in the middle: some plates have round ends)
+        let one = |e: &Entry| line_with(e, note(&e.name).own(Align::Center));
+        low.extend(o.iter().map(|e| one(e).plate(under_lines(theme)).width(Len::Units(420.0))));
     }
     if !low.is_empty() {
         let side = |w: f32| space().width(Len::Units(w)).height(Len::Units(1.0));
@@ -295,7 +297,9 @@ fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
     for p in &page.parts {
         match (&p.body, p.slot) {
             (Body::Items(l), "drawer") => {
-                let one = |(n, i): (usize, &Item)| named(i, l.chosen == Some(n));
+                // (rows for fingers have room for two lines, and what is below them stays in sight)
+                let lines = if room.finger > 90.0 { 2 } else { 1 };
+                let one = |(n, i): (usize, &Item)| named_in(i, l.chosen == Some(n), lines);
                 kids.push(grid(panel_width(room) / 2.3, 2, l.items.iter().enumerate().map(one).collect()).gap(6.0));
             }
             (Body::Items(l), "kind") => kids.push(tiles(l, room)),
@@ -343,8 +347,12 @@ fn tiles(l: &Items, room: &Room) -> Node {
 
 /// A sign with its name.
 fn named(i: &Item, chosen: bool) -> Node {
+    named_in(i, chosen, 1)
+}
+
+fn named_in(i: &Item, chosen: bool, lines: u16) -> Node {
     let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
-    kids.push(label(&i.name).wide());
+    kids.push(label(&i.name).lines(lines).wide());
     let mut n = press(i.id, row(kids).gap(8.0)).plate(Plate::Row).chosen(chosen);
     (n.off, n.hold) = (i.locked, i.hold);
     n.help(&i.help)
@@ -352,6 +360,10 @@ fn named(i: &Item, chosen: bool) -> Node {
 
 /// A setting in little width: the name above what it is set with.
 fn line(e: &Entry) -> Node {
+    line_with(e, note(&e.name))
+}
+
+fn line_with(e: &Entry, name: Node) -> Node {
     if let Value::Head = e.value {
         return note(&e.name);
     }
@@ -363,7 +375,7 @@ fn line(e: &Entry) -> Node {
         }
         v => wusel_ui::skin::control(v).id(e.id).wide(),
     };
-    holds(column(vec![note(&e.name), control]).gap(0.0), e)
+    holds(column(vec![name, control]).gap(0.0), e)
 }
 
 fn holds(n: Node, e: &Entry) -> Node {

@@ -40,10 +40,13 @@ const fn first(run: Run) -> [Version; 1] {
     [Version { since: 1, run: Some(run) }]
 }
 
+const STARTS: &[Version] =
+    &[Version { since: 1, run: Some(starts_and_copies) }, Version { since: 2, run: Some(starts_in_groups) }];
+
 /// All steps in their order. New ones can go anywhere.
 #[rustfmt::skip]
 pub const STEPS: &[Step] = &[
-    Step { id: "starts", text: "Looking for places to begin", alone: false, versions: &first(starts_and_copies) },
+    Step { id: "starts", text: "Looking for places to begin", alone: false, versions: STARTS },
     Step { id: "land", text: "Raising land from the sea", alone: false, versions: &first(land::land) },
     Step { id: "mountains", text: "Folding mountains", alone: true, versions: &first(mountains::mountains) },
     Step { id: "grounds", text: "Spreading deserts and swamps", alone: true, versions: &first(mountains::grounds) },
@@ -89,6 +92,14 @@ fn starts_and_copies(plan: &mut Plan, set: &Values, seed: u64) {
             })
             .collect();
     }
+}
+
+/// The same, and flags on a mirrored sheet that belong together stay images of each other.
+fn starts_in_groups(plan: &mut Plan, set: &Values, seed: u64) {
+    if let Some(guide) = &mut plan.guide {
+        guide.join_images(&plan.space);
+    }
+    starts_and_copies(plan, set, seed);
 }
 
 /// The version of a step for a recipe, and whether it is another one than the

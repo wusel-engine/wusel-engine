@@ -300,6 +300,13 @@ fn flags(r: &Recipe, word: &str, across: i32) {
             assert_eq!(way(copy[0], copy[player]), way(first, (x, y)), "{what}: player {player}");
         }
     }
+    // whoever is the image of somebody on the sheet is it on the land, to the step
+    let on_land = symmetry(&to, word).unwrap();
+    let places: Vec<usize> = one.doc.info().players.iter().map(|p| p.start.and_then(|(x, y)| to.index(x, y)).unwrap()).collect();
+    for group in places.chunks(images.parts()) {
+        let all: Vec<usize> = on_land.of(&to, group[0]).into_iter().map(|j| j.0).collect();
+        assert!(group.iter().all(|i| all.contains(i)), "{what}: {group:?} are no images of each other: {all:?}");
+    }
     let good = |g: Good| one.report.goods.iter().map(|p| p[g as usize]).collect::<Vec<i64>>();
     let (land, large) = (good(Good::Land), good(Good::BigSites));
     println!("{what}: a cell is {step} steps; {far:?} steps away; land {land:?}, places for large houses {large:?}");
