@@ -1,0 +1,22 @@
+# made by art/menu/stone/pack.py
+scale 1.33
+medals medal.legion.bare 0 0 288 288 37.24
+medals medal.legion 290 0 288 288 37.24
+medals medal.asian.bare 580 0 288 288 37.24
+medals medal.asian 870 0 288 288 37.24
+medals medal.smith.bare 1160 0 287 288 37.24
+medals medal.smith 0 290 287 288 37.24
+medals medal.egyptian.bare 289 290 287 288 37.24
+medals medal.egyptian 578 290 287 288 37.24
+medals medal.amazon.bare 867 290 287 288 37.24
+medals medal.amazon 1156 290 287 288 37.24
+medals medal.viking.bare 0 580 288 287 37.24
+medals medal.viking 290 580 288 287 37.24
+medals medal.trojan.bare 580 580 288 287 37.24
+medals medal.trojan 870 580 288 287 37.24
+medals medal.roman3.bare 1160 580 287 287 37.24
+medals medal.roman3 0 869 287 287 37.24
+medals medal.roman.bare 289 869 287 287 37.24
+medals medal.roman 578 869 287 287 37.24
+medals medal.mayan.bare 867 869 287 287 37.24
+medals medal.mayan 1156 869 287 287 37.24

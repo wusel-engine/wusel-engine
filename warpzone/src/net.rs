@@ -141,9 +141,14 @@ pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net
     Ok((lobby, map))
 }
 
-/// What the room list shows of a match.
+/// What the room list shows of a match. (Of one that goes on, the title of the map is not known.)
 pub fn about(title: &str, game: GameId) -> std::collections::BTreeMap<String, String> {
-    [("map".to_string(), title.to_string()), ("game".to_string(), (game as u8).to_string())].into()
+    let mut m = std::collections::BTreeMap::from([("game".to_string(), (game as u8).to_string())]);
+    if !title.is_empty() {
+        m.insert("map".to_string(), title.to_string());
+    }
+    crate::release::tell(&mut m, None);
+    m
 }
 
 /// Whose map a room plays. (Rooms of older versions do not say it.)
@@ -193,12 +198,8 @@ pub fn join_lobby(target: &Target, book: Rulebook) -> Result<GuestSession<DynLin
                 }
                 Event::Error { message, .. } => bail!("warpzone: {message}"),
                 Event::RoomJoined { room, .. } => {
-                    if room.game_version != VERSION {
-                        bail!(
-                            "this game runs Wusel Engine {} (you have {VERSION})",
-                            room.game_version
-                        );
-                    }
+                    // (as it is: the engine says what to do)
+                    crate::release::check(&room)?;
                     if let Some(h) = &room.lockfile {
                         log::info!("room runs mods {h}: syncing them");
                         t.client.sync_mods(h);
@@ -264,6 +265,19 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
             bail!("timed out joining room {code}");
         }
         let evs = t.poll();
+        for e in t.lobby_events.drain(..) {
+            match e {
+                Event::Error { message, .. } => bail!("warpzone: {message}"),
+                Event::RoomJoined { room, .. } => {
+                    crate::release::check(&room)?;
+                    log::info!("joined room {code}, connecting to the host…")
+                }
+                Event::KnockDenied { .. } | Event::Kicked { .. } | Event::RoomClosed { .. } => {
+                    bail!("could not join: {e:?}")
+                }
+                _ => {}
+            }
+        }
         if let Some(p) = evs.iter().find_map(|e| {
             if let NetEvent::PeerJoined(p) = e {
                 Some(*p)
@@ -273,18 +287,6 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
         }) {
             break p;
         }
-        for e in t.lobby_events.drain(..) {
-            match e {
-                Event::Error { message, .. } => bail!("warpzone: {message}"),
-                Event::RoomJoined { .. } => {
-                    log::info!("joined room {code}, connecting to the host…")
-                }
-                Event::KnockDenied { .. } | Event::Kicked { .. } | Event::RoomClosed { .. } => {
-                    bail!("could not join: {e:?}")
-                }
-                _ => {}
-            }
-        }
         std::thread::sleep(Duration::from_millis(10));
     };
     let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
@@ -293,6 +295,9 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
             bail!("timed out waiting for the game state");
         }
         g.poll();
+        if let Some(other) = &g.other {
+            return Err(anyhow::Error::new(other.clone()));
+        }
         if let Some(r) = &g.kicked {
             bail!("kicked: {r}");
         }
@@ -317,6 +322,7 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
         max_players: room_for(seats),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
+        metadata: about("", saved.game.games()[0]),
         spectators,
         spectator_delay_s,
         ..Default::default()
@@ -348,6 +354,7 @@ pub fn host_replay(r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
         max_players: room_for(r.open.len() + 1),
         visibility: Visibility::Unlisted,
         entry: Entry::Code,
+        metadata: about("", r.game.games()[0]),
         spectators,
         spectator_delay_s,
         ..Default::default()
@@ -379,9 +386,7 @@ pub fn spectate(target: &Target) -> Result<(Session, u32)> {
         while let Some(e) = t.client.next_event() {
             match e {
                 Event::RoomJoined { room, .. } => {
-                    if room.game_version != VERSION {
-                        bail!("this game runs Wusel Engine {} (you have {VERSION})", room.game_version);
-                    }
+                    crate::release::check(&room)?;
                     joined = Some(room.metadata.get("map").cloned().unwrap_or_default());
                 }
                 Event::Error { message, .. } => bail!("warpzone: {message}"),
@@ -511,6 +516,7 @@ pub fn browser() -> Browser {
                                         players: r.players,
                                         max_players: r.max_players,
                                         version: r.game_version.clone(),
+                                        release: Some(crate::release::of_room(r)),
                                         modded: r.lockfile.is_some(),
                                         language: r.audience.languages.first().cloned(),
                                         friends: r.visibility == Visibility::Friends,
@@ -637,6 +643,8 @@ pub fn ranked(
         let mut lobby = map.lobby(Box::new(t), &me.username)?;
         // chance has made this player the host: rated matches have the original numbers
         lobby.setup.changes.clear();
+        // (as long as a ladder does not name its rules: our own)
+        lobby.wants = crate::release::word(&[map.game()]);
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");

@@ -66,7 +66,7 @@ These are plain links: nobody pays us for them.
   team an area of its own, or pick your place in the landscape together when
   the match starts.
 - **One menu for all games**, for mouse, touch and controller: a village in
-  which every house is a part of the game. Four more looks are there to
+  which every house is a part of the game. Six more looks are there to
   choose from.
 - **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
   people and computer players as your computer and your line can take. Repeat any
@@ -116,6 +116,10 @@ These are plain links: nobody pays us for them.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
+- **No fuss about versions**: whoever has the same rules can play together
+  and watch each other's replays, even with different versions. If a match or
+  a replay needs another version, one press fetches it and starts it beside
+  yours.
 
 ### What comes next
 

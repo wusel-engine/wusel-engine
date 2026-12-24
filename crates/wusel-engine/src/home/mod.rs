@@ -22,6 +22,7 @@ mod places;
 mod platform;
 pub mod playback;
 mod hit;
+mod release;
 mod monkey;
 pub mod script;
 pub mod minds;
@@ -54,6 +55,7 @@ use wusel_menu::{Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
+use wusel_skin_stone::Stone;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -201,6 +203,8 @@ pub struct Home {
     shown: Option<(Setup, usize)>,
     /// In a room of somebody else whose set-up has not come yet.
     arriving: bool,
+    /// Another release that comes, or starts.
+    release: release::Coming,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
     /// The games are searched for again.
@@ -252,7 +256,19 @@ fn fonts() -> Fonts {
 struct Look {
     chosen: i32,
     unit: f32,
+    /// Whose masons built it, for the look that follows the tribe.
+    folk: &'static str,
     skin: Rc<dyn Skin>,
+}
+
+/// The tribe somebody played last.
+fn played() -> String {
+    settings::get().last_tribe.clone().unwrap_or_default()
+}
+
+/// The people whose style the menu has: that of the tribe somebody played last.
+fn folk() -> &'static str {
+    wusel_skin_stone::folk_of(&played())
 }
 
 impl Look {
@@ -263,6 +279,7 @@ impl Look {
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
             4 => Rc::new(Village::new()),
             5 => Rc::new(Oak::new()),
+            6 => Rc::new(Stone::new(&played())),
             _ => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
@@ -275,13 +292,13 @@ impl Look {
     }
 
     fn of(chosen: i32, unit: f32) -> Self {
-        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
+        Self { chosen, unit, folk: folk(), skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
         let chosen = options::value("menu");
-        (chosen != self.chosen && chosen != 0) || !(0.8..1.25).contains(&(unit / self.unit))
+        (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
 }
 
@@ -351,6 +368,7 @@ impl Home {
         let (presets, preset) = gather::presets();
         World {
             version: online::VERSION.into(),
+            rules: gather::rules(),
             language: gather::language(),
             can: gather::can(),
             games: gather::games(),
@@ -463,6 +481,7 @@ impl Home {
             signing: None,
             shown: None,
             arriving: false,
+            release: Default::default(),
             asked: folders::left_open(),
             searching: None,
             awake: false,
@@ -486,6 +505,7 @@ impl Home {
         };
         home.menu.open(&mut home.ui, first);
         home.fit();
+        home.release_came_back();
         if window {
             home.wake();
         }
@@ -852,6 +872,7 @@ impl Home {
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
+        self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();
@@ -922,6 +943,7 @@ impl Home {
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
@@ -937,6 +959,7 @@ impl Home {
     }
 
     fn news(&mut self, news: News) {
+        let machine = self.menu.world.machine;
         let lobby = &mut self.menu.world.lobby;
         match news {
             News::Opened => {
@@ -974,6 +997,18 @@ impl Home {
                 self.shown = None;
                 self.menu.home(&mut self.ui);
                 self.error(&if why.contains("is full") { tr!("mp-full") } else { tr!("mp-kicked", reason = why.as_str()) });
+            }
+            News::Other(other) => {
+                self.arriving = false;
+                if machine > 0 {
+                    // (let in, and then the host chose something else)
+                    (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                    self.menu.home(&mut self.ui);
+                }
+                self.menu.world.lobby = Default::default();
+                self.shown = None;
+                self.loaded();
+                self.other_release(&other);
             }
         }
     }
