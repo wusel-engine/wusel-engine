@@ -197,7 +197,7 @@ fn a_preset_as_text() {
     d.click("preset:own-1");
     d.click("share");
     let text = d.client.clipboard.clone();
-    assert!(text.starts_with("WuselPreset2-"), "{text}");
+    assert!(text.starts_with("WuselPreset3-"), "{text}");
 
     // somebody else, with an older version that does not know everything
     let mut w = sample::full();
@@ -223,7 +223,7 @@ fn a_preset_as_text() {
     assert_eq!(p.unknown["values"]["hints"], serde_json::json!(false));
     // and what was not known here goes on to the next
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselPreset2-") && d.client.clipboard != text);
+    assert!(d.client.clipboard.starts_with("WuselPreset3-") && d.client.clipboard != text);
     let shared = wusel_share::find(&d.client.clipboard).unwrap();
     assert_eq!(shared.data["values"]["hints"], serde_json::json!(false));
 
