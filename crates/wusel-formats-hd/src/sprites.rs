@@ -95,15 +95,30 @@ impl Store {
     }
 
     fn cut(&self, r: Rect, align: u32) -> Result<(Dds, Rect)> {
-        if self.page.file.extension().is_some_and(|x| x.eq_ignore_ascii_case("dds")) {
+        if self.quick() {
             return Dds::cut_from(&self.page.file, r, align);
         }
+        let bad = || Error::Invalid(format!("{} is not readable", self.page.file.display()));
+        self.whole().ok_or_else(bad)?.cut(r, align)
+    }
+
+    /// Parts can be read on their own.
+    fn quick(&self) -> bool {
+        self.page.file.extension().is_some_and(|x| x.eq_ignore_ascii_case("dds"))
+    }
+
+    fn whole(&self) -> Option<&Dds> {
         let blocks = self.blocks.get_or_init(|| match self.page.load().ok()? {
             PageData::Rgba(p) => Some(compress(&p)),
             PageData::Blocks(d) => Some(d),
         });
-        let bad = || Error::Invalid(format!("{} is not readable", self.page.file.display()));
-        blocks.as_ref().ok_or_else(bad)?.cut(r, align)
+        blocks.as_ref()
+    }
+
+    fn prepare(&self) {
+        if !self.quick() {
+            self.whole();
+        }
     }
 }
 
@@ -136,6 +151,12 @@ impl Sprites {
             hd.pak(set, size, true, None).map_or(Masks::None, Masks::Pak)
         };
         Ok(Self { pages: Store::all(&sheets), masks, places: place_all(&sheets, own, other), sheets })
+    }
+
+    /// Read a page now that would take long at its first use (a PNG file); `false` when there is
+    /// no page of this number.
+    pub fn prepare(&self, page: usize) -> bool {
+        self.pages.get(page).inspect(|p| p.prepare()).is_some()
     }
 
     /// Where the HD picture for an original picture goes. `None`: there is no

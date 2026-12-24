@@ -16,6 +16,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -49,6 +50,19 @@ pub fn budget(option: i32, card: wgpu::DeviceType) -> u64 {
         _ => 256,
     };
     mb << 20
+}
+
+/// Trees, plants and stones. Their pages are PNG files: each has to be unpacked and compressed
+/// as a whole, which takes about a second.
+const SLOW_SET: u32 = 5;
+
+/// The sizes to take, the better one first. A card that cannot read compressed pictures (a
+/// phone's) has no room for the full ones, and halves made of those need more ordinary memory.
+fn sizes(form: Form) -> [Size; 2] {
+    match form {
+        Form::Blocks => [Size::Full, Size::Lite],
+        Form::Pixels => [Size::Lite, Size::Full],
+    }
 }
 
 /// The interface's sets stay the originals: they are drawn 1:1.
@@ -112,8 +126,10 @@ struct Shared {
     form: Form,
     queue: Mutex<Queue>,
     wake: Condvar,
-    /// The full pictures are installed, else only the small ones.
-    full: bool,
+    /// Which pictures to take, if they are installed.
+    sizes: Vec<Size>,
+    /// The next page of the slow set to read while there is nothing else to do ([`SLOW_SET`]).
+    page: AtomicUsize,
     /// Opened sets of pictures.
     sets: Mutex<HashMap<u32, Opened>>,
 }
@@ -151,15 +167,17 @@ pub struct Hd {
 }
 
 impl Hd {
-    /// `gfx`: the folder with the original graphics.
-    pub fn new(gfx: &Path, form: Form) -> Option<Self> {
+    /// `gfx`: the folder with the original graphics. `ready`: they will be drawn from the
+    /// beginning, so begin with what takes long.
+    pub fn new(gfx: &Path, form: Form, ready: bool) -> Option<Self> {
         let folder = folder()?;
         let shared = Arc::new(Shared {
             gfx: gfx.to_owned(),
             form,
             queue: Mutex::default(),
             wake: Condvar::new(),
-            full: !folder.items(Size::Full).is_empty(),
+            sizes: sizes(form).into_iter().filter(|&s| !folder.items(s).is_empty()).collect(),
+            page: AtomicUsize::new(if ready { 0 } else { usize::MAX }),
             sets: Mutex::default(),
         });
         let (send, results) = channel();
@@ -270,8 +288,7 @@ impl Hd {
         store.begin_frame();
         self.full = match crate::options::value("hd_graphics") {
             0 => None,
-            // without compressed pictures the full ones take too much
-            2 => Some(scale > NEAR && self.shared.full && self.shared.form == Form::Blocks),
+            2 => Some(scale > NEAR && self.shared.form == Form::Blocks && self.shared.sizes.first() == Some(&Size::Full)),
             _ => Some(false),
         };
         self.arrived.extend(self.results.try_iter());
@@ -365,10 +382,20 @@ impl Shared {
                 if q.stop {
                     return;
                 }
-                match q.jobs.pop() {
-                    Some(j) => break j,
-                    None => q = self.wake.wait(q).unwrap_or_else(|e| e.into_inner()),
+                if let Some(j) = q.jobs.pop() {
+                    break j;
                 }
+                let page = self.page.load(Relaxed);
+                if page == usize::MAX {
+                    q = self.wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                self.page.store(page + 1, Relaxed);
+                drop(q);
+                if !self.set(folder, SLOW_SET).get().and_then(|s| s.as_ref()).is_some_and(|(s, _)| s.prepare(page)) {
+                    self.page.store(usize::MAX, Relaxed);
+                }
+                q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
             };
             drop(q);
             let pictures = self.load(folder, &job);
@@ -380,11 +407,8 @@ impl Shared {
 
     fn load(&self, folder: &HdFolder, job: &Job) -> Vec<Option<Loaded>> {
         let Key { set, first, full } = job.key;
-        let cell = {
-            let mut sets = self.sets.lock().unwrap_or_else(|e| e.into_inner());
-            sets.entry(set).or_default().clone()
-        };
-        let Some((sprites, from_full)) = cell.get_or_init(|| self.open(folder, set)) else { return Vec::new() };
+        let cell = self.set(folder, set);
+        let Some(Some((sprites, from_full))) = cell.get() else { return Vec::new() };
         // the small one is the second level of the full one
         let leave_out = u32::from(!full && *from_full);
         let load = |image: u32| match sprites.load(image as usize, LEVELS + leave_out).map(|s| s.map(|s| self.convert(s, leave_out))) {
@@ -398,12 +422,22 @@ impl Shared {
         (first..first + job.count).map(load).collect()
     }
 
+    /// A set, opened.
+    fn set(&self, folder: &HdFolder, set: u32) -> Opened {
+        let cell = {
+            let mut sets = self.sets.lock().unwrap_or_else(|e| e.into_inner());
+            sets.entry(set).or_default().clone()
+        };
+        cell.get_or_init(|| self.open(folder, set));
+        cell
+    }
+
     /// The pictures of a set: the full ones, else the small ones.
     fn open(&self, folder: &HdFolder, set: u32) -> Option<(Sprites, bool)> {
         let started = Instant::now();
         let own = GfxFile::open(&self.gfx, set).ok()?;
         let other = partner(set).and_then(|n| GfxFile::open(&self.gfx, n).ok());
-        for size in [Size::Full, Size::Lite].into_iter().skip(usize::from(!self.full)) {
+        for &size in &self.sizes {
             match Sprites::open(folder, size, &own, other.as_ref()) {
                 Ok(s) => {
                     log::debug!("HD graphics: set {set} ({size:?}) opened in {:?}", started.elapsed());
