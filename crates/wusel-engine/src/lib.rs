@@ -61,6 +61,7 @@ pub mod split;
 pub mod paths;
 pub mod savegame;
 pub mod scene;
+mod screens;
 pub mod session;
 pub mod settings;
 pub mod table;
@@ -883,6 +884,8 @@ pub struct Running {
     pub beside: Option<split::Beside>,
     /// The bar of somebody who watches a replay in the scene.
     bar: Option<home::playback::Playback>,
+    /// Of a replay in which several games are played: the screens nobody looks at now.
+    waiting: screens::Waiting,
     /// The people at this screen, as they were when the match began.
     people: Vec<table::Seat>,
     /// The replay from which the match goes on ([`again`]).
@@ -1117,6 +1120,7 @@ impl App {
             views: Vec::new(),
             beside: None,
             bar: None,
+            waiting: Default::default(),
             people: Vec::new(),
             behind: None,
             drag: None,
@@ -2050,6 +2054,9 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseWheel { delta, .. } => hands::wheel(r, el, delta, self.from_pad || self.of_finger),
             WindowEvent::RedrawRequested => {
+                if screens::follow(r) {
+                    return;
+                }
                 home::over::look(r);
                 let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
@@ -2261,6 +2268,10 @@ fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
 
 /// An event of the window while a match of another game runs.
 fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
+    // (the last picture of its screen was the one before)
+    if matches!(event, WindowEvent::RedrawRequested) && screens::follow(r) {
+        return;
+    }
     let Some(t) = r.table.as_mut() else { return };
     t.window_event(&event);
     match event {
@@ -3320,7 +3331,13 @@ fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
         home::won(mission, None);
     }
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
-    let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
+    let old = home::leave::Old {
+        table: r.table.take(),
+        scene: r.scene.take(),
+        views: std::mem::take(&mut r.views),
+        beside: r.beside.take(),
+        waiting: Default::default(),
+    };
     home::leave::begin(r, old, result, outcome);
 }
 

@@ -207,6 +207,14 @@ fn drop_input(r: &mut Running) {
     }
 }
 
+/// Another screen shows the match from now on ([`crate::screens`]): what was pressed or turned until
+/// then was not for it.
+pub(crate) fn change_hands(r: &mut Running) {
+    let_go(r);
+    drop_input(r);
+    listen(r);
+}
+
 /// The volumes of Settlers IV; a table reads them itself.
 fn listen(r: &mut Running) {
     let Some(sc) = r.scene.as_mut() else { return };
