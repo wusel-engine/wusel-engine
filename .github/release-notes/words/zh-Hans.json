@@ -1,4 +1,8 @@
 {
+ "The Settlers IV: lookout towers are manned and warn of enemy soldiers, also in matches you go on with.": "工人物语4：瞭望塔现在有人驻守，并会对敌方士兵发出警报，继续进行的对局中也是如此。",
+ "The Settlers IV: after a house was torn down, its place could sometimes never be built on again. That is over, also in matches you go on with.": "工人物语4：房屋拆除后，原址有时再也无法建造。这个问题已经解决，继续进行的对局中也是如此。",
+ "The Settlers IV: a new option puts small mistakes of the original right: building sites that were stopped at the very end are finished, builders do not walk for nothing, a torn down house leaves its place flat and free, war machines waste no shot, and more. It is on in Vanilla+ and Recommended.": "工人物语4：新选项修正原版的小错误：在最后阶段被暂停的工地会继续完工，建筑工不再白跑，拆除房屋后的原址平整且空闲，战争机器不会浪费弹药，等等。在 Vanilla+ 和“推荐”中默认开启。",
+ "The Settlers IV: a new option gives building sites their goods before finished buildings, so that a barracks no longer takes the gold a temple needs. It is on in Vanilla+ and Recommended.": "工人物语4：新选项让工地先于已建成的建筑获得货物，兵营不再拿走神庙需要的黄金。在 Vanilla+ 和“推荐”中默认开启。",
  "Two new looks for the menu: \"The carpenter's work\", carved boards above a valley, and \"Carved in stone\", a temple front with reliefs in the style of the people you played last (seven styles). Options, Main menu.": "菜单新增两种外观：“橡木”，山谷之上的雕花木板；“石刻”，神庙正面配有你最近使用的部族风格的浮雕（七种风格）。选项，主菜单。",
  "Joining a match: the loading page no longer stays on the screen while the match already runs": "加入对局时，对局已经开始后加载页面不再停留在屏幕上。",
  "A match or replay that needs another release says which one, and one press fetches and starts it. Your own release, settings and savegames stay as they are.": "需要其他版本的对局或录像会说明是哪个版本，按一下即可下载并启动。你自己的版本、设置和存档保持不变。",
