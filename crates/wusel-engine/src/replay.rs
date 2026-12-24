@@ -25,12 +25,16 @@ use wusel_match::live::Live;
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
 
+pub mod behind;
+
+use behind::{Behind, Pack, Tick};
+
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
 /// Ticks per second, rounded.
 pub const TICK_RATE: u32 = 1000 / MS_PER_TICK;
 /// Keyframes every two minutes of game time (whole game states: megabytes
-/// on large maps, a fraction of a second to pack).
+/// on large maps, seconds to pack with very many players, see [`behind`]).
 pub const KEYFRAME_TICKS: u64 = TICK_RATE as u64 * 120;
 
 static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -435,13 +439,18 @@ impl Store for FileStore {
             path = name(n);
         }
         let file = std::fs::File::create(&path).with_context(|| format!("recording {}", path.display()))?;
-        let mut w = FileWriter { out: std::io::BufWriter::new(file), path, start: game.tick() as u64, last: game.tick() as u64 };
-        w.out.write_all(MAGIC)?;
+        let mut out = std::io::BufWriter::new(file);
+        out.write_all(MAGIC)?;
         let h = serde_json::to_vec(&header)?;
-        w.out.write_all(&(h.len() as u32).to_le_bytes())?;
-        w.out.write_all(&h)?;
-        w.keyframe(game)?;
-        Ok(Box::new(w))
+        out.write_all(&(h.len() as u32).to_le_bytes())?;
+        out.write_all(&h)?;
+        let start = u64::from(game.tick());
+        let behind = Behind::new(game, move |game| {
+            let mut pack = FilePack { out, start, last: start };
+            pack.keyframe(start, game)?;
+            Ok(pack)
+        })?;
+        Ok(Box::new(FileWriter { behind, path }))
     }
 
     fn list(&self) -> Vec<Entry> {
@@ -469,57 +478,17 @@ impl Store for FileStore {
 }
 
 struct FileWriter {
-    out: std::io::BufWriter<std::fs::File>,
+    behind: Behind,
     path: PathBuf,
-    start: u64,
-    last: u64,
-}
-
-impl FileWriter {
-    fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
-        self.out.write_all(&[kind])?;
-        self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
-        self.out.write_all(payload)?;
-        Ok(())
-    }
-
-    fn keyframe(&mut self, game: &Match) -> Result<()> {
-        let state = game.to_bytes();
-        let mut p = (game.tick() as u64).to_le_bytes().to_vec();
-        p.extend(miniz_oxide::deflate::compress_to_vec(&state, 6));
-        self.record(KEYFRAME, &p)?;
-        self.out.flush()?;
-        Ok(())
-    }
 }
 
 impl Writer for FileWriter {
     fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
-        let t = game.tick() as u64;
-        self.last = t;
-        if !cmds.is_empty() {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(tick_bytes(cmds));
-            self.record(COMMANDS, &p)?;
-        }
-        if t % TICK_RATE as u64 == 0 {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(game.quick_hash().to_le_bytes());
-            self.record(CHECKSUM, &p)?;
-        }
-        if t > self.start && (t - self.start) % KEYFRAME_TICKS == 0 {
-            self.keyframe(game)?;
-        }
-        Ok(())
+        self.behind.tick(cmds, game)
     }
 
     fn finish(&mut self) -> Result<u64> {
-        // the last tick, so the length is known without commands at the end
-        let mut p = self.last.to_le_bytes().to_vec();
-        p.extend(0u64.to_le_bytes());
-        self.record(0, &p)?;
-        self.out.flush()?;
-        Ok(self.last - self.start)
+        self.behind.finish()
     }
 
     fn path(&self) -> &Path {
@@ -528,6 +497,55 @@ impl Writer for FileWriter {
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
+    }
+}
+
+struct FilePack {
+    out: std::io::BufWriter<std::fs::File>,
+    start: u64,
+    last: u64,
+}
+
+impl FilePack {
+    fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
+        self.out.write_all(&[kind])?;
+        self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
+        self.out.write_all(payload)?;
+        Ok(())
+    }
+
+    /// Something about a tick.
+    fn at(&mut self, kind: u8, tick: u64, what: &[u8]) -> Result<()> {
+        self.record(kind, &[&tick.to_le_bytes(), what].concat())
+    }
+
+    fn keyframe(&mut self, tick: u64, game: &Match) -> Result<()> {
+        self.at(KEYFRAME, tick, &miniz_oxide::deflate::compress_to_vec(&game.to_bytes(), 6))?;
+        self.out.flush()?;
+        Ok(())
+    }
+}
+
+impl Pack for FilePack {
+    fn tick(&mut self, t: Tick) -> Result<()> {
+        self.last = t.tick;
+        if !t.orders.is_empty() {
+            self.at(COMMANDS, t.tick, &t.orders)?;
+        }
+        if let Some(c) = t.checksum {
+            self.at(CHECKSUM, t.tick, &c.to_le_bytes())?;
+        }
+        if let Some(game) = &t.state {
+            self.keyframe(t.tick, game)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<u64> {
+        // the last tick, so the length is known without commands at the end
+        self.at(0, self.last, &0u64.to_le_bytes())?;
+        self.out.flush()?;
+        Ok(self.last - self.start)
     }
 }
 
