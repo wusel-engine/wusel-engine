@@ -128,6 +128,9 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 4, 4],
     ),
+    // the menu of one original game also has what the others have (of this machine, so that nobody
+    // needs a preset of their own to have friends over)
+    Opt { cat: C::Interface, ..global("guests", Kind::Switch) },
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
     local(

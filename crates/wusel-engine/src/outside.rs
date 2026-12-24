@@ -24,6 +24,11 @@ pub fn folder(path: &Path) -> bool {
     path.is_dir() && !cfg!(target_os = "android") && open(path.as_ref())
 }
 
+/// Open a file with the program the player has for it.
+pub fn file(path: &Path) -> bool {
+    path.is_file() && !cfg!(target_os = "android") && open(path.as_ref())
+}
+
 /// Open the manual of The Settlers IV that came with the game.
 pub fn manual(game: &Path) -> bool {
     !cfg!(target_os = "android") && find_manual(game, &crate::tr::language()).is_some_and(|p| open(p.as_ref()))

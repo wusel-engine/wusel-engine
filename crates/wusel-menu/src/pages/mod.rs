@@ -189,12 +189,19 @@ impl Menu {
 
     /// The game whose things a list shows; empty: all of them.
     pub(crate) fn game_of<'a>(&self, l: &'a List) -> &'a str {
-        self.world.only.map_or(&*l.game, |g| tag(g))
+        self.world.alone().map_or(&*l.game, |g| tag(g))
     }
 
-    /// In the menu of one game there is no other.
+    /// In the menu of one game there is no other, unless as a guest.
     pub(crate) fn shows(&self, g: GameId) -> bool {
-        self.world.only.is_none_or(|only| only == g)
+        self.world.alone().is_none_or(|only| only == g)
+    }
+
+    /// These games, the one whose menu it is before its guests.
+    pub(crate) fn own_first(&self, games: impl IntoIterator<Item = GameId>) -> Vec<GameId> {
+        let mut all: Vec<GameId> = games.into_iter().filter(|g| self.shows(*g)).collect();
+        all.sort_by_key(|g| self.world.only != Some(*g));
+        all
     }
 
     /// The games there is something of. Empty tag: all. (The page leaves them out if only one

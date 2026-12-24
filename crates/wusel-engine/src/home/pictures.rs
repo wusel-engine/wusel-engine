@@ -100,7 +100,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
             What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
-            What::Game(game, language) => wusel_match::files::folder(game).and_then(|f| wusel_skin_original::preview(game, &f, language)),
+            What::Game(game, language) => wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language)),
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Which of the original games' menus somebody wants, and the start page as
+//! Which of the original games somebody wants to play, and the start page as
 //! that game has it: its entries in its order, and what it never had behind
 //! one more button.
 
@@ -49,7 +49,20 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("editor", "editor"),
             ("credits", "original-credits"),
         ],
-        _ => &[
+        // (its single player and multiplayer open lists of these)
+        GameId::Wl => &[
+            ("continue", "continue"),
+            ("tutorial", "original-tutorial"),
+            ("campaigns", "campaigns"),
+            ("free", "original-single"),
+            ("online", "original-multi"),
+            ("saves", "original-load"),
+            ("editor", "editor"),
+            ("replays", "replays"),
+            ("options", "options"),
+            ("credits", "original-credits"),
+        ],
+        GameId::S1 => &[
             ("continue", "continue"),
             ("tutorial", "original-tutorial"),
             ("campaigns", "campaigns"),
@@ -66,27 +79,49 @@ impl Menu {
     pub(crate) fn games_page(&self) -> Page {
         let make = |g: &GameId| {
             let t = tag(*g);
+            let there = self.world.installed(t);
             let item = Item {
                 badge: badge(t).into(),
-                pic: self.pic(Picture::Game(t.into())),
+                // (made from its files)
+                pic: self.pic(Picture::Game(t.into())).filter(|_| there),
                 first: self.world.only == Some(*g),
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };
-            match self.world.installed(t) {
+            match there {
                 true => Item { note: self.world.games.iter().find(|x| x.tag == t).map_or("", |x| x.edition.as_str()).into(), ..item },
                 false => Menu::lock(Item { note: self.t("files-lacking").into(), help: self.t("games-lacking").into(), ..item }),
             }
         };
         let items: Vec<Item> = self.world.originals.iter().map(make).collect();
         let chosen = self.world.only.and_then(|g| self.world.originals.iter().position(|x| *x == g));
-        Page::new("games", "games", &self.t("games"))
+        let mut p = Page::new("games", "games", &self.t("games"))
             .note(&self.t("games-text"))
-            .with("main", Body::Items(Items { chosen, ..Items::new("game-list", items) }))
-            .with("help", Body::Explain(2))
-            .hint(Action::Confirm, &self.t("hint-choose"))
+            .with("main", Body::Items(Items { chosen, ..Items::new("game-list", items) }));
+        if let Some(o) = self.guests() {
+            p = p.with("guests", Body::Options(vec![self.option_entry(o, o.value)].into()));
+        }
+        p.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// The option that lets the other games in, if there is another one here.
+    fn guests(&self) -> Option<&Opt> {
+        self.world.options.iter().find(|o| o.key == "guests").filter(|_| self.world.have().len() > 1)
+    }
+
+    /// The guests come or go, or somebody is at home in another game now: what was arranged before
+    /// may not be there any more.
+    pub(crate) fn guests_changed(&mut self) {
+        if !self.others() && !self.world.together() {
+            self.world.setup = None;
+            self.at.free.failed = None;
+            self.forget_land();
+        }
     }
 
     pub(crate) fn on_games(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        if let Some(key) = name.strip_prefix("opt:") {
+            return self.turn_option(ui, key, &e.what);
+        }
         let Some(t) = name.strip_prefix("look:").filter(|_| e.what == What::Press) else { return };
         let Some(g) = self.world.originals.iter().copied().find(|g| tag(*g) == t) else { return };
         if !self.world.installed(t) {
@@ -95,7 +130,10 @@ impl Menu {
             self.at.files = format!("folder:{t}");
             return self.refresh(ui);
         }
-        self.world.only = Some(g);
+        if self.world.only != Some(g) {
+            self.world.only = Some(g);
+            self.guests_changed();
+        }
         self.out(Out::Original(g));
         self.open(ui, "start");
     }
@@ -116,12 +154,15 @@ impl Menu {
                 "each" => {
                     let all = w.campaigns.iter().filter(|c| c.source == tag(g) && c.kind != Kind::Tutorial);
                     main.extend(all.map(|c| named(entry(&format!("campaign:{}", c.id), "campaigns"), &self.cat(&c.title))));
+                    if w.has_guests() {
+                        main.push(entry("campaigns", "campaigns"));
+                    }
                 }
                 "continue" => {
                     let Some(last) = &w.last else { continue };
                     let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
                     // (the last game may have been another one)
-                    if save.is_none_or(|s| s.games.contains(&g)) {
+                    if save.is_none_or(|s| s.games.iter().any(|g| self.shows(*g))) {
                         let note = Menu::line(&[&last.title, &last.note]);
                         main.push(Item { note: note.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..entry(what, word) });
                     }
@@ -133,12 +174,13 @@ impl Menu {
             }
         }
         let in_main = |name: &str| entries(g).iter().any(|e| e.0 == name);
-        let mut more = vec![self.small("replays", "replays", None)];
+        let mut more = Vec::new();
         let mut add = |on: bool, name: &str, sign: Option<Sign>| {
             if on {
                 more.push(self.small(name, name, sign));
             }
         };
+        add(!in_main("replays"), "replays", None);
         add(can.ranked, "ranked", Some(Sign::Star));
         add(has_editor && !in_main("editor"), "editor", Some(Sign::Plus));
         add(can.community, "library", None);
@@ -147,7 +189,13 @@ impl Menu {
         // alone nobody needs to see who is here
         let alone = w.people.len() < 2 && !w.together();
         add(alone, "people", Some(Sign::Person));
-        add(true, "games", None);
+        add(w.games.iter().any(|x| x.tag == tag(g) && x.intro), "intro", None);
+        if let Some(o) = self.guests() {
+            let on = o.value != 0;
+            let note = self.t(if on { "on" } else { "off" });
+            more.push(Item { note: note.into(), ..self.small("guests", "guests", on.then_some(Sign::Check)) });
+        }
+        more.push(self.small("games", "games", None));
         if let Some((name, help)) = &w.extra {
             more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", None), name) });
         }

@@ -33,7 +33,8 @@ pub struct World {
     pub games: Vec<GameFiles>,
     /// The games whose own menus are here ([`Out::Original`](crate::Out::Original)).
     pub originals: Vec<GameId>,
-    /// The menu is that of this game: only what belongs to it is shown.
+    /// The menu is that of this game: only what belongs to it is shown, unless the others are its
+    /// guests ([`World::has_guests`]).
     pub only: Option<GameId>,
 
     pub campaigns: Vec<Campaign>,
@@ -182,6 +183,8 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// The film it begins with is there and can be shown.
+    pub intro: bool,
 }
 
 /// The land of the map that is open.
@@ -865,6 +868,17 @@ impl World {
     /// The games whose files are here.
     pub fn have(&self) -> Vec<GameId> {
         GameId::ALL.into_iter().filter(|g| self.installed(tag(*g))).collect()
+    }
+
+    /// The menu of one game also has the campaigns, maps and tribes of the others (the option
+    /// `guests`).
+    pub fn has_guests(&self) -> bool {
+        self.only.is_some() && self.options.iter().any(|o| o.key == "guests" && o.value != 0)
+    }
+
+    /// The one game whose things are shown; `None`: those of all.
+    pub fn alone(&self) -> Option<GameId> {
+        self.only.filter(|_| !self.has_guests())
     }
 
     pub fn host(&self) -> bool {

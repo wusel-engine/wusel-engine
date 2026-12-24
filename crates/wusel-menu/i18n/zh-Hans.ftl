@@ -95,10 +95,16 @@ page-manner-new-note = 触摸、手柄、混合各代游戏
 
 # The menus of the original games
 
-page-games = 用哪个游戏的菜单？
+page-games = 选择哪个游戏？
 page-games-help = 换成另一个原版游戏和它自己的菜单。
-page-games-text = 之后的菜单、地图和战役都来自这个游戏。
+page-games-text = 之后的菜单、战役、地图和部族都来自这个游戏。
 page-games-lacking = 缺少它的文件。选择它来指定文件的位置。
+page-guests = 来自其他游戏的客人
+page-guests-help = 你的其他游戏的战役、地图和部族也会出现在这里，并尽可能呈现这个游戏的样子。
+page-guests-here = 其他游戏现在是你的客人。
+page-guests-gone = 现在只显示这个游戏。
+page-intro = 片头
+page-intro-help = 这个游戏开场的影片。
 page-original-tutorial = 教程
 page-original-tutorial-help = 一步一步学会这个游戏。
 page-original-single = 单人游戏

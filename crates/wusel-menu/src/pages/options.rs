@@ -176,11 +176,22 @@ impl Menu {
         }
         if o.presets.is_none() {
             self.world.options[n].value = value;
+            if key == "guests" {
+                self.guests_changed();
+            }
             return self.out(Out::Set { key: key.into(), value });
         }
         let Some(p) = self.own_preset(ui) else { return };
         self.world.presets[p].values.insert(key.into(), value);
         self.save_preset(p);
+    }
+
+    /// Somebody did something to the line of this option.
+    pub(crate) fn turn_option(&mut self, ui: &mut Ui, key: &str, what: &What) {
+        let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, what));
+        if let Some(v) = value {
+            self.set_option(ui, key, v);
+        }
     }
 
     /// Back to what the preset is based on; `*`: everything.
@@ -209,7 +220,7 @@ impl Menu {
 
     /// The game whose options are shown; empty: all.
     fn option_game(&self) -> &str {
-        self.world.only.map_or(&*self.at.options.game, |g| tag(g))
+        self.world.alone().map_or(&*self.at.options.game, |g| tag(g))
     }
 
     fn option_games(&self) -> (Pick, Vec<&'static str>) {
@@ -302,11 +313,7 @@ impl Menu {
                 self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat));
             }
             (w, _) if name.starts_with("opt:") => {
-                let key = &name[4..];
-                let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, w));
-                if let Some(v) = value {
-                    self.set_option(ui, key, v);
-                }
+                self.turn_option(ui, &name[4..], w);
             }
             _ => _ = self.follow(ui, e, name),
         }

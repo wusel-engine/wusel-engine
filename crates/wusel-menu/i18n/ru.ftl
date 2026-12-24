@@ -95,10 +95,16 @@ page-manner-new-note = сенсор, геймпад, сочетания
 
 # The menus of the original games
 
-page-games = Меню какой игры?
+page-games = Какая игра?
 page-games-help = Другая из оригинальных игр со своим меню.
-page-games-text = Меню, карты и кампании будут из этой игры.
+page-games-text = Меню, кампании, карты и народы будут из этой игры.
 page-games-lacking = Нет её файлов. Выбери её, чтобы указать, где они лежат.
+page-guests = Гости из других игр
+page-guests-help = Кампании, карты и народы других твоих игр тоже здесь и выглядят как эта игра, насколько возможно.
+page-guests-here = Другие игры теперь у тебя в гостях.
+page-guests-gone = Теперь видна только эта игра.
+page-intro = Вступление
+page-intro-help = Фильм, с которого начинается эта игра.
 page-original-tutorial = Обучение
 page-original-tutorial-help = Изучи игру шаг за шагом.
 page-original-single = Одиночная игра

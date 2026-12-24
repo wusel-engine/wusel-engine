@@ -234,6 +234,7 @@ fn options() -> Vec<Opt> {
         starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
         starts("start_apart", amount(0, 200, 5, " "), [0, 0, 20]),
         starts("start_secret", OptKind::Switch, [0, 0, 0]),
+        option("guests", "optcat-machine", OptKind::Switch, None, 0),
         option("updates", "optcat-machine", OptKind::Switch, None, 1),
         Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-machine", OptKind::Switch, None, 1) },
     ]
@@ -454,7 +455,7 @@ pub fn full() -> World {
     };
     let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), state };
     let rung = |n: i32| Rung { name: format!("Player {}", n + 1), rating: 1900 - 13 * n, won: (90 - n) as u32, played: 120 };
-    let files = |t: &str, edition: &str, folder: &str| GameFiles { tag: t.into(), edition: edition.into(), folder: Some(folder.into()), problem: None };
+    let files = |t: &str, edition: &str, folder: &str| GameFiles { tag: t.into(), edition: edition.into(), folder: Some(folder.into()), ..GameFiles::default() };
     let honour = |n: usize| Honour {
         id: format!("honour-{n}"),
         name: ["First house", "Master builder", "Seafarer", "Peacemaker"][n % 4].into(),
@@ -492,7 +493,7 @@ pub fn full() -> World {
             files("s3", "History Edition", "/games/The Settlers 3 – History Edition with a long name"),
             files("s4", "History Edition", "/games/settlers4"),
         ],
-        originals: vec![GameId::S1, GameId::S2, GameId::S3, GameId::S4],
+        originals: GameId::ALL.to_vec(),
         campaigns,
         progress,
         campaign_preset: 2,
@@ -565,6 +566,7 @@ pub fn original(game: GameId) -> World {
     let mut w = World { only: Some(game), ..full() };
     let tag = tag(game);
     w.games.iter_mut().filter(|g| g.tag == tag && g.folder.is_none()).for_each(|g| g.folder = Some("/games/settlers".into()));
+    w.games.iter_mut().filter(|g| g.tag == tag).for_each(|g| g.intro = true);
     let lessons = Campaign { kind: Kind::Tutorial, ..campaign(&format!("{tag}:tutorial"), game, "Tutorial", None, 6, false) };
     w.campaigns.insert(0, lessons);
     w
@@ -603,6 +605,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
+        intro: false,
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {

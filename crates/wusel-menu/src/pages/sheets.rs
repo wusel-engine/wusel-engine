@@ -41,7 +41,7 @@ impl Menu {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
         // (in the menu of one game its own people play)
-        let alone = self.world.only.is_some();
+        let alone = self.world.alone().is_some();
         let own = |t: &Tribe| !alone || (self.shows(t.game) && !t.is_adopted()) || Some(*t) == p.tribe;
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();

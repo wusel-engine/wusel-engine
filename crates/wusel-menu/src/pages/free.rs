@@ -212,7 +212,7 @@ impl Menu {
         };
         let maps = &self.world.maps;
         let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
-        [GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1].iter().filter(|g| self.shows(**g)).find_map(of)?.path().map(PathBuf::from)
+        self.own_first([GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1]).iter().find_map(of)?.path().map(PathBuf::from)
     }
 
     /// The map that was asked for is there: a setup made with
@@ -286,7 +286,10 @@ impl Menu {
     pub(crate) fn set_rules(&mut self) {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
-        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
+        // (who has guests wants to see them at the table, whatever the preset says)
+        let guests = self.world.has_guests();
+        let value = |o: &Opt| if guests && o.key == "more_tribes" { 1 } else { p.value(o) };
+        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), value(o))).collect();
         self.change(|s| {
             s.set_options(rules);
             s.starts_as_optioned();

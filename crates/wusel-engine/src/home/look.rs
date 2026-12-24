@@ -57,6 +57,12 @@ fn original(over: Option<GameId>) -> Option<GameId> {
     kept.into_iter().chain(GAMES).find(|g| lends(*g))
 }
 
+/// The game the player is at home in, if the others are its guests: their matches look like it as
+/// far as they can.
+pub(super) fn host() -> Option<GameId> {
+    Which::now(None).only(None).filter(|_| options::on("guests"))
+}
+
 impl Asked {
     /// Cheap enough for every picture.
     pub fn now() -> Asked {

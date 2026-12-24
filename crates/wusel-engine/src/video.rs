@@ -7,6 +7,7 @@ use crate::audio::music::Resampler;
 use crate::audio::Audio;
 use crate::gpu::Gpu;
 use wusel_formats::bink;
+use wusel_match::{GameId, files};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
@@ -27,8 +28,38 @@ const NAMES: [(&str, &str, &str); 11] = [
     ("Video/TroExtro.bik", "VideoEN/TroExtro.bik", "VideoFR/TroExtro.bik"),
 ];
 
-/// Videos at game start: Ubisoft logo, Blue Byte logo, pre-intro.
-pub const STARTUP: [usize; 3] = [7, 1, 0];
+/// What Settlers IV begins with: Ubisoft logo, Blue Byte logo, pre-intro.
+const FIRST: [usize; 3] = [7, 1, 0];
+
+/// The film a game begins with. None of them runs by itself: whoever wants to see one asks for it
+/// in the menu of its game.
+pub enum Intro {
+    /// We play these ourselves.
+    Ours(Vec<PathBuf>),
+    /// In a format that only other programs know.
+    Other(PathBuf),
+}
+
+/// `None`: this copy of the game has none, or nothing here can show it.
+pub fn intro(game: GameId) -> Option<Intro> {
+    let folder = files::folder(game)?;
+    if game == GameId::S4 {
+        let all: Vec<PathBuf> = FIRST.into_iter().filter_map(|i| path(&folder, i)).collect();
+        return (!all.is_empty()).then_some(Intro::Ours(all));
+    }
+    let language = match crate::settings::language().0 {
+        1 => "GE",
+        2 => "FR",
+        _ => "EN",
+    };
+    let names = match game {
+        GameId::S1 => vec!["intro.wmv".into()],
+        GameId::S2 => vec![format!("VIDEO/INTRO_{language}.avi"), "VIDEO/INTRO_EN.avi".into(), "VIDEO/INTRO.SMK".into()],
+        _ => return None,
+    };
+    let file = names.iter().find_map(|n: &String| crate::audio::music::find_ci(&folder, n));
+    file.filter(|_| !cfg!(target_os = "android")).map(Intro::Other)
+}
 
 /// The video file for table index `i` in the current language; falls back
 /// to the other folders (the Gold Edition has only `Video\`, in English).

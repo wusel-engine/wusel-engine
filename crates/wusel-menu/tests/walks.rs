@@ -753,7 +753,7 @@ fn the_menu_of_an_original_game() {
         Some(Body::Items(i)) => i.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
         _ => Vec::new(),
     };
-    let all = ["Continue", "Tutorial", "Campaigns", "Single game", "Multiplayer", "Load game", "Options", "Thanks", "More", "Quit"];
+    let all = ["Continue", "Tutorial", "Campaigns", "Single game", "Multiplayer", "Load game", "Options", "Credits", "More", "Quit"];
     assert_eq!(names(&d, "main"), all);
     d.click("tutorial");
     assert_eq!(d.menu.page(), "campaign");
@@ -768,9 +768,60 @@ fn the_menu_of_an_original_game() {
     d.menu.open(&mut d.ui, "start");
     d.wait(0.3);
     d.click("behind:more");
+    d.click("intro");
+    assert_eq!(d.asked(|o| *o == Out::Intro(GameId::S4)), 1);
+    d.click("behind:more");
     d.click("games");
     assert_eq!(d.menu.page(), "games");
-    assert_eq!(names(&d, "main").len(), 4);
+    assert_eq!(names(&d, "main").len(), 5);
+}
+
+/// The menu of one game can have the others as guests, and send them home again.
+#[test]
+fn guests_from_the_other_games() {
+    let mut world = sample::original(GameId::S4);
+    // (an option of the client that lets tribes play in another game)
+    let more = world.options.iter().find(|o| o.rule).cloned().unwrap();
+    world.options.push(Opt { key: "more_tribes".into(), kind: OptKind::Switch, games: Vec::new(), presets: Some([0; 3]), value: 0, ..more });
+    let mut d = desk(world);
+    let sources = |d: &mut Desk| {
+        d.menu.open(&mut d.ui, "campaigns");
+        d.wait(0.3);
+        let Some(Body::Items(i)) = d.menu.shown().part("main").cloned() else { panic!("no campaigns") };
+        let tabs = d.menu.shown().part("game").is_some();
+        d.menu.open(&mut d.ui, "start");
+        d.wait(0.3);
+        (i.items.iter().map(|i| i.badge.to_string()).collect::<Vec<_>>(), tabs)
+    };
+    let more_tribes = |d: &mut Desk| {
+        d.menu.open(&mut d.ui, "free");
+        d.wait(0.3);
+        let s = d.menu.world.setup.clone().expect("a match");
+        d.menu.open(&mut d.ui, "start");
+        d.wait(0.3);
+        s.options.iter().find(|o| o.0 == "more_tribes").map(|o| o.1)
+    };
+    let (own, tabs) = sources(&mut d);
+    assert!(own.iter().all(|b| b == "IV") && !tabs, "{own:?}");
+    assert_eq!(more_tribes(&mut d), Some(0));
+
+    d.click("behind:more");
+    d.click("guests");
+    assert_eq!(d.asked(|o| *o == Out::Set { key: "guests".into(), value: 1 }), 1);
+    assert!(d.menu.world.has_guests() && d.menu.world.only == Some(GameId::S4));
+    let (all, tabs) = sources(&mut d);
+    let first = all.iter().take_while(|b| *b == "IV").count();
+    assert!(tabs && first == own.len() && all.len() > first, "its own come first: {all:?}");
+    assert_eq!(more_tribes(&mut d), Some(1), "whatever the preset says");
+
+    // the same switch where the games are chosen
+    d.show("games");
+    d.click("opt:guests");
+    assert!(!d.menu.world.has_guests());
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
+    assert_eq!(sources(&mut d), (own, false));
+    assert_eq!(more_tribes(&mut d), Some(0));
 }
 
 /// Somebody who only wants to look around gets to the menu without a game.

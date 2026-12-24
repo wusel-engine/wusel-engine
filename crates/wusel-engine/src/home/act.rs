@@ -173,6 +173,7 @@ impl Home {
             Out::ChooseFolder(tag) => self.ask_folder(tag),
             // (the look follows, see `Home::change_look`)
             Out::Original(g) => settings::update(|s| s.original = Some(wusel_menu::world::tag(g).into())),
+            Out::Intro(g) => self.acts.push(Act::Intro(g)),
             Out::AskAccess => super::folders::ask_access(),
             Out::Rescan => {
                 super::folders::look_again();

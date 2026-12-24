@@ -95,10 +95,16 @@ page-manner-new-note = touch, gamepad, mixed games
 
 # The menus of the original games
 
-page-games = Whose menu?
+page-games = Which game?
 page-games-help = Another of the original games, with its own menu.
-page-games-text = Menu, maps and campaigns are then those of this game.
+page-games-text = The menu, the campaigns, maps and tribes are then those of this game.
 page-games-lacking = Its files are missing. Choose it to say where they are.
+page-guests = Guests from the other games
+page-guests-help = The campaigns, maps and tribes of your other games are here, too, and look like this game as far as they can.
+page-guests-here = The other games are your guests now.
+page-guests-gone = Only this game is shown now.
+page-intro = Intro
+page-intro-help = The film this game begins with.
 page-original-tutorial = Tutorial
 page-original-tutorial-help = Learn the game step by step.
 page-original-single = Single game

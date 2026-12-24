@@ -394,6 +394,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
     let body = match &*page.kind {
+        "games" => games(page, &mut parts, room, theme),
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
@@ -408,6 +409,64 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         _ => (24.0, 16.0),
     };
     column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+}
+
+/// The games to choose from: tall pictures side by side, as large as there is room for.
+fn games(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node> {
+    let low = room.h < 640.0;
+    let mut out: Vec<Node> = heading(page, Vec::new()).into_iter().collect();
+    let main = parts.take("main");
+    let help = parts.take("help").filter(|_| !low);
+    let act = parts.take("act");
+    let mut foot: Vec<Node> = parts.0.drain(..).map(|p| aside(p, room, low)).collect();
+    let lines = if low { 1 } else { 2 };
+    // what is not picture: names, the lines below, the title
+    let look = theme.look(Plate::Card);
+    let words = if low { 40.0 } else { 104.0 } + 2.0 * look.pad_y;
+    let others = foot.len() as f32 * 76.0 + if low { 10.0 } else { 90.0 } + if out.is_empty() { 0.0 } else { 90.0 };
+    if let Some(Body::Items(l)) = main.map(|p| &p.body) {
+        const GAP: f32 = 14.0;
+        let n = l.items.len().max(1) as f32;
+        let wide = room.w.min(theme.page_width) - 60.0;
+        let each = (wide + GAP) / n - GAP;
+        // upright there are fewer beside each other, and one can move them
+        let turns = each < 170.0;
+        let least = if turns { 230.0 } else { 150.0 };
+        let w = if turns { 260.0 } else { each.min((room.h - others - words) * 0.75 + 2.0 * look.pad_x).max(least) };
+        let of = |(n, i): (usize, &Item)| {
+            let (pw, ph) = (w - 2.0 * look.pad_x, (w - 2.0 * look.pad_x) / 0.75);
+            let mut over = vec![match i.pic {
+                Some(p) => picture(p, pw, ph),
+                // it is not here: only its number, in the shade
+                None => column(vec![title(&i.badge).centered()]).align(Align::Stretch, Align::Center).plate(Plate::Groove).width(Len::Units(pw)).height(Len::Units(ph)),
+            }];
+            if let Some(s) = mark(i) {
+                over.push(row(vec![sign(s, 40.0)]).plate(Plate::Bubble).anchor(1.0, 0.0));
+            }
+            let mut kids = vec![stack(over).width(Len::Units(pw)).height(Len::Units(ph)), label(&i.name).lines(lines).centered().wide()];
+            if !low && !i.note.is_empty() {
+                kids.push(note(&i.note).lines(1).centered().wide());
+            }
+            let help = if i.help.is_empty() { &i.note } else { &i.help };
+            held(i, press(i.id, column(kids).gap(6.0))).plate(Plate::Card).chosen(l.chosen == Some(n)).help(help).width(Len::Units(w))
+        };
+        let all: Vec<Node> = l.items.iter().enumerate().map(of).collect();
+        let all = if turns { scroll(l.id, turning(all).gap(GAP)) } else { row(all).gap(GAP).align(Align::Start, Align::Stretch).id(l.id) };
+        out.push(column(vec![all]).align(Align::Center, Align::Center).fill());
+    }
+    if let Some(p) = help {
+        foot.push(skin::part(&p.body, room));
+    }
+    if !low && !foot.is_empty() {
+        let hints = skin::hints(page);
+        foot.extend(hints);
+    }
+    let foot = column(foot).gap(8.0);
+    out.push(match act {
+        Some(p) => row(vec![foot.wide(), skin::part(&p.body, room)]).gap(20.0),
+        None => foot,
+    });
+    out
 }
 
 /// The start page: a column of buttons over whatever is behind.
@@ -446,7 +505,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
 /// The things in the middle of a page.
 fn centre(p: &Part, page: &Page, room: &Room) -> Node {
     match &p.body {
-        Body::Items(l) if ["games", "campaigns", "campaign", "pictures"].contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
+        Body::Items(l) if ["campaigns", "campaign", "pictures"].contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
         Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal) => {
             let all = l.items.iter().map(|i| button(i, room.h < 820.0).wide()).collect();
             grid(300.0, 3, all)

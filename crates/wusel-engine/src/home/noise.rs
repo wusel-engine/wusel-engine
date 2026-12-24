@@ -10,6 +10,7 @@ use wusel_match::{GameId, files};
 use wusel_sound::{
     Game, Notice,
     speaker::{Settings as Levels, Speaker},
+    wl,
 };
 
 pub(super) struct Noise {
@@ -21,6 +22,7 @@ pub(super) struct Noise {
 enum Source {
     Four(Box<audio::Audio>),
     Other(Box<Speaker>, Game),
+    Widelands(Box<wl::Speaker>),
 }
 
 /// Whose sounds the pages have.
@@ -41,7 +43,7 @@ impl Noise {
             GameId::S3 => other(Game::S3, &folder),
             GameId::S2 => other(Game::S2, &folder),
             GameId::S1 => other(Game::S1, &folder),
-            _ => return None,
+            GameId::Wl => widelands(&folder),
         };
         Some(Noise { game, folder, from })
     }
@@ -55,6 +57,7 @@ impl Noise {
         match &mut self.from {
             Source::Four(a) => a.gui_click(),
             Source::Other(s, game) => s.notice(*game, Notice::Click, 0.5),
+            Source::Widelands(s) => s.play(wl::Wanted { name: CLICK, priority: wl::FULL, several: true, interface: true, gain: 1.0, pan: 0.5 }),
         }
     }
 
@@ -63,6 +66,7 @@ impl Noise {
         match &mut self.from {
             Source::Four(a) => a.keep_up(),
             Source::Other(s, _) => s.update(&[], &[]),
+            Source::Widelands(s) => s.update(),
         }
     }
 
@@ -70,6 +74,7 @@ impl Noise {
         match &mut self.from {
             Source::Four(a) => a.mute(on),
             Source::Other(s, _) => s.mute(on),
+            Source::Widelands(s) => s.mute(on),
         }
     }
 
@@ -78,6 +83,7 @@ impl Noise {
         match &mut self.from {
             Source::Four(a) => a.set_settings(settings::get().audio(a.settings)),
             Source::Other(s, _) => s.set_settings(levels()),
+            Source::Widelands(s) => s.set_settings(levels()),
         }
     }
 
@@ -85,7 +91,7 @@ impl Noise {
     pub fn four(&mut self) -> Option<&mut audio::Audio> {
         match &mut self.from {
             Source::Four(a) => Some(a),
-            Source::Other(..) => None,
+            Source::Other(..) | Source::Widelands(_) => None,
         }
     }
 }
@@ -104,6 +110,18 @@ fn other(game: Game, folder: &Path) -> Source {
     s.load(game);
     s.music(game, None);
     Source::Other(Box::new(s), game)
+}
+
+/// The only sound its pages have.
+const CLICK: &str = "sound/click";
+
+fn widelands(folder: &Path) -> Source {
+    let from = folder.to_path_buf();
+    let read = move |name: &str| std::fs::read(from.join(format!("{name}.ogg"))).into_iter().collect();
+    let mut s = wl::Speaker::new(levels(), Box::new(read));
+    s.load(CLICK);
+    s.music(wl::menu_pieces(folder));
+    Source::Widelands(Box::new(s))
 }
 
 fn levels() -> Levels {

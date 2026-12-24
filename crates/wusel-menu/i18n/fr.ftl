@@ -95,10 +95,16 @@ page-manner-new-note = tactile, manette, mélanges
 
 # The menus of the original games
 
-page-games = Le menu de quel jeu ?
+page-games = Quel jeu ?
 page-games-help = Un autre des jeux d’origine, avec son propre menu.
-page-games-text = Le menu, les cartes et les campagnes sont alors ceux de ce jeu.
+page-games-text = Le menu, les campagnes, les cartes et les peuples sont alors ceux de ce jeu.
 page-games-lacking = Ses fichiers manquent. Choisis-le pour indiquer où ils sont.
+page-guests = Invités des autres jeux
+page-guests-help = Les campagnes, les cartes et les peuples de tes autres jeux sont là aussi et ressemblent à ce jeu autant que possible.
+page-guests-here = Les autres jeux sont maintenant tes invités.
+page-guests-gone = Seul ce jeu est affiché maintenant.
+page-intro = Introduction
+page-intro-help = Le film par lequel ce jeu commence.
 page-original-tutorial = Didacticiel
 page-original-tutorial-help = Apprends le jeu pas à pas.
 page-original-single = Partie seule

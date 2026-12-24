@@ -429,7 +429,7 @@ impl Menu {
             self.id(&format!("behind:{slot}"));
         }
         // there is only one game: nobody chooses
-        if self.world.only.is_some() {
+        if self.world.alone().is_some() {
             p.parts.retain(|x| x.slot != "game");
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };

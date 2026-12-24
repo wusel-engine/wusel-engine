@@ -167,6 +167,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
             Ok(())
         }
+        Act::Intro(game) => crate::show_intro(r, game),
         Act::Quit | Act::Platform(MenuAction::Exit) => {
             crate::request_exit(r, el);
             Ok(())
@@ -196,6 +197,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
+    crate::pictures::begin(super::look::host(), &session.running().games());
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));

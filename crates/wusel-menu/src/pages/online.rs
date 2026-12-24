@@ -201,7 +201,7 @@ impl Menu {
     /// Which ladder is shown.
     fn ladder_at(&self) -> usize {
         let all = &self.world.online.ladders;
-        let own = self.world.only.and_then(|g| all.iter().position(|l| l.game == g));
+        let own = self.world.alone().and_then(|g| all.iter().position(|l| l.game == g));
         own.unwrap_or(self.at.online.ladder).min(all.len().saturating_sub(1))
     }
 

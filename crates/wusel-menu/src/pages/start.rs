@@ -98,6 +98,18 @@ impl Menu {
         match name {
             "continue" => self.out_alone(ui, Out::Continue),
             "extra" => self.out(Out::Extra),
+            "intro" => {
+                if let Some(g) = self.world.only {
+                    self.out(Out::Intro(g));
+                }
+            }
+            "guests" => {
+                let on = self.world.has_guests();
+                self.set_option(ui, "guests", (!on).into());
+                // (the button was in a sheet that is closed now)
+                let text = self.t(if on { "guests-gone" } else { "guests-here" });
+                ui.notify(&text, 4.0);
+            }
             "tutorial" => self.open_lessons(ui),
             "quit" => self.back(ui),
             _ if name.starts_with("campaign:") => self.open_campaign(ui, &name["campaign:".len()..]),

@@ -1096,7 +1096,7 @@ impl App {
         if pages {
             return first_pages(r, self.args.intent.as_ref());
         }
-        opened(r, self.args.intent.is_some());
+        opened(r);
         Ok(())
     }
 }
@@ -1115,30 +1115,32 @@ fn first_pages(r: &mut Running, intent: Option<&menu::LaunchIntent>) -> Result<(
     if let (Some(h), Some(i)) = (r.home.as_mut(), intent) {
         h.launch(i);
     }
-    opened(r, intent.is_some());
+    opened(r);
     r.window.request_redraw();
     Ok(())
 }
 
-/// There is something to see: the platform, the controllers and the start-up videos come in.
-fn opened(r: &mut Running, asked: bool) {
+/// There is something to see: the platform and the controllers come in.
+fn opened(r: &mut Running) {
     platform::get().open(r);
     #[cfg(not(target_os = "android"))]
     for _ in 0..r.pad.connected() {
         r.mode.pad_connected(r.pad.family());
     }
-    // the start-up videos, on every start as in the original (the
-    // "videos" option turns them off)
-    if menu_audio(r).is_some()
-        && !asked
-        && !releases::is_on_the_way()
-        && !platform::get().hidden(r)
-        && let Some(dir) = wusel_formats::install::find()
-    {
-        r.video = video::Player::of(&dir, &video::STARTUP);
-        if r.video.is_some() {
+}
+
+/// Somebody wants to see the film a game begins with.
+fn show_intro(r: &mut Running, game: wusel_match::GameId) -> Result<()> {
+    match video::intro(game) {
+        Some(video::Intro::Ours(files)) if menu_audio(r).is_some() => {
             menu_audio(r).unwrap().stop_music();
+            r.video = Some(video::Player::new(files));
+            Ok(())
         }
+        // (another program knows how to play it)
+        Some(video::Intro::Ours(files)) if files.last().is_some_and(|f| outside::file(f)) => Ok(()),
+        Some(video::Intro::Other(file)) if outside::file(&file) => Ok(()),
+        _ => anyhow::bail!(tr!("intro-not-shown")),
     }
 }
 
@@ -2842,6 +2844,7 @@ fn show_menu(r: &mut Running, el: &ActiveEventLoop, result: Option<launch::GameR
     // the host's shared options end with its game
     options::set_session_rules(None);
     options::set_campaign(None);
+    options::lend(None);
     let closing = result.as_ref().filter(|r| r.won).and_then(|r| r.campaign).and_then(|(c, i)| video::after_win(c, i));
     if let Err(e) = home::window::back(r, outcome) {
         log::error!("{e:#}");

@@ -336,11 +336,7 @@ impl Menu {
     pub(crate) fn on_rest(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         let kind = self.page();
         if let Some(key) = name.strip_prefix("opt:") {
-            let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, &e.what));
-            if let Some(v) = value {
-                self.set_option(ui, key, v);
-            }
-            return;
+            return self.turn_option(ui, key, &e.what);
         }
         if let (What::Press, Some(n)) = (&e.what, name.strip_prefix("curve:").and_then(|n| n.parse::<u8>().ok())) {
             let r = self.world.result.as_ref();

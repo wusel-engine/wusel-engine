@@ -81,6 +81,8 @@ pub enum Act {
     ChooseFolder(String),
     /// Put the system's pointer there.
     Pointer(f32, f32),
+    /// The film this game begins with.
+    Intro(GameId),
     Quit,
 }
 
