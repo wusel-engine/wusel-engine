@@ -65,6 +65,8 @@ pub struct Settings {
     pub last_map: Option<PathBuf>,
     /// The tribe played last (`s4-1`), for looks of the menu that show it.
     pub last_tribe: Option<String>,
+    /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
+    pub original: Option<String>,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
 }
@@ -96,6 +98,7 @@ impl Default for Settings {
             campaign_preset: crate::options::RECOMMENDED as u8,
             last_map: None,
             last_tribe: None,
+            original: None,
             folders: BTreeMap::new(),
         }
     }
@@ -240,6 +243,7 @@ impl Settings {
                 "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
                 "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
+                "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
                         s.folders.insert(tag.into(), v.into());
@@ -301,6 +305,9 @@ impl Settings {
         }
         if let Some(v) = &self.last_tribe {
             kv("last_tribe", v.clone());
+        }
+        if let Some(v) = &self.original {
+            kv("original", v.clone());
         }
         for (tag, folder) in &self.folders {
             if let Some(v) = line(folder) {
@@ -563,6 +570,7 @@ mod tests {
             campaign_preset: 0,
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
+            original: Some("s3".into()),
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);

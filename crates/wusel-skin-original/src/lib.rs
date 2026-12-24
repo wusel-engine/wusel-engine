@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The menus as the original games had them: every page of ours in the look of
+//! Settlers IV. Nothing of the games is in here: backgrounds, buttons and
+//! figures are cut out of the files of the player's own copy when the look is
+//! made ([`Skin::pictures`]), and pieces that repeat themselves make them as
+//! wide as any screen.
+//!
+//! ```no_run
+//! use wusel_match::GameId;
+//! use wusel_skin_original::Original;
+//! let look = Original::new(GameId::S4, std::path::Path::new("the game's folder"), "en").expect("its files");
+//! ```
+//!
+//! | Module | What |
+//! |---|---|
+//! | [`art`] | cutting, joining and enlarging pictures |
+//! | [`board`] | what all games need: places on a page, the button of a page |
+//! | [`iv`] | Settlers IV |
+#![forbid(unsafe_code)]
+
+pub mod art;
+pub mod board;
+pub mod iv;
+
+use std::path::{Path, PathBuf};
+use wusel_input::draw::Image;
+use wusel_match::GameId;
+use wusel_ui::{node::Node, page::Page, screen::Room, skin::Skin, theme::Theme};
+
+/// The games whose menus are here.
+pub const GAMES: [GameId; 1] = [GameId::S4];
+
+pub struct Original {
+    game: GameId,
+    folder: PathBuf,
+    language: String,
+    theme: Theme,
+}
+
+impl Original {
+    /// `None`: this game has no look of its own here, or its files are not in this folder.
+    pub fn new(game: GameId, folder: &Path, language: &str) -> Option<Original> {
+        Original::is_there(game, folder).then(|| Original::with(game, folder, language, theme_of(game)))
+    }
+
+    /// The files its look is made of are in this folder.
+    pub fn is_there(game: GameId, folder: &Path) -> bool {
+        match game {
+            GameId::S4 => iv::is_there(folder),
+            _ => false,
+        }
+    }
+
+    /// With another theme file, to try one.
+    pub fn with(game: GameId, folder: &Path, language: &str, text: &str) -> Original {
+        let mut theme = Theme::default();
+        // our own file belongs to the program: a mistake shows in the tests
+        let pieces: String = stretched(game).iter().map(|p| format!("look.{p} = quiet\nlook.{p}.picture = {p}\n")).collect();
+        for part in [text, &pieces] {
+            if let Err(e) = theme.read(part) {
+                log::error!("the theme of {game:?}, {e}");
+            }
+        }
+        Original { game, folder: folder.into(), language: language.into(), theme }
+    }
+}
+
+pub fn theme_of(game: GameId) -> &'static str {
+    match game {
+        GameId::S4 => iv::THEME,
+        _ => "",
+    }
+}
+
+/// Something of its main menu, to choose it by.
+pub fn preview(game: GameId, folder: &Path) -> Option<Image> {
+    let made = match game {
+        GameId::S4 => iv::preview(folder),
+        _ => return None,
+    };
+    made.inspect_err(|e| log::info!("no picture of the menu of {game:?}: {e}")).ok()
+}
+
+fn stretched(game: GameId) -> &'static [&'static str] {
+    match game {
+        GameId::S4 => &iv::STRETCHED,
+        _ => &[],
+    }
+}
+
+impl Skin for Original {
+    fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        match self.game {
+            GameId::S4 => iv::arrange(page, room, &self.theme),
+            _ => None,
+        }
+    }
+
+    fn pictures(&self) -> Vec<(String, Image)> {
+        let made = match self.game {
+            GameId::S4 => iv::pictures(&self.folder, self.language == "de"),
+            _ => Ok(Vec::new()),
+        };
+        made.unwrap_or_else(|e| {
+            log::error!("the menu of {:?} has no pictures: {e}", self.game);
+            Vec::new()
+        })
+    }
+}

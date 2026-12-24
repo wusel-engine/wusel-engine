@@ -65,7 +65,7 @@ fn id_of(c: Control) -> Id {
 impl Playback {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         let size = screen((1280, 720));
-        let look = Look::new(size.unit());
+        let look = Look::new(size.unit(), None);
         let mut ui = Ui::new(look.skin.clone(), fonts(), size);
         ui.language = crate::tr::language();
         let bindings = super::controls::of_pages(&super::controls::Keys::new().changes);
@@ -148,8 +148,9 @@ impl Playback {
         if screen(size) != self.ui.screen() {
             self.ui.set_screen(screen(size));
         }
-        if self.look.is_old(self.ui.screen().unit()) {
-            self.look = Look::new(self.ui.screen().unit());
+        let unit = self.ui.screen().unit();
+        if let Some(which) = self.look.next(unit, None) {
+            self.look = Look::of(which, unit);
             self.ui.wear(self.look.skin.clone());
         }
         let mut start = false;

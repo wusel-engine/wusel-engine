@@ -94,6 +94,13 @@ pub fn games() -> Vec<GameFiles> {
     TAGS.map(of).into()
 }
 
+/// The original games whose menus are made, whether they are here or not.
+pub fn originals() -> Vec<GameId> {
+    let mut all = wusel_skin_original::GAMES.to_vec();
+    all.sort_by_key(|g| tag(*g));
+    all
+}
+
 /// Where downloaded maps and data of free games are.
 pub fn library_folders() -> wusel_library::store::Folders {
     wusel_library::store::Folders {

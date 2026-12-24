@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! All pages of the menu in the look of every original game whose files are here (`WUSEL_DATA`,
+//! `WUSEL_DATA_S1` …; the others are skipped), with a lot of data, with nearly none and in a room
+//! with guests, on every screen: nothing is cut or forgotten, everything can be reached, and every
+//! picture a page names is made.
+
+#[path = "../examples/pictures/desk.rs"]
+#[allow(dead_code)]
+mod desk;
+
+use desk::{Desk, LANGUAGES, every_size};
+use std::collections::HashSet;
+use wusel_input::device::PadButton as B;
+use wusel_match::GameId;
+use wusel_menu::{KINDS, sample, usual, world::World};
+use wusel_skin_original::GAMES;
+use wusel_ui::{
+    draw::Pic,
+    node::id,
+    skin::Skin,
+    ui::What,
+};
+
+fn world(name: &str, game: GameId) -> World {
+    let world = match name {
+        "empty" => sample::empty(),
+        "first" => sample::first("found"),
+        "room" => sample::room_world(),
+        _ => sample::original(game),
+    };
+    World { only: Some(game), ..world }
+}
+
+fn kinds(world: &str) -> Vec<&'static str> {
+    let of = |k: &&str| match world {
+        "room" => ["free", "people"].contains(k),
+        "first" => ["files", "welcome"].contains(k),
+        _ => *k != "mind",
+    };
+    KINDS.into_iter().filter(of).collect()
+}
+
+/// Every game, every size, one page after the other.
+fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else {
+            eprintln!("skipped: no files of {game:?}");
+            continue;
+        };
+        let wrong = every_size(|size, screen| {
+            let mut out = Vec::new();
+            for (name, language) in worlds.iter().flat_map(|w| languages.iter().map(move |l| (w, l))) {
+                let mut d = Desk::new(game, &folder, language, screen, world(name, game));
+                d.plug_pad(1);
+                for kind in kinds(name) {
+                    d.show(kind);
+                    out.extend(check(&mut d, kind).into_iter().map(|p| format!("{game:?} {kind} {name} {size} {language}: {p}")));
+                }
+            }
+            out
+        });
+        let most = if std::env::var_os("ALL").is_some() { usize::MAX } else { 60 };
+        assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(most).cloned().collect::<Vec<_>>().join("\n"));
+    }
+}
+
+fn whole(d: &mut Desk) -> Vec<String> {
+    let mut out = d.ui.problems();
+    if d.ui.rect(id("all of it")).is_some() {
+        out.push("higher than the screen".into());
+    }
+    d.push(1, B::Down);
+    d.wait(0.5);
+    out.extend(d.ui.problems());
+    let screen = d.ui.screen();
+    let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+    out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least).map(|t| format!("small text: {:?} {}", t.text, t.size)));
+    out.dedup();
+    out
+}
+
+#[test]
+fn nothing_is_cut_where_there_is_much() {
+    everywhere(&["full"], &LANGUAGES, |d, _| whole(d));
+}
+
+#[test]
+fn nothing_is_cut_where_there_is_little() {
+    everywhere(&["empty", "room"], &LANGUAGES, |d, _| whole(d));
+}
+
+#[test]
+fn nothing_is_cut_on_the_first_day() {
+    everywhere(&["first"], &LANGUAGES, |d, kind| {
+        let mut out = whole(d);
+        // (whatever somebody answers, it is explained)
+        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
+            d.say(name, What::Press);
+            out.extend(whole(d));
+        }
+        out
+    });
+}
+
+#[test]
+fn everything_can_be_reached_with_a_stick() {
+    everywhere(&["full", "empty", "room", "first"], &["de", "zh-Hans"], |d, _| {
+        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
+    });
+}
+
+/// Every part of every page is there or behind a button.
+#[test]
+fn nothing_is_forgotten() {
+    everywhere(&["full", "empty", "room", "first"], &["de"], |d, kind| {
+        if kind == "files" {
+            // (the same in all looks, see `wusel_menu::first`)
+            return Vec::new();
+        }
+        let all = d.menu.shown();
+        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
+        usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
+    });
+}
+
+/// Whatever a page shows of the game has been cut out of its files.
+#[test]
+fn every_picture_is_made() {
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else { continue };
+        for language in ["en", "de"] {
+            let look = desk::look(game, &folder, language);
+            let made: HashSet<Pic> = look.pictures().iter().map(|(name, _)| id(name)).collect();
+            assert!(made.len() > 20, "{game:?}: {}", made.len());
+            let missing = every_size(|size, screen| {
+                let mut out = Vec::new();
+                let mut d = Desk::new(game, &folder, language, screen, world("full", game));
+                for kind in kinds("full") {
+                    d.show(kind);
+                    let now = d.now;
+                    let strange = d.ui.paint(now).list.pictures().filter(|p| !made.contains(p) && d.menu.picture(*p).is_none());
+                    out.extend(strange.map(|p| format!("{game:?} {kind} {size}: nobody makes {p:?}")));
+                }
+                out
+            });
+            assert!(missing.is_empty(), "{}", missing.join("\n"));
+        }
+    }
+}
+
+/// The menu of one game shows nothing of the others.
+#[test]
+fn there_is_only_this_game() {
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else { continue };
+        let mut d = Desk::new(game, &folder, "en", desk::screens()[0].1, world("full", game));
+        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "free", "options"] {
+            d.show(kind);
+            let page = d.menu.shown();
+            assert!(page.part("game").is_none(), "{game:?}: {kind} asks for a game");
+        }
+    }
+}

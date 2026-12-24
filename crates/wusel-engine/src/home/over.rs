@@ -46,6 +46,16 @@ fn unsay(r: &mut Running) {
     }
 }
 
+/// The game that is played, the first person's if there are several.
+fn game_of(r: &Running) -> Option<GameId> {
+    let session = match (&r.table, &r.scene) {
+        (Some(t), _) => &t.session,
+        (_, Some(s)) => &s.session,
+        _ => return None,
+    };
+    session.running().games().first().copied()
+}
+
 /// The same for whoever says it themselves. False: they are open or will be soon.
 pub(crate) fn ask(r: &mut Running) -> bool {
     if r.over.is_some() {
@@ -53,7 +63,8 @@ pub(crate) fn ask(r: &mut Running) -> bool {
     }
     let (to, from) = channel();
     let size = (r.config.width, r.config.height);
-    std::thread::spawn(move || to.send(Home::prepare_settings(size)));
+    let game = game_of(r);
+    std::thread::spawn(move || to.send(Home::prepare_settings(size, game)));
     r.over = Some(Over { coming: Some(from), home: None, mouse: None, held: None });
     true
 }

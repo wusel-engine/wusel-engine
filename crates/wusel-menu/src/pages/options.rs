@@ -199,12 +199,17 @@ impl Menu {
 
     fn categories(&self) -> Vec<&str> {
         let mut all: Vec<&str> = Vec::new();
-        for o in self.world.options.iter().filter(|o| self.fits_game(o, &self.at.options.game)) {
+        for o in self.world.options.iter().filter(|o| self.fits_game(o, self.option_game())) {
             if !all.contains(&o.category.as_str()) {
                 all.push(&o.category);
             }
         }
         all
+    }
+
+    /// The game whose options are shown; empty: all.
+    fn option_game(&self) -> &str {
+        self.world.only.map_or(&*self.at.options.game, |g| tag(g))
     }
 
     fn option_games(&self) -> (Pick, Vec<&'static str>) {
@@ -236,7 +241,7 @@ impl Menu {
             }
             let title = self.theirs(c);
             let shown = |x: &&Opt| {
-                x.category == **c && self.fits_game(x, &o.game) && Menu::fits(&o.text, &[&self.option_name(x), &self.option_help(x), &title])
+                x.category == **c && self.fits_game(x, self.option_game()) && Menu::fits(&o.text, &[&self.option_name(x), &self.option_help(x), &title])
             };
             let of: Vec<Entry> = self.world.options.iter().filter(shown).map(|x| self.option_entry(x, self.option_value(x))).collect();
             if !of.is_empty() && !o.text.trim().is_empty() {

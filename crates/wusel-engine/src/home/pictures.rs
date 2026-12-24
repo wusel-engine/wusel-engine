@@ -45,6 +45,8 @@ enum What {
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
+    /// Its main menu.
+    Game(GameId),
 }
 
 pub struct Pictures {
@@ -98,6 +100,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::Tribe(tribe) => portraits.get(tribe, &Thing::Tribe).map(framed),
             What::Thing(game, tribe, thing) => portraits.find(game, tribe, &thing).map(framed),
+            What::Game(game) => wusel_match::files::folder(game).and_then(|f| wusel_skin_original::preview(game, &f)),
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()
@@ -170,6 +173,7 @@ impl Pictures {
                 };
                 game.zip(thing).map(|(game, thing)| What::Thing(game, *tribe, thing))
             }
+            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(What::Game),
             _ => None,
         };
         if let Some(what) = what {

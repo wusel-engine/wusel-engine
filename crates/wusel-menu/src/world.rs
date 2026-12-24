@@ -28,6 +28,10 @@ pub struct World {
     pub can: Can,
     pub power: Power,
     pub games: Vec<GameFiles>,
+    /// The games whose own menus are here ([`Out::Original`](crate::Out::Original)).
+    pub originals: Vec<GameId>,
+    /// The menu is that of this game: only what belongs to it is shown.
+    pub only: Option<GameId>,
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
@@ -765,7 +769,7 @@ pub enum Picture {
     /// `symmetry` (`wusel_map::pattern`).
     Symmetry(String, String),
     Honour(String),
-    /// `s2`
+    /// The menu of a game as it was: `s2`.
     Game(String),
 }
 
@@ -775,9 +779,9 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Game(_) => true,
             Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
-            Honour(_) | Game(_) => false,
+            Honour(_) => false,
         }
     }
 
@@ -785,7 +789,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) => Some(game),
+            Picture::Subject(game, ..) | Picture::Game(game) => Some(game),
             _ => None,
         }
     }

@@ -87,9 +87,28 @@ page-welcome-text = Потом всё можно изменить в настр�
 page-welcome-ok = Поехали
 page-manner = Какой интерфейс выбрать?
 page-manner-old = Оригинальные
-page-manner-old-desc = Каждая игра выглядит и управляется как раньше: свои панели, клавиши и правила, ничего лишнего. Новое здесь только это меню.
+page-manner-old-desc = Каждая игра выглядит и управляется как раньше: свои панели, клавиши и правила, ничего лишнего. Меню тоже: игру выберешь на следующей странице.
 page-manner-new = Наш
 page-manner-new-desc = Удобнее для сенсорного экрана и геймпада, и чтобы сочетать игры: народы, карты и графика всех сразу. С исправлениями и удобствами; правила прежние.
+
+# The menus of the original games
+
+page-games = Меню какой игры?
+page-games-help = Другая из оригинальных игр со своим меню.
+page-games-text = Меню, карты и кампании будут из этой игры.
+page-games-lacking = Нет её файлов. Выбери её, чтобы указать, где они лежат.
+page-original-tutorial = Обучение
+page-original-tutorial-help = Изучи игру шаг за шагом.
+page-original-single = Одиночная игра
+page-original-single-help = Карта на твой выбор против компьютера.
+page-original-free = Свободная игра
+page-original-free-help = Карта на твой выбор против компьютера.
+page-original-multi = Сетевая игра
+page-original-multi-help = Партии в локальной сети и онлайн.
+page-original-load = Загрузить игру
+page-original-load-help = Твои сохранения.
+page-original-more = Ещё
+page-original-more-help = Чего в этом меню раньше не было.
 
 # Campaigns
 

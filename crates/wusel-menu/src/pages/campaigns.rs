@@ -55,7 +55,10 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
-            let shown = || self.world.campaigns.iter().filter(|c| l.game.is_empty() || c.source == l.game);
+            let game = self.game_of(l);
+            // (in the menu of one game the lessons have their own button)
+            let apart = |c: &Campaign| self.world.only.is_some() && c.kind == wusel_catalog::campaigns::Kind::Tutorial;
+            let shown = || self.world.campaigns.iter().filter(|c| (game.is_empty() || c.source == game) && !apart(c));
             // those of games that are not here come last
             shown().filter(|c| c.ready()).chain(shown().filter(|c| !c.ready())).map(|c| self.campaign_item(c)).collect()
         })

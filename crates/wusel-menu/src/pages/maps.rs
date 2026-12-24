@@ -58,6 +58,7 @@ impl Menu {
 
     fn map_items(&self) -> Items {
         let m = &self.at.maps;
+        let game = self.game_of(&m.list);
         let mut items = self.kept("map-list", &m.list, || {
             let (filter, sort) = self.map_filter();
             let own = m.filter[3];
@@ -67,7 +68,7 @@ impl Menu {
                 Map::Random(r) => !m.for_editor && self.world.can.generator && !r.sizes.is_empty(),
             };
             let shown = |x: &MapEntry| {
-                (m.list.game.is_empty() || x.source == m.list.game) && (own == 0 || (own == 2) == x.own) && random(x) && (!m.for_editor || editable(x))
+                (game.is_empty() || x.source == game) && (own == 0 || (own == 2) == x.own) && random(x) && (!m.for_editor || editable(x))
             };
             let found = find(&self.world.maps, &filter, sort, sort != SortBy::Name);
             found.into_iter().map(|n| &self.world.maps[n]).filter(|x| shown(x)).map(|x| self.map_row(x)).collect()

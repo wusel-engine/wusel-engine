@@ -29,9 +29,9 @@ fn round_step(high: u32, parts: u32) -> u32 {
 /// Whose interface somebody wants, and the built-in preset for it.
 const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
 
-/// What stays for those who want the old games back: it belongs to the machine and to this menu. (The original menu
-/// starts Settlers IV only, and without the buttons nobody can play on a phone.)
-const KEPT: [&str; 4] = ["menu", "touch_buttons", "resizable_window", "fullscreen_key"];
+/// What stays for those who want the old games back: it belongs to the machine. (Without the
+/// buttons nobody can play on a phone.) The menu stays, too, where no game has its own.
+const KEPT: [&str; 4] = ["touch_buttons", "resizable_window", "fullscreen_key", "menu"];
 
 /// More curves than this at once are a tangle.
 const CURVES: usize = 12;
@@ -186,8 +186,9 @@ impl Menu {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
         let base = self.world.presets[n].base;
+        let kept = &KEPT[..if self.world.originals.is_empty() { 4 } else { 3 }];
         let kept: Vec<(String, i32)> =
-            self.world.options.iter().filter(|o| at == 0 && KEPT.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
+            self.world.options.iter().filter(|o| at == 0 && kept.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
         let n = if kept.is_empty() {
             n
         } else {
@@ -365,9 +366,11 @@ impl Menu {
             }
             ("welcome", n) if MANNERS.iter().any(|m| m.0 == n) => self.at.manner = MANNERS.iter().position(|m| m.0 == n),
             ("welcome", "ok") => {
+                // whoever wants the original menus says of which game
+                let which = self.manner() == Some(0) && self.at.manner.is_some() && !self.world.originals.is_empty();
                 self.use_manner();
                 self.out(Out::Welcomed);
-                self.open(ui, "start");
+                self.open(ui, if which { "games" } else { "start" });
             }
             ("loading", "stop") => self.out(Out::StopLoading),
             ("result", "next") => self.out(Out::Next),

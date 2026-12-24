@@ -87,9 +87,28 @@ page-welcome-text = Más tarde puedes cambiarlo todo en las opciones.
 page-welcome-ok = Vamos allá
 page-manner = ¿Qué interfaz quieres?
 page-manner-old = Las originales
-page-manner-old-desc = Cada juego se ve y se maneja como antes: sus paneles, teclas y reglas, sin añadidos. Solo este menú es nuevo.
+page-manner-old-desc = Cada juego se ve y se maneja como antes: sus paneles, teclas y reglas, sin añadidos. También el menú: el juego lo eliges a continuación.
 page-manner-new = La nuestra
 page-manner-new-desc = Mejor para pantallas táctiles y mandos, y para combinar juegos: pueblos, mapas y gráficos de todos. Con correcciones y comodidades; las reglas no cambian.
+
+# The menus of the original games
+
+page-games = ¿El menú de qué juego?
+page-games-help = Otro de los juegos originales, con su propio menú.
+page-games-text = El menú, los mapas y las campañas serán los de ese juego.
+page-games-lacking = Faltan sus archivos. Elígelo para indicar dónde están.
+page-original-tutorial = Tutorial
+page-original-tutorial-help = Aprende el juego paso a paso.
+page-original-single = Partida individual
+page-original-single-help = Un mapa a tu elección contra el ordenador.
+page-original-free = Partida libre
+page-original-free-help = Un mapa a tu elección contra el ordenador.
+page-original-multi = Multijugador
+page-original-multi-help = Partidas en tu red y en línea.
+page-original-load = Cargar partida
+page-original-load-help = Tus partidas guardadas.
+page-original-more = Más
+page-original-more-help = Lo que este menú no tenía entonces.
 
 # Campaigns
 

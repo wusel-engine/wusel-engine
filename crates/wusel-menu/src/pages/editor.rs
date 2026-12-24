@@ -56,7 +56,7 @@ fn grounds(g: GameId) -> Vec<usize> {
 impl Menu {
     /// Games the editor can make maps for here.
     fn editor_games(&self) -> Vec<GameId> {
-        self.world.have().into_iter().filter(|g| *g != GameId::S1).collect()
+        self.world.have().into_iter().filter(|g| *g != GameId::S1 && self.shows(*g)).collect()
     }
 
     fn recent_items(&self) -> Items {

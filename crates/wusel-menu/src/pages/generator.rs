@@ -65,7 +65,7 @@ impl Menu {
     /// Games there are random maps for; nobody can work on the worlds of Settlers I.
     fn games_with_maps(&self) -> Vec<GameId> {
         let of_editor = |g: &GameId| !self.at.generator.for_editor || *g != GameId::S1;
-        self.world.generator.games.iter().copied().filter(of_editor).collect()
+        self.world.generator.games.iter().copied().filter(|g| of_editor(g) && self.shows(*g)).collect()
     }
 
     /// Whoever asked for a random map of a game gets the settings for that game.
@@ -83,7 +83,8 @@ impl Menu {
 
     /// First visit: a seed, and the usual values.
     pub(crate) fn start_generator(&mut self) {
-        let Some(game) = self.world.generator.games.first().copied() else { return };
+        let games = &self.world.generator.games;
+        let Some(game) = games.iter().find(|g| self.shows(**g)).or(games.first()).copied() else { return };
         if self.at.generator.recipe.seed.is_empty() {
             let seed = self.new_seed();
             self.at.generator.recipe = Recipe { game, seed, values: self.usual_values(), ..Recipe::default() };

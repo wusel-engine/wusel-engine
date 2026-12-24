@@ -87,9 +87,28 @@ page-welcome-text = You can change all of it later in the options.
 page-welcome-ok = Let's go
 page-manner = Which interface would you like?
 page-manner-old = The original ones
-page-manner-old-desc = Every game looks and plays as it did: its own panels, keys and rules, nothing added. Only this menu is new.
+page-manner-old-desc = Every game looks and plays as it did: its own panels, keys and rules, nothing added. Its menu, too: you choose the game next.
 page-manner-new = Ours
 page-manner-new-desc = Better for touch screens and controllers, and for combining games: tribes, maps and graphics of all of them. With repairs and conveniences; the rules stay.
+
+# The menus of the original games
+
+page-games = Whose menu?
+page-games-help = Another of the original games, with its own menu.
+page-games-text = Menu, maps and campaigns are then those of this game.
+page-games-lacking = Its files are missing. Choose it to say where they are.
+page-original-tutorial = Tutorial
+page-original-tutorial-help = Learn the game step by step.
+page-original-single = Single game
+page-original-single-help = A map of your choice against the computer.
+page-original-free = Free game
+page-original-free-help = A map of your choice against the computer.
+page-original-multi = Multiplayer
+page-original-multi-help = Matches in your network and online.
+page-original-load = Load game
+page-original-load-help = Your savegames.
+page-original-more = More
+page-original-more-help = What this menu did not have in those days.
 
 # Campaigns
 

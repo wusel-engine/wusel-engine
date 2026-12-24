@@ -6,6 +6,7 @@ mod campaigns;
 mod editor;
 mod everybody;
 mod files;
+mod games;
 pub(crate) mod free;
 mod generator;
 mod library;
@@ -25,7 +26,7 @@ mod starts;
 
 use crate::{
     menu::Menu,
-    world::{Net, badge},
+    world::{Net, badge, tag},
 };
 use std::rc::Rc;
 use wusel_catalog::fold;
@@ -185,7 +186,18 @@ impl Menu {
         items
     }
 
-    /// The games there is something of. Empty tag: all.
+    /// The game whose things a list shows; empty: all of them.
+    pub(crate) fn game_of<'a>(&self, l: &'a List) -> &'a str {
+        self.world.only.map_or(&*l.game, |g| tag(g))
+    }
+
+    /// In the menu of one game there is no other.
+    pub(crate) fn shows(&self, g: GameId) -> bool {
+        self.world.only.is_none_or(|only| only == g)
+    }
+
+    /// The games there is something of. Empty tag: all. (The page leaves them out if only one
+    /// game is shown: `Menu::build`.)
     pub(crate) fn game_tabs(&self, at: &str, there: impl Fn(&str) -> bool) -> (Pick, Vec<&'static str>) {
         let tags: Vec<&str> = std::iter::once("").chain(TAGS.into_iter().filter(|t| there(t))).collect();
         let names = tags.iter().map(|t| if t.is_empty() { self.t("all-games") } else { badge(t).to_string() }).collect();

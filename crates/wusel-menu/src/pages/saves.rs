@@ -25,7 +25,7 @@ impl Menu {
     fn save_items(&self) -> Items {
         let l = &self.at.saves;
         self.kept("save-list", l, || {
-            let shown = |s: &&Save| of_game(&s.games, &l.game) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
+            let shown = |s: &&Save| of_game(&s.games, self.game_of(l)) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
             let make = |s: &Save| {
                 let sign = if s.elsewhere { Some(Sign::Globe) } else if s.network { Some(Sign::Person) } else { None };
                 let map = if s.map == s.name { "" } else { s.map.as_str() };
@@ -51,7 +51,7 @@ impl Menu {
             let shown = |r: &&Replay| {
                 let mut words = vec![r.name.as_str(), &r.map, &r.when];
                 words.extend(r.players.iter().map(String::as_str));
-                of_game(&r.games, &l.game) && Menu::fits(&l.text, &words)
+                of_game(&r.games, self.game_of(l)) && Menu::fits(&l.text, &words)
             };
             let make = |r: &Replay| {
                 let map = if r.map == r.name { "" } else { r.map.as_str() };

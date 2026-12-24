@@ -87,9 +87,28 @@ page-welcome-text = 以后都可以在选项中更改。
 page-welcome-ok = 出发
 page-manner = 你想用哪种界面？
 page-manner-old = 原版界面
-page-manner-old-desc = 每个游戏的外观和操作都和当年一样：自己的面板、按键和规则，不加任何东西。只有这个菜单是新的。
+page-manner-old-desc = 每个游戏的外观和操作都和当年一样：自己的面板、按键和规则，不加任何东西。菜单也是：下一步选择游戏。
 page-manner-new = 我们的界面
 page-manner-new-desc = 更适合触摸屏和手柄，也更适合混合各代游戏：所有游戏的种族、地图和画面。包含修正和便利功能；规则不变。
+
+# The menus of the original games
+
+page-games = 用哪个游戏的菜单？
+page-games-help = 换成另一个原版游戏和它自己的菜单。
+page-games-text = 之后的菜单、地图和战役都来自这个游戏。
+page-games-lacking = 缺少它的文件。选择它来指定文件的位置。
+page-original-tutorial = 教程
+page-original-tutorial-help = 一步一步学会这个游戏。
+page-original-single = 单人游戏
+page-original-single-help = 任选一张地图，与电脑对战。
+page-original-free = 自由游戏
+page-original-free-help = 任选一张地图，与电脑对战。
+page-original-multi = 多人游戏
+page-original-multi-help = 局域网和在线对局。
+page-original-load = 载入游戏
+page-original-load-help = 你的存档。
+page-original-more = 更多
+page-original-more-help = 当年这个菜单里没有的东西。
 
 # Campaigns
 

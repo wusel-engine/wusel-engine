@@ -40,9 +40,12 @@ impl Menu {
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
-        let tribes = s.all_tribes(n).into_iter().filter(|t| !p.fixed || Some(*t) == p.tribe).map(Some);
+        // (in the menu of one game its own people play)
+        let alone = self.world.only.is_some();
+        let own = |t: &Tribe| !alone || (self.shows(t.game) && !t.is_adopted()) || Some(*t) == p.tribe;
+        let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|_| !alone) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));

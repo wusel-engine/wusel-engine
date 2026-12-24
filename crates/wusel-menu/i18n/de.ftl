@@ -86,9 +86,28 @@ page-welcome-text = Du kannst alles später in den Einstellungen ändern.
 page-welcome-ok = Los geht's
 page-manner = Welche Oberfläche möchtest du?
 page-manner-old = Die originalen
-page-manner-old-desc = Jedes Spiel sieht aus und spielt sich wie früher: eigene Leisten, Tasten und Regeln, nichts dazu. Nur dieses Menü ist neu.
+page-manner-old-desc = Jedes Spiel sieht aus und spielt sich wie früher: eigene Leisten, Tasten und Regeln, nichts dazu. Auch das Menü: Das Spiel wählst du gleich.
 page-manner-new = Unsere
 page-manner-new-desc = Besser für Touchscreen und Controller und um Spiele zu kombinieren: Völker, Karten und Grafik von allen. Mit behobenen Fehlern und Erleichterungen; die Regeln bleiben.
+
+# The menus of the original games
+
+page-games = Wessen Menü?
+page-games-help = Ein anderes der Originalspiele mit seinem eigenen Menü.
+page-games-text = Menü, Karten und Kampagnen sind dann die dieses Spiels.
+page-games-lacking = Seine Dateien fehlen. Wähle es, um zu sagen, wo sie liegen.
+page-original-tutorial = Tutorial
+page-original-tutorial-help = Lerne das Spiel Schritt für Schritt.
+page-original-single = Einzelspiel
+page-original-single-help = Eine Karte deiner Wahl gegen den Computer.
+page-original-free = Freies Spiel
+page-original-free-help = Eine Karte deiner Wahl gegen den Computer.
+page-original-multi = Mehrspieler
+page-original-multi-help = Partien in deinem Netzwerk und online.
+page-original-load = Spiel laden
+page-original-load-help = Deine Spielstände.
+page-original-more = Mehr
+page-original-more-help = Was es in diesem Menü damals nicht gab.
 
 # Campaigns
 

@@ -4713,6 +4713,7 @@ dependencies = [
  "wusel-s3",
  "wusel-skin-living",
  "wusel-skin-oak",
+ "wusel-skin-original",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -5234,6 +5235,21 @@ dependencies = [
  "wusel-input",
  "wusel-menu",
  "wusel-skin-storybook",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-original"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-match",
+ "wusel-menu",
  "wusel-ui",
 ]
 

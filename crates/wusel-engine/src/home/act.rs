@@ -170,6 +170,8 @@ impl Home {
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
             Out::Folder { tag, folder } => self.folder(&tag, &folder),
             Out::ChooseFolder(tag) => self.ask_folder(tag),
+            // (the look follows, see `Home::change_look`)
+            Out::Original(g) => settings::update(|s| s.original = Some(wusel_menu::world::tag(g).into())),
             Out::AskAccess => super::folders::ask_access(),
             Out::Rescan => {
                 super::folders::look_again();
@@ -526,6 +528,7 @@ impl Home {
         (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers(language));
         (w.can, w.no_access) = (gather::can(), super::folders::no_access());
         (w.maps, w.maps_done) = (Vec::new(), false);
+        self.look.ask_again();
         if self.awake {
             // (the music and the clicks are those of Settlers IV)
             self.wake();

@@ -19,6 +19,9 @@ pub(crate) fn device(d: Device) -> Sign {
 
 impl Menu {
     pub(crate) fn start(&self) -> Page {
+        if let Some(g) = self.world.only {
+            return self.start_of(g);
+        }
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = &w.last {
@@ -69,17 +72,23 @@ impl Menu {
         let mut p = Page::new("start", "start", &self.t("name"))
             .with("main", Body::Items(Items::new("start-main", main)))
             .with("people", Body::Party(self.party()));
-        let news = match &w.update {
-            Update::Ready(v) => Some(self.tw("news-update", &[("version", v)])),
-            _ if w.news.iter().any(|n| n.new) => Some(self.tw("news-new", &[("version", &w.version)])),
-            _ => None,
-        };
-        if let Some(n) = news {
-            p = p.with("news", self.small_items("start-news", vec![named(self.small("news", "news", Some(Sign::Star)), &n)]));
+        if let Some(n) = self.start_news() {
+            p = p.with("news", self.small_items("start-news", vec![n]));
         }
         p.with("more", self.small_items("start-more", more))
             .with("help", Body::Explain(2))
             .hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// There is a new version, or this one is new.
+    pub(crate) fn start_news(&self) -> Option<Item> {
+        let w = &self.world;
+        let text = match &w.update {
+            Update::Ready(v) => self.tw("news-update", &[("version", v)]),
+            _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
+            _ => return None,
+        };
+        Some(named(self.small("news", "news", Some(Sign::Star)), &text))
     }
 
     pub(crate) fn on_start(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -89,6 +98,7 @@ impl Menu {
         match name {
             "continue" => self.out_alone(ui, Out::Continue),
             "extra" => self.out(Out::Extra),
+            "tutorial" => self.open_lessons(ui),
             "quit" => self.back(ui),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),
             _ => _ = self.follow(ui, e, name),

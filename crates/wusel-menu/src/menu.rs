@@ -64,8 +64,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 30] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 31] = [
+    "start", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "presets", "numbers", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
@@ -346,7 +346,7 @@ impl Menu {
             // the host looks for something else: the room stays open, and the start page says so
         }
         if self.stack.len() < 2 {
-            if ["start", "files"].contains(&self.page()) && self.world.can.quit {
+            if ["start", "files", "games"].contains(&self.page()) && self.world.can.quit {
                 let q = self.question("ask-quit", "ask-quit-text", &["no", "quit"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Quit])));
             }
@@ -391,8 +391,9 @@ impl Menu {
     }
 
     fn build(&self, kind: &str) -> Page {
-        let p = match kind {
+        let mut p = match kind {
             "start" => self.start(),
+            "games" => self.games_page(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
@@ -426,6 +427,10 @@ impl Menu {
         // a skin may put any slot behind a button: see `behind`
         for slot in p.parts.iter().map(|p| p.slot).chain(["*"]) {
             self.id(&format!("behind:{slot}"));
+        }
+        // there is only one game: nobody chooses
+        if self.world.only.is_some() {
+            p.parts.retain(|x| x.slot != "game");
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), ..p };
@@ -659,6 +664,7 @@ impl Menu {
         }
         match kind {
             "start" => self.on_start(ui, e, name),
+            "games" => self.on_games(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),

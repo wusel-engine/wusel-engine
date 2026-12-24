@@ -480,6 +480,7 @@ pub fn full() -> World {
             files("s3", "History Edition", "/games/The Settlers 3 – History Edition with a long name"),
             files("s4", "History Edition", "/games/settlers4"),
         ],
+        originals: vec![GameId::S1, GameId::S2, GameId::S3, GameId::S4],
         campaigns,
         progress,
         campaign_preset: 2,
@@ -547,6 +548,16 @@ pub fn full() -> World {
     }
 }
 
+/// The same in the menu of one of the original games, which has lessons.
+pub fn original(game: GameId) -> World {
+    let mut w = World { only: Some(game), ..full() };
+    let tag = tag(game);
+    w.games.iter_mut().filter(|g| g.tag == tag && g.folder.is_none()).for_each(|g| g.folder = Some("/games/settlers".into()));
+    let lessons = Campaign { kind: Kind::Tutorial, ..campaign(&format!("{tag}:tutorial"), game, "Tutorial", None, 6, false) };
+    w.campaigns.insert(0, lessons);
+    w
+}
+
 /// The first start: no game, no network, nothing played.
 pub fn empty() -> World {
     computers();
@@ -557,6 +568,7 @@ pub fn empty() -> World {
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         presets: built_in(),
+        originals: vec![GameId::S4],
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
         library_state: Net::Failed("There is no connection.".into()),

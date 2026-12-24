@@ -17,10 +17,9 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_match::{GameId, Match, chronicle::Number, files, race::Team};
 use wusel_menu::world::{Course, Line, Outcome, Score};
 
-/// These pages, not the menu of Settlers IV.
+/// These pages, not the older menu of Settlers IV.
 pub fn wanted() -> bool {
-    let own = || files::folder(GameId::S4).is_some() && !super::folders::lacks_exe();
-    platform::get().menu_for_all_games() && (options::value("menu") != 0 || !own())
+    platform::get().menu_for_all_games()
 }
 
 /// The folders of the games as the player has chosen them. Once, at start.
