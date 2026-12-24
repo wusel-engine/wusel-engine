@@ -796,11 +796,11 @@ fn parts_of_the_keys() {
     d.push(1, B::Down);
     d.push(1, B::Up);
     assert!(d.ui.texts().iter().any(|t| t.text.contains("Press it, then the new key")));
-    let has = |d: &Desk, id: &str| d.ui.places().iter().any(|(at, _)| *at == wusel_ui::node::id(id));
+    let has = |d: &Desk, id: &str| d.ui.rect(id.into()).is_some();
     assert!(has(&d, "key:control-0") && !has(&d, "key:control-14"));
     d.say("group", What::Press);
     d.wait(0.3);
-    assert!(d.ui.is_open("choose") && d.ui.texts().iter().any(|t| &*t.text == "In menus"));
+    assert!(d.at("choice:2").is_some() && d.ui.texts().iter().any(|t| &*t.text == "In menus"));
     d.click("choice:1");
     d.wait(0.3);
     assert!(!has(&d, "key:control-0") && has(&d, "key:control-14"));
