@@ -156,11 +156,11 @@ impl Menu {
         let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
         let (mut title, mut text) = (self.t("welcome-title"), self.t("welcome-text"));
         let mut p = Page::new("welcome", "welcome", &self.t("welcome"));
-        // all answers can be seen at once; what the chosen one means stands in the text
+        // all answers can be seen at once, and for whom they are; what the chosen one means stands in the text
         let manner = self.manner();
         if let Some(at) = manner {
             let help = |m: &str| self.t(&format!("{m}-desc"));
-            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
+            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), note: self.t(&format!("{}-note", m.0)).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
             let items = Items { chosen: Some(at), ..Items::new("manners", MANNERS.iter().enumerate().map(item).collect()) };
             p = p.with("main", Body::Items(items));
             // the question is the heading beside its answers
