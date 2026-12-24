@@ -1,114 +1,29 @@
 # Wusel Engine UI-Texte (de): der deutsche Katalog. Dieselben Schlüssel wie in jeder Datei (tr.rs-Tests).
 # Die Spieltexte stammen aus der eigenen Installation; hier steht nur unser eigener Text.
-
 ## Hauptmenü
 
 menu-back = Zurück
-menu-start = Start
-menu-host-game = Spiel hosten
-menu-friends = Freunde
-menu-replays = Wiederholungen
 menu-choose-map = Karte wählen
-menu-choose-map-host = Karte zum Hosten wählen
 menu-loading = Lädt…
 leaving-match = Zurück zum Menü …
-maps-mod = Mod { $title }: { $name }
-maps-random = Zufallskarte, { $players } Spieler, { $size }x{ $size } ({ $key })
-maps-resume = Gespeichertes Spiel fortsetzen: { $name }
 
 ## Mehrspieler: Beitritt und Hosting
 
-mp-join-help = Wähle ein offenes Spiel, gib einen Raumcode ein, hoste selbst eines oder spiele in der Rangliste
-mp-join-help-vanilla = Wähle ein offenes Spiel, gib einen Raumcode ein oder hoste selbst eines
-mp-open-games = Offene Spiele
-mp-unreachable = Der Spieldienst ist nicht erreichbar
-mp-looking = Suche nach Spielen…
-mp-no-games = Gerade keine offenen Spiele — hoste eins
-mp-room-friends = nur Freunde
-mp-room-mods = Mods
-mp-room-version = Version { $version }
-mp-room-code = Raumcode:
-mp-join = Beitreten
 mp-joining = Trete dem Spiel bei…
-mp-joined = Beigetreten — warte auf den Start durch den Host
-mp-pick-game = Wähle ein Spiel aus der Liste oder gib einen 6-stelligen Code ein
-mp-other-version = Dieses Spiel läuft mit Wusel Engine { $version } (du hast { $mine })
-mp-host-public = Host: öffentlich
-mp-host-friends = Host: Freunde
-mp-host-private = Host: privat
-mp-host-public-help = Gehostete Spiele sind gelistet: jeder kann beitreten
-mp-host-friends-help = Gehostete Spiele sind nur für deine Freunde gelistet: sie treten ohne Code bei
-mp-host-private-help = Gehostete Spiele sind privat: Spieler treten mit dem Code bei
-mp-wait-public = Warte auf Spieler — das Spiel steht in der öffentlichen Liste
-mp-wait-friends = Warte auf Spieler — deine Freunde sehen das Spiel in ihrer Liste
-mp-wait-code = Warte auf Spieler — gib ihnen den Raumcode
-mp-connecting = Verbinde…
-mp-could-not-start = Start nicht möglich: { $error }
 mp-full = Diese Partie ist voll.
 mp-kicked = Rausgeworfen: { $reason }
-mp-ranked = Rangliste 1 gegen 1
-mp-leave-queue = Warteschlange verlassen
-mp-ranked-looking = Rangliste 1 gegen 1: suche Gegner…
-mp-ranked-waiting = Rangliste 1 gegen 1: suche Gegner… ({ $count } in der Warteschlange)
-mp-ranked-found = Rangliste 1 gegen 1: Gegner gefunden, Start…
-mp-ranked-leaving = Verlasse die Ranglisten-Warteschlange…
-mp-leave = Verlassen
-mp-start-game = Spiel starten
 
 ## Lobby
 
-lobby-title-code = { $map } — Raumcode { $code }
-lobby-title-opening = { $map } — Raum wird geöffnet…
-lobby-open = — offen —
-lobby-open-host = — offen — (Klick: Computer)
-lobby-set-by-map = , von der Karte festgelegt
 lobby-team = Team { $team }
-lobby-resources = Startwaren: { $amount }
-lobby-res-few = wenige
-lobby-res-medium = mittlere
-lobby-res-many = viele
-lobby-archon-on = Geteilte Völker: an (Klick)
-lobby-archon-off = Geteilte Völker: aus (Klick)
-lobby-coop-campaign = Koop-Kampagne: ein Volk gemeinsam
-lobby-difficulty = Schwierigkeit: { $level }
-lobby-diff-easy = leicht
-lobby-diff-hard = schwer
 lobby-missing-files = { $name } fehlen die Dateien von { $game }
-split-off = Bildschirm: ein Spieler
-split-n = Geteilter Bildschirm: { $n } Spieler
-split-shared = Mitspieler: ein Volk gemeinsam
-split-own = Mitspieler: eigene Völker
 
 ## Freunde
 
-friends-title = Freunde
-friends-help = Deine Freunde: tritt ihren Spielen bei, beantworte Anfragen, füge Freunde per Name oder Freundescode hinzu
-friends-your-code = Dein Freundescode: { $code }
-friends-loading = Lade deine Freunde…
 friends-none = Noch keine Freunde — füge unten einen hinzu
-friends-row-incoming = { $name } möchte dein Freund sein
-friends-row-outgoing = { $name } — Anfrage gesendet
-friends-in-game = in einem Spiel: { $map } ({ $players }/{ $max })
-friends-playing-game = spielt Wusel Engine
-friends-playing-other = spielt { $game }
-friends-online = online
-friends-offline = offline
-friends-add-label = Freund hinzufügen (Name oder Freundescode):
-friends-add = Hinzufügen
-friends-accept = Annehmen
-friends-decline = Ablehnen
-friends-withdraw = Zurückziehen
-friends-remove = Entfernen
-friends-join = Beitreten
-friends-type-name = Gib zuerst einen Namen oder Freundescode ein
-friends-working = Einen Moment…
 
 ## Wiederholungen
 
-replays-title = Wiederholungen
-replays-help = Deine letzten Spiele. Wähle eins und sieh es dir an (Doppelklick geht auch)
-replays-none = Noch keine Wiederholungen: jedes Spiel, das du spielst, wird aufgezeichnet
-replays-watch = Ansehen
 replay-status = Wiederholung · { $map } · { $time } / { $length } · { $state }
 replay-paused = pausiert
 replay-ended = beendet
@@ -161,28 +76,12 @@ nodata-exe-body =
     (sie wird nicht ausgeführt). Kopiere sie aus dem Spielordner (Gold Edition: Exe/S4_Main.exe)
     in diesen Ordner.
 
-
-
-
 ## Einzelspieler-Menüs (spmenu.rs)
 
 sp-player = Spieler
-sp-ai-player = KI-Spieler
 sp-ai-slot = (KI) { $name }
-sp-default-game-name = Spiel von Spieler
-sp-cloud-save = { $title } (online)
-sp-no-slots = Diese Karte hat keine Spielerplätze
-sp-map-missing = { $map }.map nicht gefunden
-sp-file-missing = { $file } nicht gefunden
 sp-on = An
 sp-off = Aus
-sp-opt-language = Sprache
-sp-opt-autosave = Autospeichern
-sp-minutes = { $count } Min.
-sp-continue = Klicken zum Fortfahren
-sp-continue-next = Klicken, um mit der nächsten Mission fortzufahren
-
-
 
 ## Spielende (game_flow.rs)
 
@@ -280,14 +179,7 @@ resume-host = Online hosten
 resume-cancel = Zurück
 watch-status = Zuschauen · { $map } · { $time } · { $view }
 watch-ended = das Spiel ist vorbei
-mp-watch = Zuschauen
-mp-watching = Als Zuschauer beitreten…
 achievement-unlocked = Erfolg: { $name }
-mp-join-help-lan = Wähle ein Spiel in deinem Netzwerk, gib die Adresse des Gastgebers ein (Name oder IP, wahlweise :Port) oder eröffne eins
-mp-pick-game-lan = Wähle ein Spiel aus der Liste oder gib die Adresse des Gastgebers ein
-mp-address = Adresse des Gastgebers:
-lobby-title-address = { $map } — andere treten bei mit { $address }
-mp-wait-address = Warte auf Spieler — sie finden dein Spiel im Netzwerk oder treten mit deiner Adresse bei
 whatsnew-title = Neu in Wusel Engine { $version }
 whatsnew-version = Version { $version }:
 whatsnew-more = … und mehr in den Versionshinweisen
@@ -674,36 +566,12 @@ preset-recommended = Empfohlen
 preset-recommended-desc = Geht etwas weiter als Vanilla+: Wiederholungen, große Auswahl, geteilter Bildschirm, geteilte Völker und kooperative Kampagnen. Nichts, was ändert, wie das Spiel selbst gespielt wird. In Die Siedler II außerdem: einzelne Werkzeuge bestellen, Baureihenfolge nach Gebäudeart, Förster, die Ackerland und Hafenplätze frei lassen, länger sichtbare Schilder der Gelehrten und Verbündete, die deine Grenzen achten.
 preset-custom-desc = Dein eigenes Profil, entstanden aus { $base }. Ändere unten seine Optionen; jede Änderung wird sofort gespeichert.
 preset-copy-name = { $name } (Kopie)
-settings-title = Engine-Einstellungen
-settings-open = Engine-Einstellungen…
 settings-preset = Profil
-settings-preset-launcher = { $name } (vom Launcher gesetzt)
-settings-copy = Kopieren
-settings-rename = Umbenennen
-settings-delete = Löschen
-settings-delete-really = Wirklich löschen?
 settings-ok = OK
 settings-cancel = Abbrechen
 settings-search = Suche
-settings-search-hint = Tippen, um die Einstellungen zu durchsuchen
-settings-general-note = Nicht Teil eines Profils: Diese gelten für jedes Profil.
 settings-no-hits = Keine Einstellung passt zur Suche.
-settings-keys = Klick oder Enter: ändern · Rechtsklick oder ←: zurück · Esc: verlassen
-settings-forced-vanilla = Der Launcher hat das Originalspiel gestartet: Das Profil Vanilla gilt und kann hier nicht geändert werden.
 settings-host-rules = Dieses Netzwerkspiel läuft mit der Einstellung des Gastgebers für diese Option.
-settings-save-failed = Das Profil konnte nicht gespeichert werden: { $error }
-settings-copied = Deine Kopie „{ $name }“ ist jetzt das aktive Profil.
-settings-preset-chosen = Profil: { $name }
-settings-builtin-fixed = Eingebaute Profile können nicht umbenannt oder gelöscht werden: Kopiere zuerst eines.
-settings-delete-confirm = Noch einmal Löschen drücken, um „{ $name }“ zu löschen.
-settings-deleted = „{ $name }“ gelöscht; { $base } ist aktiv.
-first-title = Willkommen
-first-intro = Bevor du spielst: Was das Spiel über das Internet tun darf. Alles ist eingeschaltet; schalte aus, was du nicht möchtest.
-first-auto-updates = Erscheint eine neue Version, lädt und installiert das Spiel sie selbst, damit du immer die neuesten Fehlerbehebungen hast.
-first-show-changelog = Nach einem Update zeigt das Spiel eine kurze Liste der Neuigkeiten.
-first-crash-reports = Stürzt das Spiel ab, schickt es einen kurzen Bericht, damit der Fehler behoben werden kann. Keine persönlichen Daten: nur die Spielversion, dein System, deine Grafikkarte, deine Einstellungen und wo der Absturz war.
-first-continue = Weiter
-first-later = Du kannst das jederzeit unter Optionen → Engine-Einstellungen ändern.
 ai-computer = Computer
 ai-with-level = {$name} ({$level})
 ai-level-beginner = Anfänger
