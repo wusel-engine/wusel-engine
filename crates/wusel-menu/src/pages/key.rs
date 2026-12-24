@@ -174,7 +174,8 @@ impl Menu {
     pub(crate) fn key_line(&self, game: GameId) -> Option<Entry> {
         self.key_games().contains(&game).then(|| {
             let open = Value::Press(self.t("map-key-open").into());
-            Entry::new(self.id("map-key"), &self.t("map-key"), &self.key_text(game, "map-key-help"), open)
+            let help = if game == GameId::S3 { "map-key-help-3" } else { "map-key-help" };
+            Entry::new(self.id("map-key"), &self.t("map-key"), &self.t(help), open)
         })
     }
 
@@ -212,7 +213,7 @@ impl Menu {
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
         lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
-        lines.push(self.key_text(game, "map-key-text"));
+        lines.push(self.t(if game == GameId::S3 { "map-key-text-3" } else { "map-key-text" }));
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let mut take = self.main("take", "generator-take", Some(Sign::Check));
         if k.wrong.is_some() {
