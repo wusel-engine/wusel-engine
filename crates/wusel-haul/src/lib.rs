@@ -93,6 +93,8 @@ pub struct Numbers {
     /// Steps that every trip takes besides the way: to pick up and put down.
     pub hands: u32,
     // --- only to compare ideas ---
+    /// So many places down the list a good counts half as much, twice as many a third …; 0: `first`.
+    pub half: u32,
     /// The goods get carriers in turns by their weight, whatever each piece is worth.
     pub shares: bool,
     /// The way does not count.
@@ -103,12 +105,15 @@ pub struct Numbers {
 
 impl Default for Numbers {
     fn default() -> Self {
-        Numbers { first: 4, patience: 30, hands: 8, shares: false, no_way: false, farthest: i32::MAX }
+        Numbers { first: 4, patience: 30, hands: 8, half: 0, shares: false, no_way: false, farthest: i32::MAX }
     }
 }
 
 /// How much the good at a place of the player's list counts, in sixteenths of the last one.
 pub fn weight(n: &Numbers, place: usize, goods: usize) -> u32 {
+    if n.half > 0 {
+        return (256 * n.half / (place as u32 + n.half)).max(1);
+    }
     let last = goods.saturating_sub(1).max(1) as u32;
     16 + 16 * (n.first - 1) * last.saturating_sub(place as u32) / last
 }

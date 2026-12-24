@@ -25,6 +25,7 @@ pub fn ideas() -> &'static Ideas {
             let v: i32 = v.parse().expect("a number");
             match k {
                 "first" => i.n.first = v as u32,
+                "half" => i.n.half = v as u32,
                 "patience" => i.n.patience = v as u32,
                 "hands" => i.n.hands = v as u32,
                 "shares" => i.n.shares = v != 0,

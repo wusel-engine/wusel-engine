@@ -65,7 +65,7 @@ fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
         w.take_tiles(0, &(4..size - 4).flat_map(|y| (4..size - 4).map(move |x| at(x, y))).collect::<Vec<_>>());
     });
     let corners = (0..villages).map(corner).collect();
-    let mut t = Town { s, sites: vec![Vec::new(); villages as usize], corners, height, rnd: Rnd(1), trees, stones, ores };
+    let mut t = Town { s, sites: vec![Vec::new(); villages as usize], corners, height, rnd: Rnd(std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1)), trees, stones, ores };
     t.renew();
     let s = &mut t.s;
     for (kind, target) in [(MovableKind::Bricklayer, 40 * villages), (MovableKind::Digger, 10 * villages)] {
@@ -74,6 +74,11 @@ fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
     s.with(|w| {
         let house = |w: &mut World<'_>, kind, near: Pos, r: i32, done: bool| {
             let p = rings(near, 0, r).find(|&p| w.can_build(0, kind, p))?;
+            // whoever works there comes at once, so that the carriers stay carriers
+            if let Some(who) = crate::data::building(people_kind, kind).and_then(|d| d.worker) {
+                let p = rings(p, 6, 30).find(|&p| !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody)?;
+                w.add_movable(who, 0, p);
+            }
             w.add_building(0, kind, p, done)
         };
         for v in 0..villages {
@@ -109,7 +114,7 @@ fn town(order: u8, people_kind: People, villages: i32, carriers: i32) -> Town {
             }
         }
         for v in 0..villages {
-            for (kind, n) in [(MovableKind::Bricklayer, 40), (MovableKind::Digger, 10), (MovableKind::Bearer, carriers + 32)] {
+            for (kind, n) in [(MovableKind::Bricklayer, 40), (MovableKind::Digger, 10), (MovableKind::Bearer, carriers)] {
                 for _ in 0..n {
                     let near = corner(v).plus((rnd.below(3 * QUARTER), rnd.below(QUARTER)));
                     let p = rings(near, 0, 30).find(|&p| !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody).expect("a place");
@@ -180,8 +185,8 @@ fn haul_bench() {
     let (order, villages, carriers, minutes) = (number("ORDER", 0), number("VILLAGES", 1), number("CARRIERS", 40), number("MINUTES", 60) as u32);
     let people_kind = People::ALL[number("PEOPLE", 0) as usize];
     let mut t = town(order as u8, people_kind, villages, carriers);
-    let ideas = std::env::var("WUSEL_HAUL").unwrap_or_else(|_| "-".into()).replace(',', ";");
-    let mut out = format!("s3 order={order} people={people_kind:?} villages={villages} carriers={carriers} haul={ideas}");
+    let ideas = std::env::var("WUSEL_HAUL").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "-".into()).replace(',', ";");
+    let mut out = format!("s3 order={order} people={people_kind:?} villages={villages} carriers={carriers} seed={} haul={ideas}", number("SEED", 1));
     let marks: Vec<usize> = [1, 10, 25, 50].iter().map(|n| n * villages as usize).chain([1]).collect();
     let mut when: BTreeMap<usize, u32> = BTreeMap::new();
     let mut under_way: BTreeMap<u32, (Key, Key)> = BTreeMap::new();
@@ -223,6 +228,12 @@ fn haul_bench() {
                 let there: BTreeSet<(PartitionId, Good)> = w.s.economy.offers.iter().filter(|(_, o)| o.amount > o.promised).map(|(_, o)| (w.partition_at(o.at), o.good)).collect();
                 for (_, r) in w.s.economy.requests.iter() {
                     let wanted = r.missing.is_none_or(|m| m > r.coming) && r.stock.is_none();
+                    // (whoever has no share of it does not wait in vain)
+                    let kind = if r.missing.is_some() { crate::economy::settings::SITES } else { r.kind };
+                    let shares = w.partition(w.partition_at(r.at)).and_then(|p| p.settings.distribution(r.good));
+                    if shares.is_some_and(|s| s.get(kind) == 0) {
+                        continue;
+                    }
                     let works = r.missing.is_some() || w.s.buildings.get(r.building).is_some_and(|b| b.worker.is_some());
                     if wanted && works && r.coming == 0 && w.stack_size(r.at, r.good) == 0 {
                         now.insert((r.building, r.good), there.contains(&(w.partition_at(r.at), r.good)));

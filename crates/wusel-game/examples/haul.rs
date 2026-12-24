@@ -124,7 +124,7 @@ impl Town {
         g.players[0].beds = 1_000_000;
         g.tweaks.settler_limit = 2;
         let height = if villages > 14 { 58 } else { 80 };
-        let mut t = Town { g, rules, sites: Vec::new(), corners: Vec::new(), height, fields: Fields::default(), rnd: 1 };
+        let mut t = Town { g, rules, sites: Vec::new(), corners: Vec::new(), height, fields: Fields::default(), rnd: std::env::var("SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1) };
         // the villages lie in columns around the middle
         let (columns, mid) = ((size as i32 - 40) / (3 * QUARTER), size as i32 / 2);
         let columns = columns.min((f64::from(villages).sqrt() * 0.75).ceil() as i32).max(1);
@@ -197,7 +197,14 @@ impl Town {
     fn house(&mut self, name: &str, near: Pos) -> Id {
         let t = self.kind(name);
         let at = self.place_for(t, near, 24).unwrap_or_else(|| panic!("no place for {name}"));
-        self.g.place_finished_building(1, t, at).expect("a house")
+        let id = self.g.place_finished_building(1, t, at).expect("a house");
+        // whoever works there comes at once, so that the carriers stay carriers
+        let who = self.g.building_info(self.g.tribe_of(1), t).map_or(0, |i| i.inhabitant);
+        if who > 0 {
+            let p = self.g.free_cell_near(at.offset(0, 6)).expect("a place");
+            self.g.spawn_settler(1, who as u16, p);
+        }
+        id
     }
 
     fn place_for(&self, t: u16, near: Pos, r: usize) -> Option<Pos> {
@@ -284,7 +291,7 @@ impl Town {
     }
 
     fn people(&mut self, c: Pos, carriers: i32) {
-        for (who, n) in [(settler::BUILDER, 40), (settler::DIGGER, 4), (settler::CARRIER, carriers + 32)] {
+        for (who, n) in [(settler::BUILDER, 40), (settler::DIGGER, 4), (settler::CARRIER, carriers)] {
             for _ in 0..n {
                 let near = c.offset(self.random(3 * QUARTER), self.random(QUARTER));
                 let at = self.g.free_cell_near(near).expect("a place");
@@ -416,6 +423,13 @@ impl Watch {
         }
         for k in now {
             let Some(e) = g.entities.get(k.0) else { continue };
+            // (whoever has no share of it does not wait in vain)
+            let kind = g.entities.building(k.0).map_or(0, |b| wusel_game::ids::building::canonical(b.btype));
+            let supply = &g.players[usize::from(e.owner) - 1].supply;
+            let shared = supply.iter().any(|(s, w)| s.1 == k.1 && *w > 0);
+            if shared && supply.get(&(kind, k.1)).is_none_or(|w| *w == 0) {
+                continue;
+            }
             let lies = there.contains(&(e.owner, g.entity_eco(k.0), k.1));
             *self.lacks.entry(k).or_insert(0) += if lies { EVERY } else { 0 };
         }
@@ -456,7 +470,7 @@ fn look(g: &Game) {
 fn run(mut g: Game, mut town: Option<Town>, villages: i32, minutes: u32, name: &str) {
     let ticks = minutes * 60 * TICKS_PER_SECOND;
     let mut w = Watch::default();
-    let mut out = format!("{name} haul={}", std::env::var("WUSEL_HAUL").unwrap_or_else(|_| "-".into()).replace(',', ";"));
+    let mut out = format!("{name} seed={} haul={}", std::env::var("SEED").unwrap_or_else(|_| "1".into()), std::env::var("WUSEL_HAUL").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "-".into()).replace(',', ";"));
     // houses that stand, per village and in all
     let marks: Vec<usize> = [1, 10, 25, 50].iter().map(|n| n * villages.max(1) as usize).chain([1]).collect();
     let mut stand = 0;
