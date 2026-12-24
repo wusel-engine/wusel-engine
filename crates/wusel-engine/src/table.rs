@@ -47,6 +47,16 @@ pub(crate) fn house_signs() -> wusel_players::signs::Which {
     }
 }
 
+/// Rings around what the player has chosen.
+pub(crate) fn ranges() -> wusel_players::ranges::Show {
+    use wusel_players::ranges::Show;
+    match value("ranges") {
+        0 => Show::None,
+        1 => Show::Towers,
+        _ => Show::Soldiers,
+    }
+}
+
 /// In which colours places to build are marked; nothing: with the pictures of the game.
 pub(crate) fn site_colors() -> Option<wusel_players::sites::Palette> {
     use wusel_players::sites::Palette;

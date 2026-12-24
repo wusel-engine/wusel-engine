@@ -24,12 +24,23 @@ pub struct Signs {
     pictures: HashMap<(Sign, u32), SpriteRef>,
 }
 
+/// What a tower lacks.
+fn soldiers(g: &Game, id: Id) -> Option<Sign> {
+    let wish = g.mil.towers.get(&id)?.wish;
+    let (inside, ordered) = g.tower_counts(id);
+    let there = [0, 1].map(|k| inside[k] + ordered[k]);
+    match there {
+        [0, 0] => Some(Sign::NoSoldier),
+        [swords, bows] => (swords < wish[0] || bows < wish[1]).then_some(Sign::MoreSoldiers),
+    }
+}
+
 fn sign(g: &Game, id: Id, which: Which) -> Option<Sign> {
     let b = g.entities.building(id)?;
     if !b.working {
         return which.of(Some(Sign::Stopped), false);
     }
-    let reason = g.why_idle(id).and_then(|why| match why {
+    let reason = soldiers(g, id).or_else(|| g.why_idle(id).and_then(|why| match why {
         Idle::Stopped => Some(Sign::Stopped),
         Idle::NoCarrier => Some(Sign::NoWorker),
         Idle::NoTool(tool) => Some(Sign::NoTool(tool)),
@@ -43,13 +54,13 @@ fn sign(g: &Game, id: Id, which: Which) -> Option<Sign> {
         Idle::NoOrders => Some(Sign::NoOrders),
         // somebody is on the way there, or nothing is wrong
         Idle::NoWorker | Idle::NoPatients => None,
-    });
+    }));
     which.of(reason, b.priority)
 }
 
 impl Scene {
     pub(super) fn draw_house_signs(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
-        let which = crate::table::house_signs();
+        let which = crate::table::house_signs().or_all(self.hand.signs);
         let Some(side) = signs::side(self.camera.zoom, 1.0).filter(|_| which != Which::None && self.viewer() == Some(self.player)) else {
             self.house_signs.watch.clear();
             return;

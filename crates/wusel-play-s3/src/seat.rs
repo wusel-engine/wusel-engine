@@ -21,7 +21,7 @@ use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, rings};
 use wusel_s3::movable::Movable;
 use wusel_s3::state::State;
-use wusel_ui_s3::game::{Action, ChatLine, Hearers, Pick, Spot, Task, Work, Words};
+use wusel_ui_s3::game::{Action, ChatLine, Counted, Hearers, Pick, Spot, Task, Work, Words};
 use wusel_ui_s3::input::{Button, Event, Key, Mods, Way};
 use wusel_ui_s3::item::{Act, Item, Kind, row_height};
 use wusel_ui_s3::look::Size;
@@ -162,6 +162,10 @@ pub struct Place {
     pub placed: Option<wusel_ui_s3::kinds::House>,
     /// The work areas of all buildings are shown.
     pub areas: bool,
+    /// Every sign over houses, and what all towers in view can hit.
+    pub all_signs: bool,
+    /// What of a number of the bar somebody has gone to last.
+    found: Option<(Counted, (u32, u32))>,
     pub out: Vec<Out>,
     /// Where the system's pointer should be.
     pub warp: Option<(f32, f32)>,
@@ -245,6 +249,8 @@ impl Place {
             signal: None,
             placed: None,
             areas: false,
+            all_signs: false,
+            found: None,
             out: Vec::new(),
             warp: None,
             sent: Vec::new(),
@@ -564,6 +570,7 @@ impl Place {
             Do::GoHome => self.me.eye.jump(self.start),
             Do::WorkArea => self.choose_area(a),
             Do::AllWorkAreas => self.areas = !self.areas,
+            Do::AllSigns => self.all_signs = !self.all_signs,
             Do::StopWork => self.stop_work(a, false),
             Do::StopWorkOfKind => self.stop_work(a, true),
             Do::RepeatBuilding => _ = self.placed.is_some_and(|house| self.choose_house(a, house)),
@@ -861,6 +868,26 @@ impl Place {
         if let Some(next) = neighbour(&same, id, back).and_then(|id| state.buildings.get(id)) {
             self.me.selection.choose_building(next.id);
             let at = names::point(next.pos);
+            self.me.eye.jump((at.x, at.y));
+        }
+    }
+
+    /// To the next settler or pile that a number of the bar counts.
+    pub fn find(&mut self, a: Around, what: Counted) {
+        let state = a.state;
+        let (Some(player), Some(reader)) = (self.me.player(state), state.read()) else { return };
+        let people = state.players[usize::from(player)].people;
+        let ware = if let Counted::Good(good) = what { names::own_good(good, people) } else { None };
+        let who = crate::census::counted(what);
+        let idle = state.movables.iter().filter(|m| m.player == player && who.is_some() && crate::census::idle(m) == who);
+        let offers = state.economy.offers.iter().map(|o| o.1);
+        let lies = offers.filter(|o| Some(o.good) == ware && o.amount > o.promised && reader.owner(o.at) == Some(player));
+        let place = |p: Pos| (p.y as u32, p.x as u32);
+        let all: Vec<_> = idle.map(|m| ((m.id.0, 0), m.pos)).chain(lies.map(|o| (place(o.at), o.at))).collect();
+        let last = self.found.filter(|f| f.0 == what).map(|f| f.1);
+        let Some(next) = wusel_players::glance::next(all.iter().map(|x| x.0), last) else { return };
+        self.found = Some((what, next));
+        if let Some(at) = all.iter().find(|x| x.0 == next).map(|x| names::point(x.1)) {
             self.me.eye.jump((at.x, at.y));
         }
     }

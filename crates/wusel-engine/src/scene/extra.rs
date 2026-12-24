@@ -1,5 +1,6 @@
 //! What the original has no keys for: from one building to the next of its kind, all of a
 //! kind at once, the last building again, the places one has come from, all working areas.
+//! And what spells, towers and soldiers reach.
 
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
@@ -176,9 +177,11 @@ impl Scene {
         self.draw_rings(gpu, (w, h), &rings, size);
     }
 
-    /// What the chosen spell reaches, and towers (option `ranges`), see [`ranges`].
+    /// What the chosen spell reaches, and towers and those who are selected (option `ranges`), see
+    /// [`ranges`].
     pub(super) fn draw_ranges(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
-        if !crate::options::on("ranges") || self.viewer() != Some(self.player) {
+        let show = crate::table::ranges();
+        if show == ranges::Show::None || self.viewer() != Some(self.player) {
             return;
         }
         let g = self.session.game();
@@ -208,8 +211,35 @@ impl Scene {
         } else if let Some(id) = self.ui.building_shown() {
             let own = g.entities.get(id).filter(|e| e.owner == self.player && g.mil.towers.contains_key(&id));
             rings.extend(own.map(|e| bowmen(e.pos)));
+        } else if show == ranges::Show::Soldiers {
+            let all: Vec<Shooter> = self.mil.selected.iter().filter_map(|id| shooter(g, *id)).collect();
+            rings.push((Pos::new(0, 0), ranges::around(&all, Shooter::ring, Shooter::covers), ranges::BOWMEN));
+        }
+        if self.hand.signs {
+            rings.extend(self.towers_in_view((w, h)));
         }
         self.draw_rings(gpu, (w, h), &rings, ranges::dot(self.camera.zoom));
+    }
+
+    /// What the own towers in view can hit, and those of enemies that are seen.
+    fn towers_in_view(&self, (w, h): (u32, u32)) -> [Ring; 2] {
+        let g = self.session.game();
+        let range = g.numbers().tower_range;
+        // (a field is less than 32 pixels wide)
+        let edge = 32.0 * range as f32 * self.camera.zoom;
+        let in_view = |p: Pos| {
+            let [x, y] = to_screen(&self.camera, w, h, landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]));
+            x > -edge && y > -edge && x < w as f32 + edge && y < h as f32 + edge
+        };
+        let of = |own: bool| {
+            let owned = |owner: u8| if own { owner == self.player } else { owner != 0 && g.alliance(owner) != g.alliance(self.player) };
+            let seen = |p: Pos| own || self.mil.fog.as_ref().is_none_or(|f| f.visible(p));
+            let towers = g.mil.towers.iter().filter(|t| t.1.occupied).filter_map(|t| g.entities.get(*t.0));
+            let towers = towers.filter(|e| e.alive && owned(e.owner) && seen(e.pos) && in_view(e.pos));
+            let all: Vec<Shooter> = towers.map(|e| Shooter { at: e.pos, range, round: true }).collect();
+            ranges::around(&all, Shooter::ring, Shooter::covers)
+        };
+        [(Pos::new(0, 0), of(true), ranges::BOWMEN), (Pos::new(0, 0), of(false), ranges::ENEMIES)]
     }
 
     fn draw_rings(&mut self, gpu: &Gpu, (w, h): (u32, u32), rings: &[Ring], size: f32) {
@@ -231,6 +261,44 @@ impl Scene {
 
 /// Its middle, its fields relative to that, its colour.
 type Ring = (Pos, Vec<(i32, i32)>, [u8; 3]);
+
+/// Somebody who hits from a distance.
+struct Shooter {
+    at: Pos,
+    range: i32,
+    /// Counted in rings of the spiral, not in steps.
+    round: bool,
+}
+
+impl Shooter {
+    /// Places of the map.
+    fn ring(&self) -> Vec<(i32, i32)> {
+        let ring = if self.round { round(self.range) } else { wusel_game::grid::hex_ring(self.range) };
+        ring.into_iter().map(|(x, y)| (self.at.x + x, self.at.y + y)).collect()
+    }
+
+    fn covers(&self, x: i32, y: i32) -> bool {
+        let (dx, dy) = (x - self.at.x, y - self.at.y);
+        if !self.round {
+            return hex_dist(dx, dy) < self.range;
+        }
+        // (as the rings are counted: this one begins behind it)
+        let inner = i64::from(100 * (self.range - 1));
+        wusel_game::grid::d87(dx, dy) <= inner * inner
+    }
+}
+
+/// Of the selected: soldiers who shoot, war machines and warships.
+fn shooter(g: &Game, id: Id) -> Option<Shooter> {
+    use wusel_game::vehicle::vt;
+    let e = g.entities.get(id).filter(|e| e.alive)?;
+    let (range, round) = match &e.kind {
+        Kind::Settler(s) => (g.numbers().reach.get(usize::from(s.stype))?.last, false),
+        Kind::Vehicle(v) if matches!(v.vtype, vt::WARMACHINE | vt::WARSHIP) => (g.numbers().vehicle_range[usize::from(v.vtype)], true),
+        _ => return None,
+    };
+    (range >= ranges::FAR).then_some(Shooter { at: e.pos, range, round })
+}
 
 /// The ring of the spiral at this distance: the rules count nearly everything in it.
 fn round(radius: i32) -> Vec<(i32, i32)> {
@@ -282,6 +350,21 @@ mod tests {
         assert_eq!(p.go(c, true), Some(b));
         p.leave(b);
         assert_eq!(p.go(a, false), None);
+    }
+
+    /// Two that stand beside each other have one ring, a little longer than that of one.
+    #[test]
+    fn a_ring_around_soldiers() {
+        for round in [false, true] {
+            let of = |xs: &[i32]| {
+                let all: Vec<Shooter> = xs.iter().map(|&x| Shooter { at: Pos::new(50 + x, 50), range: 13, round }).collect();
+                ranges::around(&all, Shooter::ring, Shooter::covers)
+            };
+            let one = of(&[0]).len();
+            assert!(one >= 6 * 12, "{one}");
+            assert!((one..one + one / 2).contains(&of(&[0, 1]).len()), "{round}: {one}, {}", of(&[0, 1]).len());
+            assert_eq!(of(&[0, 60]).len(), 2 * one);
+        }
     }
 
     #[test]

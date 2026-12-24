@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The bar in the upper right corner of the land: settlers without work, the stocks the player
-//! has chosen and the time. Pressing it opens a list with everything that can be counted.
+//! has chosen and the time. Pressing it opens a list with everything that can be counted; the
+//! right button leads to what is counted.
 
 use super::Ui;
 use crate::{
@@ -21,6 +22,8 @@ pub(super) struct Glance {
     sign: Area,
     pub list: Option<Rect>,
     pub items: Vec<Item>,
+    /// Where the numbers are, those of the list, too.
+    counted: Vec<(Rect, Counted)>,
 }
 
 fn place([x, y, w, h]: Area) -> Rect {
@@ -59,6 +62,11 @@ impl Glance {
         self.bar.contains(x, y) || self.list.is_some_and(|l| l.contains(x, y))
     }
 
+    /// What the number at a point counts.
+    pub fn at(&self, x: i32, y: i32) -> Option<Counted> {
+        self.counted.iter().rev().find(|c| c.0.contains(x, y)).map(|c| c.1)
+    }
+
     /// Under the items.
     pub fn paint(&self, p: &mut Painter) {
         p.fill(self.bar, [0, 0, 0, 120]);
@@ -95,6 +103,7 @@ impl Ui {
         };
         let help = cx.word(Word::WhatToCount);
         let mut items = vec![press(bar.sign, String::new(), help)];
+        let mut counted: Vec<(Rect, Counted)> = bar.cells.iter().map(|at| place(*at)).zip(shown.iter().map(|c| c.what)).collect();
         for (at, c) in bar.cells.iter().zip(shown) {
             items.push(Item::new(place(*at), picture(&cx, c, None)).tip(name(&cx, c.what)).act(Act::Counting));
         }
@@ -112,10 +121,11 @@ impl Ui {
             for (at, c) in list.cells.iter().zip(people.into_iter().chain(goods)) {
                 let act = Act::Game(Action::Count { what: c.what, shown: !c.shown });
                 items.push(Item::new(place(*at), picture(&cx, c, Some(c.shown))).tip(name(&cx, c.what)).act(act));
+                counted.push((place(*at), c.what));
             }
             place(list.area)
         });
-        Some(Glance { bar: place(bar.area), sign: bar.sign, list, items })
+        Some(Glance { bar: place(bar.area), sign: bar.sign, list, items, counted })
     }
 }
 

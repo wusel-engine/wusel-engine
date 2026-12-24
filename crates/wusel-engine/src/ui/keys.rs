@@ -123,8 +123,11 @@ impl Ui {
 
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
-    /// kind (`open`: with its panel).
+    /// kind (`open`: with its panel), a number of the bar to the next one it counts.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
+        if self.glance.covers(x, y) {
+            return self.glance.find(g, self.player, x, y).map(Jump::To);
+        }
         let (c, k) = self.control_at(x, y)?;
         if c == tables::WINDOW {
             return (k.id == tables::CROSSHAIR).then_some(Jump::Window);

@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
 use wusel_s3::movable::{Job, Movable, bearer::Errand};
 use wusel_s3::state::State;
+use wusel_ui_s3::game::Counted;
 
 /// Milliseconds of the game in one of the sixty columns of the page about
 /// production.
@@ -55,13 +56,24 @@ fn is_person(kind: MovableKind) -> bool {
 }
 
 /// Which of [`Counts::idle`] somebody belongs to who has nothing to do.
-fn idle(m: &Movable) -> Option<usize> {
+pub(crate) fn idle(m: &Movable) -> Option<usize> {
     match &m.job {
         Job::Bearer(b) if b.errand == Errand::Nothing && m.carries.is_none() => Some(0),
         Job::Digger(d) if d.site.is_none() => Some(1),
         Job::Bricklayer(b) if b.site.is_none() => Some(2),
         Job::Worker(w) if w.building.is_none() => Some(3),
         _ => None,
+    }
+}
+
+/// Which of [`Counts::idle`] a number of the bar is.
+pub(crate) fn counted(what: Counted) -> Option<usize> {
+    match what {
+        Counted::Carriers => Some(0),
+        Counted::Diggers => Some(1),
+        Counted::Builders => Some(2),
+        Counted::Workers => Some(3),
+        Counted::Good(_) => None,
     }
 }
 

@@ -679,6 +679,8 @@ pub enum Action {
     GoTo(Spot),
     /// Back to where the view was before the last message was shown.
     GoBack,
+    /// To the next one of what a number of the bar over the land counts.
+    Find(Counted),
     Say { text: String, to: Hearers },
     SetHearers(Hearers),
     SetHears { player: u8, on: bool },

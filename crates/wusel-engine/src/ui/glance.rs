@@ -2,7 +2,7 @@
 
 //! The bar in the upper right corner of a match of Settlers IV: settlers without work, the
 //! stocks the player has chosen and the time of the match. A click opens a list with everything
-//! that can be counted.
+//! that can be counted, one with the right button leads to what is counted.
 
 use super::panels::{Bind, Stats};
 use super::Ui;
@@ -12,7 +12,9 @@ use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::{defines, own};
-use wusel_game::entity::{Activity, Settler};
+use wusel_game::entity::{Activity, Id, Kind, Settler};
+use wusel_game::game::Game;
+use wusel_game::grid::Pos;
 use wusel_game::ids::settler;
 use wusel_players::glance::{self as places, Area, Bar, List, Room, Sizes};
 
@@ -73,6 +75,8 @@ pub struct Glance {
     /// Everything there is to choose from, and how much of it there is.
     all: Vec<(What, u32)>,
     open: bool,
+    /// What somebody has gone to last.
+    found: Option<(What, Id)>,
     /// Where it was drawn last.
     drawn: Option<(Bar, Option<List>)>,
 }
@@ -104,6 +108,21 @@ impl Glance {
     /// How far down the bar goes.
     pub fn height(&self) -> f32 {
         self.drawn.as_ref().map_or(0.0, |(bar, _)| (bar.area[1] + bar.area[3]) as f32)
+    }
+
+    /// Where the next settler or pile is that the number at a point counts.
+    pub(super) fn find(&mut self, g: &Game, player: u8, x: f32, y: f32) -> Option<Pos> {
+        let (what, ..) = self.at(x, y)?;
+        let last = self.found.filter(|f| f.0 == what).map(|f| f.1);
+        let counts = |kind: &Kind| match (kind, what) {
+            (Kind::Settler(s), What::Idle(n)) => idle(s) == Some(n),
+            (Kind::Pile(p), What::Good(good)) => p.good == good && p.amount > 0,
+            _ => false,
+        };
+        let all = g.entities.iter().filter(|e| e.alive && e.owner == player && counts(&e.kind));
+        let id = places::next(all.map(|e| e.id), last)?;
+        self.found = Some((what, id));
+        g.entities.get(id).map(|e| e.pos)
     }
 
     /// True: it was for the bar or its list.

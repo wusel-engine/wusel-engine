@@ -112,6 +112,7 @@ action-match-stop-work-of-kind = Stop or start all like this
 action-match-demolish = Demolish
 action-match-work-area = Set the work area
 action-match-all-work-areas = Show all work areas
+action-match-all-signs = Show all signs and ranges
 action-match-building-sites = Show where buildings fit
 action-match-repeat-building = Build the same again
 

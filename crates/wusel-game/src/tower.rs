@@ -238,7 +238,7 @@ impl Game {
     }
 
     /// (inside, ordered) per slot kind.
-    fn tower_counts(&self, id: Id) -> ([u8; 2], [u8; 2]) {
+    pub fn tower_counts(&self, id: Id) -> ([u8; 2], [u8; 2]) {
         let t = &self.mil.towers[&id];
         let mut inside = [0u8; 2];
         for &s in t.slots.iter().chain(std::iter::once(&t.guard)) {

@@ -551,7 +551,7 @@ fn options(treaties: bool) -> s3::Options {
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
         house_signs: super::house_signs(),
-        ranges: on("ranges"),
+        ranges: super::ranges(),
         attack_marks: on("attack_marks"),
         site_colors: super::site_colors(),
         button_hints: on("button_hints"),

@@ -240,7 +240,17 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
-    local("ranges", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local(
+        "ranges",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("towers", "opt-ranges-towers"),
+            ("soldiers", "opt-ranges-soldiers"),
+        ]),
+        [0, 0, 1],
+    ),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)

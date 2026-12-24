@@ -9,14 +9,14 @@ use wusel_input::device::PadButton;
 use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
 use wusel_play_s3::{Files, Guise, Mode, Out, Seat, trial};
-use wusel_players::{signs, sites::Palette};
+use wusel_players::{ranges::Show as Rings, signs, sites::Palette};
 use wusel_s3::battle;
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Pos, rings};
 use wusel_s3::ground::Ground;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People, Priority};
 use wusel_s3::state::{Options as Rules, State};
-use wusel_ui_s3::game::{Counted, Game as _, Selection};
+use wusel_ui_s3::game::{Action, Counted, Game as _, Selection};
 use wusel_ui_s3::item::Act;
 use wusel_ui_s3::kinds::House;
 use wusel_ui_s3::pages::{Mode as Aim, Page};
@@ -458,8 +458,8 @@ fn told_over_the_land() {
         }
     }
     assert!(wanted.is_empty());
-    let plain = Options { house_signs: signs::Which::None, ranges: false, ..Options::recommended() };
-    let all = Options { house_signs: signs::Which::All, ranges: true, ..Options::recommended() };
+    let plain = Options { house_signs: signs::Which::None, ranges: Rings::None, ..Options::recommended() };
+    let all = Options { house_signs: signs::Which::All, ranges: Rings::Soldiers, ..Options::recommended() };
     let Some(mut desk) = desk(state.clone(), &[Some(0)], plain.clone(), (1280, 800)) else { return };
     // Everything stands still, so that only what is told makes the pictures different.
     desk.wait(0.5);
@@ -471,6 +471,13 @@ fn told_over_the_land() {
     println!("{seen:?}");
     assert!(seen.iter().any(|s| s.1 == signs::Sign::Stopped) && seen.len() >= 2);
     assert!(different(&without, &desk.draw("land-signs")) > 500);
+
+    // All towers in view, with the key for it.
+    let signs = desk.draw("land-signs");
+    desk.table.place_mut(0).all_signs = true;
+    desk.wait(0.2);
+    assert!(different(&signs, &desk.draw("land-all-towers")) > 300);
+    desk.table.place_mut(0).all_signs = false;
 
     let tower = houses.iter().find(|h| h.1.is_military()).unwrap().0;
     let own = desk.table.place_mut(0);
@@ -504,6 +511,15 @@ fn told_over_the_land() {
     desk.table.client().counters = Some([Counted::Carriers, Counted::Diggers, Counted::Builders].into_iter().chain(goods).collect());
     desk.wait(0.3);
     desk.draw("land-bar");
+    // The right button on a number: from one of those it counts to the next.
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        desk.table.place_mut(0).todo.push(Action::Find(Counted::Carriers));
+        desk.wait(0.1);
+        seen.push(desk.table.place(0).me.eye.middle());
+    }
+    seen.dedup();
+    assert!(seen.len() > 1, "always the same place: {seen:?}");
     desk.click(desk.at_control(0, |a| *a == Act::Counting));
     desk.draw("land-bar-list");
 }
@@ -536,6 +552,18 @@ fn told_of_an_army() {
         desk.mouse((size.0 as f32 * 0.6, size.1 as f32 * 0.45));
         desk.wait(0.2);
         desk.draw(&format!("army-{}-spell", size.0));
+        // Who hits from a distance has a ring, too.
+        let free = rings(desk.state.players[0].start, 6, 12).filter(|&p| !desk.state.land().unwrap().is_blocked(p)).step_by(5).take(5);
+        let bowmen = free.collect::<Vec<_>>().into_iter().filter_map(|at| battle::enlist(&mut desk.state, 0, MovableKind::Bowman1, at));
+        let bowmen: Vec<_> = bowmen.collect();
+        assert!(!bowmen.is_empty());
+        let now = desk.state.clone();
+        desk.table.set_options(&now, Options { ranges: Rings::Soldiers, ..Options::recommended() });
+        let own = desk.table.place_mut(0);
+        own.show(Page::Stock);
+        own.me.selection.choose(&now, bowmen, false);
+        desk.wait(0.2);
+        desk.draw(&format!("army-{}-bowmen", size.0));
         // Somebody attacks: red rings on the small map.
         let attacks = |desk: &Desk| desk.table.shared().letters(Some(0)).attacks(desk.state.now).count();
         assert_eq!(attacks(&desk), 0);

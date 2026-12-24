@@ -137,6 +137,7 @@ pub const TABLE: &[Function] = &[
     f("match.stop_work_of_kind", "Shift+'o'", "", ""),
     f("match.work_area", "'k'", "PadRightTrigger+PadUp", ""),
     f("match.all_work_areas", "Shift+'k'", "", ""),
+    f("match.all_signs", "Ctrl+'k'", "", ""),
     f("match.demolish", "Delete", "", ""),
     f("match.names", "'c'", "PadLeftBumper", "").named(&["match.s2_names", "match.wl_names"]),
     f("match.productivity", "Shift+'c'", "PadLeftTrigger+PadLeftBumper", "")

@@ -60,6 +60,8 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// Every sign over houses, and what all towers in view can hit.
+    pub(super) signs: bool,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -548,6 +550,7 @@ impl Scene {
             Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
+            Action::AllSigns => self.hand.signs = !self.hand.signs,
             Action::RepeatBuilding => return event(self.place_again()),
             Action::NextGroup => return done(self.next_group(false)),
             Action::PreviousGroup => return done(self.next_group(true)),

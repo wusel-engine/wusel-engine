@@ -9,7 +9,8 @@ use std::sync::Arc;
 use wusel_formats_s3::picture::Picture;
 use wusel_players::signs::{self, AT_ONCE, ROOM, Sign, Watch, Which};
 use wusel_s3::arena::BuildingId;
-use wusel_s3::building::Building;
+use wusel_s3::building::tower::{Place as Post, Tower};
+use wusel_s3::building::{Building, Part};
 use wusel_s3::building::status::Idle;
 use wusel_s3::kinds::{Good, Priority};
 use wusel_ui_s3::game::Good as Shown;
@@ -26,9 +27,19 @@ fn number(good: Good) -> u8 {
     names::good(good) as u8
 }
 
+fn lacks(t: &Tower) -> Option<Sign> {
+    if t.places.iter().all(|p| p.soldier().is_none()) {
+        return Some(Sign::NoSoldier);
+    }
+    t.places.iter().any(|p| matches!(p, Post::Wanted(_))).then_some(Sign::MoreSoldiers)
+}
+
 fn reason(answers: &Answers, b: &Building) -> Option<Sign> {
     if b.priority == Priority::Stopped {
         return Some(Sign::Stopped);
+    }
+    if let Part::Tower(t) = &b.part {
+        return lacks(t).filter(|_| b.is_finished());
     }
     match answers.state.read()?.why_idle(b.id)? {
         Idle::Stopped => Some(Sign::Stopped),
@@ -53,7 +64,7 @@ fn middle(place: &Place, a: Around, b: &Building) -> [f32; 2] {
 
 /// Looks at some of the houses in view.
 pub fn look(place: &Place, a: Around, mut watch: Watch<BuildingId>) -> Watch<BuildingId> {
-    let which = a.shared.options.house_signs;
+    let which = a.shared.options.house_signs.or_all(place.all_signs);
     let player = place.me.player(a.state).filter(|_| which != Which::None && !a.shared.bare);
     let (Some(player), Some(_)) = (player, signs::side(place.me.eye.zoom, 1.0)) else {
         watch.clear();

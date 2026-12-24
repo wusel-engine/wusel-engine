@@ -888,6 +888,27 @@ fn soldiers_by_rank() {
     assert!(!ui.shown(&demo).items.iter().any(|i| i.tip == Word::Ranks.get(ui.look.language)));
 }
 
+/// The right button leads there, in the bar and in the list.
+#[test]
+fn from_a_number_to_what_it_counts() {
+    for (view, open) in VIEWS.into_iter().flat_map(|v| [(v, false), (v, true)]) {
+        let (mut demo, mut ui) = counting(view);
+        ui.counting = open;
+        let items = ui.shown(&demo).items;
+        let of = |shown| items.iter().filter(move |i| matches!(i.kind, Kind::Count { on, .. } if on == shown)).map(|i| i.at);
+        let bar = of(None).zip([Counted::Carriers, Counted::Good(Good::Plank)]);
+        // (the first one in the list that is not in the bar)
+        let list = of(Some(false)).take(1).map(|at| (at, Counted::Diggers));
+        let all: Vec<_> = bar.chain(list).collect();
+        assert_eq!(all.len(), 2 + usize::from(open));
+        for (at, what) in all {
+            let at = middle(&ui, at);
+            assert_eq!(click(&mut demo, &mut ui, at, Button::Right), [Action::Find(what)], "{view:?}");
+        }
+        assert_eq!(ui.counting, open);
+    }
+}
+
 /// Every good has a name in files that stays the same.
 #[test]
 fn counted_by_name() {

@@ -92,6 +92,20 @@ pub fn list(room: Room, s: Sizes, cell: (i32, i32), line: i32, people: usize, go
     List { area: [x, y, w, h], head: [x + s.gap, y + s.gap, w - 2 * s.gap, line], cells }
 }
 
+/// From one of those that were counted to the next: the first one after `last`, and after the
+/// end the first one again.
+pub fn next<T: Ord + Copy>(all: impl IntoIterator<Item = T>, last: Option<T>) -> Option<T> {
+    let (mut first, mut after) = (None, None);
+    let least = |best: Option<T>, one: T| Some(best.map_or(one, |b| b.min(one)));
+    for one in all {
+        first = least(first, one);
+        if last.is_some_and(|l| one > l) {
+            after = least(after, one);
+        }
+    }
+    after.or(first)
+}
+
 /// What the sign at the end of a bar looks like: lines of a triangle that points down.
 pub fn sign([x, y, w, h]: Area) -> Vec<Area> {
     let half = (w / 4).clamp(2, h / 3);
@@ -112,6 +126,13 @@ mod tests {
     fn apart(all: &[Area]) -> bool {
         let over = |a: &Area, b: &Area| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
         all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().all(|b| !over(a, b)))
+    }
+
+    #[test]
+    fn one_after_the_other() {
+        let all = [7, 3, 9];
+        assert_eq!([None, Some(3), Some(8), Some(9)].map(|last| next(all, last)), [Some(3), Some(7), Some(9), Some(3)]);
+        assert_eq!(next([0; 0], Some(1)), None);
     }
 
     /// It ends at the right edge, never begins before its room, and leaves out what does not fit.

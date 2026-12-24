@@ -112,6 +112,7 @@ action-match-stop-work-of-kind = Même type : arrêt, reprise
 action-match-demolish = Démolir
 action-match-work-area = Fixer la zone de travail
 action-match-all-work-areas = Toutes les zones de travail
+action-match-all-signs = Tous les panneaux et portées
 action-match-building-sites = Voir où l’on peut construire
 action-match-repeat-building = Construire le même encore
 

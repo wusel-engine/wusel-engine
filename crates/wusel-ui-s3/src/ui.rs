@@ -751,6 +751,11 @@ impl Ui {
             self.held = Some(Held::Order { last: at, far: 0 });
             return true;
         }
+        let (x, y) = self.own(at);
+        if let Some(what) = self.glance(game).and_then(|g| g.at(x, y)) {
+            out.push(Action::Find(what));
+            return true;
+        }
         // On the small map: go there.
         let items = self.shown(game).items;
         let item = self.item_at(game, &items, self.pointer).map(|i| &items[i]);

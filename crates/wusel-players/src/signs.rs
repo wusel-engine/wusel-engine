@@ -14,6 +14,10 @@ pub enum Sign {
     NoWorker,
     /// This tool is missing: its picture goes on the sign, see [`ROOM`].
     NoTool(u8),
+    /// A tower where nobody is, and nobody is on the way.
+    NoSoldier,
+    /// A tower that waits for more soldiers, and nobody comes.
+    MoreSoldiers,
     /// It is served first.
     First,
     /// This good is missing.
@@ -50,6 +54,11 @@ impl Which {
         }
     }
 
+    /// All of them for as long as the player wants it, if there are to be any.
+    pub fn or_all(self, all: bool) -> Self {
+        if all && self != Self::None { Self::All } else { self }
+    }
+
     /// The one sign of a house: why it stands still, or that it is served first.
     pub fn of(self, reason: Option<Sign>, first: bool) -> Option<Sign> {
         let first = first.then_some(Sign::First);
@@ -73,7 +82,7 @@ impl Sign {
     /// It does not go away by itself, or the player wanted it so. The others come and go while
     /// a house waits for something.
     pub fn is_important(self) -> bool {
-        matches!(self, Self::Stopped | Self::NoWorker | Self::NoTool(_) | Self::First)
+        matches!(self, Self::Stopped | Self::NoWorker | Self::NoTool(_) | Self::NoSoldier | Self::First)
     }
 
     /// The number of the good to be shown on it.
@@ -107,6 +116,11 @@ impl Sign {
                 let head = x.hypot(y + 0.24) - 0.22;
                 let body = ((x / 0.44).hypot((y - 0.44) / 0.4) - 1.0) * 0.4;
                 head.min(body.max(y - 0.44))
+            }
+            // a sword
+            Self::NoSoldier | Self::MoreSoldiers => {
+                let blade = line([-0.4, 0.4], [0.4, -0.4]) - 0.09;
+                blade.min(line([-0.42, -0.02], [0.02, 0.42]) - 0.09)
             }
             // two arrow heads that point up
             Self::First => {
@@ -196,7 +210,7 @@ impl<Id: Copy + Ord> Watch<Id> {
 mod tests {
     use super::*;
 
-    const PLAIN: [Sign; 6] = [Sign::Stopped, Sign::NoWorker, Sign::First, Sign::Full, Sign::Nothing, Sign::NoOrders];
+    const PLAIN: [Sign; 7] = [Sign::Stopped, Sign::NoWorker, Sign::NoSoldier, Sign::First, Sign::Full, Sign::Nothing, Sign::NoOrders];
 
     /// Round, and no two alike even without their colours.
     #[test]
@@ -215,6 +229,7 @@ mod tests {
         }
         assert_eq!(Sign::NoTool(3).good(), Some(3));
         assert!(Sign::NoTool(3).is_important() && !Sign::Missing(3).is_important());
+        assert!(Sign::NoSoldier.is_important() && !Sign::MoreSoldiers.is_important());
     }
 
     #[test]
@@ -225,6 +240,8 @@ mod tests {
         assert_eq!(Which::Important.of(missing, true), Some(Sign::First));
         assert_eq!(Which::Important.of(Some(Sign::NoTool(2)), true), Some(Sign::NoTool(2)));
         assert_eq!(Which::All.of(missing, true), missing);
+        assert_eq!([Which::None, Which::Important, Which::All].map(|w| w.or_all(true)), [Which::None, Which::All, Which::All]);
+        assert_eq!(Which::Important.or_all(false), Which::Important);
         assert_eq!([0.2, 0.3, 1.0, 4.0].map(|z| side(z, 1.0)), [None, Some(14), Some(24), Some(28)]);
         assert_eq!(side(1.0, 2.0), Some(28));
     }

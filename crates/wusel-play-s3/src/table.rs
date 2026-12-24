@@ -37,6 +37,7 @@ use wusel_input::input::{self, Input};
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
 use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
+use wusel_players::ranges::Show as Rings;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
@@ -903,6 +904,7 @@ impl Table {
                 }
             }
             Action::GoBack => place.me.eye.back(),
+            Action::Find(what) => place.find(a, what),
             Action::Say { text, to } => {
                 let text = text.trim().to_string();
                 if !text.is_empty() && self.shared.mode.chat {
@@ -1253,7 +1255,7 @@ impl Table {
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
         let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
-        let ranges = self.shared.options.ranges;
+        let ranges = self.shared.options.ranges != Rings::None;
         self.places[i].planned = None;
         self.places[i].dots.clear();
         let place = &self.places[i];

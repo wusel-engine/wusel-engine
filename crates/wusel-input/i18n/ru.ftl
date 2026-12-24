@@ -112,6 +112,7 @@ action-match-stop-work-of-kind = Все такие: стоп, продолжит
 action-match-demolish = Снести
 action-match-work-area = Задать рабочую зону
 action-match-all-work-areas = Показать все рабочие зоны
+action-match-all-signs = Показать все знаки и дальности
 action-match-building-sites = Показать места для зданий
 action-match-repeat-building = Построить ещё такое же
 

@@ -112,6 +112,7 @@ action-match-stop-work-of-kind = 同类全部停止或继续
 action-match-demolish = 拆除
 action-match-work-area = 设定工作范围
 action-match-all-work-areas = 显示所有工作范围
+action-match-all-signs = 显示所有标志和射程
 action-match-building-sites = 显示可建造的地点
 action-match-repeat-building = 再建一座同样的
 

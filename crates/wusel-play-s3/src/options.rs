@@ -7,7 +7,7 @@ pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
-use wusel_players::{signs::Which, sites::Palette};
+use wusel_players::{ranges::Show as Rings, signs::Which, sites::Palette};
 use wusel_view_s3::look::Group;
 
 /// Whose pictures are drawn.
@@ -63,8 +63,8 @@ pub struct Options {
     pub numbers: Numbers,
     /// Signs over the own houses that stand still or are served first.
     pub house_signs: Which,
-    /// Rings around a chosen spell and around towers.
-    pub ranges: bool,
+    /// Rings around a chosen spell, towers and those who are selected.
+    pub ranges: Rings,
     /// Dots of our own where a building can stand; nothing: those of the pictures.
     pub site_colors: Option<Palette>,
     /// Red rings on the small map where the player is attacked.
@@ -103,7 +103,7 @@ impl Options {
             placement_preview: false,
             numbers: Numbers::Never,
             house_signs: Which::None,
-            ranges: false,
+            ranges: Rings::None,
             site_colors: None,
             attack_marks: false,
             button_hints: false,
@@ -134,7 +134,7 @@ impl Options {
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, house_signs: Which::Important, ranges: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, house_signs: Which::Important, ranges: Rings::Towers, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 
