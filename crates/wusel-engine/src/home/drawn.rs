@@ -133,7 +133,7 @@ fn program() -> &'static str {
 
 fn file(chosen: i32, unit: f32, part: usize) -> PathBuf {
     // (one look has the style of a people)
-    let of = if chosen == 4 { super::folk() } else { "" };
+    let of = if chosen == 6 { super::folk() } else { "" };
     folder().join(format!("{}{chosen}{of}-{:08x}-{part}.pictures", program(), unit.to_bits()))
 }
 

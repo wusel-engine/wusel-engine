@@ -151,6 +151,20 @@ pub fn short(s: &str, size: f32, w: f32, lines: u16) -> String {
     Hand::Cut.short(s, size, w, lines)
 }
 
+/// A name on one line. If it is too long it ends early, but what stands in brackets behind it stays:
+/// "Anna of the… (hard, cheats)". That somebody cheats is said last there and goes last.
+pub fn short_name(s: &str, size: f32, w: f32) -> String {
+    let cut = short(s, size, w, 1);
+    let Some(at) = s.rfind(" (").filter(|_| s.ends_with(')') && cut != s) else { return cut };
+    let (name, mark) = s.split_at(at);
+    let last = mark.rfind(", ").map(|at| format!(" ({}", &mark[at + 2..]));
+    let with = |mark: &str| {
+        let room = w - wide(mark, size) * 1.06;
+        (room > size * 3.0).then(|| format!("{}{mark}", short(name, size, room, 1)))
+    };
+    with(mark).or_else(|| last.and_then(|l| with(&l))).unwrap_or(cut)
+}
+
 /// A picture that fills its place.
 pub fn full(pic: impl Into<Pic>) -> Node {
     picture(pic, 1.0, 1.0).fill()
@@ -680,12 +694,12 @@ pub fn people(p: &People, w: f32) -> Node {
         let mut r = r.clone();
         for c in &mut r.cells {
             match c {
-                Cell::Name(s) => *s = short(s, 28.0, most, 1).into(),
+                Cell::Name(s) => *s = short_name(s, 28.0, most).into(),
                 Cell::Press { name, help, .. } if wide(name, 28.0) > most => {
                     if help.is_empty() {
                         *help = name.clone();
                     }
-                    *name = short(name, 28.0, most, 1).into();
+                    *name = short_name(name, 28.0, most).into();
                 }
                 _ => {}
             }
@@ -730,7 +744,23 @@ pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use super::begun;
+    use super::{begun, short_name, wide};
+
+    #[test]
+    fn a_long_name_keeps_what_stands_behind_it() {
+        let all = "Queen Morgyn of the Rainy Isles (hard+, cheats)";
+        assert_eq!(short_name(all, 28.0, 2000.0), all);
+        let of = |w: f32| {
+            let s = short_name(all, 28.0, w);
+            assert!(wide(&s, 28.0) <= w * 1.02, "{s} in {w}");
+            s
+        };
+        assert!(of(480.0).ends_with("… (hard+, cheats)"), "{}", of(480.0));
+        assert!(of(280.0).ends_with("… (cheats)"), "{}", of(280.0));
+        // (no room for both: better a name than none)
+        assert!(of(150.0).starts_with("Que"), "{}", of(150.0));
+        assert!(short_name("Queen Morgyn of the Rainy Isles", 28.0, 300.0).ends_with('…'));
+    }
 
     #[test]
     fn only_whole_sentences_are_told() {

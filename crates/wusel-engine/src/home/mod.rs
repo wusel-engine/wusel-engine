@@ -306,7 +306,7 @@ impl Look {
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     fn is_old(&self, unit: f32) -> bool {
         let chosen = options::value("menu");
-        (chosen != self.chosen && chosen != 0) || (chosen == 4 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
+        (chosen != self.chosen && chosen != 0) || (chosen == 6 && folk() != self.folk) || !(0.8..1.25).contains(&(unit / self.unit))
     }
 }
 
