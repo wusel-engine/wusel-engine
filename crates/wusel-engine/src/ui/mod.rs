@@ -1259,8 +1259,9 @@ impl Ui {
                         batch.push_rect(&white, r, [200, 160, 60, 150]);
                     }
                     let look = if st.disabled { SpellLook::Grey } else if hover || st.pressed { SpellLook::Chosen } else { SpellLook::Plain };
-                    let picture = cache.spell((device, queue), spell, look).map(|s| (s, [0.0; 2]));
-                    crate::guise::into_frame(batch, picture.as_slice(), r);
+                    if let Some(s) = cache.spell((device, queue), spell, look) {
+                        batch.push(&s, [kx + ((r[2] - 48.0) / 2.0).round(), ky + ((r[3] - 34.0) / 2.0).round()], [255; 4]);
+                    }
                 } else if let Some(b) = st.pic {
                     let r = [kx, ky, k.width as f32, k.height as f32];
                     if st.pressed || hover {

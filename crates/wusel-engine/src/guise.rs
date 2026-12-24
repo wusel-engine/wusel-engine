@@ -284,7 +284,7 @@ impl SpriteCache {
         }
     }
 
-    /// Our own button of a spell. It needs no files of Settlers III.
+    /// Our own button of a spell, 48 x 34 pixels. It needs no files of Settlers III.
     pub fn spell(&mut self, card: Card, spell: small::Spell, how: SpellLook) -> Option<SpriteRef> {
         let (number, sheet) = small::spell(spell, 34)?;
         let atlas = &mut self.atlas;
@@ -293,7 +293,8 @@ impl SpriteCache {
             if how == SpellLook::Grey {
                 bleach(&mut image.rgba);
             }
-            atlas.add(card.0, card.1, image.width, image.height, &image.rgba, [0.0; 2])
+            // (both frames lie in the same square, whatever is empty around them)
+            atlas.add(card.0, card.1, image.width, image.height, &image.rgba, image.origin.map(|v| -v as f32))
         });
         Some(*sprite)
     }
