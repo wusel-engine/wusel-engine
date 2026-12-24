@@ -4,10 +4,11 @@
 //! ([`wusel_wl::from_s2`]). With the pictures of Settlers II the land looks as its maker saw it.
 
 use std::collections::HashMap;
+use wusel_formats_s2::content::MapPicture;
 use wusel_formats_s2::map::{Layer, Map, Object};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::model::{Data, ImmovableId, TerrainId};
-use wusel_view_s2::look::{MapPicture, NatureInfo};
+use wusel_view_s2::look::NatureInfo;
 use wusel_wl::from_s2;
 
 /// What a map of Settlers II says about its looks.
