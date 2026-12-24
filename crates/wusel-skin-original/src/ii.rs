@@ -182,6 +182,8 @@ pub fn pictures(folder: &Path, language: &str) -> Result<Vec<(String, Image)>, S
                 continue;
             }
         };
+        // (we have more to read on them: the bright ones lie in the shade)
+        let l = if name == "hold" { l } else { art::lit(&l, 0.72) };
         p.add(&format!("ii.{name}-left"), art::onward(&l, MORE, l.w));
         p.add(&format!("ii.{name}-right"), art::mirrored(&art::onward(&art::mirrored(&l), MORE, l.w)));
         p.add(&format!("ii.{name}"), l);
