@@ -13,8 +13,8 @@
 //! The Settlers II knows: headquarters, a guard hut and a catapult. The Vikings of The Settlers II have
 //! what the Barbarians of Widelands need besides, so that these can look like them.
 //!
-//! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
-//! ships.
+//! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
+//! [`people`] figures that move: people, carts and ships.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -27,6 +27,8 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod land;
+mod land_table;
 pub mod people;
 mod people_table;
 pub mod sheet;
