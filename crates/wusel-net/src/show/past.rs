@@ -39,6 +39,8 @@ pub struct Past {
     back: Option<Back>,
     /// Another line is played since this was asked last, from this tick on.
     turned: Option<u32>,
+    /// What is shown was at another tick before.
+    jumped: bool,
     /// Packs a state.
     packer: Option<JoinHandle<()>>,
     /// Ticks between two states.
@@ -63,8 +65,6 @@ struct Back {
     clock: Clock,
     /// The orders for the next tick of the match as it is played.
     held: Orders,
-    /// It was somewhere else before.
-    jumped: bool,
 }
 
 /// The match as it is played.
@@ -74,15 +74,6 @@ pub struct Live<'a> {
     /// The orders for the next tick. While somebody looks back: what they want to be done there;
     /// then the match goes on from that moment.
     pub pending: &'a mut Vec<(u8, Order)>,
-}
-
-/// What [`Past::advance`] shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Shown {
-    /// It was somewhere else before: what follows the match tick by tick begins anew.
-    pub jumped: bool,
-    /// So many milliseconds of the next tick have passed.
-    pub part: f32,
 }
 
 /// A line, for whoever chooses one.
@@ -104,7 +95,7 @@ impl Past {
         let minds = BTreeMap::from([(at, Arc::new(crew.to_bytes()))]);
         let line = Line { number: 0, film: Arc::new(film), shelf: Shelf::sparse(room), minds, parted: at };
         let stride = (STRIDE * 1000 / game.tick_ms().max(1)).max(1);
-        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, turned: None, packer: None, stride }
+        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, turned: None, jumped: false, packer: None, stride }
     }
 
     fn line(&self) -> &Line {
@@ -186,25 +177,58 @@ impl Past {
             let ahead = std::thread::available_parallelism().is_ok_and(|n| n.get() > 2);
             let screen = Screen::at_match(live.game.clone(), line.film.clone(), line.shelf.clone(), self.book.clone(), ahead);
             let clock = Clock::new(start, end, live.game.tick_ms());
-            self.back = Some(Back { screen, clock, held: std::mem::take(live.pending), jumped: false });
+            self.back = Some(Back { screen, clock, held: std::mem::take(live.pending) });
         }
         if let Some(back) = &mut self.back {
             back.clock.go(tick);
         }
     }
 
+    /// So many ticks further back or forth. The answer: so many of them lie beyond the end.
+    pub fn go_by(&mut self, live: Live, ticks: i64) -> u32 {
+        let (start, end) = self.span();
+        let to = (i64::from(self.goal()) + ticks).max(start.into());
+        self.go(live, u32::try_from(to).unwrap_or(u32::MAX).min(end));
+        u32::try_from(to - i64::from(end)).unwrap_or(0)
+    }
+
     /// Back to the match as it is played, at once.
     pub fn leave(&mut self, live: Live) {
         if let Some(back) = self.back.take() {
+            self.jumped |= back.screen.game.tick() != live.game.tick();
             *live.pending = back.held;
         }
     }
 
+    /// Something the match is to know that has nothing to do with what somebody looks at.
+    pub fn hold(&mut self, player: u8, order: Order) -> bool {
+        self.back.iter_mut().for_each(|b| b.held.push((player, order.clone())));
+        self.is_back()
+    }
+
+    /// What is shown was somewhere else before: what follows the match tick by tick begins anew.
+    /// Once.
+    pub fn take_jumped(&mut self) -> bool {
+        self.is_there() && std::mem::take(&mut self.jumped)
+    }
+
+    /// What the computer players remembered at the moment that is shown, for a savegame of it.
+    pub fn memory(&self) -> Option<Vec<u8>> {
+        let game = &self.back.as_ref()?.screen.game;
+        if let Some(mind) = self.line().minds.get(&game.tick()) {
+            return Some(mind.to_vec());
+        }
+        let mut crew = Crew::default();
+        self.wake(&mut crew, game);
+        Some(crew.to_bytes())
+    }
+
     /// So many milliseconds later (0: it stands still), as long as somebody looks back. At the end
     /// of the film the match itself is shown again; if there are orders, it goes on from where they
-    /// were given. `on_tick` after every tick, for `most` at longest.
-    pub fn advance(&mut self, live: Live, ms: f32, most: Duration, on_tick: impl FnMut(&Match)) -> Shown {
-        let Some(Back { screen, clock, jumped, .. }) = &mut self.back else { return Shown::default() };
+    /// were given. `on_tick` after every tick, for `most` at longest. The answer: so many
+    /// milliseconds of the next tick have passed.
+    pub fn advance(&mut self, live: Live, ms: f32, most: Duration, on_tick: impl FnMut(&Match)) -> f32 {
+        let Some(Back { screen, clock, .. }) = &mut self.back else { return 0.0 };
         let orders = !live.pending.is_empty();
         clock.paused = ms <= 0.0 || orders;
         let mine = screen.at();
@@ -213,9 +237,9 @@ impl Past {
         if clock.runs() {
             clock.run(ms, mine.unwrap_or(clock.tick()).saturating_add(lead));
         }
-        *jumped |= screen.keep_up(clock, most, on_tick).jumped;
+        self.jumped |= screen.keep_up(clock, most, on_tick).jumped;
         let there = screen.at() == Some(clock.tick());
-        let shown = Shown { jumped: there && std::mem::take(jumped), part: if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 } };
+        let part = if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 };
         match there {
             // (somebody who does something at the very end does it in the match itself)
             true if clock.is_over() => {
@@ -225,7 +249,7 @@ impl Past {
             true if orders => _ = self.resume(live),
             _ => {}
         }
-        shown
+        part
     }
 
     /// The match goes on from the moment that is shown. False if that is the end, or if the picture
@@ -272,7 +296,7 @@ impl Past {
             }
         };
         let common = line.film.common(&self.line().film);
-        self.back = None;
+        (self.back, self.jumped) = (None, true);
         live.pending.clear();
         self.put_away(live.game, live.crew);
         self.turn(to, common, game, live);

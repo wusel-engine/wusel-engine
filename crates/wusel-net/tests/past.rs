@@ -92,7 +92,7 @@ impl Table {
 
     fn advance(&mut self, ms: f32, on_tick: impl FnMut(&Match)) -> f32 {
         let (past, live) = self.live();
-        past.advance(live, ms, Duration::from_secs(5), on_tick).part
+        past.advance(live, ms, Duration::from_secs(5), on_tick)
     }
 
     /// Until the picture is where it is wanted.
@@ -107,7 +107,7 @@ impl Table {
         }
         let shown = self.past.shown().unwrap_or(&self.game);
         assert_eq!(shown.tick(), tick);
-        shown.state_hash()
+        hash(shown)
     }
 
     fn resume(&mut self) -> bool {
@@ -121,6 +121,11 @@ impl Table {
     }
 }
 
+/// Without what only says whether it still counts.
+fn hash(m: &Match) -> u64 {
+    m.s2().expect("one of The Settlers II").hash()
+}
+
 fn mine(tick: u32) -> Option<Order> {
     (tick % 90 == 5).then(|| flag(tick / 3, tick / 7))
 }
@@ -128,10 +133,10 @@ fn mine(tick: u32) -> Option<Order> {
 /// What the match is like after every tick, if it is never turned back.
 fn played(ticks: u32, orders: impl Fn(u32) -> Option<Order>) -> Vec<u64> {
     let mut t = Table::new();
-    let mut hashes = vec![t.game.state_hash()];
+    let mut hashes = vec![hash(&t.game)];
     for _ in 0..ticks {
         t.play(1, &orders);
-        hashes.push(t.game.state_hash());
+        hashes.push(hash(&t.game));
     }
     hashes
 }
@@ -148,16 +153,16 @@ fn back_and_forth() {
     }
     // it goes on from there by itself, and nothing is done to the match that is played
     let mut seen = Vec::new();
-    let part = t.advance(105.0 * t.game.tick_ms() as f32 / 10.0, |m| seen.push((m.tick(), m.state_hash())));
+    let part = t.advance(105.0 * t.game.tick_ms() as f32 / 10.0, |m| seen.push((m.tick(), hash(m))));
     assert_eq!(seen, (301..=310).map(|n| (n, hashes[n as usize])).collect::<Vec<_>>());
     assert!((part - 0.5 * t.game.tick_ms() as f32).abs() < 0.1, "{part}");
-    assert_eq!((t.game.tick(), t.game.state_hash()), (2500, hashes[2500]));
+    assert_eq!((t.game.tick(), hash(&t.game)), (2500, hashes[2500]));
     // to the end: the match itself is there again, and goes on as if nothing had been
     t.look(2500);
     t.advance(0.0, |_| {});
     assert!(!t.past.is_back());
     t.play(100, mine);
-    assert_eq!(t.game.state_hash(), hashes[2600]);
+    assert_eq!(hash(&t.game), hashes[2600]);
     assert_eq!(t.past.lines().len(), 1);
 }
 
@@ -177,22 +182,22 @@ fn another_way() {
         assert!(t.resume());
         assert_eq!((t.game.tick(), t.past.is_back()), (turn, false));
         t.play(after - turn, other);
-        assert_eq!(t.game.state_hash(), second[after as usize], "turned back at {turn}");
+        assert_eq!(hash(&t.game), second[after as usize], "turned back at {turn}");
         let ways: Vec<_> = t.past.lines().iter().map(|w| (w.number, w.parted, w.end, w.now)).collect();
         assert_eq!(ways, [(0, 0, then, false), (1, turn, after, true)]);
         // both lines are whole: each can be looked at, and goes on as if it were the only one
         assert_eq!(t.look(turn + 77), second[turn as usize + 77]);
         assert!(t.choose(0));
-        assert_eq!(t.game.state_hash(), first[then as usize]);
+        assert_eq!(hash(&t.game), first[then as usize]);
         assert_eq!(t.look(turn + 77), first[turn as usize + 77]);
         let (past, live) = t.live();
         past.leave(live);
         t.play(50, mine);
-        assert_eq!(t.game.state_hash(), first[then as usize + 50]);
+        assert_eq!(hash(&t.game), first[then as usize + 50]);
         assert_eq!(t.past.take_turned(), Some(turn));
         assert!(t.choose(1) && t.past.take_turned() == Some(turn));
         t.play(50, other);
-        assert_eq!(t.game.state_hash(), second[after as usize + 50]);
+        assert_eq!(hash(&t.game), second[after as usize + 50]);
         assert!(!t.choose(1) && !t.choose(7) && t.past.take_turned().is_none());
     }
 }
