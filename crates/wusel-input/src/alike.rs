@@ -91,10 +91,6 @@ pub const TABLE: &[Function] = &[
     f("match.scroll_down", "ArrowDown", "PadRightStickDown", "PadRightStickDown, PadDown"),
     f("match.scroll_left", "ArrowLeft", "PadRightStickLeft", "PadRightStickLeft, PadLeft"),
     f("match.scroll_right", "ArrowRight", "PadRightStickRight", "PadRightStickRight, PadRight"),
-    f("match.pointer_up", "", "PadLeftStickUp", "PadLeftStickUp").alone("KeyW"),
-    f("match.pointer_down", "", "PadLeftStickDown", "PadLeftStickDown").alone("KeyS"),
-    f("match.pointer_left", "", "PadLeftStickLeft", "PadLeftStickLeft").alone("KeyA"),
-    f("match.pointer_right", "", "PadLeftStickRight", "PadLeftStickRight").alone("KeyD"),
     f("match.drag_map", "DragRight, DragMiddle", "", "").alone(""),
     f("match.zoom_in", "WheelUp, PageUp", "PadLeftTrigger+PadRightStickUp", "PadRightBumper").alone("PageUp"),
     f("match.zoom_out", "WheelDown, PageDown", "PadLeftTrigger+PadRightStickDown", "PadLeftBumper").alone("PageDown"),
@@ -191,6 +187,11 @@ pub const TABLE: &[Function] = &[
     f("match.make_group_7", "Ctrl+Digit7", "", ""),
     f("match.make_group_8", "Ctrl+Digit8", "", ""),
     f("match.make_group_9", "Ctrl+Digit9", "", ""),
+    // of a controller, or for somebody who has only the keyboard
+    f("match.pointer_up", "", "PadLeftStickUp", "PadLeftStickUp").alone("KeyW"),
+    f("match.pointer_down", "", "PadLeftStickDown", "PadLeftStickDown").alone("KeyS"),
+    f("match.pointer_left", "", "PadLeftStickLeft", "PadLeftStickLeft").alone("KeyA"),
+    f("match.pointer_right", "", "PadLeftStickRight", "PadLeftStickRight").alone("KeyD"),
 
     // What only one game has, where the key it had is needed above.
     f("match.s2_read_me", "Shift+F1", "", ""),

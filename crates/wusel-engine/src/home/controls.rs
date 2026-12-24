@@ -170,7 +170,7 @@ impl Set {
         }
         let mut text = String::new();
         for i in &self.lines {
-            let all: Vec<String> = keys(&self.bindings, i).iter().map(|c| c.label(&Labels::default(), PadKind::default())).collect();
+            let all: Vec<String> = keys(&self.bindings, i).iter().map(|c| written(c, &Labels::default(), PadKind::default())).collect();
             if !all.is_empty() {
                 text += &format!("{}: {}\n", name(i, &Titles::new()), all.join(", "));
             }
@@ -208,7 +208,7 @@ impl Set {
         let info = self.actions.list().iter().find(is)?;
         let all = self.bindings.chords(info.context, info.action);
         let key = all.iter().find(|c| Slot::of(c) == Slot::KeysAndMouse)?;
-        Some(key.label(&Labels::default(), PadKind::default()))
+        Some(written(key, &Labels::default(), PadKind::default()))
     }
 
     fn control(&self, info: &ActionInfo, titles: &Titles, labels: &Labels, pad: PadKind) -> Control {
@@ -218,7 +218,7 @@ impl Set {
         for c in all.iter().flat_map(|c| self.bindings.clashes(info.context, info.action, *c, labels)) {
             // (a page's keys do not count in a match, and the other way round)
             let Some(other) = self.actions.get(c.other.0, c.other.1).filter(|o| self.lines.contains(o)) else { continue };
-            let text = format!("{}: {}", c.chord.label(labels, pad), name(other, titles));
+            let text = format!("{}: {}", written(&c.chord, labels, pad), name(other, titles));
             if !others.contains(&text) {
                 others.push(text);
             }
@@ -243,7 +243,7 @@ impl Set {
         let Some(f) = alike::of(&info.id) else { return c };
         let with: Vec<(&Set, &ActionInfo)> = games.iter().filter_map(|s| Some((s, s.line(f)?))).collect();
         fn list<'a>(games: impl Iterator<Item = &'a Set>) -> String {
-            games.map(Set::game).collect::<Vec<_>>().join(", ")
+            games.map(Set::game).collect::<Vec<_>>().join(",\u{a0}")
         }
         c.name = match with.first() {
             // (each game has a name of its own for it)
@@ -256,10 +256,9 @@ impl Set {
         }
         let own = list(with.iter().filter(|(s, i)| s.bindings.is_changed(i.context, i.action)).map(|w| w.0));
         c.others = (!own.is_empty()).then_some(own);
-        if c.clash.is_none() {
-            let clash = |(s, i): &(&Set, &ActionInfo)| Some(format!("{} ({})", s.control(i, titles, labels, pad).clash?, s.game()));
-            c.clash = with.iter().find_map(clash);
-        }
+        // (what no game has together may have the same key)
+        let clash = |(s, i): &(&Set, &ActionInfo)| Some(format!("{} ({})", s.control(i, titles, labels, pad).clash?, s.game()));
+        c.clash = with.iter().find_map(clash);
         c
     }
 }
@@ -276,6 +275,21 @@ fn name(info: &ActionInfo, titles: &Titles) -> String {
     }
     let key = info.text_key();
     if tr::has(&key) { tr::text(&key) } else { info.label.clone() }
+}
+
+/// A key as it is called in the player's language.
+fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
+    let say = |name: &str| {
+        let mut key = String::from("key");
+        for ch in name.chars() {
+            if ch.is_ascii_uppercase() {
+                key.push('-');
+            }
+            key.push(ch.to_ascii_lowercase());
+        }
+        tr::has(&key).then(|| tr::text(&key))
+    };
+    c.words(labels, pad, &say)
 }
 
 /// Texts of options with the names of keys in them.
@@ -655,7 +669,7 @@ mod tests {
         assert_eq!(k.sets[3].label("match.pause").as_deref(), Some("F2"));
 
         // what only some have says which
-        assert!(find(&k, "one:match.wounded").name.ends_with(" (III, IV)"));
+        assert!(find(&k, "one:match.wounded").name.ends_with(" (III,\u{a0}IV)"));
         // and what stands in its way somewhere, too
         let k = keys_with("all.keys.match.pause = KeyF", SAME);
         assert!(find(&k, "one:match.pause").clash.is_some_and(|c| c.ends_with("(III)")));
@@ -718,7 +732,7 @@ mod tests {
     fn help_for_the_keyboard() {
         let help = |changes: &str, layout| {
             let keys = wusel_play_s2::keys::Keys::new(layout, Controls::parse(changes));
-            let b = keys.bindings(PadStyle::Strategy, false, false);
+            let b = keys.bindings(PadStyle::Strategy, layout.same, false);
             Set::new("s2", "keys-s2", keys.actions.clone(), b, |i| i.context == Context::Match && keys.has(i.action)).in_words()
         };
         assert_eq!(help("", Layout::default()), None);
@@ -729,7 +743,7 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "F7", "Shift+F12", "Space"]);
-        assert_eq!(of(Layout::default())[1], "F7 (IV: Shift+F7)");
+        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Space"]);
+        assert_eq!(of(Layout::default())[1], "F7 (IV: Shift + F7)");
     }
 }

@@ -31,6 +31,14 @@ const WL: [&str; 13] = [
     "help", "news_place", "quit",
 ];
 
+/// What is called differently in other languages, by the names of keys in the player's file.
+const KEYS: [&str; 30] = [
+    "shift", "ctrl", "alt", "escape", "enter", "space", "tab", "backspace", "insert", "delete", "home", "end",
+    "page-up", "page-down", "arrow-up", "arrow-down", "arrow-left", "arrow-right", "print-screen", "pause",
+    "numpad-enter", "browser-back", "mouse-left", "mouse-right", "mouse-middle", "drag-left", "drag-right",
+    "drag-middle", "wheel-up", "wheel-down",
+];
+
 /// Letters a name may have beside its keys. A Chinese one is as wide as two.
 const NAME: usize = 28;
 
@@ -58,6 +66,7 @@ fn wanted() -> BTreeMap<String, String> {
             assert!(out.insert(key, format!("match {game}")).is_none(), "{id}");
         }
     }
+    out.extend(KEYS.map(|k| (format!("key-{k}"), "keys".to_string())));
     out
 }
 

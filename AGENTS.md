@@ -149,6 +149,23 @@ presets. A key that has to change moves into `Opt::old`, a former word into
 A number of a building or unit (costs, health, times) is not an option:
 those are `wusel-stats`, and a preset holds the changed ones too.
 
+## Keys and buttons
+
+What more than one game can do has one key, one mouse button and one controller
+button for all of them. `crates/wusel-input/src/alike.rs` has the table; the option
+`keys` decides whether it counts (Vanilla: every game has the keys of its original).
+
+- A new action that several games have, or that needs a key which the table uses
+  already: a line there. A key only one game has stays in that game's own table
+  (`keys.rs` of `wusel-play-s2`, `-s3`, `-wl` and of the client for Settlers IV).
+- Its name in every language: `crates/wusel-input/i18n/*.ftl`.
+- Texts never name a fixed key. The menu fills in the one that is set
+  (`home/controls.rs`, `labels`).
+- What somebody has set themselves always wins, and a key for a single game wins
+  over the one for all games.
+
+The tests of these crates find two things on one key and actions that lost theirs.
+
 ## Numbers people can change
 
 A preset can change the numbers of buildings, units and spells. Each game's

@@ -11,8 +11,7 @@ use wusel_input::bindings::{Bindings, Slot};
 use wusel_input::chord::{Chord, Input};
 use wusel_input::controls::Controls;
 use wusel_input::defaults::{Game, PadStyle, Profile};
-use wusel_input::key::{self, Labels};
-use wusel_input::kind::PadKind;
+use wusel_input::key;
 
 /// Actions only this game has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,10 +408,10 @@ impl Keys {
 
     /// What a key does that is pressed (`again`: that is held).
     pub fn pressed(&self, inputs: &[Input], mods: key::Mods, again: bool) -> Vec<Action> {
-        let mut all = self.find(Context::Global, inputs, mods);
-        if all.is_empty() {
-            all = self.find(Context::Match, inputs, mods);
-        }
+        let (always, here) = (self.find(Context::Global, inputs, mods), self.find(Context::Match, inputs, mods));
+        // (Shift+F12 is not F12)
+        let held = |hits: &[(Action, Chord)]| hits.iter().map(|h| h.1.weight()).max().unwrap_or(0);
+        let mut all = if always.is_empty() || held(&here) > held(&always) { here } else { always };
         // (Ctrl+Q does not open the page of Q)
         let other = |c: Chord| [key::Mods::CTRL, key::Mods::ALT].iter().any(|m| mods.has(*m) && !c.mods.has(*m));
         all.retain(|&(a, c)| (self.loose(a) || !other(c)) && (!again || repeats(a)));
@@ -483,17 +482,12 @@ impl Keys {
     pub fn wheel(&self, dir: wusel_input::chord::Dir, mods: key::Mods) -> Vec<Action> {
         self.find(Context::Match, &[Input::Wheel(dir)], mods).into_iter().map(|h| h.0).collect()
     }
-
-    /// The key for something, as it is written on a keyboard; nothing if it has none.
-    pub fn shown(&self, context: Context, action: Action) -> Option<String> {
-        Some(self.bindings.hint(context, action, Slot::KeysAndMouse)?.label(&Labels::default(), PadKind::Xbox))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_input::key::Key;
+    use wusel_input::key::{Key, Labels};
 
     const NONE: key::Mods = key::Mods::NONE;
     const SHIFT: key::Mods = key::Mods::SHIFT;
@@ -677,7 +671,8 @@ mod tests {
     fn everything_keeps_a_key() {
         for rules in all_rules().into_iter().filter(|r| r.same || r.wasd || r.strategy) {
             let (now, before) = (keys(rules), keys(Rules { same: false, wasd: false, ..rules }));
-            for a in now.all() {
+            for i in now.actions.list().iter().filter(|i| i.context == Context::Match && now.has(i.action) && !rules.off(&i.id)) {
+                let a = i.action;
                 let n = |k: &Keys| k.bindings.chords(Context::Match, a).len();
                 assert!(n(&now) > 0 || n(&before) == 0, "{a:?} {rules:?}");
             }
