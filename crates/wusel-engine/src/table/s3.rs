@@ -44,6 +44,8 @@ pub struct Screen {
     seen: u32,
     /// Somebody looks at another player ([`Table::watch`]).
     open: bool,
+    /// Nobody plays here: it is a replay, or another player is looked at.
+    watches: bool,
     /// The savegames in the game's own window, and their files.
     files: Vec<PathBuf>,
     /// [`savegame::written`] when they were read.
@@ -133,6 +135,7 @@ impl Screen {
             music,
             seen: m.tick(),
             open: false,
+            watches: false,
             files: Vec::new(),
             written: savegame::written(),
             levels_in: 0.0,
@@ -381,7 +384,8 @@ impl Table for Screen {
             let all = std::iter::once(None).chain((1..=m.players()).map(Some));
             let client = self.table.client();
             client.goal = all.clone().map(|p| crate::goal::lines(m, p, &names)).collect();
-            client.asked = all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect();
+            // (only who plays can answer, not who watches or looks at somebody else)
+            client.asked = if self.watches { Vec::new() } else { all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect() };
         }
         let wanted = self.table.frame(state, m.s3_news(self.seen), dt, part, size);
         self.seen = m.tick();
@@ -431,7 +435,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+        self.watches = watches;
         self.table.mode(s3::Mode { paused, speed, network, chat });
         self.paused = paused;
         self.tell_world();
