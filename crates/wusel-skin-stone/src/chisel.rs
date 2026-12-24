@@ -265,7 +265,7 @@ impl Chisel {
                 // the help has a plate as wide as what it says, and none if it says nothing
                 Cmd::Nine { pic, at, edge, scale, tint, tile } if *pic == self.bubble => {
                     if let Some((from, to)) = written(&cmds[n + 1..], &out, *at) {
-                        let (x, right) = ((from - 26.0 * k).max(at.x), (to + 26.0 * k).min(at.right()));
+                        let (x, right) = ((from - 46.0 * k).max(at.x), (to + 48.0 * k).min(at.right()));
                         self.plain(&mut out, Cmd::Nine { pic: *pic, at: Rect { x, w: right - x, ..*at }, edge: *edge, scale: *scale, tint: *tint, tile: *tile });
                     }
                 }
@@ -490,6 +490,8 @@ impl Chisel {
 /// What lies on the wall, without what is only open over it for a while.
 fn covered(page: &[Cmd], solid: &[Pic]) -> Vec<Rect> {
     let leaf = id("stone:leaf");
+    // (the toolkit and the page both have a ground as large as the window)
+    let whole = if let Some(Cmd::Nine { at, .. }) = page.first() { at.w * at.h * 0.8 } else { f32::MAX };
     let mut out = Vec::new();
     // clipped to this, moved by so much
     let mut state = vec![(None::<Rect>, 0.0, 0.0)];
@@ -508,7 +510,7 @@ fn covered(page: &[Cmd], solid: &[Pic]) -> Vec<Rect> {
             // the end of this page, or something is open
             Cmd::Pop => break,
             Cmd::Nine { pic, .. } if *pic == leaf => break,
-            Cmd::Nine { pic, at, .. } if solid.contains(pic) => {
+            Cmd::Nine { pic, at, .. } if solid.contains(pic) && at.w * at.h < whole => {
                 let r = at.shift(dx, dy);
                 let r = clip.map_or(r, |c| c.cut(&r));
                 if !r.is_empty() {
@@ -781,6 +783,31 @@ mod tests {
         ];
         let c = Chisel::new(&FOLKS[0], &Table::read(&FOLKS[0]));
         assert_eq!(covered(&page, &c.solid), [r(10.0, 10.0), r(20.0, 20.0), Rect::new(20.0, 175.0, 100.0, 25.0)]);
+    }
+
+    #[test]
+    fn reliefs_hang_where_much_of_the_wall_is_free() {
+        for f in &FOLKS {
+            let c = Chisel::new(f, &Table::read(f));
+            assert_eq!(c.reliefs.len(), 3, "{}", f.name);
+            let picture = |name: String, at: Rect| Cmd::Picture { pic: id(&name), at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius: 0.0, tint: WHITE };
+            let dot = Rect::new(0.0, 0.0, 2.0, 2.0);
+            let hung = |panel: Rect| {
+                let mut l = List::default();
+                l.cmds.push(Cmd::Nine { pic: id("stone:cool"), at: Rect::new(0.0, 0.0, 1920.0, 1080.0), edge: Sides::all(0.0), scale: 1.0, tint: WHITE, tile: Default::default() });
+                l.cmds.extend(["room", "hall"].map(|n| picture(file_name(f, n), dot)));
+                l.cmds.extend([picture("v:hung.ranked".into(), dot), picture("v:lintel".into(), Rect::new(0.0, 88.0, 1920.0, 110.0)), plate("stone:panel", panel)]);
+                l.cmds.push(picture("v:foot".into(), Rect::new(0.0, 960.0, 1920.0, 120.0)));
+                c.pass(&mut l, 0.0, false);
+                let hall = id(&file_name(f, "hall"));
+                l.cmds.iter().filter_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == hall).then_some(*at) } else { None }).collect::<Vec<_>>()
+            };
+            // a short list above, a narrow place beside a list, no place
+            assert_eq!(hung(Rect::new(84.0, 214.0, 1750.0, 380.0)).len(), 3);
+            let one = hung(Rect::new(84.0, 214.0, 1140.0, 730.0));
+            assert!(one.len() == 1 && one[0].x > 1224.0, "{one:?}");
+            assert_eq!(hung(Rect::new(84.0, 214.0, 1750.0, 640.0)), []);
+        }
     }
 
     #[test]

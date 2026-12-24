@@ -374,7 +374,7 @@ impl Build<'_> {
         if !text.is_empty() {
             kids.push(scroll(name, column(vec![rich(text)])));
         }
-        let words = column(kids).gap(8.0).pad(8.0, 4.0).fill();
+        let words = column(kids).gap(8.0).pad(16.0, 8.0).fill();
         column(pic.into_iter().chain([words]).collect()).plate(Plate::Panel).pad(-4.0, -4.0)
     }
 

@@ -227,4 +227,26 @@ mod tests {
             assert_eq!(folk_of(f.name), f.name);
         }
     }
+
+    /// A page with a short list: the reliefs hang below it.
+    #[test]
+    fn a_page_with_little_on_it_has_reliefs() {
+        use wusel_ui::{node::id, page::*, screen::Screen, ui::Ui};
+        for f in &FOLKS {
+            let mut ui = Ui::new(std::rc::Rc::new(Stone::new(f.name)), Default::default(), Screen::new(1920.0, 1080.0));
+            let one = |n: usize| Entry::new(id("x").at(n), "Name", "", Value::Switch(true));
+            ui.open(Page::new("new-map", "new-map", "New map").with("options", Body::Options((0..3).map(one).collect::<Vec<_>>().into())));
+            let mut now = 0.0;
+            ui.paint(now);
+            while ui.large().1 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                now += 0.1;
+                ui.paint(now);
+            }
+            let mut list = ui.paint(now + 3.0).list.clone();
+            Stone::new(f.name).alive(&mut list, 5.0, false);
+            let hall = id(&format!("{}.hall", f.name));
+            assert_eq!(list.cmds.iter().filter(|c| matches!(c, wusel_ui::draw::Cmd::Picture { pic, .. } if *pic == hall)).count(), 3, "{}", f.name);
+        }
+    }
 }

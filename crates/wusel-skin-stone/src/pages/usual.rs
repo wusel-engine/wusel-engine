@@ -213,12 +213,15 @@ impl Build<'_> {
     /// The buttons of a slot: the important ones wide, the others side by
     /// side.
     pub(super) fn buttons(&self, l: &Items, least: f32) -> Node {
-        let (main, other): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.rank == Rank::Main);
+        let (main, mut other): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.rank == Rank::Main);
         let mut kids: Vec<Node> = main.into_iter().map(|i| button(i).wide()).collect();
         if !other.is_empty() {
             // one below the other only where the toolkit has no other way
             let least = if other.len() == 1 { 100.0 } else { self.half(&other, least) };
+            // no gap in a wall: what is left over is a long stone
+            let last = if other.len() % 2 == 1 && other.len() > 1 { other.pop() } else { None };
             kids.push(grid(least, 2.min(other.len()), other.into_iter().map(button).collect()).gap(6.0));
+            kids.extend(last.map(|i| button(i).wide()));
         }
         column(kids).gap(6.0)
     }
@@ -555,7 +558,9 @@ impl Build<'_> {
                 Some(p) => framed(p, 1.0, 1.0).fill().width(Len::Units(high * 1.25)).tall(),
                 None => {
                     let d = (high - 60.0).min(300.0);
-                    column(vec![sized("medal.smith.lit", d, d)]).align(Align::Center, Align::Center).width(Len::Units(d + 30.0)).tall()
+                    let mut face = self.reads(&["medals"]);
+                    face.push(sized("medal.smith.lit", d, d));
+                    column(vec![stack(face)]).align(Align::Center, Align::Center).width(Len::Units(d + 30.0)).tall()
                 }
             };
             kids.insert(0, who);

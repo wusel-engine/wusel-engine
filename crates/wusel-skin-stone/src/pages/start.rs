@@ -176,7 +176,12 @@ impl Build<'_> {
         }
         let name = format!("{}.gate", self.skin.folk.name);
         let (x0, y0, x1, y1) = self.drawn("gate");
-        kids.push(at(picture(&*name, 1.0, 1.0).fill(), g.of(x0, y0, x1, y1), all));
+        // (what grows at its side may go on beyond the window)
+        let (x, y, w, h) = g.of(x0, y0, x1, y1);
+        let (l, t) = (x.max(0.0), y.max(0.0));
+        let (r, b) = ((x + w).min(all.0), (y + h).min(all.1));
+        let seen = picture(&*name, 1.0, 1.0).part((l - x) / w, (t - y) / h, (r - l) / w, (b - t) / h);
+        kids.push(at(seen.fill(), (l, t, r - l, b - t), all));
         let title = title(&self.page.title).centered();
         kids.push(at(column(vec![title]).look("gold").align(Align::Stretch, Align::Center), g.of(112.0, 86.0, 560.0, 162.0), all));
         // the gate itself: arch and plate are one thing
