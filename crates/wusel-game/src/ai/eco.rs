@@ -1302,9 +1302,23 @@ impl EcoAi {
         self.entries.iter().any(|(_, e)| matches!(e, Entry::Expand(_)))
     }
 
+    /// Towers planned or being built.
+    fn tower_sites(&self) -> impl Iterator<Item = &SiteEv> {
+        self.entries.iter().filter_map(|(_, e)| match e {
+            Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER) => Some(s),
+            _ => None,
+        })
+    }
+
     /// A tower is planned or being built (then no further one is planned).
     fn tower_site(&self) -> bool {
-        self.entries.iter().any(|(_, e)| matches!(e, Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER)))
+        self.tower_sites().next().is_some()
+    }
+
+    /// No further tower for now. A sturdy computer player who has more than enough material goes
+    /// for the next one while the first is being built: raw materials may lie far away.
+    fn has_towers_to_build(&self, g: &Game, pa: &PlayerAi) -> bool {
+        self.tower_sites().count() >= if pa.sturdy(g) && super::steer::has_plenty(pa) { 2 } else { 1 }
     }
 
     /// Either of the two.
@@ -1873,6 +1887,7 @@ impl EcoAi {
                     *cycle = 0;
                 }
             }
+            *again |= pa.sturdy(g) && !self.has_towers_to_build(g, pa);
             if *again && *act > wait / 50 && !self.expansion_running() {
                 self.start_expansion(EXPAND_CODES[usize::from(*cycle) % EXPAND_CODES.len()], key);
                 *outcome = 0;
@@ -1983,7 +1998,7 @@ impl EcoAi {
             }
             return (false, false);
         }
-        if self.tower_site() || self.enough_towers(pa) {
+        if self.has_towers_to_build(g, pa) || self.enough_towers(pa) {
             return (true, false);
         }
         // these five it tries, and no others
@@ -2844,6 +2859,8 @@ impl EcoAi {
                 base - pos.dist(s.reference) as i64 - 25 * d_river
             }
             b::BARRACKS | 40 | b::RES_MEDIUM | b::RES_BIG | b::BIGTEMPLE => 1000 - 80 * level,
+            // (two at a time shall not win the same land)
+            b::SMALLTOWER if s.sturdy && self.tower_sites().any(|x| x.pos.dist(pos) < 20) => 0,
             b::SMALLTOWER if s.anywhere => {
                 // whatever brings new land, also next to another tower
                 let part = Spiral::get().entries.iter().take(g.numbers().territory_entries(t)).step_by(NEW_LAND_STEP);

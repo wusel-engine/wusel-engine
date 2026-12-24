@@ -105,6 +105,11 @@ fn is_scarce(pa: &PlayerAi) -> bool {
     [good::BOARD, good::STONE].iter().any(|k| pa.census.stock(*k) < SCARCE)
 }
 
+/// Its sources of wood and stones stand, and there is more of both than its sites need.
+pub(super) fn has_plenty(pa: &PlayerAi) -> bool {
+    !begins(pa) && !is_scarce(pa)
+}
+
 /// Building sites at the same time.
 pub(super) fn most_sites(g: &Game, pa: &PlayerAi) -> usize {
     let most = pa.dial(dial::SITES).unwrap_or(15) as usize;
