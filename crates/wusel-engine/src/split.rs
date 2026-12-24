@@ -10,6 +10,7 @@
 //! play that one: they have its table in a part of the window ([`Beside`]).
 //! The scene runs the match, and the table borrows it like the views do.
 
+use crate::pace;
 use crate::savegame::Desk;
 use crate::scene::Scene;
 use crate::session::Session;
@@ -368,9 +369,19 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
 
 /// The time of a frame passes, and of what somebody skips (alone) as much as fits into the frame.
 pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
-    advance(primary, views, beside.as_deref_mut(), ms);
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
+    let until = std::time::Instant::now() + pace::ROOM;
     let tick = primary.session.running().tick_ms() as f32;
+    let speed = f32::from(primary.game_speed());
+    if speed <= pace::USUAL || primary.paused() || primary.hold {
+        advance(primary, views, beside.as_deref_mut(), ms);
+    } else {
+        for piece in pace::pieces(ms, speed, tick) {
+            advance(primary, views, beside.as_deref_mut(), piece / speed);
+            if std::time::Instant::now() >= until {
+                break;
+            }
+        }
+    }
     if primary.paused() || primary.frozen {
         primary.skip = 0.0;
     }

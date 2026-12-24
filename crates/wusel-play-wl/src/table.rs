@@ -106,6 +106,8 @@ pub struct Table {
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
+    /// A question that waits for the next frame.
+    question: Option<[String; 3]>,
     size: (u32, u32),
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
@@ -163,6 +165,7 @@ impl Table {
             batch: Batch::default(),
             cuts: Vec::new(),
             banner: None,
+            question: None,
             size: (640, 480),
             area: None,
             part: 0.0,
@@ -389,6 +392,12 @@ impl Table {
         self.places.iter_mut().for_each(|p| p.say(clock, text));
     }
 
+    /// Asks whether to load the game saved last: the question, what it is about, and the keys for
+    /// the answer. Yes is [`Out::LoadNow`].
+    pub fn ask_to_load(&mut self, words: [String; 3]) {
+        self.question = Some(words);
+    }
+
     /// A message is no longer true.
     pub fn take_back(&mut self, text: &str) {
         self.places.iter_mut().for_each(|p| p.unsay(text));
@@ -566,6 +575,9 @@ impl Table {
         let can_warp = self.input.can_warp;
         for i in 0..self.places.len() {
             let a = around!(self, state, self.places[i].viewer);
+            if let Some(words) = self.question.take() {
+                self.places[i].show(a, crate::act::Topic::Sure(crate::act::Sure::Load(words)));
+            }
             desk::arrange(&mut self.places[i], a, &mut self.art, can_warp);
             // (of several people with one player the first one looks for all)
             let first = self.places[..i].iter().all(|p| p.seat.player != self.places[i].seat.player);

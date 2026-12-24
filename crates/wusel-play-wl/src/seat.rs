@@ -589,6 +589,7 @@ impl Place {
             Act::Slower => self.out.push(Out::Speed(speed(a.mode.speed, false))),
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
+            Act::LoadNow => self.out.push(Out::LoadNow),
             Act::Settings => self.out.push(Out::Settings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
@@ -742,7 +743,7 @@ impl Place {
     }
 
     /// Opens a window beside the pointer, or brings it to the front.
-    fn show(&mut self, a: Around, topic: Topic) {
+    pub fn show(&mut self, a: Around, topic: Topic) {
         self.windows.retain(|w| !w.topic.is_place());
         if let Some(n) = self.windows.iter().position(|w| w.topic == topic) {
             let mut w = self.windows.remove(n);
@@ -1239,6 +1240,14 @@ impl Place {
                 _ => {}
             }
             return;
+        }
+        // (the key that has asked is a yes, too)
+        let sure = |w: &Window| matches!(w.topic, Topic::Sure(crate::act::Sure::Load(_))) && !w.minimal;
+        if let Some(id) = self.windows.iter().find(|w| sure(w)).map(|w| w.id)
+            && matches!(action, Do::Chat | Do::TeamChat | Do::QuickLoad)
+        {
+            self.close(id);
+            return self.out.push(Out::LoadNow);
         }
         let topic = match action {
             Do::Cancel => return self.back(a),

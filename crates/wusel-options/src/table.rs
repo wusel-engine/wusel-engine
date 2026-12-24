@@ -139,13 +139,13 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    local("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
     local(
         "hd_graphics",
         C::Display,
         &[S4],
         Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
-        [0, 0, 2],
+        [0, 2, 2],
     ),
     local(
         "hd_ground",

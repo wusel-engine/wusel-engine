@@ -50,6 +50,7 @@ pub mod outside;
 pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
+pub mod pace;
 pub mod painter;
 pub mod pictures;
 #[cfg(not(target_os = "android"))]
@@ -2012,6 +2013,19 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 // the save page's name field has the keyboard
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if !sc.wants_text() && sc.ui.asks_to_load() {
+                        let answer = match code {
+                            KeyCode::Enter | KeyCode::NumpadEnter if !event.repeat => sc.ui.answer(true),
+                            KeyCode::Escape => sc.ui.answer(false),
+                            _ => None,
+                        };
+                        if answer.is_some() {
+                            ui_event(r, answer);
+                            r.window.request_redraw();
+                            return;
+                        }
+                    }
+                    let sc = r.scene.as_mut().unwrap();
                     if !sc.wants_text() && sc.cheat_key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
                         r.window.request_redraw();
                         return;
@@ -2145,8 +2159,11 @@ fn looked_at() -> Option<u8> {
 /// Whom the people at this screen look at with the debug view.
 fn looks(r: &Running) -> debug_view::Looks {
     match (&r.table, &r.scene) {
-        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay() },
-        (_, Some(sc)) => debug_view::Looks { may: sc.may_look() && !r.is_split(), at: sc.looks_at(), plays: !sc.session.is_replay() },
+        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay(), speed: t.speed() },
+        (_, Some(sc)) => {
+            let (may, plays) = (sc.may_look() && !r.is_split(), !sc.session.is_replay());
+            debug_view::Looks { may, at: sc.looks_at(), plays, speed: sc.speed_now() }
+        }
         _ => debug_view::Looks::default(),
     }
 }
@@ -2342,6 +2359,8 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             return home::over::open(r, goal);
         }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
+        // (the table has asked)
+        table::Out::QuickLoad(_) => return,
     };
     match result {
         Ok(text) => t.message(&text),
@@ -2377,7 +2396,8 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Speed(speed) => {
             if alone {
-                sc.speed = speed.round().clamp(1.0, scene::MAX_SPEED.into()) as u8;
+                let asked = speed.round().clamp(1.0, scene::MAX_SPEED.into());
+                sc.speed = pace::step(sc.game_speed().into(), asked, pace::beyond()) as u16;
             }
             return;
         }
@@ -2393,6 +2413,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Save(name) => save_as(r, &name),
         table::Out::Load(path) => return load_into(r, &path),
+        table::Out::QuickLoad(path) => return quick_load(r, &path),
         table::Out::Screenshot => screenshot(r),
         table::Out::Fullscreen => return toggle_fullscreen(r),
         table::Out::Pointer { x, y } => return hold::put(r, (x.into(), y.into())),
@@ -2669,7 +2690,7 @@ pub fn run() -> Result<()> {
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true });
+                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true, speed: t.speed() });
             });
         }
         let mut debug = debug_view::DebugView::for_picture();
@@ -2795,6 +2816,15 @@ pub fn run() -> Result<()> {
                     scene.ui_frame();
                     continue;
                 }
+                if let Some(save) = item.strip_prefix("load ") {
+                    // "load FILE": the question before a quick load
+                    let path = PathBuf::from(save);
+                    if let Some(words) = savegame::question(&path, scene.session.running(), 0) {
+                        scene.ui.ask_to_load(path, words);
+                    }
+                    scene.ui_frame();
+                    continue;
+                }
                 if item == "+" || item == "-" {
                     // game speed up/down
                     scene.change_speed(item == "+");
@@ -2902,6 +2932,12 @@ pub fn run() -> Result<()> {
                 for item in list.split(';').filter(|s| !s.is_empty()) {
                     if let Some(n) = item.strip_prefix('t').and_then(|n| n.parse().ok()) {
                         scene.run_ticks(n);
+                        scene.ui_frame();
+                        continue;
+                    }
+                    if let Some(n) = item.strip_prefix('g').and_then(|n| n.parse().ok()) {
+                        // "gN": the selected become group N
+                        scene.press_group(n, true);
                         scene.ui_frame();
                         continue;
                     }
@@ -3019,7 +3055,7 @@ pub fn run() -> Result<()> {
                 scene.loading()
             });
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true };
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now() };
             debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
             if options::on("own_pointer") {
                 let id = Some(cursor::choose(&scene, Default::default()));
@@ -3510,6 +3546,7 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
     let msg = match result {
         Ok(()) => {
             log::info!("saved {}", path.display());
+            sc.saved_at = sc.session.running().seconds();
             if sc.session.roster().is_none() {
                 platform::get().saved(&path);
             }
@@ -3523,6 +3560,21 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
     sc.ui.push_forced(msg.clone());
     sc.ui.refresh_saves();
     msg
+}
+
+/// The key for it: asks first if that would lose more than a moment of the match. The same key
+/// once more is a yes.
+pub fn quick_load(r: &mut Running, path: &std::path::Path) {
+    let Some(sc) = r.scene.as_mut() else { return };
+    let words = match sc.session.is_multiplayer() || sc.ui.asks_to_load() {
+        true => None,
+        false => savegame::question(path, sc.session.running(), sc.saved_at),
+    };
+    let ev = match words {
+        Some(words) => sc.ui.ask_to_load(path.to_path_buf(), words),
+        None => sc.ui.answer(true).or_else(|| Some(ui::UiEvent::LoadSave(path.to_path_buf()))),
+    };
+    ui_event(r, ev);
 }
 
 /// Replace the running local game by a savegame.
@@ -3548,6 +3600,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         }
         Ok(saved) => {
             sc.session.replace(saved);
+            sc.saved_at = sc.session.running().seconds();
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();

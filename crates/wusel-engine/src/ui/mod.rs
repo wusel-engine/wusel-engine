@@ -220,6 +220,14 @@ pub enum Context {
     Units,
 }
 
+/// A savegame that is loaded if the player says yes.
+struct Asked {
+    path: std::path::PathBuf,
+    words: [String; 3],
+    /// What was open: the bar, and the pages of all bars.
+    before: (usize, HashMap<usize, usize>),
+}
+
 enum Held {
     /// Push button: command on release (container, control id).
     Button(usize, u16),
@@ -319,6 +327,8 @@ pub struct Ui {
     /// Open tab bar (3..8) and the page shown per tab bar.
     bar: usize,
     pages: HashMap<usize, usize>,
+    /// Whether to load a savegame, while that is asked.
+    asked: Option<Asked>,
     sel: Sel,
     /// An economic contest: its goods have a page.
     economy: bool,
@@ -546,6 +556,7 @@ impl Ui {
             good_tip,
             bar: 3,
             pages: HashMap::new(),
+            asked: None,
             sel: Sel::default(),
             economy: false,
             view_center: None,
@@ -855,6 +866,7 @@ impl Ui {
     }
 
     fn open_page(&mut self, page: usize) {
+        self.asked = None;
         self.close_slot(3);
         self.open_container(page);
         if page == tables::TOWN {

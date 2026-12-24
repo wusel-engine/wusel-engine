@@ -659,7 +659,14 @@ impl Source for FileReader {
 // --------------------------------------------------------------- viewer
 
 /// Speeds the viewer steps through.
-pub const SPEEDS: [f32; 7] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+pub const SPEEDS: [f32; 10] = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 50.0, 100.0, crate::pace::MOST];
+/// The last ones are only there with the debug view.
+const USUAL: usize = 7;
+
+/// Those one can choose from now.
+fn speeds() -> &'static [f32] {
+    if crate::pace::beyond() { &SPEEDS } else { &SPEEDS[..USUAL] }
+}
 
 /// Who plays a seat when a game goes on from a replay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -818,7 +825,7 @@ impl Viewer {
             *acc = 0.0;
             return;
         }
-        *acc += ms.min(250.0) * SPEEDS[self.speed];
+        *acc += ms.min(250.0) * self.pace();
         // keep a frame short even at high speed
         let budget = std::time::Instant::now();
         while *acc >= tick_ms {
@@ -888,13 +895,18 @@ impl Viewer {
     }
 
     pub fn faster(&mut self) {
-        self.speed = (self.speed + 1).min(SPEEDS.len() - 1);
+        self.speed = (self.speed + 1).min(speeds().len() - 1);
+    }
+
+    /// How many times as fast as normal it goes.
+    pub fn pace(&self) -> f32 {
+        SPEEDS[self.speed]
     }
 
     /// The nearest of the speeds there are.
     pub fn set_speed(&mut self, speed: f32) {
         let far = |s: f32| (s.log2() - speed.max(0.01).log2()).abs();
-        self.speed = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b]))).unwrap_or(1);
+        self.speed = (0..speeds().len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b]))).unwrap_or(1);
     }
 
     pub fn slower(&mut self) {
@@ -1004,6 +1016,8 @@ impl Viewer {
             tr!("replay-paused")
         } else if speed < 1.0 {
             "½×".to_string()
+        } else if speed >= crate::pace::MOST {
+            crate::pace::label(speed)
         } else {
             format!("{speed}×")
         };
@@ -1204,7 +1218,7 @@ mod tests {
         assert_eq!(l[0].players, vec!["Tester".to_string()]);
         let (header, src) = store.open(&path).unwrap();
         let mut v = Viewer::with_source(src, &header).unwrap();
-        v.speed = SPEEDS.len() - 1;
+        v.speed = USUAL - 1;
         let mut got = Vec::new();
         let mut acc = 0.0;
         while !v.ended {

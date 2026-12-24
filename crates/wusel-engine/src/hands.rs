@@ -3,7 +3,7 @@
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
-use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
+use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, options, outside, quick_load, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -353,7 +353,7 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::Chat => sc.net.open_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),
-        Action::QuickLoad => load_into(r, &savegame::latest("quicksave")),
+        Action::QuickLoad => quick_load(r, &savegame::latest("quicksave")),
         Action::ScrollLeft => sc.camera.center[0] -= step,
         Action::ScrollRight => sc.camera.center[0] += step,
         Action::ScrollUp => sc.camera.center[1] -= step,

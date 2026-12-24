@@ -64,7 +64,7 @@ impl Scene {
                     self.session.command(player, Order::Cheat(Trick::Switch(true)));
                 }
             }
-            (_, Some(n)) if plain && alone => self.speed = if n == 9 { 20 } else { n },
+            (_, Some(n)) if plain && alone => self.speed = if n == 9 { 20 } else { n.into() },
             (KeyCode::NumpadDecimal | KeyCode::NumpadComma, _) if plain && alone => self.speed = 99,
             _ => return false,
         }

@@ -465,7 +465,10 @@ impl Ui {
                 super::settings_pages::OWN => self.fill_own_page(),
                 7 => self.fill_settings_bar(),
                 34 => {
-                    let t = self.text_by_name("GUI_ACAP_EXTRAS_QUIT");
+                    let t = match &self.asked {
+                        Some(a) => a.words[0].clone(),
+                        None => self.text_by_name("GUI_ACAP_EXTRAS_QUIT"),
+                    };
                     if let Some(k) = self
                         .container(34)
                         .and_then(|k| k.controls.iter().find(|k| k.kind == 21))
@@ -473,8 +476,19 @@ impl Ui {
                     {
                         self.set_text(34, k, t);
                     }
-                    self.settings_button(34, 32.0);
-                    self.chains_button(34, 62.0);
+                    match self.asked.as_ref().map(|a| a.words.clone()) {
+                        Some([_, about, keys]) => {
+                            for (y, h, text) in [(12.0, 76.0, about), (214.0, 60.0, keys)] {
+                                if let Some((x, top)) = self.container(34).map(|k| (f32::from(k.x), f32::from(k.y))) {
+                                    self.extras.push(Extra { wrap: true, ..Extra::label([x + 13.0, top + y, 184.0, h], text) });
+                                }
+                            }
+                        }
+                        None => {
+                            self.settings_button(34, 32.0);
+                            self.chains_button(34, 62.0);
+                        }
+                    }
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -2542,6 +2556,7 @@ impl Ui {
             28 | 75 | 76 => self.statistics_action(c, k),
             36..=39 => self.options_action(c, k),
             super::settings_pages::OWN => self.own_page_action(k.id),
+            34 if self.asked.is_some() => self.answer(name == "GUI_Q_YES_TT"),
             34 => match name.as_str() {
                 "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),
                 "GUI_Q_NO_TT" => {
