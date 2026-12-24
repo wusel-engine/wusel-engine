@@ -20,11 +20,12 @@ impl Build<'_> {
         let mut late: Vec<&Item> = Vec::new();
         let mut free = self.inner() - self.head_w() - 24.0;
         if let Some(Part { body: Body::Items(m), .. }) = rest.slot("more") {
+            let whole = m.items.iter().map(|i| self.line_w(i) + 12.0).sum::<f32>() < free;
             for i in m.items.iter() {
-                let w = self.stands_w(i) + 12.0;
-                if w < free {
-                    free -= w;
-                    top.push(self.stands(i));
+                let w = if whole { self.line_w(i) } else { self.stands_w(i) };
+                if w + 12.0 < free {
+                    free -= w + 12.0;
+                    top.push(button(i).width(Len::Units(w)));
                 } else {
                     late.push(i);
                 }
@@ -78,7 +79,7 @@ impl Build<'_> {
         let mut words = vec![set(label(&i.name).lines(2))];
         words.push(match i.progress {
             Some(p) => progress(p).wide(),
-            None => set(label(&i.note).tone(tone)),
+            None => set(note(&i.note).tone(tone)),
         });
         let words = column(words).gap(2.0).align(Align::Stretch, Align::Center).fill();
         let inside = if low { row(medal.into_iter().chain([words]).collect()).align(Align::Stretch, Align::Start).gap(8.0) } else { column(medal.into_iter().chain([words]).collect()).gap(4.0) };

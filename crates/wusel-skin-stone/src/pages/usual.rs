@@ -162,6 +162,12 @@ impl Build<'_> {
         button(i).width(Len::Units(self.stands_w(i)))
     }
 
+    /// The same with its name in one line.
+    pub(super) fn line_w(&self, i: &Item) -> f32 {
+        let signs = if mark_of(i).is_some() { 54.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
+        self.text_w(&i.name) + 70.0 + signs
+    }
+
     pub(super) fn stands_w(&self, i: &Item) -> f32 {
         let signs = if mark_of(i).is_some() { 54.0 } else { 0.0 } + if i.key.is_some() { 60.0 } else { 0.0 };
         if i.rank != Rank::Main {

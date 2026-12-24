@@ -25,7 +25,7 @@ use desk::{Desk, screens};
 use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
-use wusel_menu::{KINDS, sample};
+use wusel_menu::{KINDS, sample, usual::Usual};
 use wusel_skin_stone::Stone;
 use wusel_ui::{
     draw::List,
@@ -127,10 +127,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 let name = format!("land-choosing-{size}-{language}-{input}");
                 if wanted(&name) {
-                    let mut ui = Ui::new(s.skin(), desk::FONTS.with(|f| f.clone()), screen);
+                    let mut ui = Ui::new(Rc::new(Usual(s.skin())), desk::FONTS.with(|f| f.clone()), screen);
                     ui.language = language.into();
                     ui.open(sample::choosing().page(&real::say(language)));
-                    (1..20).for_each(|n| ui.tick(n as f64 * 0.1));
+                    (1..20).for_each(|n| drop(ui.tick(n as f64 * 0.1)));
                     s.take(&mut ui, 2.0, &name, screen)?;
                 }
                 for state in sample::FIRST {
