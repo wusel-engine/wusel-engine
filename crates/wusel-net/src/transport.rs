@@ -33,8 +33,8 @@ pub trait Transport {
         false
     }
     /// The time that passes here is that of the clock. (In tests it often is not: an hour takes a
-    /// second. Then nobody can say when something is done that another thread works at, so all is
-    /// done at once.)
+    /// second. Then nobody can say when something is done that another thread works at, so it is
+    /// done when the next one asks.)
     fn real_time(&self) -> bool {
         true
     }
