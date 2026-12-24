@@ -204,18 +204,20 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
     }
     let left = half as f32 * step;
     let (houses, more) = p.afar_shown(if p.afar.len() <= 4 { 4 } else { 3 });
-    let tents = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j): (f32, f32)| (g.w - (170.0 - 112.0 * i) * k, 76.0 * k + line * j));
+    let tents = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j): (f32, f32)| (g.w - (178.0 - 119.0 * i) * k, 76.0 * k + line * j));
     for (n, at) in tents.iter().enumerate().take(houses.len()) {
         g.stand(&format!("tent{n}"), at.0, at.1, 0.9 * k);
     }
-    let most = 113.0 * k;
+    let most = 118.0 * k;
     for (x, at) in houses.iter().zip(tents) {
         let plus = match x.people.len().saturating_sub(1) {
             0 => String::new(),
             n => format!(" +{n}"),
         };
-        let name = short(&x.name, NAME, (most - 2.0 * SIDE) / NARROW - wide(&plus, NAME), 1);
-        g.words(&format!("{name}{plus}"), None, at.0, at.1 + 18.0 * k, most);
+        // (a hair too wide is better than a name cut off)
+        let whole = wide(&format!("{}{plus}", x.name), NAME) * NARROW + 2.0 * SIDE <= most + 6.0;
+        let name = if whole { x.name.to_string() } else { short(&x.name, NAME, (most - 2.0 * SIDE) / NARROW - wide(&plus, NAME), 1) };
+        g.words(&format!("{name}{plus}"), None, at.0, at.1 + 18.0 * k, if whole { most + 6.0 } else { most });
         if let Some((s, c)) = state(x) {
             g.put(small(s, c), at.0 - 48.0 * k, at.1 - 12.0 * k, 30.0, 20.0);
         }
@@ -226,7 +228,10 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
         match more.split_once(' ') {
             Some((n, word)) if wide(&more, NAME) * NARROW + 2.0 * SIDE > most => {
                 g.words(n, None, x, y, most);
-                g.words(word, None, x, y + 33.0, most);
+                // all of it or nothing: "+27" says enough
+                if wide(word, NAME) * NARROW + 2.0 * SIDE <= most + 14.0 {
+                    g.words(word, None, x, y + 33.0, most + 14.0);
+                }
             }
             _ => g.words(&more, None, x, y, most),
         }
@@ -237,10 +242,15 @@ fn many(p: &Party, g: &mut Ground, k: f32) {
         _ if p.here.len() < p.places => p.press.to_string(),
         _ => p.first(),
     };
-    board(g, &says, left / 2.0, y, left);
-    if !p.afar.is_empty() {
-        board(g, &p.count, g.w - 114.0 * k, y, 228.0 * k);
+    let long = |t: &str, most: f32| (wide(t, NAME) * 1.04 + 40.0).min(most);
+    if p.afar.is_empty() {
+        return board(g, &says, left / 2.0, y, left);
     }
+    // how many are elsewhere stands whole, as far as the other board has room for it
+    let count = long(&p.count, g.w - 160.0 * k);
+    let here = long(&says, g.w - count - 8.0);
+    board(g, &says, (left / 2.0).min(g.w - count - 8.0 - here / 2.0), y, here);
+    board(g, &p.count, (g.w - 118.0 * k).min(g.w - count / 2.0), y, count);
 }
 
 /// One button for all of them, where there is no room for a place: a phone.

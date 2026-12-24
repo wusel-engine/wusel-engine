@@ -5,9 +5,13 @@
 mod desk;
 
 use desk::{Desk, screens};
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample};
+use wusel_skin_village::Village;
 use wusel_ui::art::on_the_card;
 
 const MB: usize = 1 << 20;
@@ -39,7 +43,7 @@ fn a_walk_through_all_pages() {
     for (size, limit) in [("desktop", ALL), ("phone", ALL_PHONE)] {
         let screen = screens().into_iter().find(|s| s.0 == size).unwrap().1;
         for hour in [12.0, 18.75, 22.0] {
-            let mut d = Desk::new(false, "en", screen, sample::full());
+            let mut d = Desk::with(Rc::new(Village::new()), false, "en", screen, sample::full());
             d.ui.hour = hour;
             d.plug_pad(1);
             let mut most = (0, "");

@@ -6,7 +6,7 @@
 #[path = "../../../wusel-ui/examples/pages/pictures.rs"]
 pub mod pictures;
 
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc, sync::LazyLock};
 use wusel_input::{
     action::Actions,
     bindings::Bindings,
@@ -26,10 +26,12 @@ use wusel_menu::{
     world::World,
 };
 use wusel_ui::{
-    node::{Id, id},
-    screen::Screen,
-    skin::Skin,
+    node::{Id, Node, id},
+    page::Page,
+    screen::{Room, Screen},
+    skin::{Backdrop, Go, Skin},
     text::Fonts,
+    theme::Theme,
     ui::{Event, Ui},
 };
 
@@ -37,13 +39,43 @@ thread_local! {
     static FONTS: Fonts = load_fonts();
 }
 
+/// The files are there once for all threads.
 fn load_fonts() -> Fonts {
+    static FILES: LazyLock<[&[u8]; 3]> = LazyLock::new(|| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        ["LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "NotoSansSC-Subset.otf"].map(|f| &*std::fs::read(dir.join(f)).expect("a font").leak())
+    });
     let mut f = Fonts::default();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-    for (name, file) in [("regular", "LiberationSans-Regular.ttf"), ("bold", "LiberationSans-Bold.ttf"), ("chinese", "NotoSansSC-Subset.otf")] {
-        f.add(name, std::fs::read(dir.join(file)).expect("a font"));
+    for (name, file) in ["regular", "bold", "chinese"].into_iter().zip(*FILES) {
+        f.add(name, file);
     }
     f
+}
+
+/// The look without its pixels: nobody sees them in a test, and reading them
+/// takes most of the time and gigabytes of memory.
+struct Blind(Village);
+
+impl Skin for Blind {
+    fn theme(&self) -> &Theme {
+        self.0.theme()
+    }
+
+    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        self.0.arrange(page, room)
+    }
+
+    fn backdrop(&self, page: &Page) -> Backdrop {
+        self.0.backdrop(page)
+    }
+
+    fn go(&self, from: &str, to: &str) -> Go {
+        self.0.go(from, to)
+    }
+
+    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        self.0.fonts()
+    }
 }
 
 /// Name and size.
@@ -93,7 +125,11 @@ pub struct Desk {
 impl Desk {
     /// `seen`: with its pictures; without them only their sizes are known.
     pub fn new(seen: bool, language: &str, screen: Screen, world: World) -> Desk {
-        let skin: Rc<dyn Skin> = Rc::new(Village::new());
+        let skin: Rc<dyn Skin> = if seen { Rc::new(Village::new()) } else { Rc::new(Blind(Village::new())) };
+        Desk::with(skin, seen, language, screen, world)
+    }
+
+    pub fn with(skin: Rc<dyn Skin>, seen: bool, language: &str, screen: Screen, world: World) -> Desk {
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         let pictures = if seen { skin.pictures() } else { Vec::new() };
         let mut ui = Ui::with_pictures(Rc::new(Usual(skin.clone())), pictures, FONTS.with(|f| f.clone()), screen);

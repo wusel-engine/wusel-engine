@@ -70,12 +70,16 @@ def party(src, out):
     total = 0
     for n, c in all_.items():
         c = light(c, 1.0 if n == "fire" else 1.14)
-        if n.startswith("folk"):                           # no shadow of the row below
+        if n != "fire":                                    # no shadow of the neighbours, and an end to their own that is not cut off
             px = c.load()
-            for y in range(D - 9, D):
-                for x in range(C):
-                    if max(px[x, y][:3]) < 30:
+            for x in range(C):
+                k = 0 if x < .2 * C else min(1, max(0, (.97 * C - x) / (.24 * C)))
+                for y in range(D):
+                    r, g, b, a = px[x, y]
+                    if y >= D - 4 or (max(r, g, b) < 30 and (y < 6 or y >= D - 9)):
                         px[x, y] = (0, 0, 0, 0)
+                    elif max(r, g, b) < 14 and a < 215 and not n.startswith("tent"):
+                        px[x, y] = (r, g, b, round(max(0, a - 16) * 215 / 199 * k))   # (the ground leaves a haze)
         c.save(os.path.join(out, n + ".webp"), quality=86, alpha_quality=90, method=6)
         total += os.path.getsize(os.path.join(out, n + ".webp"))
     print(f"{len(all_)} pictures, {total / 1024:.0f} kB, cell {C}x{D}")
