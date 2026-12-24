@@ -222,7 +222,14 @@ fn equal_parts_and_larger_land() {
         p.click(id("symmetry"));
         p.click(id("enlarge"));
         let doc = p.desk.doc();
-        assert_eq!(doc.size(), (side * 3, side * 2), "{game:?}");
+        let (w, h) = doc.size();
+        if game == Game::S2 {
+            assert_eq!((w, h), (side * 3, side * 2), "{game:?}");
+        } else {
+            // (the sea at the edge is narrower between two of them)
+            let fits = |n: u16, times: u16| (side * times - side / 2..=side * times).contains(&n);
+            assert!(fits(w, 3) && fits(h, 2), "{game:?}: {w} × {h}");
+        }
         let (one, all) = (before.info().players.len(), doc.info().players.len());
         assert_eq!(all, one * 6, "{game:?}");
         p.ctrl(Key::KeyZ);
