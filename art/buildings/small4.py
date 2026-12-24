@@ -22,6 +22,17 @@ ONE = {
     "trojan4-lab": dict(gain=1.22),
     "mayan4-gems": dict(gain=1.2),
     "mayan4-lab": dict(gain=1.25),
+    "mayan4-head": dict(gain=1.24, gamma=1.1),
+    "roman4-guard": dict(gain=1.32, black=.06, color=.88),
+    "roman4-cata": dict(gain=1.2, black=.06, color=.85),
+    "viking4-head": dict(gain=1.4),
+    "viking4-guard": dict(gain=1.8),
+    "viking4-cata": dict(gain=1.4),
+    "mayan4-guard": dict(gain=1.2, gamma=1.1),
+    "mayan4-cata": dict(gain=1.02, color=.9),
+    "trojan4-head": dict(gain=1.18),
+    "trojan4-guard": dict(gain=1.26, color=.82),
+    "trojan4-cata": dict(gain=1.0),
 }
 
 if __name__ == "__main__":

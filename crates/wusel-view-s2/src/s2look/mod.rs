@@ -439,10 +439,10 @@ impl Look for S2Look {
     fn shot(&self, what: &ShotInfo, out: &mut Parts) -> bool {
         let stone = content::map::CATAPULT_STONE;
         match what {
-            ShotInfo::Flying { shadow: false } => {
+            ShotInfo::Flying { shadow: false, .. } => {
                 out.push(map(stone.picture));
             }
-            ShotInfo::Flying { shadow: true } => {
+            ShotInfo::Flying { shadow: true, .. } => {
                 if let Some(shadow) = stone.shadow {
                     out.shadow(map(shadow));
                 }

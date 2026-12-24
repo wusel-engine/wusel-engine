@@ -26,6 +26,13 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
+/// How somebody wants to play, and the built-in preset for it.
+const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), ("manner-handy", "vanilla-plus"), ("manner-modern", "recommended")];
+
+/// What stays for those who want the old games back: it belongs to the machine and to this menu. (The original menu
+/// starts Settlers IV only, and without the buttons nobody can play on a phone.)
+const KEPT: [&str; 4] = ["menu", "touch_buttons", "resizable_window", "fullscreen_key"];
+
 /// More curves than this at once are a tangle.
 const CURVES: usize = 12;
 
@@ -127,13 +134,47 @@ impl Menu {
 
     pub(crate) fn welcome(&self) -> Page {
         let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
-        let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
+        let mut entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
+        let mut text = self.t("welcome-text");
+        if let Some(at) = self.manner() {
+            let names = MANNERS.iter().map(|m| self.t(m.0).into()).collect();
+            let help = self.t(&format!("{}-desc", MANNERS[at].0));
+            entries.insert(0, Entry::new(self.id("manner"), &self.t("manner"), &help, Value::Choice { names, at }));
+            text = format!("{text}\n\n{}: {help}", self.t(MANNERS[at].0));
+        }
         let mut p = Page::new("welcome", "welcome", &self.t("welcome"));
-        p = p.with("story", Body::Story { title: self.t("welcome-title").into(), text: plain(&self.t("welcome-text")).into(), pic: None });
+        p = p.with("story", Body::Story { title: self.t("welcome-title").into(), text: plain(&text).into(), pic: None });
         if !entries.is_empty() {
             p = p.with("main", Body::Options(entries.into()));
         }
         p.with("act", Body::Items(Items::new("welcome-act", vec![self.main("ok", "welcome-ok", Some(Sign::Check))]))).with("help", Body::Explain(3)).first("ok")
+    }
+
+    /// Which of `MANNERS` is chosen; `None`: somebody else decides, or there is an own preset already.
+    fn manner(&self) -> Option<usize> {
+        let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
+        let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
+        all.then(|| self.at.manner.unwrap_or(now.base).min(2))
+    }
+
+    /// The first start is over: play like that, campaigns too.
+    fn use_manner(&mut self) {
+        let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
+        let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
+        let kept: Vec<(String, i32)> =
+            self.world.options.iter().filter(|o| at == 0 && KEPT.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
+        let n = if kept.is_empty() {
+            n
+        } else {
+            let n = self.copy_preset(n, &self.t(MANNERS[at].0));
+            self.world.presets[n].values.extend(kept);
+            // (nobody can use what is not saved yet)
+            self.save_preset(n);
+            n
+        };
+        self.use_preset(n);
+        self.world.campaign_preset = at;
+        self.out(Out::CampaignPreset(at));
     }
 
     pub(crate) fn loading(&self) -> Page {
@@ -273,6 +314,10 @@ impl Menu {
             self.at.table = *n;
             return;
         }
+        if let (What::Choose(n), "manner") = (&e.what, name) {
+            self.at.manner = Some(*n);
+            return;
+        }
         if e.what != What::Press {
             return;
         }
@@ -296,6 +341,7 @@ impl Menu {
                 self.back(ui);
             }
             ("welcome", "ok") => {
+                self.use_manner();
                 self.out(Out::Welcomed);
                 self.open(ui, "start");
             }

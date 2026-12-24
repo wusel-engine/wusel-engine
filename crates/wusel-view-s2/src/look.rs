@@ -587,7 +587,7 @@ pub struct FireInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShotInfo {
     /// `shadow` on the ground is asked for separately from the stone in the air.
-    Flying { shadow: bool },
+    Flying { shadow: bool, flight: Progress },
     Bursting(Progress),
 }
 

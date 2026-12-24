@@ -981,11 +981,11 @@ impl View {
             }
             let t = shot.flight.fraction();
             brush.at = between(start, end, t);
-            let shadow = ShotInfo::Flying { shadow: true };
+            let shadow = ShotInfo::Flying { shadow: true, flight: shot.flight };
             self.ask(canvas, Group::Buildings, brush, &[], |l, o| l.shot(&shadow, o));
             // A parabola, 50 pixels high.
             brush.at[1] += ((t - 0.5).powi(2) - 0.25) * 200.0;
-            let stone = ShotInfo::Flying { shadow: false };
+            let stone = ShotInfo::Flying { shadow: false, flight: shot.flight };
             self.ask(canvas, Group::Buildings, brush, &[], |l, o| l.shot(&stone, o));
         }
     }

@@ -117,17 +117,6 @@ pub fn snow(image: &mut Image) {
     }
 }
 
-/// Removes the colour of golden parts: a squad leader becomes a silver one.
-pub fn silver(image: &mut Image) {
-    for p in image.rgba.chunks_exact_mut(4) {
-        let [r, g, b] = [p[0] as i32, p[1] as i32, p[2] as i32];
-        if r >= g && g > b && g * 10 > r * 6 && (r - b) * 10 > r * 3 {
-            let l = brightness(p) * 9 / 8 + 12;
-            mix(p, [l.min(255), (l + 4).min(255), (l + 12).min(255)], 230);
-        }
-    }
-}
-
 /// Cut stones in blue, from their darkest side to the light on their edges.
 const GEMS: [(u32, [u32; 3]); 6] = [
     (0, [10, 16, 70]),
@@ -306,7 +295,7 @@ mod tests {
         let mut p = picture(2, 2, &[[0; 4], green, gold, blue]);
         let alpha = |p: &Image| p.rgba.chunks(4).map(|p| p[3]).collect::<Vec<_>>();
         let before = alpha(&p);
-        for filter in [snow, silver, white, empty_bucket, |p: &mut Image| dry(p, [250, 220, 200])] {
+        for filter in [snow, white, empty_bucket, |p: &mut Image| dry(p, [250, 220, 200])] {
             filter(&mut p);
             assert_eq!(alpha(&p), before);
         }

@@ -7,6 +7,7 @@
 //! things are in [`place`].
 
 mod building;
+mod figure;
 pub mod files;
 pub(crate) mod goods;
 mod ground;

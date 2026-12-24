@@ -273,7 +273,8 @@ fn ask_everything(q: &mut Questions) {
         q.ask(&progress, |l, o| l.shot(&ShotInfo::Bursting(progress), o));
     }
     for shadow in [true, false] {
-        q.ask(&"stone", |l, o| l.shot(&ShotInfo::Flying { shadow }, o));
+        let flight = Progress::new(1, 2);
+        q.ask(&"stone", |l, o| l.shot(&ShotInfo::Flying { shadow, flight }, o));
     }
     for percent in [0, 40, 80, 100] {
         q.ask(&"hull", |l, o| l.ship_site(percent, o));
