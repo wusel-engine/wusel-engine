@@ -52,6 +52,17 @@ fn row(what: &str, lists: &str, ours: &str, right: &str) -> bool {
     ours == right
 }
 
+/// Pioneers have been all around the start of player 1.
+fn more_land(g: &mut Game) {
+    let start = g.players[0].start;
+    for e in Spiral::get().up_to(70) {
+        let c = start.offset(e.dx as i32, e.dy as i32);
+        if g.world.inside(c) && g.world.owner_at(c) == 0 {
+            g.pioneer_claim(1, c);
+        }
+    }
+}
+
 /// A finished building of player 1 near his start, with its worker, everything he needs and his
 /// tool.
 fn with_building(g: &mut Game, name: &str) -> Id {
@@ -59,10 +70,15 @@ fn with_building(g: &mut Game, name: &str) -> Id {
     let t = names.g(&format!("BUILDING_{name}")) as u16;
     let tribe = g.tribe_of(1);
     let start = g.players[0].start;
-    let near = || Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let near = || Spiral::get().up_to(70).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
     // (a mine works anywhere if the ore is there)
     let like = if name.ends_with("MINE") { names.g("BUILDING_SAWMILL") as u16 } else { t };
-    let at = near().find(|&p| g.check_build(1, like, p).is_some()).unwrap_or_else(|| panic!("no place for {name}"));
+    let mut at = near().find(|&p| g.check_build(1, like, p).is_some());
+    if at.is_none() {
+        more_land(g);
+        at = near().find(|&p| g.check_build(1, like, p).is_some());
+    }
+    let at = at.unwrap_or_else(|| panic!("no place for {name}"));
     let id = g.place_finished_building(1, t, at).expect("a building");
     let info = g.building_info(tribe, t).expect("a building of this tribe");
     let door = at.offset(info.door.0, info.door.1);
@@ -193,6 +209,7 @@ fn mine(base: &Game, name: &str, fill: u8, ticks: u32) -> (u32, u32, Option<u32>
     let at = g.entities.get(id).expect("the mine").pos;
     let kind = production::mine_kind(g.entities.building(id).expect("a mine").btype).expect("a mine").0;
     let mut tries: Vec<(u32, bool)> = Vec::new();
+    let mut chance = u64::from(fill) + 1;
     for _ in 0..ticks {
         for e in &Spiral::get().entries[..64] {
             let c = at.offset(e.dx as i32, e.dy as i32);
@@ -202,6 +219,12 @@ fn mine(base: &Game, name: &str, fill: u8, ticks: u32) -> (u32, u32, Option<u32>
             }
         }
         g.entities.building_mut(id).expect("the mine").credits = 100;
+        // (in a match others draw numbers in between; here nobody does, and always as many
+        // numbers from one attempt to the next are no longer chance)
+        chance = chance.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+        for _ in 0..chance >> 61 {
+            g.rng.next();
+        }
         g.step(&[]);
         set_piles(&mut g, id, PileRole::Production, 0);
         let b = g.entities.building(id).expect("the mine");
@@ -448,13 +471,8 @@ fn strength_of_a_player() {
             if players > 2 || round == 3 {
                 break;
             }
-            // one more set of the twelve ornaments, somewhere (pioneers have made room for them)
-            for e in Spiral::get().up_to(70) {
-                let c = start.offset(e.dx as i32, e.dy as i32);
-                if g.world.inside(c) && g.world.owner_at(c) == 0 {
-                    g.pioneer_claim(1, c);
-                }
-            }
+            // one more set of the twelve ornaments, somewhere
+            more_land(&mut g);
             for t in bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST {
                 let near = Spiral::get().up_to(70).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
                 let at = near.into_iter().find(|&p| g.check_build(1, t, p).is_some()).expect("a place for an ornament");
