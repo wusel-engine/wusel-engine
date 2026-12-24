@@ -311,7 +311,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     if !board::has_a_ground(page) {
         return None;
     }
-    let mut b = ground(room);
+    let mut b = ground(&board::above_the_help(page, room));
     if &*page.kind == "start" {
         return Some(start(page, room, b, theme));
     }

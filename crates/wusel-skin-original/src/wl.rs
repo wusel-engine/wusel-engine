@@ -214,7 +214,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         (s.x - out, s.y - 2.0, s.w + 2.0 * out, s.h + out + 2.0)
     } else {
         let w = (s.w * 0.94).min(theme.page_width);
-        (s.x + (s.w - w) / 2.0, s.y + s.h * 0.03, w, s.h * 0.94)
+        // (all of its frame stands above the help)
+        let high = board::above_the_help(page, room).screen.h;
+        (s.x + (s.w - w) / 2.0, s.y + high * 0.03, w, high * 0.94)
     };
     b.ornament(space().look("window"), x, y, w, h);
     let words = board::wide(&page.title, Role::Title, theme).min(w - 4.0 * THICK);
