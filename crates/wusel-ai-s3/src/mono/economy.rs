@@ -348,6 +348,8 @@ impl Mind {
         let lacks_corn = || self.growth.is_short(s, Good::Crop);
         match kind {
             Brewery => c.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
+            // gold makes nobody stronger who has no soldiers
+            GoldMine | GemsMine | GoldMelt if c.finished[CoalMine] == 0 || c.finished[IronMine] == 0 => true,
             GoldMine | GemsMine => is_hungry(s),
             // new miners bring a meal along, so one more helps even where others are hungry
             CoalMine => c.all[kind] > 0 && c.offered(Good::Coal) >= ENOUGH_ORE,

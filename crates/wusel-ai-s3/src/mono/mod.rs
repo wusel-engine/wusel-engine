@@ -39,7 +39,7 @@
 //! | Decisions | in several ticks, so that none takes long |
 //! | Pioneers | carriers without work take land |
 //! | Mana | with the first weapons, and twice as much of it |
-//! | Attacks | as soon as there is a barrack, with most of the army, on towers close to the own land first, and on somebody at home only when the whole army is stronger |
+//! | Attacks | as soon as the first weapons have become soldiers, with most of the army, on towers close to the own land first, and on somebody at home only when the whole army is stronger |
 //! | Strength | the root of health times damage, for that is what adds up in a fight of many |
 //! | Raids | only on enemies who have no more soldiers than itself, as far as it knows, and without the cheat not on their own land |
 //! | Weapons | mostly swords or what the pikemen carry, whichever is worth more by the numbers of the match, and bows |
@@ -177,7 +177,7 @@ impl Mono {
 
     pub fn by_tribe() -> Self {
         let text = "Plays every tribe in its own way: Legion with the Romans, Hothead with the Egyptians, Unyielding \
-                    with the Asians and Skirmisher with the Amazons.";
+                    with the Asians and Skirmisher with the Amazons. Weaker than JSettlers on the same level.";
         Self { about: about(BY_TRIBE, "monoSettlers", text), character: None }
     }
 

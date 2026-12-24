@@ -150,7 +150,8 @@ const STRIKES: Strikes = Strikes { ratio: 150, range: 100, retreat: 100, depth: 
 pub const STANDARD: Character = Character {
     id: "standard",
     name: "Standard",
-    text: "Builds, guards and attacks without any special habits. Made for all tribes alike.",
+    text: "Builds, guards and attacks without any special habits. Made for all tribes alike. \
+           Weaker than JSettlers on the same level.",
     habits: &[],
     campaigns: CAMPAIGNS,
     strikes: STRIKES,
@@ -164,7 +165,8 @@ pub const GENERAL: Character = Character {
     id: "general",
     name: "General",
     text: "Leads its soldiers in formation, attacks from two sides and spreads its guards over its towers. Made \
-           for all tribes alike.",
+           for all tribes alike. \
+           Weaker than JSettlers on the same level.",
     habits: &[Habit::Pincer, Habit::Formation, Habit::EveryOtherTower, Habit::GuardByThreat],
     campaigns: Campaigns { ratio: 120, abort: 120, army: 120, ..CAMPAIGNS },
     strikes: Strikes { range: 40, ..STRIKES },
@@ -175,7 +177,8 @@ pub const HOTHEAD: Character = Character {
     id: "hothead",
     name: "Hothead",
     text: "Made for the Egyptians. Has soldiers early, attacks with everybody as soon as it is a little stronger, \
-           and steals.",
+           and steals. \
+           Weaker than JSettlers on the same level.",
     habits: &[Habit::EarlyArmy, Habit::FrontGarrison, Habit::Thieves],
     campaigns: Campaigns { ratio: 120, abort: 120, army: 100, commit: 100, fewest: 3, ..CAMPAIGNS },
     strikes: Strikes { ratio: 120, range: 120, spares_wounded: false, ..STRIKES },
@@ -186,7 +189,8 @@ pub const UNYIELDING: Character = Character {
     id: "unyielding",
     name: "Unyielding",
     text: "Made for the Asians. Hardly ever gives up an attack, and nobody knows which of its towers its soldiers \
-           guard.",
+           guard. \
+           Weaker than JSettlers on the same level.",
     habits: &[Habit::RotatingTowers, Habit::GuardByThreat, Habit::Summoner],
     campaigns: Campaigns { ratio: 140, abort: 50, army: 140, ..CAMPAIGNS },
     strikes: Strikes { retreat: 50, ..STRIKES },
@@ -196,7 +200,8 @@ pub const UNYIELDING: Character = Character {
 pub const LEGION: Character = Character {
     id: "legion",
     name: "Legion",
-    text: "Made for the Romans. A strong economy with early gold, and attacks in waves, from two sides at once.",
+    text: "Made for the Romans. A strong economy with early gold, and attacks in waves, from two sides at once. \
+           Weaker than JSettlers on the same level.",
     habits: &[
         Habit::Waves,
         Habit::Pincer,
@@ -215,7 +220,8 @@ pub const LEGION: Character = Character {
 pub const SKIRMISHER: Character = Character {
     id: "skirmisher",
     name: "Skirmisher",
-    text: "Made for the Amazons. Plays safe at home, wears its enemies down with raids far away, and steals.",
+    text: "Made for the Amazons. Plays safe at home, wears its enemies down with raids far away, and steals. \
+           Weaker than JSettlers on the same level.",
     habits: &[
         Habit::Formation,
         Habit::FrontTowers,

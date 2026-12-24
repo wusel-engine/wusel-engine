@@ -17,7 +17,7 @@ use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::building::Building;
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Dir, Pos};
-use wusel_s3::kinds::{BuildingKind, SoldierClass};
+use wusel_s3::kinds::SoldierClass;
 use wusel_s3::movable::Movable;
 use wusel_s3::movable::units::Mode;
 
@@ -289,7 +289,7 @@ impl Mind {
         const MOST: usize = 6;
         let mut strikes = self.character.strikes;
         // while nobody comes for those who die they stay closer to home
-        if f.s.census.finished[BuildingKind::Barrack] == 0 {
+        if !f.has_recruits() {
             strikes.range /= 2;
         }
         let is_target = |g: &&Group| {

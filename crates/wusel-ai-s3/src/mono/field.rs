@@ -186,6 +186,11 @@ impl<'a> Field<'a> {
         groups
     }
 
+    /// Whoever dies is replaced: the first weapons have become soldiers. A barrack alone makes none.
+    pub fn has_recruits(&self) -> bool {
+        self.s.v.own().statistics.soldiers > 0
+    }
+
     pub fn is_home(&self, p: Pos) -> bool {
         self.s.v.reader().owner(p) == Some(self.s.v.me())
     }
