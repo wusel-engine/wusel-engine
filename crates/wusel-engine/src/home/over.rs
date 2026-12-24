@@ -5,15 +5,14 @@
 //! meanwhile, one with others in the network goes on.
 
 use super::{Act, Home, Prepared, window};
-use crate::session::Session;
 use crate::table::Seat;
-use crate::{Args, Running, options, signals};
+use crate::{Args, Running, options, session::Session, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 use winit::event::{ElementState, Touch, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use wusel_match::Match;
+use wusel_match::{GameId, Match};
 use wusel_menu::world::Chains;
 
 /// What somebody in the match wants to see.
@@ -130,6 +129,15 @@ fn unsay(r: &mut Running) {
     }
 }
 
+/// The game that is played, the first person's if there are several.
+fn game_of(r: &Running) -> Option<GameId> {
+    r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session)).and_then(first_game)
+}
+
+pub(super) fn first_game(s: &Session) -> Option<GameId> {
+    s.running().games().first().copied()
+}
+
 /// The chains of goods, for this player (counted from 1) and from this house, in this part of
 /// the window.
 pub(crate) fn chains(m: &Match, player: u8, house: Option<String>, part: Share) -> Goal {
@@ -191,7 +199,7 @@ pub(crate) fn look(r: &mut Running) {
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
             home.menu.world.may_give_up = givers;
-            home.over_match(goal);
+            home.over_match(goal, game_of(r));
             if let Some(o) = r.over.as_mut() {
                 if let Some(player) = o.asks {
                     home.ask_give_up(player);
@@ -335,10 +343,10 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let dt = (now - r.last_frame).as_secs_f32();
     r.last_frame = now;
     let [.., w, h] = theirs(r);
-    if let Some(t) = r.table.as_mut().filter(|t| t.session.is_multiplayer()) {
+    if let Some(t) = r.table.as_mut().filter(|t| t.session.is_shared()) {
         t.advance(dt * 1000.0);
     }
-    if r.scene.as_ref().is_some_and(|sc| sc.session.is_multiplayer()) {
+    if r.scene.as_ref().is_some_and(|sc| sc.session.is_shared()) {
         crate::advance_scene(r, dt * 1000.0);
         if crate::game_housekeeping(r, el) {
             r.over = None;

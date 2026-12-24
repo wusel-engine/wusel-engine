@@ -6,6 +6,7 @@ use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::{building, good, house, plant, settler};
 use crate::nature::Search;
+use crate::rules::Rules;
 use wusel_formats::gamedata::BuildingInfo;
 
 /// What a building in WORK_CHECK does next.
@@ -82,6 +83,34 @@ fn select_order(goods: &[u8], last: u8, orders: &mut [u8], enough: &[u8]) -> Opt
         }
     }
     None
+}
+
+/// Rounds of 14 ticks somebody rests after his work, besides one at its beginning and one at its
+/// end.
+pub(crate) fn rest_rounds(info: &BuildingInfo) -> u16 {
+    let least = if info.house_kind == house::MINE { 4 } else { 0 };
+    info.production_delay.max(least) as u16
+}
+
+/// Ticks from one piece of work to the next in a house whose people stay at home (a workshop, a
+/// mine that finds something, a ranch, a small temple), if nothing is ever missing. None: they go
+/// out for it.
+pub fn round_ticks(rules: &Rules, tribe: u8, btype: u16) -> Option<u32> {
+    let info = rules.data.buildings.get(usize::from(tribe))?.get(&btype.into())?;
+    let rest = 14 * (u32::from(rest_rounds(info)) + 2);
+    // (one tick to see that there is work, one to begin it)
+    let round = |list: &i32| Some(crate::job::list_ticks(rules, tribe, *list, info.door)? + rest + 2);
+    match info.house_kind {
+        // five times "fetch a log", then "burn"
+        house::WORKUP if btype == building::CHARCOALMAKER && info.anim_lists.len() >= 2 => {
+            Some(5 * round(&info.anim_lists[1])? + round(&info.anim_lists[0])?)
+        }
+        house::WORKUP | house::PRODUCTION | house::SMALLTEMPLE | house::ANIMALRANCH | house::MINE => {
+            let person = rules.data.settlers.get(usize::from(tribe))?.get(&info.inhabitant);
+            round(info.anim_lists.first().or(person.and_then(|s| s.anim_lists.get(1)))?)
+        }
+        _ => None,
+    }
 }
 
 impl Game {

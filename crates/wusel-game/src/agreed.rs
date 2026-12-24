@@ -40,7 +40,8 @@ pub struct Agreed {
     pub ground: u8,
     /// Allies may board each other's ferries.
     pub allied_ferries: bool,
-    /// A squad leader's bonus is for his whole group, whoever came first.
+    /// Everybody in a group with a squad leader fights better. (In the original only those who
+    /// joined before him: a box takes them row by row, so whoever stands below him does not.)
     pub leader_for_all: bool,
     /// Whose statistics a player sees before the end: 0 all, 1 those of his side, 2 his own.
     pub statistics: u8,

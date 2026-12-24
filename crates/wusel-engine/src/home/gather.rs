@@ -7,7 +7,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{releases, replay, savegame, settings, spmenu, updater, whatsnew};
+use crate::{dates, releases, replay, savegame, settings, spmenu, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -284,15 +284,6 @@ fn kept_preset(p: &Preset) -> options::Preset {
     own
 }
 
-/// How the page with the options begins.
-pub fn options_view() -> String {
-    let s = settings::get();
-    match s.options_view.as_str() {
-        "" if s.first_launch_done => "everything".into(),
-        view => view.into(),
-    }
-}
-
 /// All campaigns, but those of a game that cannot be played as it is.
 pub fn campaigns(language: Language) -> Vec<Campaign> {
     let mut all = wusel_catalog::campaigns::all(language);
@@ -362,12 +353,12 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
             let at = when(&path);
             let secs = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
             let name = savegame::display_name(&path);
-            all.push((at, Save { id: id(&path), auto: auto(&name), name, when: replay::date(secs as i64), network: true, ..Save::default() }));
+            all.push((at, Save { id: id(&path), auto: auto(&name), name, when: dates::moment(secs as i64), network: true, ..Save::default() }));
         }
     }
     for s in elsewhere {
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(s.updated_at.max(0) as u64);
-        let when = replay::date(s.updated_at);
+        let when = dates::moment(s.updated_at);
         all.push((at, Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, ..Save::default() }));
     }
     all.sort_by_key(|s| std::cmp::Reverse(s.0));
@@ -386,12 +377,18 @@ pub fn replays() -> Vec<Replay> {
         name: e.map.clone(),
         map: e.map,
         games: e.games,
-        when: replay::date(e.started),
+        when: dates::moment(e.started),
         seconds: e.seconds,
         network: e.multiplayer,
         players: e.players,
         kept: replay::is_kept(&e.path),
         needs: e.needs.map(|v| releases::needs(&v, true)),
+        parent: e.parent.map(|(began, at)| (if began > 0 { dates::moment(began) } else { String::new() }, at)),
+        still: match crate::secret::own().still(&e.path) {
+            crate::secret::Still::Over => Still::Over,
+            crate::secret::Still::Here => Still::Here,
+            crate::secret::Still::Left(_) => Still::Left,
+        },
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };
@@ -460,6 +457,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         modded: r.modded,
         watchable: r.watchable,
         running: false,
+        replay: r.replay,
         needs: r.other().map(|o| releases::needs(&o.release.version, false)),
     };
     to.rooms = b.rooms.iter().map(room).collect();
@@ -509,7 +507,7 @@ pub fn update() -> Update {
 pub fn news(update: &Update) -> Vec<News> {
     let next = if let Update::Ready(v) = update { Some(v.as_str()) } else { None };
     let tell = settings::changelog_on();
-    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: r.date };
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
     whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 

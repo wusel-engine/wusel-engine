@@ -24,7 +24,7 @@ fn kinds(world: &str) -> Vec<&'static str> {
     let some: &[&str] = match world {
         "room" => &["free", "people", "starts", "repeat", "modes"],
         "crowd" => &["free", "starts", "repeat", "result"],
-        "many" => &["options", "preset", "presets", "numbers"],
+        "many" => &["options", "advanced", "preset", "presets", "numbers"],
         _ => &KINDS,
     };
     KINDS.into_iter().filter(|k| *k != "mind" && some.contains(k)).collect()
@@ -123,15 +123,12 @@ fn giving_up_is_seen_at_once() {
             world.may_give_up = (1..=players).map(|n| (n, format!("Player {n}"))).collect();
             let mut d = Desk::new(skin, language, screen, world);
             d.show("options");
-            for view in 0..3 {
-                d.say("view", What::Choose(view));
-                d.wait(0.5);
-                let mut out = d.ui.problems();
-                if d.at("give-up:1").is_none() || !d.reads(word) {
-                    out.push("no way to give up".into());
-                }
-                wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}, {players} players, view {view}: {p}")));
+            d.wait(0.5);
+            let mut out = d.ui.problems();
+            if d.at("give-up:1").is_none() || !d.reads(word) {
+                out.push("no way to give up".into());
             }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}, {players} players: {p}")));
         }
     }
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
@@ -279,7 +276,7 @@ fn the_table_says_all_slots_and_ids() {
         }
     }
     // slots that no page has, except those that need a button or a search first
-    let asked = [("generator", "locks"), ("options", "story")];
+    let asked = [("generator", "locks")];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {
@@ -395,7 +392,7 @@ fn sheets() {
             "saves" | "minds" => &["delete", "copy", "rename"],
             "presets" => &["other", "filters"],
             "preset" => &["filter:group"],
-            "options" => &["category"],
+            "advanced" => &["category", "game"],
             _ => &[],
         };
         for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {

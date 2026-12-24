@@ -97,7 +97,8 @@ impl Session {
 
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
-            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Local { .. } => None,
+            Session::Replay(v) => v.room.as_mut().map(|r| r.link()),
             Session::Host(h) => Some(&mut h.transport),
             Session::Guest(g) => Some(&mut g.transport),
         }
@@ -136,7 +137,7 @@ impl Session {
     pub fn running(&self) -> &Match {
         match self {
             Session::Local { game, .. } => game,
-            Session::Replay(v) => &v.sim.game,
+            Session::Replay(v) => v.game(),
             Session::Host(h) => &h.game,
             Session::Guest(g) => g.game.as_ref().expect("guest has a game"),
         }
@@ -146,7 +147,7 @@ impl Session {
     pub fn running_mut(&mut self) -> Option<&mut Match> {
         match self {
             Session::Local { game, .. } => Some(game),
-            Session::Replay(v) => Some(&mut v.sim.game),
+            Session::Replay(v) => Some(v.game_mut()),
             Session::Host(h) => Some(&mut h.game),
             Session::Guest(g) => g.game.as_mut(),
         }
@@ -168,7 +169,7 @@ impl Session {
     pub fn player(&self) -> u8 {
         match self {
             Session::Local { me, .. } => *me,
-            Session::Replay(v) => v.view.max(1),
+            Session::Replay(v) => v.view().max(1),
             Session::Host(h) => h.player,
             Session::Guest(g) => g.player,
         }
@@ -193,7 +194,7 @@ impl Session {
     pub fn local_players(&self) -> Vec<u8> {
         match self {
             Session::Local { me, .. } => vec![*me],
-            Session::Replay(v) => vec![v.view],
+            Session::Replay(v) => v.views.clone(),
             Session::Host(h) => h.players.clone(),
             Session::Guest(g) => g.players.clone(),
         }
@@ -244,10 +245,6 @@ impl Session {
     }
 
     fn go_on(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
-        // (whoever watches counts the time at the speed they chose)
-        if !self.is_replay() {
-            *acc += ms.min(1000.0);
-        }
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
@@ -255,6 +252,10 @@ impl Session {
         let Some(running) = self.running_mut() else { return };
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;
+        // (whoever watches has a speed of their own)
+        if !matches!(self, Session::Replay(_)) {
+            *acc += ms.min(1000.0);
+        }
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
             Session::Local { game, pending, crew, .. } => {
@@ -368,7 +369,7 @@ impl Session {
     /// One-line network status for the window title.
     pub fn status(&mut self) -> String {
         match self {
-            Session::Replay(v) if v.is_live() => format!(" — spectating, desyncs {}{}", v.desyncs(), if v.ended { ", ended" } else { "" }),
+            Session::Replay(v) if v.is_live() => format!(" — spectating, desyncs {}{}", v.desyncs(), if v.ended() { ", ended" } else { "" }),
             Session::Local { .. } | Session::Replay(_) => String::new(),
             Session::Host(h) => {
                 let lagging = h.lagging();
@@ -439,8 +440,22 @@ impl Session {
         }
     }
 
+    /// The number of the network match.
+    pub fn token(&self) -> Option<u64> {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Host(h) => Some(h.token),
+            Session::Guest(g) => g.roster.as_ref().map(|r| r.token),
+        }
+    }
+
     pub fn is_multiplayer(&self) -> bool {
         !matches!(self, Session::Local { .. } | Session::Replay(_))
+    }
+
+    /// Others are there, and it goes on while this machine does something else.
+    pub fn is_shared(&self) -> bool {
+        self.is_multiplayer() || matches!(self, Session::Replay(v) if v.room.is_some())
     }
 
     pub fn is_replay(&self) -> bool {
@@ -470,6 +485,9 @@ impl Session {
 
     /// Chat line from us to everybody, or a cheat of the original where the match allows them.
     pub fn say(&mut self, text: &str) {
+        if let Session::Replay(v) = self {
+            return v.room.iter_mut().for_each(|r| r.say(text));
+        }
         let (me, m) = (self.player(), self.running());
         match m.cheats().read(m.game_of(me), me, text) {
             Said::Cheat(trick) => return self.command(me, Order::Cheat(trick)),
@@ -492,7 +510,7 @@ impl Session {
             Session::Local { game, me, .. } => {
                 game.game_of(*me) == GameId::S4 && game.s4().is_some_and(|g| !g.script.setup.tutorial)
             }
-            Session::Replay(_) => false,
+            Session::Replay(v) => v.room.as_ref().is_some_and(|r| r.may_chat()),
             Session::Host(h) => h.transport.chat_allowed(),
             Session::Guest(g) => g.transport.chat_allowed(),
         }
@@ -502,7 +520,7 @@ impl Session {
     pub fn chat(&self) -> &[(String, String)] {
         match self {
             Session::Local { chat, .. } => chat,
-            Session::Replay(_) => &[],
+            Session::Replay(v) => v.room.as_ref().map_or(&[], |r| r.chat()),
             Session::Host(h) => &h.chat,
             Session::Guest(g) => &g.chat,
         }
@@ -543,7 +561,7 @@ impl Session {
         }
         match self {
             Session::Local { .. } => crate::savegame::trouble(),
-            Session::Replay(_) => None,
+            Session::Replay(v) => v.banner(),
             Session::Host(h) => {
                 let w = h.waiting_for();
                 // short hiccups are normal; only say something after a second
