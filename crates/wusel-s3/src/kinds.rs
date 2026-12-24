@@ -517,15 +517,16 @@ impl MovableKind {
 
     /// Time for one step, in milliseconds.
     pub fn step_time(self) -> u32 {
-        // measured in the original: 7, 8, 9 and 11 beats of 64 ms, here in
-        // whole slices of time
+        // measured in the original: 7, 8, 9, 11 and (machines) 12 beats of
+        // 64 ms, here in whole slices of time
         match self.arm() {
             // (those of the peoples from The Settlers IV like pikemen, or a little slower)
             Some(_) if self.is_backpack_catapultist() => 600,
             Some(Arm::Swordsman) => 450,
             Some(Arm::Pikeman) => 525,
             Some(Arm::Bowman) => 575,
-            None if self == Self::Mage || self.is_machine() => 700,
+            None if self == Self::Mage => 700,
+            None if self.is_machine() => 775,
             None => 575,
         }
     }
@@ -848,7 +849,8 @@ mod tests {
     #[test]
     fn kinds_match_the_file_readers() {
         use wusel_formats_s3::contents;
-        for k in contents::Good::ALL.iter().filter(|k| k.name() != "NO_MATERIAL") {
+        let own = |k: &&contents::Good| k.name() != "NO_MATERIAL" && !contents::Good::GUESTS.contains(k);
+        for k in contents::Good::ALL.iter().filter(own) {
             assert!(Good::from_name(k.name()).is_some(), "{}", k.name());
         }
         for k in contents::Settler::ALL {

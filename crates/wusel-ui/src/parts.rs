@@ -53,9 +53,9 @@ pub fn option(it: &Item, th: &Theme, m: &Measures, n: usize) -> Rect {
     Rect::new(x, b.y + pad, to - x, b.h - 2.0 * pad)
 }
 
-pub fn switch(it: &Item, m: &Measures) -> Rect {
+pub fn switch(it: &Item, th: &Theme, m: &Measures) -> Rect {
     let r = it.inner();
-    let (w, h) = (m.px(84.0).min(r.w), m.px(44.0).min(r.h));
+    let (w, h) = (m.px(th.switch.w).min(r.w), m.px(th.switch.h).min(r.h));
     // at the right end, under those of the other rows
     r.anchor(w, h, 1.0, 0.5).snapped()
 }

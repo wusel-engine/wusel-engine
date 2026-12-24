@@ -29,6 +29,7 @@ pub mod mil_view;
 pub mod minimap;
 pub mod lan;
 pub mod mapsearch;
+pub mod memory;
 pub mod online;
 pub mod platform;
 pub mod input;
@@ -860,6 +861,8 @@ pub struct Running {
     pub drag: Option<(f64, f64)>,
     pub cursor: (f64, f64),
     pub last_frame: std::time::Instant,
+    /// Nothing of the window is seen: it is covered, or on another desktop.
+    unseen: bool,
     /// Frame-time log (fps.rs).
     pub fps: fps::FrameStats,
     pub last_title: std::time::Instant,
@@ -1060,6 +1063,7 @@ impl App {
             drag: None,
             cursor: (0.0, 0.0),
             last_frame: std::time::Instant::now(),
+            unseen: false,
             fps: fps::FrameStats::new(),
             last_title: std::time::Instant::now(),
             building: None,
@@ -1596,10 +1600,11 @@ impl ApplicationHandler for App {
         let Some(r) = self.run.as_mut() else { return };
         r.touch.pass();
         let now = std::time::Instant::now();
+        let mut sleep = std::time::Duration::from_millis(50);
         if r.leaving.is_some() {
             home::leave::idle(r, el);
             sync_ime(r);
-            return el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + std::time::Duration::from_millis(50)));
+            return el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + sleep));
         }
         // the platform's turn: launcher, online services, switching games
         match platform::get().frame(r, el) {
@@ -1634,8 +1639,8 @@ impl ApplicationHandler for App {
             game_housekeeping(r, el);
         } else if r.home.is_some() {
             // (out of sight and with nobody waiting the pages stand still)
-            if now - r.last_frame > std::time::Duration::from_millis(100) && !is_away(r) {
-                home::window::advance(r, &self.args, el);
+            if !is_away(r) {
+                sleep = home::window::idle(r, &self.args, el);
             }
         } else if let Some(menu) = r.menu.as_mut() {
             update_question(menu);
@@ -1657,8 +1662,10 @@ impl ApplicationHandler for App {
             sync_ime(r);
             update_cursor(r);
         }
-        let pause = if self.run.as_ref().is_some_and(is_away) { 1000 } else { 50 };
-        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + std::time::Duration::from_millis(pause)));
+        if self.run.as_ref().is_some_and(is_away) {
+            sleep = std::time::Duration::from_secs(1);
+        }
+        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + sleep));
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
@@ -1708,6 +1715,7 @@ impl ApplicationHandler for App {
                 WindowEvent::Touch(_) => r.mode.touch(),
                 WindowEvent::CursorLeft { .. } => r.pointer_in = false,
                 WindowEvent::Focused(f) => r.focused = *f,
+                WindowEvent::Occluded(o) => r.unseen = *o,
                 _ => {}
             }
         }
@@ -2373,6 +2381,7 @@ fn until_loaded(mut draw: impl FnMut() -> bool) {
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
+    memory::begin();
     env_logger::Builder::from_env(
         env_logger::Env::default()
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),

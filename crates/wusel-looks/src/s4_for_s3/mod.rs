@@ -121,8 +121,12 @@ impl S4Look {
         }
     }
 
-    /// The buildings stand as they do in Settlers IV, their picture's origin on their point.
-    pub fn at_home(self, plans: PlansOf) -> Self {
+    /// The buildings stand as they do in Settlers IV, their picture's origin on their point, and
+    /// the tribe's own fighters are in the place of the pikemen.
+    pub fn at_home(mut self, plans: PlansOf) -> Self {
+        for kind in [Settler::PikemanL1, Settler::PikemanL2, Settler::PikemanL3] {
+            self.figures[kind as usize] = None;
+        }
         Self { plans: Some(plans), ..self }
     }
 
@@ -289,6 +293,10 @@ impl Look for S4Look {
 
     fn stack(&self, good: Good, count: u8, out: &mut Parts) -> bool {
         self.draw_stack(good, count, out).is_some()
+    }
+
+    fn icon(&self, good: Good, size: u32, pressed: bool, out: &mut Parts) -> bool {
+        self.draw_icon(good, size, pressed, out).is_some()
     }
 
     fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {

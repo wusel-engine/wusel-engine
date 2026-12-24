@@ -27,6 +27,9 @@
 
 pub mod people;
 mod people_table;
+pub mod sheet;
+pub mod small;
+mod small_table;
 mod table;
 
 use std::sync::OnceLock;

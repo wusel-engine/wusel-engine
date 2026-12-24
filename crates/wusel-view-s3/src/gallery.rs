@@ -10,7 +10,7 @@ use wusel_formats_s3::{
 };
 use crate::{
     SceneData, from_map,
-    look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase, manner},
+    look::{Crop, CropPhase, EffectInfo, Miracle, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase, manner},
     scene::*,
 };
 
@@ -288,7 +288,8 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
         let id = put(scene, 4 + i * 3, 48, Settler::SwordsmanL1, people);
         let s = &mut scene.settlers[id];
         (s.selected, s.health) = (true, i as f32 / 7.0);
-        s.spells = Spell::ALL[..i.min(7)].to_vec();
+        // (the last one has those that only guests have)
+        s.spells = if i == 7 { Spell::ALL[7..].to_vec() } else { Spell::ALL[..i].to_vec() };
         let (x, y) = point(32 + i * 3, 48);
         scene.marks.move_targets.push((x, y, i as f32 / 8.0));
         let (from, to) = (point(4, 60), point(28, 60));
@@ -297,6 +298,7 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
         scene.shots.push(ShotView { from, to, kind, direction: Direction::East, progress });
         let effects = [
             EffectInfo::Collapse,
+            EffectInfo::Dying { kind: Settler::PikemanL1, people, direction: Direction::SouthWest },
             EffectInfo::Ghost,
             EffectInfo::Smoke { fire: false },
             EffectInfo::Smoke { fire: true },
@@ -306,12 +308,23 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
             scene.effects.push(EffectView { x, y, what, progress, player: 1 });
         }
     }
+    for (n, miracle) in Miracle::ALL.into_iter().filter(|m| m.panel() == 3).enumerate() {
+        for i in 0..10 {
+            let (x, y) = point(4 + i * 7, 88 + n * 9);
+            let what = EffectInfo::Miracle(miracle);
+            scene.effects.push(EffectView { x, y, what, progress: (i as f32 + 0.5) / 10.0, player: 1 });
+        }
+    }
+    for i in 0..8 {
+        let (x, y) = point(78 + i * 6, 106);
+        scene.effects.push(EffectView { x, y, what: EffectInfo::Blow, progress: (i as f32 + 0.5) / 8.0, player: 1 });
+    }
     let posts = [(0, 10), (6, 10), (0, 6), (6, 6)];
     scene.marks.site_posts = posts.map(|(a, b)| point(a, b)).to_vec();
     scene.marks.site_signs.push(point(3, 8));
     let (x, y) = point(74, 24);
     scene.marks.go_to = Some((x, y, 0.2));
-    scene.land.owner = (0..200 * 160)
+    scene.land.owner = (0..200 * 200)
         .map(|i| if (i % 200) as i32 - i / 200 / 2 < 60 { 0 } else { 3 })
         .collect();
     let (x, y) = point(38, 34);

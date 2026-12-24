@@ -9,7 +9,12 @@
 //! assert_eq!(t.looks[wusel_ui::theme::Plate::Button as usize].fill, [0x20, 0x30, 0x40, 255]);
 //! ```
 
-use crate::draw::{CLEAR, Color, WHITE};
+use crate::{
+    draw::{CLEAR, Color, WHITE},
+    geom::Sides,
+    node::Node,
+};
+use wusel_input::draw::Image;
 
 /// What a text is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -121,6 +126,77 @@ pub struct TextLook {
     pub drop: f32,
     pub drop_color: Color,
     pub even_digits: bool,
+    /// How they are made: one of `Theme::letters`, or empty.
+    pub letters: String,
+}
+
+/// How letters are made: cut into stone, gilded, burnt into wood. For names
+/// and titles in the colour their box gives them; small text stays plain.
+/// Sizes in units. In a file: `letters.gilded.top = fff0b0` and
+/// `text.title.letters = gilded` or `button.letters_focus = gilded`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Letters {
+    pub name: String,
+    /// Instead of the colour the box gives.
+    pub ink: Option<Color>,
+    /// Metal: from this colour at the top of a line to `ink` in the `middle`
+    /// (0 to 1) and on to this one at the bottom.
+    pub top: Option<Color>,
+    pub bottom: Option<Color>,
+    pub middle: f32,
+    /// An edge inside them, so wide: this colour at the upper left and that one
+    /// at the lower right. Dark and nothing: cut in. Light and dark: raised.
+    pub bevel: f32,
+    pub upper: Color,
+    pub lower: Color,
+    /// The rim of what they are cut into, outside at the lower right.
+    pub lip: f32,
+    pub lip_color: Color,
+    /// A soft ground around them.
+    pub halo: f32,
+    pub halo_color: Color,
+    /// Smaller text is plain.
+    pub least: f32,
+}
+
+impl Default for Letters {
+    fn default() -> Self {
+        Letters {
+            name: String::new(),
+            ink: None,
+            top: None,
+            bottom: None,
+            middle: 0.5,
+            bevel: 0.0,
+            upper: CLEAR,
+            lower: CLEAR,
+            lip: 0.0,
+            lip_color: CLEAR,
+            halo: 0.0,
+            halo_color: CLEAR,
+            least: 26.0,
+        }
+    }
+}
+
+/// Another picture over that of a frame, with the same edges.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub picture: String,
+    pub tint: Color,
+    /// It has the colour of the entry (`Node::paint`) instead, if that has one.
+    pub paint: bool,
+    /// It is light: added to what is there.
+    pub light: bool,
+    /// When it is there: empty: always, `focus`, `chosen`, `rest` (without the
+    /// focus).
+    pub when: String,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Layer { picture: String::new(), tint: WHITE, paint: false, light: false, when: String::new() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +234,120 @@ pub struct Look {
     pub picture_down: String,
     pub edge: f32,
     pub edge_scale: f32,
+    /// Four different ones instead of `edge`: left, top, right, bottom.
+    pub edges: Option<Sides>,
+    /// Between them it is not stretched but keeps its size, along `x`, `y` or
+    /// `both`: cut off if there is less room, repeated if there is more. Where
+    /// it begins depends on the entry, so that neighbours do not look alike.
+    pub repeat: String,
+    /// There are so many of each picture, called `<name>.1`, `<name>.2` …;
+    /// which one it is depends on the entry (in a list on its number).
+    pub variants: f32,
+    pub over: [Layer; 2],
+    /// In the evening the pictures are multiplied with this, and the texts have
+    /// these colours.
+    pub evening: Option<Color>,
+    pub ink_evening: Option<Color>,
+    pub note_evening: Option<Color>,
+    /// How names in it are made, see [`Letters`]; the same with the focus,
+    /// chosen, and pressed (empty: as without).
+    pub letters: String,
+    pub letters_focus: String,
+    pub letters_chosen: String,
+    pub letters_down: String,
+}
+
+/// A picture that goes with whoever moves the focus: a settler, a lantern.
+/// Sizes in units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    /// `frames` pictures side by side, a row for each heading (the first to
+    /// the right, then clockwise). A picture `<name>.seat` of the same kind lies
+    /// over it in the person's colour. Empty: there is none.
+    pub picture: String,
+    pub frames: f32,
+    pub rows: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Light around it, added to what is there, and how wide.
+    pub glow: String,
+    pub glow_w: f32,
+    /// Where it hangs beside an entry: `left`, `right`, `above`, `below`, so
+    /// far away. On a scene it stands where the place says (`stand`) and walks
+    /// along the roads; what has no such place has it at this side, or with
+    /// `none` it stays where it was.
+    pub side: String,
+    pub gap: f32,
+    /// It is there after so many seconds at most, and no faster than this.
+    pub seconds: f32,
+    pub speed: f32,
+    /// With more people than this there is only one: of whoever moved last.
+    pub people: f32,
+    /// Its frames are no steps but how far it swings: all to the left, straight
+    /// in the middle, all to the right.
+    pub swings: bool,
+}
+
+/// With several people each has a small token with their colour and number at
+/// what they are on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    /// White where the person's colour shall be. A picture `<name>.rim` lies
+    /// over it as it is. Empty: a disc.
+    pub picture: String,
+    pub w: f32,
+    pub h: f32,
+    /// How much of it stands above the entry, 0 to 1. With 1 it stands on its
+    /// upper edge and a second row on the first; else the second row is at the
+    /// lower edge.
+    pub rise: f32,
+    /// Where the row is: 0 at the left end, 1 at the right end.
+    pub along: f32,
+    /// At most so many in a row. The last of two rows is a number if there are
+    /// still more people.
+    pub row: f32,
+    /// The middle of the number in the token, from 0 to 1.
+    pub number_x: f32,
+    pub number_y: f32,
+    /// A ring in their colours, too, around what up to three people are on.
+    pub rings: bool,
+}
+
+impl Default for Token {
+    fn default() -> Self {
+        Token { picture: String::new(), w: 34.0, h: 34.0, rise: 0.62, along: 1.0, row: 6.0, number_x: 0.5, number_y: 0.5, rings: true }
+    }
+}
+
+impl Default for Marker {
+    fn default() -> Self {
+        Marker {
+            picture: String::new(),
+            frames: 1.0,
+            rows: 1.0,
+            w: 64.0,
+            h: 64.0,
+            glow: String::new(),
+            glow_w: 400.0,
+            side: "none".into(),
+            gap: 8.0,
+            seconds: 0.6,
+            speed: 900.0,
+            people: 4.0,
+            swings: false,
+        }
+    }
+}
+
+/// A lever or whatever else a skin has for switches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Switch {
+    /// `frames` pictures side by side, from off to on. Empty: `Groove`, `Level`
+    /// and `Knob` make one.
+    pub picture: String,
+    pub frames: f32,
+    pub w: f32,
+    pub h: f32,
 }
 
 /// What changes about a box in a state; `None`: nothing.
@@ -188,6 +378,11 @@ pub struct Theme {
     pub texts: [TextLook; 6],
     /// By `Plate`.
     pub looks: [Look; PLATE_COUNT],
+    /// More boxes, for `Node::look`. In a file: `look.sign = button` begins as
+    /// that plate, `look.sign.picture = …`.
+    pub named: Vec<(String, Look)>,
+    /// Ways to make letters, for `TextLook::letters` and `Look::letters`.
+    pub letters: Vec<Letters>,
     /// Where somebody is.
     pub focus: Tint,
     /// What is chosen.
@@ -206,6 +401,13 @@ pub struct Theme {
     pub ring_color: Color,
     /// A thin line on both sides of the ring, to be seen on every ground.
     pub ring_edge: Color,
+    /// A frame picture instead of the line, `ring_gap` around the focused
+    /// thing: its edges in its own pixels, and units per pixel. A picture
+    /// `<name>.seat` lies over it in the person's colour; without one it has
+    /// that colour itself if there are several people.
+    pub ring_picture: String,
+    pub ring_edges: Option<Sides>,
+    pub ring_scale: f32,
     /// The focused thing moves up by this.
     pub lift: f32,
     /// The colour of each person, and of text on it.
@@ -215,6 +417,12 @@ pub struct Theme {
     /// (`sign.check`), in their own colours; those that are missing are drawn
     /// in the colour of the text.
     pub signs: String,
+    pub marker: Marker,
+    pub token: Token,
+    pub switch: Switch,
+    /// Size of what moves on a slider.
+    pub knob_w: f32,
+    pub knob_h: f32,
     /// The picture behind pages. Empty: the application's own, such as a
     /// running match.
     pub backdrop: String,
@@ -250,6 +458,8 @@ pub enum Field<'a> {
     Num(&'a mut f32),
     Color(&'a mut Color),
     Maybe(&'a mut Option<Color>),
+    /// `left top right bottom`, one number for all, or `none`.
+    Edges(&'a mut Option<Sides>),
     Word(&'a mut String),
     Flag(&'a mut bool),
 }
@@ -281,6 +491,17 @@ impl Default for Look {
             picture_down: String::new(),
             edge: 0.0,
             edge_scale: 1.0,
+            edges: None,
+            repeat: String::new(),
+            variants: 0.0,
+            over: [Layer::default(), Layer::default()],
+            evening: None,
+            ink_evening: None,
+            note_evening: None,
+            letters: String::new(),
+            letters_focus: String::new(),
+            letters_chosen: String::new(),
+            letters_down: String::new(),
         }
     }
 }
@@ -299,6 +520,7 @@ impl Default for TextLook {
             drop: 0.0,
             drop_color: CLEAR,
             even_digits: false,
+            letters: String::new(),
         }
     }
 }
@@ -353,6 +575,8 @@ impl Default for Theme {
                 TextLook { even_digits: true, ..TextLook::default() },
             ],
             looks,
+            named: Vec::new(),
+            letters: Vec::new(),
             focus: Tint { fill: Some([0xf8, 0xb9, 0x2c, 255]), ink: Some(INK), note: Some(INK), line_color: None },
             chosen: Tint { fill: Some(INK), ink: Some(PAPER), note: Some(PAPER), line_color: None },
             down: Tint { fill: Some([0xd9, 0x98, 0x10, 255]), ink: Some(INK), note: Some(INK), line_color: None },
@@ -364,10 +588,18 @@ impl Default for Theme {
             ring_gap: 2.0,
             ring_color: WHITE,
             ring_edge: [0x24, 0x1c, 0x14, 200],
+            ring_picture: String::new(),
+            ring_edges: None,
+            ring_scale: 1.0,
             lift: 0.0,
             seats: SEATS,
             seat_inks: std::array::from_fn(|i| ink_on(SEATS[i])),
             signs: "sign".into(),
+            marker: Marker::default(),
+            token: Token::default(),
+            switch: Switch { picture: String::new(), frames: 2.0, w: 84.0, h: 44.0 },
+            knob_w: 38.0,
+            knob_h: 38.0,
             backdrop: String::new(),
             veil: CLEAR,
             go: "slide".into(),
@@ -430,9 +662,80 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// How well this ink can be read on a picture: on its darkest and on its
+/// lightest tenth, whichever is worse. `rim`: pixels at the edges where nothing
+/// is written. For the tests of a skin: 4.5 is enough for small text, 3 for
+/// letters from 32 units on.
+pub fn legible(ink: Color, on: &Image, rim: Sides) -> f32 {
+    let (x0, x1) = (rim.left as u32, on.w.saturating_sub(rim.right as u32));
+    let (y0, y1) = (rim.top as u32, on.h.saturating_sub(rim.bottom as u32));
+    let mut all: Vec<Color> = (y0..y1).flat_map(|y| (x0..x1).map(move |x| ((y * on.w + x) * 4) as usize)).filter_map(|i| on.rgba.get(i..i + 4)?.try_into().ok()).collect();
+    all.retain(|c| c[3] > 200);
+    all.sort_by_key(|c| c[0] as u32 * 2126 + c[1] as u32 * 7152 + c[2] as u32 * 722);
+    let tenth = all.len().div_ceil(10);
+    let mean = |some: &[Color]| std::array::from_fn(|i| if i == 3 { 255 } else { (some.iter().map(|c| c[i] as u32).sum::<u32>() / some.len().max(1) as u32) as u8 });
+    contrast(ink, mean(&all[..tenth])).min(contrast(ink, mean(&all[all.len() - tenth..])))
+}
+
+impl Look {
+    fn fields(&mut self, g: &mut dyn FnMut(&str, Field)) {
+        use Field as F;
+        g("fill", F::Color(&mut self.fill));
+        g("fill2", F::Color(&mut self.fill2));
+        g("ink", F::Color(&mut self.ink));
+        g("note", F::Color(&mut self.note));
+        g("line", F::Num(&mut self.line));
+        g("line_color", F::Color(&mut self.line_color));
+        g("radius", F::Num(&mut self.radius));
+        g("depth", F::Num(&mut self.depth));
+        g("depth_color", F::Color(&mut self.depth_color));
+        g("shadow", F::Num(&mut self.shadow));
+        g("shadow_color", F::Color(&mut self.shadow_color));
+        g("soft", F::Num(&mut self.soft));
+        g("billow", F::Num(&mut self.billow));
+        g("pad_x", F::Num(&mut self.pad_x));
+        g("pad_y", F::Num(&mut self.pad_y));
+        g("picture", F::Word(&mut self.picture));
+        g("picture_focus", F::Word(&mut self.picture_focus));
+        g("picture_chosen", F::Word(&mut self.picture_chosen));
+        g("picture_down", F::Word(&mut self.picture_down));
+        g("edge", F::Num(&mut self.edge));
+        g("edge_scale", F::Num(&mut self.edge_scale));
+        g("edges", F::Edges(&mut self.edges));
+        g("repeat", F::Word(&mut self.repeat));
+        g("variants", F::Num(&mut self.variants));
+        for (n, l) in self.over.iter_mut().enumerate() {
+            let n = n + 1;
+            g(&format!("over{n}"), F::Word(&mut l.picture));
+            g(&format!("over{n}_tint"), F::Color(&mut l.tint));
+            g(&format!("over{n}_paint"), F::Flag(&mut l.paint));
+            g(&format!("over{n}_light"), F::Flag(&mut l.light));
+            g(&format!("over{n}_when"), F::Word(&mut l.when));
+        }
+        g("evening", F::Maybe(&mut self.evening));
+        g("ink_evening", F::Maybe(&mut self.ink_evening));
+        g("note_evening", F::Maybe(&mut self.note_evening));
+        g("letters", F::Word(&mut self.letters));
+        g("letters_focus", F::Word(&mut self.letters_focus));
+        g("letters_chosen", F::Word(&mut self.letters_chosen));
+        g("letters_down", F::Word(&mut self.letters_down));
+    }
+}
+
 impl Theme {
     pub fn look(&self, s: Plate) -> &Look {
         &self.looks[s as usize]
+    }
+
+    /// The box a node stands in, if it has one.
+    pub fn box_of(&self, n: &Node) -> Option<&Look> {
+        let named = n.look.as_ref().and_then(|name| self.named.iter().find(|l| *l.0 == **name));
+        named.map(|l| &l.1).or_else(|| n.plate.map(|p| self.look(p)))
+    }
+
+    /// The number of a way to make letters.
+    pub fn letters_named(&self, name: &str) -> Option<usize> {
+        if name.is_empty() { None } else { self.letters.iter().position(|l| l.name == name) }
     }
 
     /// Every value with its name in the file.
@@ -453,31 +756,29 @@ impl Theme {
             g("drop", F::Num(&mut t.drop));
             g("drop_color", F::Color(&mut t.drop_color));
             g("even_digits", F::Flag(&mut t.even_digits));
+            g("letters", F::Word(&mut t.letters));
+        }
+        for l in &mut self.letters {
+            let name = l.name.clone();
+            let mut g = |k: &str, v: Field| f(&format!("letters.{name}.{k}"), v);
+            g("ink", F::Maybe(&mut l.ink));
+            g("top", F::Maybe(&mut l.top));
+            g("bottom", F::Maybe(&mut l.bottom));
+            g("middle", F::Num(&mut l.middle));
+            g("bevel", F::Num(&mut l.bevel));
+            g("upper", F::Color(&mut l.upper));
+            g("lower", F::Color(&mut l.lower));
+            g("lip", F::Num(&mut l.lip));
+            g("lip_color", F::Color(&mut l.lip_color));
+            g("halo", F::Num(&mut l.halo));
+            g("halo_color", F::Color(&mut l.halo_color));
+            g("least", F::Num(&mut l.least));
         }
         for (plate, n) in PLATES {
-            let l = &mut self.looks[plate as usize];
-            let mut g = |k: &str, v: Field| f(&format!("{n}.{k}"), v);
-            g("fill", F::Color(&mut l.fill));
-            g("fill2", F::Color(&mut l.fill2));
-            g("ink", F::Color(&mut l.ink));
-            g("note", F::Color(&mut l.note));
-            g("line", F::Num(&mut l.line));
-            g("line_color", F::Color(&mut l.line_color));
-            g("radius", F::Num(&mut l.radius));
-            g("depth", F::Num(&mut l.depth));
-            g("depth_color", F::Color(&mut l.depth_color));
-            g("shadow", F::Num(&mut l.shadow));
-            g("shadow_color", F::Color(&mut l.shadow_color));
-            g("soft", F::Num(&mut l.soft));
-            g("billow", F::Num(&mut l.billow));
-            g("pad_x", F::Num(&mut l.pad_x));
-            g("pad_y", F::Num(&mut l.pad_y));
-            g("picture", F::Word(&mut l.picture));
-            g("picture_focus", F::Word(&mut l.picture_focus));
-            g("picture_chosen", F::Word(&mut l.picture_chosen));
-            g("picture_down", F::Word(&mut l.picture_down));
-            g("edge", F::Num(&mut l.edge));
-            g("edge_scale", F::Num(&mut l.edge_scale));
+            self.looks[plate as usize].fields(&mut |k, v| f(&format!("{n}.{k}"), v));
+        }
+        for (n, l) in &mut self.named {
+            l.fields(&mut |k, v| f(&format!("look.{n}.{k}"), v));
         }
         for (n, t) in [("focus", &mut self.focus), ("chosen", &mut self.chosen), ("down", &mut self.down)] {
             f(&format!("{n}.fill"), F::Maybe(&mut t.fill));
@@ -493,6 +794,9 @@ impl Theme {
         f("ring_gap", F::Num(&mut self.ring_gap));
         f("ring_color", F::Color(&mut self.ring_color));
         f("ring_edge", F::Color(&mut self.ring_edge));
+        f("ring_picture", F::Word(&mut self.ring_picture));
+        f("ring_edges", F::Edges(&mut self.ring_edges));
+        f("ring_scale", F::Num(&mut self.ring_scale));
         f("lift", F::Num(&mut self.lift));
         for (i, c) in self.seats.iter_mut().enumerate() {
             f(&format!("seat.{}", i + 1), F::Color(c));
@@ -500,6 +804,42 @@ impl Theme {
         for (i, c) in self.seat_inks.iter_mut().enumerate() {
             f(&format!("seat_ink.{}", i + 1), F::Color(c));
         }
+        {
+            let m = &mut self.marker;
+            let mut g = |k: &str, v: Field| f(&format!("marker.{k}"), v);
+            g("picture", F::Word(&mut m.picture));
+            g("glow", F::Word(&mut m.glow));
+            g("frames", F::Num(&mut m.frames));
+            g("rows", F::Num(&mut m.rows));
+            g("w", F::Num(&mut m.w));
+            g("h", F::Num(&mut m.h));
+            g("glow_w", F::Num(&mut m.glow_w));
+            g("side", F::Word(&mut m.side));
+            g("gap", F::Num(&mut m.gap));
+            g("seconds", F::Num(&mut m.seconds));
+            g("speed", F::Num(&mut m.speed));
+            g("people", F::Num(&mut m.people));
+            g("swings", F::Flag(&mut m.swings));
+        }
+        {
+            let t = &mut self.token;
+            let mut g = |k: &str, v: Field| f(&format!("token.{k}"), v);
+            g("picture", F::Word(&mut t.picture));
+            g("w", F::Num(&mut t.w));
+            g("h", F::Num(&mut t.h));
+            g("rise", F::Num(&mut t.rise));
+            g("along", F::Num(&mut t.along));
+            g("row", F::Num(&mut t.row));
+            g("number_x", F::Num(&mut t.number_x));
+            g("number_y", F::Num(&mut t.number_y));
+            g("rings", F::Flag(&mut t.rings));
+        }
+        f("switch.picture", F::Word(&mut self.switch.picture));
+        f("switch.frames", F::Num(&mut self.switch.frames));
+        f("switch.w", F::Num(&mut self.switch.w));
+        f("switch.h", F::Num(&mut self.switch.h));
+        f("knob_w", F::Num(&mut self.knob_w));
+        f("knob_h", F::Num(&mut self.knob_h));
         f("signs", F::Word(&mut self.signs));
         f("backdrop", F::Word(&mut self.backdrop));
         f("veil", F::Color(&mut self.veil));
@@ -540,7 +880,38 @@ impl Theme {
         Ok(())
     }
 
+    /// What has a name of its own is there from the first line about it.
+    fn begin(&mut self, key: &str, value: &str) -> Result<bool, String> {
+        if let Some(k) = key.strip_prefix("look.") {
+            let plate = PLATES.iter().find(|p| p.1 == value);
+            let (name, whole) = match (plate, k.rsplit_once('.')) {
+                (Some(_), _) => (k, true),
+                (None, Some((name, _))) => (name, false),
+                (None, None) => return Err(format!("no such plate: {value}")),
+            };
+            let look = match plate {
+                Some(p) => self.look(p.0).clone(),
+                None => Look { fill: CLEAR, fill2: CLEAR, pad_x: 0.0, pad_y: 0.0, ..Look::default() },
+            };
+            match self.named.iter_mut().find(|l| l.0 == name) {
+                Some(l) if whole => l.1 = look,
+                Some(_) => {}
+                None => self.named.push((name.into(), look)),
+            }
+            return Ok(whole);
+        }
+        if let Some((name, _)) = key.strip_prefix("letters.").and_then(|k| k.rsplit_once('.'))
+            && self.letters_named(name).is_none()
+        {
+            self.letters.push(Letters { name: name.into(), ..Letters::default() });
+        }
+        Ok(false)
+    }
+
     fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        if self.begin(key, value)? {
+            return Ok(());
+        }
         let mut found = Err(format!("no such value: {key}"));
         let second = key.strip_suffix(".fill").map(|k| format!("{k}.fill2"));
         self.fields(&mut |k, field| {
@@ -556,6 +927,19 @@ impl Theme {
                     Some(())
                 }
                 Field::Maybe(v) => color(value).map(|x| *v = Some(x)),
+                Field::Edges(v) if value == "none" => {
+                    *v = None;
+                    Some(())
+                }
+                Field::Edges(v) => {
+                    let n: Vec<f32> = value.split_whitespace().map_while(|x| x.parse().ok()).filter(|x| (0.0..1e4).contains(x)).collect();
+                    match n[..] {
+                        [all] => Some(Sides::all(all)),
+                        [left, top, right, bottom] => Some(Sides { left, top, right, bottom }),
+                        _ => None,
+                    }
+                    .map(|x| *v = Some(x))
+                }
                 Field::Word(v) => {
                     *v = value.into();
                     Some(())
@@ -578,6 +962,7 @@ impl Theme {
                 Field::Num(v) => v.to_string(),
                 Field::Color(v) => hex(*v),
                 Field::Maybe(v) => v.map_or("none".into(), hex),
+                Field::Edges(v) => v.map_or("none".into(), |s| format!("{} {} {} {}", s.left, s.top, s.right, s.bottom)),
                 Field::Word(v) => v.clone(),
                 Field::Flag(v) => v.to_string(),
             };
@@ -592,7 +977,7 @@ fn hex(c: Color) -> String {
     if c[3] == 255 { s[..6].into() } else { s }
 }
 
-fn color(s: &str) -> Option<Color> {
+pub(crate) fn color(s: &str) -> Option<Color> {
     if !s.is_ascii() || (s.len() != 6 && s.len() != 8) {
         return None;
     }
@@ -613,6 +998,11 @@ mod tests {
         t.looks[3].picture = "wood".into();
         t.focus.fill = None;
         t.dim = [1, 2, 3, 4];
+        t.read("look.sign.board = button\nlook.sign.board.picture = plank # of oak\nlook.sign.board.edges = 40 12 41 60\nletters.cut.bevel = 2").unwrap();
+        t.read("look.chain.repeat = y\ntext.title.letters = cut\nbutton.over2_paint = true").unwrap();
+        assert_eq!((t.named[0].1.fill, t.named[1].1.fill), (t.look(Plate::Button).fill, CLEAR));
+        assert_eq!(t.named[0].1.edges, Some(Sides { left: 40.0, top: 12.0, right: 41.0, bottom: 60.0 }));
+        assert_eq!(t.letters_named(&t.texts[0].letters), Some(0));
         let mut back = Theme::default();
         back.read(&t.write()).unwrap();
         assert_eq!(back, t);
@@ -625,6 +1015,17 @@ mod tests {
         assert!(t.read("accent = red").unwrap_err().starts_with("line 1: not a value"));
         assert!(t.read("accent = ääääää").is_err());
         assert!(t.read("off").is_err());
+        assert!(t.read("look.x = nothing").is_err() && t.read("button.edges = 1 2").is_err() && t.read("letters.x.y = 1").is_err());
+    }
+
+    #[test]
+    fn a_text_on_a_picture_is_as_good_as_on_its_worst_tenth() {
+        // brown wood, a tenth of it nearly black, with a black rim
+        let of = |x: u32, y: u32| if x == 0 || y == 0 { [0, 0, 0, 255] } else if x <= 2 { [30, 20, 10, 255] } else { [200, 150, 90, 255] };
+        let wood = Image { w: 21, h: 11, rgba: (0..11).flat_map(|y| (0..21).flat_map(move |x| of(x, y))).collect() };
+        let (ink, rim) = ([20, 10, 0, 255], Sides { left: 1.0, top: 1.0, ..Sides::default() });
+        assert!(contrast(ink, [200, 150, 90, 255]) > 7.0 && legible(ink, &wood, rim) < 1.5);
+        assert!(legible(ink, &wood, Sides { left: 3.0, ..rim }) > 7.0);
     }
 
     #[test]
