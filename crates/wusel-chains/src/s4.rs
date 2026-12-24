@@ -56,17 +56,13 @@ fn vehicle_item(id: u8) -> Item {
 /// All about the houses of a tribe. `None`: the files have none for it.
 pub fn economy(rules: &Rules, tribe: u8) -> Option<Economy> {
     let table = rules.data.buildings.get(usize::from(tribe)).filter(|t| !t.is_empty())?;
-    let mut houses: Vec<House> = if tribe == DARK_TRIBE {
+    let houses: Vec<House> = if tribe == DARK_TRIBE {
         set::HOUSES.iter().map(|h| dark_house(h).tidy()).collect()
     } else {
         // (ports and shipyards have a type for every direction to the sea)
         let own = (1..TYPES).filter(|&t| building::canonical(t) == t);
         own.filter_map(|t| table.get(&t.into()).map(|info| Reader { rules, tribe, btype: t, info }.house().tidy())).collect()
     };
-    // Mines for what nobody of the tribe needs (sulfur for the Romans) are in the files, but not
-    // in the build menu.
-    let used: Vec<Item> = houses.iter().flat_map(|h| h.needs()).cloned().collect();
-    houses.retain(|h| h.ground != Ground::Mountain || h.makes().is_empty() || h.makes().iter().any(|m| used.contains(m)));
     let chains = layout::chains(&houses, &topics::of_s4);
     Some(Economy { houses, chains })
 }
