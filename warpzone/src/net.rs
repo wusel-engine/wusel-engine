@@ -330,7 +330,7 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
     let me = t.client.account();
     let id = me.as_ref().map(|a| a.id.to_string());
     let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, id.as_deref());
-    host.crew = saved.crew;
+    host.game.set_crew(saved.crew);
     if let Some(me) = me {
         host.name = me.username;
     }

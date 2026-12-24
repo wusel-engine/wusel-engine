@@ -37,7 +37,7 @@ jobs:
             perf report --comm crowd --no-inline -i $n.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.self
             perf report --comm crowd --no-inline -i $n.data --children -g none --percent-limit 0.7 --stdio 2>/dev/null | grep -v '^#' | grep -v '^$' > out/$n.all
           }
-          one s3 s3 250 1000 300 1024 &
+          one s3 s3 250 600 200 1536 &
           one s2 s2 250 1500 500 1024 &
           one s1 s1 250 1500 500 1024 &
           wait; ls -la out
