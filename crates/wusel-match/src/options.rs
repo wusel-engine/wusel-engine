@@ -14,7 +14,7 @@ use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
     CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
-    Options as S2Options, Pace, RankStrength, SeaAttack, Settings as S2Settings, Water,
+    FirstPace, Options as S2Options, Pace, RankStrength, SeaAttack, Settings as S2Settings, Water,
 };
 use wusel_s3::state::Options as S3Options;
 
@@ -77,6 +77,7 @@ pub fn of(m: &Match) -> Values {
 
 // The values of a choice, in the order of the table. The original comes first.
 const PACE: [Pace; 2] = [Pace::Original, Pace::Roots];
+const FIRST_PACE: [FirstPace; 2] = [FirstPace::Original, FirstPace::Quick];
 const WATER: [Water; 3] = [Water::Inexhaustible, Water::Everywhere, Water::Exhaustible];
 const MINES: [MineBehavior; 8] = [
     MineBehavior::Default,
@@ -142,6 +143,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
     let old = S2Options::default();
     settings.options = S2Options {
         pace: of(&PACE, v("pace")),
+        first_pace: of(&FIRST_PACE, v("first_pace")),
         refund_quarters: (v("demolition_refund") / 25) as u8,
         refund_in_emergency: on("emergency_refund"),
         water: of(&WATER, v("well_water")),
@@ -223,6 +225,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
         ("open_map", i32::from(settings.exploration == Exploration::Disabled)),
         ("treaties", (!settings.locked_teams).into()),
         ("pace", at(&PACE, &o.pace)),
+        ("first_pace", at(&FIRST_PACE, &o.first_pace)),
         ("demolition_refund", i32::from(o.refund_quarters) * 25),
         ("emergency_refund", o.refund_in_emergency.into()),
         ("well_water", at(&WATER, &o.water)),
@@ -359,6 +362,8 @@ mod tests {
         // of the lobby or the client, not of the rules
         let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
+        // (the first game has the rules of the second one, and a few options for itself)
+        let own = |key: &str| ["first_pace"].contains(&key);
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
             [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v))), (Game::S4, |v| of_s4(&s4(v)))];
@@ -368,7 +373,8 @@ mod tests {
             let known: BTreeSet<_> = expected.iter().map(|(k, _)| k.clone()).collect();
             let table: Vec<_> = OPTIONS
                 .iter()
-                .filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !elsewhere(o.key))
+                .filter(|o| o.scope == Scope::Rule && !elsewhere(o.key))
+                .filter(|o| o.fits(&[game]) || (game == Game::S2 && own(o.key)))
                 .collect();
             assert_eq!(known, table.iter().map(|o| o.key.to_owned()).collect(), "{game:?}");
             for o in table {

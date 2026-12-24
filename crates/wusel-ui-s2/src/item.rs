@@ -9,7 +9,7 @@
 
 use crate::{
     first,
-    game::{Action, Color, Outline, Point, Setting},
+    game::{Action, Color, Outline, Point, Setting, Sought},
     geom::{Rect, rect},
     look::{Font, Look, Pic},
     paint::{self, Align, BROWN, GREY, Ink, Light, ORANGE, Painter, YELLOW, ink, plain},
@@ -48,6 +48,8 @@ pub enum Act {
     Done,
     /// The next clicks on the map build a road.
     StartRoad { at: Point, water: bool },
+    /// The first game's map shows only this, or everything again.
+    Seek(Option<Sought>),
     FinishRoad,
     StopRoad,
 }
@@ -167,13 +169,15 @@ pub struct Item {
     /// Shown while the pointer or the choice is on it.
     pub tip: String,
     pub act: Act,
+    /// What the first game's special click does: both mouse buttons, here also the right one or a long press.
+    pub special: Act,
     /// Closed to input and painted darker.
     pub off: bool,
 }
 
 impl Item {
     pub fn new(at: Rect, kind: Kind) -> Self {
-        Self { at, kind, tip: String::new(), act: Act::Nothing, off: false }
+        Self { at, kind, tip: String::new(), act: Act::Nothing, special: Act::Nothing, off: false }
     }
 
     pub fn tip(mut self, tip: impl Into<String>) -> Self {
@@ -183,6 +187,11 @@ impl Item {
 
     pub fn act(mut self, act: Act) -> Self {
         self.act = act;
+        self
+    }
+
+    pub fn special(mut self, act: Act) -> Self {
+        self.special = act;
         self
     }
 
@@ -200,7 +209,7 @@ impl Item {
     pub fn is_live(&self) -> bool {
         !self.off
             && match &self.kind {
-                Kind::Button { .. } => self.act != Act::Nothing,
+                Kind::Button { .. } => self.act != Act::Nothing || self.special != Act::Nothing,
                 Kind::Slider { .. } | Kind::Edit { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => true,
                 Kind::List { rows, .. } => !rows.is_empty(),
                 Kind::Page { .. } => true,
