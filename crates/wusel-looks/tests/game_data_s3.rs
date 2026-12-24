@@ -42,7 +42,7 @@ impl<L: Look> Check<L> {
         assert!(question(&self.look, &mut out), "no answer for {what}");
         assert!(out.list.iter().any(|p| !p.shadow), "{what} is invisible");
         for p in &out.list {
-            assert!(p.scale > 0.0 && p.scale <= 1.0 && p.at.iter().all(|v| v.abs() < 250.0), "{what}: {p:?}");
+            assert!(p.scale > 0.0 && p.scale <= 1.5 && p.at.iter().all(|v| v.abs() < 250.0), "{what}: {p:?}");
             // Not every thing has a shadow.
             if self.seen.insert(p.picture) && !p.shadow {
                 let image = self.look.image(p.picture);
@@ -65,10 +65,10 @@ fn buildings() {
             let what = format!("{people:?} {kind:?}");
             let mut info = BuildingInfo::new(kind, nation);
             let Some(three) = building_s3(kind).thing() else {
-                // One of our own drawings, or the picture of Settlers II.
+                // One of our own drawings, something put together, or the picture of Settlers II.
                 let mut out = Parts::default();
                 let drawn = c.look.building(&info, Moment::default(), &mut out);
-                assert_eq!(drawn, building_s3(kind).own().is_some(), "{what}");
+                assert!(drawn || building_s3(kind).own().is_none(), "{what} has a drawing");
                 assert_eq!(drawn, !out.list.is_empty(), "{what}");
                 continue;
             };

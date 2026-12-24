@@ -10,7 +10,7 @@ use super::{S4Look, number, on_node, put, tint_from};
 use crate::equals::{Dress, decoration_s4, tree_s4};
 use crate::look::*;
 use wusel_formats::defines;
-use wusel_formats_s2::content::MapPicture;
+use wusel_formats_s2::content::{MapPicture, map};
 use wusel_formats_s2::map::Resource;
 
 impl S4Look {
@@ -204,8 +204,12 @@ impl S4Look {
     }
 
     fn decoration(&self, picture: MapPicture, at: Moment, out: &mut Parts) -> Option<()> {
-        let (name, size) = decoration_s4(picture)?;
-        let f = self.object(&format!("OBJECT_{name}_OBJECT"))?;
+        // What is left of a tree when its trunk has been carried away.
+        let (name, size) = match picture {
+            MapPicture::Map(map::STUMP) => ("OBJECT_TREE01A_NO_MORE_LOG".to_owned(), 1.0),
+            picture => decoration_s4(picture).map(|(name, size)| (format!("OBJECT_{name}_OBJECT"), size))?,
+        };
+        let f = self.object(&name)?;
         let frame = if f.count > 1 { at.frame(f.count, f.count * 100, at.x as u32 * 3) } else { 0 };
         let place = Place { scale: SCALE * size, origin: [0.0; 2] };
         put(out, &place, Picture::new(set::OBJECTS, f.first + frame), [0.0; 2]);

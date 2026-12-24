@@ -8,7 +8,7 @@
 //! [`wusel_formats::defines`]. Things of Settlers I are to follow: it needs
 //! one more column in each table.
 
-use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
+use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation, map};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_s3::contents as s3;
 
@@ -576,8 +576,9 @@ pub fn decoration_s3(picture: MapPicture) -> Option<(u8, f32)> {
         Map(552) => (7, 1.0),
         Map(553) => (4, 1.0),
         Map(554) => (6, 1.0),
-        // A fallen trunk, dead trees, bones.
+        // A fallen trunk, a stump, dead trees, bones.
         Map(505) => (42, 1.2),
+        Map(map::STUMP) => (41, 1.0),
         Map(506) => (44, 1.0),
         Mission { file: 1, index: 20 } => (43, 1.0),
         Mission { file: 1, index: 22 } => (44, 1.2),
