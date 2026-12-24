@@ -202,7 +202,7 @@ pub const OPTIONS: &[Opt] = &[
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
-    local("match_statistics", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
+    local("match_statistics", C::Interface, &[S3], Kind::Switch, [0, 0, 0]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
@@ -283,7 +283,7 @@ pub const OPTIONS: &[Opt] = &[
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("order_ring", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
-    local("order_routes", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local("order_routes", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
@@ -324,7 +324,7 @@ pub const OPTIONS: &[Opt] = &[
     // (tribes to choose besides the game's own: nothing changes for whoever does not)
     rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
     // (something to set for each player: nothing changes for whoever does not)
-    rule("handicap", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    rule("handicap", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
