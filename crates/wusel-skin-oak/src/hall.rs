@@ -1,0 +1,833 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! How the carpenter hangs a page: a beam across the window with the way
+//! back, the name of the page and its parts, and below it one or two framed
+//! boards on chains. What is chosen from lies on dark wood, what is told
+//! about it on light planks. A page nobody has thought of yet is laid out by
+//! the same rules.
+
+use crate::wares::*;
+use wusel_input::action::Action;
+use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role}};
+
+/// What belongs to a page: its disc on the beam and the toy on a board that
+/// would be empty.
+#[derive(Clone, Copy)]
+pub struct Trade {
+    pub emblem: &'static str,
+    toy: (&'static str, f32, f32),
+}
+
+const SHIP: (&str, f32, f32) = ("oak.toy-ship", 408.0, 308.0);
+const HOUSE: (&str, f32, f32) = ("oak.toy-house", 388.0, 268.0);
+const ARMS: (&str, f32, f32) = ("oak.toy-arms", 308.0, 288.0);
+
+pub fn trade(kind: &str) -> Trade {
+    let (emblem, toy) = match kind {
+        "campaigns" | "campaign" => ("campaigns", SHIP),
+        "free" | "starts" | "choosing" => ("free", HOUSE),
+        "people" | "seat" | "tribe" => ("people", ARMS),
+        "map" | "maps" => ("maps", HOUSE),
+        "library" => ("library", HOUSE),
+        "generator" => ("generator", HOUSE),
+        "ranked" => ("ranked", ARMS),
+        "online" => ("online", SHIP),
+        "honours" => ("honours", ARMS),
+        "result" => ("result", ARMS),
+        "editor" | "new-map" => ("editor", HOUSE),
+        "options" => ("options", HOUSE),
+        "presets" => ("presets", HOUSE),
+        "numbers" => ("numbers", HOUSE),
+        "controls" => ("controls", HOUSE),
+        "minds" | "mind" => ("minds", ARMS),
+        "files" | "welcome" => ("files", HOUSE),
+        "saves" => ("load", SHIP),
+        "replays" => ("replays", SHIP),
+        "credits" => ("thanks", HOUSE),
+        "news" => ("news", SHIP),
+        "loading" => ("loading", HOUSE),
+        _ => ("people", SHIP),
+    };
+    Trade { emblem, toy }
+}
+
+/// Where the boards hang, in units.
+#[derive(Clone, Copy, Debug)]
+pub struct Stand {
+    /// What is left free beside the boards.
+    pub left: f32,
+    pub right: f32,
+    pub top: f32,
+    pub bottom: f32,
+    /// Size of the boards together.
+    pub w: f32,
+    pub h: f32,
+    /// The beam: its upper edge and its height.
+    pub beam: (f32, f32),
+    /// The parts of the page hang at the side: a phone is wide, not high.
+    pub side: bool,
+    /// Two boards, else one.
+    pub spread: bool,
+    /// Height of what is pressed.
+    pub t: f32,
+}
+
+/// Between two boards.
+const GAP: f32 = 22.0;
+/// The size of a title on the beam, as in the theme.
+const TITLE: f32 = 76.0;
+/// A sign that points to the left.
+pub const BACKWARDS: Plate = Plate::Quiet;
+/// From the edge of a board to what is on it.
+const RIM: (f32, f32) = (46.0, 46.0);
+
+impl Stand {
+    pub fn of(room: &Room) -> Stand {
+        let t = room.finger.max(64.0);
+        let side = room.h < 830.0 && room.w >= 1400.0;
+        let small = room.w < 1100.0 || room.h < 600.0;
+        let (left, right, top, bottom, beam) = if side {
+            (236.0, 14.0, 34.0, 8.0, (-70.0, 96.0))
+        } else if small {
+            (8.0, 8.0, t + 14.0, 8.0, (0.0, t + 6.0))
+        } else {
+            let x = 40.0 + (room.w - 1600.0).max(0.0) * 0.16;
+            let low = room.h < 900.0;
+            let beam = (if low { -4.0 } else { 26.0 }, t.max(72.0) + if low { 22.0 } else { 40.0 });
+            (x, x, beam.0 + beam.1 + if low { 14.0 } else { 34.0 }, if low { 10.0 } else { 30.0 }, beam)
+        };
+        let (w, h) = (room.w - left - right, room.h - top - bottom);
+        Stand { left, right, top, bottom, w, h, beam, side, spread: w >= 1080.0 && h >= 440.0, t }
+    }
+
+    /// What there is inside a board of this width.
+    fn inner(&self, w: f32) -> f32 {
+        w - 2.0 * RIM.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Ground {
+    /// Dark wood, for what is chosen from.
+    Dark,
+    /// Light planks, for what is told.
+    Light,
+    /// No board at all: every thing on it has its own.
+    None,
+}
+
+/// A framed board on its chains.
+pub fn hung(ground: Ground, inside: Node) -> Node {
+    let (dark, under) = match ground {
+        Ground::Dark => (true, "oak.dark"),
+        Ground::Light => (false, "oak.wall"),
+        Ground::None => return column(vec![inside.fill()]).pad(0.0, 8.0).fill(),
+    };
+    let under = column(vec![full(under)]).pad(18.0, 18.0).fill();
+    let front = Node { plate: Some(Plate::Bar), chosen: dark, ..column(vec![inside.fill()]).fill() };
+    stack(vec![under, front])
+}
+
+/// The boards in the room and the beam above them, which lies in front.
+pub fn standing(s: &Stand, boards: Node, beam: Node) -> Node {
+    let all = column(vec![boards.fill()]).fill();
+    let all = Node { pad: wusel_ui::geom::Sides { left: s.left, right: s.right, top: s.top, bottom: s.bottom }, ..all };
+    stack(vec![all, beam]).fill()
+}
+
+pub struct Maker<'a> {
+    pub page: &'a Page,
+    pub room: &'a Room,
+    pub stand: Stand,
+    pub trade: Trade,
+}
+
+/// Something that wants a place on a board.
+struct Piece<'a> {
+    slot: &'a str,
+    body: Option<&'a Body>,
+    /// Made as soon as its height is known.
+    make: Box<dyn FnOnce(f32) -> Node + 'a>,
+    /// Height it needs at least.
+    least: f32,
+    /// It takes what is left.
+    grows: f32,
+    /// Lower ones get their place first.
+    rank: i32,
+}
+
+impl Piece<'_> {
+    /// It is a list of planks, which lie on dark wood.
+    fn lines(&self) -> bool {
+        match self.body {
+            Some(Body::Items(l)) => l.items.iter().any(|i| i.rank == Rank::Normal),
+            Some(Body::Options(_)) => self.slot == "main",
+            Some(Body::People(_)) => true,
+            _ => false,
+        }
+    }
+}
+
+impl<'a> Maker<'a> {
+    pub fn new(page: &'a Page, room: &'a Room) -> Maker<'a> {
+        Maker { page, room, stand: Stand::of(room), trade: trade(&page.kind) }
+    }
+
+    /// The tabs that decide what the page shows.
+    fn tabs(&self) -> Option<(&'a str, &'a Pick)> {
+        self.page.parts.iter().find_map(|p| match &p.body {
+            Body::Pick(k) if k.tabs => Some((p.slot, k)),
+            _ => None,
+        })
+    }
+
+    /// The buttons of a page. On a page nobody told us about: those with the
+    /// one it is about.
+    fn act(&self) -> Option<(&'a str, &'a Items)> {
+        let parts = || self.page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some((p.slot, l)) } else { None });
+        parts().find(|p| p.0 == "act").or_else(|| parts().find(|(s, l)| !["main", "list", "more", "news", "people"].contains(s) && l.items.first().is_some_and(|i| i.rank == Rank::Main)))
+    }
+
+    /// The way back: a sign that points there.
+    fn back(&self, small: bool) -> Option<Node> {
+        let word = self.page.back.as_ref()?;
+        let n = if small {
+            row(vec![sign(Sign::Left, 30.0)]).align(Align::Center, Align::Center).least(self.stand.t, 0.0)
+        } else {
+            row(vec![sign(Sign::Left, 24.0), label(word).wide()]).gap(12.0)
+        };
+        Some(press(BACK, n).plate(if small { Plate::Tab } else { BACKWARDS }).key(Action::Back).help(word))
+    }
+
+    /// The parts of a page as boards of their own.
+    fn boards_of(&self, k: &Pick, side: bool) -> Vec<Node> {
+        let make = |_: usize, name: &str| {
+            let word = label(name).centered().wide();
+            let n = row(vec![if side { word.lines(2) } else { word }]).fill();
+            if side { n.pad(-10.0, 0.0) } else { n }
+        };
+        skin::pick_items(k, make).into_iter().map(|n| n.plate(Plate::Tab)).collect()
+    }
+
+    fn boards_w(k: &Pick) -> f32 {
+        k.names.iter().map(|n| (wide(n, 28.0) + 60.0).max(80.0) + 8.0).sum::<f32>() + 148.0
+    }
+
+    /// What is on the beam. `false`: the parts of the page have no room there.
+    pub fn beam(&self, extra: Vec<Node>, ladder: bool) -> (Node, bool) {
+        let s = &self.stand;
+        if s.side {
+            return self.beside();
+        }
+        let tiny = self.room.w < 1100.0;
+        let (y, high) = s.beam;
+        let mut kids = Vec::new();
+        let mut free = self.room.w - 2.0 * s.left - 40.0 - extra.len() as f32 * (s.t + 80.0);
+        if let Some(b) = self.back(tiny) {
+            let w = if tiny { s.t + 10.0 } else { (wide(self.page.back.as_deref().unwrap_or(""), 28.0) + 130.0).clamp(150.0, 330.0) };
+            kids.push(b.width(Len::Units(w)).height(Len::Units(s.t)));
+            free -= w + 18.0;
+        }
+        let disc = if tiny || self.page.title.is_empty() { 0.0 } else { high.min(116.0) };
+        if disc > 0.0 {
+            kids.push(whole(&*format!("oak.emblem-{}", self.trade.emblem), disc, disc));
+            free -= disc + 18.0;
+        }
+        let tabs = self.tabs().filter(|_| !ladder);
+        // the name of the page is cut into the beam, as large as it has room
+        let large = wide(&self.page.title, TITLE) * 1.05 + 20.0;
+        let small = wide(&self.page.title, 40.0) * 1.05 + 20.0;
+        let need = tabs.map_or(0.0, |(_, k)| Self::boards_w(k));
+        let shown = need > 0.0 && need < free - small.min(340.0);
+        if shown {
+            free -= need;
+        }
+        if !self.page.title.is_empty() {
+            let role = if large <= free && !tiny { Role::Title } else { Role::Head };
+            let w = if role == Role::Title { large } else { small.min(free).max(120.0) };
+            kids.push(title(&self.page.title).role(role).tone(Tone::Ink).width(Len::Units(w)));
+        }
+        if let (Some((_, k)), true) = (tabs, shown) {
+            kids.push(hint(Action::PreviousTab, "").width(Len::Units(62.0)));
+            for (n, tab) in self.boards_of(k, false).into_iter().enumerate() {
+                let w = (wide(&k.names[n], 28.0) + 60.0).max(80.0).max(self.room.finger);
+                kids.push(tab.width(Len::Units(w)).height(Len::Units(s.t)));
+            }
+            kids.push(hint(Action::NextTab, "").width(Len::Units(62.0)));
+        }
+        if !extra.is_empty() {
+            kids.push(space().height(Len::Fit));
+            kids.extend(extra.into_iter().map(|n| n.height(Len::Units(s.t))));
+        }
+        // a group: a stick goes along the beam, not to what hangs under it
+        let all = row(kids).align(Align::Center, Align::Start).gap(if tiny { 8.0 } else { 18.0 }).height(Len::Units(high)).wide().pad(s.left + 20.0, 0.0).group();
+        let mut layers = Vec::new();
+        if !tiny && s.left >= 40.0 {
+            for x in [0.0, 1.0] {
+                layers.push(full("oak.post").width(Len::Units(84.0)).tall().anchor(x, 0.0));
+            }
+        }
+        let wood = full("oak.beam").height(Len::Units(high + 8.0)).wide();
+        layers.push(column(vec![space().height(Len::Units((y - 4.0).max(0.0))), wood]).gap(0.0).wide().anchor(0.0, 0.0));
+        // boards stand out from it
+        layers.push(column(vec![space().height(Len::Units(y.max(0.0))), all]).gap(0.0).wide().anchor(0.0, 0.0));
+        (stack(layers).plate(Plate::Page).fill(), shown)
+    }
+
+    /// On a phone: under each other at the left edge.
+    fn beside(&self) -> (Node, bool) {
+        let s = &self.stand;
+        let w = s.left - 16.0;
+        let mut kids = Vec::new();
+        if let Some(b) = self.back(false) {
+            kids.push(b.height(Len::Units(s.t)).pad(-10.0, 0.0));
+        }
+        let mut shown = true;
+        if let Some((_, k)) = self.tabs() {
+            shown = k.names.iter().all(|n| n.split(' ').all(|word| wide(word, 24.0) < w - 30.0));
+            if shown {
+                let boards = self.boards_of(k, true).into_iter().map(|n| n.height(Len::Units(s.t))).collect();
+                kids.push(scroll("parts", column(boards).gap(8.0).pad(5.0, 8.0)));
+            }
+        }
+        (column(kids).gap(4.0).width(Len::Units(w)).tall().pad(4.0, 40.0).anchor(0.0, 0.0), shown)
+    }
+
+    /// Puts the pieces under each other. What has no room gets a button that
+    /// opens it; such buttons stand together in rows.
+    fn fill(&self, mut pieces: Vec<Piece<'a>>, room: f32, w: f32, end: Option<(Node, f32)>, bare: bool) -> Node {
+        let gap = 14.0;
+        // every size is rounded to whole pixels
+        let room = room + gap - end.as_ref().map_or(0.0, |e| e.1 + gap) - 4.0;
+        let mut out: Vec<bool> = vec![false; pieces.len()];
+        let widest = (((w + 12.0) / 242.0) as usize).max(1);
+        // where there is hardly room for the page itself there is one row of
+        // doors, and the last one opens all that is missing
+        let tiny = self.stand.h < 500.0;
+        // what is taken, with the doors to what is left out
+        let used = |out: &[bool]| {
+            let doors = pieces.iter().zip(out).filter(|(p, out)| **out && p.body.is_some() && p.slot != "help").count();
+            let rows = if tiny { doors.min(1) } else { doors.div_ceil(widest) } as f32;
+            let doors = if doors > 0 { rows * (self.stand.t + 12.0) - 12.0 + gap } else { 0.0 };
+            // without anything that grows there is a space
+            let still = pieces.iter().zip(out).all(|(p, out)| *out || p.grows == 0.0);
+            let doors = doors + if still { gap } else { 0.0 };
+            pieces.iter().zip(out).filter(|(_, out)| !**out).map(|(p, _)| p.least + gap).sum::<f32>() + doors
+        };
+        // the least important goes first
+        while used(&out) > room {
+            let last = (0..pieces.len()).filter(|i| !out[*i] && pieces[*i].rank > 0).max_by_key(|i| pieces[*i].rank);
+            let Some(i) = last else { break };
+            out[i] = true;
+        }
+        // some of it may have room after all
+        let mut order: Vec<usize> = (0..pieces.len()).filter(|i| out[*i]).collect();
+        order.sort_by_key(|i| pieces[*i].rank);
+        for i in order {
+            out[i] = false;
+            out[i] = used(&out) > room;
+        }
+        let free = (room - used(&out)).max(0.0);
+        // what cannot go and still is too much: whatever can be moved in its
+        // place gets less of it
+        let soft: f32 = pieces.iter().zip(&out).filter(|(p, out)| !**out && p.grows > 0.0).map(|(p, _)| p.least).sum();
+        let less = if soft > 0.0 { (1.0 - (used(&out) - room).max(0.0) / soft).max(0.2) } else { 1.0 };
+        let grow: f32 = pieces.iter().zip(&out).filter(|(_, out)| !**out).map(|(p, _)| p.grows).sum();
+        let mut gone: Vec<usize> = (0..pieces.len()).filter(|i| out[*i] && pieces[*i].body.is_some() && pieces[*i].slot != "help").collect();
+        let many = gone.len().clamp(1, widest);
+        let all = tiny && gone.len() > widest;
+        if all {
+            // the last door does not have these
+            let own = |i: &usize| ["main", "list", "people", "tabs"].contains(&pieces[*i].slot);
+            gone.sort_by_key(|i| (!own(i), pieces[*i].rank));
+            gone.truncate(gone.iter().filter(|i| own(i)).count().max(widest.saturating_sub(1)));
+        }
+        let mut row_of = Vec::new();
+        let mut kids: Vec<Node> = Vec::new();
+        let mut grows = false;
+        let (mut low, mut foot) = (false, usize::MAX);
+        for (i, p) in pieces.drain(..).enumerate() {
+            if out[i] {
+                if let Some(b) = p.body
+                    && gone.contains(&i)
+                {
+                    row_of.push(door(p.slot, b, w / many as f32 - 12.0).height(Len::Units(self.stand.t)));
+                }
+                continue;
+            }
+            grows |= p.grows > 0.0;
+            // help and the like stand at the lower end
+            if matches!(p.slot, "help" | "hints") && !low {
+                low = true;
+                foot = kids.len();
+            }
+            let h = if p.grows > 0.0 { p.least * less + free * p.grows / grow } else { p.least };
+            kids.push((p.make)(h).height(Len::Units(h)));
+        }
+        if all {
+            row_of.push(press(id("behind:*"), row(vec![label("…").centered().wide(), sign(Sign::Down, 22.0)])).plate(Plate::Button).wide().height(Len::Units(self.stand.t)));
+        }
+        foot = foot.min(kids.len());
+        if !row_of.is_empty() {
+            kids.insert(foot, grid(100.0, many, row_of).gap(12.0));
+            foot += 1;
+        }
+        if !grows {
+            // an empty board has a toy
+            let n = if free > 250.0 && w > 300.0 && end.is_none() && !bare {
+                let (toy, tw, th) = self.trade.toy;
+                let z = ((w - 40.0) / tw).min(free * 0.9 / th).min(1.5);
+                column(vec![whole(toy, tw * z, th * z)]).align(Align::Center, Align::Center).fill()
+            } else {
+                space()
+            };
+            kids.insert(foot, n);
+        }
+        kids.extend(end.map(|e| e.0));
+        column(kids).gap(gap).fill()
+    }
+
+    /// What a board needs to have its name on one line.
+    fn need(i: &Item) -> f32 {
+        let size = if i.rank == Rank::Main { 40.0 } else { 28.0 };
+        let signs = if i.sign.is_some() || i.locked { size * 1.5 } else { 0.0 } + if i.key.is_some() { 62.0 } else { 0.0 };
+        (wide(&i.name, size) * 1.06).max((wide(&i.note, 27.0) * 1.06).min(260.0)) + 62.0 + signs + if i.pic.is_some() { 110.0 } else { 0.0 }
+    }
+
+    /// The buttons of a page: the first is the one it is about.
+    fn acts(&self, l: &Items, w: f32) -> (Node, f32) {
+        let t = self.stand.t;
+        let Some((first, rest)) = l.items.split_first() else { return (space().height(Len::Fit), 0.0) };
+        let n = rest.len();
+        let names: f32 = l.items.iter().map(Self::need).sum();
+        let room = w - 16.0 * n as f32;
+        let beside = n > 0 && n <= 2 && names < room;
+        let first_w = if beside { room - rest.iter().map(|i| Self::need(i) * room / names).sum::<f32>() } else { w };
+        let high = t.max(84.0).max(board_h(first, first_w));
+        let first = board(first, first_w).height(Len::Units(high));
+        if n == 0 {
+            return (first.wide(), high);
+        }
+        if beside {
+            let mut kids = vec![first.width(Len::Units(first_w))];
+            for i in rest {
+                let w = Self::need(i) * room / names;
+                kids.push(board(i, w).width(Len::Units(w)).height(Len::Units(high)));
+            }
+            return (row(kids).gap(16.0).height(Len::Units(high)), high);
+        }
+        let (grid, h) = self.boards(rest, None, w, 240.0);
+        (column(vec![first.wide(), grid]).gap(12.0), high + 12.0 + h)
+    }
+
+    /// Boards of the same size, as many beside each other as their names
+    /// allow.
+    fn boards(&self, l: &[Item], chosen: Option<usize>, w: f32, least: f32) -> (Node, f32) {
+        let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
+        let most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
+        let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;
+        let h = l.iter().map(|i| board_h(i, one)).fold(self.stand.t, f32::max);
+        let all = l.iter().enumerate().map(|(n, i)| board(i, one).chosen(chosen == Some(n)).height(Len::Units(h))).collect();
+        (grid(100.0, most, all).gap(12.0), l.len().div_ceil(most) as f32 * (h + 12.0) - 12.0)
+    }
+
+    fn small(&self, l: &Items, w: f32) -> (Node, f32) {
+        let t = self.stand.t;
+        // plain colours to choose from
+        if l.items.iter().all(|i| i.pic.is_some() && i.name.chars().count() < 3) {
+            let one = |(n, i): (usize, &Item)| {
+                let mut b = press(i.id, stack(vec![full(i.pic.unwrap_or_default())])).plate(Plate::Button).chosen(l.chosen == Some(n)).height(Len::Units(t)).help(&i.help).pad(-10.0, 0.0);
+                (b.first, b.off) = (i.first, i.locked);
+                b
+            };
+            let most = ((w / (t + 12.0)) as usize).max(1);
+            let lines = l.items.len().div_ceil(most) as f32;
+            return (grid(t, most, l.items.iter().enumerate().map(one).collect()).gap(12.0), lines * (t + 12.0) - 12.0);
+        }
+        // how something is going on is not a button
+        if let [i] = &l.items[..]
+            && i.progress.is_some()
+        {
+            let mut n = column(vec![label(&i.name).centered(), progress(i.progress.unwrap_or(0.0)).wide()]).gap(10.0).wide();
+            n.id = i.id;
+            return (n, 70.0);
+        }
+        self.boards(&l.items, l.chosen, w, 170.0)
+    }
+
+    /// The map of a match, or anything else that is one thing with a picture.
+    fn portrait(&self, i: &Item, w: f32) -> Node {
+        let room = w - 40.0 - if i.badge.is_empty() { 0.0 } else { 56.0 };
+        let mut below = vec![label(&short(&i.name, 28.0, room, 1)).wide()];
+        if !i.note.is_empty() && wide(&i.name, 28.0) + wide(&i.note, 28.0) + 40.0 < room {
+            below.push(note(&i.note).right());
+        }
+        if !i.badge.is_empty() {
+            below.insert(0, coin(&i.badge, 42.0));
+        }
+        let pic = i.pic.map_or_else(|| full("oak.dark"), |p| mounted(p, false).fill());
+        let mut n = press(i.id, column(vec![pic, row(below)]).gap(8.0)).plate(Plate::Card).pad(4.0, 2.0).wide();
+        (n.key, n.first, n.off) = (i.key, i.first, i.locked);
+        n.help(&i.help)
+    }
+
+    /// Any page.
+    pub fn compose(&self) -> Node {
+        let s = self.stand;
+        let parts = &self.page.parts;
+        let buttons = |l: &Items| l.items.iter().all(|i| i.rank != Rank::Normal);
+        let has = |f: &dyn Fn(&Part) -> bool| parts.iter().any(f);
+        let table = has(&|p| matches!(p.body, Body::People(_)));
+        let lists = has(&|p| matches!(&p.body, Body::Items(l) if !buttons(l)));
+        let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
+        let own = has(&|p| matches!(p.body, Body::Own(_)));
+        let told = has(&|p| p.slot == "story");
+        // what is told is told on the right, unless something large is there
+        let story_right = !(table || settings || own);
+        // a page of its own kind gets both leaves
+        let alone = own && parts.iter().all(|p| matches!(p.body, Body::Own(_) | Body::Explain(_)));
+        // a table that needs more than a board as well
+        let right_w = s.inner(s.w * 0.6);
+        let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
+        let single = !s.spread || alone || broad;
+        let list_left = (told && story_right) || settings || table;
+        // many kinds of settings hang on two ropes at the side
+        let ladder = settings && !single && !s.side && self.tabs().is_some_and(|t| t.1.names.len() > 3);
+        let fold: f32 = if single {
+            1.0
+        } else if ladder {
+            (400.0 / s.w).max(0.24)
+        } else if settings || own || (!told && lists) {
+            if s.w > 1400.0 { 0.40 } else { 0.38 }
+        } else if table {
+            0.4
+        } else {
+            0.5
+        };
+        // a pick cannot be narrower than its longest name
+        let least = parts.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(pick_w(k, self.room).0) } else { None }).fold(0.0, f32::max);
+        let fold = if single { fold } else { fold.max(((least + 68.0) / s.w).min(0.5)) };
+        let gap = if single { 0.0 } else { GAP };
+        let (wl, wr) = ((s.w - gap) * fold, (s.w - gap) * (1.0 - fold));
+        let (beam, shown) = self.beam(if s.spread { Vec::new() } else { self.corner() }, ladder);
+        let tiny = s.h < 500.0;
+        let (mut left, mut right, mut act): (Vec<Piece>, Vec<Piece>, Option<(Node, f32)>) = Default::default();
+        let line = s.t + 12.0;
+        // what a list needs at least, where there is not much
+        let low = |lines: f32| (lines * s.t).min(s.h * 0.42);
+        // something is only told: then the other board has the picture
+        let quiet = s.spread && !single && told && parts.iter().all(|p| match &p.body {
+            Body::Story { .. } => p.slot == "story",
+            Body::Items(l) => l.items.is_empty() || p.slot == "bar" || self.act().is_some_and(|a| a.0 == p.slot),
+            _ => false,
+        });
+        if s.side || !self.page.note.is_empty() {
+            let mut names = Vec::new();
+            if s.side && !self.page.title.is_empty() {
+                names.push(head(&self.page.title).wide());
+            }
+            if !self.page.note.is_empty() {
+                names.push(note(&self.page.note).width(if s.side { Len::Fit } else { Len::Fill(1.0) }).spare());
+            }
+            if !names.is_empty() {
+                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
+            }
+        }
+        for p in parts {
+            let iw = s.inner(if single { s.w } else if list_left && !matches!(p.body, Body::People(_)) { wl } else { wr });
+            let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, rank };
+            match &p.body {
+                Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
+                Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
+                    // many parts: a ladder of boards
+                    let steps: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(s.t))).collect();
+                    let n = steps.len() as f32;
+                    left.push(piece(scroll(p.slot, column(steps).gap(14.0).pad(9.0, 8.0)), (n * (s.t + 14.0) + 16.0).min(4.5 * s.t), 3.0, 1));
+                }
+                Body::Pick(k) => {
+                    // which parts there are can be seen without a name
+                    let plain = Pick { name: if tiny && k.tabs { "".into() } else { k.name.clone() }, ..k.clone() };
+                    let k = &plain;
+                    let rank = if k.tabs { 0 } else { 3 };
+                    let here = p.slot == "difficulty" && story_right && !single;
+                    let (above, h) = pick_h(k, s.inner(if single { s.w } else if here { wr } else { wl }), self.room);
+                    let to = if here { &mut right } else { &mut left };
+                    to.push(piece(if here || single { pick(k, above) } else { on_board(pick(k, above)) }, h, 0.0, rank));
+                }
+                Body::Search { .. } => left.push(piece(search(&p.body).unwrap_or_else(space), line, 0.0, if p.slot == "search" { 2 } else { 3 })),
+                Body::Explain(n) => {
+                    // next to what it is about
+                    let to = if settings && !single { &mut right } else { &mut left };
+                    to.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
+                }
+                Body::People(x) => {
+                    let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
+                    let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
+                    right.push(piece(people(x, iw), least, 5.0, 0));
+                }
+                Body::Own(f) => {
+                    let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };
+                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0 });
+                }
+                Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0)),
+                Body::Options(o) => {
+                    // a few conditions: each is a line of its own
+                    let to_right = table || (p.slot == "rules" && !single);
+                    let w = s.inner(if single { s.w } else if to_right { wr } else { wl });
+                    let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
+                    let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    let to = if to_right { &mut right } else { &mut left };
+                    to.push(piece(n, h, 0.0, 6));
+                }
+                Body::Story { title, text, pic } => {
+                    let main = p.slot == "story";
+                    let right_here = main && story_right && !single;
+                    let w = s.inner(if right_here { wr } else if single { s.w } else { wl });
+                    let cut = matches!(&*self.page.kind, "campaign" | "campaigns" | "saves" | "replays" | "loading");
+                    let mut pic = *pic;
+                    if let (Some(x), true) = (pic, quiet) {
+                        left.push(Piece { slot: "picture", body: None, make: Box::new(move |h| column(vec![mounted(x, false).height(Len::Units(h.min(w * 0.72)))]).align(Align::Stretch, Align::Center)), least: 200.0, grows: 1.0, rank: 1 });
+                        pic = None;
+                    }
+                    // a short text without a picture gets one of ours
+                    let emblem = (right_here && !quiet && text.chars().count() < 260).then(|| id(self.trade.toy.0).into());
+                    let own = pic.is_none();
+                    let pic = pic.or(emblem).map(|x| mounted(x, cut && !own));
+                    let need = text_h(text, w);
+                    let words = title_h(title, w) + need.min(if right_here { 80.0 } else { 130.0 });
+                    // on the left the toy of the board stands below it
+                    let grows = if pic.is_some() || need > 130.0 || right_here { 2.0 } else { 0.0 };
+                    let least = words + if pic.is_some() && !right_here { 170.0 } else { 0.0 };
+                    let make = Box::new(move |h| story(p.slot, title, text, pic, (w, h)));
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows, rank: if right_here { 0 } else { 5 } };
+                    if right_here { right.push(n) } else { left.push(n) }
+                }
+                Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
+                    if single && s.h < 440.0 {
+                        continue; // it is on the beam
+                    }
+                    let w = s.inner(if single { s.w } else { wr });
+                    act = Some(if single { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
+                }
+                Body::Items(l) if l.items.len() == 1 && !matches!(p.slot, "main" | "list") && l.items[0].pic.is_some() && l.items[0].progress.is_none() => {
+                    left.push(piece(self.portrait(&l.items[0], s.inner(if single { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2));
+                }
+                Body::Items(l) if !buttons(l) => {
+                    let placed = if p.slot == "main" { self.on_picture() } else { None };
+                    let w = if list_left { s.inner(wl) } else { iw };
+                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
+                    let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
+                    let n = if let Some((n, _)) = placed { n } else if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
+                    // a list and what belongs to the chosen one: the list can be opened
+                    let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
+                    let n = piece(n, least, 4.0, rank);
+                    if list_left || single { left.push(n) } else { right.push(n) }
+                }
+                Body::Items(l) if l.items.is_empty() => {}
+                Body::Items(l) => {
+                    let main = p.slot == "main" || p.slot == "bar";
+                    let to_right = !single && ((p.slot == "more" && table) || (p.slot == "bar"));
+                    let w = s.inner(if single { s.w } else if to_right { wr } else { wl });
+                    let (n, h) = if p.slot == "main" { self.acts(l, w) } else { self.small(l, w) };
+                    // more than there is room for can be moved
+                    let least = if main { h.min(s.h * 0.55) } else { h };
+                    let make = Box::new(move |room| if room + 1.0 < h { scroll(id(p.slot).at(1), n.pad(4.0, 4.0)) } else { n });
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: if least < h { 3.0 } else { 0.0 }, rank: if main { 0 } else { 4 } };
+                    if to_right { right.push(n) } else { left.push(n) }
+                }
+            }
+        }
+        // what buttons do that stand nowhere else
+        let known = |a: Action| {
+            a == Action::Search || self.act().is_some_and(|l| l.1.items.iter().any(|i| i.key == Some(a)))
+        };
+        // as many beside each other as there is room for
+        let mut hints: Vec<Vec<Node>> = Vec::new();
+        let mut free = 0.0;
+        for (a, word) in self.page.hints.iter().filter(|h| !known(h.0)) {
+            let w = wide(word, 27.0) * 1.05 + 124.0;
+            if hints.is_empty() || w > free {
+                hints.push(Vec::new());
+                free = s.inner(if single { s.w } else { wl });
+            }
+            free -= w;
+            hints.last_mut().into_iter().for_each(|l| l.push(hint(*a, word)));
+        }
+        if !hints.is_empty() {
+            let least = hints.len() as f32 * 50.0 - 6.0;
+            let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).height(Len::Units(44.0))).collect()).gap(6.0);
+            left.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9 });
+        }
+        // tools stand above the list they belong to, everything else below
+        let place = |p: &Piece| match (p.slot, p.body) {
+            ("", _) => 0,
+            (_, Some(Body::Pick(k))) if k.tabs => 1,
+            (_, Some(Body::Search { .. })) if p.slot != "say" => 2,
+            (_, Some(Body::Pick(_))) if p.slot != "open" => 3,
+            ("filter", _) => 4,
+            ("help", _) => 9,
+            ("hints", _) => 10,
+            ("more", _) => 8,
+            ("say", _) => 7,
+            _ => 5,
+        };
+        left.sort_by_key(place);
+        right.sort_by_key(|p| (p.grows == 0.0) as i32);
+        let h = s.h - 2.0 * RIM.1 + 8.0;
+        if single {
+            left.extend(right);
+            left.sort_by_key(place);
+            // here the main thing comes first
+            let ground = if left.iter().any(|p| p.lines()) { Ground::Dark } else { Ground::Light };
+            return standing(&s, hung(ground, self.alone(left, h, act)), beam);
+        }
+        // nothing for the right board: what is on the left goes there
+        if right.is_empty() && act.is_some() {
+            let n = left.iter().position(|p| p.grows > 0.0);
+            right.extend(n.map(|n| left.remove(n)));
+        }
+        // Parts, not shares: a wide list must not push the other board aside.
+        // One picture is enough
+        let empty = right.is_empty() && act.is_none();
+        let of = |all: &[Piece]| if all.iter().any(Piece::lines) { Ground::Dark } else { Ground::Light };
+        let (gl, gr) = (if ladder { Ground::None } else { of(&left) }, of(&right));
+        let l = hung(gl, self.fill(left, h, s.inner(wl), None, empty)).width(Len::Units(wl)).tall();
+        let r = hung(gr, self.fill(right, h, s.inner(wr), act, false)).width(Len::Units(wr)).tall();
+        standing(&s, row(vec![l, r]).gap(GAP), beam)
+    }
+
+    /// The first button of a page on a single board, and how wide and high it
+    /// is. Where every line counts it is as small as the others.
+    fn act_first(&self, l: &Items) -> Option<(Node, f32, f32)> {
+        let i = l.items.first()?;
+        let all = self.stand.inner(self.stand.w);
+        let w = if l.items.len() > 1 { all * 0.6 } else { all };
+        let h = board_h(i, w).max(self.stand.t);
+        if h < 100.0 || self.stand.h >= 500.0 {
+            return Some((board(i, w), w, h));
+        }
+        let low = Item { rank: Rank::Small, note: "".into(), ..i.clone() };
+        let h = board_h(&low, w).max(self.stand.t);
+        Some((board(&low, w).plate(Plate::Main), w, h))
+    }
+
+    fn act_h(&self, l: &Items) -> f32 {
+        self.act_first(l).map_or(0.0, |a| a.2)
+    }
+
+    /// The main button and a door to the rest.
+    fn act_line(&self, l: &Items) -> Node {
+        let Some((first, w, h)) = self.act_first(l) else { return space().height(Len::Fit) };
+        let rest = self.stand.inner(self.stand.w) - w - 14.0;
+        let mut kids = vec![first.width(Len::Units(w)).height(Len::Units(h))];
+        if let [_, one] = &l.items[..] {
+            kids.push(board(one, rest).wide().height(Len::Units(h)));
+        } else if l.items.len() > 2 {
+            let more = Items::new("act-rest", l.items[1..].to_vec());
+            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest).height(Len::Units(h)));
+        }
+        row(kids).gap(14.0)
+    }
+
+    /// On the smallest rooms the main button stands beside the title.
+    fn corner(&self) -> Vec<Node> {
+        if self.stand.h >= 440.0 {
+            return Vec::new();
+        }
+        let act = self.act().and_then(|a| a.1.items.first());
+        act.map(|i| board(i, 320.0).width(Len::Units((wide(&i.name, 40.0) + 100.0).min(320.0)))).into_iter().collect()
+    }
+
+    fn alone(&self, pieces: Vec<Piece<'a>>, h: f32, act: Option<(Node, f32)>) -> Node {
+        self.fill(pieces, h, self.stand.inner(self.stand.w), act, false)
+    }
+}
+
+/// A question, a short list, one part of a page: a board in front of the page. Its title and
+/// what it asks stay where they are, everything between can be moved.
+pub fn sheet(page: &Page, room: &Room) -> Node {
+    let m = Maker::new(page, room);
+    let t = m.stand.t;
+    let chips = |l: &Items| l.items.iter().all(|i| i.pic.is_some() && i.name.chars().count() < 3);
+    let long = |p: &Part| match &p.body {
+        Body::Items(l) => (["main", "list"].contains(&p.slot) || l.items.iter().any(|i| i.rank == Rank::Normal)) && !chips(l),
+        Body::People(_) | Body::Own(_) => true,
+        _ => false,
+    };
+    let asks = |p: &Part| p.slot == "act" && matches!(p.body, Body::Items(_));
+    // a list, and everything about the chosen one beside it
+    let others = page.parts.iter().filter(|p| !long(p) && !asks(p) && !matches!(p.body, Body::Explain(_))).count();
+    let two = others > 1 && room.w >= 1100.0 && page.parts.iter().any(long);
+    // the wood goes on around it
+    let most = room.w - 168.0;
+    let names = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { l.items.iter().take(40).map(|i| wide(&i.name, 28.0)).reduce(f32::max) } else { None }).fold(0.0, f32::max);
+    let w = match &*page.kind {
+        "choose" => (names + 250.0).clamp(460.0, 820.0),
+        _ if two => 1300.0,
+        _ => 760.0,
+    }
+    .min(most);
+    let part = if two { (w - 24.0) / 2.0 } else { w };
+    let mut last = Vec::new();
+    let mut taken = 60.0;
+    if let Some(p) = page.parts.iter().find(|p| asks(p))
+        && let Body::Items(l) = &p.body
+    {
+        let (n, h) = m.acts(l, w);
+        last.push(n);
+        taken += h + 16.0;
+    }
+    if let Some(n) = page.parts.iter().find_map(|p| if let Body::Explain(n) = &p.body { Some(*n) } else { None }).filter(|_| room.h > 700.0) {
+        last.insert(0, explain(n));
+        taken += n as f32 * 37.0 + 16.0;
+    }
+    let mut top = Vec::new();
+    if !page.title.is_empty() {
+        top.push(head(&page.title).lines(2).wide());
+    }
+    if let Some(b) = m.back(false) {
+        let word = wide(page.back.as_deref().unwrap_or(""), 28.0);
+        top.push(b.width(if top.is_empty() { Len::Fill(1.0) } else { Len::Units((word + 154.0).min(w * 0.62)) }).height(Len::Units(t)));
+    }
+    let high = (room.h - 90.0 - taken - t.max(title_h(&page.title, w * 0.38))).max(120.0);
+    let share = if others > 0 && !two { high * 0.5 } else { high };
+    let (mut lists, mut rest) = (Vec::new(), Vec::new());
+    for p in page.parts.iter().filter(|p| !asks(p)) {
+        match &p.body {
+            Body::Items(l) if long(p) => {
+                let line = if l.items.iter().take(40).any(|i| i.note.chars().count() > 16) { 82.0f32 } else { 62.0 }.max(t) + 6.0;
+                lists.push(lines(l, part, room.finger).height(Len::Units((l.items.len() as f32 * line).min(share).max(line))));
+            }
+            Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
+            Body::Own(f) => lists.push(f(&Room { w: part, h: share, ..*room }).height(Len::Units(share))),
+            Body::Items(l) => rest.push(m.small(l, part - 20.0).0),
+            Body::Pick(k) => rest.push(pick(k, false)),
+            Body::Search { .. } => rest.extend(search(&p.body)),
+            Body::Options(o) => rest.push(column(o.iter().map(skin::entry).collect()).gap(6.0)),
+            Body::Story { title, text, pic } => {
+                if let Some(x) = pic.filter(|_| room.h > 700.0) {
+                    rest.push(mounted(x, false).wide().height(Len::Units(240.0)));
+                }
+                if **title != *page.title && !title.is_empty() {
+                    rest.push(label(title).lines(2));
+                }
+                if !text.is_empty() {
+                    rest.push(rich(text));
+                }
+            }
+            Body::Explain(_) => {}
+        }
+    }
+    let rest = (!rest.is_empty()).then(|| scroll("sheet", column(rest).gap(14.0).pad(0.0, 8.0)).height(Len::Fit).most(0.0, if lists.is_empty() { high } else { share }));
+    let mut kids = Vec::new();
+    if !top.is_empty() {
+        kids.push(row(top).gap(16.0));
+    }
+    if two {
+        kids.push(row(vec![column(lists).gap(14.0).width(Len::Units(part)), column(rest.into_iter().collect()).width(Len::Units(part))]).gap(24.0).align(Align::Start, Align::Start));
+    } else {
+        kids.extend(lists);
+        kids.extend(rest);
+    }
+    kids.extend(last);
+    column(kids).gap(16.0).width(Len::Units(w + 68.0))
+}

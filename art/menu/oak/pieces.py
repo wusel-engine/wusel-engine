@@ -72,6 +72,17 @@ def painted(i):
     plank((M.blue, M.green, M.red)[i](), 620, 90, thick=17, jit=.9, nails=((-296, 0), (296, 0)))
 
 
+@piece(760, 76, edges=(36, 10, 36, 10))
+def chosen():
+    """What has been chosen of a few: painted not long ago."""
+    plank(M.chosen(), 760, 76, thick=17, jit=.8, nails=((-364, 0), (364, 0)))
+
+
+@piece(1500, 104, edges=(30, 12, 30, 12), scale=1.25, wall=10, room=10)
+def plank_chosen():
+    plank(M.chosen(), 1500, 104, jit=.5, nails=((-738, 0), (738, 0)))
+
+
 @piece(480, 60, edges=(26, 12, 46, 12), names=(1, 2, 3))
 def sign(i):
     """Points to the right; `cut.py` turns it for the left."""
@@ -145,7 +156,19 @@ def brace():
 @piece(720, 520, room=18, edges=(80, 80, 80, 80), wall=22, samples=1.2)
 def frame():
     """Beams around a board."""
-    f, x, y, w, h = M.beam(), *C(NOW), 720, 520
+    around(720, 520)
+
+
+@piece(960, 640, room=18, edges=(80, 80, 80, 80), wall=30, scale=1.25)
+def sheet():
+    """A board in front of the page."""
+    for i in range(6):
+        plank(M.planed(), 940, 102.4, jit=.3, mid_=(C(NOW)[0], 18 + 14 + 51 + i * 102))
+    around(960, 640)
+
+
+def around(w, h):
+    f, x, y = M.beam(), *C(NOW)
     for s in (-1, 1):
         beam(P(x - w / 2, y + s * (h / 2 - 18), 0), P(x + w / 2, y + s * (h / 2 - 18), 0), 35, 34, f, wob=1.2, cham=4)
         beam(P(x + s * (w / 2 - 17), y + h / 2 - 30, 1), P(x + s * (w / 2 - 17), y - h / 2 + 30, 1), 32, 30, f, wob=1.2, cham=4)
@@ -273,6 +296,12 @@ def block():
 def grip():
     """Of a scroll bar: turned from light wood."""
     lathe([(4, -60), (9, -57), (11, -50), (11, -42), (9.5, -40), (9.5, 40), (11, 42), (11, 50), (9, 57), (4, 60)], M.honey(), mid(0), 24)
+
+
+@piece(48, 48, room=6, wall=5)
+def coin():
+    """A turned disc for a number or a sign."""
+    lathe([(22, 0), (22, 4), (20, 6), (18, 5), (17, 4.4), (.5, 4.6)], M.honey(), mid(0), 40, TOFRONT)
 
 
 @piece(150, 40, room=6, edges=(16, 12, 16, 12), wall=5)

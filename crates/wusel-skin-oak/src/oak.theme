@@ -1,0 +1,147 @@
+# The carpenter's work: boards and beams before the running match. What is
+# written on light wood is burnt into it, names on painted wood are gilded,
+# the signs of the pages stand on dark wood.
+name = oak
+panels = true
+page_width = 1500
+target = 64
+gap = 14
+bar = 14
+ring = 0
+ring_gap = 3
+ring_color = ffcf5a
+ring_edge = 1a0f08d0
+lift = 0
+off = 0.5
+accent = 8a2a18
+good = 2c5a26
+warn = 8a2a18
+backdrop =
+dim = 0a0805a8
+dark_hints = true
+confirm_badge = false
+go = slide
+travel = 0.22
+quick = 0.09
+
+# titles and names: Vollkorn; texts: Alegreya Sans
+text.title.fonts = vollkorn, bold, chinese!
+text.title.size = 76
+text.title.min = 40
+text.title.line = 1.05
+text.title.drop = 3
+text.title.drop_color = 140a04d0
+text.head.fonts = vollkorn, bold, chinese!
+text.head.size = 40
+text.head.min = 26
+text.head.line = 1.12
+text.label.fonts = vollkorn, bold, chinese!
+text.label.size = 28
+text.label.min = 23
+text.label.line = 1.15
+text.body.fonts = alegreya, bold, chinese
+text.body.strong = alegreya-strong, bold, chinese!
+text.body.size = 28
+text.body.line = 1.25
+text.note.fonts = alegreya, bold, chinese
+text.note.strong = alegreya-strong, bold, chinese!
+text.note.size = 26
+text.note.line = 1.2
+text.table.fonts = alegreya, bold, chinese
+text.table.strong = alegreya-strong, bold, chinese!
+text.table.size = 28
+
+# a framed board of light planks; chosen: of dark wood
+panel.picture = oak.frame
+panel.pad_x = 46
+panel.pad_y = 42
+panel.ink = 26120a
+panel.note = 4a2c16
+bar.picture = oak.frame
+bar.picture_chosen = oak.frame
+bar.pad_x = 46
+bar.pad_y = 42
+bar.ink = 26120a
+bar.note = 4a2c16
+# a board in front of the page
+sheet.picture = oak.sheet
+sheet.pad_x = 46
+sheet.pad_y = 42
+sheet.ink = 26120a
+sheet.note = 4a2c16
+
+button.picture = oak.old-1
+button.picture_focus = oak.old-1
+button.picture_chosen = oak.chosen
+button.ink = 26120a
+button.note = 43280f
+button.pad_x = 24
+main.picture = oak.painted-red
+main.ink = ffe6a6
+main.note = ffe9c8
+main.pad_x = 34
+card.picture = oak.new-1
+card.picture_chosen = oak.chosen
+card.ink = 26120a
+card.note = 4a2c16
+card.pad_x = 12
+card.pad_y = 12
+row.picture = oak.plank-1
+row.picture_chosen = oak.plank-chosen
+row.ink = 26120a
+row.note = 4a2c16
+row.pad_x = 26
+row.pad_y = 8
+# the sign that points back
+quiet.picture = oak.sign-1-left
+quiet.ink = 26120a
+quiet.note = 4a2c16
+quiet.pad_x = 34
+quiet.pad_y = 6
+strip.fill = 00000000
+strip.line = 0
+strip.ink = 26120a
+strip.note = 4a2c16
+strip.pad_x = 0
+strip.pad_y = 2
+tab.picture = oak.old-2
+tab.picture_chosen = oak.chosen
+tab.ink = 26120a
+tab.note = 43280f
+tab.pad_x = 20
+key.picture = oak.old-3
+key.picture_chosen = oak.chosen
+key.ink = 26120a
+key.note = 43280f
+field.picture = oak.field
+field.picture_chosen = oak.picture
+field.ink = f6e2bc
+field.note = d6b98c
+field.pad_x = 24
+bubble.picture = oak.new-2
+bubble.ink = 26120a
+bubble.note = 4a2c16
+
+page.fill = 00000000
+page.ink = ffdf94
+page.note = ead2a4
+groove.picture = oak.groove
+level.picture = oak.brass
+knob.picture = oak.knob-brass
+knob.ink = 26120a
+rail.picture = oak.groove
+grip.picture = oak.grip
+
+focus.fill = none
+chosen.fill = none
+chosen.ink = ffe6a6
+chosen.note = ffe9c8
+down.fill = none
+
+sound.focus = paper-focus
+sound.press = paper-press
+sound.change = paper-change
+sound.back = paper-back
+sound.key = paper-key
+sound.refused = paper-refused
+sound.note = paper-note

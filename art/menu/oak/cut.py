@@ -81,6 +81,24 @@ def cut(name, folder, out, quality):
         yield f"{n} {w:g} {h:g} {q['room']} {q.get('high', 0)} {s:g} {' '.join('%g' % v for v in e)} {tile.lower() or '-'}"
 
 
+def soft(out):
+    """What needs no rendering: the light of a lantern (to be added), and a shade that gets darker to all sides."""
+    n = 256
+    y, x = (np.mgrid[0:n, 0:n] + .5) / n * 2 - 1
+    r = np.clip(np.hypot(x, y), 0, 1)
+    f = (1 - r) ** 2 * (1 + 2 * r) * .55 + np.exp(-(r / .16) ** 2) * .45 * (r < 1)
+    a = np.zeros((n, n, 4), np.float32)
+    a[..., 3] = f
+    a[..., :3] = np.array((1, .74, .38)) * f[..., None]
+    save(a, os.path.join(out, "glow.webp"), 90)
+    yield f"glow {n} {n} 0 0 1 0 0 0 0 -"
+    a = np.zeros((n, n, 4), np.float32)
+    a[..., 3] = f = np.clip(1 - r ** 1.6, 0, 1)
+    a[..., :3] = np.array((.05, .025, .01)) * f[..., None]
+    save(a, os.path.join(out, "shade.webp"), 90)
+    yield f"shade {n} {n} 0 0 1 0 0 0 0 -"
+
+
 def main():
     folder, out = sys.argv[1:3]
     more = sys.argv[3:]
@@ -94,6 +112,8 @@ def main():
         if f.endswith(".json") and os.path.exists(os.path.join(folder, n + ".png")) and (not more or n in more):
             for line in cut(n, folder, out, quality):
                 table[line.split()[0]] = line
+    for line in soft(out):
+        table[line.split()[0]] = line
     with open(path, "w") as f:
         f.write("# name, width and height in units, room around it, more room above, pixels per unit, edges left top right bottom, seamless along\n")
         f.writelines(table[k] + "\n" for k in sorted(table))

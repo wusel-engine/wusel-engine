@@ -291,6 +291,7 @@ class M:
     green = staticmethod(lambda: wood("green", "oak_veneer_01", 620, tint=(214, 190, 156), val=.85, paint=(44, 76, 46), worn=.50, bump=.7))
     honey = staticmethod(lambda: wood("honey", "oak_veneer_01", 700, tint=(255, 236, 206), sat=.80, val=1.62, contrast=1.10, edge=.55, edgecol=(255, 232, 190), bump=.5, dirt=.5, vary=.06))
     red = staticmethod(lambda: wood("red", "oak_veneer_01", 620, tint=(214, 190, 156), val=.85, paint=(122, 30, 24), worn=.50, bump=.7))
+    chosen = staticmethod(lambda: wood("chosen", "oak_veneer_01", 620, tint=(214, 190, 156), val=.85, paint=(40, 78, 44), worn=.30, bump=.6))
     iron = staticmethod(lambda: plain("iron", (74, 76, 82), .42, .75, .25, .09, 1.1, edge=(150, 152, 158), dirt=.5))
     gold = staticmethod(lambda: plain("gold", (255, 196, 84), .30, .82, .10, .06, .6, dirt=.45, glow=.16))
     brass = staticmethod(lambda: plain("brass", (226, 168, 78), .34, 1.0, .14, .08, .5, dirt=.5))
