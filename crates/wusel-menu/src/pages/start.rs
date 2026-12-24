@@ -100,6 +100,7 @@ impl Menu {
             "extra" => self.out(Out::Extra),
             "tutorial" => self.open_lessons(ui),
             "quit" => self.back(ui),
+            _ if name.starts_with("campaign:") => self.open_campaign(ui, &name["campaign:".len()..]),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),
             _ => _ = self.follow(ui, e, name),
         }

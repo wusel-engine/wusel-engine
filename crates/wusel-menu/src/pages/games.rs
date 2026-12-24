@@ -15,10 +15,12 @@ use wusel_ui::{
     ui::{Event, Ui, What},
 };
 
-/// The entries of a game's main menu: what they open, and the word on them.
+/// The entries of a game's main menu: what they open, and the word on them. `each`: one for every
+/// campaign.
 fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
     match g {
         GameId::S4 => &[
+            ("continue", "continue"),
             ("tutorial", "original-tutorial"),
             ("campaigns", "campaigns"),
             ("free", "original-single"),
@@ -27,7 +29,28 @@ fn entries(g: GameId) -> &'static [(&'static str, &'static str)] {
             ("options", "options"),
             ("credits", "credits"),
         ],
+        GameId::S3 => &[
+            ("continue", "continue"),
+            ("tutorial", "original-tutorial"),
+            ("campaigns", "campaigns"),
+            ("free", "original-scenario"),
+            ("online", "original-multi"),
+            ("saves", "original-load"),
+            ("options", "options"),
+            ("credits", "credits"),
+        ],
+        GameId::S2 => &[
+            ("each", ""),
+            ("continue", "original-resume"),
+            ("saves", "original-load"),
+            ("free", "original-unlimited"),
+            ("online", "original-multi"),
+            ("options", "options"),
+            ("editor", "editor"),
+            ("credits", "credits"),
+        ],
         _ => &[
+            ("continue", "continue"),
             ("tutorial", "original-tutorial"),
             ("campaigns", "campaigns"),
             ("free", "original-free"),
@@ -85,26 +108,31 @@ impl Menu {
     /// The start page of the menu of one game.
     pub(crate) fn start_of(&self, g: GameId) -> Page {
         let (w, can) = (&self.world, &self.world.can);
-        let of_us = |t: &str| Item { rank: Rank::Normal, ..self.small(t, t, None) };
+        let entry = |t: &str, word: &str| Item { rank: Rank::Normal, ..self.small(t, word, None) };
+        let has_editor = can.editor && g != GameId::S1;
         let mut main = Vec::new();
-        if let Some(last) = &w.last {
-            let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
-            // (the last game may have been another one)
-            if save.is_none_or(|s| s.games.contains(&g)) {
-                let note = Menu::line(&[&last.title, &last.note]);
-                main.push(Item { note: note.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..of_us("continue") });
-            }
-        }
         for (what, word) in entries(g) {
-            let there = match *what {
-                "tutorial" => self.lessons(g).is_some(),
-                "online" => can.lan || can.public || can.code,
-                _ => true,
-            };
-            if there {
-                main.push(Item { rank: Rank::Normal, ..self.small(what, word, None) });
+            match *what {
+                "each" => {
+                    let all = w.campaigns.iter().filter(|c| c.source == tag(g) && c.kind != Kind::Tutorial);
+                    main.extend(all.map(|c| named(entry(&format!("campaign:{}", c.id), "campaigns"), &self.cat(&c.title))));
+                }
+                "continue" => {
+                    let Some(last) = &w.last else { continue };
+                    let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
+                    // (the last game may have been another one)
+                    if save.is_none_or(|s| s.games.contains(&g)) {
+                        let note = Menu::line(&[&last.title, &last.note]);
+                        main.push(Item { note: note.into(), pic: save.and_then(|s| self.pic(s.picture.clone()?)), ..entry(what, word) });
+                    }
+                }
+                "tutorial" if self.lessons(g).is_none() => {}
+                "online" if !(can.lan || can.public || can.code) => {}
+                "editor" if !has_editor => {}
+                _ => main.push(entry(what, word)),
             }
         }
+        let in_main = |name: &str| entries(g).iter().any(|e| e.0 == name);
         let mut more = vec![self.small("replays", "replays", None)];
         let mut add = |on: bool, name: &str, sign: Option<Sign>| {
             if on {
@@ -112,7 +140,7 @@ impl Menu {
             }
         };
         add(can.ranked, "ranked", Some(Sign::Star));
-        add(can.editor && g != GameId::S1, "editor", Some(Sign::Plus));
+        add(has_editor && !in_main("editor"), "editor", Some(Sign::Plus));
         add(can.community, "library", None);
         add(can.minds, "minds", Some(Sign::Computer));
         add(!w.honours.is_empty(), "honours", Some(Sign::Star));
@@ -123,11 +151,13 @@ impl Menu {
         if let Some((name, help)) = &w.extra {
             more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", None), name) });
         }
-        main.push(Item { rank: Rank::Normal, ..self.small("behind:more", "original-more", None) });
+        main.push(entry("behind:more", "original-more"));
         if can.quit {
-            main.push(of_us("quit"));
+            main.push(entry("quit", "quit"));
         }
-        if let Some(i) = main.first_mut() {
+        // whoever has played goes on
+        let first = main.iter().position(|i| i.id == self.id("continue")).unwrap_or(0);
+        if let Some(i) = main.get_mut(first) {
             i.first = true;
         }
         let mut p = Page::new("start", "start", &self.t(&format!("game-{}", tag(g)))).with("main", Body::Items(Items::new("start-main", main)));
