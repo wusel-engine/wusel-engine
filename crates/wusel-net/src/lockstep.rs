@@ -1,8 +1,9 @@
 //! Host and guest lockstep sessions.
 
-use crate::lobby::{BEAT, Countdown};
+use crate::lobby::{BEAT, Countdown, HOST};
 use crate::msg::{Joiner, Msg, PART, Roster, Stand, compress, decompress, encode, frames, unpack};
 use crate::release::{Other, Release, Why};
+use crate::show;
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
@@ -195,7 +196,7 @@ fn seats_of(r: &Roster) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// A random game token (not part of the simulation).
-fn new_token() -> u64 {
+pub(crate) fn new_token() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(
@@ -937,6 +938,8 @@ pub struct GuestSession<T: Transport> {
     pub options: Option<Vec<(String, i32)>>,
     /// Messages from the host that came in parts.
     joiner: Joiner,
+    /// The replay that everybody in the room watches (`Setup::show`).
+    pub show: Option<Box<show::Guest>>,
 }
 
 impl<T: Transport> GuestSession<T> {
@@ -984,6 +987,7 @@ impl<T: Transport> GuestSession<T> {
             last_step: Vec::new(),
             options: None,
             joiner: Joiner::default(),
+            show: None,
         };
         g.hello();
         g
@@ -1039,6 +1043,34 @@ impl<T: Transport> GuestSession<T> {
         self.send(&Msg::Hello { protocol, game_version: version, oldest, rules });
         self.wish(Wish::Files { games: wusel_match::files::installed() });
         self.wish(Wish::Memory { mb: wusel_match::repeat::memory_here() });
+        // (a new host of a room has to hear of everybody here)
+        let own = self.machine;
+        let more = self.lobby.iter().flat_map(|s| &s.people).filter(|p| p.machine == own && p.local > 0);
+        for p in more.cloned().collect::<Vec<_>>() {
+            self.wish(Wish::Join { local: p.local, name: p.name, device: p.device });
+        }
+        if let Some(show) = &mut self.show {
+            show.reconnected();
+        }
+    }
+
+    /// Our place in the line of those who go on as the host of the room, if the host goes away
+    /// while a replay is watched.
+    pub fn show_turn(&self) -> usize {
+        let guests = self.lobby.iter().flat_map(|s| &s.machines).map(|m| m.number).filter(|n| *n != HOST);
+        guests.filter(|n| *n < self.machine).count()
+    }
+
+    /// So many milliseconds later, and the replay on this screen is at tick `mine` (`None`: it is
+    /// being fetched or calculated). Every frame, while one is watched.
+    pub fn run_show(&mut self, ms: f32, mine: Option<u32>) {
+        let Some(show) = &mut self.show else { return };
+        // (without the host nobody knows how it goes on)
+        show.run(if self.host_lost { 0.0 } else { ms }, mine);
+        let words = show.take();
+        if !self.host_lost {
+            words.into_iter().for_each(|w| self.send(&Msg::Show(w)));
+        }
     }
 
     /// Before the match, every frame: how the people at this machine are
@@ -1171,6 +1203,11 @@ impl<T: Transport> GuestSession<T> {
                         (self.land, self.spots) = (None, None);
                         self.refused.clear();
                     }
+                    match &setup.show {
+                        None => self.show = None,
+                        Some(s) if self.show.as_ref().is_some_and(|g| g.is_of(s)) => {}
+                        Some(s) => self.show = Some(Box::new(show::Guest::new(s))),
+                    }
                     self.lobby = Some(setup);
                 }
                 Msg::Land(data) => match crate::lobby::land(&data, &self.rules) {
@@ -1182,6 +1219,11 @@ impl<T: Transport> GuestSession<T> {
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => self.paused = by,
                 Msg::Options { values } => self.options = Some(values),
+                Msg::Show(word) => {
+                    if let Some(show) = &mut self.show {
+                        show.hear(word);
+                    }
+                }
                 Msg::Chat { from, text } if self.transport.chat_allowed() => {
                     self.chat.push((from, text))
                 }

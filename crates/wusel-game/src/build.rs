@@ -116,7 +116,7 @@ impl Game {
         }
         let info = self.building_info(tribe, btype)?;
         let hot = w.idx(at);
-        if !free(hot) || w.owner[hot] != player {
+        if !free(hot) || w.owner[hot] != player || self.beyond_axis(player, at) {
             return None;
         }
         for c in info.footprint.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)) {
@@ -155,7 +155,10 @@ impl Game {
                 dig: Vec::new(),
             });
         }
-        self.levelling(player, &info, at)
+        let check = self.levelling(player, &info, at)?;
+        // (where it could be levelled it can be built without as well)
+        let as_it_is = self.tweaks.agreed.ground > 0;
+        Some(if as_it_is { BuildCheck { level: 1, cost: 1, dig: Vec::new(), ..check } } else { check })
     }
 
     /// The levelling simulation in a 31×31 window.

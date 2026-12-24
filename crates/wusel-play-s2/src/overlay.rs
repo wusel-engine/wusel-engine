@@ -150,29 +150,32 @@ fn site(state: &wusel_s2::State, site: &wusel_s2::buildings::Site) -> String {
 }
 
 /// Text on a dark strip in the middle.
-fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font) -> i32 {
+fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font, color: [u8; 3]) -> i32 {
     let (look, high) = (p.look, p.look.height(font));
     let mut at = y;
     for line in look.wrap(font, text, width * 9 / 10) {
         let w = look.width(font, &line);
         p.shade(rect((width - w) / 2 - 6, at - 2, w + 12, high + 4), 150);
-        p.text(font, &line, width / 2, at, Align::Center, ink(WHITE));
+        p.text(font, &line, width / 2, at, Align::Center, ink(color));
         at += high + 4;
     }
     at
 }
 
 /// Messages, the chat being typed, the state of the seat. Above everything.
-pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
+pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(String, bool)>, p: &mut Painter) {
     let (width, height) = place.ui.size();
     let language = a.shared.options.language;
     let top = if place.ui.is_small() { 6 } else { 20 };
     let mut y = top;
+    if let Some((text, warns)) = sign {
+        y = strip(p, text, 6, width, Font::Medium, if *warns { YELLOW } else { WHITE }).max(top);
+    }
     if let Some(text) = banner {
-        y = strip(p, text, y, width, Font::Medium) + 2;
+        y = strip(p, text, y, width, Font::Medium, WHITE) + 2;
     }
     if a.shared.mode.paused && place.ui.options.busy_pause && banner.is_none() {
-        y = strip(p, Word::Paused.get(language), y, width, Font::Large) + 2;
+        y = strip(p, Word::Paused.get(language), y, width, Font::Large, WHITE) + 2;
     }
     if a.shared.cheats_of(place.seat.player).on {
         // the exclamation mark of the original
@@ -195,7 +198,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
     };
     if let Some(word) = state {
         let text = format!("{}: {}", place.seat.name, word.get(language));
-        strip(p, &text, height / 2 - high, width, Font::Large);
+        strip(p, &text, height / 2 - high, width, Font::Large, WHITE);
     }
     if let Some(typing) = &place.typing {
         let to = if typing.team { Word::TeamChat } else { Word::Chat };

@@ -39,7 +39,11 @@ impl Menu {
             None if r.friends => self.t("room-friends"),
             None => String::new(),
         };
-        let running = if r.running { self.t("room-running") } else { String::new() };
+        let running = match r.replay {
+            true => self.t("room-replay"),
+            false if r.running => self.t("room-running"),
+            false => String::new(),
+        };
         Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running])
     }
 
@@ -100,10 +104,13 @@ impl Menu {
         let games: Vec<String> = r.games.iter().map(|g| self.t(&format!("game-{}", tag(*g)))).collect();
         let mut lines = vec![
             r.map.clone(),
-            self.tw("room-players", &[("n", &r.players.to_string()), ("most", &r.most.to_string())]),
+            self.tw(if r.replay { "room-watchers" } else { "room-players" }, &[("n", &r.players.to_string()), ("most", &r.most.to_string())]),
             games.join(", "),
             self.tw("version", &[("version", &r.version)]),
         ];
+        if r.replay {
+            lines.push(self.t("room-replay-text"));
+        }
         if r.modded {
             lines.push(self.t("room-modded"));
         }
@@ -173,7 +180,7 @@ impl Menu {
             if let Some(r) = self.chosen_row(&items, &o.rooms).and_then(|n| of(&n)) {
                 let join = match &r.needs {
                     Some(n) => self.release_button("join", n, "join"),
-                    None => Item { note: r.name.as_str().into(), ..self.main("join", "join", Some(Sign::Flag)) },
+                    None => Item { note: r.name.as_str().into(), ..self.main("join", if r.replay { "watch-match" } else { "join" }, Some(Sign::Flag)) },
                 };
                 act.push(if act.is_empty() { join } else { Item { key: None, ..rank(join, Rank::Small) } });
                 if r.watchable && can.watch && r.needs.is_none() {

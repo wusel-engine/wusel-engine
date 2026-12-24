@@ -18,6 +18,7 @@ mod menu_names;
 mod military;
 mod own_names;
 mod panels;
+pub(crate) mod peace;
 mod pulse;
 mod reasons;
 mod saves;
@@ -121,6 +122,8 @@ pub(super) enum Local {
     Target { good: u8, amount: u8 },
     /// The good that the page with the goods in stock sets this for.
     TargetGood(u8),
+    /// The player has had enough of the match.
+    GiveUp,
 }
 
 impl Extra {
@@ -204,6 +207,8 @@ pub enum UiEvent {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// The same pages, with the question whether he gives up.
+    GiveUp,
     /// The chains of goods, from this kind of building.
     Chains(Option<u16>),
 }
@@ -346,6 +351,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// Nobody plays here: a replay, or a match of others.
+    pub watches: bool,
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
@@ -553,6 +560,7 @@ impl Ui {
             pages: HashMap::new(),
             sel: Sel::default(),
             economy: false,
+            watches: false,
             view_center: None,
             minimap_mask: panels::first_marks(),
             zoom_wish: None,
@@ -1065,6 +1073,7 @@ impl Ui {
                 Some(Local::TargetGood(good)) => self.sel.target_good = good,
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));

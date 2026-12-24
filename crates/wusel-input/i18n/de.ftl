@@ -154,6 +154,7 @@ action-replay-slower = Langsamer
 action-replay-back = Zurückspringen
 action-replay-forward = Vorspringen
 action-replay-view = Anderen Spieler ansehen
+action-replay-bar = Knöpfe, und wer zusieht
 
 # Playing on from a replay
 action-takeover-start = Ab hier weiterspielen

@@ -6,6 +6,7 @@ use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::{building, good, house, plant, settler};
 use crate::nature::Search;
+use crate::rules::Rules;
 use wusel_formats::gamedata::BuildingInfo;
 
 /// What a building in WORK_CHECK does next.
@@ -82,6 +83,34 @@ fn select_order(goods: &[u8], last: u8, orders: &mut [u8], enough: &[u8]) -> Opt
         }
     }
     None
+}
+
+/// Rounds of 14 ticks somebody rests after his work, besides one at its beginning and one at its
+/// end.
+pub(crate) fn rest_rounds(info: &BuildingInfo) -> u16 {
+    let least = if info.house_kind == house::MINE { 4 } else { 0 };
+    info.production_delay.max(least) as u16
+}
+
+/// Ticks from one piece of work to the next in a house whose people stay at home (a workshop, a
+/// mine that finds something, a ranch, a small temple), if nothing is ever missing. None: they go
+/// out for it.
+pub fn round_ticks(rules: &Rules, tribe: u8, btype: u16) -> Option<u32> {
+    let info = rules.data.buildings.get(usize::from(tribe))?.get(&btype.into())?;
+    let rest = 14 * (u32::from(rest_rounds(info)) + 2);
+    // (one tick to see that there is work, one to begin it)
+    let round = |list: &i32| Some(crate::job::list_ticks(rules, tribe, *list, info.door)? + rest + 2);
+    match info.house_kind {
+        // five times "fetch a log", then "burn"
+        house::WORKUP if btype == building::CHARCOALMAKER && info.anim_lists.len() >= 2 => {
+            Some(5 * round(&info.anim_lists[1])? + round(&info.anim_lists[0])?)
+        }
+        house::WORKUP | house::PRODUCTION | house::SMALLTEMPLE | house::ANIMALRANCH | house::MINE => {
+            let person = rules.data.settlers.get(usize::from(tribe))?.get(&info.inhabitant);
+            round(info.anim_lists.first().or(person.and_then(|s| s.anim_lists.get(1)))?)
+        }
+        _ => None,
+    }
 }
 
 impl Game {
@@ -216,7 +245,7 @@ impl Game {
                     if miss {
                         return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
                     }
-                    if let Some(c) = self.fish_cell(t) {
+                    if let Some(c) = self.fish_cell(t).filter(|_| !self.tweaks.agreed.endless_fish) {
                         let i = self.world.idx(c);
                         self.world.resource[i] -= 1;
                     }
@@ -292,7 +321,16 @@ impl Game {
                 }
                 credits -= 1;
                 let mut ok = false;
-                for _ in 0..lvl.max(1) {
+                let (surely, endless) = (self.tweaks.agreed.mines & 1 != 0, self.tweaks.agreed.mines & 2 != 0);
+                if surely {
+                    if let Some(i) = self.ore_left(at, kind) {
+                        if !endless && (lvl == 0 || self.world.resource[i] & 15 > 1) {
+                            self.world.resource[i] -= 1;
+                        }
+                        ok = true;
+                    }
+                }
+                for _ in 0..if surely { 0 } else { lvl.max(1) } {
                     let e = Spiral::get().entries[self.rng.modulo(64) as usize];
                     let cell = at.offset(e.dx as i32, e.dy as i32);
                     if !self.world.inside(cell) {
@@ -309,7 +347,7 @@ impl Game {
                     }
                     if draw < (r & 15) {
                         // AI deposits never drop below 1
-                        if lvl == 0 || r & 15 > 1 {
+                        if !endless && (lvl == 0 || r & 15 > 1) {
                             self.world.resource[i] = r - 1;
                         }
                         ok = true;
@@ -329,6 +367,18 @@ impl Game {
             house::WORKSHOP => self.workshop_next(id, b, info), // workshop.rs
             _ => Next::Wait(31),
         }
+    }
+
+    /// A cell of the mine at `at` that still has some of its ore, from a random one on.
+    fn ore_left(&mut self, at: Pos, kind: u8) -> Option<usize> {
+        let from = self.rng.modulo(64) as usize;
+        let entries = &Spiral::get().entries[..64];
+        entries.iter().cycle().skip(from).take(64).find_map(|e| {
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            let i = self.world.inside(c).then(|| self.world.idx(c))?;
+            let r = self.world.resource[i];
+            (r >> 4 == kind && r & 15 > 0).then_some(i)
+        })
     }
 
     /// Weaponsmith product: explicit orders first, else automatic shares of

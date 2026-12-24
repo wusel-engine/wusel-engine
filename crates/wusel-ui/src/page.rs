@@ -32,10 +32,28 @@ pub struct Page {
     /// empty: nothing yet. For skins that show it.
     pub folk: Rc<str>,
     /// Choices with so much behind them that their arrows only go through a few: pressing the name
-    /// between them is a `What::Press`, and the page opens a list of all. No skin has to care.
+    /// between them is a `What::Press`, and the page opens a list of all. Tabs do so only where there
+    /// is no room for them side by side. No skin has to care.
     pub opens: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
+    /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
+    /// lies over anything. No skin has to care: it gets a page that is a little lower.
+    pub told: Option<Told>,
+}
+
+/// See [`Page::told`].
+#[derive(Clone, Debug, Default)]
+pub struct Told {
+    /// While nobody is at anything.
+    pub idle: Rc<str>,
+    /// What has more to say (`What::More`) …
+    pub more: Rc<[Id]>,
+    /// … and how people hear that: a word beside the picture of the button, for a controller and keys; for
+    /// a mouse; for a finger.
+    pub word: Rc<str>,
+    pub mouse: Rc<str>,
+    pub touch: Rc<str>,
 }
 
 /// About as wide as a small sign: spaces that stay with their word.
@@ -232,7 +250,7 @@ impl Page {
         let wider = |names: &mut Vec<Rc<str>>| names.iter_mut().for_each(|n| *n = format!("{n}{SIGN_ROOM}").into());
         for p in &mut self.parts {
             match &mut p.body {
-                Body::Pick(k) if self.opens.contains(&k.id) => wider(&mut k.names),
+                Body::Pick(k) if self.opens.contains(&k.id) && !k.tabs => wider(&mut k.names),
                 Body::Options(all) if all.iter().any(|e| self.opens.contains(&e.id)) => {
                     let mut new = all.to_vec();
                     for e in new.iter_mut().filter(|e| self.opens.contains(&e.id)) {

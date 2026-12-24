@@ -154,6 +154,7 @@ action-replay-slower = 减速
 action-replay-back = 后退
 action-replay-forward = 前进
 action-replay-view = 查看其他玩家
+action-replay-bar = 按钮和观众
 
 # Playing on from a replay
 action-takeover-start = 从此继续

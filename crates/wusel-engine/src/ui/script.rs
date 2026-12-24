@@ -44,6 +44,8 @@ pub struct ScriptUi {
     pub clock_off: bool,
     /// The goal of the match and how far everybody is.
     pub goal: Vec<String>,
+    /// The peace the players have agreed on.
+    pub(super) peace: Option<wusel_match::agreed::Peace>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -624,6 +626,7 @@ impl Ui {
             batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
+        self.draw_peace(device, queue, cache, batch, white);
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {
             let r = self.banner_rect();
