@@ -39,6 +39,11 @@ fn load_fonts() -> Fonts {
     f
 }
 
+/// The skin; `THEME=<file>` tries another theme.
+pub fn oak() -> Oak {
+    std::env::var("THEME").ok().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(Oak::new, |t| Oak::with(&t))
+}
+
 /// Tells the pages how large the skin's pictures are.
 pub fn sizes(ui: &mut Ui) {
     static KEPT: std::sync::OnceLock<Vec<(String, u32, u32)>> = std::sync::OnceLock::new();

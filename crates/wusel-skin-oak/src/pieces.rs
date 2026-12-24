@@ -72,6 +72,15 @@ fn repeated(i: Image, p: &Piece) -> Image {
     }
 }
 
+/// One picture with the name it has for the toolkit.
+pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
+    let (w, h, rgba) = decode(file).ok()?;
+    let i = Image { w, h, rgba };
+    let i = if let Some(p) = piece(name) { repeated(i, p) } else { i };
+    // (it lays the rim of a token over its paint by this name)
+    Some((format!("oak.{}", name.replace("token-rim", "token-paint.rim")), i))
+}
+
 /// Every picture, read on as many processors as there are.
 pub fn pictures() -> Vec<(String, Image)> {
     // the largest first
@@ -80,14 +89,8 @@ pub fn pictures() -> Vec<(String, Image)> {
     let (next, done) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let work = || {
         while let Some((name, file)) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
-            let Ok((w, h, rgba)) = decode(file) else { continue };
-            let mut i = Image { w, h, rgba };
-            if let Some(p) = piece(name) {
-                i = repeated(i, p);
-            }
-            if let Ok(mut d) = done.lock() {
-                // (the toolkit lays the rim of a token over its paint by this name)
-                d.push((format!("oak.{}", name.replace("token-rim", "token-paint.rim")), i));
+            if let (Some(i), Ok(mut d)) = (read(name, file), done.lock()) {
+                d.push(i);
             }
         }
     };

@@ -5,7 +5,8 @@
 //! controller and a mouse. `toolkit-…` are the toolkit's example pages,
 //! `menu-…` those of the menu with its made-up world, `room-…` a match with
 //! guests, `party-…` so many people here and so many machines elsewhere. `LIVE=<file.png>` is shown behind the boards instead of a plain
-//! colour; `TWELVE=1` puts twelve people on the toolkit's pages.
+//! colour; `PIECES=<folder>` takes newer pictures of the pieces from there and
+//! `THEME=<file>` another theme, without building anything; `TWELVE=1` puts twelve people on the toolkit's pages.
 
 #[path = "../../../wusel-ui/examples/pages/app.rs"]
 #[allow(dead_code)]
@@ -18,12 +19,12 @@ mod real;
 #[allow(dead_code)]
 mod words;
 
-use desk::{Blind, Desk, screens};
+use desk::{Blind, Desk, oak, screens};
 use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
 use wusel_menu::{KINDS, sample};
-use wusel_skin_oak::Oak;
+use wusel_skin_oak::pieces;
 use wusel_ui::{
     draw::List,
     geom::Rect,
@@ -48,12 +49,14 @@ struct Studio {
     out: PathBuf,
     /// The pictures of the skin are there.
     worn: bool,
+    /// Files to be taken in place of them.
+    newer: Vec<PathBuf>,
 }
 
 impl Studio {
     /// The skin; its pictures only when they are not there yet.
     fn skin(&mut self) -> Rc<dyn Skin> {
-        if std::mem::replace(&mut self.worn, true) { Rc::new(Blind(Oak::new())) } else { Rc::new(Oak::new()) }
+        if std::mem::replace(&mut self.worn, true) { Rc::new(Blind(oak())) } else { Rc::new(oak()) }
     }
 
     /// A page of the menu, once everything on it is there.
@@ -71,6 +74,12 @@ impl Studio {
         for (pic, i) in ui.take_pictures() {
             self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
         }
+        for f in std::mem::take(&mut self.newer) {
+            let file = f.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if let Some((pic, i)) = pieces::read(&file, &fs::read(&f)?) {
+                self.r.set(&self.gpu.device, &self.gpu.queue, id(&pic), i.w, i.h, &i.rgba);
+            }
+        }
         let mut list = List::default();
         if ui.live() {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
@@ -78,7 +87,7 @@ impl Studio {
         ui.join(0);
         let start = Instant::now();
         let mut page = ui.paint(now).list.clone();
-        Oak::new().alive(&mut page, now, false);
+        oak().alive(&mut page, now, false);
         list.append(&page);
         let painted = start.elapsed();
         let size = (screen.w as u32, screen.h as u32);
@@ -101,7 +110,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&out)?;
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let r = Renderer::new(&gpu.device, FORMAT);
-    let mut s = Studio { gpu, r, out, worn: false };
+    let newer = std::env::var("PIECES").ok().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path());
+    let newer = newer.filter(|f| f.extension().is_some_and(|e| e == "webp")).collect();
+    let mut s = Studio { gpu, r, out, worn: false, newer };
     for (name, n) in desk::pictures_of_campaigns() {
         let i = desk::campaign_picture(n);
         s.r.set(&s.gpu.device, &s.gpu.queue, id(name), i.w, i.h, &i.rgba);
@@ -126,7 +137,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         let name = format!("party-{page}-{many}-{size}-{language}-{input}");
                         if wanted(&name) {
                             let skin = s.skin();
-                            let mut d = real::Desk::new(Some(skin), language, screen, sample::party(here, houses, false));
+                            let mut d = real::Desk::new(Some(skin), language, screen, sample::party(here, houses, |n| sample::PEOPLE[n % 16].into()));
                             crowd(&mut d, here, page);
                             s.shoot(&mut d, &name, screen)?;
                         }

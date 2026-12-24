@@ -60,9 +60,14 @@ impl Default for Oak {
 
 impl Oak {
     pub fn new() -> Oak {
+        Oak::with(include_str!("oak.theme"))
+    }
+
+    /// With another theme file, to try one.
+    pub fn with(text: &str) -> Oak {
         let mut theme = Theme::default();
-        // the file belongs to the program: a mistake shows in the tests
-        if let Err(e) = theme.read(include_str!("oak.theme")) {
+        // our own file belongs to the program: a mistake shows in the tests
+        if let Err(e) = theme.read(text) {
             eprintln!("oak.theme, {e}");
         }
         for (plate, _) in PLATES {

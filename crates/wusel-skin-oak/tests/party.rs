@@ -24,6 +24,12 @@ use wusel_ui::{node::id, screen::Screen};
 
 const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
 
+/// One letter, or twenty.
+fn name(n: usize, long: bool) -> String {
+    let c = char::from(b'A' + (n % 26) as u8);
+    if long { format!("{c}ntoinette Winterberg") } else { c.to_string() }
+}
+
 /// One thread per size.
 fn everybody(languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
     let wrong: Vec<String> = std::thread::scope(|s| {
@@ -33,7 +39,7 @@ fn everybody(languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> 
                 let mut out = Vec::new();
                 for language in languages {
                     for (here, houses, long) in PARTIES.0.iter().flat_map(|p| PARTIES.1.iter().flat_map(move |h| [(*p, *h, false), (*p, *h, true)])) {
-                        let mut d = Desk::new(None, language, screen, sample::party(here, houses, long));
+                        let mut d = Desk::new(None, language, screen, sample::party(here, houses, |n| name(n, long)));
                         for kind in ["start", "people"] {
                             d.show(kind);
                             let of = if long { "long names" } else { "short names" };
@@ -66,7 +72,7 @@ fn everything_can_be_reached() {
 fn nobody_pushes_anything_aside() {
     for (size, screen) in screens() {
         let at = |here: usize, houses: u32| {
-            let mut d = Desk::new(None, "en", screen, sample::party(here, houses, true));
+            let mut d = Desk::new(None, "en", screen, sample::party(here, houses, |n| name(n, true)));
             d.show("start");
             (d.ui.rect(id("campaigns")), d.ui.rect(id("people")))
         };
@@ -82,7 +88,7 @@ fn nobody_pushes_anything_aside() {
 #[test]
 fn one_press_opens_the_page_about_them() {
     for (size, screen) in screens() {
-        let mut d = Desk::new(None, "de", screen, sample::party(5, 3, false));
+        let mut d = Desk::new(None, "de", screen, sample::party(5, 3, |n| name(n, false)));
         d.plug_pad(1);
         d.show("start");
         d.ui.focus(0, id("people"), 0);

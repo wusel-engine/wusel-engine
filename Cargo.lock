@@ -4921,6 +4921,7 @@ dependencies = [
  "wusel-mapgen",
  "wusel-menu",
  "wusel-skin-living",
+ "wusel-skin-oak",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-ui",
