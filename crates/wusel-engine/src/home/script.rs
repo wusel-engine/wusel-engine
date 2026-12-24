@@ -32,6 +32,7 @@
 //! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
+//! | `with <n>` | ... and wait until so many others watch, too |
 //! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
@@ -319,6 +320,22 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 match second {
                     "" => ensure!(bar.press(v, first), "nothing on the bar is called {first}"),
                     seconds => v.go_to(seconds.parse()?),
+                }
+            }
+            "with" => {
+                let (on, n) = (played.as_mut().context("no match was played")?, first.parse()?);
+                let end = Instant::now() + PATIENCE;
+                loop {
+                    let session = match &*on {
+                        On::Table(t) => &t.session,
+                        On::Scene(s) => &s.scene.session,
+                    };
+                    let Session::Replay(v) = session else { bail!("this is no replay") };
+                    if v.company().len() >= n {
+                        break;
+                    }
+                    ensure!(Instant::now() < end, "nobody else came");
+                    on.go(0.2, size);
                 }
             }
             "write" | "say" => {
