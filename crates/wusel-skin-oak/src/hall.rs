@@ -518,6 +518,22 @@ impl<'a> Maker<'a> {
         self.boards(&l.items, l.chosen, w, 170.0)
     }
 
+    /// The missions of a campaign on its map, if they have places there.
+    fn on_picture(&self) -> Option<Node> {
+        let (Some(Body::Items(l)), Some(Body::Story { pic: Some(pic), .. })) = (self.page.part("main"), self.page.part("story")) else { return None };
+        if self.stand.inner(self.stand.w * 0.5) < 640.0 || self.stand.h < 560.0 || !l.items.iter().all(|i| i.place.is_some()) {
+            return None;
+        }
+        Some(skin::item_places(l, Some(*pic), None, |i| {
+            let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 26.0)).into_iter().collect();
+            kids.push(label(&i.name));
+            let chosen = l.chosen.and_then(|n| l.items.get(n)).is_some_and(|c| c.id == i.id);
+            let mut n = press(i.id, row(kids).gap(8.0)).plate(Plate::Button).chosen(chosen).help(&i.help);
+            (n.first, n.off) = (i.first, i.locked);
+            n
+        }))
+    }
+
     /// The map of a match, or anything else that is one thing with a picture.
     fn portrait(&self, i: &Item, w: f32) -> Node {
         let room = w - 40.0 - if i.badge.is_empty() { 0.0 } else { 56.0 };
@@ -542,25 +558,25 @@ impl<'a> Maker<'a> {
         let has = |f: &dyn Fn(&Part) -> bool| parts.iter().any(f);
         let table = has(&|p| matches!(p.body, Body::People(_)));
         let lists = has(&|p| matches!(&p.body, Body::Items(l) if !buttons(l)));
-        let settings = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
+        let set = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
         // what is told is told on the right, unless something large is there
-        let story_right = !(table || settings || own);
+        let story_right = !(table || set || own);
         // a page of its own kind gets both leaves
         let alone = own && parts.iter().all(|p| matches!(p.body, Body::Own(_) | Body::Explain(_)));
         // a table that needs more than a board as well
         let right_w = s.inner(s.w * 0.6);
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
         let single = !s.spread || alone || broad;
-        let list_left = (told && story_right) || settings || table;
+        let list_left = (told && story_right) || set || table;
         // many kinds of settings hang on two ropes at the side
-        let ladder = settings && !single && !s.side && self.tabs().is_some_and(|t| t.1.names.len() > 3);
+        let ladder = set && !single && !s.side && self.tabs().is_some_and(|t| t.1.names.len() > 3);
         let fold: f32 = if single {
             1.0
         } else if ladder {
             (400.0 / s.w).max(0.24)
-        } else if settings || own || (!told && lists) {
+        } else if set || own || (!told && lists) {
             if s.w > 1400.0 { 0.40 } else { 0.38 }
         } else if table {
             0.4
@@ -622,7 +638,7 @@ impl<'a> Maker<'a> {
                 Body::Explain(_) if all_told => {}
                 Body::Explain(n) => {
                     // next to what it is about
-                    let to = if settings && !single { &mut right } else { &mut left };
+                    let to = if set && !single { &mut right } else { &mut left };
                     to.push(piece(explain(*n), *n as f32 * 37.0, 0.0, 8));
                 }
                 Body::People(x) => {
@@ -686,7 +702,7 @@ impl<'a> Maker<'a> {
                     let w = if list_left { s.inner(wl) } else { iw };
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
-                    let n = if let Some((n, _)) = placed { n } else if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
+                    let n = if let Some(n) = placed { n } else if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
                     let n = piece(n, least, 4.0, rank);
@@ -742,7 +758,7 @@ impl<'a> Maker<'a> {
         };
         left.sort_by_key(place);
         right.sort_by_key(|p| (p.grows == 0.0) as i32);
-        let h = s.h - 2.0 * RIM.1 + 8.0;
+        let h = s.h - 2.0 * (RIM.1 - 2.0);
         if single {
             left.extend(right);
             left.sort_by_key(place);
@@ -811,7 +827,7 @@ impl<'a> Maker<'a> {
         let mut kids = Vec::new();
         let (last, last_h) = act.map(|l| self.acts(l, iw)).map_or((None, 0.0), |(n, h)| (Some(n), h + 14.0));
         let way = row(vec![progress(part).wide(), number(&format!("{:.0} %", part * 100.0)).right().width(Len::Units(110.0))]).gap(16.0).height(Len::Units(46.0)).id(bar.id);
-        let room = bh - 2.0 * RIM.1 + 8.0 - 60.0 - last_h;
+        let room = bh - 2.0 * (RIM.1 - 2.0) - 60.0 - last_h;
         kids.push(story("story", title, text, pic.map(|p| mounted(p, true)), (iw, room)).height(Len::Units(room)));
         kids.push(way);
         kids.extend(last);

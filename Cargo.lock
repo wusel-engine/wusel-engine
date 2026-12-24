@@ -5167,6 +5167,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-skin-oak"
+version = "0.4.0"
+dependencies = [
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-skin-storybook",
+ "wusel-ui",
+]
+
+[[package]]
 name = "wusel-skin-storybook"
 version = "0.4.0"
 dependencies = [
