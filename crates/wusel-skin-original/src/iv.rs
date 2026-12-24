@@ -295,7 +295,9 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let (x, y) = ((b.w - w) / 2.0, if b.low { 8.0 } else { 0.0 });
     b.in_three("iv.title", TITLE, x, y, w, h, small);
     let name = column(vec![title(&page.title).lines(1).centered()]).align(Align::Stretch, Align::Center);
-    b.put(name, x + 96.0 * small, y + 38.0 * small, w - 192.0 * small, 38.0 * small);
+    // (a line of letters needs some height on a small screen, too)
+    let high = (38.0 * small).max(58.0 / z);
+    b.put(name, x + 96.0 * small, y + 57.0 * small - high / 2.0, w - 192.0 * small, high);
 
     // the stones: back, and on
     let act = board::main_act(page);
