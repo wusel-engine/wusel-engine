@@ -518,6 +518,18 @@ mod tests {
         assert!(!newer("0.3.8", "0.3.9"));
     }
 
+    /// Also the updaters of old releases go by the end of the name: nothing else may have it.
+    #[test]
+    fn takes_the_package_of_the_players() {
+        let Some(suffix) = asset_suffix() else { return };
+        let engine = format!("wusel-engine-0.6.1{suffix}");
+        let names = ["SHA256SUMS", &format!("wusel-engine-wz-0.6.1{suffix}"), "wusel-tool-0.6.1-linux.tar.gz", "wusel-tool-0.6.1-windows.zip", "wusel-engine-0.6.1-setup.exe", &engine];
+        assert_eq!(names.iter().filter(|n| n.ends_with(suffix)).count(), 2);
+        let assets: Vec<_> = names.iter().map(|n| serde_json::json!({ "name": n, "browser_download_url": format!("https://example.org/{n}") })).collect();
+        let package = Package::of(&serde_json::json!({ "assets": assets })).unwrap();
+        assert_eq!((package.name, package.url), (engine.clone(), format!("https://example.org/{engine}")));
+    }
+
     #[test]
     fn unpacks_zip_and_tar() {
         let tmp = std::env::temp_dir().join(format!("wusel-upd-{}", std::process::id()));

@@ -62,7 +62,7 @@ game from the player's own installation.
 | `crates/wusel-ui-s3` | The original in-game interface of Settlers III: side panel with all pages, for one player or a split screen. `s3-ui` renders its pages |
 | `crates/wusel-input` | Keyboard, mice, touch and controllers for up to twelve people: devices, who plays with which, actions and their keys, button pictures. Knows no game |
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |
-| `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files |
+| `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files; a download of its own (`wusel-tool-<version>-windows.zip`, `-linux.tar.gz`), in none of the players' packages |
 | `android/` | The Android app around the client |
 | `packaging/` | macOS bundle and what its build on Linux needs, PortMaster package, icon |
 | `art/` | The programs that paint our own pictures, with how to run them |

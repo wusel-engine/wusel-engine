@@ -154,6 +154,11 @@ launcher keeps it up to date and finds your game files.
 | Android (64-bit ARM) | `wusel-engine-…-android.apk` |
 | Handhelds (PortMaster, experimental) | `wusel-engine-…-portmaster.zip` |
 
+People who make maps find a small program for a terminal beside them,
+`wusel-tool-…-windows.zip` and `wusel-tool-…-linux.tar.gz`: it looks into maps and
+savegames and takes pictures and sounds out of your copy of the game. Nobody needs it
+to play.
+
 The setup needs no administrator and finds your games by itself. It can also put
 everything into one folder, or just start the game without installing anything. To
 remove it: *Settings → Apps*, as with any other program; your savegames stay if you

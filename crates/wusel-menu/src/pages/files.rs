@@ -193,7 +193,7 @@ impl Menu {
         let mut more = vec![self.small("how", "files-way", None), self.small("rescan", "rescan", Some(Sign::Search))];
         if root && !nothing {
             // graphics, maps and campaigns for them, and all games in one folder
-            more.insert(0, self.small("sources", "files-more", None));
+            more.insert(0, self.small("sources", "files-others", None));
         }
         if root && !on {
             more.push(self.small("go-on", if nothing { "later" } else { "files-go" }, Some(Sign::Right)));
