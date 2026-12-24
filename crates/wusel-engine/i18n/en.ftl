@@ -10,6 +10,18 @@ leaving-match = Back to the menu…
 ## Multiplayer: join screen and hosting
 
 mp-joining = Joining the game…
+mp-other-version = That game runs Wusel Engine { $version } (you have { $mine })
+release-fetching = Fetching release { $version }…
+release-starting = Release { $version } starts
+release-update = Update your game, then you can join.
+release-ask-host = Ask the host to update theirs.
+release-beside = Close this release first: yours can fetch it.
+release-too-old = It is too old to be fetched.
+release-not-there = Release { $version } cannot be had for this machine.
+release-failed = Release { $version } could not be fetched: { $error }
+release-by-hand = Release { $version } starts now. It cannot join by itself: choose the match there, or paste its address { $address } (copied).
+release-did-not-start = Release { $version } did not start or stopped at once. This is your own release again.
+replay-other-release = Only release { $version } can show this replay
 mp-full = This match is full.
 mp-kicked = Kicked: { $reason }
 
@@ -17,6 +29,8 @@ mp-kicked = Kicked: { $reason }
 
 lobby-team = Team { $team }
 lobby-missing-files = { $name } does not have the files of { $game }
+lobby-other-release = { $name } has release { $version }, whose rules are others
+lobby-wants-rules = This match has fixed rules, and those of your release are others
 
 ## Friends
 
@@ -242,6 +256,7 @@ opt-menu-storybook = Storybook
 opt-menu-toybox = Toy box
 opt-menu-village = Village
 opt-menu-oak = Oak
+opt-menu-stone = Carved in stone
 opt-menu-match = Match in the menu
 opt-menu-match-desc = Computer players build and fight behind the menu, on one of your maps; in the village, in the picture on the start page while there is nothing to continue. Off saves power and up to 400 MB of memory; devices with less than 5 GB never show it.
 opt-menu-hour = Time of day in the menu

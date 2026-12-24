@@ -7,7 +7,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{replay, savegame, settings, updater, whatsnew};
+use crate::{releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -16,6 +16,12 @@ use wusel_match::setup::Tribe;
 use wusel_match::{GameId, files};
 use wusel_menu::world::*;
 use wusel_options::{Game, Unit};
+
+/// The number of each game's rules.
+pub fn rules() -> Vec<(GameId, String)> {
+    let part = |g: GameId| wusel_rules::number(if g == GameId::S1 { "s2" } else { tag(g) });
+    GameId::ALL.into_iter().filter_map(|g| Some((g, wusel_rules::short(part(g)?)))).collect()
+}
 
 /// Presets are numbered like this everywhere.
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -322,12 +328,13 @@ pub fn replays() -> Vec<Replay> {
     let one = |e: replay::Entry| Replay {
         name: e.map.clone(),
         map: e.map,
-        games: Vec::new(),
+        games: e.games,
         when: replay::date(e.started),
         seconds: e.seconds,
         network: e.multiplayer,
         players: e.players,
         kept: replay::is_kept(&e.path),
+        needs: e.needs.map(|v| releases::needs(&v, true)),
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };
@@ -396,6 +403,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         modded: r.modded,
         watchable: r.watchable,
         running: false,
+        needs: r.other().map(|o| releases::needs(&o.release.version, false)),
     };
     to.rooms = b.rooms.iter().map(room).collect();
     to.state = match &b.error {
@@ -415,6 +423,8 @@ pub fn rooms(b: &Browser, to: &mut Online) {
                 players: r.players,
                 most: r.max_players,
                 version: r.version.clone(),
+                games: vec![r.game],
+                needs: r.other().map(|o| releases::needs(&o.release.version, false)),
                 friends: true,
                 ..Room::default()
             }),

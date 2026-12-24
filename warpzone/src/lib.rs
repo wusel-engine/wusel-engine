@@ -34,6 +34,7 @@ pub mod net;
 pub mod online_warp;
 pub mod platform;
 pub mod relaunch;
+pub mod release;
 pub mod replay_kit;
 pub mod warp;
 pub mod warpmenu;

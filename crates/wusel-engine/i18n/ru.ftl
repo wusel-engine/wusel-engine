@@ -10,6 +10,18 @@ leaving-match = Возвращение в меню…
 ## Multiplayer: join screen and hosting
 
 mp-joining = Вход в игру…
+mp-other-version = В этой игре Wusel Engine { $version } (у тебя { $mine })
+release-fetching = Загружается версия { $version }…
+release-starting = Запускается версия { $version }
+release-update = Обнови игру, и сможешь войти.
+release-ask-host = Попроси хозяина игры обновить свою.
+release-beside = Сначала закрой эту версию: твоя сможет её скачать.
+release-too-old = Она слишком старая, её нельзя скачать.
+release-not-there = Версии { $version } для этого устройства нет.
+release-failed = Не удалось скачать версию { $version }: { $error }
+release-by-hand = Сейчас запустится версия { $version }. Сама войти она не может: выбери игру там или вставь адрес { $address } (скопирован).
+release-did-not-start = Версия { $version } не запустилась или сразу закрылась. Это снова твоя версия.
+replay-other-release = Эту запись может показать только версия { $version }
 mp-full = В этой игре нет мест.
 mp-kicked = Исключён: { $reason }
 
@@ -17,6 +29,8 @@ mp-kicked = Исключён: { $reason }
 
 lobby-team = Команда { $team }
 lobby-missing-files = У { $name } нет файлов { $game }
+lobby-other-release = У { $name } версия { $version }, в которой правила другие
+lobby-wants-rules = У этой игры заданы правила, а в твоей версии они другие
 
 ## Friends
 
@@ -244,6 +258,7 @@ opt-menu-storybook = Книга сказок
 opt-menu-toybox = Ящик с игрушками
 opt-menu-village = Поселение
 opt-menu-oak = Дуб
+opt-menu-stone = Высечено в камне
 opt-menu-match = Партия в меню
 opt-menu-match-desc = За меню компьютерные игроки строят и сражаются на одной из ваших карт; в поселении — на картине начальной страницы, пока нечего продолжать. Выключение экономит энергию и до 400 МБ памяти; устройства, где меньше 5 ГБ, её не показывают.
 opt-menu-hour = Время суток в меню

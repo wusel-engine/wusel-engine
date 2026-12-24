@@ -12,7 +12,7 @@ use wusel_match::{
     ai::Cheat,
     setup::{Tribe, Wish},
 };
-use wusel_menu::{KINDS, Menu, Out, Question, sample, words, world::*};
+use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
 use wusel_ui::{
     page::{Body, Cell, Value},
     screen::Screen,
@@ -1384,4 +1384,63 @@ fn guests_see_how_often() {
     assert_eq!(*setup(&d), before);
     assert!(d.at("one-more").is_none() && d.at("once").is_none());
     assert!(d.reads("2 × 2"));
+}
+
+/// A match and a replay of another release: which one is needed, and the way there.
+#[test]
+fn another_release() {
+    let needs = |way| Some(Needs { version: "0.2.900".into(), way });
+    let mut w = sample::full();
+    let fits = Room { games: vec![GameId::S4], players: 1, most: 4, needs: None, ..w.online.rooms[0].clone() };
+    w.online.rooms = vec![
+        Room { id: "fetch".into(), name: "A".into(), needs: needs(Way::Fetch), ..fits.clone() },
+        Room { id: "words".into(), name: "B".into(), needs: needs(Way::Instead("Ask Emil.".into())), ..fits },
+    ];
+    w.replays = vec![Replay { id: "r".into(), needs: needs(Way::Here), ..w.replays[0].clone() }];
+    let mut d = desk(w);
+    d.show("online");
+    // (the first line is chosen from the beginning)
+    assert!(d.reads("0.2.900"));
+    d.click("join");
+    let to = |errand| Out::OtherRelease { version: "0.2.900".into(), errand };
+    assert_eq!(d.asked(|o| *o == to(Errand::Room("fetch".into()))), 1);
+    // where there is no way it is said in words
+    d.say("room:words", What::Press);
+    d.say("room:words", What::Press);
+    assert!(d.ui.is_open("message") && d.reads("Ask Emil."));
+    assert_eq!(d.asked(|o| matches!(o, Out::OtherRelease { .. } | Out::Join(_))), 1);
+    d.click("answer:0");
+
+    d.show("replays");
+    d.click("watch");
+    assert_eq!(d.asked(|o| *o == to(Errand::Replay("r".into()))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::WatchReplay(_))), 0);
+
+    // the host has refused us: the same way, after a question
+    let n = needs(Way::Fetch).unwrap();
+    d.menu.other_release(&mut d.ui, &n, Errand::Code("192.0.2.7".into()));
+    d.wait(0.5);
+    assert!(d.reads("0.2.900"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == to(Errand::Code("192.0.2.7".into()))), 1);
+}
+
+/// The host has chosen a game whose rules are others here.
+#[test]
+fn another_release_in_a_room() {
+    let mut w = sample::room_world();
+    let game = w.setup.as_ref().unwrap().games()[0];
+    w.machine = 1;
+    let m = &mut w.setup.as_mut().unwrap().machines[1];
+    (m.games, m.apart, m.release) = (Vec::new(), vec![game], "0.3.0".into());
+    w.lobby.needs = Some(Needs { version: "0.2.900".into(), way: Way::Fetch });
+    let mut d = desk(w);
+    d.show("free");
+    d.click("other-release");
+    assert_eq!(d.asked(|o| *o == Out::OtherRelease { version: "0.2.900".into(), errand: Errand::Lobby }), 1);
+    // nobody else needs anything
+    d.menu.world.machine = 2;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(d.at("other-release"), None);
 }

@@ -11,6 +11,18 @@ leaving-match = Retour au menu…
 ## Multiplayer: join screen and hosting
 
 mp-joining = Connexion à la partie…
+mp-other-version = Cette partie utilise Wusel Engine { $version } (tu as { $mine })
+release-fetching = Téléchargement de la version { $version }…
+release-starting = La version { $version } démarre
+release-update = Mets ton jeu à jour, puis tu pourras rejoindre.
+release-ask-host = Demande à l’hôte de mettre la sienne à jour.
+release-beside = Ferme d’abord cette version : la tienne peut la télécharger.
+release-too-old = Elle est trop ancienne pour être téléchargée.
+release-not-there = La version { $version } n’existe pas pour cet appareil.
+release-failed = La version { $version } n’a pas pu être téléchargée : { $error }
+release-by-hand = La version { $version } démarre. Elle ne peut pas rejoindre seule : choisis-y la partie, ou colle son adresse { $address } (copiée).
+release-did-not-start = La version { $version } n’a pas démarré ou s’est arrêtée aussitôt. Te revoilà dans ta propre version.
+replay-other-release = Seule la version { $version } peut montrer cet enregistrement
 mp-full = Cette partie est complète.
 mp-kicked = Expulsé : { $reason }
 
@@ -18,6 +30,8 @@ mp-kicked = Expulsé : { $reason }
 
 lobby-team = Équipe { $team }
 lobby-missing-files = Il manque à { $name } les fichiers de { $game }
+lobby-other-release = { $name } a la version { $version }, dont les règles sont différentes
+lobby-wants-rules = Cette partie a des règles fixées, et celles de ta version sont différentes
 
 ## Friends
 
@@ -243,6 +257,7 @@ opt-menu-storybook = Livre d'images
 opt-menu-toybox = Coffre à jouets
 opt-menu-village = Village
 opt-menu-oak = Chêne
+opt-menu-stone = Taillé dans la pierre
 opt-menu-match = Partie dans le menu
 opt-menu-match-desc = Derrière le menu, des joueurs IA construisent et combattent sur l'une de vos cartes ; dans le village, c'est dans le tableau de la page d'accueil, tant qu'il n'y a rien à reprendre. Désactivé, cela économise l'énergie et jusqu'à 400 Mo de mémoire ; les appareils de moins de 5 Go ne l'affichent jamais.
 opt-menu-hour = Heure de la journée dans le menu

@@ -10,6 +10,18 @@ leaving-match = 正在返回菜单…
 ## 多人游戏：加入界面与创建
 
 mp-joining = 正在加入游戏…
+mp-other-version = 该游戏运行 Wusel Engine { $version }（你的版本是 { $mine }）
+release-fetching = 正在下载版本 { $version }…
+release-starting = 正在启动版本 { $version }
+release-update = 更新你的游戏后就能加入。
+release-ask-host = 请房主更新他的游戏。
+release-beside = 请先关闭这个版本，再用你自己的版本下载。
+release-too-old = 它太旧，无法下载。
+release-not-there = 没有适用于这台设备的版本 { $version }。
+release-failed = 无法下载版本 { $version }：{ $error }
+release-by-hand = 版本 { $version } 即将启动。它不能自动加入：请在其中选择对局，或粘贴地址 { $address }（已复制）。
+release-did-not-start = 版本 { $version } 未能启动或立即退出了。现在又回到你自己的版本。
+replay-other-release = 只有版本 { $version } 能播放这段回放
 mp-full = 这局已满。
 mp-kicked = 已被踢出：{ $reason }
 
@@ -17,6 +29,8 @@ mp-kicked = 已被踢出：{ $reason }
 
 lobby-team = 队伍 { $team }
 lobby-missing-files = { $name } 缺少 { $game } 的文件
+lobby-other-release = { $name } 的版本是 { $version }，规则不同
+lobby-wants-rules = 这局指定了规则，而你的版本规则不同
 
 ## 好友
 
@@ -242,6 +256,7 @@ opt-menu-storybook = 故事书
 opt-menu-toybox = 玩具箱
 opt-menu-village = 村庄
 opt-menu-oak = 橡木
+opt-menu-stone = 石刻
 opt-menu-match = 菜单中的对局
 opt-menu-match-desc = 菜单背后，电脑玩家在您的一张地图上建设和战斗；在村庄中，没有可继续的游戏时，显示在起始页的画框里。关闭可省电，并节省最多 400 MB 内存；内存不足 5 GB 的设备不会显示。
 opt-menu-hour = 菜单中的时间

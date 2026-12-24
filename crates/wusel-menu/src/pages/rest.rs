@@ -11,6 +11,7 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
+use wusel_match::GameId;
 use std::rc::Rc;
 use wusel_ui::{
     node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, press, row, scroll},
@@ -69,11 +70,24 @@ impl Menu {
         p
     }
 
+    /// This release and its rules.
+    fn this_release(&self) -> Option<Credit> {
+        let w = &self.world;
+        if w.version.is_empty() {
+            return None;
+        }
+        let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
+        let numbers = w.rules.iter().map(|(g, n)| self.tw("rules-of", &[("game", &game(*g)), ("number", n)]));
+        let text = [self.tw("version", &[("version", &w.version)])].into_iter().chain(numbers).collect::<Vec<_>>().join("\n");
+        let text = if w.rules.is_empty() { text } else { format!("{text}\n\n{}", self.t("rules-same")) };
+        Some(Credit { name: "Wusel Engine".into(), text, page: Some("https://github.com/wusel-engine/wusel-engine".into()) })
+    }
+
     /// The projects this engine stands on, what the client adds, and the
     /// authors of everything that was loaded from the community.
     fn thanks(&self) -> Vec<(String, Credit)> {
         let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
-        let ours = ours.chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
+        let ours = self.this_release().into_iter().chain(ours).chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
         let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
             let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
             let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));

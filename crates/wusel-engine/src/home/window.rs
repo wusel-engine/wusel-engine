@@ -232,6 +232,8 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     }
     (r.mission, r.home) = (mission.map(|m| (m, false)), None);
     r.last_frame = std::time::Instant::now();
+    // (each picture of a match asks for the next one, and the pages may have been resting)
+    r.window.request_redraw();
     Ok(())
 }
 

@@ -27,7 +27,7 @@ enum Source {
 fn heard(which: Which) -> GameId {
     match which {
         Which::Original(g, _) => g,
-        Which::Ours(_) => GameId::S4,
+        Which::Ours(_) | Which::Stone(_) => GameId::S4,
     }
 }
 

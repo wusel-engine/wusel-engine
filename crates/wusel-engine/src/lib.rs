@@ -7,6 +7,7 @@ pub mod android;
 #[macro_use]
 pub mod tr;
 pub mod fps;
+pub mod releases;
 pub mod replay;
 mod among;
 mod worn;
@@ -117,7 +118,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
     let args: Vec<String> = args.collect();
     let platform = platform::get();
     let start = platform.start(&args);
-    let intent = start.intent;
+    let mut intent = start.intent;
     let mut map = None;
     let mut shot = None;
     // the window size a launcher chose, else 1600×900
@@ -172,6 +173,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--load" => load = Some(PathBuf::from(it.next().context("--load FILE")?)),
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
+            // (into the lobby, and with the menu; another release starts this one like that)
+            "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
             "--build" => build.push(it.next().context("--build BUILDING_NAME")?),
             "--audio-test" => {
@@ -1128,6 +1131,7 @@ fn opened(r: &mut Running, asked: bool) {
     // "videos" option turns them off)
     if menu_audio(r).is_some()
         && !asked
+        && !releases::is_on_the_way()
         && !platform::get().hidden(r)
         && let Some(dir) = wusel_formats::install::find()
     {
@@ -2677,9 +2681,13 @@ pub fn run() -> Result<()> {
         // a downloaded update is installed now (this process then ends)
         updater::install_pending();
         updater::start();
+        releases::collect();
     }
     let el = EventLoop::new()?;
-    run_window(el, args)
+    run_window(el, args)?;
+    // another release, if somebody has chosen a match or a replay that needs it
+    releases::run_next();
+    Ok(())
 }
 
 /// Open the game window and run until it closes.

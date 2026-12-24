@@ -11,6 +11,7 @@ use wusel_menu::{usual::Usual, world::tag};
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
 use wusel_skin_original::{GAMES, Original, language_of};
+use wusel_skin_stone::{Stone, folk_of};
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
@@ -21,6 +22,8 @@ use wusel_ui::skin::{Plain, Skin};
 pub(super) enum Which {
     /// By the number of the option `menu`. 0: the plain one, if no original game can lend its own.
     Ours(i32),
+    /// Number 6, built by the masons of the people somebody played last.
+    Stone(&'static str),
     /// Of this game, with its name in one of its own languages.
     Original(GameId, &'static str),
 }
@@ -31,6 +34,12 @@ pub(super) struct Asked {
     option: i32,
     game: Option<String>,
     language: &'static str,
+    folk: &'static str,
+}
+
+/// The people somebody played last.
+fn played() -> String {
+    settings::get().last_tribe.unwrap_or_default()
 }
 
 /// This game can lend its menu.
@@ -52,8 +61,8 @@ impl Asked {
     /// Cheap enough for every picture.
     pub fn now() -> Asked {
         match options::value("menu") {
-            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()) },
-            option => Asked { option, game: None, language: "" },
+            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()), folk: "" },
+            option => Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" } },
         }
     }
 
@@ -61,6 +70,7 @@ impl Asked {
     pub fn which(&self, over: Option<GameId>) -> Which {
         match self.option {
             0 => original(over).map_or(Which::Ours(0), |g| Which::Original(g, self.language)),
+            6 => Which::Stone(self.folk),
             n => Which::Ours(n),
         }
     }
@@ -76,7 +86,7 @@ impl Which {
         match self {
             Which::Original(g, _) => Some(g),
             Which::Ours(0) => over,
-            Which::Ours(_) => None,
+            Which::Ours(_) | Which::Stone(_) => None,
         }
     }
 
@@ -84,6 +94,7 @@ impl Which {
     pub fn name(self) -> String {
         match self {
             Which::Ours(n) => n.to_string(),
+            Which::Stone(folk) => folk.into(),
             Which::Original(g, language) => {
                 let mut h = DefaultHasher::new();
                 files::folder(g).hash(&mut h);
@@ -104,6 +115,7 @@ impl Which {
             Which::Ours(3) => Rc::new(Toybox::new("Wusel Engine", unit)),
             Which::Ours(4) => Rc::new(Village::new()),
             Which::Ours(5) => Rc::new(Oak::new()),
+            Which::Stone(_) => Rc::new(Stone::new(&played())),
             Which::Original(g, language) => {
                 match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
                     Some(o) => Rc::new(o),

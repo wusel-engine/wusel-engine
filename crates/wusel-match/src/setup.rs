@@ -105,7 +105,7 @@ pub struct Place {
 }
 
 /// A machine that takes part. The host is number 0.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Machine {
     pub number: u32,
     pub name: String,
@@ -113,6 +113,15 @@ pub struct Machine {
     pub games: Vec<GameId>,
     /// What it can give to a match, in MB; 0: not known.
     pub memory: u32,
+    /// The release that runs there, if some of its rules are not the host's.
+    #[serde(default)]
+    pub release: String,
+    /// The games whose files it has, but that go another way there. (They are not in `games`.)
+    #[serde(default)]
+    pub apart: Vec<GameId>,
+    /// The same for what holds several games in one match together.
+    #[serde(default)]
+    pub unmixed: bool,
 }
 
 /// How somebody plays (shown next to the name).
@@ -136,7 +145,10 @@ pub struct Person {
     pub ready: bool,
 }
 
+/// Releases that differ send this to each other, field by field with its name: whoever adds one,
+/// here or in anything it contains, writes `#[serde(default)]` above it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Setup {
     pub map: Map,
     /// Place `i` is player `i + 1`.
@@ -323,12 +335,21 @@ pub enum Problem {
     Empty,
     /// This machine lacks the files of a game that is needed.
     Files { machine: u32, game: GameId },
+    /// Its release plays the game by other rules; `None`: matches of several games.
+    Release { machine: u32, game: Option<GameId> },
     /// Two people at one machine whose games cannot be shown side by side.
     Screens { machine: u32 },
     /// Somebody is not ready.
     Waiting { machine: u32, local: u8 },
     /// The repeated map is more than this machine can bear. Both in MB.
     Memory { machine: u32, need: u32, have: u32 },
+}
+
+/// Whether a match of these games needs what holds several together ([`crate::mixed`]): Settlers I
+/// and II do not, one plays by the rules of the other.
+pub fn is_mix(games: &[GameId]) -> bool {
+    let first = |g: &GameId| if *g == GameId::S1 { GameId::S2 } else { *g };
+    games.iter().any(|g| first(g) != first(&games[0]))
 }
 
 /// The colour of a place as long as nobody chooses another: the game's own order.
@@ -353,7 +374,7 @@ impl Setup {
     /// A setup for `map` with a place for each start position (its tribe if
     /// the map decides about that), and the host's machine.
     pub fn new(map: Map, places: Vec<Option<Tribe>>, host: &str, games: Vec<GameId>) -> Setup {
-        let mut s = Setup { machines: vec![Machine { number: 0, name: name(host), games, memory: wusel_map::memory::here() }], goods: 2, ..Default::default() };
+        let mut s = Setup { machines: vec![Machine { name: name(host), games, memory: wusel_map::memory::here(), ..Machine::default() }], goods: 2, ..Default::default() };
         s.set_map(map, places);
         s
     }
@@ -683,7 +704,7 @@ impl Setup {
     /// A machine arrives. Its people follow with [`Wish::Join`].
     pub fn add_machine(&mut self, number: u32, machine: &str) {
         if !self.machines.iter().any(|m| m.number == number) {
-            self.machines.push(Machine { number, name: name(machine), games: Vec::new(), memory: 0 });
+            self.machines.push(Machine { number, name: name(machine), ..Machine::default() });
         }
     }
 
@@ -1068,7 +1089,14 @@ impl Setup {
         }
         let games = self.games();
         for m in &self.machines {
-            v.extend(games.iter().filter(|g| !m.games.contains(g)).map(|&game| Problem::Files { machine: m.number, game }));
+            let missing = |game: GameId| match m.apart.contains(&game) {
+                true => Problem::Release { machine: m.number, game: Some(game) },
+                false => Problem::Files { machine: m.number, game },
+            };
+            v.extend(games.iter().filter(|g| !m.games.contains(g)).map(|&g| missing(g)));
+            if m.unmixed && is_mix(&games) {
+                v.push(Problem::Release { machine: m.number, game: None });
+            }
         }
         v.extend(self.too_large(&self.repeat));
         for m in &self.machines {

@@ -11,6 +11,18 @@ leaving-match = Volviendo al menú…
 ## Multijugador: unirse y crear partida
 
 mp-joining = Uniéndose a la partida…
+mp-other-version = Esa partida usa Wusel Engine { $version } (tú tienes { $mine })
+release-fetching = Descargando la versión { $version }…
+release-starting = Se inicia la versión { $version }
+release-update = Actualiza tu juego y podrás unirte.
+release-ask-host = Pide al anfitrión que actualice la suya.
+release-beside = Cierra primero esta versión: la tuya puede descargarla.
+release-too-old = Es demasiado antigua para descargarla.
+release-not-there = La versión { $version } no existe para este equipo.
+release-failed = No se pudo descargar la versión { $version }: { $error }
+release-by-hand = Se inicia la versión { $version }. No puede unirse sola: elige allí la partida o pega su dirección { $address } (copiada).
+release-did-not-start = La versión { $version } no se inició o se cerró enseguida. Esta es de nuevo tu propia versión.
+replay-other-release = Solo la versión { $version } puede mostrar esta repetición
 mp-full = Esta partida está llena.
 mp-kicked = Expulsado: { $reason }
 
@@ -18,6 +30,8 @@ mp-kicked = Expulsado: { $reason }
 
 lobby-team = Equipo { $team }
 lobby-missing-files = A { $name } le faltan los archivos de { $game }
+lobby-other-release = { $name } tiene la versión { $version }, cuyas reglas son otras
+lobby-wants-rules = Esta partida tiene reglas fijas, y las de tu versión son otras
 
 ## Amigos
 
@@ -243,6 +257,7 @@ opt-menu-storybook = Libro de cuentos
 opt-menu-toybox = Caja de juguetes
 opt-menu-village = Aldea
 opt-menu-oak = Roble
+opt-menu-stone = Tallado en piedra
 opt-menu-match = Partida en el menú
 opt-menu-match-desc = Detrás del menú, jugadores IA construyen y luchan en uno de tus mapas; en la aldea, en el cuadro de la página de inicio mientras no haya nada que continuar. Desactivarlo ahorra energía y hasta 400 MB de memoria; los dispositivos con menos de 5 GB nunca la muestran.
 opt-menu-hour = Hora del día en el menú
