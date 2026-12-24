@@ -116,7 +116,7 @@ fn lines_and_victory() {
         let g = m.s4().unwrap();
         g.entities.iter().find(|e| e.alive && e.owner == 1).unwrap().pos
     };
-    let line = format!("Settlers.AddSettlers({}, {}, 1, Settlers.SWORDSMAN_01, 7)", at.x, at.y);
+    let line = format!("Settlers.AddSettlers({}, {}, 1, 1, 7)", at.x, at.y);
     let count = |m: &Match| m.s4().unwrap().entities.iter().filter(|e| e.alive && e.owner == 1).count();
     let before = count(&m);
     m.step(&[order(1, Trick::Script(line.clone()))]);
