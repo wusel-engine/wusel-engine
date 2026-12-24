@@ -220,6 +220,7 @@
   _posix_spawnattr_setpgroup
   _posix_spawnattr_setsigdefault
   _posix_spawnp
+  _pread
   _pow
   _powf
   _pthread_attr_destroy
