@@ -2592,9 +2592,12 @@ pub fn run() -> Result<()> {
         let gpu = Gpu::new(None, Gpu::instance(None))?;
         crash::set_adapter(&gpu.name);
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let (session, texture_set) = make_session(&args)?;
+        let (mut session, texture_set) = make_session(&args)?;
         let seats = table::people(&session);
         if table::wanted(&session, &seats) {
+            if let Some(m) = session.running_mut() {
+                seat_computers(m);
+            }
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
             t.patient();
             t.run_ticks(args.ticks);
