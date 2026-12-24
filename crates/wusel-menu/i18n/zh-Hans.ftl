@@ -88,8 +88,10 @@ page-welcome-ok = 出发
 page-manner = 你想用哪种界面？
 page-manner-old = 原版界面
 page-manner-old-desc = 每个游戏的外观和操作都和当年一样：自己的面板、按键和规则，不加任何东西。只有这个菜单是新的。
+page-manner-old-note = 鼠标和键盘，和当年一样
 page-manner-new = 我们的界面
 page-manner-new-desc = 更适合触摸屏和手柄，也更适合混合各代游戏：所有游戏的种族、地图和画面。包含修正和便利功能；规则不变。
+page-manner-new-note = 触摸、手柄、混合各代游戏
 
 # Campaigns
 
@@ -174,6 +176,9 @@ page-map-reading = 正在读取地图
 page-problem-empty = 还没有人参加。
 page-problem-screens = 《工人物语2》和《工人物语3》的部族不能共用同一个屏幕：{ $name }。
 page-problem-files = { $name } 缺少{ $game }的文件。
+page-problem-release = { $name } 的版本是 { $version }，其中{ $game }的规则不同。
+page-several-games = 混合对局
+page-other-release = 版本不同
 page-problem-waiting = { $name } 还没准备好。
 page-free-map-help = 选择另一张地图。
 page-host-decides = 由主机决定。
@@ -556,12 +561,21 @@ page-looking = 正在寻找对局
 page-room-lan = 局域网
 page-room-friends = 好友的
 page-room-running = 进行中
-page-room-version = 这局使用版本 { $theirs }，你的是 { $ours }。
 page-room-full = 这局已满。
 page-room-players = { $n }/{ $most } 名玩家
 page-room-modded = 文件有改动
 page-rooms-none = 没有开放的对局
 page-rooms-none-text = 局域网中的对局会自动出现在这里。你也可以自己创建一个。
+page-release-needed = 版本 { $version }
+page-release-match = 这局需要游戏版本 { $theirs }，你的是 { $ours }。
+page-release-replay = 只有游戏版本 { $theirs } 能播放这段回放，你的是 { $ours }。
+page-release = 其他版本
+page-release-help = 它会放在你的版本旁边；你的版本以及所有设置和存档都保持不变。关闭它之后，你的版本会重新打开。
+page-release-other = 需要其他版本
+page-release-fetch-join = 下载 { $version } 并加入
+page-release-here-join = 用 { $version } 加入
+page-release-fetch-watch = 下载 { $version } 并观看
+page-release-here-watch = 用 { $version } 观看
 page-join = 加入
 page-join-code = 加入
 page-join-this = 加入 { $code }
@@ -794,6 +808,8 @@ page-to-start = 回到菜单
 # Thanks
 
 page-credits-text = 这个引擎建立在热爱这些游戏的人们多年的努力之上。
+page-rules-of = { $game }的规则：{ $number }
+page-rules-same = 规则编号相同的玩家可以一起玩，也能观看彼此的回放，不论各自是什么版本。
 page-credit-rttr = 我们对工人物语2的了解和实现几乎都来自他们。他们的代码在我们的代码中延续。
 page-credit-jsettlers = 我们对工人物语3的了解和实现几乎都来自他们。他们的代码在我们的代码中延续。
 page-credit-jsettlers-fork = 我们所使用的 JSettlers 版本。

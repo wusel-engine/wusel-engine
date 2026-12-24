@@ -64,6 +64,7 @@ impl Home {
             Out::Join(id) => self.join(Target::Room { id, secret: None }),
             Out::JoinCode(code) => self.join(Target::Code(code)),
             Out::Watch(id) => self.watch_room(Target::Room { id, secret: None }),
+            Out::OtherRelease { version, errand } => self.to_release(version, errand),
             Out::Seek(Some(game)) => {
                 self.menu.world.online.seeking = Some((game, 0));
                 if let Err(e) = self.rooms.seek() {
@@ -210,6 +211,7 @@ impl Home {
             Out::StopLoading => {
                 self.close_room();
                 (self.opening, self.starting, self.drafting, self.preparing) = (None, None, None, None);
+                self.release = Default::default();
                 self.loaded();
             }
             Out::Next => self.next_mission(),
@@ -459,12 +461,14 @@ impl Home {
     }
 
     pub(super) fn watch_room(&mut self, target: Target) {
+        self.release.going(&target);
         let r = self.rooms.watch(target);
         self.connecting(r);
     }
 
     pub(crate) fn join(&mut self, target: Target) {
         self.close_room();
+        self.release.going(&target);
         let r = self.rooms.join(target);
         self.connecting(r);
     }
