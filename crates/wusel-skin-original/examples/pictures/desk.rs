@@ -148,6 +148,14 @@ impl Desk {
 
     /// Straight to a page; the start page stays below it.
     pub fn show(&mut self, kind: &str) {
+        if kind == "single" {
+            // (what the start page has behind "Single player")
+            self.menu.open(&mut self.ui, "start");
+            self.wait(0.6);
+            self.say("single", What::Press);
+            self.wait(0.6);
+            return;
+        }
         assert!(KINDS.contains(&kind), "{kind}");
         if kind == "campaign" {
             // (one that has begun, if there is one)

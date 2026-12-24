@@ -407,7 +407,9 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let under = b.y + (top + nh) * z + if b.low { 6.0 } else { 20.0 };
     let foot = if s.news.is_some() || s.party.is_some() { 34.0 } else { 0.0 } + if b.low { 8.0 } else { 16.0 };
     let whole = room.w - 2.0 * edge;
-    let below = room.h - foot - under;
+    // the small entries are words below the signs
+    let line = if s.small.is_empty() { 0.0 } else { 46.0f32.max(room.finger) };
+    let below = room.h - foot - under - line;
 
     // signs in rows, each with its word below
     let cell = (theme.texts[Role::Label as usize].size * 9.4).max(210.0);
@@ -423,14 +425,23 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
     let mut lines = Vec::new();
     for some in s.all.chunks(columns) {
         let kids = some.iter().map(|i| {
-            let name = SIGNS.iter().find(|n| i.id == id(n.0)).map_or("other", |n| n.0);
+            let own = SIGNS.iter().find(|n| i.id == id(n.0)).map(|n| n.0);
+            let name = own.unwrap_or(match i.id {
+                BACK => "quit",
+                x if x == id("maps") || x == id("single") => "free",
+                _ => "other",
+            });
             let what = picture(id(&format!("i.is-{name}")), sign, sign).stages(&format!("i.is-{name}-lit"), "", "").own(Align::Center);
             let word = label(&i.name).lines(1).centered().height(Len::Units(words - 6.0));
             board::acts(i, press(i.id, column(vec![what, word]).gap(2.0))).look("entry").width(Len::Units(cell))
         });
         lines.push(row(kids.collect()).gap(0.0).own(Align::Center));
     }
-    let needed = rows as f32 * (sign + words + 14.0);
+    if line > 0.0 {
+        lines.push(s.below(line).width(Len::Units((cell * columns as f32).min(560.0))).own(Align::Center));
+    }
+    let space_there = space_there + line;
+    let needed = rows as f32 * (sign + words + 14.0) + line;
     let list = column(lines).gap(6.0).align(Align::Center, Align::Start);
     let list = if needed > space_there + 1.0 { scroll(page.id.at(1), list) } else { list };
     let wide = (cell * columns as f32 + 20.0).min(whole);

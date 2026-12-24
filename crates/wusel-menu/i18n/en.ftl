@@ -113,6 +113,8 @@ page-original-alone = Single player
 page-original-alone-help = Campaigns and single maps against the computer.
 page-original-map = Map
 page-original-map-help = A map of your choice against the computer.
+page-original-maps = Maps
+page-original-maps-help = A single map against the computer.
 page-original-new = New game
 page-original-new-help = A map of your choice against the computer.
 page-manual = Manual
@@ -132,7 +134,7 @@ page-original-load-help = Your savegames.
 page-original-credits = Credits
 page-original-credits-help = Whose work this engine is built on.
 page-original-more = More
-page-original-more-help = What this menu did not have in those days.
+page-original-more-help = Everything else.
 
 # Campaigns
 

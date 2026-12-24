@@ -56,16 +56,17 @@ impl Menu {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
             let game = self.game_of(l);
-            // (in the menu of one game its lessons have their own button)
+            // (in the menu of one game its lessons have their own button, or are the first of all)
             let own = |c: &Campaign| self.world.only.is_some_and(|g| tag(g) == c.source);
-            let apart = |c: &Campaign| own(c) && c.kind == wusel_catalog::campaigns::Kind::Tutorial;
+            let lesson = |c: &Campaign| own(c) && c.kind == wusel_catalog::campaigns::Kind::Tutorial;
+            let apart = |c: &Campaign| lesson(c) && !self.tidy();
             let shown = |c: &&Campaign| (game.is_empty() || c.source == game) && !apart(c);
             let mut all: Vec<&Campaign> = match (self.world.only, &self.at.pack) {
                 (Some(g), Some(pack)) => self.in_pack(g, pack).collect(),
                 _ => self.world.campaigns.iter().filter(shown).collect(),
             };
             // guests come after the game's own, and last those of games that are not here
-            all.sort_by_key(|c| (!c.ready(), !own(c)));
+            all.sort_by_key(|c| (!c.ready(), !own(c), !lesson(c)));
             all.into_iter().map(|c| self.campaign_item(c)).collect()
         })
     }

@@ -178,22 +178,30 @@ impl Ground {
 /// What a start page has: its entries, and below or beside them who is here and what is new.
 pub struct Start<'a> {
     pub all: Vec<&'a Item>,
+    /// They stand below the others as mere words.
+    pub small: Vec<&'a Item>,
     pub news: Option<&'a Item>,
     pub party: Option<&'a Party>,
 }
 
 impl<'a> Start<'a> {
     pub fn of(page: &'a Page) -> Start<'a> {
-        let mut s = Start { all: Vec::new(), news: None, party: None };
+        let mut s = Start { all: Vec::new(), small: Vec::new(), news: None, party: None };
         for p in &page.parts {
             match &p.body {
                 Body::Items(l) if p.slot == "news" => s.news = l.items.first(),
-                Body::Items(l) if p.slot == "main" => s.all.extend(l.items.iter()),
+                Body::Items(l) if p.slot == "main" => (s.small, s.all) = l.items.iter().partition(|i| i.rank == Rank::Small),
                 Body::Party(p) => s.party = Some(p),
                 _ => {}
             }
         }
         s
+    }
+
+    /// The small entries side by side, so high.
+    pub fn below(&self, high: f32) -> Node {
+        let of = |i: &&Item| acts(i, press(i.id, label(&i.name).lines(1).centered().wide()).look("version")).wide().height(Len::Units(high));
+        row(self.small.iter().map(of).collect()).gap(8.0)
     }
 
     /// The entries one below the other, each so large, in `room`: with as many columns as it
@@ -203,6 +211,10 @@ impl<'a> Start<'a> {
         // (on the screen each of them becomes a whole number of pixels)
         let (high, gap) = (high.ceil(), (gap.0.ceil(), gap.1.ceil()));
         let each = high + gap.0 + 1.0;
+        // the small ones a little apart from the others
+        let apart = 2.0 * gap.0;
+        let small = if self.small.is_empty() { 0.0 } else { high + apart };
+        let room = (room.0, room.1 - small);
         let tall = |all: &[&Item], group: f32| {
             let groups = all.iter().skip(1).filter(|i| starts_a_group(i)).count();
             each * all.len() as f32 - gap.0 + groups as f32 * group
@@ -229,14 +241,20 @@ impl<'a> Start<'a> {
         let w = (broad + gap.0) * columns as f32 - gap.0;
         let h = if columns == 1 { tall(&self.all, group) } else { each * rows as f32 - gap.0 };
         let list = row(lines).gap(gap.0).align(Align::Start, Align::Start);
-        (if h > room.1 + 0.5 { scroll(id, list) } else { list }, w, h.min(room.1))
+        let list = if h > room.1 + 0.5 { scroll(id, list) } else { list };
+        let h = h.min(room.1);
+        if self.small.is_empty() {
+            return (list, w, h);
+        }
+        let all = vec![list.height(Len::Units(h)), space().height(Len::Units(apart)), self.below(high)];
+        (column(all).gap(0.0), w, h + small)
     }
 }
 
 /// The original menus have some air above these: playing with others, loading, all the rest, the
 /// way out.
 pub fn starts_a_group(i: &Item) -> bool {
-    ["online", "saves", "options", "quit"].iter().any(|n| i.id == id(n))
+    i.id == BACK || ["online", "saves", "options", "quit"].iter().any(|n| i.id == id(n))
 }
 
 /// About as wide as this is in letters of that kind.

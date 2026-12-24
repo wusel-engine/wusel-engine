@@ -44,6 +44,8 @@ pub struct Pages {
     pub leaving: bool,
     /// Machines whose people are not shown one by one.
     pub folded: std::collections::BTreeSet<u32>,
+    /// The start page of an original game shows what one can play alone.
+    pub single: bool,
     pub campaigns: List,
     /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
     pub pack: Option<String>,

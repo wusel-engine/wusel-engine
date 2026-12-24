@@ -41,7 +41,8 @@ fn kinds(world: &str) -> Vec<&'static str> {
         "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
     };
-    KINDS.into_iter().filter(of).collect()
+    let single = ["full", "untidy"].contains(&world).then_some("single");
+    KINDS.into_iter().filter(of).chain(single).collect()
 }
 
 /// Every game, every size, one page after the other.

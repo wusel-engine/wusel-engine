@@ -249,7 +249,8 @@ fn start(mut b: Stage, page: &Page, room: &Room, theme: &Theme) -> Node {
     // as many below each other as make two columns, or more if that is too much for the screen
     let rows = s.all.len().div_ceil(2) as f32;
     let most = room.h - after - if low { 2.0 * gap } else { 0.36 * room.h };
-    let tall = (rows * (high.ceil() + gap.ceil() + 1.0)).min(most);
+    let small = if s.small.is_empty() { 0.0 } else { high.ceil() + 2.0 * gap.ceil() };
+    let tall = (rows * (high.ceil() + gap.ceil() + 1.0) + small).min(most);
     let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
     let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (room.w - 4.0 * gap, tall), dress);
     let (x, y) = ((room.w - wide) / 2.0, room.h - after - needed - if low { gap } else { 4.0 * gap });

@@ -39,7 +39,7 @@ const TEXTS: [(&str, &str, &str); 63] = [
     ("opt-zoom", "Largest zoom", "Größter Zoom"),
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
     ("opt-menus-tidy", "Tidy original menus", "Aufgeräumte Originalmenüs"),
-    ("opt-menus-tidy-desc", "All campaigns behind one button and all maps in one list.", "Alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
+    ("opt-menus-tidy-desc", "As little as possible on the menu, all campaigns behind one button and all maps in one list.", "So wenig wie möglich im Menü, alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
     ("opt-guests", "Guests from the other games", "Gäste aus den anderen Spielen"),
     ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),

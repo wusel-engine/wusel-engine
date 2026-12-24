@@ -113,6 +113,8 @@ page-original-alone = Одиночная игра
 page-original-alone-help = Кампании и отдельные карты против компьютера.
 page-original-map = Карта
 page-original-map-help = Карта на твой выбор против компьютера.
+page-original-maps = Карты
+page-original-maps-help = Отдельная карта против компьютера.
 page-original-new = Новая игра
 page-original-new-help = Карта на твой выбор против компьютера.
 page-manual = Руководство
@@ -132,7 +134,7 @@ page-original-load-help = Твои сохранения.
 page-original-credits = Авторы
 page-original-credits-help = Кому этот движок обязан всем.
 page-original-more = Ещё
-page-original-more-help = Чего в этом меню раньше не было.
+page-original-more-help = Всё остальное.
 
 # Campaigns
 

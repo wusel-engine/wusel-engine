@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
                     let kinds = kinds.chain(["options", "preset", "presets"].map(|k| ("many", k)));
-                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k)));
+                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain([("menu", "single")]);
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
                         // that one opens only from within another page
@@ -106,10 +106,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                             // (the tab of the maps)
                             d.show("maps");
                             d.menu.open(&mut d.ui, "generator");
-                            d.wait(0.6);
-                        } else if page == "single" {
-                            d.show("start");
-                            d.say("behind:single", wusel_ui::ui::What::Press);
                             d.wait(0.6);
                         } else {
                             d.show(page);

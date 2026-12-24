@@ -113,6 +113,8 @@ page-original-alone = Un jugador
 page-original-alone-help = Campañas y mapas sueltos contra el ordenador.
 page-original-map = Mapa
 page-original-map-help = Un mapa a tu elección contra el ordenador.
+page-original-maps = Mapas
+page-original-maps-help = Un solo mapa contra el ordenador.
 page-original-new = Partida nueva
 page-original-new-help = Un mapa a tu elección contra el ordenador.
 page-manual = Manual
@@ -132,7 +134,7 @@ page-original-load-help = Tus partidas guardadas.
 page-original-credits = Créditos
 page-original-credits-help = A quién le debe todo este motor.
 page-original-more = Más
-page-original-more-help = Lo que este menú no tenía entonces.
+page-original-more-help = Todo lo demás.
 
 # Campaigns
 

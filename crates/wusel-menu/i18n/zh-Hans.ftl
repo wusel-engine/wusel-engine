@@ -113,6 +113,8 @@ page-original-alone = 单人游戏
 page-original-alone-help = 与电脑对战的战役和单张地图。
 page-original-map = 地图
 page-original-map-help = 自选一张地图，与电脑对战。
+page-original-maps = 地图
+page-original-maps-help = 在单张地图上与电脑对战。
 page-original-new = 新游戏
 page-original-new-help = 自选一张地图，与电脑对战。
 page-manual = 手册
@@ -132,7 +134,7 @@ page-original-load-help = 你的存档。
 page-original-credits = 制作人员
 page-original-credits-help = 这个引擎要感谢的人。
 page-original-more = 更多
-page-original-more-help = 当年这个菜单里没有的东西。
+page-original-more-help = 其他一切。
 
 # Campaigns
 

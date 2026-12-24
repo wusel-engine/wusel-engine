@@ -1116,14 +1116,29 @@ fn the_menu_of_an_original_game() {
         Some(Body::Items(i)) => i.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
         _ => Vec::new(),
     };
-    let all = ["Continue", "Tutorial", "Campaigns", "Single game", "Multiplayer", "Load game", "Options", "Credits", "More", "Quit"];
+    // as little as possible, and nothing is further away than two steps
+    let all = ["Single player", "Multiplayer", "Options", "More", "Quit"];
     assert_eq!(names(&d, "main"), all);
-    d.click("tutorial");
-    assert_eq!(d.menu.page(), "campaign");
-    d.menu.open(&mut d.ui, "campaigns");
-    d.wait(0.3);
+    d.click("single");
+    let alone = ["Continue", "Campaigns", "Maps", "Random map", "Load game", "Back"];
+    assert_eq!((d.menu.page(), names(&d, "main")), ("start", alone.map(String::from).to_vec()));
+    d.click("campaigns");
     let listed = names(&d, "main");
-    assert!(listed.len() == 4 && !listed.iter().any(|n| n == "Tutorial" || n == "World campaign"), "{listed:?}");
+    assert!(listed.len() == 5 && listed[0] == "Tutorial" && !listed.iter().any(|n| n == "World campaign"), "{listed:?}");
+    // back is where they came from, and then the first page
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!(names(&d, "main"), alone);
+    d.click("generator");
+    assert_eq!(d.menu.page(), "generator");
+    d.key(Key::Escape);
+    d.wait(0.5);
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), names(&d, "main")), ("start", all.map(String::from).to_vec()));
+    d.click("single");
+    d.click("back");
+    assert_eq!(names(&d, "main"), all);
     for page in ["maps", "saves", "replays", "options"] {
         d.menu.open(&mut d.ui, page);
         assert!(d.menu.shown().part("game").is_none(), "{page}");
@@ -1150,8 +1165,8 @@ fn an_original_menu_as_it_was() {
     let pack = "The Trojans and the Elixir of Power";
     let all = ["Tutorial", pack, "Single player", "Multiplayer", "Manual", "Options", "Load game", "Credits", "More", "Quit"];
     assert_eq!(names(&d, "main"), all);
-    d.click("behind:single");
-    assert!(d.ui.is_open("behind") && names(&d, "single") == ["The Romans", "The Vikings", "The Dark Tribe", "Map"]);
+    d.click("single");
+    assert_eq!(names(&d, "main"), ["The Romans", "The Vikings", "The Dark Tribe", "Map", "Back"]);
     d.click("campaign:s4:viking");
     assert_eq!(d.menu.page(), "campaign");
     d.menu.open(&mut d.ui, "start");
@@ -1194,14 +1209,9 @@ fn an_original_menu_as_it_was() {
     d.say("folders", What::Choose(0));
     assert_eq!((d.menu.page(), names(&d, "list")), ("maps", own));
 
-    // Settlers II has an entry for each campaign, or one for all
-    let start = |world: World| {
-        let d = desk(world);
-        names(&d, "main")
-    };
-    let (old, new) = (start(sample::untidy(GameId::S2)), start(sample::original(GameId::S2)));
+    // Settlers II has an entry for each campaign
+    let old = names(&desk(sample::untidy(GameId::S2)), "main");
     assert!(old[..2] == ["Roman campaign", "World campaign"] && !old.contains(&"Campaigns".into()), "{old:?}");
-    assert!(new.contains(&"Campaigns".into()) && !new.contains(&"World campaign".into()), "{new:?}");
 }
 
 /// The menu of one game can have the others as guests, and send them home again.

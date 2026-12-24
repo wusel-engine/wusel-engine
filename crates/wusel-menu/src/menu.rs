@@ -260,6 +260,9 @@ impl Menu {
     /// Go to a page. One that is open already is gone back to.
     pub fn open(&mut self, ui: &mut Ui, kind: &str) {
         let Some(kind) = KINDS.into_iter().find(|k| *k == kind) else { return };
+        if kind == "start" {
+            self.at.single = false;
+        }
         for s in self.sheets.drain(..) {
             ui.close(s.id);
         }
@@ -352,6 +355,7 @@ impl Menu {
             // these are left with their buttons, or by the client
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
+            "start" if self.at.single => return self.open_single(ui, 0, false),
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {

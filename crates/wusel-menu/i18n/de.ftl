@@ -112,6 +112,8 @@ page-original-alone = Einzelspieler
 page-original-alone-help = Kampagnen und einzelne Karten gegen den Computer.
 page-original-map = Karte
 page-original-map-help = Eine Karte deiner Wahl gegen den Computer.
+page-original-maps = Karten
+page-original-maps-help = Eine einzelne Karte gegen den Computer.
 page-original-new = Neues Spiel
 page-original-new-help = Eine Karte deiner Wahl gegen den Computer.
 page-manual = Handbuch
@@ -131,7 +133,7 @@ page-original-load-help = Deine Spielstände.
 page-original-credits = Mitwirkende
 page-original-credits-help = Wem diese Engine alles verdankt.
 page-original-more = Mehr
-page-original-more-help = Was es in diesem Menü damals nicht gab.
+page-original-more-help = Alles Weitere.
 
 # Campaigns
 

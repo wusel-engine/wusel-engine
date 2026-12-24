@@ -17,7 +17,7 @@ use std::path::Path;
 use wusel_formats::gfx::GfxFile;
 use wusel_formats_hd::{folder::{HdFolder, Size}, pak::Pak};
 use wusel_input::{action::Action, draw::Image};
-use wusel_menu::{behind, usual};
+use wusel_menu::usual;
 use wusel_ui::{
     node::*,
     page::*,
@@ -392,8 +392,8 @@ fn figure(kind: &str) -> Option<(&'static str, f32)> {
 fn start(page: &Page, room: &Room, mut b: Ground) -> Node {
     let z = b.z;
     let mut s = Start::of(page);
-    // (where all is as in the game, what it did not have stands aside)
-    let more = s.all.iter().position(|i| i.rank == Rank::Small && i.id == behind("more")).map(|n| s.all.remove(n));
+    // (one alone is what the game did not have)
+    let more = if s.small.len() == 1 { s.small.pop() } else { None };
     let high = (30.0 * z).max(room.finger).max(50.0);
     let gap = (5.0 * z).max(6.0);
     let broad = (161.0 * z).max(270.0);

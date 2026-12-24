@@ -118,6 +118,14 @@ impl Menu {
             "tutorial" => self.open_lessons(ui),
             "quit" => self.back(ui),
             "campaigns" => self.open_campaigns(ui),
+            "single" => self.open_single(ui, e.seat, true),
+            "generator" => {
+                self.at.generator.for_editor = false;
+                self.open(ui, "generator");
+                if let Some(g) = self.world.only {
+                    self.generator_for(g);
+                }
+            }
             _ if name.starts_with("pack:") => self.open_pack(ui, name["pack:".len()..].parse().unwrap_or(0)),
             _ if name.starts_with("campaign:") => self.open_campaign(ui, &name["campaign:".len()..]),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),
