@@ -137,6 +137,8 @@ fn shared_or_personal() {
         "game_speed",
         "split_screen",
         "frame_log",
+        "debug_view",
+        "no_world",
         "look_buildings",
         "look_settlers",
         "look_goods",

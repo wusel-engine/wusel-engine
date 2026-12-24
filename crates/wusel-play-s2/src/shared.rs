@@ -105,6 +105,8 @@ pub struct Shared {
     pub cheats: Vec<crate::cheats::Cheats>,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// Only the interface is drawn, for weak machines.
+    pub blind: bool,
     /// In a match with another game.
     pub among: Option<Among>,
     /// Seconds since the table was made.
@@ -150,6 +152,7 @@ impl Shared {
             mode: Mode::default(),
             cheats: Vec::new(),
             bare: false,
+            blind: false,
             among,
             clock: 0.0,
             buttons: RefCell::default(),

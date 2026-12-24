@@ -144,6 +144,8 @@ pub trait Table {
     fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
+    /// Without the world: only the interface is drawn.
+    fn blind(&mut self, on: bool);
     fn mute(&mut self, on: bool);
     /// It draws the pointers of the people itself.
     fn hides_pointer(&self) -> bool {
@@ -779,7 +781,9 @@ impl Play {
     }
 
     fn render_table(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), mut owner: Option<&mut Scene>) {
-        if let Some(backdrop) = &mut self.backdrop {
+        let blind = crate::options::hides_world();
+        self.table.blind(blind);
+        if let Some(backdrop) = self.backdrop.as_mut().filter(|_| !blind) {
             let views = self.table.views();
             match backdrop.prepare(gpu, &mut self.session, &views, self.acc, owner.as_deref_mut()) {
                 Ok(()) => {

@@ -129,6 +129,8 @@ pub struct Shared {
     pub mode: Mode,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// Only the interface is drawn, for weak machines.
+    pub blind: bool,
     /// See [`crate::Table::set_among`].
     pub among: Option<Among>,
     /// Seconds since the table was made.
@@ -172,6 +174,7 @@ impl Shared {
             look,
             mode: Mode::default(),
             bare: false,
+            blind: false,
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),

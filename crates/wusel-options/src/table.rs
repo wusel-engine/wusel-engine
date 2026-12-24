@@ -587,6 +587,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    local("debug_view", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
+    local("no_world", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 

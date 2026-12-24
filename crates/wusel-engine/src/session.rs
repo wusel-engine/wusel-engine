@@ -225,6 +225,16 @@ impl Session {
     /// commands it ran (client state that follows the game tick by tick:
     /// fog, cosmetic events, the replay recording).
     pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
+        let (began, mut ticks) = (std::time::Instant::now(), 0);
+        self.go_on(ms, acc, |m, orders| {
+            ticks += 1;
+            crate::debug_view::ticked(m);
+            on_tick(m, orders);
+        });
+        crate::debug_view::ran(began, ticks);
+    }
+
+    fn go_on(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
         *acc += ms.min(1000.0);
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost

@@ -452,6 +452,10 @@ impl Table for Screen {
         self.table.banner(text);
     }
 
+    fn blind(&mut self, on: bool) {
+        self.table.blind(on);
+    }
+
     fn mute(&mut self, on: bool) {
         self.table.mute(on);
         if let Some(speaker) = &mut self.speaker {

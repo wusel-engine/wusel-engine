@@ -25,6 +25,7 @@ pub mod repeat;
 pub mod save_layout;
 pub mod setup;
 pub mod signals;
+pub mod spot;
 pub mod starts;
 pub mod stats;
 
@@ -897,6 +898,11 @@ impl Match {
     /// every second of a big match, and any difference reaches the generator
     /// soon.
     pub fn quick_hash(&self) -> u64 {
+        fnv(FNV ^ self.tick() as u64, &self.dice())
+    }
+
+    /// Where the random numbers of the match are now.
+    pub fn dice(&self) -> Vec<u8> {
         let rng = match &self.part {
             Part::S4(g) => bincode::serialize(&g.rng),
             Part::S2(g) => bincode::serialize(&g.rng),
@@ -907,7 +913,7 @@ impl Match {
                 (s2, s3) => bincode::serialize(&(s2.map(|g| &g.rng), &m.s4.rng, s3.map(S3::quick_hash))),
             },
         };
-        fnv(FNV ^ self.tick() as u64, &rng.unwrap_or_default())
+        rng.unwrap_or_default()
     }
 
     /// Hashes of the state's parts by name, to tell where two machines began

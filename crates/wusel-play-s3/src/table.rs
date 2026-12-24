@@ -590,6 +590,11 @@ impl Table {
         self.banner = text.map(str::to_string);
     }
 
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.shared.blind = on;
+    }
+
     /// No sounds while the window is in the background.
     pub fn mute(&mut self, on: bool) {
         self.muted = on;
@@ -1186,7 +1191,7 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let mut pass = pass(&mut encoder, target, load);
-                for &i in &round {
+                for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
                 }
@@ -1220,7 +1225,9 @@ impl Table {
         // The signs of building sites are the scene's own.
         let own = (std::mem::take(&mut scene.marks.site_posts), std::mem::take(&mut scene.marks.site_signs));
         scene.marks = Marks { site_posts: own.0, site_signs: own.1, ..marks };
-        viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        if !self.shared.blind {
+            viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        }
         viewer.shows = Some(i);
     }
 

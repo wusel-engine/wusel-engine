@@ -18,6 +18,7 @@ pub mod computers;
 pub mod crash;
 pub mod critters;
 pub mod cursor;
+mod debug_view;
 pub mod game_flow;
 pub mod hd;
 pub mod end_table;
@@ -176,6 +177,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--load" => load = Some(PathBuf::from(it.next().context("--load FILE")?)),
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
+            "--no-world" => options::start_without_world(),
             "--join" => join = Some(it.next().context("--join CODE")?),
             "--build" => build.push(it.next().context("--build BUILDING_NAME")?),
             "--audio-test" => {
@@ -890,6 +892,7 @@ pub struct Running {
     pub(crate) known: hands::Known,
     /// The part of a wheel's step that is left over.
     pub(crate) turned: f32,
+    pub(crate) debug: debug_view::DebugView,
     /// In-game cursors.
     pub cursors: cursor::Cursors,
     /// Shown instead of the menu when the game data is missing.
@@ -1092,6 +1095,7 @@ impl App {
             begun: Vec::new(),
             known: Default::default(),
             turned: 0.0,
+            debug: Default::default(),
             cursors: cursor::Cursors::load(el),
             notice,
             touch,
@@ -1776,6 +1780,18 @@ impl ApplicationHandler for App {
                 _ => {}
             }
         }
+        match &event {
+            WindowEvent::ModifiersChanged(m) => r.debug.ctrl(m.state().control_key()),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
+                if let PhysicalKey::Code(code) = event.physical_key
+                    && r.debug.key(code)
+                {
+                    r.window.request_redraw();
+                    return;
+                }
+            }
+            _ => {}
+        }
         if r.video.is_some() {
             video_event(r, el, event);
             return;
@@ -2023,9 +2039,12 @@ impl ApplicationHandler for App {
                 if r.scene.is_none() {
                     return;
                 }
-                draw_match(r, &frame.texture.create_view(&Default::default()));
+                let view = frame.texture.create_view(&Default::default());
+                draw_match(r, &view);
+                draw_debug(r, &view);
                 show(r, frame);
                 r.fps.frame(interval, now.elapsed(), sim);
+                r.debug.frame(interval, now.elapsed());
                 r.window.request_redraw();
             }
             _ => {}
@@ -2052,6 +2071,21 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     } else {
         sc.render(&r.gpu, view, w, h);
     }
+}
+
+/// The page for whoever looks for a fault, over the match.
+fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
+    let size = (r.config.width, r.config.height);
+    let (session, under) = if let Some(t) = &r.table {
+        let games = t.session.running().games();
+        let at = t.node_at(0, r.mouse.0 as f32, r.mouse.1 as f32);
+        (&t.session, games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at }))
+    } else if let Some(sc) = &r.scene {
+        (&sc.session, debug_view::Under::of_scene(sc, r.cursor))
+    } else {
+        return;
+    };
+    r.debug.draw(&r.gpu, r.format, view, size, session, under);
 }
 
 /// A match could not begin: the menu says why.
@@ -2133,9 +2167,12 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             }
             home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
-            t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
+            let view = frame.texture.create_view(&Default::default());
+            t.render(&r.gpu, &view, size);
+            draw_debug(r, &view);
             show(r, frame);
             r.fps.frame(interval, now.elapsed(), sim);
+            r.debug.frame(interval, now.elapsed());
             r.window.request_redraw();
         }
         _ => r.window.request_redraw(),
@@ -2503,13 +2540,21 @@ pub fn run() -> Result<()> {
         if table::wanted(&session, &seats) {
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
             t.patient();
+            let mut debug = debug_view::DebugView::for_picture();
             t.run_ticks(args.ticks);
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
             t.frame(0.0, args.size);
-            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
+                t.render(&gpu, view, (w, h));
+                let games = t.session.running().games();
+                let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
+                let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
+                debug.draw(&gpu, format, view, (w, h), &t.session, under);
+            });
         }
+        let mut debug = debug_view::DebugView::for_picture();
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
         scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
         if args.wander {
@@ -2848,7 +2893,9 @@ pub fn run() -> Result<()> {
             until_loaded(|| {
                 scene.render(&gpu, view, w, h);
                 scene.loading()
-            })
+            });
+            let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+            debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle));
         });
     }
     if let Some(secs) = args.headless {

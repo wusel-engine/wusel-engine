@@ -840,6 +840,8 @@ pub struct Scene {
     shown_view: u8,
     /// See [`Scene::watch_only`].
     bare: bool,
+    /// Only the interface is drawn (`options::hides_world`).
+    blind: bool,
     /// Who plays here, if somebody has said it.
     pub name: Option<String>,
     /// The other people at this screen, by player.
@@ -1127,6 +1129,7 @@ impl Scene {
             ext: None,
             shown_view: 0,
             bare: false,
+            blind: false,
             name: None,
             company: Vec::new(),
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -2724,6 +2727,9 @@ impl Scene {
 
     /// The world as it has been prepared last.
     fn paint_world(&self, gpu: &Gpu, pass: &mut wgpu::RenderPass) {
+        if self.blind {
+            return;
+        }
         let world = self.world(gpu, &self.sprites.atlas, GameId::S4);
         world.land(pass);
         world.things(pass, None, None);
@@ -2764,7 +2770,10 @@ impl Scene {
             self.ui.fit_window();
             parts.extend(self.window_land());
         }
-        self.refresh_world(gpu, &parts);
+        self.blind = !self.bare && crate::options::hides_world();
+        if !self.blind {
+            self.refresh_world(gpu, &parts);
+        }
         self.scan_markers(1500);
         self.update_trade_route();
         let tick_f = self.tick_f();
@@ -2803,6 +2812,14 @@ impl Scene {
 
     /// The land and everything on it, as the camera sees it.
     fn prepare_world(&mut self, gpu: &Gpu, w: u32, h: u32) {
+        if self.blind {
+            self.batch.clear();
+            self.rows.clear();
+            if let Some(guests) = &mut self.guests {
+                guests.listen(self.audio.is_heard().then_some(self.audio.settings));
+            }
+            return;
+        }
         let view = self.camera.matrix(w, h);
         self.sprites.finer = true;
         let mut draws = self.dynamic(gpu);

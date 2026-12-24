@@ -114,6 +114,8 @@ pub struct Table {
     muted: bool,
     /// Only the land, without an interface.
     bare: bool,
+    /// Only the interface is drawn, for weak machines.
+    blind: bool,
     clock: f64,
     /// When the small maps were made, by window.
     maps: HashMap<u32, (u32, minimap::Layers, u32)>,
@@ -161,6 +163,7 @@ impl Table {
             land_changed: false,
             muted: false,
             bare: false,
+            blind: false,
             clock: 0.0,
             maps: HashMap::new(),
             out: Vec::new(),
@@ -376,6 +379,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.blind = on;
     }
 
     /// No sounds while the window is in the background.
@@ -849,7 +857,8 @@ impl Table {
         let is_plain = self.closet.is_plain();
         let mut behind = None;
         let mut shown = None;
-        if let Some(dressed) = dressed {
+        let blind = self.blind;
+        if let Some(dressed) = dressed.as_mut().filter(|_| !blind) {
             match is_plain {
                 false => {
                     dressed.prepare(gpu, size, state, eyes, &camera, ahead);
@@ -859,7 +868,7 @@ impl Table {
                 true => {}
             }
         }
-        let whole = shown.is_none() || self.closet.becomes_plain();
+        let whole = !blind && (shown.is_none() || self.closet.becomes_plain());
         let scene = if whole || self.listen { eyes.scene(state, view::window(&camera, size), ahead) } else { Scene::default() };
         if whole || shown.is_some_and(|d| !d.has_ground()) {
             let nothing = Scene::default();
@@ -874,6 +883,7 @@ impl Table {
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, right - x, bottom - y);
             match shown {
+                None if blind => {}
                 None => self.view.paint(&mut pass),
                 Some(dressed) => {
                     if !dressed.has_ground() {

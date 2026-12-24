@@ -514,6 +514,11 @@ impl Table {
         self.banner = text.map(str::to_string);
     }
 
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.shared.blind = on;
+    }
+
     /// No sounds while the window is in the background.
     pub fn mute(&mut self, on: bool) {
         self.muted = on;
@@ -1278,7 +1283,7 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let mut pass = pass(&mut encoder, target, load);
-                for &i in &round {
+                for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
                     let other = others.get(i).copied();
@@ -1312,7 +1317,9 @@ impl Table {
         let hidden: Vec<_> = roads.iter().flat_map(|r| lay(&mut viewer.eyes.scene.land, r)).collect();
         // Pixels of different sizes look worse than soft ones.
         viewer.view.smooth = fine || camera.zoom.fract() != 0.0;
-        viewer.view.prepare(gpu, place.area.size(), &viewer.eyes.scene, &camera);
+        if !self.shared.blind {
+            viewer.view.prepare(gpu, place.area.size(), &viewer.eyes.scene, &camera);
+        }
         for (node, old) in hidden.into_iter().rev() {
             viewer.eyes.scene.land.roads[node] = old;
         }
@@ -1329,7 +1336,7 @@ impl Table {
         at: wusel_ui_s2::gpu::WorldView,
         other: Option<&dyn view::Other>,
     ) {
-        let Some(place) = self.places.get(at.player) else { return };
+        let Some(place) = self.places.get(at.player).filter(|_| !self.shared.blind) else { return };
         let Some(world) = place.worlds.get(&at.window) else { return };
         let camera = world.eye.camera(place.ui.scale());
         let viewer = &mut self.shared.viewers[place.viewer];
