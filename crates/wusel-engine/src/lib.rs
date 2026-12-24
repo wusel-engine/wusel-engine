@@ -1016,8 +1016,24 @@ fn own_attributes() -> winit::window::WindowAttributes {
     window
 }
 
+/// A window that fits on the screen with its frame and the system's bar, however small that is.
+fn fitting((w, h): (u32, u32), screen: winit::dpi::PhysicalSize<u32>) -> (u32, u32) {
+    if screen.width == 0 || screen.height == 0 {
+        return (w, h);
+    }
+    (w.min(screen.width * 94 / 100).max(320), h.min(screen.height * 86 / 100).max(240))
+}
+
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        if let Some(screen) = &screen
+            && !self.args.fullscreen
+            && !cfg!(target_os = "android")
+            && !std::env::args().any(|a| a == "--size")
+        {
+            self.args.size = fitting(self.args.size, screen.size());
+        }
         let window = Arc::new(
             el.create_window(
                 own_attributes()
@@ -1038,6 +1054,11 @@ impl App {
         );
         if self.args.fullscreen {
             log::info!("fullscreen");
+        } else if let Some(screen) = screen.filter(|_| cfg!(windows)) {
+            // (Windows puts it a bit further down each time, and in the end behind its bar)
+            let (all, own, at) = (screen.size(), window.outer_size(), screen.position());
+            let middle = |all: u32, own: u32, part: i32| (all as i32 - own as i32).max(0) / part;
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(at.x + middle(all.width, own.width, 2), at.y + middle(all.height, own.height, 3)));
         }
         let instance = Gpu::instance(Some(Box::new(el.owned_display_handle())));
         let surface = instance.create_surface(window.clone())?;

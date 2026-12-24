@@ -43,6 +43,10 @@ function Screen([string]$name) {
   [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
   $i.Save("$Pictures\$name.png")
 }
+# (the first time Enter shows where one is, the second time it presses)
+function Enter([Diagnostics.Process]$p) {
+  foreach ($n in 1, 2) { $null = $shell.AppActivate($p.Id); Start-Sleep 1; $shell.SendKeys("{ENTER}") }
+}
 function Window([Diagnostics.Process]$p) { Until { $p.Refresh(); $p.HasExited -or $p.MainWindowHandle -ne 0 } 60 }
 
 "== install"
@@ -73,8 +77,10 @@ Check "installs over it" ((Run $Setup "--silent") -eq 0)
 Check "it runs on" (-not $p.HasExited)
 Check "it is not removed" ((Run $program "--uninstall --silent") -ne 0 -and (Test-Path $program) -and (Test-Path $key))
 Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; $null = $p.WaitForExit(10000)
-$null = Run $program "--size 1280x800" "open start; wait 1"
-Check "the old file is gone at the next start" ((Files $folder) -notmatch "\.old$" -join "" -ne "" -and -not (Get-ChildItem $folder -Filter *.old))
+Check "an old file is there" (Test-Path "$folder\*.old")
+$p = Start-Process $program "--windowed" -PassThru -RedirectStandardError "$Pictures\running.txt"
+Check "it is gone at the next start" (Until { -not (Test-Path "$folder\*.old") })
+$null = Window $p; Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; $null = $p.WaitForExit(10000)
 
 "== remove, savegames stay"
 New-Item -ItemType Directory -Force "$data\saves", "$data\cache\x" | Out-Null
@@ -118,9 +124,8 @@ Check "a window" (Window $p)
 Start-Sleep 8
 Screen "setup"
 Check "nothing is written before somebody has chosen" (-not (Test-Path $data) -and -not (Test-Path $folder))
-$null = $shell.AppActivate($p.Id); Start-Sleep 1
-$shell.SendKeys("{ENTER}")
-Check "one key installs, and the setup ends" (Until { $p.HasExited } 60)
+Enter $p
+Check "the Enter key installs, and the setup ends" (Until { $p.HasExited } 60)
 Check "the program is there" (Until { Test-Path $key })
 $null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
 Start-Sleep 10
@@ -142,8 +147,7 @@ $p = Start-Process "$loads\wusel-engine.exe" -PassThru -RedirectStandardError "$
 $null = Window $p; Start-Sleep 8
 Screen "downloads"
 Check "asks before it writes anything" (-not $p.HasExited -and -not (Test-Path $data) -and -not (Test-Path "$loads\portable"))
-$null = $shell.AppActivate($p.Id); Start-Sleep 1
-$shell.SendKeys("{ENTER}")
+Enter $p
 Check "installs from there" ((Until { $p.HasExited } 60) -and (Until { Test-Path $key }))
 $null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
 Get-Process wusel-engine -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
