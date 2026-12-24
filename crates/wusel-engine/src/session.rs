@@ -86,6 +86,15 @@ impl Session {
         }
     }
 
+    /// What a computer player tells about its plans; `None`: it does not think at this machine.
+    pub fn plans(&self, player: u8) -> Option<Vec<String>> {
+        match self {
+            Session::Local { game, crew, .. } => crew.plans(player, game),
+            Session::Host(h) => h.crew.plans(player, &h.game),
+            Session::Guest(_) | Session::Replay(_) => None,
+        }
+    }
+
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
             Session::Local { .. } | Session::Replay(_) => None,

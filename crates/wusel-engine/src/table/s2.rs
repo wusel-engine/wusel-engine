@@ -52,6 +52,8 @@ pub struct Screen {
     land: Option<u64>,
     /// Nobody plays here.
     watched: bool,
+    /// The land is shown without fog, whoever's windows these are.
+    open: bool,
 }
 
 /// Settlers I or II.
@@ -145,6 +147,7 @@ impl Screen {
             levels_in: 0.0,
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
             watched: false,
+            open: false,
         };
         screen.list_saves();
         // (the original leaves it to its handbook)
@@ -194,13 +197,13 @@ impl Screen {
 
     /// What of the original's cheats is on. (The first game has none.)
     fn tell_cheats(&mut self, gpu: &Gpu, m: &Match) {
-        let Some(state) = m.s2().filter(|_| self.game == GameId::S2) else { return };
-        let (cheats, single) = (m.cheats(), m.mixed().is_none());
+        let Some(state) = m.s2() else { return };
+        let (cheats, single, has) = (m.cheats(), m.mixed().is_none(), self.game == GameId::S2);
         let of = |p: u8| Cheats {
-            allowed: cheats.allowed() && !self.watched,
-            on: cheats.on(p),
-            sight: cheats.sees_all(p),
-            headquarters: cheats.on(p) && single,
+            allowed: has && cheats.allowed() && !self.watched,
+            on: has && cheats.on(p),
+            sight: self.open || has && cheats.sees_all(p),
+            headquarters: has && cheats.on(p) && single,
         };
         if let Err(e) = self.table.set_cheats(gpu, state, (1..=m.players()).map(of).collect()) {
             log::warn!("the whole map: {e:#}");
@@ -348,7 +351,9 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, gpu: &Gpu, m: &Match, player: Option<u8>) {
+    fn watch(&mut self, gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
+        self.open = open;
+        self.tell_cheats(gpu, m);
         let (Some(state), Some(one)) = (m.s2(), self.people.first_mut()) else { return };
         one.player = player;
         let seat = s2::Seat { player: player.map(|p| p - 1), name: one.name.clone() };

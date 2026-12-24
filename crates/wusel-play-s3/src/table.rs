@@ -372,18 +372,25 @@ impl Table {
         std::mem::take(&mut self.input.devices)
     }
 
+    /// Everybody here sees the whole land without fog, whoever's pages they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.shared.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their pages and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) -> anyhow::Result<()> {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.shared.viewer((&self.device, &self.queue), state, seat.player)?;
+            let sees = seat.player.filter(|_| !self.shared.open);
+            let viewer = self.shared.viewer((&self.device, &self.queue), state, sees)?;
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.me.seat.player == seat.player);
             let mut place = match same {
                 Some(place) => place,
                 None => Place::new(&self.shared, state, seat.clone(), viewer, i),
             };
-            place.me.seat = seat;
+            (place.me.seat, place.me.viewer) = (seat, viewer);
             self.places.push(place);
         }
         let seats = &mut self.input.seats;

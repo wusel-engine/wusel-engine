@@ -76,7 +76,8 @@ walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `--no-world` leaves out the land and everybody on it, on the screen too: for
 computers with a weak graphics card and to try the interface. The option
 `debug_view` puts a page over a match (ticks, times, pictures, memory, seed and
-checksum, what is under the pointer; Ctrl+F3 hides it).
+checksum, what is under the pointer; Ctrl+F3 hides it; its first line or Shift+F3
+shows the other players without fog, with what a computer player plans: `Brain::plans`).
 `--repeat 2x3` plays the map that often side by side with somebody on every
 place (`2x3m`: every other copy mirrored); `wusel_match::repeat` makes such
 land for all games, and `wusel_map::memory` says how much memory it takes: a

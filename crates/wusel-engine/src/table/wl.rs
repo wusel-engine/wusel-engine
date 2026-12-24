@@ -239,9 +239,10 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>) {
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
         let (Some(state), Some(one)) = (m.wl(), self.people.first_mut()) else { return };
         one.player = player;
+        self.table.open_land(open);
         self.table.set_seats(state, vec![wl::Seat { player, name: one.name.clone() }]);
     }
 

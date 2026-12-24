@@ -20,6 +20,7 @@ pub mod guise;
 pub mod load;
 pub mod mixed;
 pub mod options;
+pub mod plans;
 pub mod race;
 pub mod repeat;
 pub mod save_layout;

@@ -114,6 +114,8 @@ pub struct Table {
     muted: bool,
     /// Only the land, without an interface.
     bare: bool,
+    /// See [`Table::open_land`].
+    open: bool,
     /// Only the interface is drawn, for weak machines.
     blind: bool,
     clock: f64,
@@ -163,6 +165,7 @@ impl Table {
             land_changed: false,
             muted: false,
             bare: false,
+            open: false,
             blind: false,
             clock: 0.0,
             maps: HashMap::new(),
@@ -208,16 +211,22 @@ impl Table {
         self.viewers.len() - 1
     }
 
+    /// Everybody here sees the whole land without fog, whoever's windows they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their windows and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.viewer(state, seat.player);
+            let viewer = self.viewer(state, seat.player.filter(|_| !self.open));
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.seat.player == seat.player);
             let place = match same {
                 Some(mut place) => {
-                    place.seat = seat;
+                    (place.seat, place.viewer) = (seat, viewer);
                     place
                 }
                 None => Place::new(around!(self, state, viewer), seat, viewer, i),

@@ -266,7 +266,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("signs_stay", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     // (network games: whoever plays alone can always use them, as in the originals)
-    rule("cheats", C::Gameplay, &[S2, S4], Kind::Switch, [0, 0, 0]),
+    rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),

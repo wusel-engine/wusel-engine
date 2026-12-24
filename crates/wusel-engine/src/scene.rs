@@ -767,14 +767,14 @@ pub struct Scene {
     sets: Sets,
     tree_falls: objects::TreeFalls,
     sprite_pipe: SpritePipeline,
-    world_version: u64,
+    pub(crate) world_version: u64,
     batch: Batch,
     /// The row of cells that each of its sprites belongs to, `u32::MAX`: above everything.
     rows: Vec<u32>,
     /// The other games in a match with them.
     guests: Option<crate::among::Guests>,
     /// The replay shows what a player of one of them sees.
-    sight: Option<crate::among::Sight>,
+    pub(crate) sight: Option<crate::among::Sight>,
     /// Milliseconds of game time not yet simulated.
     acc_ms: f32,
     /// Local player.
@@ -840,6 +840,10 @@ pub struct Scene {
     pub ext: Option<Box<dyn std::any::Any>>,
     /// Replay viewer / spectator: whose view is shown (0: the whole map).
     shown_view: u8,
+    /// The same without fog ([`crate::look`]).
+    shown_open: bool,
+    /// What somebody comes back to who looks at another player.
+    pub(crate) looked: Option<crate::look::Kept>,
     /// See [`Scene::watch_only`].
     bare: bool,
     /// Only the interface is drawn (`options::hides_world`).
@@ -1132,6 +1136,8 @@ impl Scene {
             rec_resyncs: 0,
             ext: None,
             shown_view: 0,
+            shown_open: false,
+            looked: None,
             bare: false,
             blind: false,
             name: None,
@@ -1176,7 +1182,7 @@ impl Scene {
         }
         let g = self.session.game();
         let mut names = self.session.player_names();
-        names.insert(self.player, self.name.clone().unwrap_or_else(|| crate::platform::get().player_name()));
+        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::get().player_name()));
         names.extend(self.company.iter().cloned());
         let seats: Vec<crate::replay::SeatInfo> = (1..=g.players.len() as u8)
             .map(|p| {
@@ -1328,8 +1334,10 @@ impl Scene {
 
     /// A command issued by the local player.
     pub fn player_command(&mut self, c: Command) {
-        let p = self.player;
-        self.session.command(p, c);
+        // (whoever looks at another player plays for nobody)
+        if self.looked.is_none() {
+            self.session.command(self.player, c);
+        }
     }
 
     /// The game is paused (locally, or a network game by anybody).
@@ -1339,9 +1347,10 @@ impl Scene {
 
     /// What a savegame remembers of this screen (one of Settlers IV alone: the map).
     pub fn desk(&self) -> crate::savegame::Desk {
-        let known = || self.session.player_names().remove(&self.player);
+        let player = self.own_player();
+        let known = || self.session.player_names().remove(&player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
-        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(self.player, name)], memory: Vec::new(), mission: None }
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], memory: Vec::new(), mission: None }
     }
 
     /// Write a savegame of a match that is played alone.
@@ -1371,9 +1380,13 @@ impl Scene {
         let ms = if self.hold { 0.0 } else { ms * self.game_speed() as f32 };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
+        let mut kept = self.looked.as_mut().map(|k| k.follower());
         self.session.advance_with(ms, &mut self.acc_ms, |m, cmds| {
             if let Some(g) = m.s4() {
                 mil.on_tick(g, player);
+                if let Some((own, mil)) = &mut kept {
+                    mil.on_tick(g, *own);
+                }
                 for (p, mil) in views.iter_mut() {
                     mil.on_tick(g, *p);
                 }
@@ -1473,11 +1486,14 @@ impl Scene {
         self.player = view.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
-        self.sight = (view > 0 && g.is_guest(view)).then(Default::default);
-        if view == 0 {
+        self.looked = None;
+        let open = view == 0 || self.shown_open;
+        self.sight = (!open && g.is_guest(view)).then(Default::default);
+        if open {
             self.mil.fog_on = false;
             self.mil.fog = None;
-        } else if let Some(p) = g.players.get(view as usize - 1) {
+        }
+        if let Some(p) = usize::from(view).checked_sub(1).and_then(|at| g.players.get(at)) {
             let start = p.start;
             self.center_on(start);
         }
@@ -1487,9 +1503,10 @@ impl Scene {
     /// The view the replay viewer asks for, if it changed.
     pub(crate) fn follow_view(&mut self) {
         if let Session::Replay(v) = &self.session
-            && v.view != self.shown_view
+            && (v.view, v.open) != (self.shown_view, self.shown_open)
         {
             let view = v.view;
+            self.shown_open = v.open;
             self.set_view(view);
         }
     }

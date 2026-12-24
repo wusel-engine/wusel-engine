@@ -33,12 +33,12 @@ const NUMBERS: [KeyCode; 9] = [
 
 impl Scene {
     pub fn cheats_on(&self) -> bool {
-        !self.session.is_replay() && self.session.running().cheats().on(self.player)
+        !self.session.is_replay() && self.session.running().cheats().on(self.own_player())
     }
 
     /// For achievements: a match that is played, and without cheats.
     pub fn counts(&self) -> bool {
-        !self.session.is_replay() && !self.session.running().cheats().used()
+        !self.session.is_replay() && self.looked.is_none() && !self.session.running().cheats().used()
     }
 
     /// The keys that the original has while its cheats are on. True: it was one.
@@ -49,15 +49,17 @@ impl Scene {
         let ctrl = mods == Mods::new(false, true, false);
         let plain = mods == Mods::new(false, false, false);
         let alone = matches!(self.session, Session::Local { .. });
+        // (also while they look at another one)
+        let own = self.own_player();
         let number = NUMBERS.iter().position(|k| *k == code).map(|i| i as u8 + 1);
         match (code, number) {
             (KeyCode::F8, _) if ctrl => {
-                let sight = !self.session.running().cheats().sees_all(self.player);
-                self.session.command(self.player, Order::Cheat(Trick::Sight(sight)));
+                let sight = !self.session.running().cheats().sees_all(own);
+                self.session.command(own, Order::Cheat(Trick::Sight(sight)));
             }
             (_, Some(player)) if ctrl && alone => {
                 let m = self.session.running();
-                if player != self.player && m.plays(player) && m.game_of(player) == GameId::S4 {
+                if player != own && m.plays(player) && m.game_of(player) == GameId::S4 {
                     self.flow.cheats.next = Some(player);
                     self.session.command(player, Order::Cheat(Trick::Switch(true)));
                 }
@@ -80,7 +82,8 @@ impl Scene {
             self.flow.cheats.sight = false;
         }
         let cheats = self.session.running().cheats();
-        let (on, sight) = (cheats.on(self.player), cheats.sees_all(self.player));
+        let own = self.own_player();
+        let (on, sight) = (cheats.on(own), cheats.sees_all(own));
         if on != std::mem::replace(&mut self.flow.cheats.on, on) {
             self.ui.push_state(if on { tr!("cheats-on") } else { tr!("cheats-off") });
         }

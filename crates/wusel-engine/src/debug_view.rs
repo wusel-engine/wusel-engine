@@ -3,7 +3,8 @@
 //! A page over a match of any game for whoever looks for a fault: how long ticks and pictures
 //! take, how much memory the program has, where the random numbers are and whether two machines
 //! still have the same state, and all the rules know about the place under the pointer. It is
-//! there while the option `debug_view` is on; [`KEY`] with Ctrl hides it and brings it back.
+//! there while the option `debug_view` is on; [`KEY`] with Ctrl hides it and brings it back. Its
+//! first line, and [`KEY`] with Shift, lead to the other players ([`crate::look`]).
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
@@ -11,10 +12,11 @@ use crate::scene::Scene;
 use crate::session::Session;
 use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use crate::text::{Align, TextRenderer};
-use crate::{memory, options, painter, signals};
+use crate::{look, memory, options, painter, signals};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
-use winit::keyboard::KeyCode;
+use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use wusel_match::spot::Spot;
 use wusel_match::{GameId, Match};
 
@@ -81,9 +83,31 @@ impl Under {
     }
 }
 
+/// Whom the people at this screen look at.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Looks {
+    pub may: bool,
+    pub at: Option<u8>,
+}
+
+/// What somebody wants of the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Press {
+    /// Nothing more: it has hidden itself, or a finger has left it.
+    Done,
+    /// Look at the next player, or at the one before.
+    Look { back: bool },
+}
+
 pub struct DebugView {
     hidden: bool,
-    ctrl: bool,
+    held: ModifiersState,
+    /// The first line, in the window, if it leads to other players.
+    title: Option<[f32; 4]>,
+    /// The mouse, or this finger, has come down on it.
+    pressed: bool,
+    finger: Option<u64>,
+    looks: Looks,
     pane: Option<Pane>,
     since: Instant,
     frames: u32,
@@ -97,7 +121,11 @@ impl Default for DebugView {
     fn default() -> Self {
         DebugView {
             hidden: false,
-            ctrl: false,
+            held: ModifiersState::empty(),
+            title: None,
+            pressed: false,
+            finger: None,
+            looks: Looks::default(),
             pane: None,
             since: Instant::now(),
             frames: 0,
@@ -106,6 +134,13 @@ impl Default for DebugView {
             lines: Vec::new(),
         }
     }
+}
+
+/// The left half of the first line leads back.
+fn press_on(title: [f32; 4], (x, y): (f64, f64)) -> Option<Press> {
+    let [left, top, w, h] = title.map(f64::from);
+    let hit = x >= left && x < left + w && y >= top && y < top + h;
+    hit.then_some(Press::Look { back: x < left + w / 2.0 })
 }
 
 /// `0:14:24`
@@ -148,15 +183,55 @@ impl DebugView {
         !self.hidden && options::on("debug_view")
     }
 
-    pub fn ctrl(&mut self, held: bool) {
-        self.ctrl = held;
+    /// Before anybody else gets an event of the window. `at`: where the mouse is.
+    pub fn event(&mut self, event: &WindowEvent, at: (f64, f64)) -> Option<Press> {
+        if let WindowEvent::ModifiersChanged(m) = event {
+            self.held = m.state();
+            return None;
+        }
+        if !options::on("debug_view") {
+            return None;
+        }
+        match event {
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => match event.physical_key {
+                PhysicalKey::Code(code) => self.key(code),
+                PhysicalKey::Unidentified(_) => None,
+            },
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                let press = self.press(at)?;
+                self.pressed = true;
+                Some(press)
+            }
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => std::mem::take(&mut self.pressed).then_some(Press::Done),
+            WindowEvent::Touch(t) if t.phase == TouchPhase::Started => {
+                let press = self.press((t.location.x, t.location.y))?;
+                self.finger = Some(t.id);
+                Some(press)
+            }
+            WindowEvent::Touch(t) if self.finger == Some(t.id) => {
+                if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                    self.finger = None;
+                }
+                Some(Press::Done)
+            }
+            _ => None,
+        }
     }
 
-    /// True: the key was for this page.
-    pub fn key(&mut self, code: KeyCode) -> bool {
-        let mine = code == KEY && self.ctrl && options::on("debug_view");
-        self.hidden ^= mine;
-        mine
+    fn key(&mut self, code: KeyCode) -> Option<Press> {
+        let (ctrl, shift) = (self.held.control_key(), self.held.shift_key());
+        if code != KEY {
+            None
+        } else if shift {
+            (self.is_on() && self.looks.may).then_some(Press::Look { back: ctrl })
+        } else {
+            self.hidden ^= ctrl;
+            ctrl.then_some(Press::Done)
+        }
+    }
+
+    fn press(&self, at: (f64, f64)) -> Option<Press> {
+        press_on(self.title.filter(|_| self.is_on())?, at)
     }
 
     /// A picture is done: `interval` since the one before, `work` = what the program did for it.
@@ -170,23 +245,29 @@ impl DebugView {
     }
 
     /// Draws the page over the picture of the match.
-    pub fn draw(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView, size: (u32, u32), session: &Session, under: Option<Under>) {
+    pub fn draw(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView, size: (u32, u32), session: &Session, under: Option<Under>, looks: Looks) {
         let on = self.is_on();
         TICKS.with_borrow_mut(|t| {
             if t.on != on {
                 *t = Ticks { on, ..Ticks::default() };
             }
         });
+        let new = std::mem::replace(&mut self.looks, looks) != looks;
         if !on {
-            self.pane = None;
+            (self.pane, self.title) = (None, None);
             return;
         }
         let m = session.running();
-        if self.lines.is_empty() || self.since.elapsed() >= EVERY {
+        if new || self.lines.is_empty() || self.since.elapsed() >= EVERY {
             self.lines = self.numbers(m);
+            if let Some(player) = looks.at {
+                self.lines.push(String::new());
+                self.lines.extend(look::about(session, player));
+            }
             (self.since, self.frames, self.slowest, self.work) = (Instant::now(), 0, Duration::ZERO, Duration::ZERO);
         }
-        let mut lines = self.lines.clone();
+        let title = look::title(session, looks.at).filter(|_| looks.may);
+        let mut lines: Vec<String> = title.iter().chain(&self.lines).cloned().collect();
         if let Some(about) = under.and_then(|u| about(m, &u)) {
             lines.push(String::new());
             lines.extend(about);
@@ -195,7 +276,8 @@ impl DebugView {
             self.pane = Pane::new(gpu, format).inspect_err(|e| log::warn!("no debug view: {e:#}")).ok();
         }
         if let Some(p) = &mut self.pane {
-            p.draw(gpu, target, size, &lines);
+            let first = p.draw(gpu, target, size, &lines);
+            self.title = first.filter(|_| title.is_some());
         }
     }
 
@@ -248,7 +330,8 @@ impl Pane {
     }
 
     /// At the right edge, where no game has its panel; not wider than two fifths of the window.
-    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), lines: &[String]) {
+    /// Where the first line is comes back.
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), lines: &[String]) -> Option<[f32; 4]> {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let (w, h) = (w as f32, h as f32);
         let k = signals::scale(h).max(1.0);
@@ -281,6 +364,8 @@ impl Pane {
             self.pipe.draw(&mut pass, &self.atlas, &self.batch);
         }
         q.submit([enc.finish()]);
+        let of_first = lines.first().map(|l| painter::wrap(&broken(l), room, |s| self.text.line_width(s, FONT)).len())?;
+        Some([x, y, (wide + 12.0) * k, (4.0 + of_first as f32 * LINE) * k])
     }
 }
 
@@ -299,6 +384,14 @@ mod tests {
         assert_eq!(clock(36_061), "10:01:01");
         assert_eq!(ms(Duration::from_micros(3_260)), "3.3");
         assert_eq!(hex(&[1, 2, 0xff]), "ff0201");
+    }
+
+    #[test]
+    fn the_first_line_leads_to_others() {
+        let press = |x, y| press_on([100.0, 50.0, 80.0, 20.0], (x, y));
+        assert_eq!(press(110.0, 55.0), Some(Press::Look { back: true }));
+        assert_eq!(press(170.0, 55.0), Some(Press::Look { back: false }));
+        assert_eq!(press(170.0, 75.0), None);
     }
 
     /// Everything there is on small lands that need no files.

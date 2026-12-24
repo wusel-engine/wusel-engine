@@ -454,6 +454,37 @@ impl Brain for Mind {
     fn memory(&self) -> Vec<u8> {
         bincode::serialize(&Memory::V1(self.clone())).unwrap_or_default()
     }
+
+    fn plans(&self, m: &Match) -> Vec<String> {
+        let Some(state) = m.s3() else { return Vec::new() };
+        let mut lines = vec![format!("{}, {:?}", self.character.name, self.phase)];
+        if !self.wishes.is_empty() {
+            lines.push(format!("wants: {}", first_of(self.wishes.iter())));
+        }
+        if let Some(house) = self.books.wants_house {
+            lines.push(format!("saves for: {house:?}"));
+        }
+        if !self.books.no_place.is_empty() {
+            lines.push(format!("no place for: {}", first_of(self.books.no_place.keys())));
+        }
+        if self.needs_soldiers {
+            lines.push("has no soldiers for another tower".into());
+        }
+        lines.extend(self.war.plans(state));
+        for s in self.strikes.list.iter().take(MOST_PLANS) {
+            lines.push(format!("{} soldiers against {} at ({}, {})", s.members.len(), s.targets.len(), s.at.x, s.at.y));
+        }
+        lines
+    }
+}
+
+/// So many of a kind are told in [`Brain::plans`].
+pub(crate) const MOST_PLANS: usize = 12;
+
+pub(crate) fn first_of<T: std::fmt::Debug>(all: impl ExactSizeIterator<Item = T>) -> String {
+    let more = if all.len() > MOST_PLANS { " …" } else { "" };
+    let first: Vec<String> = all.take(MOST_PLANS).map(|t| format!("{t:?}")).collect();
+    first.join(", ") + more
 }
 
 #[cfg(test)]

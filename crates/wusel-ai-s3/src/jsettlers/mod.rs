@@ -57,6 +57,7 @@ pub mod shortage;
 pub mod sites;
 pub mod world;
 
+use crate::mono::first_of;
 use build::Wish;
 use explore::Explorers;
 use healing::Patients;
@@ -523,5 +524,17 @@ impl Brain for Mind {
 
     fn memory(&self) -> Vec<u8> {
         bincode::serialize(&Memory::V1(self.clone())).unwrap_or_default()
+    }
+
+    fn plans(&self, _m: &Match) -> Vec<String> {
+        let mut lines = vec![format!("{:?}", self.phase)];
+        if !self.wishes.is_empty() {
+            lines.push(format!("wants: {}", first_of(self.wishes.iter())));
+        }
+        if !self.pauses.is_empty() {
+            lines.push(format!("no place for: {}", first_of(self.pauses.iter().map(|p| p.0))));
+        }
+        lines.push(if self.attacks { "its soldiers attack" } else { "its soldiers wait" }.into());
+        lines
     }
 }

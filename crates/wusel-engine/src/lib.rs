@@ -20,6 +20,7 @@ pub mod crash;
 pub mod critters;
 pub mod cursor;
 mod debug_view;
+pub mod look;
 pub mod game_flow;
 pub mod hd;
 pub mod end_table;
@@ -1785,17 +1786,14 @@ impl ApplicationHandler for App {
                 _ => {}
             }
         }
-        match &event {
-            WindowEvent::ModifiersChanged(m) => r.debug.ctrl(m.state().control_key()),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
-                if let PhysicalKey::Code(code) = event.physical_key
-                    && r.debug.key(code)
-                {
-                    r.window.request_redraw();
-                    return;
-                }
+        if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r)
+            && let Some(press) = r.debug.event(&event, r.mouse)
+        {
+            if let debug_view::Press::Look { back } = press {
+                look_further(r, back);
             }
-            _ => {}
+            r.window.request_redraw();
+            return;
         }
         if r.video.is_some() {
             video_event(r, el, event);
@@ -2078,9 +2076,35 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     }
 }
 
+/// For pictures without a window: whom the debug view looks at.
+fn looked_at() -> Option<u8> {
+    std::env::var("WUSEL_LOOK").ok()?.parse().ok()
+}
+
+/// Whom the people at this screen look at with the debug view.
+fn looks(r: &Running) -> debug_view::Looks {
+    let (may, at) = match (&r.table, &r.scene) {
+        (Some(t), _) => (t.may_look(), t.looks_at()),
+        (_, Some(sc)) => (sc.may_look() && !r.is_split(), sc.looks_at()),
+        _ => (false, None),
+    };
+    debug_view::Looks { may, at }
+}
+
+/// At the next player, or the one before; after the last one it is the own view again.
+fn look_further(r: &mut Running, back: bool) {
+    let debug_view::Looks { may: true, at } = looks(r) else { return };
+    if let Some(t) = &mut r.table {
+        t.look_at(look::next(&t.session, at, back));
+    } else if let Some(sc) = &mut r.scene {
+        r.building = None;
+        sc.look_at(look::next(&sc.session, at, back));
+    }
+}
+
 /// The page for whoever looks for a fault, over the match.
 fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
-    let size = (r.config.width, r.config.height);
+    let (size, looks) = ((r.config.width, r.config.height), looks(r));
     let (session, under) = if let Some(t) = &r.table {
         let games = t.session.running().games();
         let at = t.node_at(0, r.mouse.0 as f32, r.mouse.1 as f32);
@@ -2090,7 +2114,7 @@ fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
     } else {
         return;
     };
-    r.debug.draw(&r.gpu, r.format, view, size, session, under);
+    r.debug.draw(&r.gpu, r.format, view, size, session, under, looks);
 }
 
 /// A match could not begin: the menu says why.
@@ -2546,6 +2570,10 @@ pub fn run() -> Result<()> {
             t.patient();
             let mut debug = debug_view::DebugView::for_picture();
             t.run_ticks(args.ticks);
+            if let Some(player) = looked_at() {
+                t.look_at(Some(player));
+                t.follow_view(&gpu);
+            }
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
@@ -2555,7 +2583,7 @@ pub fn run() -> Result<()> {
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-                debug.draw(&gpu, format, view, (w, h), &t.session, under);
+                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at() });
             });
         }
         let mut debug = debug_view::DebugView::for_picture();
@@ -2607,6 +2635,9 @@ pub fn run() -> Result<()> {
         // messages that come on the way open their window at the right place
         scene.ui.screen = args.size;
         scene.run_ticks(args.ticks);
+        if let Some(player) = looked_at() {
+            scene.look_at(Some(player));
+        }
         if let Ok(spec) = std::env::var("WUSEL_DEBUG_FOLLOW") {
             // "<good id>,<frames>": wait for a carrier carrying that good to
             // walk, then write <shot>_NNN.png at 60 fps around him (checks
@@ -2899,7 +2930,8 @@ pub fn run() -> Result<()> {
                 scene.loading()
             });
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-            debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle));
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at() };
+            debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
         });
     }
     if let Some(secs) = args.headless {
