@@ -214,6 +214,8 @@ def outside(x0=None, near=BACK + 40, trees=30, road=None, sand=None, seed_=5, ho
     lie = lambda X, Y: (F(X, Y) - .5) * 8 * smooth(0, 200, Y) - 1.2
     far0, far1 = -2600.0, 2800.0
     terrain(x0, 900, front, near, lie, 7, road, sand)
+    if x0 < 0:                                             # behind the post at the left edge
+        terrain(x0 - 182, x0 + 7, front, near, lie, 7, road, sand)
     if not sea:
         terrain(far0, far1, near, 900, lie, 26, road, sand)
     rows = ((820, 60, 46, 3), (1500, 150, 80, 4), (2700, 330, 130, 6)) if hills else ()

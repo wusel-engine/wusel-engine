@@ -422,10 +422,11 @@ pub fn table_h(p: &People, w: f32, line: f32) -> f32 {
 /// `w`: how wide the table will be.
 pub fn people(p: &People, w: f32) -> Node {
     let Plan { most, lines, gone, .. } = plan(p, w);
-    let there = |n: usize| !gone.contains(&n);
     let names = |n: usize| p.rows.iter().take(40).filter_map(|r| name_of(r.cells.get(n)?)).any(|s| wide(s, 28.0) > most);
-    let columns = p.columns.iter().enumerate().filter(|(n, _)| there(*n)).map(|(n, c)| {
+    let columns = p.columns.iter().enumerate().map(|(n, c)| {
         let w = match column_w(c.w) {
+            // (the table leaves out what never fits)
+            _ if gone.contains(&n) => Len::Units(9999.0),
             Len::Fill(_) if lines > 1 && !names(n) => Len::Fill(0.05),
             w => w,
         };
@@ -434,7 +435,6 @@ pub fn people(p: &People, w: f32) -> Node {
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {
         let mut r = r.clone();
-        r.cells = r.cells.into_iter().enumerate().filter(|(n, _)| there(*n)).map(|c| c.1).collect();
         for c in &mut r.cells {
             match c {
                 Cell::Name(s) => *s = short(s, 28.0, most, lines).into(),
