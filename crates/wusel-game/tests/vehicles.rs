@@ -55,13 +55,14 @@ fn run_until(g: &mut Game, max: u32, mut cond: impl FnMut(&Game) -> bool) -> Opt
     None
 }
 
+/// "A port" and "a shipyard": the shore decides which.
+const PORT: u16 = 32;
+const SHIPYARD: u16 = 31;
+
 /// Finished building `btype` at the first valid site near `around` (spiral).
 fn place_near(g: &mut Game, player: u8, btype: u16, around: Pos, radius: usize) -> Option<Id> {
-    let at = Spiral::get()
-        .up_to(radius)
-        .iter()
-        .map(|e| around.offset(e.dx as i32, e.dy as i32))
-        .find(|&p| g.check_build(player, btype, p).is_some())?;
+    let near = Spiral::get().up_to(radius).iter().map(|e| around.offset(e.dx as i32, e.dy as i32));
+    let (at, btype) = near.into_iter().find_map(|p| Some((p, g.check_build(player, btype, p)?.btype)))?;
     g.place_finished_building(player, btype, at)
 }
 
@@ -364,9 +365,7 @@ fn shipyard_builds_ferry() {
         return;
     };
     let start = g.players[0].start;
-    let yard = (58..=63)
-        .find_map(|t| place_near(&mut g, 1, t, start, 60))
-        .expect("shipyard site");
+    let yard = place_near(&mut g, 1, SHIPYARD, start, 60).expect("shipyard site");
     let at = g.entities.get(yard).unwrap().pos;
     give(&mut g, 1, at, gd("BOARD"), 8);
     give(&mut g, 1, at, gd("IRONBAR"), 4);
@@ -727,19 +726,13 @@ fn transport_ship_carries_goods_between_ports() {
         };
         g.ensure_water();
         let start = g.players[player as usize - 1].start;
-        let Some(a) = (52..=57).find_map(|t| place_near(&mut g, player, t, start, 70)) else {
+        let Some(a) = place_near(&mut g, player, PORT, start, 70) else {
             continue;
         };
         let ap = g.entities.get(a).unwrap().pos;
         // a second port at least 20 cells away
-        let site = (52..=57).find_map(|t| {
-            Spiral::get()
-                .up_to(70)
-                .iter()
-                .map(|e| start.offset(e.dx as i32, e.dy as i32))
-                .find(|&p| p.dist(ap) >= 20 && g.check_build(player, t, p).is_some())
-                .map(|p| (t, p))
-        });
+        let near = Spiral::get().up_to(70).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+        let site = near.into_iter().filter(|p| p.dist(ap) >= 20).find_map(|p| Some((g.check_build(player, PORT, p)?.btype, p)));
         let Some((t, bp)) = site else {
             eprintln!("{map} p{player}: one port site only");
             continue;
@@ -810,7 +803,7 @@ fn ports_call_a_carrier() {
     };
     g.ensure_water();
     let start = g.players[1].start;
-    let port = (52..=57).find_map(|t| place_near(&mut g, 2, t, start, 70)).expect("port");
+    let port = place_near(&mut g, 2, PORT, start, 70).expect("port");
     let market = place_near(&mut g, 2, bt("MARKETPLACE"), start, 40).expect("market place");
     let at = g.entities.get(port).unwrap().pos;
     for _ in 0..3 {
@@ -1243,22 +1236,25 @@ fn two_ponds() -> Option<Ponds> {
             g.world.inside(c) && g.world.map_obj[g.world.idx(c)] == 0 && !g.is_water(c)
         })
     };
-    let mut all = (20..h - 20).step_by(4).flat_map(|y| (20..w - 70).step_by(4).map(move |x| Pos::new(x, y)));
-    let a = all.find(|&p| free(p) && free(p.offset(40, 0)) && around.iter().all(|s| s.dist(p) > 30))?;
+    let mut all = (20..h - 50).step_by(4).flat_map(|y| (20..w - 70).step_by(4).map(move |x| Pos::new(x, y)));
+    let room = [(0, 0), (40, 0), (0, 20), (20, 24), (40, 20)];
+    let a = all
+        .find(|&p| room.iter().all(|&(dx, dy)| free(p.offset(dx, dy))) && around.iter().all(|s| s.dist(p) > 40))
+        .expect("room for two ponds");
     let at = [a, a.offset(40, 0)];
-    let ports = at.map(|p| g.place_finished_building(1, port, p).expect("a port"));
-    let water: Vec<Pos> = {
-        let cells: Vec<(i32, i32)> = info.water.cells(info.hotspot).collect();
-        let n = cells.len().max(1) as i32;
-        let (x, y) = cells.iter().fold((0, 0), |s, c| (s.0 + c.0, s.1 + c.1));
-        at.iter().map(|p| p.offset(x / n, y / n)).collect()
-    };
-    for &c in &water {
+    let berths = at.map(|p| p.offset(info.working_pos.0.into(), info.working_pos.1.into()));
+    for c in berths {
         let pond = strip(&g, c, c, 9);
         flood(&mut g, &pond, true);
     }
-    let ponds: BTreeSet<(i32, i32)> = water.iter().flat_map(|&c| strip(&g, c, c, 9)).map(|c| (c.x, c.y)).collect();
-    let canal: Vec<Pos> = strip(&g, water[0], water[1], 5).into_iter().filter(|c| !ponds.contains(&(c.x, c.y))).collect();
+    let ports = at.map(|p| g.place_finished_building(1, port, p).expect("a port"));
+    g.ensure_water();
+    let ponds: BTreeSet<(i32, i32)> = berths.iter().flat_map(|&c| strip(&g, c, c, 9)).map(|c| (c.x, c.y)).collect();
+    // (round their basins, where no ship goes)
+    let bends = berths.map(|c| c.offset(0, 14));
+    let legs = [(berths[0], bends[0]), (bends[0], bends[1]), (bends[1], berths[1])];
+    let canal: BTreeSet<(i32, i32)> = legs.iter().flat_map(|&(p, q)| strip(&g, p, q, 5)).map(|c| (c.x, c.y)).collect();
+    let canal: Vec<Pos> = canal.difference(&ponds).map(|&(x, y)| Pos::new(x, y)).collect();
     for p in ports {
         let b = g.entities.building_mut(p).unwrap();
         (b.working, b.worker_inside) = (true, true);

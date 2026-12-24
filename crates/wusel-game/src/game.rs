@@ -717,6 +717,7 @@ impl Game {
         if std::mem::take(&mut self.old_ground) {
             self.repair_objects();
         }
+        self.take_all_shores();
         self.rebuild_tiling();
         self.rebuild_animal_index();
     }
