@@ -503,6 +503,7 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             reasons: on("workshop_reasons"),
+            pointer_size: crate::cursor::percent() as i32,
             ..ui
         },
         language: language(),

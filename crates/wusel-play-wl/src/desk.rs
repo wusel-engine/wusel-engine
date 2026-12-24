@@ -189,7 +189,7 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         }
         let image = Image::file(if place.is_dragging() { "images/ui_basic/cursor_click.png" } else { "images/ui_basic/cursor.png" });
         let size = pen.art.size(&image);
-        let k = place.k;
+        let k = place.k * a.options.pointer_size;
         let at = [place.pointer.0 - 3.0 * k, place.pointer.1 - 3.0 * k];
         pen.image(&image, [at[0].round(), at[1].round(), (size[0] * k).round(), (size[1] * k).round()], 255);
     }
