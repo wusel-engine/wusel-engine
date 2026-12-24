@@ -419,7 +419,7 @@ fn only_a_controller_has_to_hold() {
     e.extend(d.finger(TouchPhase::Up, x, y));
     e.extend(d.wait(0.1));
     assert_eq!(what(&e), [What::Press], "a finger");
-    d.key(Key::Up);
+    d.key(Key::ArrowUp);
     d.ui.focus(0, "begin", 0);
     let mut e = d.key(Key::Enter);
     e.extend(d.wait(0.1));
