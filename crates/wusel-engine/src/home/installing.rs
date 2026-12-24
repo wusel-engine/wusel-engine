@@ -33,13 +33,13 @@ impl Home {
             SetupStep::Install { portable } => {
                 let folder = PathBuf::from(if portable { &s.portable } else { &s.folder });
                 let wish = Wish { folder, portable, in_menu: s.in_menu == Some(true), on_desktop: s.on_desktop == Some(true) };
-                self.work(move |tell| setup::install(&wish, tell).map(Some));
+                self.install_with(move |tell| setup::install(&wish, tell).map(Some));
             }
-            SetupStep::Remove { all } => self.work(move |_| setup::remove(all).map(|()| None)),
+            SetupStep::Remove { all } => self.install_with(move |_| setup::remove(all).map(|()| None)),
         }
     }
 
-    fn work(&mut self, job: impl FnOnce(&dyn Fn(f32)) -> Result<Option<PathBuf>, Trouble> + Send + 'static) {
+    fn install_with(&mut self, job: impl FnOnce(&dyn Fn(f32)) -> Result<Option<PathBuf>, Trouble> + Send + 'static) {
         let (tx, end) = channel();
         let done = Arc::new(AtomicU32::new(0));
         self.working = Some(Work { done: done.clone(), end });

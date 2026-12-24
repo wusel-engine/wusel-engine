@@ -154,7 +154,7 @@ impl Home {
         }
     }
 
-    fn work_on(&mut self, tags: Vec<String>, bytes: u64, job: impl FnOnce(&Sender<News>, &AtomicUsize, &Watch) -> Result<()> + Send + 'static) {
+    fn copy_with(&mut self, tags: Vec<String>, bytes: u64, job: impl FnOnce(&Sender<News>, &AtomicUsize, &Watch) -> Result<()> + Send + 'static) {
         let (tell, news) = channel();
         let (at, watch) = (Arc::new(AtomicUsize::new(0)), Arc::new(Watch::default()));
         self.owning = Some(Work { news, watch: watch.clone(), tags, at: at.clone(), bytes: bytes.max(1) });
@@ -168,7 +168,7 @@ impl Home {
     fn look_at_games(&mut self) {
         let Some(c) = &mut self.menu.world.own_copies else { return };
         (c.folder, c.looking) = (home::copies().display().to_string(), c.rows.is_empty());
-        self.work_on(Vec::new(), 0, |_, _, _| Ok(()));
+        self.copy_with(Vec::new(), 0, |_, _, _| Ok(()));
         self.menu.refresh(&mut self.ui);
     }
 
@@ -178,7 +178,7 @@ impl Home {
         let bytes = c.wanted().map(|r| r.bytes).sum();
         let Some(first) = tags.first().cloned() else { return };
         (c.failed, c.now) = (None, Some((first, 0.0)));
-        self.work_on(tags.clone(), bytes, move |tell, at, watch| copy_all(&tags, at, watch, tell));
+        self.copy_with(tags.clone(), bytes, move |tell, at, watch| copy_all(&tags, at, watch, tell));
         self.menu.refresh(&mut self.ui);
     }
 
@@ -203,7 +203,7 @@ impl Home {
         }
         files::drop_folders(&all);
         hd::look_again();
-        self.work_on(Vec::new(), 0, move |_, _, _| {
+        self.copy_with(Vec::new(), 0, move |_, _, _| {
             let of = |c: &PathBuf| places().into_iter().find(|p| c.starts_with(p));
             for copy in &all {
                 let Some(place) = of(copy) else { continue };
