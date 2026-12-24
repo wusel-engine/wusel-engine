@@ -34,6 +34,7 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     center X,Y      looks at a place, from the first warehouse on
     find NAME       looks at a building of this kind, whoever it belongs to, or at somebody of this
                     kind who is outside, a ferry, a ship, or anything else on the land
+    attack          all soldiers near an enemy's house go there: the house with the most of them
     around N        tells what stands so many steps around there
     look WHAT       other pictures: own, or buildings settlers goods nature ground all, each with
                     =s2 =s3 =s4 or without for Widelands' own; TRIBE=NUMBER for a tribe
@@ -234,6 +235,14 @@ fn main() -> Result<()> {
                 if bare {
                     table.show_land(place, table.place(0).eye.zoom);
                 }
+            }
+            "attack" => {
+                let player = player.max(1);
+                let foes = state.things().filter(|(id, t)| t.owner != player && t.owner != 0 && state.attackable(*id)).map(|(id, _)| id);
+                let with = |id| (id, state.attackers(player, state.ground.next(state.as_building(id).expect("a house").at, Dir::SE)));
+                let (target, soldiers) = foes.map(with).max_by_key(|a| a.1.len()).filter(|a| !a.1.is_empty()).context("nobody to attack")?;
+                println!("{} soldiers against {:?}", soldiers.len(), state.as_building(target).expect("a house").at);
+                state.obey(player, &wusel_wl::Order::Attack { target, soldiers, take: true });
             }
             "around" => {
                 for (p, far) in state.ground.size.rings(at, value.parse()?) {
