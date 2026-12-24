@@ -15,6 +15,7 @@
 //!
 //! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
 //! [`people`] figures that move: people, carts and ships.
+//! [`folk`] the trades and pack animals of Widelands for The Settlers II.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -27,6 +28,8 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod folk;
+mod folk_table;
 pub mod land;
 mod land_table;
 pub mod people;

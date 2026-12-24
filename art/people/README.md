@@ -26,6 +26,9 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `wares.py` | Goods: piles of one to eight, on a carrier's back, as icons; the geologist's sign for gems |
 | `signs.py` | Pictures for the buttons of spells and miracles |
 | `effects.py` | What is seen when a spell works, the net in flight and over a soldier, the stone of a catapult, signs over soldiers' heads (needs only numpy) |
+| `people2.py` | What the people of Widelands wear and carry for whom The Settlers II has nobody: 36 trades, as layers over the plain helper of that game, whose body comes from the player's own installation (needs only numpy and Pillow) |
+| `animals2.py` | Widelands' pack animals ox, horse, reindeer and tapir in the manner of the donkey of The Settlers II (the same) |
+| `pack_folk.py` | Puts both into the crate as `folk` and writes its table |
 | `pack_small.py` | Puts goods, signs and effects into the crate and writes its table; makes the buttons: III's in slate, IV's with their edges |
 
 Clothes are made anew around the bones in every frame, so cloth follows the knees and nothing tears. Light and shade are
@@ -40,6 +43,12 @@ Needs Blender 4.5 (its Python has numpy) and, for `pack.py`, Pillow:
     blender -b --python boats.py -- OUT roman,viking walk,over
     blender -b --python engines.py -- OUT roman,viking walk,fight
     python3 pack.py OUT                                               `--new OUT` keeps the figures that are there
+
+For the people and animals of Widelands:
+
+    python3 people2.py OUT             `OUT NAME...` paints only these
+    python3 animals2.py OUT
+    python3 pack_folk.py OUT
 
 A new figure is one function with the decorator `@figure(name, manner, body, colours, moves)`: it dresses a body in one pose.
 The name says the game, the tribe and the trade; the names of the moves are those of `Move` in the crate (`pack.py`).
