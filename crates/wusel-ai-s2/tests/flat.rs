@@ -144,6 +144,21 @@ fn grows_and_attacks() {
     assert!(t.refusals() * 20 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
 }
 
+/// The match above with peace for longer than it takes until the first attack.
+#[test]
+fn keeps_the_peace() {
+    let mut t = a_match(6, [computer(4, false), computer(1, false)]);
+    let mut state = t.m.s2().unwrap().clone();
+    state.settings.options.peace = 45;
+    t.m = Match::from(state);
+    for (i, computer) in [computer(4, false), computer(1, false)].into_iter().enumerate() {
+        t.m.set_computer(i as u8 + 1, Some(computer));
+    }
+    t.play(45 * MINUTE);
+    assert_eq!((t.times(1, "Attack"), t.times(2, "Attack")), (0, 0));
+    assert!(t.refusals() * 20 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
+}
+
 /// The beginner shall leave people time.
 #[test]
 fn weaker_levels_build_less() {
