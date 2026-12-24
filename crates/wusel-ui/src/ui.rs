@@ -2,7 +2,7 @@
 //! they do. The application gives pages and gets events.
 
 use crate::{
-    art::{Art, HintSet},
+    art::{self, Art, HintSet},
     board::{self, Do},
     draw::{Behind, Cmd, Color, List, Pic, State, WHITE, faded, mixed},
     files::{self, Large},
@@ -131,6 +131,26 @@ pub struct Work {
     pub arranged: u32,
     pub laid: u32,
     pub painted: u32,
+}
+
+/// Bytes on the card, without the pages with letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnCard {
+    /// Pictures the skin draws itself: always there.
+    pub drawn: usize,
+    /// Its large ones from files.
+    pub large: usize,
+    /// What the application lent: small versions of maps, for example.
+    pub lent: usize,
+    /// How many letters have been read from the fonts (in the usual memory, a
+    /// few hundred bytes to some thousand each).
+    pub letters: usize,
+}
+
+impl OnCard {
+    pub fn all(&self) -> usize {
+        self.drawn + self.large + self.lent
+    }
 }
 
 /// A picture of the interface.
@@ -435,6 +455,7 @@ impl Ui {
             }
         }
         let tiny = self.art.files.put(skin.files());
+        self.art.drawn = pictures.iter().map(|(_, i)| art::on_the_card(i.w as f32, i.h as f32)).sum();
         for (pic, image) in pictures.into_iter().map(|(name, i)| (id(&name), i)).chain(tiny) {
             self.art.known.insert(pic, (image.w as f32, image.h as f32, f64::NEG_INFINITY));
             self.art.fresh.push((pic, image));
@@ -502,6 +523,16 @@ impl Ui {
         self.stir();
     }
 
+    /// The same for one that the application can make again, such as the small
+    /// version of a map: people scroll through hundreds of them. When nobody has
+    /// seen it for a while and there are many it is taken away (`take_large`), and
+    /// asked for once more when somebody comes back to it (`take_wanted`).
+    pub fn lend(&mut self, pic: impl Into<Pic>, w: f32, h: f32) {
+        let pic = pic.into();
+        self.art.lent.insert(pic, (art::on_the_card(w, h), self.now));
+        self.picture(pic, w, h);
+    }
+
     /// Pictures that are visible and missing, each named once. Until they
     /// come their place is kept.
     pub fn take_wanted(&mut self) -> Vec<Pic> {
@@ -523,6 +554,12 @@ impl Ui {
     /// another thread while the program starts.
     pub fn give(&mut self, name: &str, picture: Large) {
         self.art.files.give(id(name), picture);
+    }
+
+    /// What this interface has on the card.
+    pub fn memory(&self) -> OnCard {
+        let lent = self.art.lent.values().map(|l| l.0).sum();
+        OnCard { drawn: self.art.drawn, large: self.art.files.bytes(), lent, letters: self.fonts.letters() }
     }
 
     /// Bytes of large pictures the renderer holds, and whether one is being read.
@@ -2508,7 +2545,8 @@ impl Ui {
         let dt = (now - self.painted_at).clamp(0.0, 0.1) as f32;
         self.painted_at = now;
         self.dt = if self.rested { dt.min(1.0 / 60.0) } else { dt };
-        if self.art.files.pass(now) {
+        let most = files::kept(&self.screen);
+        if self.art.files.pass(now, most) | self.art.tidy(now, most) {
             self.stir();
         }
         self.ready_all();
@@ -2556,6 +2594,8 @@ impl Ui {
             if !self.art.files.is_empty() {
                 self.art.files.seen(self.out.pictures());
             }
+            self.art.shown.clear();
+            self.art.shown.extend(self.out.pictures());
         }
         again |= moving || self.moves || self.art.files.busy() || !self.notes.is_empty() || self.tip_soon();
         self.fresh = false;

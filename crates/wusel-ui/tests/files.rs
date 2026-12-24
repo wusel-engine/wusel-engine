@@ -11,7 +11,7 @@ use wusel_ui::{
     skin::{Backdrop, Go, Skin},
     text::Fonts,
     theme::Theme,
-    ui::Ui,
+    ui::{Source, Ui},
 };
 
 /// The page "hall" builds its walls itself.
@@ -110,4 +110,37 @@ fn what_the_first_page_needs() {
     };
     assert_eq!(read("harbour"), ["harbour"]);
     assert_eq!(read("hall"), ["wall", "gate"]);
+}
+
+/// Small versions of hundreds of maps: those nobody sees any more go, and come
+/// back when somebody returns to them.
+#[test]
+fn pictures_that_were_lent_go_and_come_back() {
+    use wusel_ui::node::picture;
+    let mut ui = Ui::new(Rc::new(wusel_ui::skin::Plain::read("", Vec::new()).unwrap()), Fonts::default(), Screen::new(640.0, 360.0));
+    ui.calm = true;
+    let map = |n: usize| id("map").at(n);
+    let show = |ui: &mut Ui, n: usize, now: f64| {
+        ui.open_as(id("page").at(n), "map", Source::Made(Rc::new(move |_, _| picture(map(n), 64.0, 48.0))));
+        ui.forget_below();
+        ui.paint(now);
+        let wanted = ui.take_wanted();
+        for pic in &wanted {
+            ui.lend(*pic, 640.0, 480.0);
+        }
+        ui.paint(now + 0.5);
+        wanted == [map(n)]
+    };
+    ui.picture("flag", 640.0, 480.0);
+    let mut gone = Vec::new();
+    for n in 0..100 {
+        assert!(show(&mut ui, n, n as f64 * 3.0), "{n} is asked for");
+        gone.extend(ui.take_large().into_iter().map(|c| if let Change::Remove(p) = c { p } else { panic!("nothing is read here") }));
+        assert!(ui.memory().lent <= files::kept(&ui.screen()) + 2 * 640 * 480 * 6);
+    }
+    assert!(gone.len() > 50 && gone[..50] == (0..50).map(map).collect::<Vec<_>>(), "{}", gone.len());
+    assert!(!show(&mut ui, 99, 400.0) && show(&mut ui, 0, 410.0));
+    // what is on the screen stays for as long as somebody looks at it
+    ui.paint(1000.0);
+    assert!(!ui.take_large().contains(&Change::Remove(map(0))));
 }
