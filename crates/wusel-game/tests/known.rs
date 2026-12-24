@@ -420,7 +420,7 @@ fn order_in_a_blow(forced: bool) -> Option<(Option<u32>, Option<u32>)> {
         if gone.is_none() && g.entities.get(me)?.pos != here {
             gone = Some(g.tick - end);
         }
-        if fell.is_none() && g.entities.get(foe).is_none_or(|e| !e.alive || e.health <= 0) {
+        if fell.is_none() && g.entities.get(foe).is_none_or(|e| !e.alive) {
             fell = Some(g.tick - end);
         }
         g.step(&[]);
