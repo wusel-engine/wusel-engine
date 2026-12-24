@@ -288,7 +288,10 @@ impl Menu {
     /// ones, at the end.
     fn where_it_lives(&self) -> Vec<Entry> {
         let install = || Entry::new(self.id("install"), &self.t("install"), &self.t("setup-install-desc"), Value::Press(self.t("install-do").into()));
-        self.world.keeping.can_install.then(install).into_iter().chain([self.keep_beside()]).collect()
+        let k = &self.world.keeping;
+        // (on a phone there is nothing beside the program)
+        let beside = (k.is_beside || !k.beside.is_empty()).then(|| self.keep_beside());
+        k.can_install.then(install).into_iter().chain(beside).collect()
     }
 
     fn keep_beside(&self) -> Entry {

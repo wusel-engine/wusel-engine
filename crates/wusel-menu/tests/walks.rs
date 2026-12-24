@@ -1554,8 +1554,11 @@ fn everything_beside_the_program() {
     d.menu.world.keeping = Keeping { is_beside: true, here: "E:\\Wusel Engine\\portable".into(), ..Keeping::default() };
     let (off, value, help) = entry(&d).unwrap();
     assert!(off && value == "on" && help.contains("E:\\Wusel Engine\\portable"), "{help}");
-    d.menu.world.keeping = Keeping { off: Some("Not here.".into()), ..Keeping::default() };
+    d.menu.world.keeping = Keeping { off: Some("Not here.".into()), beside: "/opt/portable".into(), ..Keeping::default() };
     assert!(entry(&d).is_some_and(|e| e.0 && e.2.starts_with("Not here.")));
+    // a phone
+    d.menu.world.keeping = Keeping::default();
+    assert!(entry(&d).is_none());
 }
 
 #[test]

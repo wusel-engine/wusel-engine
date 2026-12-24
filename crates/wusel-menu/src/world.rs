@@ -160,7 +160,7 @@ pub struct Installing {
 pub struct Keeping {
     /// The folder now.
     pub here: String,
-    /// The folder beside the program.
+    /// The folder beside the program. Empty: there is none, as on a phone.
     pub beside: String,
     /// It is the one.
     pub is_beside: bool,
