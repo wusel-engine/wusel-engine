@@ -104,8 +104,10 @@ fn maps() -> Vec<PathBuf> {
         eprintln!("skipped: no files of both games");
         return Vec::new();
     };
-    let names = ["DATA/MAPS3/KARTE10.WLD", "DATA/MAPS3/KARTE08.WLD", "DATA/MAPS3/KARTE02.WLD"];
-    names.iter().map(|n| wusel_formats_s2::resolve(&folder, n)).filter(|p| p.is_file()).collect()
+    let names = ["DATA/MAPS4/KARTE10.WLD", "DATA/MAPS4/KARTE08.WLD", "DATA/MAPS4/KARTE02.WLD"];
+    let maps: Vec<PathBuf> = names.iter().map(|n| wusel_formats_s2::resolve(&folder, n)).filter(|p| p.is_file()).collect();
+    assert!(!maps.is_empty(), "none of the maps is in {folder:?}");
+    maps
 }
 
 fn begin(path: &PathBuf, options: &[(&str, i32)]) -> (MapData, Setup, Match) {

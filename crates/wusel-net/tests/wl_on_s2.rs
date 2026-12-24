@@ -24,7 +24,7 @@ fn widelands_on_a_map_of_settlers_2_over_the_network() {
         eprintln!("skipped: no files of both games");
         return;
     };
-    let path = wusel_formats_s2::resolve(&folder, "DATA/MAPS3/KARTE10.WLD");
+    let path = wusel_formats_s2::resolve(&folder, "DATA/MAPS4/KARTE10.WLD");
     let map = MapData::open(GameId::S2, &path).unwrap();
     let mut setup = Setup::for_map(&map, "Test", "Host", files::installed()).unwrap();
     assert!(setup.set_rules(GameId::Wl));
