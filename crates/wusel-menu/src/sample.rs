@@ -614,6 +614,7 @@ pub fn full() -> World {
         },
         library: offers(),
         copies: copies(),
+        keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), ..Keeping::default() },
         origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),
         sources: sources(true),
         generator: Generator {

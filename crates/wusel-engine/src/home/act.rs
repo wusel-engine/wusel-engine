@@ -223,6 +223,7 @@ impl Home {
                     self.acts.push(Act::Quit);
                 }
             }
+            Out::KeepBeside => self.keep_beside(),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);

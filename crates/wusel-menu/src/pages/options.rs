@@ -32,6 +32,9 @@ pub struct Controls {
     pub pad: bool,
 }
 
+/// The category that has what belongs to no option.
+const GENERAL: &str = "optcat-general";
+
 fn key(o: &Opt) -> String {
     format!("opt-{}", o.key.replace('_', "-"))
 }
@@ -216,6 +219,25 @@ impl Menu {
         heads.into_iter().flat_map(with_head).collect()
     }
 
+    /// Not an option that a preset has a value for, but where people look for it: among the general
+    /// ones, at the end.
+    fn keep_beside(&self) -> Entry {
+        let k = &self.world.keeping;
+        let folder = |key: &str, folder: &str| self.tw(key, &[("folder", folder)]);
+        let help = match &k.off {
+            _ if k.is_beside => folder("beside-is", &k.here),
+            Some(why) => format!("{why} {}", folder("beside-here", &k.here)),
+            None => format!("{} {}", self.t("beside-desc"), folder("beside-here", &k.here)),
+        };
+        let value = match k.progress {
+            _ if k.is_beside => Value::Switch(true),
+            Some(p) => Value::Press(format!("{:.0} %", p * 100.0).into()),
+            None => Value::Press(self.t("beside-do").into()),
+        };
+        let off = k.is_beside || k.off.is_some() || k.progress.is_some();
+        Entry { off, ..Entry::new(self.id("keep-beside"), &self.t("beside"), &help, value) }
+    }
+
     /// Everything a search finds, whatever is shown otherwise, and where it is: the category, and the
     /// games if only another one than the chosen has it.
     fn found_options(&self) -> Vec<Entry> {
@@ -224,6 +246,18 @@ impl Menu {
         let hit = |x: &&Opt| Menu::fits(&o.text, &[&self.option_name(x), &self.option_help(x), &self.theirs(&x.category)]);
         let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
+        let beside = self.keep_beside();
+        if Menu::fits(&o.text, &[&beside.name, &beside.help, &self.theirs(GENERAL)]) {
+            let is_head = |e: &Entry| matches!(e.value, Value::Head);
+            let head = self.head(GENERAL, &self.theirs(GENERAL));
+            match all.iter().position(|e| e.id == head.id) {
+                Some(n) => {
+                    let end = all[n + 1..].iter().position(is_head).map_or(all.len(), |k| n + 1 + k);
+                    all.insert(end, beside);
+                }
+                None => all.extend([head, beside]),
+            }
+        }
         let mut heads: Vec<(String, &str, Vec<Entry>)> = Vec::new();
         for x in there {
             let games = Menu::badges(&x.games);
@@ -278,7 +312,8 @@ impl Menu {
             "changed" => self.changed_options(),
             _ => {
                 let here = |x: &&Opt| categories.get(at) == Some(&x.category.as_str()) && self.fits_game(x, &o.game);
-                self.world.options.iter().filter(here).map(|x| self.option_entry(x, self.option_value(x))).collect()
+                let last = (categories.get(at) == Some(&GENERAL)).then(|| self.keep_beside());
+                self.world.options.iter().filter(here).map(|x| self.option_entry(x, self.option_value(x))).chain(last).collect()
             }
         };
         p = match entries.is_empty() {
@@ -346,6 +381,12 @@ impl Menu {
             (What::Choose(n), "preset") => self.step_preset(*n),
             (What::Press, "preset") => self.choose_preset(ui, false),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
+            (What::Press, "keep-beside") => {
+                let k = &self.world.keeping;
+                let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);
+                let q = Question { text, ..self.question("ask-beside", "", &["no", "beside-yes"]) };
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::KeepBeside])));
+            }
             (What::Press, "reset") if self.changes_built_in() => self.reset_to_built_in(ui),
             (What::Press, "reset") => {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);

@@ -599,6 +599,10 @@ impl Platform for Warpzone {
         true
     }
 
+    fn can_keep_beside(&self) -> bool {
+        false
+    }
+
     fn report_crash(&self, report: &CrashReport) -> bool {
         crate::crash::report(report)
     }

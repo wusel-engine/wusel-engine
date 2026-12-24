@@ -199,6 +199,8 @@ pub enum Out {
     /// The answer to a question of the client's (`Menu::ask`).
     Answer { id: String, answer: usize, text: String },
     RestartNow,
+    /// Copy everything of the player's beside the program and start again (`World::keeping`).
+    KeepBeside,
     /// The player has seen what is new.
     NewsSeen,
     Welcomed,

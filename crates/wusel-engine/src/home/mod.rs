@@ -7,6 +7,7 @@
 
 mod act;
 pub mod bench;
+pub mod beside;
 mod choosing;
 pub mod controls;
 mod drawn;
@@ -215,6 +216,8 @@ pub struct Home {
     searching: Option<folders::Search>,
     looking: Option<sources::Looking>,
     taken: sources::Taken,
+    /// Everything is being copied beside the program.
+    moving: Option<beside::Moving>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -383,6 +386,7 @@ impl Home {
             everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
             options_view: gather::options_view(),
             update: gather::update(),
+            keeping: beside::keeping(false),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -498,6 +502,7 @@ impl Home {
             searching: None,
             looking: None,
             taken: Default::default(),
+            moving: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -547,6 +552,7 @@ impl Home {
         self.below = Some(self.menu.page());
         // a mission has the options of its campaign
         self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
+        self.menu.world.keeping = beside::keeping(true);
         self.open("options");
     }
 
@@ -892,6 +898,7 @@ impl Home {
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_sources();
+        changed |= self.look_beside();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,

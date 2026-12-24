@@ -117,11 +117,27 @@ pub struct World {
     pub first: bool,
     /// The system has not allowed us yet to see the files of the games.
     pub no_access: bool,
+    pub keeping: Keeping,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+}
+
+/// Where everything of the player's is kept.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Keeping {
+    /// The folder now.
+    pub here: String,
+    /// The folder beside the program.
+    pub beside: String,
+    /// It is the one.
+    pub is_beside: bool,
+    /// Why it cannot be changed, ready to read.
+    pub off: Option<String>,
+    /// It is being copied: how much (0 to 1).
+    pub progress: Option<f32>,
 }
 
 /// What this machine can bear, for warnings only.

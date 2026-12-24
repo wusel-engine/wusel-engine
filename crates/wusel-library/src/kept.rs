@@ -70,6 +70,22 @@ impl Kept {
         home::replace(&folders.maps.join(FILE), &serde_json::to_vec_pretty(self)?)
     }
 
+    /// At start, if everything is beside the program: folders that move with it are written as seen
+    /// from there, whenever they were added.
+    pub fn move_along(folders: &Folders) {
+        let path = folders.maps.join(FILE);
+        if !home::is_portable() || !path.is_file() {
+            return;
+        }
+        let mut kept = Kept::read(folders);
+        let now = std::fs::read(path).unwrap_or_default();
+        if serde_json::to_vec_pretty(&kept).is_ok_and(|new| new != now)
+            && let Err(e) = kept.write(folders)
+        {
+            log::warn!("{FILE}: {e}");
+        }
+    }
+
     pub fn is_on(&self, source: &str) -> bool {
         !self.off.contains(source)
     }

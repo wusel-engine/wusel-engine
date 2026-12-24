@@ -299,6 +299,14 @@ pub fn install_pending() {
     }
 }
 
+/// This version once more, from the beginning.
+pub(crate) fn start_again() {
+    match std::env::current_exe() {
+        Ok(exe) => restart(&exe),
+        Err(e) => log::warn!("starting again: {e}"),
+    }
+}
+
 /// Start `exe` with this run's arguments and end this process.
 fn restart(exe: &Path) {
     let args: Vec<String> = std::env::args().skip(1).collect();

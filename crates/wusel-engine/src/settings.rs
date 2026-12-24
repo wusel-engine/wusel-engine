@@ -541,6 +541,26 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
     }
 }
 
+/// At start, if everything is beside the program: folders that move with it are written as seen from
+/// there. (They may come from the time before, or somebody has copied the files.)
+pub fn move_along() {
+    if !home::is_portable() {
+        return;
+    }
+    let text = crate::paths::text_of(&path());
+    let line = |l: &str| {
+        let Some((k, v)) = l.split_once('=').filter(|(k, _)| k.trim() == "last_map" || k.starts_with("folder_")) else { return l.to_owned() };
+        let place = home::written(&home::read(Path::new(v.trim())));
+        place.to_str().map_or(l.to_owned(), |p| format!("{k}= {p}"))
+    };
+    let new: String = text.lines().map(|l| line(l) + "\n").collect();
+    if new != text
+        && let Err(e) = crate::paths::replace(&path(), &new)
+    {
+        log::warn!("writing {}: {e}", path().display());
+    }
+}
+
 /// Text language: `WUSEL_LANG` overrides the setting (tests, screenshots).
 pub fn language() -> wusel_formats::text::Language {
     let n = std::env::var("WUSEL_LANG")

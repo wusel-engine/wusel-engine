@@ -1309,6 +1309,48 @@ fn chat() {
 
 /// Every text that is asked for on any page exists, and none is there in vain.
 #[test]
+fn everything_beside_the_program() {
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.world.options_view = "everything".into();
+    d.menu.open(&mut d.ui, "start");
+    d.show("options");
+    let entry = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
+        let e = all.iter().find(|e| e.id == "keep-beside".into())?;
+        let value = if let Value::Press(v) = &e.value { v.to_string() } else { "on".into() };
+        Some((e.off, value, e.help.to_string()))
+    };
+    let categories = d.menu.world.options.iter().map(|o| o.category.clone()).fold(Vec::new(), |mut all, c| {
+        if !all.contains(&c) {
+            all.push(c);
+        }
+        all
+    });
+    let general = categories.iter().position(|c| c == "optcat-general").expect("a general category");
+    for n in 0..categories.len() {
+        d.say("category", What::Choose(n));
+        assert_eq!(entry(&d).is_some(), n == general, "{}", categories[n]);
+    }
+    // also by its name, whatever is shown
+    d.say("search", What::Text("beside the program".into()));
+    let (off, _, help) = entry(&d).expect("found by its name");
+    assert!(!off && help.contains("/home/anna/.local/share/wusel-engine"), "{help}");
+    // asked first
+    d.say("keep-beside", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::KeepBeside)), 0);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| matches!(o, Out::KeepBeside)), 1);
+    d.menu.world.keeping.progress = Some(0.42);
+    assert_eq!(entry(&d).map(|e| (e.0, e.1)), Some((true, "42 %".into())));
+    d.menu.world.keeping = Keeping { is_beside: true, here: "E:\\Wusel Engine\\portable".into(), ..Keeping::default() };
+    let (off, value, help) = entry(&d).unwrap();
+    assert!(off && value == "on" && help.contains("E:\\Wusel Engine\\portable"), "{help}");
+    d.menu.world.keeping = Keeping { off: Some("Not here.".into()), ..Keeping::default() };
+    assert!(entry(&d).is_some_and(|e| e.0 && e.2.starts_with("Not here.")));
+}
+
+#[test]
 fn every_text_is_there() {
     use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
     let missing = Rc::new(RefCell::new(BTreeSet::new()));

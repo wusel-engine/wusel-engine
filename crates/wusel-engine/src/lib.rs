@@ -2320,6 +2320,7 @@ pub fn run() -> Result<()> {
     let args = parse_args()?;
     // (whoever starts first is the first one)
     wusel_formats::home::instance();
+    home::beside::move_along();
     home::window::use_folders();
     home::minds::install();
     if let Ok(script) = std::env::var("WUSEL_PAGES") {

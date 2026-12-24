@@ -93,6 +93,11 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// The player may have everything copied into a folder beside the program (the options offer
+    /// it). Not where the platform keeps more than we know of, such as accounts.
+    fn can_keep_beside(&self) -> bool {
+        true
+    }
     /// How this machine gets to another release of the game, for matches and replays with other
     /// rules than ours: `Fetch` or `Here` if the platform can start it (`start_release`),
     /// `Instead` with words for the player if not. `None`: the engine's own way (`releases.rs`),
