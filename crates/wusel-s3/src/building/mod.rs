@@ -53,7 +53,7 @@ use crate::economy::settings::SITES;
 use crate::geo::{Circle, Dir, Pos, rings};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
-use crate::numbers::{BUILDER_STROKES, Numbers};
+use crate::numbers::Numbers;
 use crate::objects::Effect;
 use crate::read::Reader;
 use crate::state::World;
@@ -164,7 +164,7 @@ impl Building {
         if self.is_finished() {
             return 1000;
         }
-        let all = BUILDER_STROKES * numbers.build_amount(self.people, self.kind);
+        let all = numbers.builder_strokes() * numbers.build_amount(self.people, self.kind);
         (self.strokes * 1000).checked_div(all).map_or(0, |p| p.min(999))
     }
 
@@ -465,7 +465,7 @@ impl World<'_> {
         let used = self.full_stack(id).is_some_and(|key| self.use_good(key));
         let Some(b) = self.s.buildings.get_mut(id) else { return false };
         if used {
-            b.strokes_left = BUILDER_STROKES;
+            b.strokes_left = self.s.numbers.builder_strokes();
             return true;
         }
         let requests = &self.s.economy.requests;

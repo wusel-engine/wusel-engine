@@ -42,9 +42,11 @@ use wusel_stats::{Changes, Stat, Subject, Unit};
 const BUILD_STACKS: usize = 6;
 /// How far most buildings see.
 const EMPTY_SIGHT: i32 = 5;
-/// Strokes of the hammer for a plank or stone, and of other pieces of work.
-/// The numbers have the time of all of them together.
-pub const BUILDER_STROKES: u32 = 12;
+/// How long a bricklayer's stroke takes. A plank or stone needs as many of them
+/// as fit into its time.
+const BUILDER_STROKE: u32 = 1000;
+/// Strokes for other pieces of work. The numbers have the time of all of them
+/// together.
 pub(crate) const FELLING_STROKES: u32 = 12;
 pub(crate) const CUTTING_STROKES: u32 = 6;
 pub(crate) const SAWING_STROKES: u32 = 5;
@@ -482,9 +484,14 @@ impl Numbers {
         self.house(kind).input.iter().flatten().find(|i| i.0 == good).map_or(1, |i| i.1)
     }
 
+    /// Strokes of the hammer for a plank or stone.
+    pub fn builder_strokes(&self) -> u32 {
+        (self.builder_time / BUILDER_STROKE).max(1)
+    }
+
     /// Time of one stroke of a bricklayer.
     pub fn builder_stroke(&self) -> u32 {
-        self.builder_time / BUILDER_STROKES
+        self.builder_time / self.builder_strokes()
     }
 
     /// Growing time of a crop in percent of the usual one: the land counts so, and
@@ -540,7 +547,9 @@ impl Numbers {
                 Start { goods: goods.to_vec(), people: people.to_vec() }
             }),
             empty_sight: EMPTY_SIGHT,
-            builder_time: 12_000,
+            // watched in the original: one man alone needs 134 seconds for the four
+            // pieces of a woodcutter's house, four men a quarter of that
+            builder_time: 32_000,
             digger_time: 1000,
             soldier_sight: 30,
             tower_sight: 40,
