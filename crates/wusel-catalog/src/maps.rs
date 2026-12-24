@@ -159,7 +159,8 @@ pub struct Description {
 /// `folder`: where Settlers IV is; some of its maps only name a text of the
 /// game. `None` if the map has none or cannot be read.
 pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Option<Description> {
-    let path = map.path()?;
+    // (what is made from a key has nothing to say)
+    let path = map.path().filter(|p| wusel_mapkeys::MapKey::from_path(p).is_none())?;
     let d = match map.source.as_str() {
         "s3" => {
             let file = wusel_formats_s3::map::MapFile::open(path).ok()?;
@@ -171,9 +172,7 @@ pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Op
             Description { title: String::new(), text: crate::texts::tidy(&info.description), tips: crate::texts::tidy(&info.hint) }
         }
         "s4" => {
-            // (what is made from a key has nothing to say)
-            let file = Some(path).filter(|p| wusel_mapkeys::Key::from_path(p).is_none())?;
-            let file = wusel_formats::map::MapFile::open(file).ok()?;
+            let file = wusel_formats::map::MapFile::open(path).ok()?;
             let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
             s4_description(&file, language == Language::German, texts)
         }

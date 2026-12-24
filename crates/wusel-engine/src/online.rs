@@ -323,7 +323,7 @@ impl HostMap {
         let data = match game {
             // (random maps have no file)
             GameId::S4 => {
-                let map = wusel_game::randmap::open_map(path).with_context(|| format!("loading {}", path.display()))?;
+                let map = wusel_match::setup::random::settlers_iv(path).with_context(|| format!("loading {}", path.display()))?;
                 MapData::S4(Box::new(map))
             }
             _ => MapData::open(game, path).map_err(anyhow::Error::msg)?,

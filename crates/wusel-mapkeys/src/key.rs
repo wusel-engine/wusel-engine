@@ -52,7 +52,7 @@ impl Default for Key {
     }
 }
 
-const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
+pub(crate) const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
 
 impl Key {
     pub const LETTERS: usize = 8;
@@ -92,20 +92,24 @@ impl fmt::Display for Key {
 #[error("this is no key of a map")]
 pub struct NoKey;
 
+/// The number in a key of so many letters. Also takes small letters, and what
+/// the original writes before a key (`RD_`) or around it (`[…]`, `<…>`).
+pub(crate) fn digits(s: &str, letters: usize) -> Result<u64, NoKey> {
+    let s = s.trim();
+    let s = s.get(..3).filter(|p| p.eq_ignore_ascii_case("RD_")).map_or(s, |_| &s[3..]);
+    let s = s.trim_start_matches(['[', '<']).trim_end_matches([']', '>']);
+    if s.len() != letters {
+        return Err(NoKey);
+    }
+    let digit = |c: u8| DIGITS.iter().position(|d| *d == c.to_ascii_uppercase()).ok_or(NoKey);
+    s.bytes().rev().try_fold(0u64, |n, c| Ok(n << 5 | digit(c)? as u64))
+}
+
 impl FromStr for Key {
     type Err = NoKey;
 
-    /// Also takes small letters, and what the original writes before a key
-    /// (`RD_`) or around it (`[…]`, `<…>`).
     fn from_str(s: &str) -> Result<Key, NoKey> {
-        let s = s.trim();
-        let s = s.get(..3).filter(|p| p.eq_ignore_ascii_case("RD_")).map_or(s, |_| &s[3..]);
-        let s = s.trim_start_matches(['[', '<']).trim_end_matches([']', '>']);
-        if s.len() != Self::LETTERS {
-            return Err(NoKey);
-        }
-        let digit = |c: u8| DIGITS.iter().position(|d| *d == c.to_ascii_uppercase()).ok_or(NoKey);
-        let n = s.bytes().rev().try_fold(0u64, |n, c| Ok(n << 5 | digit(c)? as u64))?;
+        let n = digits(s, Self::LETTERS)?;
         let part = |from: u32, digits: u32| (n >> from & ((1 << digits) - 1)) as u32;
         let key = Key {
             players: part(0, 3) as u8 + 1,

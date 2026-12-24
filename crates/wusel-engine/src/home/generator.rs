@@ -2,8 +2,8 @@
 
 //! Random maps. The page shows the settings of `wusel-mapgen`'s own table; a
 //! thread draws the map of the newest recipe while people still turn the
-//! dials. The same thread makes the maps that Settlers IV itself makes of a
-//! key (`wusel-mapkeys`).
+//! dials. The same thread makes the random maps of the originals
+//! (`wusel-mapkeys`).
 
 use super::{Home, gather};
 use crate::tr;
@@ -15,7 +15,7 @@ use wusel_input::draw::Image;
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::{self, Kind, Value};
 use wusel_mapgen::{Generator, Map, Note, Recipe, Sketch, presets};
-use wusel_mapkeys::Key;
+use wusel_mapkeys::MapKey;
 use wusel_match::{GameId, files};
 use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
@@ -37,14 +37,14 @@ enum Made {
     Ready(Box<Map>),
     /// Settlers I makes its worlds itself: this is the name that stands for one.
     World(PathBuf),
-    /// The same for a random map of Settlers IV.
+    /// The same for the random maps of the originals.
     Keyed,
     Failed(String),
 }
 
 enum Wish {
     Recipe(Recipe),
-    Key(Key),
+    Key(MapKey),
 }
 
 enum Playable {
@@ -87,8 +87,10 @@ fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
         let recipe = match wish {
             Wish::Recipe(r) => r,
             Wish::Key(key) => {
-                // (the whole map takes a second or two)
-                answer(Made::Drawn(leaning(&wusel_mapkeys::s4::preview(&key))));
+                // (the whole map takes a second or two; the original shows this until then)
+                if let MapKey::S4(key) = &key {
+                    answer(Made::Drawn(leaning(&wusel_mapkeys::s4::preview(key))));
+                }
                 next = asked.try_iter().last();
                 if next.is_none() {
                     answer(match wusel_catalog::whole(&key.path(), SIDE as u32) {
@@ -389,15 +391,15 @@ impl Home {
         self.ask_for(Wish::Recipe(new));
     }
 
-    /// The same for the maps Settlers IV makes itself.
-    pub(super) fn make_key(&mut self, key: Key) {
+    /// The same for the random maps of the originals.
+    pub(super) fn make_key(&mut self, key: MapKey) {
         let w = &mut self.workshop;
         w.newest += 1;
         // (the page's recipe stays, its map is made again)
         (w.ready, w.wanted) = (None, false);
         let g = &mut self.menu.world.generator;
         g.fairness = None;
-        g.facts = vec![(tr!("gen-size-of"), format!("{0} × {0}", key.size)), (tr!("gen-players-on"), key.players.to_string())];
+        g.facts = vec![(tr!("gen-size-of"), format!("{0} × {0}", key.size())), (tr!("gen-players-on"), key.players().to_string())];
         self.ask_for(Wish::Key(key));
     }
 

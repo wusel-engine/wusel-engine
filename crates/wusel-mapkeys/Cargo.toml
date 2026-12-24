@@ -3,8 +3,9 @@ name = "wusel-mapkeys"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The original games' random maps: the same key gives the same map"
+description = "Random maps of the original games, from keys"
 
 [dependencies]
 thiserror = "2"
 wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s3 = { path = "../wusel-formats-s3" }

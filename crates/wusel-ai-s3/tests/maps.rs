@@ -33,7 +33,9 @@ fn on_map(name: &str, computers: &[(Computer, u8)], seed: u64) -> Option<Table> 
         eprintln!("skipped: {DATA_VARIABLE} is not set");
         return None;
     };
-    let path = find(Path::new(&root), name).unwrap_or_else(|| panic!("there is no {name}"));
+    // (of a random map there is no file)
+    let random = name.ends_with(".s3world").then(|| name.into());
+    let path = random.or_else(|| find(Path::new(&root), name)).unwrap_or_else(|| panic!("there is no {name}"));
     let map = MapData::open(GameId::S3, &path).unwrap();
     let mut setup = Setup::for_map(&map, name, "Test", vec![GameId::S3]).unwrap();
     setup.goods = 2;
@@ -108,6 +110,22 @@ fn an_hour_of_the_guests_on_utopia() {
 #[test]
 fn an_hour_of_the_guests_on_a_small_map() {
     an_hour_of("384-4-Stargate.map", ["jsettlers"; 4], GUESTS);
+}
+
+/// Random maps in the manner of the original: everybody has what is needed within reach.
+#[test]
+fn an_hour_on_a_random_map() {
+    an_hour_of("RD_30N5SF.s3world", ["jsettlers"; 4], NATIVE);
+}
+
+#[test]
+fn an_hour_on_a_random_map_mirrored_twice() {
+    an_hour_of("RD_3O5000.s3world", ["monosettlers"; 4], NATIVE);
+}
+
+#[test]
+fn an_hour_on_a_larger_random_map() {
+    an_hour_of("RD_3AD200.s3world", ["jsettlers", "monosettlers", "jsettlers", "monosettlers"], GUESTS);
 }
 
 #[test]

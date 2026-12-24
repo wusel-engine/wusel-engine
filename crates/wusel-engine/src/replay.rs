@@ -1165,7 +1165,7 @@ mod tests {
                     .min_by_key(|p| (p.metadata().map_or(u64::MAX, |m| m.len()), p.clone()))
             })
             .expect("a multiplayer map");
-        let mf = wusel_game::randmap::open_map(&map).unwrap();
+        let mf = wusel_match::setup::random::settlers_iv(&map).unwrap();
         let mut game = Match::from(Game::from_map(&mf, rules).unwrap());
         let mut rec = Recorder::start_with(&store, &game, false, 2, "test map", &[(1, Some("Tester".into()), false)], false).unwrap();
         let mut hashes = Vec::new();

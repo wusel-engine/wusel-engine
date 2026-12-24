@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The names of maps that have no file: `RD_LSGN5SF0.s4world`.
+
+use crate::key::NoKey;
+use crate::{s3, s4};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+const PREFIX: &str = "RD_";
+
+/// A key of one of the games. They differ in length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MapKey {
+    S3(s3::Key),
+    S4(crate::Key),
+}
+
+pub(crate) fn key_in<K: FromStr>(path: &Path) -> Option<K> {
+    path.file_stem()?.to_str()?.parse().ok()
+}
+
+impl MapKey {
+    /// The key in the name of such a map, by the ending of the name.
+    pub fn from_path(path: &Path) -> Option<MapKey> {
+        let is = |ending: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
+        if is(s3::ENDING) {
+            key_in(path).map(MapKey::S3)
+        } else if is(s4::ENDING) {
+            key_in(path).map(MapKey::S4)
+        } else {
+            None
+        }
+    }
+
+    /// `RD_LSGN5SF0.s4world`: a map nobody has to send or keep.
+    pub fn path(&self) -> PathBuf {
+        let ending = match self {
+            MapKey::S3(_) => s3::ENDING,
+            MapKey::S4(_) => s4::ENDING,
+        };
+        format!("{}.{ending}", self.title()).into()
+    }
+
+    /// `RD_LSGN5SF0`: what Settlers IV calls such a map.
+    pub fn title(&self) -> String {
+        format!("{PREFIX}{self}")
+    }
+
+    pub fn size(&self) -> u16 {
+        match self {
+            MapKey::S3(k) => k.size,
+            MapKey::S4(k) => k.size,
+        }
+    }
+
+    pub fn players(&self) -> u8 {
+        match self {
+            MapKey::S3(k) => k.players,
+            MapKey::S4(k) => k.players,
+        }
+    }
+
+    pub fn seed(&self) -> u32 {
+        match self {
+            MapKey::S3(k) => k.seed,
+            MapKey::S4(k) => k.seed,
+        }
+    }
+}
+
+impl From<s3::Key> for MapKey {
+    fn from(key: s3::Key) -> MapKey {
+        MapKey::S3(key)
+    }
+}
+
+impl From<crate::Key> for MapKey {
+    fn from(key: crate::Key) -> MapKey {
+        MapKey::S4(key)
+    }
+}
+
+impl fmt::Display for MapKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            MapKey::S3(k) => k.fmt(f),
+            MapKey::S4(k) => k.fmt(f),
+        }
+    }
+}
+
+impl FromStr for MapKey {
+    type Err = NoKey;
+
+    fn from_str(s: &str) -> Result<MapKey, NoKey> {
+        s.parse().map(MapKey::S4).or_else(|_| s.parse().map(MapKey::S3))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        let four = MapKey::S4("LSGN5SF0".parse().unwrap());
+        assert_eq!(four.path().to_str(), Some("RD_LSGN5SF0.s4world"));
+        assert_eq!(MapKey::from_path(&four.path()), Some(four));
+        assert_eq!(MapKey::from_path("/maps/lsgn5sf0.S4World".as_ref()), Some(four));
+        let three = MapKey::S3(s3::Key { seed: 77, ..s3::Key::default() });
+        assert_eq!(MapKey::from_path(&three.path()), Some(three));
+        // (names without an ending are those of an older generator)
+        for no in ["RD_LSGN5SF0", "RD_LSGN5SF0.map", "RD_LSGN5SF0.s3world", "RD_LSGN5SF9.s4world"] {
+            assert_eq!(MapKey::from_path(no.as_ref()), None, "{no}");
+        }
+        for key in [three, four] {
+            assert_eq!(key.to_string().parse(), Ok(key));
+            assert_eq!(key.title().to_lowercase().parse(), Ok(key));
+        }
+    }
+}

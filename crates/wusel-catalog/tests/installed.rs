@@ -273,6 +273,24 @@ fn maps_without_a_file() {
     assert!((format_of(nothing, &FORMATS).unwrap().head)(nothing).is_err());
 }
 
+/// The same in the manner of Settlers III, which needs no files of the game.
+#[test]
+fn maps_like_those_of_settlers_iii() {
+    each(&["RD_701000.s3world", "rd_1g4000.S3World"].map(PathBuf::from), |path| {
+        let format = format_of(path, &FORMATS).unwrap();
+        let head = (format.head)(path).unwrap();
+        let ground = (format.ground)(path, true).unwrap();
+        assert_eq!((format.game, format.source), (GameId::S3, "s3"));
+        assert_eq!((ground.width, ground.height()), (head.width as usize, head.height as usize));
+        assert_eq!(ground.starts.len(), usize::from(head.players));
+        assert_eq!(head.name.unwrap().len(), 9);
+        let p = whole(path, 480).unwrap();
+        assert_eq!((p.width, p.height, p.starts.len()), (480, 277, ground.starts.len()));
+    });
+    let nothing = Path::new("RD_LSGN5SF0.s3world");
+    assert!((format_of(nothing, &FORMATS).unwrap().head)(nothing).is_err());
+}
+
 #[test]
 fn descriptions() {
     for (game, folder) in games().into_iter().filter(|(g, _)| *g == GameId::S4) {

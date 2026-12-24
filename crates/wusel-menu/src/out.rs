@@ -5,7 +5,7 @@
 use crate::world::{Door, Mark, Mind, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use wusel_mapkeys::Key;
+use wusel_mapkeys::MapKey;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
@@ -94,8 +94,8 @@ pub enum Out {
     /// change: only the newest counts.
     Generate(Recipe),
     /// The same for a map the original's generator makes of this key; it goes to
-    /// `World::generator`, too. Played on with `OpenMap` and [`Key::path`].
-    MakeKey(Key),
+    /// `World::generator`, too. Played on with `OpenMap` and [`MapKey::path`].
+    MakeKey(MapKey),
     /// Other settings by chance, except those kept (by id): answer with
     /// `Menu::recipe`.
     Surprise(Recipe, BTreeSet<String>),

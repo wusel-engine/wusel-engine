@@ -57,8 +57,8 @@ fn sum(map: &Map) -> u64 {
         .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3))
 }
 
-/// Savegames, replays and matches hold keys only: these numbers must never
-/// change. If one does, the generator has to be put right, not this list.
+/// Whoever has a key gets its map: these numbers must never change. If one
+/// does, the generator has to be put right, not this list.
 #[test]
 fn the_same_for_ever() {
     let keys = [

@@ -84,6 +84,8 @@ impl Landscape {
             20 => Desertborderouter,
             21 => Moorborderouter,
             23 => Mudborderouter,
+            // only in random maps
+            24 => DryGrass,
             32 => Mountain,
             33 => Mountainborder,
             35 => Snowborderouter,

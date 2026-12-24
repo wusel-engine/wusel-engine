@@ -287,7 +287,7 @@ fn launch_json(l: &Launch) -> Value {
 
 fn launch_from_json(v: &Value, data: &Path) -> Option<Launch> {
     let map = v.get("map")?.as_str()?;
-    let random = wusel_game::randmap::is_name(Path::new(map));
+    let random = wusel_match::setup::random::is_name(Path::new(map));
     let map = if random {
         // a random map: generated from its name, no file
         PathBuf::from(map)
@@ -436,7 +436,7 @@ fn first_online() -> Online {
     let p = wusel_game::randmap::Params { seed, size: 512, players: 4, ..Default::default() };
     let computer = Some(Computer::new(S4_OWN, 2));
     Online {
-        map: Some(wusel_game::randmap::path_of(&p)),
+        map: Some(wusel_match::setup::random::path_of(&p)),
         seats: vec![(1, None), (1, None), (2, computer.clone()), (2, computer)],
         resources: 2,
         tribe: None,
@@ -465,7 +465,7 @@ fn online_from_json(o: &Value, data: Option<&Path>) -> Option<Online> {
         return None;
     }
     let map = o["map"].as_str().map(|m| {
-        if wusel_game::randmap::key_of_name(m).is_some() || Path::new(m).is_absolute() {
+        if wusel_match::setup::random::is_name(Path::new(m)) || Path::new(m).is_absolute() {
             PathBuf::from(m)
         } else {
             data.map_or_else(|| PathBuf::from(m), |d| d.join(m))

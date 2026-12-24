@@ -1,68 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Names that stand for a map, and the map as a file of Settlers IV.
+//! The map that a name stands for, as a file of Settlers IV.
 
+use super::{Map, Sizes, generate, ground};
 use crate::key::Key;
-use crate::s4::{Map, Sizes, generate, ground};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use crate::kept::Kept;
+use std::path::Path;
 use wusel_formats::map::{MapFile, kind, write_map};
 use wusel_formats::{Error, Result};
 
 /// Ending of the names.
 pub const ENDING: &str = "s4world";
-const PREFIX: &str = "RD_";
 /// Pixels in a row of the picture in the file.
 const PICTURE: usize = 256;
-/// A map is opened several times until a match runs: for the list, for its
-/// picture, for the match.
-const KEPT: usize = 2;
-
-impl Key {
-    /// `RD_LSGN5SF0.s4world`: a map nobody has to send or keep.
-    pub fn path(&self) -> PathBuf {
-        format!("{PREFIX}{self}.{ENDING}").into()
-    }
-
-    /// `RD_LSGN5SF0`: what the original calls the map.
-    pub fn title(&self) -> String {
-        format!("{PREFIX}{self}")
-    }
-
-    /// The key in the name of such a map.
-    pub fn from_path(path: &Path) -> Option<Key> {
-        if !path.extension()?.eq_ignore_ascii_case(ENDING) {
-            return None;
-        }
-        path.file_stem()?.to_str()?.parse().ok()
-    }
-}
 
 /// Makes the map that a name stands for; `None` if it is the name of a file.
 /// Settlers IV has to be installed.
 pub fn open(path: &Path) -> Option<Result<MapFile>> {
+    static MADE: Kept<(Key, Sizes)> = Kept::new();
     let is_one = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ENDING));
     is_one.then(|| {
-        let key = Key::from_path(path).ok_or_else(|| Error::Invalid(format!("{}: {}", path.display(), crate::NoKey)))?;
-        MapFile::parse(bytes(&key)?)
+        let key = crate::name::key_in::<Key>(path).ok_or_else(|| Error::Invalid(format!("{}: {}", path.display(), crate::NoKey)))?;
+        let game = wusel_formats::install::find().ok_or_else(|| Error::Invalid("Settlers IV is not installed".into()))?;
+        let with = (key, Sizes::read(&game)?);
+        MapFile::parse(MADE.get(&with, || generate(&with.0, &with.1).file()).to_vec())
     })
-}
-
-fn bytes(key: &Key) -> Result<Vec<u8>> {
-    type Kept = Vec<(Key, Sizes, Arc<Vec<u8>>)>;
-    static MADE: Mutex<Kept> = Mutex::new(Vec::new());
-    let game = wusel_formats::install::find().ok_or_else(|| Error::Invalid("Settlers IV is not installed".into()))?;
-    let sizes = Sizes::read(&game)?;
-    let made = || MADE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((.., b)) = made().iter().find(|m| m.0 == *key && m.1 == sizes) {
-        return Ok(b.to_vec());
-    }
-    let new = Arc::new(generate(key, &sizes).file());
-    let mut all = made();
-    all.insert(0, (*key, sizes, new.clone()));
-    all.truncate(KEPT);
-    drop(all);
-    Ok(new.to_vec())
 }
 
 impl Map {
@@ -135,13 +97,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names() {
-        let key: Key = "LSGN5SF0".parse().unwrap();
-        assert_eq!(key.path().to_str(), Some("RD_LSGN5SF0.s4world"));
-        assert_eq!(Key::from_path(&key.path()), Some(key));
-        assert_eq!(Key::from_path("/maps/lsgn5sf0.S4World".as_ref()), Some(key));
-        // (names without an ending are those of an older generator)
-        assert_eq!(Key::from_path("RD_LSGN5SF0".as_ref()), None);
+    fn opened_by_its_name() {
         assert!(open("RD_LSGN5SF0.map".as_ref()).is_none());
         assert!(open("RD_LSGN5SF9.s4world".as_ref()).is_some_and(|m| m.is_err()));
     }

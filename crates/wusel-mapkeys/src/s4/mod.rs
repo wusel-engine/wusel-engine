@@ -12,6 +12,7 @@
 //! them the maps would not be those of the original.
 
 mod blob;
+mod file;
 mod finish;
 mod land;
 pub mod layout;
@@ -23,6 +24,7 @@ use crate::key::Key;
 use blob::Sheet;
 use layout::{Cell, Layout};
 
+pub use file::{ENDING, open};
 pub use finish::Sizes;
 pub use preview::{Preview, preview};
 

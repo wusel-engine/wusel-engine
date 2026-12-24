@@ -258,6 +258,10 @@ impl Menu {
                 Some(_) => entries.push(self.symmetry_line()),
             }
         }
+        // (its maps are made anew from their key every time: nothing to work on in the editor)
+        if at == 0 && !g.for_editor {
+            entries.extend(self.key_line(g.recipe.game));
+        }
         p = p.with("main", Body::Options(entries.into()));
         let mut lines = Vec::new();
         if let Some(s) = self.state(&w.state, "generating") {
@@ -309,10 +313,6 @@ impl Menu {
         more.push(self.small("copy", "copy-text", None));
         more.push(self.small("paste", "paste-text", None));
         more.push(self.small("reset", "reset", None));
-        // (its maps are made anew from their key every time: nothing to work on)
-        if self.can_key() && !g.for_editor {
-            more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
-        }
         p.with("more", self.small_items("generator-more", more)).with("help", Body::Explain(2)).first("take")
     }
 
@@ -355,7 +355,11 @@ impl Menu {
                 let seed = self.new_seed();
                 self.change_recipe(|r| (r.seed, r.version) = (seed, 0));
             }
-            (What::Press, "symmetry" | "map-key") => _ = self.follow(ui, e, name),
+            (What::Press, "map-key") => {
+                self.key_for(self.at.generator.recipe.game);
+                self.follow(ui, e, name);
+            }
+            (What::Press, "symmetry") => _ = self.follow(ui, e, name),
             (What::Press, "locks") => {
                 self.at.generator.locking = true;
                 self.over(ui, None, Place::Center, Over::Behind("locks".into()));

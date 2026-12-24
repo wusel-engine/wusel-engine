@@ -532,7 +532,7 @@ pub fn full() -> World {
         },
         library: offers(),
         generator: Generator {
-            games: vec![GameId::S4, GameId::S2],
+            games: vec![GameId::S4, GameId::S2, GameId::S3],
             dials: dials(),
             presets: vec![
                 (Named::is("quick", "Quick"), BTreeMap::from([("size".into(), Setting::Number(256))])),
@@ -845,9 +845,9 @@ impl Client {
     fn answer(&mut self, menu: &mut Menu, ui: &mut Ui, o: &Out) {
         match o {
             Out::OpenMap { path, .. } => {
-                let keyed = wusel_mapkeys::Key::from_path(path).map(|k| {
-                    let side = u32::from(k.size);
-                    setup(&MapEntry { name: Words::Game(k.title()), players: k.players, width: side, height: side, coop: false, ..map(0) })
+                let keyed = wusel_mapkeys::MapKey::from_path(path).map(|k| {
+                    let side = u32::from(k.size());
+                    setup(&MapEntry { game: crate::pages::key::game_of(&k), name: Words::Game(k.title()), players: k.players(), width: side, height: side, coop: false, ..map(0) })
                 });
                 let found = keyed.or_else(|| menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup));
                 menu.map_opened(ui, found.ok_or_else(|| "This map cannot be read.".into()));
@@ -878,7 +878,7 @@ impl Client {
             Out::MakeKey(key) => {
                 let g = &mut menu.world.generator;
                 (g.picture, g.fairness) = (g.picture + 1, None);
-                g.facts = vec![("Size".into(), format!("{0} × {0}", key.size)), ("Players".into(), key.players.to_string())];
+                g.facts = vec![("Size".into(), format!("{0} × {0}", key.size())), ("Players".into(), key.players().to_string())];
                 menu.refresh(ui);
             }
             Out::Surprise(r, kept) => {

@@ -7,7 +7,6 @@ use crate::{menu::Menu, words::plain, world::*};
 use std::rc::Rc;
 use wusel_catalog::{Layout, MapEntry};
 use wusel_match::{
-    GameId,
     repeat::{Repeat, gigabytes},
     setup::{Problem, Setup},
 };
@@ -41,10 +40,10 @@ impl Menu {
         self.at.free.shown.clone().filter(|_| self.world.host()).or_else(|| path().map(Picture::Map)).or_else(keyed)
     }
 
-    /// The key of the map of the match, if Settlers IV makes it of one.
-    fn key_of(&self, s: &Setup) -> Option<wusel_mapkeys::Key> {
-        let key = s.map.name.strip_prefix("RD_").filter(|_| s.map.game == GameId::S4 && self.can_key())?;
-        key.parse().ok()
+    /// The key of the map of the match, if it is made of one.
+    fn key_of(&self, s: &Setup) -> Option<wusel_mapkeys::MapKey> {
+        let key = s.map.name.strip_prefix("RD_").filter(|_| self.key_games().contains(&s.map.game))?;
+        key.parse().ok().filter(|k| super::key::game_of(k) == s.map.game)
     }
 
     /// `16 players`: how many have room.

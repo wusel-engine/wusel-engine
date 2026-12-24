@@ -1184,7 +1184,7 @@ fn a_map_from_a_key() {
         d.client.done.iter().rev().find_map(key).expect("there is a picture at once")
     };
     let first = last(&d);
-    assert_eq!(first, wusel_mapkeys::Key { seed: first.seed, ..Default::default() }, "begins as the original does");
+    assert_eq!(first, wusel_mapkeys::Key { seed: first.seed(), ..Default::default() }.into(), "begins as the original does");
     assert!(d.reads(&first.title()));
     d.say("key-size", What::Choose(12));
     d.say("key-land", What::Choose(8));
@@ -1201,9 +1201,9 @@ fn a_map_from_a_key() {
     d.click("take");
     assert_eq!(d.menu.page(), "map-key");
     d.say("key-text", What::Text("rd_lsg0u650".into()));
-    assert_eq!((last(&d).seed, last(&d).players), (170_944, 6));
+    assert_eq!((last(&d).seed(), last(&d).players()), (170_944, 6));
     d.click("reseed");
-    assert_ne!(last(&d).seed, 170_944);
+    assert_ne!(last(&d).seed(), 170_944);
     d.client.clipboard = "Try this: RD_LSGN5SF0!".into();
     d.click("paste");
     assert_eq!(last(&d).to_string(), "LSGN5SF0");
@@ -1219,6 +1219,48 @@ fn a_map_from_a_key() {
     assert_eq!(d.asked(|o| *o == Out::OpenMap { game: GameId::S4, path: path.clone(), name: "RD_LSGN5SF0".into() }), 1);
     let setup = d.menu.world.setup.as_ref().unwrap();
     assert_eq!((setup.map.name.as_str(), setup.places.len()), ("RD_LSGN5SF0", 6));
+    assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
+}
+
+/// Settlers III has two settings of its own; seed and players are ours.
+#[test]
+fn a_map_like_those_of_settlers_iii() {
+    use wusel_mapkeys::{MapKey, Mirror, s3::Key};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.click("map-key");
+    d.say("key-seed", What::Text("77".into()));
+    let last = |d: &Desk| {
+        let key = |o: &Out| if let Out::MakeKey(k) = o { Some(*k) } else { None };
+        d.client.done.iter().rev().find_map(key).expect("there is a picture at once")
+    };
+    let four = last(&d);
+    assert!(matches!(four, MapKey::S4(_)));
+    d.say("game", What::Choose(0));
+    let MapKey::S3(first) = last(&d) else { panic!("{:?}", last(&d)) };
+    assert_eq!(first, Key { seed: first.seed, ..Key::default() }, "begins as the original does");
+    assert!(d.reads(&last(&d).title()));
+    d.say("key-seed", What::Text("520375".into()));
+    d.say("key-players", What::Choose(5));
+    // (from here on everybody has an opposite)
+    d.say("key-mirror", What::Choose(3));
+    d.say("key-size", What::Choose(1));
+    let key = Key { seed: 520_375, size: 448, mirror: Mirror::Both, players: 8 };
+    assert_eq!(last(&d), key.into());
+    d.click("copy");
+    assert_eq!(d.client.clipboard, format!("RD_{key}"));
+    d.say("game", What::Choose(1));
+    assert_eq!(last(&d), four, "every game keeps its key");
+    d.click("paste");
+    assert_eq!(last(&d), key.into(), "a key brings its game with it");
+    d.say("key-text", What::Text(Key { seed: 9, ..key }.to_string().to_lowercase()));
+    assert_eq!(last(&d), Key { seed: 9, ..key }.into());
+    d.click("take");
+    assert_eq!(d.menu.page(), "free");
+    let path = MapKey::S3(Key { seed: 9, ..key }).path();
+    assert_eq!(d.asked(|o| matches!(o, Out::OpenMap { game: GameId::S3, path: p, .. } if *p == path)), 1);
+    let setup = d.menu.world.setup.as_ref().unwrap();
+    assert_eq!(setup.places.len(), 8);
     assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
 }
 

@@ -8,7 +8,7 @@ mod everybody;
 mod files;
 pub(crate) mod free;
 mod generator;
-mod key;
+pub(crate) mod key;
 mod library;
 pub(crate) mod maps;
 mod minds;

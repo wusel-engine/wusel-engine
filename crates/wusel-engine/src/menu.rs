@@ -1028,7 +1028,7 @@ impl Menu {
     fn show_maps(&mut self, host: bool) {
         self.maps.retain(|m| {
             m.path.extension().is_none_or(|e| e != "s4mp")
-                && wusel_game::randmap::key_of_name(&m.path.to_string_lossy()).is_none()
+                && !wusel_match::setup::random::is_name(&m.path)
                 && !is_campaign(&m.path)
         });
         // campaign missions for several players together (co-op campaign)
@@ -1045,7 +1045,7 @@ impl Menu {
                 i,
                 MapEntry {
                     label: tr!("maps-random", players = players, size = size, key = p.key().as_str()),
-                    path: wusel_game::randmap::path_of(&p),
+                    path: wusel_match::setup::random::path_of(&p),
                 },
             );
         }
