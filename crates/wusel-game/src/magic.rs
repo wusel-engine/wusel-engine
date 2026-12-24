@@ -6,7 +6,7 @@ use crate::folk::{self, Effect};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::job::Walked;
-use crate::military::{DARK_TRIBE, MilEvent, Mode, SpellJob, bt, fight_part, level, warrior_type};
+use crate::military::{DARK_TRIBE, MilEvent, Mode, SpellJob, bt, fight_part, level, warrior_type, wt};
 use crate::notices::Notice;
 use crate::walk::wflag;
 use serde::{Deserialize, Serialize};
@@ -210,7 +210,7 @@ impl Game {
 
     fn unit_wt(&self, id: Id) -> u8 {
         if self.unit(id).is_some_and(|u| u.guard) {
-            return crate::military::wt::DOOR;
+            return wt::DOOR;
         }
         self.entities
             .settler(id)
@@ -501,21 +501,30 @@ impl Game {
                     .into_iter()
                     .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
                     .filter(|&i| self.unit(i).is_some())
-                    .take(limit)
                     .collect();
-                let done = ids.len();
+                let mut done = 0;
                 for i in ids {
+                    if done >= limit {
+                        break;
+                    }
                     let e = self.entities.get(i).unwrap();
                     let (pos, etribe) = (e.pos, e.tribe);
-                    let stype = self.entities.settler(i).unwrap().stype;
-                    if etribe == DARK_TRIBE && matches!(warrior_type(stype), 2 | 3) {
-                        self.kill_entity(i, owner);
+                    let kind = warrior_type(self.entities.settler(i).unwrap().stype);
+                    if etribe == DARK_TRIBE {
+                        // the Dark Tribe knows no peace: its swordsmen and
+                        // bowmen die (beyond the limit), its others stay
+                        if matches!(kind, wt::SWORD | wt::BOW) {
+                            self.kill_entity(i, owner);
+                        }
                         continue;
                     }
-                    let weapon = match warrior_type(stype) {
-                        3 => crate::ids::good::BOW,
-                        4 => crate::barracks::recruit_need(etribe, 6).map_or(0, |n| n.weapon),
-                        _ => crate::ids::good::SWORD,
+                    done += 1;
+                    let weapon = match kind {
+                        wt::SWORD => crate::ids::good::SWORD,
+                        wt::BOW => crate::ids::good::BOW,
+                        wt::SPECIAL => crate::barracks::recruit_need(etribe, 6).map_or(0, |n| n.weapon),
+                        // a squad leader leaves neither sword nor armour
+                        _ => 0,
                     };
                     self.mil.units.remove(&i);
                     if let Some(s) = self.entities.settler_mut(i) {
@@ -542,7 +551,7 @@ impl Game {
 
     /// Bowmen of the enemy put their bows away and become pioneers.
     fn spell_pioneers(&mut self, owner: u8, at: Pos, radius: i32, limit: usize) -> usize {
-        let bow = crate::military::wt::BOW;
+        let bow = wt::BOW;
         let ids: Vec<Id> = self
             .settlers_in(at, radius)
             .into_iter()
@@ -600,7 +609,7 @@ impl Game {
     /// Bowmen of the enemy have no arrows for a while.
     fn spell_no_arrows(&mut self, owner: u8, at: Pos, radius: i32, limit: usize, ticks: u32) -> usize {
         let until = self.tick + ticks;
-        let bow = crate::military::wt::BOW;
+        let bow = wt::BOW;
         let foes = self.settlers_in(at, radius).into_iter().filter(|&i| {
             self.unit_wt(i) == bow && self.unit(i).is_some() && self.entities.get(i).is_some_and(|e| self.enemies(owner, e.owner))
         });
