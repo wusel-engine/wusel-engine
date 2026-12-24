@@ -225,7 +225,8 @@ if __name__ == "__main__":
     layout, out = a[0], a[1]
     percent, samples = int(a[2]) if len(a) > 2 else 50, int(a[3]) if len(a) > 3 else 12
     more = a[4:]
-    evening = "evening" in more
+    lamps = "lamps" in more                                 # nothing but the light of the lamps: added to the picture of the day in the evening
+    evening = lamps or "evening" in more
     MORE = next((tuple(int(q) for q in m[5:].split(",")) for m in more if m.startswith("more=")), MORE)
     border = next((tuple(int(q) for q in m.split(",")) for m in more if m.count(",") == 3 and "=" not in m), None)
     fresh()
@@ -249,7 +250,7 @@ if __name__ == "__main__":
     import crowd
     getattr(crowd, layout)(v, P, L, p)
     v.camera()
-    light(**(EVENING if evening else DAY))
+    light(**(dict(EVENING, sun=0, sky=0) if lamps else EVENING if evening else DAY))
     where["movers"] = crowd.MOVERS
     if "ship" in P:
         where["ship"] = dict(x=P["ship"][0], y=P["ship"][1], heading=P.get("heading", 166), size=P.get("harbour_size", 1.2) * 1.05)

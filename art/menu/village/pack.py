@@ -97,7 +97,7 @@ def guests(src, out):
 
 def walker(src, out, cell=160, first=3):
     """The sheet of walker.py: he rests with both feet on the ground (step `first`), and no shadow reaches into the next cell."""
-    for n, q in (("walker", 86), ("walker.seat", 84)):
+    for n, q, k in (("walker", 86, .7), ("walker.seat", 84, .4)):         # (the colour of his clothes is soft enough at that size)
         im = Image.open(src[:-4] + n[6:] + ".png").convert("RGBA")
         if n == "walker":
             # a shadow is black and not quite there
@@ -113,7 +113,7 @@ def walker(src, out, cell=160, first=3):
         turned = Image.new("RGBA", im.size)
         turned.paste(im.crop((first * cell, 0, im.width, im.height)), (0, 0))
         turned.paste(im.crop((0, 0, first * cell, im.height)), (im.width - first * cell, 0))
-        turned = turned.resize((im.width * 4 // 5, im.height * 4 // 5), Image.LANCZOS)
+        turned = turned.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         to = os.path.join(out, n + ".webp")
         turned.save(to, quality=q, alpha_quality=90, method=6)
         print(f"{n:12} {turned.width}x{turned.height} {os.path.getsize(to) / 1024:.0f} kB")
