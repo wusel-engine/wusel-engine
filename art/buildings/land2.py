@@ -18,7 +18,8 @@ MOSS = [BLACK, (0, 63, 23), (7, 87, 23), (15, 111, 19), (39, 135, 27), (75, 159,
 GRASS = [(0, 63, 23), (15, 111, 19), (39, 135, 27), (75, 159, 43), (115, 183, 63), (155, 207, 87), (203, 235, 115)]
 SEA = [BLACK, (7, 47, 35), (15, 59, 27), (23, 95, 27), (43, 143, 63), (67, 195, 115), (115, 183, 63)]
 SILVER = [BLACK, (7, 47, 35), (15, 59, 27), (79, 87, 79), (107, 111, 107), (159, 163, 159), (211, 215, 211)]
-OLIVE = [(19, 51, 0), (39, 79, 0), (71, 83, 47), (103, 103, 0), (151, 151, 0), (195, 159, 67), (231, 215, 99)]
+OLIVE = [(19, 51, 0), (47, 91, 7), (71, 83, 47), (103, 103, 0), (115, 159, 31), (139, 179, 43), (195, 159, 67)]
+TEAL = [BLACK, (7, 47, 35), (15, 59, 27), (23, 95, 27), (43, 143, 63), (43, 143, 63), (115, 183, 63)]
 EARTH = [(55, 39, 11), (67, 47, 15), (79, 59, 23), (91, 67, 31), (119, 91, 51)]
 WOOD = [(55, 7, 0), (91, 27, 19), (111, 47, 31), (135, 71, 51), (159, 99, 71), (183, 131, 99)]
 CLAY = [(55, 7, 0), (91, 27, 19), (111, 47, 31), (135, 71, 51), (159, 99, 71), (187, 99, 19), (183, 131, 99), (207, 163, 127)]
@@ -145,9 +146,9 @@ def cassava(stage):
                 a = math.pi * (k / (6 if stage else 3)) * 1.3 - math.pi * .15
                 for i in range(r + 1):
                     u, v = cx + math.cos(a) * i * 1.15, cy - math.sin(a) * i * .75 + (i / r) ** 2 * r * .34
-                    land.put(u, v, pick(SEA, 3.6 + math.cos(a) * -1.5 + math.sin(a) * .7 + i * .22 + (dice(n, k, i) - .5) * 1.2), y)
+                    land.put(u, v, pick(TEAL, 3.4 + math.cos(a) * -1.5 + math.sin(a) * .7 + i * .22 + (dice(n, k, i) - .5) * 1.2), y)
             if stage:
-                land.put(cx, cy, SEA[6], y)
+                land.put(cx, cy, TEAL[6], y)
     return land
 
 
@@ -252,7 +253,7 @@ def bush(name, stage):
         if name == "strawberry" and stage == 2:
             berries(land, x, y, a, b, [(219, 211, 199), (255, 255, 255), (243, 235, 111)], seed, 5, .3)
         if stage == 3:
-            berries(land, x, y - (b * .3 if shape == "tree" else 0), a, b * (.8 if shape == "tree" else 1), colour, seed, dict(seabuckthorn=20, raspberry=15, strawberry=8, juniper=11, hackberry=15).get(name, 12),
+            berries(land, x, y - (b * .3 if shape == "tree" else 0), a, b * (.8 if shape == "tree" else 1), colour, seed, dict(seabuckthorn=20, raspberry=15, strawberry=8, juniper=11, hackberry=11).get(name, 12),
                     hang=name in ("currantred", "currantblack", "stinktree"))
         elif stage == 2 and name != "strawberry":
             berries(land, x, y, a, b, [ramp[3], ramp[5], ramp[6]], seed, 6)
