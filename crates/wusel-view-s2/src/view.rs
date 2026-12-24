@@ -607,7 +607,8 @@ impl View {
                 Some(direction)
             }
             What::Ship(info, Some(Way::ToNext(_))) => Some(info.direction),
-            What::Other { way: Some((direction, Way::ToNext(_))), .. } => Some(direction),
+            // (who has not gone any part of it stands, and has his place among those at the node)
+            What::Other { way: Some((direction, Way::ToNext(gone))), .. } if gone > 0.0 => Some(direction),
             _ => None,
         };
         // Things and figures in the caller's order, those from below between.

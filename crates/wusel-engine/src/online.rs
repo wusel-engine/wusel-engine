@@ -17,6 +17,7 @@ use wusel_match::setup::{Device, FirstWorld, MapData, Problem, Setup, Tribe, Wis
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
+use wusel_net::release::{Other, Release};
 use wusel_net::transport::DynLink;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -72,6 +73,8 @@ pub struct RoomEntry {
     pub players: u32,
     pub max_players: u32,
     pub version: String,
+    /// What else is known about the host's release; `None`: only its version.
+    pub release: Option<Release>,
     pub modded: bool,
     pub language: Option<String>,
     /// Listed for the host's friends only.
@@ -82,8 +85,20 @@ pub struct RoomEntry {
 
 impl RoomEntry {
     pub fn playable(&self) -> bool {
-        self.version == VERSION
+        self.other().is_none()
     }
+
+    /// What it is played with, if this release cannot take part.
+    pub fn other(&self) -> Option<Other> {
+        other_release(&self.version, self.release.as_ref(), &[self.game])
+    }
+}
+
+/// The release of a match of these games, if this one cannot take part in it.
+pub fn other_release(version: &str, release: Option<&Release>, games: &[GameId]) -> Option<Other> {
+    let release = release.cloned().unwrap_or_else(|| Release::named(version));
+    let why = Release::own().apart(&release, games)?;
+    Some(Other { release, why, games: games.to_vec() })
 }
 
 /// What a service offers besides hosting and joining (the menus show the
@@ -237,11 +252,18 @@ pub mod friends {
         pub players: u32,
         pub max_players: u32,
         pub version: String,
+        /// As in [`super::RoomEntry`].
+        pub release: Option<wusel_net::release::Release>,
+        pub game: wusel_match::GameId,
     }
 
     impl FriendRoom {
         pub fn playable(&self) -> bool {
-            self.version == super::VERSION
+            self.other().is_none()
+        }
+
+        pub fn other(&self) -> Option<wusel_net::release::Other> {
+            super::other_release(&self.version, self.release.as_ref(), &[self.game])
         }
     }
 

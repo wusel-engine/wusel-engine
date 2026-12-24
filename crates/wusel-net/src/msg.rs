@@ -1,12 +1,30 @@
 //! Wire messages and fragmentation of large payloads into datagrams.
+//!
+//! Releases with the same rules play together, whatever else is new in them ([`crate::release`]),
+//! so messages may only grow in ways an older release does not notice:
+//!
+//! - **a new kind** goes to the very end of [`Msg`]. Who does not know it skips it;
+//! - **a new field** goes to the very end of its message. Who does not know it does not read it, and
+//!   from an older release it arrives as zero, `false`, `None` or empty ([`tolerant`]). That works
+//!   only for the outermost message: whatever is inside a list or another type must stay as it is;
+//! - the [`Setup`] travels with the names of its fields: there a new one may be anywhere, with
+//!   `#[serde(default)]`.
+//!
+//! The number [`PROTOCOL`] goes up with every release that sends something new. [`OLDEST`] follows
+//! only when an older release must not go on without understanding it, and then nobody with an older
+//! release can join any more: the last resort. `tests/messages.txt` keeps every form that was ever
+//! released, and a test reads them all.
 
+use crate::release::{Other, Release, Rules};
 use crate::transport::MAX_DATAGRAM;
 use wusel_match::Order;
 use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
+/// The oldest protocol whose messages can still be understood, and that understands ours.
+pub const OLDEST: u32 = 19;
 
 /// How the people at a machine of a room are doing.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -27,6 +45,9 @@ pub enum Msg {
     Hello {
         protocol: u32,
         game_version: String,
+        /// (since 19, like the next)
+        oldest: u32,
+        rules: Rules,
     },
     /// Orders with the players who give them: a machine may have several
     /// (split screen), and speaks only for its own.
@@ -71,6 +92,8 @@ pub enum Msg {
     },
     Kicked {
         reason: String,
+        /// Another release is needed (since 19).
+        other: Option<Other>,
     },
     // lobby (before the game starts)
     /// Guest → host: what a person at our machine wants.
@@ -130,6 +153,9 @@ pub enum Msg {
         chooses: bool,
         stands: Vec<(u32, Stand)>,
     },
+    /// Host → guest, first of all: what the host is (since 19).
+    Release(Release),
+    // New kinds go here, and nowhere else: see above.
 }
 
 /// Also the head of network savegames: a change of its layout needs the
@@ -187,13 +213,14 @@ impl From<RosterV1> for Roster {
     }
 }
 
-/// The setup of a match as [`Msg::Lobby`] carries it.
+/// The setup of a match as [`Msg::Lobby`] carries it, with the names of its fields.
 pub fn pack(s: &Setup) -> Vec<u8> {
-    compress(&bincode::serialize(s).expect("encode setup"))
+    compress(&serde_json::to_vec(s).expect("encode setup"))
 }
 
+/// `None`: damaged, or it has something in it that this release does not know.
 pub fn unpack(data: &[u8]) -> Option<Setup> {
-    bincode::deserialize(&inflate(data)?).ok()
+    serde_json::from_slice(&inflate(data)?).ok()
 }
 
 /// Of a message that is not a game state.
@@ -211,7 +238,39 @@ pub fn encode(m: &Msg) -> Vec<u8> {
 }
 
 pub fn decode(b: &[u8]) -> Option<Msg> {
-    bincode::deserialize(b).ok()
+    tolerant(b)
+}
+
+/// Reads what another release may have written: whatever comes after the fields we know is not
+/// looked at, and fields that are not there are zero, `false`, `None` or empty.
+pub(crate) fn tolerant<T: serde::de::DeserializeOwned>(b: &[u8]) -> Option<T> {
+    use bincode::Options;
+    if let Ok(m) = bincode::deserialize(b) {
+        return Some(m);
+    }
+    // (the limit: a damaged length shall not ask for all memory)
+    let limit = b.len() as u64 + 1024;
+    bincode::options().with_fixint_encoding().allow_trailing_bytes().with_limit(limit).deserialize_from(ThenZeros(b)).ok()
+}
+
+/// Behind its end there are only zeros. But what ends in the middle of a value is damaged.
+struct ThenZeros<'a>(&'a [u8]);
+
+impl std::io::Read for ThenZeros<'_> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        self.read_exact(to).map(|()| to.len())
+    }
+
+    fn read_exact(&mut self, to: &mut [u8]) -> std::io::Result<()> {
+        if self.0.is_empty() {
+            to.fill(0);
+        } else {
+            let (now, later) = self.0.split_at_checked(to.len()).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+            to.copy_from_slice(now);
+            self.0 = later;
+        }
+        Ok(())
+    }
 }
 
 /// The datagrams of a message: itself, or compressed, or `Msg::Part`s when
@@ -380,5 +439,154 @@ mod part_tests {
         // damage is no message, and no panic
         assert_eq!(Joiner::default().push(3, &f[0][..f[0].len() / 2]), None);
         assert_eq!(Joiner::default().push(3, &encode(&Msg::Packed(vec![1, 2, 3]))), None);
+    }
+}
+
+/// What was sent once must be readable for ever, see the top of this file.
+#[cfg(test)]
+mod forms {
+    use super::*;
+    use wusel_match::GameId;
+    use wusel_match::ai::{Cheat, Computer};
+    use wusel_match::setup::{Device, Map, Tribe, WlGame};
+
+    fn one_of_each() -> Vec<(&'static str, Msg)> {
+        let text = |s: &str| s.to_string();
+        let rules = Rules([(text("s4"), 0x1122)].into());
+        let release = Release { version: text("0.5.9"), protocol: 19, oldest: 19, rules: rules.clone() };
+        let other = Other { release: release.clone(), why: crate::release::Why::Messages, games: vec![GameId::S3] };
+        let tribe = Some(Tribe { game: GameId::S2, number: 3 });
+        let mut all = vec![
+            ("hello", Msg::Hello { protocol: 19, game_version: text("0.5.9"), oldest: 19, rules }),
+            ("commands", Msg::Commands { cmds: vec![] }),
+            ("hash", Msg::Hash { tick: 32, hash: 5, parts: vec![6, 7] }),
+            ("progress", Msg::Progress { tick: 8 }),
+            ("welcome", Msg::Welcome { players: vec![1, 0], texture_set: 2, member: 3 }),
+            ("bundle", Msg::Bundle { tick: 9, cmds: vec![] }),
+            ("snapshot-begin", Msg::SnapshotBegin { tick: 9, id: 1, parts: 2, size: 1000 }),
+            ("snapshot-part", Msg::SnapshotPart { id: 1, index: 0, data: vec![1, 2, 3] }),
+            ("kicked", Msg::Kicked { reason: text("no"), other: Some(other) }),
+            ("chat", Msg::Chat { from: text("a"), text: text("b") }),
+            ("lobby", Msg::Lobby { machine: 1, setup: vec![1, 2] }),
+            ("roster", Msg::Roster(Roster { token: 7, seats: vec![(2, text("g"))], members: vec![(5, 2, text("g"))], ..Roster::default() })),
+            ("pause", Msg::Pause { on: true, by: 2 }),
+            ("options", Msg::Options { values: vec![(text("a"), -1)] }),
+            ("part", Msg::Part { id: 1, index: 0, count: 2, data: vec![4] }),
+            ("land", Msg::Land(vec![5])),
+            ("no-start", Msg::NoStart { local: 1, why: No::Near(2) }),
+            ("packed", Msg::Packed(vec![6])),
+            ("stand", Msg::Stand(Stand::Away)),
+            ("stands", Msg::Stands { chooses: true, stands: vec![(0, Stand::There), (1, Stand::Lost)] }),
+            ("release", Msg::Release(release)),
+        ];
+        let wishes = [
+            ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),
+            ("wish-leave", Wish::Leave { local: 1 }),
+            ("wish-sit", Wish::Sit { local: 1, place: Some(2) }),
+            ("wish-ready", Wish::Ready { local: 0, on: true }),
+            ("wish-tribe", Wish::Tribe { local: 0, tribe }),
+            ("wish-team", Wish::Team { local: 0, team: 2 }),
+            ("wish-color", Wish::Color { local: 0, color: 9 }),
+            ("wish-files", Wish::Files { games: GameId::ALL.to_vec() }),
+            ("wish-start", Wish::Start { local: 0, at: None }),
+            ("wish-guise", Wish::Guise { local: 0, tribe, guise: None }),
+            ("wish-memory", Wish::Memory { mb: 4096 }),
+        ];
+        all.extend(wishes.map(|(name, w)| (name, Msg::Wish(w))));
+        all
+    }
+
+    /// A setup with something in all of its lists.
+    fn setup() -> Setup {
+        let map = Map { game: GameId::S4, name: "Map".into(), checksum: u64::MAX };
+        let mut s = Setup::new(map, vec![Some(Tribe { game: GameId::S4, number: 1 }), None, None], "Host", vec![GameId::S4]);
+        s.machines[0].memory = 1;
+        s.add_machine(1, "Guest");
+        s.apply(1, Wish::Files { games: vec![GameId::S2] });
+        s.apply(0, Wish::Join { local: 0, name: "Host".into(), device: Device::Mouse });
+        s.apply(1, Wish::Join { local: 0, name: "Guest".into(), device: Device::Touch });
+        s.places[2].computer = Some(Computer { ai: "x".into(), level: 2, name: "X".into(), cheats: vec![Cheat::Sight], recipe: String::new(), gifts: vec![] });
+        s.options = vec![("a".into(), 1)];
+        s.changes.insert(GameId::S4, wusel_match::Changes([("b".to_string(), 2)].into()));
+        s.mission = Some(("c".into(), "1".into()));
+        s.wl = Some(WlGame::default());
+        s
+    }
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    }
+
+    /// Everything of `old` is in `new`, too.
+    fn has(new: &serde_json::Value, old: &serde_json::Value) -> bool {
+        use serde_json::Value::{Array, Object};
+        match (new, old) {
+            (Object(n), Object(o)) => o.iter().all(|(k, v)| n.get(k).is_some_and(|w| has(w, v))),
+            (Array(n), Array(o)) => n.len() == o.len() && n.iter().zip(o).all(|(n, o)| has(n, o)),
+            (n, o) => n == o,
+        }
+    }
+
+    #[test]
+    fn every_form_can_be_read() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/messages.txt");
+        let mut there = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+        for line in there.lines().filter(|l| !l.starts_with('#')) {
+            let (name, form) = line.split_once(' ').expect("name and form");
+            if name == "setup" {
+                let s = serde_json::from_str::<Setup>(form).unwrap_or_else(|e| panic!("an older release sends a setup like this: {e}\n{form}"));
+                assert!(has(&serde_json::to_value(&s).unwrap(), &serde_json::from_str(form).unwrap()), "what an older release sends must keep its meaning: {form}");
+                continue;
+            }
+            let bytes = unhex(form);
+            let m = decode(&bytes).unwrap_or_else(|| panic!("an older release sends {name} like this, and it cannot be read: {form}"));
+            assert!(encode(&m).starts_with(&bytes), "{name} must begin like that of older releases, with new fields only at its end:\n{form}\n{}", hex(&encode(&m)));
+        }
+        let today = one_of_each().iter().map(|(name, m)| format!("{name} {}\n", hex(&encode(m)))).chain([format!("setup {}\n", serde_json::to_string(&setup()).unwrap())]).collect::<Vec<_>>();
+        let new: Vec<&String> = today.iter().filter(|l| !there.contains(l.as_str())).collect();
+        if !new.is_empty() {
+            assert!(std::env::var_os("WUSEL_WRITE_LAYOUT").is_some(), "messages have a new form. If older releases can still read it (see the top of msg.rs), add it with WUSEL_WRITE_LAYOUT=1:\n{new:#?}");
+            new.iter().for_each(|l| there.push_str(l));
+            std::fs::write(path, there).unwrap();
+        }
+    }
+
+    /// The list above has every kind, and none has moved.
+    #[test]
+    fn no_kind_is_forgotten() {
+        let number = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let mut kinds: Vec<u32> = one_of_each().iter().map(|(_, m)| number(&encode(m), 0)).collect();
+        let mut wishes: Vec<u32> = one_of_each().iter().filter(|(_, m)| matches!(m, Msg::Wish(_))).map(|(_, m)| number(&encode(m), 4)).collect();
+        for all in [&mut kinds, &mut wishes] {
+            all.sort_unstable();
+            all.dedup();
+            assert!(all.iter().copied().eq(0..all.len() as u32), "{all:?}");
+        }
+        assert_eq!(decode(&(kinds.len() as u32).to_le_bytes()), None, "a kind of message has no line in `one_of_each`");
+        let wish = number(&encode(&Msg::Wish(Wish::Leave { local: 0 })), 0);
+        assert_eq!(decode(&[wish.to_le_bytes(), (wishes.len() as u32).to_le_bytes()].concat()), None, "a wish has no line in `one_of_each`");
+    }
+
+    #[test]
+    fn what_is_missing_is_nothing() {
+        // as protocol 16 says hello
+        let mut hello = encode(&Msg::Hello { protocol: 16, game_version: "0.5.1".into(), oldest: 0, rules: Rules::default() });
+        hello.truncate(hello.len() - 12);
+        assert_eq!(decode(&hello), Some(Msg::Hello { protocol: 16, game_version: "0.5.1".into(), oldest: 0, rules: Rules::default() }));
+        // cut in the middle of a value: damaged
+        assert_eq!(decode(&hello[..hello.len() - 1]), None);
+        // no length makes us take all memory
+        let mut m = encode(&Msg::Land(vec![1, 2, 3]));
+        m[4..12].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert_eq!(decode(&m), None);
+        // more than we know
+        let mut m = encode(&Msg::Pause { on: true, by: 3 });
+        m.extend([9; 40]);
+        assert_eq!(decode(&m), Some(Msg::Pause { on: true, by: 3 }));
+        assert_eq!(unpack(&compress(br#"{"goods":3,"of_later":{"a":[1]}}"#)).map(|s| s.goods), Some(3));
     }
 }

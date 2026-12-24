@@ -6,9 +6,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use wusel_drawings::folk::{Trade, Work};
 use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::{Building, Size};
 use wusel_formats_wl::model::{BuildingKind, BuildingSize, TerrainKind};
+use wusel_formats_wl::program::WorkerAction;
 use wusel_formats_wl::{Data, Files, Options, load};
 use wusel_view_wl::second::equals::{self, Equal, Heap};
 
@@ -135,6 +137,30 @@ fn people_and_wares_are_known() {
             }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Whoever we have drawn at some work outside is drawn at all of it, and every drawing is used.
+#[test]
+fn everybody_works_as_he_is_drawn() {
+    let Some(data) = data() else { return };
+    let (mut wrong, mut used) = (Vec::new(), vec![false; Work::all().len()]);
+    for w in &data.workers {
+        let Some(trade) = split(data, &w.object.name).and_then(|(_, name)| Trade::of_widelands(name)) else { continue };
+        for p in &w.programs {
+            for a in &p.actions {
+                let WorkerAction::Animate { animation, .. } = a else { continue };
+                let name = &w.object.animations[usize::from(*animation)].name;
+                match Work::all().iter().position(|work| trade.work(name, &p.name).is_some_and(|w| std::ptr::eq(w, work))) {
+                    Some(n) => used[n] = true,
+                    None if name == "idle" => {}
+                    None => wrong.push(format!("{}: {name} in {}", w.object.name, p.name)),
+                }
+            }
+        }
+    }
+    let unused = Work::all().iter().zip(used).filter(|(_, used)| !used);
+    wrong.extend(unused.map(|(w, _)| format!("{:?}: nobody does {} {}", w.trade, w.animation, w.program)));
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
