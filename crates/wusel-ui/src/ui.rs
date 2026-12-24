@@ -378,7 +378,8 @@ impl Ui {
         self.put_on(skin, pictures);
     }
 
-    fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
+    /// The same with its pictures, drawn before: that can take seconds.
+    pub fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
         for (name, bytes) in skin.fonts() {
             if !self.fonts.has(&name) {
                 self.fonts.add(&name, bytes);

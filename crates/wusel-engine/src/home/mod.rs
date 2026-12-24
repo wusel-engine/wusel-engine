@@ -9,6 +9,7 @@ mod act;
 pub mod bench;
 mod choosing;
 pub mod controls;
+mod drawn;
 pub mod folders;
 mod gather;
 mod generator;
@@ -120,6 +121,10 @@ pub struct Home {
     input: Input,
     paint: Renderer,
     pictures: pictures::Pictures,
+    /// Those of the look that the first page does not need.
+    later: Option<Receiver<drawn::Pictures>>,
+    /// Another look that is being drawn, and for how many pixels per unit.
+    changing: Option<(i32, f32, Receiver<drawn::Drawn>)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
     /// The menu music and clicks of Settlers IV.
@@ -207,20 +212,8 @@ struct Look {
 }
 
 impl Look {
-    /// The pictures of the skin that is chosen now: drawn by the program, which takes a
-    /// while; in any thread.
-    fn pictures(unit: f32) -> Vec<(String, Image)> {
-        match options::value("menu") {
-            1 => Living::new().pictures(),
-            2 => Storybook::new(unit).pictures(),
-            3 => Toybox::new("Wusel Engine", unit).pictures(),
-            _ => Vec::new(),
-        }
-    }
-
-    fn new(unit: f32) -> Self {
-        let chosen = options::value("menu");
-        let skin: Rc<dyn Skin> = match chosen {
+    fn skin(chosen: i32, unit: f32) -> Rc<dyn Skin> {
+        match chosen {
             1 => Rc::new(Living::new()),
             2 => Rc::new(Storybook::new(unit)),
             3 => Rc::new(Toybox::new("Wusel Engine", unit)),
@@ -228,8 +221,15 @@ impl Look {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
             }
-        };
-        Self { chosen, unit, skin: Rc::new(Usual(skin)) }
+        }
+    }
+
+    fn new(unit: f32) -> Self {
+        Self::of(options::value("menu"), unit)
+    }
+
+    fn of(chosen: i32, unit: f32) -> Self {
+        Self { chosen, unit, skin: Rc::new(Usual(Self::skin(chosen, unit), Some(Box::new(move || drawn::all(chosen, unit))))) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
@@ -257,7 +257,7 @@ fn last_setup() -> &'static Mutex<Option<Setup>> {
 pub struct Prepared {
     world: World,
     look: (i32, f32),
-    pictures: Vec<(String, Image)>,
+    pictures: drawn::Drawn,
 }
 
 impl Home {
@@ -267,13 +267,14 @@ impl Home {
         crate::android::read_later();
         let unit = screen(size).unit();
         let begun = std::time::Instant::now();
+        let look = (options::value("menu"), unit);
         let (world, pictures) = std::thread::scope(|s| {
-            let pictures = s.spawn(|| (Look::pictures(unit), begun.elapsed()));
+            let pictures = s.spawn(|| (drawn::begin(look.0, look.1), begun.elapsed()));
             (Self::world(), pictures.join())
         });
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
-        Prepared { world, look: (options::value("menu"), unit), pictures }
+        Prepared { world, look, pictures }
     }
 
     fn world() -> World {
@@ -329,9 +330,9 @@ impl Home {
         let pictures = match ready.look == (look.chosen, look.unit) {
             true => ready.pictures,
             // (the window has another size now)
-            false => look.skin.pictures(),
+            false => drawn::begin(look.chosen, look.unit),
         };
-        let mut ui = Ui::with_pictures(look.skin.clone(), pictures, fonts(), screen(size));
+        let mut ui = Ui::with_pictures(look.skin.clone(), pictures.now, fonts(), screen(size));
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
@@ -341,6 +342,8 @@ impl Home {
             input: Input::new(Devices::simulated(), bindings, folders::phone()),
             paint: Renderer::new(&gpu.device, format),
             pictures: Default::default(),
+            later: pictures.later,
+            changing: None,
             fresh: Default::default(),
             audio: None,
             maps: MapList::start(maps_to_read()),
@@ -501,14 +504,7 @@ impl Home {
         self.clock += f64::from(dt);
         self.size = size;
         self.fit();
-        let unit = screen(size).unit();
-        if self.look.is_old(unit) {
-            self.look = Look::new(unit);
-            self.ui.wear(self.look.skin.clone());
-            if let Some(b) = &mut self.bench {
-                b.desk.wear(self.look.skin.clone());
-            }
-        }
+        self.change_look(screen(size).unit());
         if self.at_bench() {
             self.look();
             self.work(dt);
@@ -566,6 +562,35 @@ impl Home {
         std::mem::take(&mut self.acts)
     }
 
+    /// Another look, or this one for another size of the screen. It is drawn beside the pages,
+    /// for seconds on a phone, and until then they stay as they are.
+    fn change_look(&mut self, unit: f32) {
+        let Some((chosen, for_unit, drawing)) = &self.changing else {
+            if self.look.is_old(unit) {
+                let (to, from) = std::sync::mpsc::channel();
+                let chosen = options::value("menu");
+                std::thread::spawn(move || to.send(drawn::begin(chosen, unit)));
+                self.changing = Some((chosen, unit, from));
+            }
+            return;
+        };
+        let drawn = match drawing.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            drawn => drawn.unwrap_or_default(),
+        };
+        self.look = Look::of(*chosen, *for_unit);
+        (self.changing, self.later) = (None, drawn.later);
+        self.ui.put_on(self.look.skin.clone(), drawn.now);
+        if let Some(b) = &mut self.bench {
+            b.desk.wear(self.look.skin.clone());
+        }
+    }
+
+    /// Pictures of the look are still to come.
+    fn is_drawing(&self) -> bool {
+        self.changing.is_some() || self.later.is_some()
+    }
+
     /// The page in the size it needs on this screen.
     fn fit(&mut self) {
         self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), screen(self.size)));
@@ -583,6 +608,19 @@ impl Home {
         for (pic, i) in self.pictures.take() {
             self.ui.picture(pic, i.w as f32, i.h as f32);
             self.fresh.push_back((pic, i));
+        }
+        while let Some(later) = &self.later {
+            match later.try_recv() {
+                Ok(all) => {
+                    for (name, i) in all {
+                        let pic = Pic::from(wusel_ui::node::id(&name));
+                        self.ui.picture(pic, i.w as f32, i.h as f32);
+                        self.fresh.push_back((pic, i));
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.later = None,
+            }
         }
         if self.maps.poll() {
             let w = &mut self.menu.world;

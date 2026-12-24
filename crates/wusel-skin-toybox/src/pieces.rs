@@ -399,11 +399,25 @@ pub fn advances(font: &[u8]) -> Vec<f32> {
     (0..0x530).map(|c| if c == 0xad { 0.0 } else { one(c).unwrap_or(1.0) }).collect()
 }
 
+/// Letters of the logo, in units.
+const LOGO_LETTERS: f32 = 100.0;
+
+/// Width and height of the logo in pixels, without drawing it.
+pub fn logo_size(font: &[u8], name: &str, d: f32) -> Option<(usize, usize)> {
+    let font = ttf_parser::Face::parse(font, 0).ok()?;
+    let mut x = 24.0;
+    for ch in name.chars() {
+        x += if ch == ' ' { 26.0 } else { letter(&font, ch, LOGO_LETTERS, Turn::NONE)?.1 + 3.0 };
+    }
+    Some((((x + 22.0) * d) as usize, (LOGO_H * d) as usize))
+}
+
 /// The name of the game in dancing letters: the first word yellow, the
 /// others white. `None` if the font has not all of them.
 pub fn logo(font: &[u8], name: &str, d: f32) -> Option<Image> {
+    let (w, h) = logo_size(font, name, d)?;
     let font = ttf_parser::Face::parse(font, 0).ok()?;
-    const SIZE: f32 = 100.0;
+    const SIZE: f32 = LOGO_LETTERS;
     let hop = [0.0, -5.0, 4.0, -3.0, 5.0, 0.0, 3.0, -4.0, 4.0, -2.0, 5.0, -3.0];
     let lean = [-4.0, 3.0, -3.0, 4.0, -2.0, 0.0, 3.0, -4.0, 3.0, -3.0, 3.0, -4.0];
     let mut all = Vec::new();
@@ -418,7 +432,7 @@ pub fn logo(font: &[u8], name: &str, d: f32) -> Option<Image> {
         all.push((letter(&font, ch, SIZE, t)?.0, letter(&font, ch, SIZE, t.moved(0.0, 7.0))?.0, first));
         x += w + 3.0;
     }
-    let mut c = Canvas::new(((x + 22.0) * d) as usize, (LOGO_H * d) as usize);
+    let mut c = Canvas::new(w, h);
     for (p, low, _) in &all {
         c.stroke(&closed(low), 26.0 * d, LINE);
         c.stroke(&closed(p), 24.0 * d, LINE);
