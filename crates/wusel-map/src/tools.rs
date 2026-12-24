@@ -7,6 +7,7 @@ use crate::doc::{Game, Layer, Player, Resource, Thing, ThingKind};
 use crate::edit::Editor;
 use crate::grid::Hex;
 use crate::houses::{self, Houses};
+use crate::names::object_kind;
 use crate::rings::{self, Grow};
 use crate::sheet::Sheet;
 use crate::terrain::{Kind, Table, kinds, layer_of};
@@ -349,6 +350,24 @@ impl Editor {
             }
         }
         Ok(())
+    }
+
+    /// Whether something can lie in the ground at a place.
+    pub fn resource_fits(&self, at: usize, kind: Resource) -> bool {
+        match Rules::of(self.doc(), self.grid()) {
+            Some(r) => r.resource_fits(at, kind),
+            None => tidy::resource_fits(self.doc(), &kinds(self.doc()), at, kind),
+        }
+    }
+
+    /// Whether something of this name can grow or stand on the ground of a place.
+    pub fn object_fits(&self, at: usize, name: &str) -> bool {
+        let (doc, kind) = (self.doc(), object_kind(name));
+        if doc.ground().has_triangles() {
+            return doc.around_point(at).all(|k| k.is_none_or(|k| kind.fits(k)));
+        }
+        let k = kinds(doc).get(doc.get(Layer::Ground, at) as usize).copied().flatten();
+        k.is_none_or(|k| kind.fits(k))
     }
 
     fn enrich(&mut self, kind: Option<Resource>, amount: Amount, spots: &[Spot]) {

@@ -203,10 +203,11 @@ impl Desk {
             Some(Picked::Spot(at)) => {
                 let doc = d.ed.doc();
                 let game = doc.ground();
+                let all = d.resources_at(at);
                 let there = Resource::read(doc.get(Layer::Resource, at)).filter(|r| r.1 > 0);
                 let tool = match key {
                     "its-height" => Tool::Level(n),
-                    "its-resource" => match look::resources(game).get((n - 1).max(0) as usize).filter(|_| n > 0) {
+                    "its-resource" => match all.get((n - 1).max(0) as usize).filter(|_| n > 0) {
                         Some(r) => Tool::Resource(Some(*r), Amount::Set(there.map_or(most(game, *r) / 2, |t| i32::from(t.1)).clamp(1, most(game, *r)))),
                         None => Tool::Resource(None, Amount::Set(0)),
                     },
@@ -227,21 +228,36 @@ impl Desk {
         self.fresh = true;
     }
 
+    /// What can lie in the ground at a place, and what does.
+    fn resources_at(&self, at: usize) -> Vec<Resource> {
+        let there = self.ed.doc().resource(at).map(|r| r.0);
+        look::resources(self.ed.doc().ground()).iter().copied().filter(|r| there == Some(*r) || self.ed.resource_fits(at, *r)).collect()
+    }
+
     /// So many soldiers of a kind, by its number in the list of all, for the chosen guard house.
     pub(crate) fn set_men(&mut self, kind: usize, v: f32) {
         let (Some(Picked::Thing(i, t)), Some(h)) = (self.picked.clone(), self.rules()) else { return };
         let Some(plan) = houses::plan_of(self.ed.doc(), &*h, &t) else { return };
         let all = houses::soldiers(self.ed.doc().ground());
-        let mut men = self.men_of(&t);
         let Some((_, bows)) = all.get(kind).cloned() else { return };
         let room = if bows { plan.places.1 } else { plan.places.0 };
-        let same: u8 = men.iter().zip(&all).enumerate().filter(|(n, m)| *n != kind && m.1.1 == bows).map(|(_, m)| *m.0).sum();
-        men[kind] = (v.round().max(0.0) as u8).min(room.saturating_sub(same));
-        if men.iter().all(|m| *m == 0) {
-            men[kind] = 1;
-            self.tell("map-one-soldier");
-        }
         self.pulled(&format!("men {kind}"), |d| {
+            // (as they were before somebody began to pull)
+            let mut men = d.ed.doc().things().get(i).map_or_else(Vec::new, |t| d.men_of(t));
+            let Some(old) = men.get(kind).copied() else { return };
+            men[kind] = (v.round().max(0.0) as u8).min(room);
+            // whoever has no room left makes place for the new ones
+            let same: u8 = men.iter().zip(&all).filter(|m| m.1.1 == bows).map(|m| *m.0).sum();
+            let mut over = if men[kind] > old { same.saturating_sub(room) } else { 0 };
+            for (_, m) in men.iter_mut().enumerate().filter(|(n, _)| *n != kind && all[*n].1 == bows) {
+                let gone = over.min(*m);
+                *m -= gone;
+                over -= gone;
+            }
+            if men.iter().all(|m| *m == 0) {
+                men[kind] = 1;
+                d.tell("map-one-soldier");
+            }
             d.ed.begin("change");
             let named = all.iter().zip(&men).filter(|m| *m.1 > 0).filter_map(|(k, m)| Some((d.ed.name(&k.0).ok()?, *m))).collect();
             d.put(i, Thing { garrison: named, amount: 1, ..t });
@@ -520,11 +536,13 @@ impl Desk {
         lines.push(self.entry("its-height", Do::Its("its-height"), slider(height, 0, height_limits(game).top)));
         let grows = if object.is_empty() { self.words.say("map-nothing-there") } else { self.words.name(&look::stem(&object)) };
         lines.push(self.entry("its-object", Do::There(true), Value::Press(grows.into())));
-        let all = look::resources(game);
-        let mut names: Vec<Rc<str>> = vec![self.words.say("map-nothing-there").into()];
-        names.extend(all.iter().map(|r| self.words.say(&format!("map-resource-{}", resource_key(*r))).into()));
-        let now = resource.and_then(|r| all.iter().position(|x| *x == r.0)).map_or(0, |n| n + 1);
-        lines.push(self.entry("its-resource", Do::Its("its-resource"), Value::Choice { names, at: now }));
+        let all = self.resources_at(at);
+        if !all.is_empty() {
+            let mut names: Vec<Rc<str>> = vec![self.words.say("map-nothing-there").into()];
+            names.extend(all.iter().map(|r| self.words.say(&format!("map-resource-{}", resource_key(*r))).into()));
+            let now = resource.and_then(|r| all.iter().position(|x| *x == r.0)).map_or(0, |n| n + 1);
+            lines.push(self.entry("its-resource", Do::Its("its-resource"), Value::Choice { names, at: now }));
+        }
         if let Some((r, n)) = resource {
             lines.push(self.entry("its-amount", Do::Its("its-amount"), slider(n.into(), 1, most(game, r))));
         }

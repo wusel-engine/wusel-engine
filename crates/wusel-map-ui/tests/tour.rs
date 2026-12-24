@@ -21,6 +21,7 @@ use wusel_map::{
     houses::{self, Houses, Wish},
     names,
     rings::Grow,
+    terrain::MOUNTAIN,
     tools::Tool,
 };
 use wusel_map_ui::{
@@ -93,8 +94,9 @@ fn land(game: Game) -> Document {
     let middle = grid.index(SIDE / 2, SIDE / 2).unwrap();
     let there = |a: i32, b: i32, r: i32| grid.around(grid.at(grid.hex(middle) + hex(a, b)).unwrap(), r);
     if game.has_rings() {
-        for (key, cells) in [("grass", there(0, 0, 54)), ("rock", there(26, 0, 11)), ("water_1", there(-26, 0, 9))] {
-            e.fill(&Tool::Ground { mix: vec![(terrain(game, key), 1)], grow: Grow::Auto }, &cells, 100, 1).unwrap();
+        for (key, cells) in [("grass", there(0, 0, 54)), ("mountain", there(26, 0, 11)), ("water_1", there(-26, 0, 9))] {
+            let id = if key == "mountain" { MOUNTAIN } else { terrain(game, key) };
+            e.fill(&Tool::Ground { mix: vec![(id, 1)], grow: Grow::Auto }, &cells, 100, 1).unwrap();
         }
     } else {
         let all = look::grounds(e.doc());
@@ -233,18 +235,29 @@ impl Tour {
         }
     }
 
-    /// The next value of a line of the panel.
+    /// The next value of a line of the panel: a switch, or the arrow at the right of a choice.
     fn next(&mut self, line: &str) {
-        self.p.click(id(line));
+        self.press_at(line, 0.93);
     }
 
     /// Takes the knob of a line of the panel to a part of its way.
     fn pull(&mut self, line: &str, part: f32) {
+        // (the number is behind it)
+        self.press_at(line, 0.1 + 0.45 * part);
+    }
+
+    fn press_at(&mut self, line: &str, part: f32) {
         self.p.show(id(line));
-        // (the name is above it, the number behind it)
+        // (the name is above it)
         let r = self.p.place_of(id(line)).unwrap();
-        self.p.press(MouseButton::Left, (r.x + r.w * (0.1 + 0.45 * part), r.y + r.h * 0.7));
+        self.p.press(MouseButton::Left, (r.x + r.w * part, r.y + r.h * 0.7));
         self.p.wait(0.2);
+    }
+
+    /// Without a tool and with nothing chosen.
+    fn rest(&mut self) {
+        self.kit("ground");
+        self.kit("select");
     }
 
     /// A place in view where a player can build this, by the rules of a match.
@@ -384,8 +397,14 @@ impl Tour {
             self.p.click(id(&format!("kind:{n}")));
             let r = *r;
             let is = move |v: u16| Resource::read(v).is_some_and(|x| x.0 == r && x.1 > 0);
-            let there = if matches!(r, Resource::Fish) { (-28, 0) } else { (24, 0) };
-            self.both(&format!("resources, {r:?}"), there, more(Layer::Resource, is), move |a, b| b.count(Layer::Resource, is) < a.count(Layer::Resource, is));
+            // (drinking water is under every meadow already)
+            let amount = move |s: &Shot| s.layer(Layer::Resource).iter().filter_map(|v| Resource::read(*v)).filter(|x| x.0 == r).map(|x| u32::from(x.1)).sum::<u32>();
+            let there = match r {
+                Resource::Fish => (-25, 0),
+                Resource::Water => (0, 10),
+                _ => (24, 0),
+            };
+            self.both(&format!("resources, {r:?}"), there, move |a, b| amount(b) > amount(a), move |a, b| b.count(Layer::Resource, is) < a.count(Layer::Resource, is));
         }
         self.p.click(id("kind:0"));
         self.next("add");
@@ -416,7 +435,7 @@ impl Tour {
         self.does("chosen start, moved", |t| { t.p.click(id("move-it")); t.p.press(MouseButton::Left, to) }, |a, b| b.info.players[1].start != a.info.players[1].start);
         self.does("chosen start, pulled", |t| t.p.drag(MouseButton::Left, at, to), |a, b| b.info.players[1].start != a.info.players[1].start);
         self.does("chosen start, away", |t| t.p.click(id("take-off")), |_, b| b.info.players[1].start.is_none());
-        self.p.key(Key::Escape);
+        self.rest();
     }
 
     fn areas(&mut self) {
@@ -479,7 +498,7 @@ impl Tour {
             self.does(&format!("building {name}"), |t| t.p.press(MouseButton::Left, spot), |a, b| b.things.len() == a.things.len() + 1);
         }
         // chosen: its soldiers, its owner, moved, one more, away
-        self.p.key(Key::Escape);
+        self.rest();
         let (x, y) = { let t = &self.doc().things()[0]; (t.x, t.y) };
         let home = self.doc().grid().index(x, y).unwrap();
         let grid = self.doc().grid();
@@ -487,14 +506,14 @@ impl Tour {
         self.p.press(MouseButton::Left, on);
         assert!(self.p.has("owner") && self.p.has("move-it"), "{game:?}: {:?}", self.p.texts());
         if rules {
-            self.does("chosen guard house, more soldiers", |t| t.pull("men:0", 0.8), |a, b| a.things.len() == b.things.len() && a.things != b.things);
+            self.does("chosen guard house, a better soldier", |t| t.pull("men:1", 0.95), |a, b| a.things.len() == b.things.len() && a.things != b.things);
         }
         self.does("chosen building, of somebody else", |t| t.next("owner"), |a, b| b.things.iter().filter(|t| t.owner == 2).count() > a.things.iter().filter(|t| t.owner == 2).count());
         let to = if rules { self.near(tower, (6, 10)) } else { self.at(6, 10) };
         self.does("chosen building, moved", |t| { t.p.click(id("move-it")); t.p.press(MouseButton::Left, to) }, |a, b| a.things.len() == b.things.len() && a.things != b.things);
         self.does("chosen building, pulled", |t| t.p.drag(MouseButton::Left, on, to), |a, b| a.things.len() == b.things.len() && a.things != b.things);
         self.does("one more like the chosen one", |t| { t.p.click(id("another")); t.p.press(MouseButton::Left, to) }, |a, b| b.things.len() == a.things.len() + 1);
-        self.p.key(Key::Escape);
+        self.rest();
         self.p.press(MouseButton::Left, on);
         self.does("chosen building, away", |t| t.p.click(id("take-off")), |a, b| b.things.len() + 1 == a.things.len());
         self.kit("things");
@@ -510,13 +529,14 @@ impl Tour {
                 self.take(n);
                 let ship = ["s4:warship", "s4:ferry", "s4:transportship", "s3:cargo_ship", "s3:ferry"].contains(&&**name);
                 let spot = if ship { self.at(-26, 0) } else { self.at(-8, 14) };
-                self.does(&format!("{key} {name}"), |t| t.p.press(MouseButton::Left, spot), |a, b| b.things.len() == a.things.len() + 1);
+                let kind = *kind;
+                self.does(&format!("{key} {name}"), |t| t.p.press(MouseButton::Left, spot), move |a, b| b.things.len() == a.things.len() + 1 && b.things.last().is_some_and(|t| t.kind == kind));
             }
             let spot = self.at(-8, 14);
             self.take(0);
             self.p.press(MouseButton::Left, spot);
             self.does(&format!("{key}, the opposite"), |t| t.against(spot, spot), |a, b| b.things.len() + 1 == a.things.len());
-            self.p.key(Key::Escape);
+            self.rest();
             self.p.press(MouseButton::Left, spot);
             assert!(self.p.has("move-it"), "{game:?} {key}: {:?}", self.p.texts());
             if *kind == ThingKind::Goods {
@@ -525,7 +545,7 @@ impl Tour {
             let to = self.at(-8, 18);
             self.does(&format!("chosen {key}, moved"), |t| { t.p.click(id("move-it")); t.p.press(MouseButton::Left, to) }, |a, b| a.things.len() == b.things.len() && a.things != b.things);
             self.does(&format!("chosen {key}, away"), |t| t.p.click(id("take-off")), |a, b| b.things.len() + 1 == a.things.len());
-            self.p.key(Key::Escape);
+            self.rest();
             self.kit("things");
         }
     }
@@ -556,10 +576,6 @@ impl Tour {
         self.does("a place, its ground", |t| { t.p.click(id("its-ground")); t.p.click(id(&format!("there:{water}"))) }, move |a, b| !is_water(a) && is_water(b));
         let object = move |s: &Shot| s.layer(Layer::Object)[here];
         self.does("a place, what grows there", |t| { t.p.click(id("its-object")); t.p.click(id("there:0")) }, move |a, b| object(a) == 0 && object(b) != 0);
-        self.does("a place, its resource", |t| t.next("its-resource"), changed(Layer::Resource));
-        self.next("its-resource");
-        self.does("a place, more of the resource", |t| t.pull("its-amount", 0.3), changed(Layer::Resource));
-        self.does("a place, empty again", |t| t.p.click(id("empty-it")), more(Layer::Resource, |v| Resource::read(v).is_none_or(|r| r.1 == 0)));
         for (line, l) in [("its-land", Layer::Owner), ("its-dark", Layer::Dark), ("its-harbour", Layer::Harbour), ("its-animal", Layer::Animal)] {
             if self.p.has(line) {
                 self.does(&format!("a place, {line}"), |t| t.next(line), changed(l));
@@ -567,7 +583,14 @@ impl Tour {
         }
         self.p.ctrl(Key::KeyZ);
         self.does("one more like this place", |t| { let to = t.at(-26, 0); t.p.click(id("another")); t.p.press(MouseButton::Left, to) }, changed(Layer::Ground));
-        self.p.key(Key::Escape);
+        self.rest();
+        let rock = self.at(26, 0);
+        self.p.press(MouseButton::Left, rock);
+        self.does("a mountain, its ore", |t| t.next("its-resource"), changed(Layer::Resource));
+        self.next("its-resource");
+        self.does("a mountain, more of the ore", |t| t.pull("its-amount", 0.95), changed(Layer::Resource));
+        self.does("a mountain, empty again", |t| t.p.click(id("empty-it")), more(Layer::Resource, |v| Resource::read(v).is_none_or(|r| r.1 == 0)));
+        self.rest();
 
         // a box around the hills
         let (from, to) = (self.at(2, -20), self.at(14, -10));
@@ -575,13 +598,13 @@ impl Tour {
         let free = self.at(0, 14);
         self.p.click(id("copy"));
         self.does("copied and put down", |t| { t.p.click(id("paste")); t.p.press(MouseButton::Left, free) }, changed(Layer::Height));
-        self.p.key(Key::Escape);
+        self.rest();
         self.p.drag(MouseButton::Left, from, to);
         self.does("copied, turned and put down", |t| { t.p.click(id("turn")); t.p.click(id("paste")); t.p.press(MouseButton::Left, free) }, changed(Layer::Height));
-        self.p.key(Key::Escape);
+        self.rest();
         self.p.drag(MouseButton::Left, from, to);
         self.does("copied, mirrored and put down", |t| { t.p.click(id("mirror")); t.p.click(id("paste")); t.p.press(MouseButton::Left, free) }, changed(Layer::Height));
-        self.p.key(Key::Escape);
+        self.rest();
         // something to take away
         self.kit("nature");
         self.p.drag(MouseButton::Left, self.at(-6, 14), self.at(6, 14));
@@ -592,9 +615,9 @@ impl Tour {
         self.does("everything in the box away", |t| t.p.click(id("delete")), move |a, b| plants(b) < plants(a));
         self.p.drag(MouseButton::Left, self.at(-10, 8), self.at(10, 20));
         self.does("cut out", |t| t.p.click(id("cut")), move |a, b| plants(b) < plants(a));
-        self.p.key(Key::Escape);
+        self.rest();
         self.does("the whole map empty", |t| { t.p.click(id("select-all")); t.p.key(Key::Delete) }, move |_, b| plants(b) == 0);
-        self.p.key(Key::Escape);
+        self.rest();
         self.p.ctrl(Key::KeyZ);
     }
 

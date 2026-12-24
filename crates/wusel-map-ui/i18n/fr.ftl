@@ -265,6 +265,8 @@ map-no-place-foreign = Ce terrain appartient à un autre joueur.
 map-no-place-steep = C’est trop raide ici.
 map-no-place-water = Pas dans l’eau.
 map-no-place-land = Les bateaux vont dans l’eau.
+map-no-place-resource = Pas ici : le minerai est dans les montagnes, les poissons dans l’eau.
+map-no-place-plant = Ça ne pousse pas ici. Désactive « Seulement où ça pousse » pour le poser quand même.
 map-no-player = Il n’y a pas encore de joueur. Pose d’abord un départ.
 map-not-everywhere = Il n’y avait pas partout assez de place des autres côtés.
 

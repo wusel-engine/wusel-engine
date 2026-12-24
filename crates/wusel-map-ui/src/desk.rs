@@ -1087,6 +1087,16 @@ impl Desk {
         }
     }
 
+    /// Why a tool has changed nothing, if it is the ground's fault.
+    fn explain(&mut self, tool: &Tool, at: usize) {
+        let why = match tool {
+            Tool::Resource(Some(kind), _) if !self.ed.resource_fits(at, *kind) => "map-no-place-resource",
+            Tool::Objects { mix, fitting: true, .. } if mix.iter().all(|m| !self.ed.object_fits(at, &m.0)) => "map-no-place-plant",
+            _ => return,
+        };
+        self.refused(why);
+    }
+
     /// While the button is held.
     fn go_on(&mut self) {
         if let Doing::Pen = self.doing {
@@ -1136,7 +1146,11 @@ impl Desk {
     /// The button goes up.
     fn release(&mut self) {
         match std::mem::replace(&mut self.doing, Doing::Nothing) {
-            Doing::Stroke { .. } => _ = self.ed.commit(),
+            Doing::Stroke { tool, last, .. } => {
+                if !self.ed.commit() {
+                    self.explain(&tool, last);
+                }
+            }
             Doing::Pen => {
                 let at = self.spot();
                 if let Some(p) = &mut self.paper {

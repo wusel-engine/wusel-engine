@@ -265,6 +265,8 @@ map-no-place-foreign = This land is another player's.
 map-no-place-steep = Too steep here.
 map-no-place-water = Not in the water.
 map-no-place-land = Ships belong in the water.
+map-no-place-resource = Not here: ore lies in mountains, fish live in water.
+map-no-place-plant = This does not grow here. Turn off "Only where it grows" to put it down anyway.
 map-no-player = There is no player yet. First put down a start.
 map-not-everywhere = On the other sides there was not enough room everywhere.
 

@@ -265,6 +265,8 @@ map-no-place-foreign = 这片土地属于其他玩家。
 map-no-place-steep = 此处太陡。
 map-no-place-water = 不能放在水中。
 map-no-place-land = 船只必须放在水中。
+map-no-place-resource = 这里不行：矿石在山里，鱼在水里。
+map-no-place-plant = 这里长不了。关闭“仅适合处”即可照样放置。
 map-no-player = 还没有玩家。请先放置一个起点。
 map-not-everywhere = 其他对称位置并非都有足够空间。
 
