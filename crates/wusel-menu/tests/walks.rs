@@ -10,6 +10,7 @@ use wusel_input::{device::PadButton as B, key::Key};
 use wusel_match::{
     GameId,
     ai::Cheat,
+    script::state::Setting,
     setup::{Tribe, Wish},
 };
 use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
@@ -1791,6 +1792,52 @@ fn guests_see_how_often() {
     assert_eq!(*setup(&d), before);
     assert!(d.at("one-more").is_none() && d.at("once").is_none());
     assert!(d.reads("2 × 2"));
+}
+
+// ---- modes ----
+
+#[test]
+fn modes_of_a_match() {
+    let script = |d: &Desk| setup(d).places.iter().filter(|p| p.computer.as_ref().is_some_and(|c| c.ai == wusel_match::ai::SCRIPT)).count();
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.click("modes");
+    assert_eq!(d.menu.page(), "modes");
+    assert!(d.reads("Your clock runs while your team owns most of the hill."), "the first one says what it is about");
+    // choosing a row only shows it
+    d.say("mode:waves", What::Press);
+    assert!(setup(&d).modes.is_empty() && d.at("set:waves").is_none());
+    d.click("take");
+    assert_eq!((setup(&d).modes[0].id.as_str(), script(&d)), ("waves", 1), "its player has a place");
+    d.say("set:waves", What::Slide(3.0));
+    d.say("set:size", What::Choose(2));
+    let m = &setup(&d).modes[0];
+    assert_eq!([m.value("waves"), m.value("size")], [Some(Setting::Number(3)), Some(Setting::Text("large".into()))]);
+    // pressing the chosen one takes it, or not any more
+    d.say("mode:capital", What::Press);
+    d.say("mode:capital", What::Press);
+    assert_eq!(setup(&d).modes.len(), 2);
+    d.say("mode:waves", What::Press);
+    d.click("remove");
+    assert_eq!((setup(&d).modes.len(), script(&d)), (1, 0), "the place is free again");
+    d.click("done");
+    assert_eq!(d.menu.page(), "free");
+    d.click("begin");
+    assert_eq!(started(&d).map(|s| s.modes.len()), Some(1));
+}
+
+#[test]
+fn guests_read_the_modes() {
+    let mut d = desk(sample::room_world());
+    d.menu.world.machine = 1;
+    d.show("modes");
+    assert!(d.reads("Your clock runs while your team owns most of the hill."));
+    let before = setup(&d).clone();
+    d.say("set:minutes", What::Slide(3.0));
+    d.say("mode:king-of-the-hill", What::Press);
+    d.say("mode:king-of-the-hill", What::Press);
+    assert_eq!(*setup(&d), before);
+    assert!(d.at("take").is_none() && d.at("remove").is_none() && d.at("mode:waves").is_none());
 }
 
 /// A match and a replay of another release: which one is needed, and the way there.
