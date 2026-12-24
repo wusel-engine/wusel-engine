@@ -36,6 +36,23 @@ pub struct Page {
     pub opens: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
+    /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
+    /// lies over anything. No skin has to care: it gets a page that is a little lower.
+    pub told: Option<Told>,
+}
+
+/// See [`Page::told`].
+#[derive(Clone, Debug, Default)]
+pub struct Told {
+    /// While nobody is at anything.
+    pub idle: Rc<str>,
+    /// What has more to say (`What::More`) …
+    pub more: Rc<[Id]>,
+    /// … and how people hear that: a word beside the picture of the button, for a controller and keys; for
+    /// a mouse; for a finger.
+    pub word: Rc<str>,
+    pub mouse: Rc<str>,
+    pub touch: Rc<str>,
 }
 
 /// About as wide as a small sign: spaces that stay with their word.

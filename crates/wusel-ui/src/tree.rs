@@ -419,6 +419,11 @@ impl Lay<'_> {
                 let text = text.clone();
                 hint_room(m) * 1.6 + self.fonts.width(&text.text, false, &self.style(text.role)) + 1.0
             }
+            Kind::More { word, mouse, touch } => {
+                let (word, mouse, touch) = (word.clone(), mouse.clone(), touch.clone());
+                let mut w = |text: &Rc<str>| self.fonts.width(text, false, &m.styles[Role::Note as usize]) + 1.0;
+                (hint_room(m) * 1.6 + w(&word)).max(w(&mouse)).max(w(&touch))
+            }
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(200.0),
@@ -478,7 +483,7 @@ impl Lay<'_> {
                 // it moves past if there is less
                 if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
             }
-            Kind::Hint { .. } => self.natural_in(i),
+            Kind::Hint { .. } | Kind::More { .. } => self.natural_in(i),
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(60.0),
@@ -628,6 +633,11 @@ impl Lay<'_> {
             Kind::Hint { text, .. } => {
                 let s = self.style(text.role);
                 m.hint.max((s.size * s.line).ceil())
+            }
+            // (beside a text that is at least as high)
+            Kind::More { .. } => {
+                let s = self.style(Role::Note);
+                (s.size * s.line).ceil()
             }
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,

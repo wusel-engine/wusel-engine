@@ -373,6 +373,9 @@ pub enum Kind {
     Keys { chords: Vec<Vec<Icon>>, pad: PadKind, waiting: Option<Rc<str>> },
     /// A button picture with a word, while such pictures are shown.
     Hint { action: Action, text: Text },
+    /// How to hear more about what the last person is at, if there is more: by a controller or keys, a
+    /// mouse, a finger (`Page::told`).
+    More { word: Rc<str>, mouse: Rc<str>, touch: Rc<str> },
 }
 
 impl std::fmt::Debug for Kind {
@@ -403,6 +406,7 @@ impl std::fmt::Debug for Kind {
             Kind::Explain { .. } => "Explain",
             Kind::Keys { .. } => "Keys",
             Kind::Hint { .. } => "Hint",
+            Kind::More { .. } => "More",
         };
         f.write_str(s)
     }

@@ -112,6 +112,7 @@ pub struct Painter<'a> {
     /// Buttons mean what they mean while typing.
     pub typing: bool,
     pub help: Rc<str>,
+    pub asks: Asks,
     /// There is a place for the help, but it is too long for it.
     pub unexplained: bool,
     pub clip: Rect,
@@ -123,6 +124,17 @@ pub struct Painter<'a> {
     pub dusk: f32,
     /// Every text painted: what, where, how large, whether all of it is seen.
     pub texts: Vec<Painted>,
+}
+
+/// How somebody hears more than the help says (`Page::told`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Asks {
+    /// There is no more.
+    #[default]
+    Nothing,
+    Mouse,
+    Touch,
+    Buttons,
 }
 
 /// A text on the screen, for tests.
@@ -171,6 +183,7 @@ impl<'a> Painter<'a> {
             again: false,
             typing: false,
             help: "".into(),
+            asks: Asks::Nothing,
             unexplained: false,
             clip: m.screen,
             sideways: false,
@@ -913,6 +926,23 @@ impl<'a> Painter<'a> {
                     self.out.picture(pic, Rect::new(x, inner.y + (inner.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
                     let at = Rect::new(inner.x + room + m.px(10.0), inner.y, inner.w - room - m.px(10.0), inner.h);
                     self.words(&text.text, text.role, at, 0.0, color, 1);
+                }
+            }
+            Kind::More { word, mouse, touch } => {
+                let (word, mouse, touch) = (word.clone(), mouse.clone(), touch.clone());
+                match self.asks {
+                    Asks::Nothing => {}
+                    Asks::Mouse => self.words(&mouse, Role::Note, inner, 1.0, ink.note, 1),
+                    Asks::Touch => self.words(&touch, Role::Note, inner, 1.0, ink.note, 1),
+                    Asks::Buttons => {
+                        let w = (self.fonts.width(&word, false, &m.styles[Role::Note as usize]) + 1.0).ceil().min(inner.w);
+                        let at = Rect::new(inner.right() - w, inner.y, w, inner.h);
+                        self.words(&word, Role::Note, at, 1.0, ink.note, 1);
+                        if let Some((pic, w, h)) = self.art.hint(Action::Details, self.typing, m.hint, self.th.dark_hints) {
+                            let x = at.x - m.px(10.0) - w;
+                            self.out.picture(pic, Rect::new(x, inner.y + (inner.h - h) / 2.0, w, h).snapped(), 0.0, WHITE);
+                        }
+                    }
                 }
             }
             Kind::Scroll { .. } => {
