@@ -5,6 +5,7 @@
 
 A sign is built flat before the eye: x to the right, z up, y away from us, the middle of the picture at 0; one unit is one
 pixel of the middle size, 48 x 32."""
+import json
 import math
 import os
 import sys
@@ -22,9 +23,9 @@ import wares
 C = wares.C
 LOOKS = {**wares.LOOKS, **dict(
     team=C(200, 34, 26, vary=.05),
-    hand=C(250, 176, 62, shine=.35, glow=.14, vary=0), hand2=C(186, 100, 12, vary=0), star=C(150, 236, 255, glow=.85, vary=0), red2=C(255, 66, 84, glow=.8, vary=0), lilac=C(196, 128, 255, glow=.75, vary=0), sun=C(255, 224, 96, glow=.8, vary=0), green2=C(150, 255, 120, glow=.7, vary=0),
+    hand=C(250, 176, 62, shine=.35, glow=.14, vary=0), hand2=C(186, 100, 12, vary=0), star=C(150, 236, 255, glow=.85, vary=0), red2=C(255, 66, 84, glow=.8, vary=0), lilac=C(196, 128, 255, glow=.75, vary=0), sun=C(255, 176, 30, glow=.62, vary=0), green2=C(150, 255, 120, glow=.7, vary=0),
     steel=C(150, 164, 178, shine=.7, rough=.3), edge=C(214, 226, 236, shine=.7, rough=.25), dark2=C(58, 66, 78, shine=.4), wood2=C(186, 104, 40, vary=.25, grain=(1.6, .5, .3), bump=.4), wood3=C(120, 62, 22, vary=.2), bone2=C(236, 226, 200, vary=.05), bone3=C(176, 158, 128), pit=C(24, 14, 22, vary=0),
-    blood=C(210, 14, 20, shine=.5, vary=0), bolt=C(120, 214, 255, glow=.95, vary=0), bolt2=C(236, 252, 255, glow=1.0, vary=0), cloud=C(170, 184, 204, vary=.08), cloud2=C(112, 126, 152, vary=.08), rock=C(140, 134, 130, vary=.25, grain=(.4, .4, .4), bump=.6), rock2=C(96, 92, 92, vary=.25, grain=(.4, .4, .4), bump=.6),
+    blood=C(210, 14, 20, shine=.5, vary=0), bolt=C(34, 116, 236, glow=.62, vary=0), bolt2=C(206, 240, 255, glow=.85, vary=0), gold2=C(240, 140, 16, glow=.35, vary=0), core=C(255, 246, 170, glow=.85, vary=0), ghost=C(104, 140, 184, glow=.12, vary=.04), cloud=C(170, 184, 204, vary=.08), cloud2=C(112, 126, 152, vary=.08), rock=C(140, 134, 130, vary=.25, grain=(.4, .4, .4), bump=.6), rock2=C(96, 92, 92, vary=.25, grain=(.4, .4, .4), bump=.6),
     grass=C(74, 150, 46, vary=.25), snow=C(244, 250, 255, vary=.03), ore=C(255, 200, 44, shine=.6, rough=.25, glow=.2, vary=0), dove=C(248, 248, 252, vary=.03), dove2=C(196, 204, 222), beak=C(255, 160, 40), twig=C(96, 200, 60), leaf=C(66, 160, 40, vary=.3), leaf2=C(34, 104, 30, vary=.3), leaf3=C(120, 196, 60, vary=.3), trunk2=C(140, 78, 32, vary=.2),
     loaf=C(240, 158, 60, vary=.15), loaf2=C(255, 214, 130), fish=C(150, 190, 224, shine=.6), glass2=C(130, 190, 255, glow=.35, vary=0), horn=C(238, 206, 150, vary=.08), ban=C(236, 26, 16, vary=0, glow=.15), hammer=C(130, 146, 164, shine=.7, rough=.3), grip2=C(150, 84, 34))}
 # the eye looks down on the land by 42 degrees; a sign stands square to it
@@ -48,22 +49,19 @@ def put(s, q, R=Z, k=1.0, at=(0, 0, 0), only=None):
     s.count += q.count
 
 
-def star(s, x, z, r, mat="star", y=-8):
-    p = [(math.sin(i * math.pi / 4) * (r if i % 2 == 0 else r * .28), math.cos(i * math.pi / 4) * (r if i % 2 == 0 else r * .28)) for i in range(8)]
-    s.plate([(x + a, z + b) for a, b in p], .4, mat, V(0, y, 0))
+def spot(s, what, *more):
+    """Sparks and arrows are too small for a rendering: `pack_small.py` sets them pixel by pixel."""
+    s.spots = getattr(s, "spots", []) + [(what, *more)]
 
 
-def stars(s, places, mat="star", y=-8):
+def stars(s, places, mat="star"):
     for x, z, r in places:
-        star(s, x, z, r, mat, y)
+        spot(s, mat, x, z, r)
 
 
-def to(s, x, z, k=1.0, a=0):
+def to(s, x, z, k=1.0):
     """The golden hand of a guide post: what becomes what."""
-    p = [(-4.2, 1.35), (.4, 1.35), (.4, 3.7), (4.6, 0), (.4, -3.7), (.4, -1.35), (-4.2, -1.35)]
-    R = turn(0, a)
-    s.plate([(b * k, c * k) for b, c in p], 2.0 * k, "hand", V(x, -9, z), R)
-    s.plate([(b * k * 1.0 + .5, c * k - .8) for b, c in p], 1.6 * k, "hand2", V(x, -7, z), R)
+    spot(s, "arrow", x, z, 4.6 * k)
 
 
 def person(name, move, i, heading=62, k=.72, at=(0, 0, 0), only=None):
@@ -83,7 +81,7 @@ def person(name, move, i, heading=62, k=.72, at=(0, 0, 0), only=None):
 def bolt(s, pts, w, mat="bolt", y=-6, core="bolt2"):
     """A flash: a bent band that grows thin."""
     p = np.array(pts, float)
-    for m, f, d in ((mat, 1.0, 0), (core, .45, -1.2)):
+    for m, f, d in ((mat, 1.0, 0), (core, .42, -1.2)):
         left, right = [], []
         for i, q in enumerate(p):
             t = p[min(i + 1, len(p) - 1)] - p[max(i - 1, 0)]
@@ -163,12 +161,11 @@ def flame(s, x, z, k=1.0, lean=0.0, y=-5):
 # --- the signs: miracles of the tribes of IV for the panels of III
 
 def bloodlust(s):
-    axe(s, (-5.6, 0, -.5), turn(0, -30), .92, True)
-    axe(s, (6.6, 1.5, -.5), turn(180, 30), .92, True)
-    drop(s, 0, -7.6, 2.0)
-    drop(s, -9.6, -8.6, 1.3)
-    drop(s, 10.4, -7.0, 1.3)
-    stars(s, ((0, 9.6, 3.6), (-16.2, 1.6, 2.6), (16.4, 3.0, 2.6), (-4.4, -11.4, 2.0), (6.0, -11.0, 2.0)), "red2")
+    """An axe that drips."""
+    axe(s, (-3.4, 0, -.6), turn(0, 40), 1.16, True)
+    for x, z, k in ((9.0, -5.8, 2.0), (13.2, -10.4, 1.5), (4.0, -9.8, 1.4)):
+        drop(s, x, z, k)
+    stars(s, ((-13.6, 7.4, 3.0), (17.4, 7.6, 3.2), (-16.4, -3.0, 2.4), (18.6, -4.0, 2.4)), "red2")
 
 
 def fear(s):
@@ -234,6 +231,7 @@ def ranks(s):
 
 def star5(s, x, z, r, mat="ore", y=-7):
     o = [(math.sin(i * math.pi / 5) * (r if i % 2 == 0 else r * .45), math.cos(i * math.pi / 5) * (r if i % 2 == 0 else r * .45)) for i in range(10)]
+    s.plate([(x + a + .55, z + b - .75) for a, b in o], 1.2, "gold2", V(0, y + 1.4, 0))
     s.plate([(x + a, z + b) for a, b in o], 1.2, mat, V(0, y, 0))
 
 
@@ -279,19 +277,11 @@ def gates(s):
 
 
 def unseen(s):
-    """A soldier of whom one half is only an outline any more."""
-    w = Shape()
-    person("s3-roman-leader", "walk", 0, 74, 1.36, (0, 0, -24.0))(w)
-    q = part(w, lambda c: -12.0 < c[2] < 14.0)
-    v = np.concatenate(q.verts)
-    put(s, part(q, lambda c: c[0] < .8 + .2 * c[2]))
-    # the rim of the rest as seen from the eye: the points far from his middle in every row
-    rows = [(z, v[np.abs(v[:, 2] - z) < 1.0]) for z in np.arange(v[:, 2].min() + .6, v[:, 2].max(), 1.0)]
-    rim = np.array([(r[:, 0].max(), -9, z) for z, r in rows if len(r) and r[:, 0].max() > .8 + .2 * z])
-    rim[1:-1, 0] = (rim[:-2, 0] + rim[1:-1, 0] + rim[2:, 0]) / 3
-    for a, b in zip(rim, rim[1:]):
-        s.rod(a, b, 1.05, "glass2", n=6)
-    stars(s, ((9.4, 9.6, 3.2), (12.6, -2.0, 2.8), (8.8, -11.6, 2.4), (-13.0, 9.0, 2.4)))
+    """A soldier, and what is left of him to be seen."""
+    for x, only in ((-11.6, None), (12.4, "ghost")):
+        person("s3-roman-leader", "walk", 0, 52, .98, (x, 0, -13.0), only)(s)
+    to(s, .6, 0)
+    stars(s, ((5.8, 9.4, 2.6), (19.4, 5.6, 3.0), (18.6, -9.4, 2.4), (6.2, -8.0, 2.2)))
 
 
 def peace(s):
@@ -320,9 +310,9 @@ def peace(s):
 
 def lightning(s):
     cloud(s, 0, 7.4, 1.22)
-    bolt(s, ((2.4, 4.0), (-2.6, -1.6), (3.0, -3.0), (-3.6, -8.6), (.4, -9.2), (-5.4, -15.0)), 2.7, "sun", -7, "bolt2")
-    bolt(s, ((9.8, 2.4), (6.8, -2.0), (10.8, -3.6), (6.4, -10.0)), 1.6, "sun", -6, "bolt2")
-    bolt(s, ((-9.2, 2.4), (-12.4, -2.4), (-8.8, -3.8), (-12.8, -9.2)), 1.6, "sun", -6, "bolt2")
+    bolt(s, ((2.4, 4.0), (-2.6, -1.6), (3.0, -3.0), (-3.6, -8.6), (.4, -9.2), (-5.4, -15.0)), 2.7, "sun", -7, "core")
+    bolt(s, ((9.8, 2.4), (6.8, -2.0), (10.8, -3.6), (6.4, -10.0)), 1.6, "sun", -6, "core")
+    bolt(s, ((-9.2, 2.4), (-12.4, -2.4), (-8.8, -3.8), (-12.8, -9.2)), 1.6, "sun", -6, "core")
 
 
 def riches(s):
@@ -388,8 +378,7 @@ def noarrows(s):
         q = p(1.6, 0, .6)
         s.rod(q, q + T @ V(8.0, 0, 0), .95, "loaf2", n=7)
         s.plate([(7.2, 2.8), (13.0, 0), (7.2, -2.8), (8.4, 0)], 1.4, "edge", q, T)
-        star(s, x + .2, z + .2, 5.2, "sun")
-        star(s, x + .2, z + .2, 2.4, "bolt2", -9)
+        stars(s, ((x + .2, z + .2, 5.0),), "sun")
 
 
 def callhelp(s):
@@ -419,9 +408,10 @@ def main(out, which, times):
     for name in which:
         game = "s3" if name in THREE else "s4"
         q, s = Shape(), Shape()
+        q.spots = []
         (THREE if game == "s3" else FOUR)[name](q)
         # as large as the frame of the button leaves room
-        v = np.concatenate(q.verts)
+        v = np.concatenate(q.verts + [V([x - k, 0, z - k], [x + k, 0, z + k]) for _, x, z, k in q.spots])
         (x0, _, z0), (x1, _, z1) = v.min(0), v.max(0)
         wide, high = (41.0, 26.0) if game == "s3" else (46.0, 32.0)
         fit = min(1.12, wide / (x1 - x0), high / (z1 - z0))
@@ -431,7 +421,8 @@ def main(out, which, times):
         for w, h, k in sizes:
             at = (w // 2, h // 2)
             body, _, fallen = paint.sheet([s], looks, game, f"{out}/{name}", times, headings=(0,), cell=(w, h), point=at, scale=k)
-            np.savez_compressed(f"{out}/sign-{name}-{h}.npz", body=body, shadow=fallen, point=at)
+            spots = [(what, at[0] + (x - (x0 + x1) / 2) * fit * k, at[1] - (z - (z0 + z1) / 2) * fit * k, r * fit * k) for what, x, z, r in q.spots]
+            np.savez_compressed(f"{out}/sign-{name}-{h}.npz", body=body, shadow=fallen, point=at, spots=json.dumps(spots))
         print(name, flush=True)
 
 

@@ -4,6 +4,7 @@
 Each becomes one sheet with a palette, a row for each direction and a column for each frame. What a pixel belongs to stands
 in its alpha: 255 the thing, anything else the shadow. Pictures for panels get a black rim; those for The Settlers III lie on
 slate, and their second frame is the pressed button."""
+import json
 import math
 import os
 import sys
@@ -44,7 +45,7 @@ def slate(w, h, seed):
         v = lambda p, q: t[p % 256, q % 256]
         grain += much * ((v(i, j) * (1 - a) + v(i + 1, j) * a) * (1 - b) + (v(i, j + 1) * (1 - a) + v(i + 1, j + 1) * a) * b - .5)
     light = np.clip(.47 + grain * .62 + (r.rand(h, w) - .5) * .30, 0, 1)[..., None]
-    return np.array([28, 44, 60]) * (1 - light) + np.array([122, 144, 172]) * light + (r.rand(h, w, 3) - .5) * 10
+    return np.array([25, 42, 63]) * (1 - light) + np.array([116, 140, 172]) * light + (r.rand(h, w, 3) - .5) * 10
 
 
 def around(solid, reach):
@@ -75,6 +76,103 @@ BEVEL = {
 }
 
 
+def patches(r, h, w, high, wide):
+    """Soft noise from 0 to 1 whose spots are `wide` and `high`."""
+    t = r.rand(h // high + 3, w // wide + 3)
+    y, x = np.mgrid[0:h, 0:w] / np.array([high, wide], float)[:, None, None]
+    i, j = y.astype(int), x.astype(int)
+    a, b = y - i, x - j
+    return (t[i, j] * (1 - a) + t[i + 1, j] * a) * (1 - b) + (t[i, j + 1] * (1 - a) + t[i + 1, j + 1] * a) * b
+
+
+def frame(out, solid, r, pressed):
+    """The rough stone frame of the larger buttons: bright above and at the left, nearly black below and at the right;
+    pushed in it is the other way round. What is shown may reach over its inner lines."""
+    h, w = solid.shape
+    if pressed:
+        out, solid = out[::-1, ::-1], solid[::-1, ::-1]
+    top, left, low = (np.array(q, float) for q in BEVEL[w, h])
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    # no edge is quite straight
+    wave = lambda a, b: (patches(r, h, w, a, b) - .5) * 1.1
+    along, down = wave(2, 7), wave(7, 2)
+
+    def line(table, d, soft):
+        """Colours at the distance d from the edge, and how much of them covers the stone."""
+        n = len(table) - 1
+        k = np.clip(d, 0, n)
+        i = np.minimum(k.astype(int), n - 1)
+        t = (k - i)[..., None]
+        return table[i] * (1 - t) + table[i + 1] * t, np.clip((n + soft - d) / soft, 0, 1)
+
+    a, b = y + along * (y > .5), x + down * (x > .5)
+    (upper, ka), (side, kb) = line(top, a, 1.4), line(left, b, 1.4)
+    t = np.clip((b - a) * .8 + .5, 0, 1)[..., None]
+    lit = upper * t + side * (1 - t)
+    # weathered: green where it is dark, white where it shines
+    rough = patches(r, h, w, 2, 5) * .6 + r.rand(h, w) * .4
+    lit = lit * (.84 + .62 * rough)[..., None] * (1 + (rough[..., None] - .5) * np.array([.24, -.04, .02]))
+    k = np.maximum(ka, kb)
+    k = np.where((k < 1) & solid, 0, k)[..., None]
+    out = out * (1 - k) + lit * k
+    a, b = h - 1 - y + along * (h - 1 - y > .5), w - 1 - x + down * (w - 1 - x > .5)
+    deep, k = line(low, np.minimum(a, b), 1.8)
+    moss = patches(r, h, w, 1, 4) * (np.minimum(a, b) > .8)
+    deep = deep * (.6 + .7 * rough)[..., None] + np.array([6, 26, 18]) * (moss ** 2)[..., None]
+    k = np.where((k < 1) & solid, 0, k)[..., None]
+    out = np.clip(out * (1 - k) + deep * k, 0, 255).astype(np.uint8)
+    return out[::-1, ::-1] if pressed else out
+
+
+# Sparks: their middle, their arms and the tips of these.
+SPARKS = dict(star=((255, 226, 60), (84, 208, 244), (44, 118, 206)), sun=((255, 255, 236), (255, 226, 96), (246, 150, 24)),
+              red2=((255, 226, 210), (255, 70, 82), (176, 20, 40)), green2=((250, 255, 200), (150, 240, 96), (70, 160, 50)))
+
+
+def arrows(rgb, solid, spots):
+    """The golden hands that show what becomes what: light above, dark below, with a brown edge."""
+    rgb, solid = rgb.copy(), solid.copy()
+    h, w = solid.shape
+    y, x = np.mgrid[0:h, 0:w].astype(float)
+    for what, cx, cy, r in spots:
+        if what != "arrow":
+            continue
+        cx, cy = round(cx), round(cy) + (0 if r > 3.4 else .5)
+        u, v = (x - cx) / r, (y - cy) / r
+        inside = lambda u, v: ((u > -1.02) & (u < .02) & (np.abs(v) < .46)) | ((u >= -.02) & (np.abs(v) < 1.12 * (1.02 - u)) & (np.abs(v) < 1.06))
+        m = inside(u, v)
+        step = 1 / r
+        below = m & ~(inside(u, v + step) & inside(u + step, v))
+        above = m & ~inside(u, v - step)
+        c = np.where((v < -.5 * step)[..., None], (255, 238, 150), (246, 176, 74))
+        c = np.where((v > .5 * step)[..., None], (238, 146, 6), c)
+        c = np.where(above[..., None], (255, 226, 140), c)
+        c = np.where(below[..., None], (150, 88, 4), c)
+        rgb[m], solid[m] = c[m], True
+    return rgb, solid
+
+
+def sparks(rgba, spots):
+    """Stars with four points."""
+    h, w = rgba.shape[:2]
+    for what, cx, cy, r in spots:
+        if what == "arrow":
+            continue
+        middle, arm, tip = SPARKS[what]
+        n = int(np.clip(round(r), 1, 4))
+        x, y = round(cx), round(cy)
+        for i in range(n, -1, -1):
+            for dx, dy in ((i, 0), (-i, 0), (0, i), (0, -i)):
+                if 1 <= x + dx < w - 1 and 1 <= y + dy < h - 1:
+                    rgba[y + dy, x + dx] = (*(middle if i == 0 or n > 3 and i == 1 else tip if i == n and n > 1 else arm), 255)
+        if n > 2:
+            for dx in (1, -1):
+                for dy in (1, -1):
+                    if 1 <= x + dx < w - 1 and 1 <= y + dy < h - 1:
+                        rgba[y + dy, x + dx] = (*tip, 255)
+    return rgba
+
+
 def button(thing, solid, seed, pressed, rim=False):
     """The thing let into slate, in a frame that stands out, or is pushed in. `rim`: outlined in black, as ammunition is."""
     h, w = solid.shape
@@ -89,23 +187,18 @@ def button(thing, solid, seed, pressed, rim=False):
         out *= (1 - .86 * deep)[..., None]
         lip = np.where((far > 1.2) & (far < 3), np.clip(-side - .25, 0, 1), 0)[..., None] * .5
         out = out * (1 - lip) + np.array([158, 176, 192]) * lip
+        if min(w, h) >= 24 and w > h:  # a wide, shallow hollow
+            far, side = around(solid, 6)
+            wide = np.clip(1.15 - far * .17, 0, 1) * np.clip(.55 + side * .45, 0, 1)
+            out *= (1 - .34 * wide)[..., None]
+            ring = np.exp(-((far - 5.2) / .9) ** 2) * np.clip(-side * 1.4, 0, 1) * (far < 7)
+            out += (ring * .34 * patches(r, h, w, 3, 3))[..., None] * np.array([170, 184, 206])
     out = np.where(solid[..., None], thing, out)
     if pressed:
         out = out * .66
-    edge = lambda k: [np.s_[k, k:w - k], np.s_[k:h - k, k], np.s_[h - 1 - k, k:w - k], np.s_[k:h - k, w - 1 - k]]
     if (w, h) in BEVEL:
-        top, left, low = (np.array(q, float) for q in BEVEL[w, h])
-        for k in range(len(top)):
-            sides = (low, low, top, left) if pressed else (top, left, low, low)
-            for q, c in zip(edge(k), sides):
-                n = out[q].shape[0]
-                # the light runs along the edge in streaks
-                streak = np.interp(np.arange(n), np.arange(0, n + 6, 6), r.rand(len(np.arange(0, n + 6, 6))))
-                line = c[k] * (.80 + .30 * streak + .12 * r.rand(n))[:, None]
-                # what is shown may reach over the inner lines
-                free = 1.0 if k < 2 else ~solid[q][:, None]
-                out[q] = line * free + out[q] * (1 - free)
-        return np.clip(out, 0, 255).astype(np.uint8)
+        return frame(out, solid, r, pressed)
+    edge = lambda k: [np.s_[k, k:w - k], np.s_[k:h - k, k], np.s_[h - 1 - k, k:w - k], np.s_[k:h - k, w - 1 - k]]
     lit, dark = np.array([164, 188, 198.]), np.array([12, 32, 38.])
     if pressed:
         lit, dark = dark, np.array([140, 164, 176.])
@@ -246,18 +339,19 @@ def main(src):
             if not z:
                 continue
             body = z["body"][0, 0]
-            solid, rgb = body[..., 3] > 0, crisp(body[..., :3], body[..., 3] > 0)
+            spots = json.loads(str(z["spots"])) if "spots" in z else []
+            rgb, solid = arrows(crisp(body[..., :3], body[..., 3] > 0), body[..., 3] > 0, spots)
             dark = np.zeros((1, 1, *solid.shape), bool)
             if px == 34:
                 # at rest it throws a shadow, under the mouse it shines
-                one = np.concatenate([rgb, solid[..., None] * 255], -1).astype(np.uint8)
+                one = sparks(np.concatenate([rgb, solid[..., None] * 255], -1).astype(np.uint8), spots)
                 lit = one.copy()
-                lit[..., :3] = np.clip(rgb * 1.14 + 10, 0, 255)
+                lit[..., :3] = np.clip(one[..., :3] * 1.14 + 10, 0, 255)
                 full, dark = np.array([[one, corners(lit)]]), np.zeros((1, 2, *solid.shape), bool)
                 dark[0, 0, 2:, 2:] = solid[:-2, :-2]
             else:
                 one = button(rgb, solid, 70 + n, False)
-                full = np.concatenate([one, np.full((*one.shape[:-1], 1), 255, np.uint8)], -1)[None, None]
+                full = sparks(np.concatenate([one, np.full((*one.shape[:-1], 1), 255, np.uint8)], -1), spots)[None, None]
             put(f"spell-{key}{px}", f"Spell(Spell::{spell}, {px})", full, dark, 4 if px == 34 else 3, (0, 0), cut=False)
     effects = [(f"fx-{k}", f"Effect(Spell::{v})") for k, v in SPELLS.items()] + [(f"fx-sign-{k}", f"Mark(Spell::{SPELLS[k]})") for k in ("bloodlust", "fear", "unseen")] + [("fx-blow", "Blow"), ("fx-net", "Net"), ("fx-caught", "Caught")]
     for name, what in effects:
