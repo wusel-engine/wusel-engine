@@ -52,7 +52,29 @@ pub enum Difference<'a> {
     Number { game: &'a str, name: &'a str, here: Option<i32>, there: Option<i32> },
 }
 
+/// Before the name of the built-in one: `changed-vanilla`.
+const WORKING: &str = "changed-";
+
+/// The id of what people make of a built-in preset by changing something, until they give it a name:
+/// there is one for each of the three, used again and again.
+pub fn working_id(base: usize) -> String {
+    format!("{WORKING}{}", BUILTIN[base.min(RECOMMENDED)])
+}
+
+/// The built-in preset if the id is one of those.
+pub fn working(id: &str) -> Option<usize> {
+    let base = id.strip_prefix(WORKING)?;
+    BUILTIN.iter().position(|b| *b == base)
+}
+
 static NO_CHANGES: Changes = Changes(BTreeMap::new());
+
+/// Of which built-in one a deleted preset was the changed version: its id is the one it had, a dash
+/// and a number.
+pub fn former(id: &str) -> Option<usize> {
+    let (was, _) = id.rsplit_once('-').filter(|_| working(id).is_none())?;
+    working(was)
+}
 
 impl Preset {
     pub fn builtin(i: usize) -> Preset {
@@ -109,6 +131,15 @@ impl Preset {
         }
     }
 
+    /// The changed numbers of all games by their names, also of games this version does not know.
+    pub fn all_numbers(&self) -> &BTreeMap<String, Changes> {
+        &self.numbers
+    }
+
+    pub fn set_all_numbers(&mut self, all: impl IntoIterator<Item = (String, Changes)>) {
+        self.numbers = all.into_iter().filter(|(_, c)| !c.is_empty()).collect();
+    }
+
     /// The options every player of a match shares, for a match of these games:
     /// what a host sends and the rules begin with.
     pub fn rules(&self, games: &[Game]) -> Vec<(String, i32)> {
@@ -133,6 +164,11 @@ impl Preset {
             }
         }
         all
+    }
+
+    /// The same as the built-in one it was made from.
+    pub fn is_unchanged(&self) -> bool {
+        self.kept == Kept::default() && self.differences(&Preset::builtin(self.base)).is_empty()
     }
 
     /// Is a match of these games the same with the rules of `other`? With a

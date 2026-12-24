@@ -164,6 +164,8 @@ pub struct Home {
     /// The map being read, and descriptions of others.
     workshop: generator::Workshop,
     shelf: library::Shelf,
+    /// Texts of files somebody has dropped on the window.
+    dropped: String,
     shell: shell::Shell,
     /// The match in a frame on the page.
     framed: Option<Framed>,
@@ -365,8 +367,7 @@ impl Home {
     /// What the pages with the options need. (The numbers of buildings and units belong to
     /// a match from its beginning.)
     fn settings() -> World {
-        let (presets, preset) = gather::presets();
-        World {
+        let mut world = World {
             version: online::VERSION.into(),
             rules: gather::rules(),
             language: gather::language(),
@@ -375,31 +376,37 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            presets,
-            preset,
+            everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
+            options_view: gather::options_view(),
             update: gather::update(),
             ..World::default()
-        }
+        };
+        gather::presets(&mut world);
+        world
     }
 
     fn world() -> World {
         let language = gather::language();
-        let mut world = World {
-            power: gather::power(),
-            first: !settings::first_launch_done(),
-            campaigns: gather::campaigns(language),
-            progress: progress(),
-            numbers: gather::numbers(language),
-            generator: generator::world(Default::default()),
-            last: None,
-            saves: gather::saves(&[]),
-            replays: gather::replays(),
-            minds: minds::all(),
-            recent: bench::recent(),
-            extra: crate::platform::get().main_button(),
-            setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
-            ..Self::settings()
-        };
+        // (somebody may have thousands of presets: nothing else waits for them)
+        let mut world = std::thread::scope(|s| {
+            let settings = s.spawn(Self::settings);
+            World {
+                power: gather::power(),
+                first: !settings::first_launch_done(),
+                campaigns: gather::campaigns(language),
+                progress: progress(),
+                numbers: gather::numbers(language),
+                generator: generator::world(Default::default()),
+                last: None,
+                saves: gather::saves(&[]),
+                replays: gather::replays(),
+                minds: minds::all(),
+                recent: bench::recent(),
+                extra: crate::platform::get().main_button(),
+                setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                ..settings.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+            }
+        });
         world.last = gather::last(&world.saves);
         gather::previews(&mut world);
         world.online.account = gather::account();
@@ -454,6 +461,7 @@ impl Home {
             mission: None,
             workshop: Default::default(),
             shelf: library::Shelf::open(),
+            dropped: String::new(),
             shell: shell::Shell::new(gpu.clone(), format),
             framed: None,
             minds: None,
@@ -881,6 +889,7 @@ impl Home {
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
+        self.look_dropped();
         self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();

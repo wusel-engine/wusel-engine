@@ -41,6 +41,8 @@ pub struct Options {
     /// A button there for the statistics of the program, and the numbers of the curve of
     /// what was made below the pointer.
     pub statistics: bool,
+    /// How large the pointer is, in percent.
+    pub pointer_size: i32,
 }
 
 impl Options {
@@ -63,6 +65,7 @@ impl Options {
             all_settings: false,
             touch_settings: false,
             statistics: false,
+            pointer_size: 100,
         }
     }
 

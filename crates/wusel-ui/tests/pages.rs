@@ -21,7 +21,7 @@ use wusel_input::{
     key::Key,
 };
 use wusel_ui::{
-    node::{Id, Len, column, id, label},
+    node::{Id, Len, column, id, label, rich, scroll},
     screen::Screen,
     ui::{Event, Grip, Place, What},
 };
@@ -118,6 +118,25 @@ fn a_page_as_high_as_the_window_can_be_a_sheet() {
             d.wait(0.5);
             assert_eq!(d.ui.rect(id("all of it")).is_some(), moves, "{name}: {extra} higher than the window");
             d.ui.close("high");
+            d.wait(0.5);
+        }
+    }
+}
+
+/// A text in a place with room for more begins at its upper edge, whether it has one line or many.
+#[test]
+fn a_short_text_begins_at_the_top() {
+    for name in SKINS {
+        let mut d = Desk::new(name, "en", HD);
+        d.show(KINDS[0]);
+        for text in ["Vanilla", "Vanilla\n\nand more"] {
+            let page = column(vec![scroll("words", rich(text)).height(Len::Units(400.0))]).width(Len::Units(500.0));
+            d.ui.open_sheet("words of a sheet", page, None, Place::Center);
+            d.wait(0.5);
+            let all = d.ui.rect(id("words")).unwrap();
+            let it = d.ui.texts().iter().find(|t| t.text.starts_with("Vanilla")).unwrap().at;
+            assert!(it.y >= all.y - 1.0 && it.y < all.y + 40.0, "{name}: {it:?} in {all:?}");
+            d.ui.close("words of a sheet");
             d.wait(0.5);
         }
     }
@@ -263,6 +282,30 @@ fn settings_change_with_every_device() {
     d.key(Key::Escape);
     d.wait(1.0);
     assert_eq!(d.ui.page(), id("start"));
+}
+
+/// A choice with so much behind it that its name opens a list: the arrows still go through a few,
+/// and a skin that would show all of them side by side shows one.
+#[test]
+fn a_name_that_opens_something() {
+    for skin in SKINS {
+        let mut d = Desk::new(skin, "en", HD);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.app.opens = true;
+        d.show("options");
+        let pressed = [(0, id("preset"), What::Press)];
+        let r = d.ui.rect(id("preset")).unwrap();
+        let (x, y) = r.center();
+        assert_eq!(did(&d.click(x, y)), pressed, "{skin}");
+        assert_eq!(d.app.preset, 2);
+        assert_eq!(did(&d.push(1, B::West)), pressed, "{skin}");
+        d.ui.focus(0, "preset", 0);
+        assert_eq!(did(&d.push(1, B::Left)), [(0, id("preset"), What::Choose(1))], "{skin}");
+        assert_eq!(did(&d.push(1, B::South)), pressed, "{skin}");
+        assert_eq!(d.app.preset, 1);
+        let problems = d.ui.problems();
+        assert!(problems.is_empty(), "{skin}: {problems:?}");
+    }
 }
 
 #[test]
@@ -432,6 +475,26 @@ fn a_long_list() {
     d.input.devices.window(wusel_input::device::MOUSE, wusel_input::device::EventKind::Wheel { dx: 0.0, dy: -3.0 });
     d.wait(1.0);
     assert!(!d.ui.texts().iter().any(|t| &*t.text == "Amazon campaign 1"));
+}
+
+/// Whoever searches on a sheet over the page sees what is found from its beginning, although they were
+/// far down in the list before; whoever is in the list itself stays there.
+#[test]
+fn what_is_found_begins_at_the_top() {
+    let mut d = Desk::new("night", "en", HD);
+    d.show("maps");
+    d.ui.focus(0, "map list", 0);
+    d.key(Key::End);
+    let first = |d: &Desk| d.ui.texts().iter().any(|t| &*t.text == "Amazon campaign 1");
+    d.ui.to_top();
+    d.wait(1.0);
+    assert!(!first(&d));
+    d.ui.open_sheet("searching", column(vec![label("Search")]).width(Len::Units(300.0)), None, Place::Center);
+    d.wait(0.5);
+    d.ui.to_top();
+    d.ui.close("searching");
+    d.wait(1.0);
+    assert!(first(&d));
 }
 
 #[test]

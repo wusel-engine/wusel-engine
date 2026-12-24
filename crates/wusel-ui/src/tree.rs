@@ -504,10 +504,10 @@ impl Lay<'_> {
         if !matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) {
             return false;
         }
-        // controls may be narrower than they like
+        // controls may be narrower than they like (and a finger may need more than something likes)
         let kids = self.kids(i);
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
-        let of = |s: &mut Self, k: usize| if is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k) };
+        let of = |s: &mut Self, k: usize| if is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
         kids.into_iter().map(|k| of(self, k)).sum::<f32>() + gaps > w + 0.5
     }
 
@@ -793,7 +793,9 @@ impl Lay<'_> {
                     }
                 }
                 self.t.items[i].size = (w, h);
-                self.place(k, Rect::new(inner.x, inner.y, w, h.max(if across { 0.0 } else { inner.h })));
+                // (a short text begins where a long one does)
+                let own = across || matches!(self.t.items[k].node.kind, Kind::Text(_));
+                self.place(k, Rect::new(inner.x, inner.y, w, h.max(if own { 0.0 } else { inner.h })));
             }
             Kind::Rows(r) => {
                 let strip = if r.letters.len() > 1 { self.m.finger.max(self.m.px(48.0)) } else { 0.0 };
