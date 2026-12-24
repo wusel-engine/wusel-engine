@@ -148,7 +148,7 @@ fn memory() {
 /// Every page opens and draws, on a desk and in a small view.
 #[test]
 fn all_pages() {
-    let state = settlement(12, 0);
+    let state = settlement(20, 0);
     use Page::*;
     let mut pages: Vec<Page> = Page::TABS.iter().flatten().copied().collect();
     pages.extend([Selected, Crush, Message, Players, System, Quit, Saves, Settings, Letters, Map, End]);

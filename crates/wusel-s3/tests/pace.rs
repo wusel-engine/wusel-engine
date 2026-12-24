@@ -87,12 +87,24 @@ fn first_production() {
         (BuildingKind::Forester, (28, 13)),
         (BuildingKind::Sawmill, (10, 11)),
     ] {
-        build(&mut s, kind, offset);
+        let at = build(&mut s, kind, offset);
+        let from = s.players[0].start;
+        eprintln!("{kind:?} at {},{} from the tower", at.x - from.x, at.y - from.y);
     }
     let mut finished = 0.0;
+    let mut level = Vec::new();
     for minute in 1..=12 {
         for _ in 0..60 * 40 {
             s.step();
+            for b in s.buildings.iter().filter(|b| b.player == 0) {
+                let step = (b.kind, b.phase);
+                if matches!(b.phase, Phase::Bricklaying | Phase::Finished) && !level.contains(&step) {
+                    level.push(step);
+                    let count = |kind| s.movables.iter().filter(|m| m.kind == kind && m.player == 0).count();
+                    let (diggers, layers) = (count(MovableKind::Digger), count(MovableKind::Bricklayer));
+                    eprintln!("{:.0} s: {step:?}, {diggers} diggers, {layers} bricklayers", time(&s));
+                }
+            }
             if finished == 0.0 && s.buildings.iter().filter(|b| b.player == 0).all(|b| b.is_finished()) {
                 finished = time(&s);
             }
