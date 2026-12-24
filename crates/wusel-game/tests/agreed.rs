@@ -71,11 +71,13 @@ fn spawn(g: &mut Game, player: u8, stype: u16, at: Pos) -> Id {
     id
 }
 
-/// An open cell near `p` in `p`'s sector.
+/// An open cell near `p` where people can walk to from around `p`, with as much room as there is.
 fn open_cell(g: &Game, p: Pos) -> Pos {
-    let sector = g.tiling().sector(&g.world, p);
-    let open = |c: Pos| near(c, 3).all(|n| g.world.free(n) && g.world.flags[g.world.idx(n)] & 0x0A == 0);
-    near(p, 30).find(|&c| g.world.inside(c) && g.tiling().sector(&g.world, c) == sector && open(c)).expect("open cell")
+    let sector = near(p, 12).filter(|&c| g.world.inside(c) && g.world.free(c)).map(|c| g.tiling().sector(&g.world, c)).find(|&s| s != 0);
+    let is_free = |n: Pos| g.world.inside(n) && g.world.free(n) && g.world.flags[g.world.idx(n)] & 0x0A == 0;
+    let open = |c: Pos, room: usize| near(c, room).all(is_free);
+    let find = |room| near(p, 40).find(|&c| open(c, room) && Some(g.tiling().sector(&g.world, c)) == sector);
+    [3, 2, 1].into_iter().find_map(find).expect("open cell")
 }
 
 fn clear_units_near(g: &mut Game, p: Pos, r: i32) {
@@ -194,7 +196,8 @@ fn a_new_tower_leaves_enemies_their_land() {
         }
         let count = |g: &Game| near(at, 25).filter(|&c| g.world.inside(c) && g.world.owner_at(c) == 2).count();
         let before = count(&g);
-        let id = g.place_finished_building(1, 47, at)?;
+        let id = g.place_finished_building(1, 47, at).expect("a tower");
+        assert!(g.ensure_tower(id), "it is a tower");
         g.add_soldier_to_start_tower(id, SWORDSMAN);
         run(&mut g, 60);
         Some((before, count(&g)))
@@ -203,6 +206,7 @@ fn a_new_tower_leaves_enemies_their_land() {
     let (then, war) = owners(0).unwrap();
     eprintln!("land of the enemy near a new tower: {before} → {after} in peace, {then} → {war} at war");
     assert_eq!(before, after);
+    assert!(war < then, "at war it takes some");
 }
 
 #[test]
@@ -283,16 +287,20 @@ fn thieves_and_saboteurs_have_no_work() {
         // (nobody chases them away)
         clear_units_near(&mut g, at, 60);
         let field = open_cell(&g, at.offset(0, 8));
+        // everything around is theirs, with the goods that lie there
+        for c in near(at, 40).filter(|&c| g.world.inside(c)) {
+            let i = g.world.idx(c);
+            g.world.owner[i] = 2;
+        }
         g.create_pile(open_cell(&g, field.offset(4, 0)), 1, 8, PileRole::Anywhere, 0);
-        let goods = |g: &Game| -> u32 { g.entities.iter().filter(|e| e.alive && g.world.owner_at(e.pos) == 2).map(|e| if let Kind::Pile(p) = &e.kind { u32::from(p.amount) } else { 0 }).sum() };
         let thieves: Vec<Id> = (0..4).map(|_| spawn(&mut g, 1, 48, field)).collect();
         let others: Vec<Id> = (0..4).map(|_| spawn(&mut g, 1, 46, field)).collect();
-        let (before, there) = (health(&g), goods(&g));
+        let before = health(&g);
         g.step(&[(1, Command::MoveSpecialists { player: 1, ids: thieves.clone(), to: field }), (1, Command::MoveSpecialists { player: 1, ids: others, to: at })]);
         let (mut stolen, mut broken) = (false, false);
         for _ in 0..1600 {
             g.step(&[]);
-            stolen |= goods(&g) < there || thieves.iter().any(|&t| g.entities.settler(t).is_some_and(|s| s.carrying != 0));
+            stolen |= thieves.iter().any(|&t| g.entities.settler(t).is_some_and(|s| s.carrying != 0));
             broken |= hurt(&before, &g, &[house]);
         }
         Some((stolen, broken))
@@ -301,6 +309,7 @@ fn thieves_and_saboteurs_have_no_work() {
     assert_eq!(peace, (false, false));
     let war = work(Agreed::default()).unwrap();
     eprintln!("without peace: stolen {}, broken {}", war.0, war.1);
+    assert!(war.0, "at war they steal");
 }
 
 /// Saved and loaded in the middle, everything goes on as it would have.
@@ -402,17 +411,21 @@ fn everybody_stays_on_their_side() {
     let id = spawn(&mut g, 1, SWORDSMAN, home);
     let go = |to: Pos| Command::MoveUnits { player: 1, ids: vec![id], to, flags: 0 };
     let from = pos(&g, id);
-    g.step(&[(1, go(away))]);
-    run(&mut g, 400);
-    assert!(pos(&g, id).dist(from) < 12, "the order does not count");
+    // (as if nobody had said anything)
+    let mut quiet = g.clone();
+    g.step(&[(1, go(away)), (1, Command::Build { player: 1, btype: 47, at: away })]);
+    quiet.step(&[]);
+    assert_eq!(g.state_hash(), quiet.state_hash(), "the orders do not count");
     // on his own side he goes where he is sent
     let there = near(home, 30).find(|&c| c.dist(home) > 20 && !g.beyond_axis(1, c) && g.world.free(c) && g.tiling().sector(&g.world, c) == g.tiling().sector(&g.world, from)).unwrap();
     g.step(&[(1, go(there))]);
-    assert!(until(&mut g, 1500, |g| pos(g, id).dist(there) < 4));
+    assert!(until(&mut g, 1500, |g| pos(g, id).dist(there) < 4), "from {from:?} to {there:?}, now {:?}", pos(&g, id));
     while g.peace() {
         g.step(&[]);
     }
     assert!(!g.beyond_axis(1, away));
+    let id = spawn(&mut g, 1, SWORDSMAN, there);
+    let go = |to: Pos| Command::MoveUnits { player: 1, ids: vec![id], to, flags: 0 };
     let far = pos(&g, id).dist(away);
     g.step(&[(1, go(away))]);
     assert!(until(&mut g, 1500, |g| g.entities.get(id).is_none_or(|e| !e.alive || e.pos.dist(away) + 10 < far)));
@@ -457,10 +470,10 @@ fn mined(mines: u8, ore: u8) -> Option<(u32, u32, u32)> {
 
 #[test]
 fn mines_that_never_fail_or_never_end() {
-    let Some((shifts, found, used)) = mined(0, 1) else { return };
-    let (s1, f1, u1) = mined(1, 1).unwrap();
-    let (s2, f2, u2) = mined(2, 1).unwrap();
-    let (s3, f3, u3) = mined(3, 1).unwrap();
+    let Some((shifts, found, used)) = mined(0, 3) else { return };
+    let (s1, f1, u1) = mined(1, 3).unwrap();
+    let (s2, f2, u2) = mined(2, 3).unwrap();
+    let (s3, f3, u3) = mined(3, 3).unwrap();
     eprintln!("shifts, finds, ore used: original {shifts} {found} {used}; surely {s1} {f1} {u1}; endless {s2} {f2} {u2}; both {s3} {f3} {u3}");
     assert!(shifts > 10 && found < shifts, "poor ore fails sometimes");
     assert!(f1 == s1 && u1 > 0);
