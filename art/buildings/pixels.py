@@ -664,20 +664,20 @@ class Canvas:
                 rgb[y, x] = swap[c]
         F = self.model.faces
         for (x, y), p in self.info.items():
-            if not self.solid[y, x] or self.what[y, x] in ("stamp", "bush", "fire", "glow", "water", "gravel", "ashes"):
+            if not self.solid[y, x] or self.what[y, x] in ("stamp", "bush", "fire", "glow", "water", "gravel", "ashes", "molten", "brew", "mash"):
                 continue
             mat, nz = F[p.n][1], self.normals[p.n][2]
             lit = p.tone > .55
             if mat == "turf" and p.Z > 16 + soft(p.x, p.y, 3, 2, 5) * 3:
                 continue        # warm
-            if nz > .35 and mat != "black":
+            if nz > .35 and mat not in ("black", "soot"):
                 patch = soft(p.x + p.y, p.y - p.x * .4, 9, 6, 77 + p.seed) + (dice(p.x, p.y, 1) - .5) * .06
                 bare = patch > .58 and mat in ROOFS and p.up > 1 and p.down > 0
                 if bare:
                     continue
                 n = soft(p.x, p.y, 3, 2, 70)
                 rgb[y, x] = pick(SNOW, (5.4 if lit else 1.6) + n * 2.6 + (p.up < 1 and 1))
-            elif nz > .3 and dice(p.x, p.y, 6) > .35:
+            elif nz > .3 and mat != "soot" and dice(p.x, p.y, 6) > .35:
                 rgb[y, x] = pick(SNOW, 5 + 2 * dice(p.x, p.y))
         # icicles and drifts on ledges
         for x in range(self.w):

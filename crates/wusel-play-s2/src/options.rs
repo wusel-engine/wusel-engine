@@ -7,21 +7,11 @@ pub use crate::aid::Military;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s2::words::Language;
+use wusel_formats_s2::content::Nation;
 use wusel_looks::guise::Guise;
+pub use wusel_looks::wardrobe::Style;
+use wusel_looks::wardrobe::Choice;
 use wusel_view_s2::look::Group;
-
-/// Whose pictures are drawn. Without the files of that game, or where it has nothing that fits,
-/// the match's own game answers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Style {
-    /// Those of the match's own game.
-    #[default]
-    Original,
-    SettlersFour,
-    SettlersThree,
-    /// For matches of Settlers I.
-    SettlersTwo,
-}
 
 /// When the places are marked where something can be built. The key and the button for it always
 /// work; this is what holds until they are used.
@@ -174,6 +164,13 @@ impl Options {
     /// All pictures in one style.
     pub fn with_style(self, style: Style) -> Self {
         Self { styles: [style; Group::ALL.len()], ..self }
+    }
+
+    /// `first`: in a match of Settlers I, all of whose people are of one nation.
+    pub(crate) fn looks(&self, first: bool) -> Choice {
+        let choice = |n: Nation| if first { self.first } else { self.guises[n as usize] };
+        let guises = Nation::ALL.into_iter().filter_map(|n| Some((n.into(), choice(n)?))).collect();
+        Choice { styles: self.styles, guises }
     }
 }
 

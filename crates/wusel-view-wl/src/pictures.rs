@@ -210,12 +210,12 @@ pub struct Picture {
 }
 
 /// Cut to what is visible.
-struct Frame {
-    width: u32,
-    height: u32,
-    offset: [f32; 2],
-    rgba: Vec<u8>,
-    mask: Vec<u8>,
+pub(crate) struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub offset: [f32; 2],
+    pub rgba: Vec<u8>,
+    pub mask: Vec<u8>,
 }
 
 struct Loaded {
@@ -406,9 +406,16 @@ pub fn still(files: &Files, index: &Index, animation: u32, player: u8) -> Option
 }
 
 fn read(files: &Files, index: &Index, animation: u32, wanted: Scale) -> Option<Loaded> {
-    let a = &index.animations[animation as usize];
-    let scale = Scale::best(&scales(files, a), wanted.factor())?;
-    let mut s = match sprites(files, a, scale) {
+    let scale = Scale::best(&scales(files, &index.animations[animation as usize]), wanted.factor())?;
+    let s = sheet(files, index, animation, scale)?;
+    let frames: Vec<Frame> = (0..s.frames.len()).map(|n| cut(&s, n)).collect();
+    let bytes = frames.iter().map(|f| f.rgba.len() + f.mask.len()).sum();
+    Some(Loaded { scale, height: s.height as f32, top: -s.hotspot.1, frames, used: 0, bytes })
+}
+
+/// All frames of an animation in a scale that it has.
+pub(crate) fn sheet(files: &Files, index: &Index, animation: u32, scale: Scale) -> Option<Sprites> {
+    let mut s = match sprites(files, &index.animations[animation as usize], scale) {
         Ok(s) => s,
         Err(e) => {
             log::warn!("picture: {e}");
@@ -423,12 +430,10 @@ fn read(files: &Files, index: &Index, animation: u32, wanted: Scale) -> Option<L
             _ => (w / 2.0, h / 2.0),
         };
     }
-    let frames: Vec<Frame> = (0..s.frames.len()).map(|n| cut(&s, n)).collect();
-    let bytes = frames.iter().map(|f| f.rgba.len() + f.mask.len()).sum();
-    Some(Loaded { scale, height: s.height as f32, top: -s.hotspot.1, frames, used: 0, bytes })
+    Some(s)
 }
 
-fn cut(s: &Sprites, n: usize) -> Frame {
+pub(crate) fn cut(s: &Sprites, n: usize) -> Frame {
     let p = &s.frames[n];
     let (w, h) = (p.width as usize, p.height as usize);
     let seen = |x: usize, y: usize| p.rgba[(y * w + x) * 4 + 3] > 0;

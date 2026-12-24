@@ -26,8 +26,34 @@ BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind i
 BUILDINGS += [("viking4-ammo", "AmmoMaker", "S4Vikings"), ("roman4-vines", "DrinkFarm", "S4Romans")]
 BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in (("head", "Headquarters"), ("guard", "GuardHut"), ("cata", "Catapult"))
               for tribe in ("roman", "viking", "mayan", "trojan")]
+# What Widelands' Barbarians need, for the Vikings of The Settlers II (viking2.py).
+VIKING2 = dict(charcoal="Charburner", reedyard="ReedYard", limekiln="LimeKiln", tavern="Tavern", inn="Inn", biginn="BigInn", barracks="Barracks",
+               scouthut="ScoutHouse", deepmine="DeepMine", battlearena="Arena", trainingcamp="TrainingCamp", helmsmithy="ArmorSmithy", warmill="WarMill",
+               microbrewery="SecondBrewery", weavingmill="WeavingMill", gamekeeper="Gamekeeper", ferryyard="FerryYard", market="Market", citadel="Citadel")
+BUILDINGS += [(name, kind, "S2Vikings") for name, kind in VIKING2.items()]
+# What its Empire needs, for the Romans (empire2.py).
+EMPIRE2 = dict(etavern="Tavern", einn="Inn", eweaving="WeavingMill", emason="Stonemason", ewinery="Winery", esheep="SheepFarm", emarket="Market",
+               eferry="FerryYard", ebarracks="Barracks", earena="Arena", ecolosseum="Colosseum", etraining="TrainingCamp", edeepmine="DeepMine",
+               earmor="ArmorSmithy", escout="ScoutHouse", evineyard="Vineyard", eoutpost="Outpost", ebarrier="Barrier", ecastle="Citadel")
+BUILDINGS += [(name, kind, "S2Romans") for name, kind in EMPIRE2.items()]
+# What its Amazons need, for the Nubians (amazon2.py).
+AMAZON2 = dict(acharcoal="Charburner", agarden="GardeningCentre", atraining="TrainingCamp", agathering="Arena", atailor="Tailor", arope="WeavingMill",
+               afortress="Citadel", amarket="Market", ainitiation="Barracks", acocoa="DrinkFarm", ascout="ScoutHouse", acassava="SecondCrop",
+               asmoke="Smokery", aliana="LianaCutter", araretrees="RareTrees", ararecut="RareTreeCutter", aferry="FerryYard", akeeper="Gamekeeper",
+               acook="Cook", achocolate="SecondBrewery", afurnace="GoldSmelter", astone="StoneWorkshop", aobserve="HighTower", asentry="Sentry")
+BUILDINGS += [(name, kind, "S2Nubians") for name, kind in AMAZON2.items()]
+# What its Atlanteans need, for the Japanese (atlantean2.py).
+ATLANTEAN2 = dict(jcharcoal="Charburner", jmarket="Market", jbarracks="Barracks", jblackroot="SecondCrop", jferry="FerryYard", jfish="FishBreeder",
+                  jgold="GoldSpinner", jscout="ScoutHouse", jsmoke="Smokery", jspider="SpiderFarm", jweaving="WeavingMill", jarmor="ArmorSmithy",
+                  jlabyrinth="TrainingCamp", jdungeon="Arena", jguard="Outpost", jtower="HighTower")
+BUILDINGS += [(name, kind, "S2Japanese") for name, kind in ATLANTEAN2.items()]
+# What its Frisians need, for the Vikings again, with walls of brick (frisian2.py).
+FRISIAN2 = dict(foutpost="Outpost", fclaypit="ClayPit", fsmoke="Smokery", fbees="Beekeeper", fcoal="CoalBurner", fsewing="SewingRoom", faqua="FishBreeder",
+                fberry="BerryFarm", fcollector="Collector", fdiker="Diker", fhoney="SecondBakery", frecycling="RecyclingCentre", ftailor="Tailor",
+                ftower="HighTower", fwoodtower="Sentry")
+BUILDINGS += [(name, kind, "S2Vikings") for name, kind in FRISIAN2.items()]
 KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine", "GemsMine", "AmmoMaker", "DrinkFarm", "Storehouse", "SulfurMine"]
-FOLDER = dict(S2Romans="s2-romans", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
+FOLDER = dict(S2Romans="s2-romans", S2Vikings="s2-vikings", S2Nubians="s2-nubians", S2Japanese="s2-japanese", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
               S4Romans="s4-romans", S4Vikings="s4-vikings", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
 PEOPLES = dict(roman="S3Romans", egyptian="S3Egyptians", asian="S3Asians", amazon="S3Amazons")
 BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker", "S3Egyptians"), ("ammo_amazon", "AmmoMaker", "S3Amazons"),
@@ -36,9 +62,17 @@ BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker
 BUILDINGS += [("gems_roman", "GemsMine", "S3Romans"), ("gems_asian", "GemsMine", "S3Asians"), ("lab_roman", "Laboratory", "S3Romans"),
               ("lab_egypt", "Laboratory", "S3Egyptians"), ("lab_asian", "Laboratory", "S3Asians"), ("hunter_asian", "Hunter", "S3Asians")]
 BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
-KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"]
+KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"] + [k for k in VIKING2.values() if k != "Charburner"]
+KINDS += ["Vineyard", "Winery", "SheepFarm", "Stonemason", "Colosseum", "Outpost", "Barrier"]
+KINDS += ["GardeningCentre", "Tailor", "SecondCrop", "Smokery", "LianaCutter", "RareTrees", "RareTreeCutter"]
+KINDS += ["FishBreeder", "SpiderFarm", "GoldSpinner"]
+KINDS += ["ClayPit", "Beekeeper", "CoalBurner", "SewingRoom", "BerryFarm", "Collector", "Diker", "SecondBakery", "RecyclingCentre", "HighTower", "Sentry"]
+KINDS += ["Cook", "GoldSmelter", "StoneWorkshop"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
+# What lies on the land, with the number of stages, in the order of `land::Thing` (land2.py).
+LAND = dict(blackroot=5, cassava=5, cocoa=4, pond=3, dike=1, blueberry=4, currantblack=4, currantred=4, hackberry=4, juniper=4, raspberry=4,
+            seabuckthorn=4, stinktree=4, strawberry=4)
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
 
 PLACES = ["door", "takes", "gives", "works"]        # of a ground plan
@@ -192,7 +226,7 @@ def cut4(src, name):
 def take(src, name, kind, manner):
     folder = f"{CRATE}/pictures/{FOLDER[manner]}"
     os.makedirs(folder, exist_ok=True)
-    if manner == "S2Romans":
+    if manner.startswith("S2"):
         with open(f"{src}/{name}.json") as f:
             about = json.load(f)
         pictures = {what: Image.open(f"{src}/{name}-{what}.png") for what in ORDER if what in about}
@@ -221,6 +255,27 @@ def fields(src):
     with open(f"{folder}/fields.json", "w") as f:
         json.dump(about, f)
         f.write("\n")
+
+
+def land(src):
+    """Plants, ponds and dikes on the land, and the table of them."""
+    folder, about = f"{CRATE}/pictures/land", {}
+    os.makedirs(folder, exist_ok=True)
+    for name in [f"{thing}{stage}" for thing, stages in LAND.items() for stage in range(stages)]:
+        with open(f"{src}/{name}.json") as f:
+            about[name] = json.load(f)
+        for what in ("", "-shadow"):
+            im, extra = small(Image.open(f"{src}/{name}{what}.png"))
+            im.save(f"{folder}/{name}{what}.png", optimize=True, **extra)
+    # (a table for each thing: a constant must not borrow what is decoded later)
+    tables = "".join(f"#[rustfmt::skip]\nstatic {thing.upper()}: [Picture; {2 * stages}] = [\n" + "".join(
+        f"    Picture::new(include_bytes!(\"../pictures/land/{thing}{stage}{what}.png\"), "
+        f"[{', '.join(map(str, about[f'{thing}{stage}'][key]))}], {str(bool(what)).lower()}),\n"
+        for stage in range(stages) for what, key in (("", "plant"), ("-shadow", "shadow"))) + "];\n\n" for thing, stages in LAND.items())
+    rows = "".join(f"    &{thing.upper()},\n" for thing in LAND)
+    with open(f"{CRATE}/src/land_table.rs", "w") as f:
+        f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\nuse crate::Picture;\n\n"
+                f"{tables}/// For each thing its stages, each with its shadow.\npub static LAND: [&[Picture]; {len(LAND)}] = [\n{rows}];\n")
 
 
 def rust(kind):
@@ -274,4 +329,7 @@ if __name__ == "__main__":
     if src != "-" and (names and "fields" in names or not names and glob.glob(f"{src}/field-*-ripe.png")):
         fields(src)
         print("fields")
+    if src != "-" and (names and "land" in names or not names and os.path.exists(f"{src}/blackroot0.png")):
+        land(src)
+        print("land")
     table()

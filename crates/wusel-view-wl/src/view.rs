@@ -42,6 +42,10 @@ pub struct View {
     window: Window,
     /// What was drawn, for the pointer: pixels of the screen, node or thing.
     drawn: Vec<([f32; 4], Id)>,
+    files: Arc<Files>,
+    format: wgpu::TextureFormat,
+    /// The kinds of ground there are pictures of.
+    known: Vec<bool>,
     /// Pictures that are not there yet are waited for.
     pub patient: bool,
 }
@@ -61,15 +65,32 @@ impl View {
         let pipeline = SpritePipeline::new(&gpu.device, format, &atlas);
         Ok(View {
             ground,
-            pictures: Pictures::new(files, index),
+            pictures: Pictures::new(files.clone(), index),
             atlas,
             pipeline,
             batch: Batch::default(),
             white,
             window: Window { x: 0, y: 0, columns: 1, rows: 1 },
             drawn: Vec::new(),
+            files,
+            format,
+            known: used.to_vec(),
             patient: false,
         })
+    }
+
+    /// After the land has changed: a map's script can bring a kind of ground that was nowhere
+    /// before, and its pictures are read now.
+    pub fn land_changed(&mut self, gpu: &Gpu, state: &State) -> Result<()> {
+        let ground = &state.ground;
+        if ground.size.points().all(|p| ground[p].terrains.iter().all(|t| self.known[usize::from(*t)])) {
+            return Ok(());
+        }
+        // (what is not there any more may come back)
+        let known: Vec<bool> = terrains(state).iter().zip(&self.known).map(|(a, b)| *a || *b).collect();
+        self.ground = Ground::new(gpu, self.format, &self.files, &state.data, &known)?;
+        self.known = known;
+        Ok(())
     }
 
     pub fn index(&self) -> Arc<Index> {
@@ -134,6 +155,16 @@ impl View {
     pub fn paint(&self, pass: &mut wgpu::RenderPass) {
         self.ground.draw(pass, self.window);
         self.pipeline.draw(pass, &self.atlas, &self.batch);
+    }
+
+    /// Only the land: another view draws what stands on it.
+    pub fn paint_ground(&self, pass: &mut wgpu::RenderPass) {
+        self.ground.draw(pass, self.window);
+    }
+
+    /// Whether pictures for the last [`Self::prepare`] are still to come.
+    pub fn is_waiting(&self) -> bool {
+        self.pictures.waiting()
     }
 
     /// The whole picture at once.

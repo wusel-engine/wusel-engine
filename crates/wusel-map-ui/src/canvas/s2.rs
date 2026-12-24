@@ -69,14 +69,7 @@ impl S2 {
     }
 
     fn with(format: wgpu::TextureFormat, game: Game, landscape: Landscape, looks: Looks) -> S2 {
-        let scene = Scene {
-            land: Land::new(landscape, 2, 2, 0),
-            players: Vec::new(),
-            things: Vec::new(),
-            shots: Vec::new(),
-            marks: Vec::new(),
-            time: 0,
-        };
+        let scene = Scene::new(Land::new(landscape, 2, 2, 0), Vec::new());
         S2 { format, game, looks: Some(looks), view: None, scene, nature: Vec::new(), animals: Vec::new(), rows: None }
     }
 
