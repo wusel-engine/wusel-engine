@@ -4,7 +4,7 @@
 use crate::landscape::{point_pos, TILE_W};
 use crate::sprite::{Atlas, SpriteRef};
 use wusel_formats::defines::{self, MAP_OBJECT_ANIMATION_JOBS, MAP_OBJECT_TYPES};
-use wusel_formats::gfx::GfxFile;
+use wusel_formats::gfx::{GfxFile, is_player_colored};
 use std::collections::HashMap;
 
 pub(crate) const OBJECTS_SET: u32 = 5;
@@ -100,6 +100,8 @@ impl SpriteCache {
                 return Some(s);
             }
         }
+        // (one picture for all players where it has nothing of their colour)
+        let player = if is_player_colored(gfx.number) { player } else { 0 };
         let key = (gfx.number, image, player);
         if let Some(s) = self.map.get(&key) {
             return Some(*s);
