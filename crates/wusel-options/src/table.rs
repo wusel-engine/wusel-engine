@@ -229,7 +229,17 @@ pub const OPTIONS: &[Opt] = &[
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
-    local("more_keys", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
+    local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    // (the two originals have exchanged the keys for patrol and march)
+    local(
+        "order_keys",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[ORIGINAL, ("s3", "opt-order-keys-s3"), ("s4", "opt-order-keys-s4")]),
+        [0, 0, 1],
+    ),
+    local("order_ring", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("order_routes", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),

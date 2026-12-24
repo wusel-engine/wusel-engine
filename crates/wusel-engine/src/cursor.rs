@@ -8,6 +8,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{CustomCursor, Window};
 
 use crate::scene::Scene;
+use crate::scene::hand::Mods;
 
 /// Group-cursor resource ids.
 pub mod res {
@@ -132,15 +133,14 @@ pub fn choose(scene: &Scene, input: Input) -> u16 {
     if ui.patrol_pending() {
         return PATROL;
     }
-    // Ctrl+Shift counts as Alt
-    let alt = input.alt || (input.ctrl && input.shift);
+    let held = crate::scene::ring::meaning(Mods::new(input.shift, input.ctrl, input.alt));
     let g = scene.game();
     let Some(first) = scene.mil.selected.first().and_then(|&id| g.entities.get(id)) else {
         return ARROW;
     };
     match &first.kind {
         Kind::Vehicle(v) => {
-            if alt {
+            if held.alt {
                 MOVE
             } else if v.vtype == wusel_game::vehicle::vt::CART {
                 CART
@@ -160,10 +160,10 @@ pub fn choose(scene: &Scene, input: Input) -> u16 {
                 _ => None,
             };
             match special {
-                _ if alt => MOVE,
+                _ if held.alt => MOVE,
                 Some(c) => c,
-                None if input.shift => SPLIT,
-                None if input.ctrl => PATROL,
+                None if held.shift => SPLIT,
+                None if held.ctrl => PATROL,
                 None => SWORD,
             }
         }

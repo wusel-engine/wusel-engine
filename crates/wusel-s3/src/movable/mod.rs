@@ -158,6 +158,11 @@ impl Movable {
         self.path.as_ref()?.target()
     }
 
+    /// Where the player has sent it, one place after the other.
+    pub fn way(&self) -> Option<units::Way> {
+        units::way(self)
+    }
+
     /// Stands around and neither goes anywhere nor works.
     fn is_idle(&self) -> bool {
         use Action::*;

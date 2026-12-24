@@ -158,12 +158,19 @@ const TABLE: &[Line] = {
     ]
 };
 
+/// The keys of an action of this game, and those without a mouse.
+fn keys_of(wanted: Own) -> Option<(&'static str, Option<&'static str>)> {
+    TABLE.iter().find(|line| matches!(line.0, Row::O(own) if own == wanted)).map(|line| (line.1, line.3))
+}
+
 /// The actions of this game, and the numbers of its own.
 #[derive(Clone)]
 pub struct Keys {
     pub actions: Actions,
     /// What the player changed.
     pub changes: Controls,
+    /// See [`crate::Options::keys_of_four`].
+    pub of_four: bool,
     own: [Action; OWN.len()],
 }
 
@@ -171,7 +178,7 @@ impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label, usage)| actions.add(Context::Match, "s3", id, label, usage));
-        Self { actions, changes: Controls::default(), own }
+        Self { actions, changes: Controls::default(), of_four: false, own }
     }
 }
 
@@ -211,6 +218,12 @@ impl Keys {
                 Row::O(own) => self.action(own),
             };
             let pads = if pad == PadStyle::Strategy { strategy } else { mouse };
+            let other = match row {
+                Row::O(Own::Straight) if self.of_four => keys_of(Own::Patrol),
+                Row::O(Own::Patrol) if self.of_four => keys_of(Own::Straight),
+                _ => None,
+            };
+            let (keys, own) = other.unwrap_or((keys, own));
             let keys = own.filter(|_| alone).unwrap_or(keys);
             let extra = if more { extra } else { "" };
             let chords: Vec<Chord> = [keys, extra, pads].into_iter().flat_map(read).collect();
@@ -289,6 +302,25 @@ mod tests {
                     let bindings = keys.bindings(pad, more, alone);
                     assert_eq!(bindings.conflicts(&Labels::default()), [], "{pad:?} {more} {alone}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_keys_of_settlers_four() {
+        let mut keys = Keys::default();
+        for (of_four, march, patrol) in [(false, "Ctrl+MouseRight", "Alt+MouseRight"), (true, "Alt+MouseRight", "Ctrl+MouseRight")] {
+            keys.of_four = of_four;
+            for alone in [false, true] {
+                let bindings = keys.bindings(PadStyle::Strategy, true, alone);
+                assert_eq!(bindings.conflicts(&Labels::default()), []);
+                let chords = |own| bindings.chords(Context::Match, keys.action(own)).iter().map(|c| c.to_string()).collect::<Vec<_>>();
+                if !alone {
+                    assert_eq!(chords(Own::Straight)[0], march);
+                    assert_eq!(chords(Own::Patrol)[0], patrol);
+                }
+                // a controller stays as it is
+                assert_eq!(chords(Own::Patrol)[1], "PadRightTrigger+PadEast");
             }
         }
     }

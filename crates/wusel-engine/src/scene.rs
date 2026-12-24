@@ -19,6 +19,7 @@ use wusel_game::world::World;
 use wusel_match::{GameId, Match};
 
 pub mod hand;
+pub mod ring;
 pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
@@ -800,6 +801,9 @@ pub struct Scene {
     /// Fog of war, missiles, angels, unit selection.
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
+    /// The ring of orders of a finger or a controller.
+    ring: Option<ring::Open>,
+    ring_buttons: ring::Buttons,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -1104,6 +1108,8 @@ impl Scene {
             minimap_mask: 7,
             mil,
             hand: Default::default(),
+            ring: None,
+            ring_buttons: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -2986,6 +2992,7 @@ impl Scene {
             }
         }
         self.tower_numbers(gpu, w, h);
+        self.draw_routes(gpu, w, h);
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
@@ -3031,6 +3038,7 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
+        self.draw_ring(gpu, w);
         if self.touch_ui && crate::options::on("touch_buttons") {
             // touch buttons: 1:1 zoom, pan / select mode
             let white = self.white(gpu);

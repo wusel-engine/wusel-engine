@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What is written over the map and the pages: pictures of buttons, the state
-//! of a seat. Chat and messages belong to the interface.
+//! What is written over the map and the pages: pictures of buttons, the ways of
+//! the selected units, the ring of orders, the state of a seat. Chat and
+//! messages belong to the interface.
 
 use crate::seat::{Around, Place};
 use crate::words::Word;
@@ -14,6 +15,8 @@ use wusel_input::icon::{self, Theme};
 use wusel_input::input::Input;
 use wusel_input::key::Labels;
 use wusel_input::kind::PadKind;
+use wusel_input::ring::{self, Going, Order, Route};
+use wusel_s3::geo::Pos;
 use wusel_ui_s3::geom::{Rect, rect};
 use wusel_ui_s3::look::Font;
 use wusel_ui_s3::paint::{Align, Painter, WHITE};
@@ -57,6 +60,104 @@ pub fn numbers(place: &Place, a: Around, p: &mut Painter) {
         p.fill(rect(x - wide / 2, y, wide, high), [r, g, b, 255]);
         p.text(Font::Text, &text, x, y, Align::Center, wusel_players::color::ink(who.color));
     }
+}
+
+/// With a dark rim, to be seen on snow and at night.
+fn square(p: &mut Painter, (x, y): (f32, f32), size: i32, [r, g, b]: [u8; 3]) {
+    let (x, y) = (x as i32 - size / 2, y as i32 - size / 2);
+    p.fill(rect(x - 1, y - 1, size + 2, size + 2), [0, 0, 0, 150]);
+    p.fill(rect(x, y, size, size), [r, g, b, 255]);
+}
+
+/// Where the selected units go on the player's order: dots that wander there, and a sign at each
+/// place, with numbers when there are several.
+pub fn routes(place: &Place, a: Around, p: &mut Painter) {
+    if !a.shared.options.order_routes || a.shared.bare {
+        return;
+    }
+    let of = |at: Pos| (i32::from(at.x), i32::from(at.y));
+    let selected = place.me.selection.movables().iter().filter_map(|&id| a.state.movables.get(id));
+    let all = selected.filter_map(|m| {
+        let way = m.way()?;
+        let going = match (way.patrols, way.blind) {
+            (true, _) => Going::Patrol,
+            (_, true) => Going::March,
+            _ => Going::Open,
+        };
+        Some(Route { from: of(m.pos), ways: way.places.into_iter().map(of).collect(), going })
+    });
+    let heights = a.shared.viewers[place.me.viewer].eyes.scene.land.heights();
+    let scale = place.ui.scale() as f32;
+    let at = |(x, y): (i32, i32)| {
+        let (x, y) = Pos::new(x, y).xy();
+        let [x, y] = place.me.eye.to_view(heights.place(x, y));
+        (x / scale, y / scale)
+    };
+    let (width, height) = place.ui.size();
+    let seen = |(x, y): (f32, f32)| x >= -8.0 && y >= -8.0 && x < width as f32 + 8.0 && y < height as f32 + 8.0;
+    let routes = ring::groups(all);
+    for r in &routes {
+        for (from, to) in ring::lines(r) {
+            ring::dots(at(from), at(to), 9.0, a.shared.clock).filter(|d| seen(*d)).for_each(|d| square(p, d, 2, r.going.color()));
+        }
+    }
+    for r in &routes {
+        for (n, &to) in r.ways.iter().enumerate() {
+            let (x, y) = at(to);
+            if !seen((x, y)) {
+                continue;
+            }
+            square(p, (x, y), 5, r.going.color());
+            if r.ways.len() > 1 && r.going != Going::Patrol {
+                p.text(Font::Text, &(n + 1).to_string(), x as i32 + 6, y as i32 - 12, Align::Left, WHITE);
+            }
+        }
+    }
+}
+
+/// The ring of orders, with the name of the one that is chosen above it.
+pub fn ring(place: &Place, a: Around, p: &mut Painter) {
+    let Some(open) = place.ring.as_ref().filter(|r| r.is_shown(a.shared.clock)) else { return };
+    let scale = place.ui.scale() as f32;
+    let at = |(x, y): (f32, f32)| (((x - place.area.x as f32) / scale) as i32, ((y - place.area.y as f32) / scale) as i32);
+    let size = open.ring.button();
+    let (x, y) = at(open.ring.at);
+    for (w, h) in [(9, 1), (1, 9)] {
+        p.fill(rect(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2), [0, 0, 0, 160]);
+    }
+    for (w, h) in [(9, 1), (1, 9)] {
+        p.fill(rect(x - w / 2, y - h / 2, w, h), [255, 255, 255, 255]);
+    }
+    let wide = (size as f32 / scale) as i32;
+    for (order, middle, chosen) in open.ring.buttons() {
+        let (x, y) = at(middle);
+        let mut known = a.shared.ring.borrow_mut();
+        let make = || {
+            let i = ring::button(order, size, chosen);
+            Arc::new(Picture { width: i.w, height: i.h, offset_x: 0, offset_y: 0, rgba: i.rgba })
+        };
+        let image = known.entry((order, size, chosen)).or_insert_with(make).clone();
+        p.picture(image, rect(x - wide / 2, y - wide / 2, wide, wide));
+    }
+    let name = match open.ring.chosen() {
+        None => Word::Send,
+        Some(Order::Then) => Word::GoThen,
+        Some(Order::March | Order::Walk) => Word::March,
+        Some(Order::Halt) => Word::Halt,
+        Some(Order::Wounded) => Word::OnlyWounded,
+        Some(Order::Patrol) => Word::Patrol,
+        Some(Order::Work) => Word::WorkThere,
+    };
+    let text = name.get(a.shared.options.language);
+    let (x, y) = at(open.ring.middle);
+    let high = p.look.height(Font::Text, p.size);
+    let w = p.look.width(Font::Text, p.size, text);
+    // above the ring, or below it where the view ends
+    let far = ((open.ring.reach + size as f32 / 2.0) / scale) as i32 + 4;
+    let top = if y - far - high - 4 >= 0 { y - far - high - 2 } else { y + far };
+    let left = (x - w / 2).clamp(4, (place.ui.size().0 - w - 4).max(4));
+    p.fill(rect(left - 4, top - 1, w + 8, high + 2), [0, 0, 0, 170]);
+    p.text(Font::Text, text, left, top, Align::Left, WHITE);
 }
 
 /// The client's banner and the state of the seat. Above everything.
@@ -104,6 +205,8 @@ pub fn hints(place: &Place, a: Around, input: &Input, p: &mut Painter) {
             (Context::Menu, Do::Back, Word::Back),
             (Context::Menu, Do::NextTab, Word::Pages),
         ]
+    } else if place.ring.as_ref().is_some_and(|r| r.is_shown(a.shared.clock)) {
+        vec![(Context::Radial, Do::Cancel, Word::Back)]
     } else if place.ui.mode().is_some() {
         vec![(Context::Match, Do::Select, Word::Place), (Context::Match, Do::Cancel, Word::Back)]
     } else {

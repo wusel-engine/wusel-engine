@@ -35,6 +35,7 @@
 //! | [`mapper`], [`touch`] | from events and fingers to actions |
 //! | [`feel`] | dead zones, pointer, round menus, repetition, rumble |
 //! | [`hints`], [`icon`], [`draw`] | which button pictures to show, and the pictures |
+//! | [`ring`] | the ring of orders for fingers and controllers, and the ways of units on the ground |
 //! | [`input`] | all of it together, once per frame |
 //!
 //! # How each system is read, and why
@@ -129,6 +130,7 @@ pub mod input;
 pub mod key;
 pub mod kind;
 pub mod mapper;
+pub mod ring;
 pub mod seat;
 mod sys;
 pub mod touch;

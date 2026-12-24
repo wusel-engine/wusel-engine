@@ -701,6 +701,44 @@ fn touch_plays_and_paints() {
     }
 }
 
+/// With somebody selected a held finger that moves is not a box, but an order when it lifts.
+#[test]
+fn a_held_finger_turns_the_ring() {
+    use TouchPhase::*;
+    let mut d = Desk::new(s4());
+    d.input.player_mut(0).touch.ring = true;
+    d.finger(1, Down, 100.0, 100.0);
+    d.wait(0.2);
+    assert_eq!(d.input.player(0).touch.ringing(), None);
+    d.wait(0.4);
+    assert_eq!(d.input.player(0).touch.ringing(), Some((100.0, 100.0)));
+    d.finger(1, Move, 200.0, 100.0);
+    assert_eq!(acts(&d.frame()), []);
+    assert_eq!(d.input.player(0).touch.ringing(), Some((100.0, 100.0)));
+    d.finger(1, Up, 200.0, 100.0);
+    assert_eq!(acts(&d.frame()), [(0, A::Order, Phase::Down), (0, A::Order, Phase::Up)]);
+    // one that moves at once still moves the map
+    d.finger(1, Down, 100.0, 100.0);
+    d.finger(1, Move, 200.0, 100.0);
+    assert_eq!(begun(&d.frame()), [A::DragMap]);
+    d.finger(1, Up, 200.0, 100.0);
+    d.frame();
+    // a second finger ends it without an order
+    d.finger(1, Down, 100.0, 100.0);
+    d.wait(0.6);
+    d.finger(2, Down, 300.0, 100.0);
+    d.finger(1, Up, 100.0, 100.0);
+    d.finger(2, Up, 300.0, 100.0);
+    assert!(!begun(&d.frame()).contains(&A::Order));
+    assert_eq!(d.input.player(0).touch.ringing(), None);
+    // without the ring it is the box
+    d.input.player_mut(0).touch.ring = false;
+    d.finger(1, Down, 100.0, 100.0);
+    d.wait(0.6);
+    d.finger(1, Move, 200.0, 100.0);
+    assert_eq!(begun(&d.frame()), [A::Select]);
+}
+
 // --- the screen for changing keys ---
 
 #[test]

@@ -475,6 +475,10 @@ fn options(treaties: bool) -> s3::Options {
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,
         more_keys: on("more_keys"),
+        order_ring: on("order_ring"),
+        order_routes: on("order_routes"),
+        // (the third choice)
+        keys_of_four: crate::options::value("order_keys") == 2,
         site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),

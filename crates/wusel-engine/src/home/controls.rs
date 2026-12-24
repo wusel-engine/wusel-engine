@@ -71,6 +71,7 @@ impl Set {
         keys.changes = changes.clone();
         let on = |key: &str| options::value(key) != 0;
         let pad = if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse };
+        keys.of_four = options::value("order_keys") == 2;
         let bindings = keys.bindings(pad, on("more_keys"), false);
         let lines = keys.actions.list().iter().filter(|i| i.context == Context::Match && keys.has(i.action)).cloned().collect();
         Self { tag: "s3", group: "keys-s3", bindings, actions: keys.actions, lines }

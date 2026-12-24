@@ -67,6 +67,13 @@ pub struct Options {
     pub rumble: bool,
     /// How a controller works.
     pub pad: PadStyle,
+    /// A held finger, or a held button of a controller, opens a ring with the other orders for
+    /// the selected units ([`wusel_input::ring`]).
+    pub order_ring: bool,
+    /// Where the selected units go, drawn on the ground.
+    pub order_routes: bool,
+    /// Ctrl and Alt mean what they do in Settlers IV: patrol, and march without fighting.
+    pub keys_of_four: bool,
     /// The whole view for the map and pages in a large window, for people far
     /// from the screen. Nothing: with several views, small ones, and for
     /// whoever uses a controller or a finger.
@@ -94,6 +101,9 @@ impl Options {
             explain_refusals: false,
             rumble: false,
             pad: PadStyle::Mouse,
+            order_ring: false,
+            order_routes: false,
+            keys_of_four: false,
             couch: None,
         }
     }
@@ -110,12 +120,13 @@ impl Options {
             explain_refusals: true,
             rumble: true,
             pad: PadStyle::Strategy,
+            order_ring: true,
             ..Self::vanilla()
         }
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, order_routes: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

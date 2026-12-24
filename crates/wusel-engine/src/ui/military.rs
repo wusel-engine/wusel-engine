@@ -186,18 +186,7 @@ impl Ui {
             }
             "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
             "GUI_CT_SBMAGIC_TT" => self.toggle_sidebar(56),
-            "GUI_CT_STAND_TT" => {
-                // hold position: guard where each unit stands (flag 8)
-                let player = self.player;
-                for &(id, pos) in &self.snap.units_pos {
-                    self.commands.push(Command::MoveUnits {
-                        player,
-                        ids: vec![id],
-                        to: pos,
-                        flags: 8,
-                    });
-                }
-            }
+            "GUI_CT_STAND_TT" => self.stand(),
             _ => return None,
         }
         Some(UiEvent::Clicked)

@@ -245,8 +245,9 @@ impl Table {
         if old == *new {
             return;
         }
+        self.shared.keys.of_four = new.keys_of_four;
         for (i, place) in self.places.iter_mut().enumerate() {
-            if (old.pad, old.more_keys) != (new.pad, new.more_keys) {
+            if (old.pad, old.more_keys, old.keys_of_four) != (new.pad, new.more_keys, new.keys_of_four) {
                 let bindings = self.shared.keys.bindings(new.pad, new.more_keys, place.alone);
                 self.input.player_mut(i).bindings = bindings;
             }
@@ -759,6 +760,9 @@ impl Table {
             }
         };
         let views: Vec<input::View> = self.places.iter().map(view).collect();
+        for (i, place) in self.places.iter().enumerate() {
+            self.input.player_mut(i).touch.ring = place.may_ring(around!(self, state));
+        }
         for (i, out) in self.input.update(self.shared.clock, &views) {
             if i >= self.places.len() {
                 // Somebody new, for whom the client has to add a seat.
@@ -773,8 +777,10 @@ impl Table {
         let only = self.places.len() == 1;
         for i in 0..self.places.len() {
             let (scroll, zoom) = (self.input.scroll(i), self.input.zoom(i));
+            let (finger, stick) = (self.input.player(i).touch.ringing(), self.input.wheel(i));
             let a = around!(self, state);
             let place = &mut self.places[i];
+            place.turn_ring(a, finger, stick);
             place.glide(a, scroll, zoom, dt, only);
             place.settle_focus(a);
             place.end_frame(a);
@@ -1279,10 +1285,12 @@ impl Table {
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look, Size::Small);
         overlay::numbers(place, a, &mut below);
+        overlay::routes(place, a, &mut below);
         let mut draws = below.out;
         draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));
         let mut above = Painter::new(&a.shared.look, Size::Small);
         overlay::hints(place, a, &self.input, &mut above);
+        overlay::ring(place, a, &mut above);
         overlay::texts(place, a, self.banner.as_deref(), &mut above);
         if self.places.len() > 1 {
             overlay::frame(place, &mut above);

@@ -1252,6 +1252,7 @@ impl App {
         }
         let k = if r.scene.is_some() { r.scale as f64 } else { 1.0 };
         r.pad.set_pos(r.cursor.0 * k, r.cursor.1 * k);
+        r.pad.ringing = vec![r.scene.as_ref().is_some_and(|s| s.rings_with_pad())];
         let actions = r.pad.poll((r.config.width, r.config.height));
         // controllers switched off: their input is read and dropped
         if actions.is_empty() || !settings::get().controller {
@@ -1294,6 +1295,11 @@ impl App {
                     self.from_pad = true;
                     self.window_event(el, id, ev);
                     self.from_pad = false;
+                }
+                pad::Action::Stick(x, y) => {
+                    if let Some(sc) = r.scene.as_mut() {
+                        sc.point_ring(x, y);
+                    }
                 }
                 pad::Action::Pan(dx, dy) => {
                     if let Some(sc) = r.scene.as_mut() {
@@ -1338,6 +1344,8 @@ impl App {
         let Some(r) = self.run.as_mut() else { return };
         let sizes: Vec<(u32, u32)> = r.layout().views.iter().map(|q| (q[2], q[3])).collect();
         let others = r.beside.as_ref().map_or(0, |b| b.play.seats.len());
+        let scenes = r.scene.iter().chain(r.views.iter().map(|v| &v.scene));
+        r.pad.ringing = scenes.map(|s| s.rings_with_pad()).collect();
         let actions = r.pad.poll_split(&sizes, others);
         // a table reads its people's controllers itself, once it knows them
         for (seat, device) in r.pad.take_handed_out() {
@@ -1359,6 +1367,15 @@ impl App {
                     self.from_pad = true;
                     self.view_event(el, slot, ev, true);
                     self.from_pad = false;
+                }
+                pad::Action::Stick(x, y) => {
+                    let scene = match slot {
+                        0 => r.scene.as_mut(),
+                        _ => r.views.get_mut(slot - 1).map(|v| &mut v.scene),
+                    };
+                    if let Some(sc) = scene {
+                        sc.point_ring(x, y);
+                    }
                 }
                 pad::Action::Pan(dx, dy) => {
                     let k = sizes.get(slot).map_or(1.0, |s| upscale::factor(s.1));
@@ -1790,6 +1807,9 @@ impl ApplicationHandler for App {
                         r.window.request_redraw();
                         return;
                     }
+                    if r.touch.idle() {
+                        r.touch.ring = sc.may_ring(x as f32, y as f32);
+                    }
                 }
                 r.touch.select = sc.select_mode;
             }
@@ -2022,6 +2042,17 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
+                if button == MouseButton::Right {
+                    let (size, (x, y)) = (r.view_size(), (r.cursor.0 as f32, r.cursor.1 as f32));
+                    let sc = r.scene.as_mut().unwrap();
+                    if pressed && self.from_pad && sc.may_ring(x, y) {
+                        return sc.hold_ring(x, y, size);
+                    }
+                    if !pressed && sc.close_ring(size) {
+                        (r.right, r.drag) = (None, None);
+                        return r.window.request_redraw();
+                    }
+                }
                 r.drag = pressed.then_some(r.cursor);
                 if button == MouseButton::Right {
                     if pressed {
@@ -2107,6 +2138,7 @@ impl ApplicationHandler for App {
                     ));
                 }
                 r.scene.as_mut().unwrap().hints = r.mode.hints();
+                turn_rings(r);
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;
@@ -2118,6 +2150,18 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+    }
+}
+
+/// The ring of orders of everybody here, before a picture.
+fn turn_rings(r: &mut Running) {
+    let (k, size) = (r.scale as f64, r.view_size());
+    let finger = r.touch.ringing().map(|(x, y)| ((x / k) as f32, (y / k) as f32));
+    if let Some(sc) = r.scene.as_mut() {
+        sc.turn_ring(finger, (r.cursor.0 as f32, r.cursor.1 as f32), size);
+    }
+    for v in &mut r.views {
+        v.scene.turn_ring(None, (0.0, 0.0), size);
     }
 }
 
@@ -2824,11 +2868,28 @@ pub fn run() -> Result<()> {
                         scene.ui_frame();
                         continue;
                     }
-                    let (x, y) = item.split_once(',').unwrap_or(("0", "0"));
-                    let (x, y) = (
-                        x.trim().parse().unwrap_or(0.0),
-                        y.trim().parse().unwrap_or(0.0),
-                    );
+                    let place = |s: &str| {
+                        let (x, y) = s.split_once(',').unwrap_or(("0", "0"));
+                        (x.trim().parse().unwrap_or(0.0f32), y.trim().parse().unwrap_or(0.0f32))
+                    };
+                    if let Some(at) = item.strip_prefix('r') {
+                        // "r[s|c|a]X,Y": an order there, with Shift, Ctrl or Alt
+                        let has = |c| at.starts_with(c);
+                        let held = Mods { shift: has('s'), ctrl: has('c'), alt: has('a') };
+                        let (x, y) = place(at.trim_start_matches(['s', 'c', 'a']));
+                        scene.right_click(x, y, args.size, held);
+                        scene.run_ticks(1);
+                        scene.ui_frame();
+                        continue;
+                    }
+                    if let Some((from, to)) = item.strip_prefix('o').and_then(|o| o.split_once('>')) {
+                        // "oX,Y>X,Y": a finger held there and moved to the other place
+                        for _ in 0..2 {
+                            scene.turn_ring(Some(place(from)), place(to), args.size);
+                        }
+                        continue;
+                    }
+                    let (x, y) = place(item);
                     let ev = scene.ui.click(x, y);
                     debug_ui_event(&mut scene, ev);
                     let ev = scene.ui.mouse_up(x, y);

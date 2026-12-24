@@ -23,6 +23,8 @@ pub enum Action {
     Event(WindowEvent),
     /// Scroll the view by screen pixels.
     Pan(f32, f32),
+    /// Where the left stick points while it chooses from the ring of orders ([`Pad::ringing`]).
+    Stick(f32, f32),
     Escape,
     ToggleFullscreen,
     /// The raw button (overlay menus bind buttons, not mouse clicks).
@@ -71,6 +73,8 @@ pub struct Pad {
     /// Controllers of people who read theirs elsewhere, since the last
     /// [`Pad::take_handed_out`].
     handed_out: Vec<(usize, String)>,
+    /// Views whose left stick points into the ring of orders instead of moving the pointer.
+    pub ringing: Vec<bool>,
 }
 
 /// A controller's device id: `pad:<canonical SDL GUID>#<n>`, `n` counting
@@ -207,6 +211,7 @@ impl Pad {
             slots: Vec::new(),
             wanted: crate::platform::get().party().into_iter().map(|d| Some(d).filter(|d| !d.is_empty())).collect(),
             handed_out: Vec::new(),
+            ringing: Vec::new(),
         }
     }
 
@@ -290,7 +295,9 @@ impl Pad {
             }
             let (w, h) = sizes[slot];
             let (lx, ly) = (curve(p.value(Axis::LeftStickX)), -curve(p.value(Axis::LeftStickY)));
-            if lx != 0.0 || ly != 0.0 {
+            if self.ringing.get(slot) == Some(&true) {
+                out.push((slot, Action::Stick(p.value(Axis::LeftStickX), -p.value(Axis::LeftStickY))));
+            } else if lx != 0.0 || ly != 0.0 {
                 let speed = 1.25 * h.max(1) as f32 * dt;
                 pos.0 = (pos.0 + (lx * speed) as f64).clamp(0.0, w.saturating_sub(1) as f64);
                 pos.1 = (pos.1 + (ly * speed) as f64).clamp(0.0, h.saturating_sub(1) as f64);
@@ -397,7 +404,9 @@ impl Pad {
             curve(p.value(Axis::LeftStickX)),
             -curve(p.value(Axis::LeftStickY)),
         );
-        if lx != 0.0 || ly != 0.0 {
+        if self.ringing.first() == Some(&true) {
+            out.push(Action::Stick(p.value(Axis::LeftStickX), -p.value(Axis::LeftStickY)));
+        } else if lx != 0.0 || ly != 0.0 {
             let speed = 1.25 * h * dt;
             let x = (self.pos.0 + (lx * speed) as f64).clamp(0.0, size.0.saturating_sub(1) as f64);
             let y = (self.pos.1 + (ly * speed) as f64).clamp(0.0, size.1.saturating_sub(1) as f64);

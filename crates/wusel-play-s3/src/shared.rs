@@ -135,6 +135,8 @@ pub struct Shared {
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
     pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
+    /// Those of the ring of orders, by width and whether they are chosen.
+    pub ring: RefCell<HashMap<(wusel_input::ring::Order, u32, bool), Arc<Picture>>>,
 }
 
 pub struct Setup {
@@ -151,6 +153,8 @@ impl Shared {
     pub fn new(state: &State, parts: Setup) -> Self {
         let Setup { who, look3, tribes, format, options, look } = parts;
         let worn = Dress { land: Looks::new(Vec::new()), players: Vec::new() };
+        let mut keys = Keys::default();
+        keys.of_four = options.keys_of_four;
         let mut shared = Self {
             who,
             desks: Vec::new(),
@@ -168,13 +172,14 @@ impl Shared {
             format,
             client: ClientInfo::default(),
             options,
-            keys: Keys::default(),
+            keys,
             look,
             mode: Mode::default(),
             bare: false,
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
+            ring: RefCell::default(),
         };
         shared.begin(state);
         shared
