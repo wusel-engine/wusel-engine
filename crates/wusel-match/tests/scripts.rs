@@ -8,7 +8,7 @@ mod common;
 use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
-use wusel_match::setup::Tribe;
+use wusel_match::setup::{Device, Tribe, Wish};
 use wusel_match::{GameId, Match, ai, files};
 
 /// Whose rules the two players play by.
@@ -27,6 +27,10 @@ fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
         return None;
     }
     let mut c = crowd(first, 2, 256)?;
+    // (Settlers IV ends a match in which nobody but computer players takes part)
+    c.setup.places[0].computer = None;
+    c.setup.apply(0, Wish::Join { local: 0, name: "Somebody".into(), device: Device::Mouse });
+    assert_eq!(c.setup.players_of(0), [1]);
     if first != second {
         let p = &mut c.setup.places[1];
         p.tribe = Some(Tribe { game: second, number: 0 });
@@ -195,9 +199,9 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
         m.begin_scripts(start(vec![mode("forbidden", TEXT)])).unwrap();
         assert_eq!(castles(&m), 0, "{games:?}");
         for _ in 0..900 {
-            // (in Settlers IV somebody has to order them, all kinds again and again)
+            // (in Settlers IV somebody has to order them, swordsmen and bowmen of all levels, again and again)
             let halls = m.s4().into_iter().flat_map(|g| g.entities.of(1).map(|e| e.id).filter(|&id| g.entities.building(id).is_some_and(|b| b.btype == bt::BARRACKS)));
-            let orders: Vec<(u8, Order)> = halls.flat_map(|id| (0..9).map(move |slot| (1, Command::RecruitOrder { id, slot, delta: 1 }.into()))).collect();
+            let orders: Vec<(u8, Order)> = halls.flat_map(|id| (0..6).map(move |slot| (1, Command::RecruitOrder { id, slot, delta: 1 }.into()))).collect();
             m.step(&orders);
             run(&mut m, 1);
             if log(&m).len() == 2 {

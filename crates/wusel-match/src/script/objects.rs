@@ -233,6 +233,17 @@ impl Match {
         }
     }
 
+    /// The same for whoever goes there: a tower that stands in two games has a door in each.
+    pub(super) fn door_for(&self, walker: u8, house: House) -> Option<At> {
+        let pairs = self.mixed().map_or(&[][..], |m| m.s3_pairs());
+        let theirs = match (house, self.game_of(walker)) {
+            (House::S4(id, _), GameId::S3) => pairs.iter().find(|p| p.s4 == id).map(|p| House::S3(p.s3)),
+            (House::S3(id), GameId::S4) => pairs.iter().find(|p| p.s3 == id).and_then(|p| self.s4()?.named(p.s4)).map(|n| House::S4(n.id, n.uid)),
+            _ => None,
+        };
+        self.door(theirs.unwrap_or(house))
+    }
+
     pub(super) fn unit(&self, unit: Unit) -> Option<UnitInfo> {
         match unit {
             Unit::S4(id, uid) => {
@@ -453,6 +464,14 @@ impl Match {
     }
 
     /// Whether anybody could walk from one place to the other.
+    /// Whether a player's people could walk there.
+    pub(super) fn can_go(&self, walker: u8, from: At, to: At) -> bool {
+        match self.s3().filter(|_| self.game_of(walker) == GameId::S3) {
+            Some(g) => g.connects(pos3(from), pos3(to)),
+            None => self.can_walk(from, to),
+        }
+    }
+
     pub(super) fn can_walk(&self, from: At, to: At) -> bool {
         match (self.s4(), self.s3()) {
             (Some(g), _) => g.connects(pos4(from), pos4(to)),

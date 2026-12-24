@@ -86,6 +86,9 @@ impl Scripts {
     /// The scripts run for the first time, before the first tick. The first reason not to run here
     /// ends it.
     pub(super) fn first_run(&mut self, m: &mut Match) -> Result<(), String> {
+        // (how the match has come about is no news)
+        let _ = m.script_notices();
+        m.s4_mut().into_iter().for_each(|g| _ = g.take_happened());
         let mut common = Common::default();
         for one in &mut self.all {
             one.run(m, &mut self.shared, &mut common, 0, WITHOUT_WAITING + 1);
@@ -93,10 +96,10 @@ impl Scripts {
                 return Err(format!("{}: {why}", one.own.name));
             }
         }
-        // (nobody could listen yet)
-        let _ = m.script_notices();
-        m.s4_mut().into_iter().for_each(|g| _ = g.take_happened());
         self.shared.greeting = common.notes;
+        self.shared.match_towers(m);
+        let done = m.script_notices();
+        self.shared.pending = self.shared.collect(m, &done, 0);
         Ok(())
     }
 }
@@ -464,7 +467,7 @@ impl Shared {
             Target::Thing(c, n) => {
                 let h = (*c, *n);
                 if let Some(house) = self.house_of(m, h) {
-                    return m.house(house).filter(|i| i.player != raid.player).and_then(|_| m.door(house));
+                    return m.house(house).filter(|i| i.player != raid.player).and_then(|_| m.door_for(raid.player, house));
                 }
                 return Unit::of(h).and_then(|u| m.unit(u)).map(|i| i.at);
             }
@@ -474,8 +477,8 @@ impl Shared {
             Target::Weakest => foes.into_iter().filter(|&p| m.has_tower(p)).min_by_key(|&p| m.count(p, &soldiers.what, None)).into_iter().collect(),
         };
         let towers = &find("towers")?.what;
-        let doors = players.iter().flat_map(|&p| m.houses(p, towers, None, true)).filter_map(|h: House| m.door(h));
-        let doors: Vec<At> = doors.filter(|&d| m.can_walk(from, d)).collect();
+        let doors = players.iter().flat_map(|&p| m.houses(p, towers, None, true)).filter_map(|h: House| m.door_for(raid.player, h));
+        let doors: Vec<At> = doors.filter(|&d| m.can_go(raid.player, from, d)).collect();
         // (once chosen it stays the aim, whatever is nearer on the way)
         if let Some(to) = raid.to.filter(|to| doors.contains(to)) {
             return Some(to);
@@ -483,7 +486,7 @@ impl Shared {
         let near = |all: Vec<At>| all.into_iter().min_by_key(|&p| (distance(from, p), p));
         near(doors).or_else(|| {
             let people = players.iter().flat_map(|&p| m.units(p, &soldiers.what, None)).filter_map(|u| m.unit(u)).map(|i| i.at);
-            near(people.filter(|&p| m.can_walk(from, p)).collect())
+            near(people.filter(|&p| m.can_go(raid.player, from, p)).collect())
         })
     }
 }
