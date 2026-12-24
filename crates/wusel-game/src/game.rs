@@ -1075,6 +1075,7 @@ impl Game {
             }
         };
         self.tick = self.tick.wrapping_add(1);
+        self.ai.units_moved();
         self.notices.clear();
         for (p, c) in commands {
             self.apply(*p, c);
@@ -1117,6 +1118,7 @@ impl Game {
         mark(self, 7);
         // step 2: computer players
         self.ai_update();
+        self.ai.units_moved();
         mark(self, 8);
         // step 4 (after logic, AI and tiling).
         self.explore_update();

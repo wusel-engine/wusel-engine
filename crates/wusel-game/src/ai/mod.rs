@@ -287,9 +287,18 @@ pub struct Ai {
     /// `AI.NewSquad`: script units, suicide squads, ship orders.
     #[serde(default)]
     pub script: script_squads::ScriptSquads,
+    /// See [`mil::MilAi::units`].
+    #[serde(skip)]
+    units: std::sync::OnceLock<std::sync::Arc<Vec<mil::UnitThere>>>,
 }
 
 impl Ai {
+    /// The units may stand elsewhere now. Whatever comes between two calls is the same on all
+    /// machines, also on one that has just loaded the match: nothing is kept from tick to tick.
+    pub(crate) fn units_moved(&mut self) {
+        self.units.take();
+    }
+
     pub fn active(&self) -> bool {
         self.players.iter().any(|p| p.level > 0)
     }
@@ -450,6 +459,7 @@ impl Game {
 
     /// AI update, step 2 of the tick.
     pub(crate) fn ai_update(&mut self) {
+        self.ai.units_moved();
         self.script_squads_tick();
         if !self.ai.active() {
             return;

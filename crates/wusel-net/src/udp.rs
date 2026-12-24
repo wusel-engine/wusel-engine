@@ -861,7 +861,9 @@ impl UdpTransport {
                             self.events.push(NetEvent::Data { peer: id, data });
                         }
                     }
-                    None => self.send_to(from, &session_packet(K_RESET, session, &[])),
+                    None => {
+                        self.send_to(from, &session_packet(K_RESET, session, &[]));
+                    }
                 }
             }
             K_BYE | K_RESET => {

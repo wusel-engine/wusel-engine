@@ -379,7 +379,6 @@ impl TribeAi {
 
     /// Squads stay with those they protect.
     fn escort(&mut self, g: &mut Game, player: u8) {
-        let mut units = None;
         for i in 0..self.groups.len() {
             let x = &self.groups[i];
             if x.kind != GroupKind::Squad || x.order != GroupOrder::Escort {
@@ -397,11 +396,8 @@ impl TribeAi {
             }
             if x.goal != Pos::default() {
                 let d = x.goal.dist(to);
-                let foes = |units: &mut Option<Vec<_>>| {
-                    let u = units.get_or_insert_with(|| MilAi::units(g));
-                    MilAi::influence(u, to, 32, |o| g.enemies(player, o)) > 0
-                };
-                if d <= 6 || d <= 12 && !foes(&mut units) {
+                let foes = || MilAi::influence(&MilAi::units(g), to, 32, |o| g.enemies(player, o)) > 0;
+                if d <= 6 || d <= 12 && !foes() {
                     continue;
                 }
             }

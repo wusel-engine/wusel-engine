@@ -97,7 +97,7 @@ fn a_hundred_arrange_a_match() {
 fn a_hundred_machines_stay_equal() {
     use wusel_s2::{State, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
     let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
-    let players = [Nation::Romans, Nation::Vikings, Nation::Nubians, Nation::Japanese].map(PlayerSetup::human);
+    let players = [Nation::Romans, Nation::Vikings, Nation::Africans, Nation::Japanese].map(PlayerSetup::human);
     let mut state = State::new(Land::S2(land), &players, Settings::default()).unwrap();
     let homes = [(16, 16), (48, 16), (16, 48), (48, 48)].map(|(x, y)| Pt::new(x, y));
     state.start(&homes.map(Some)).unwrap();
@@ -126,8 +126,8 @@ fn a_hundred_machines_stay_equal() {
             while g.try_tick() {}
             // one order every two seconds from each
             if ms > 5000 && (ms / 10 + n as u32 * 2) % 200 == 0 {
-                let (home, i) = (homes[usize::from(g.player.max(1)) - 1], (ms / 1000) as i16);
-                g.command(Command::SetFlag { at: Pt::new(home.x - 8 + i % 16, home.y - 6 + n as i16 % 12) });
+                let (home, i) = (homes[usize::from(g.player.max(1)) - 1], (ms / 1000) as u16);
+                g.command(Command::SetFlag { at: Pt::new(home.x - 8 + i % 16, home.y - 6 + n as u16 % 12) });
             }
         }
         if ms == 5000 {

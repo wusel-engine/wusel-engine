@@ -350,7 +350,7 @@ mod part_tests {
     /// The orders of a hundred players in one tick look much alike.
     #[test]
     fn what_repeats_travels_packed() {
-        let flag = |p: u8| Order::S2(wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new(100 + i16::from(p), 7) });
+        let flag = |p: u8| Order::S2(wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new(100 + u16::from(p), 7) });
         let m = Msg::Bundle { tick: 9, cmds: (1..=100).map(|p| (p, flag(p))).collect() };
         let f = frames(&m);
         assert!(f.len() == 1 && f[0].len() * 2 < encode(&m).len(), "{} of {}", f[0].len(), encode(&m).len());
