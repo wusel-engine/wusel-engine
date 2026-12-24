@@ -153,8 +153,6 @@ impl Shared {
     pub fn new(state: &State, parts: Setup) -> Self {
         let Setup { who, look3, tribes, format, options, look } = parts;
         let worn = Dress { land: Looks::new(Vec::new()), players: Vec::new() };
-        let mut keys = Keys::default();
-        keys.of_four = options.keys_of_four;
         let mut shared = Self {
             who,
             desks: Vec::new(),
@@ -172,7 +170,7 @@ impl Shared {
             format,
             client: ClientInfo::default(),
             options,
-            keys,
+            keys: Keys::default(),
             look,
             mode: Mode::default(),
             bare: false,

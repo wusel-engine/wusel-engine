@@ -146,6 +146,6 @@ fn old_matches_keep_their_rules() {
         wusel_game::save_layout::upgrade(&mut g, from);
         (g.tweaks.blow_counts, g.tweaks.beaten_command)
     };
-    assert_eq!(after(8), (true, true));
-    assert_eq!(after(9), (false, false));
+    assert_eq!(after(9), (true, true));
+    assert_eq!(after(10), (false, false));
 }

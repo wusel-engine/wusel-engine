@@ -527,8 +527,6 @@ fn options(treaties: bool) -> s3::Options {
         more_keys: on("more_keys"),
         order_ring: on("order_ring"),
         order_routes: on("order_routes"),
-        // (the third choice)
-        keys_of_four: crate::options::value("order_keys") == 2,
         site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
@@ -536,6 +534,7 @@ fn options(treaties: bool) -> s3::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
         ..s3::Options::vanilla()
     }
 }

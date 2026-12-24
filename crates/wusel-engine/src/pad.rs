@@ -104,7 +104,7 @@ const STICK_ZOOM: f32 = 6.0;
 
 impl Player {
     fn event(&mut self, kind: EventKind, keys: &Keys, now: f64) {
-        self.mapper.set_contexts(&[Context::Global, Context::Match], &mut self.acts);
+        self.mapper.set_contexts(&[Context::Match, Context::Global], &mut self.acts);
         let device = wusel_input::device::KEYBOARD;
         self.mapper.event(&Event { device, kind }, &keys.bindings, now, &mut self.acts);
     }

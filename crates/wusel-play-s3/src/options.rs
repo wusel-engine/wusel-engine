@@ -3,6 +3,7 @@
 //! What a client lets people choose, apart from the rules, and the values of
 //! the three presets.
 
+pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
@@ -72,8 +73,8 @@ pub struct Options {
     pub order_ring: bool,
     /// Where the selected units go, drawn on the ground.
     pub order_routes: bool,
-    /// Ctrl and Alt mean what they do in Settlers IV: patrol, and march without fighting.
-    pub keys_of_four: bool,
+    /// Which keys everybody begins with.
+    pub keys: Layout,
     /// The whole view for the map and pages in a large window, for people far
     /// from the screen. Nothing: with several views, small ones, and for
     /// whoever uses a controller or a finger.
@@ -103,7 +104,7 @@ impl Options {
             pad: PadStyle::Mouse,
             order_ring: false,
             order_routes: false,
-            keys_of_four: false,
+            keys: Layout::default(),
             couch: None,
         }
     }
@@ -121,6 +122,7 @@ impl Options {
             rumble: true,
             pad: PadStyle::Strategy,
             order_ring: true,
+            keys: Layout { same: true, wasd: false },
             ..Self::vanilla()
         }
     }

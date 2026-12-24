@@ -192,7 +192,8 @@ impl Table {
         let art = Art::open(folder).context("interface of Settlers III")?;
         let fonts = Fonts::built_in();
         let look = Arc::new(art.look(options.language, fonts.clone())?);
-        let shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
+        let mut shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
+        shared.keys.layout = shared.options.keys;
         let options = &shared.options;
         let bindings = shared.keys.bindings(options.pad, options.more_keys, false);
         let mut input = Input::new(Devices::simulated(), bindings, false);
@@ -247,9 +248,9 @@ impl Table {
         if old == *new {
             return;
         }
-        self.shared.keys.of_four = new.keys_of_four;
+        self.shared.keys.layout = new.keys;
         for (i, place) in self.places.iter_mut().enumerate() {
-            if (old.pad, old.more_keys, old.keys_of_four) != (new.pad, new.more_keys, new.keys_of_four) {
+            if (old.pad, old.more_keys, old.keys) != (new.pad, new.more_keys, new.keys) {
                 let bindings = self.shared.keys.bindings(new.pad, new.more_keys, place.alone);
                 self.input.player_mut(i).bindings = bindings;
             }

@@ -359,15 +359,15 @@ fn keyboard_and_mouse_split_or_shared() {
     d.input.seats.keyboard_mouse = KeyboardMouse::Shared;
     d.input.player_mut(0).bindings = Bindings::new(s4(), &Actions::new());
     d.cursor(100.0, 100.0);
-    d.key(Key::KeyW, true);
+    d.key(Key::ArrowUp, true);
     assert_eq!(acts(&d.frame()).last(), Some(&(0, A::ScrollUp, Phase::Down)));
     d.button(MouseButton::Left, true);
     d.cursor(500.0, 100.0);
     d.button(MouseButton::Left, false);
     assert_eq!(acts(&d.frame()), [(0, A::Select, Phase::Down), (0, A::Select, Phase::Up)]);
     d.cursor(510.0, 100.0);
-    d.key(Key::KeyW, false);
-    d.key(Key::KeyH, true);
+    d.key(Key::ArrowUp, false);
+    d.key(Key::KeyG, true);
     let out = acts(&d.frame());
     assert_eq!(out, [(0, A::ScrollUp, Phase::Up), (1, A::Halt, Phase::Down)]);
 }
@@ -502,8 +502,8 @@ fn hints_name_the_button_to_press() {
 // --- actions ---
 
 #[test]
-fn todays_keys_of_settlers_4() {
-    let mut d = Desk::new(Profile::vanilla(Game::S4));
+fn keys_of_a_match() {
+    let mut d = Desk::new(s4());
     let mut one = |key: Key, mods: &[Key]| {
         for k in mods {
             d.key(*k, true);
@@ -522,8 +522,11 @@ fn todays_keys_of_settlers_4() {
     assert_eq!(one(Key::Equal, &[]), []);
     assert_eq!(one(Key::NumpadAdd, &[]), [A::Faster]);
     assert_eq!(one(Key::F11, &[]), [A::Fullscreen]);
-    assert_eq!(one(Key::KeyW, &[]), [A::ScrollUp]);
-    // nothing of the original: no action
+    assert_eq!(one(Key::ArrowUp, &[]), [A::ScrollUp]);
+    // what counts everywhere goes before what asks for less
+    assert_eq!(one(Key::Enter, &[]), [A::Chat]);
+    assert_eq!(one(Key::Enter, &[Key::AltLeft]), [A::Fullscreen]);
+    // a page that only some games have
     assert_eq!(one(Key::KeyQ, &[]), []);
     // the system's own shortcuts
     assert_eq!(one(Key::KeyP, &[Key::SuperLeft]), []);
@@ -555,7 +558,7 @@ fn trigger_as_a_modifier() {
     d.frame();
     assert_eq!(begun(&d.push(1, B::North)), [A::BuildMenu]);
     d.axis(1, PadAxis::LeftTrigger, 0.8);
-    assert_eq!(begun(&d.push(1, B::North)), [A::Details]);
+    assert_eq!(begun(&d.push(1, B::Menu)), [A::Pause]);
     // the right stick zooms instead of moving the map
     d.axis(1, PadAxis::RightY, -0.95);
     d.frame();
@@ -613,6 +616,12 @@ fn lists_repeat_and_screens_do_not_leak() {
 fn a_wheel_opens_with_the_button_held() {
     let mut d = Desk::new(s4());
     d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    let own = &mut d.input.player_mut(0).bindings;
+    for i in Actions::new().list().iter().filter(|i| i.context == C::Match) {
+        let others: Vec<Chord> = own.chords(C::Match, i.action).iter().copied().filter(|c| !c.holds().any(|h| h == B::RightTrigger)).collect();
+        own.set(C::Match, i.action, &others);
+    }
+    own.set(C::Match, A::CommandWheel, &[Chord::parse("PadRightTrigger").unwrap()]);
     d.frame();
     d.axis(1, PadAxis::RightTrigger, 1.0);
     assert_eq!(begun(&d.frame()), [A::CommandWheel]);
@@ -631,7 +640,7 @@ fn a_wheel_opens_with_the_button_held() {
 fn losing_the_window_lets_go_of_everything() {
     let mut d = Desk::new(s4());
     d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
-    d.key(Key::KeyW, true);
+    d.key(Key::ArrowUp, true);
     d.axis(1, PadAxis::RightX, 1.0);
     d.pad(1, B::South, true);
     d.frame();
@@ -826,7 +835,8 @@ fn conflicts_per_context() {
     assert_eq!(b.conflicts(&labels), []);
     assert_eq!(b.chords(C::Match, A::Pause), Chord::parse_list("Pause, PadLeftTrigger+PadMenu").unwrap());
     // a button that is held for something cannot be a modifier as well
-    let hold = Chord::parse("PadRightTrigger+PadSouth").unwrap();
+    b.set(C::Match, A::CommandWheel, &[Chord::parse("PadRightTrigger").unwrap()]);
+    let hold = Chord::parse("PadRightTrigger+PadView").unwrap();
     assert_eq!(b.clashes(C::Match, A::QuickSave, hold, &labels)[0].clash, Clash::HeldByOther);
     // back to normal
     assert!(b.is_changed(C::Match, A::Pause));
@@ -847,7 +857,7 @@ fn the_editor_screen_has_all_it_needs() {
     };
     assert_eq!(find(&b, &actions, None, "").len(), actions.list().len());
     assert_eq!(find(&b, &actions, None, "anhalt"), ["match.pause"]);
-    assert_eq!(find(&b, &actions, Some(C::Match), "f9"), ["match.quick_load"]);
+    assert_eq!(find(&b, &actions, Some(C::Match), "f5"), ["match.quick_save"]);
     assert!(find(&b, &actions, Some(C::Editor), "undo ctrl+z").contains(&"editor.undo".to_string()));
     // an action that a game adds is listed and can be bound
     let bakery = actions.add(C::Match, "build", "build:s2:bakery", "Build: bakery", Use::Press);
@@ -896,6 +906,19 @@ fn rumble_goes_to_the_controller_in_use() {
     d.frame();
     d.input.rumble(0, feel::ALARM);
     assert_eq!(d.input.devices.take_rumbles(), []);
+}
+
+/// A key has a letter on it and a place, and some keyboards have the letters elsewhere: what
+/// is written on it counts more.
+#[test]
+fn letters_before_places() {
+    let mut b = Bindings::new(s4(), &Actions::new());
+    b.set(C::Match, A::Halt, &[Chord::parse("KeyC").unwrap()]);
+    let find = |ch: char| {
+        let inputs = [wusel_input::chord::Input::Key(Key::KeyC), wusel_input::chord::Input::Char(ch)];
+        b.find(C::Match, &inputs, wusel_input::key::Mods::NONE, &[]).into_iter().map(|h| h.0).collect::<Vec<_>>()
+    };
+    assert_eq!((find('j'), find('c')), (vec![A::Ping], vec![A::Halt]));
 }
 
 /// Twelve players pushing everything at once must cost next to nothing.
