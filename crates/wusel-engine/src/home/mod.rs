@@ -768,14 +768,12 @@ impl Home {
 
     /// The next picture of the match in its frame, if it is due.
     fn draw_framed(&mut self, gpu: &Gpu, view: shell::View) {
-        if !self.shell.is_there() {
-            return;
-        }
-        let same = self.framed.take().filter(|f| f.size == view.size);
+        let Some(size) = self.shell.size(view) else { return };
+        let same = self.framed.take().filter(|f| f.size == size);
         let mut framed = same.unwrap_or_else(|| {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("match in a frame"),
-                size: wgpu::Extent3d { width: view.size.0, height: view.size.1, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -784,13 +782,13 @@ impl Home {
                 view_formats: &[],
             });
             let picture = texture.create_view(&Default::default());
-            self.paint.set_view(&gpu.device, LIVE, &picture, view.size.0, view.size.1);
-            Framed { view: picture, size: view.size, next: self.clock }
+            self.paint.set_view(&gpu.device, LIVE, &picture, size.0, size.1);
+            Framed { view: picture, size, next: self.clock }
         });
         if self.clock >= framed.next && self.shell.render(&framed.view, view) {
             // (not faster after a pause)
             framed.next = (framed.next + FRAMED).max(self.clock + FRAMED / 2.0);
-            self.ui.set_live(Some(view.size), self.shell.light());
+            self.ui.set_live(Some(size), self.shell.light());
         }
         self.framed = Some(framed);
     }

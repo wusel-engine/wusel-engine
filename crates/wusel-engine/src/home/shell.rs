@@ -59,12 +59,31 @@ const TRIES: u32 = 3;
 /// Whose tribe the scene is made for.
 const PLAYER: u8 = 1;
 
-/// What the match is drawn on.
+/// Where the match is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct View {
     pub size: (u32, u32),
     /// In a frame on the page, not behind all of it.
     pub framed: bool,
+}
+
+impl View {
+    /// How large the picture is that is drawn of this game, and its zoom. The older games' pictures
+    /// are smaller.
+    fn drawn(self, game: GameId) -> ((u32, u32), f32) {
+        let (wide, high) = (self.size.0.max(1) as f32, self.size.1.max(1) as f32);
+        let four = game == GameId::S4;
+        if !self.framed {
+            // as much of the land on every screen
+            return (self.size, (high / if four { 900.0 } else { 700.0 }).clamp(0.75, 3.0));
+        }
+        // some houses, always as whole pixels of the game: the page makes the picture smaller, and
+        // more smoothly than the game's own pictures can be made so small. Never below its half.
+        let points = if four { 270.0 } else { 215.0_f32 }.min(2.0 * high);
+        let zoom = (high / points).ceil().max(1.0);
+        let part = points * zoom / high;
+        (((wide * part).round() as u32, (high * part).round() as u32), zoom)
+    }
 }
 
 struct Ready {
@@ -108,9 +127,13 @@ impl Other {
 
     fn render(&mut self, gpu: &Gpu, target: &TextureView, view: View, center: [f32; 2]) {
         let part = self.acc / self.game.tick_ms() as f32;
-        let zoom = zoom(self.game.games().first().copied().unwrap_or_default(), view);
-        self.land.look(&self.game, &[(center, zoom)], std::mem::take(&mut self.dt), part, view.size);
-        self.land.render(gpu, target, view.size, &self.game);
+        let (size, zoom) = view.drawn(self.shown());
+        self.land.look(&self.game, &[(center, zoom)], std::mem::take(&mut self.dt), part, size);
+        self.land.render(gpu, target, size, &self.game);
+    }
+
+    fn shown(&self) -> GameId {
+        self.game.games().first().copied().unwrap_or_default()
     }
 }
 
@@ -266,14 +289,24 @@ impl Shell {
         }
     }
 
+    /// How large the picture has to be that [`Self::render`] draws on. `None`: there is no match yet.
+    pub fn size(&self, view: View) -> Option<(u32, u32)> {
+        let game = match &self.show.as_ref()?.stage {
+            Stage::Four(_) => GameId::S4,
+            Stage::Other(o) => o.shown(),
+        };
+        Some(view.drawn(game).0)
+    }
+
     /// Draw it. False: there is nothing yet.
     pub fn render(&mut self, target: &TextureView, view: View) -> bool {
         let Some(s) = &mut self.show else { return false };
         let Some(center) = s.places.last().map(|p| p.after(s.seconds)) else { return false };
         match &mut s.stage {
             Stage::Four(scene) => {
-                (scene.camera.center, scene.camera.zoom) = (center, zoom(GameId::S4, view));
-                scene.render(&self.gpu, target, view.size.0, view.size.1);
+                let (size, zoom) = view.drawn(GameId::S4);
+                (scene.camera.center, scene.camera.zoom) = (center, zoom);
+                scene.render(&self.gpu, target, size.0, size.1);
             }
             Stage::Other(other) => other.render(&self.gpu, target, view, center),
         }
@@ -319,14 +352,6 @@ impl Show {
     }
 }
 
-/// As much of the land on every screen. The older games' pictures are smaller. In a frame there
-/// are a few houses, large enough to see what is done there.
-fn zoom(game: GameId, view: View) -> f32 {
-    let height = if game == GameId::S4 { 900.0 } else { 700.0 };
-    let high = view.size.1 as f32;
-    if view.framed { (high / height * 2.2).clamp(0.4, 3.0) } else { (high / height).clamp(0.75, 3.0) }
-}
-
 impl Place {
     /// Over some building.
     fn of(homes: &[[f32; 2]], glide: f32, dice: &mut Dice) -> Option<Self> {
@@ -352,7 +377,7 @@ fn homes(game: &Game) -> Vec<[f32; 2]> {
 /// Everything that takes time: the ground, the interface, and the pictures of
 /// all that is to be seen at the places the view will go to.
 fn load(gpu: &Gpu, format: TextureFormat, on: View, game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
-    let size = on.size;
+    let (size, zoom) = on.drawn(game.games().first().copied().unwrap_or_default());
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("match behind"),
         size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -391,8 +416,8 @@ fn load(gpu: &Gpu, format: TextureFormat, on: View, game: Match, ground: u32, di
     };
     let places = choose(homes(s4))?;
     let mut parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None, None)?;
-    parts.seen_at(zoom(GameId::S4, on));
-    let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, on));
+    parts.seen_at(zoom);
+    let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom);
     scene.watch_only();
     tour(&places, &mut |center| {
         scene.camera.center = center;
@@ -492,5 +517,25 @@ fn keep(file: &Path, m: &Match) {
     };
     if let Err(e) = write() {
         log::info!("{}: {e}", file.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_match_in_a_frame_is_drawn_in_whole_pixels() {
+        for size in [(338, 201), (449, 267), (676, 402), (225, 134), (90, 60), (1, 1), (0, 0)] {
+            for game in [GameId::S2, GameId::S3, GameId::S4] {
+                let ((w, h), zoom) = View { size, framed: true }.drawn(game);
+                let part = h as f32 / size.1.max(1) as f32;
+                assert_eq!(zoom.fract(), 0.0, "{size:?}");
+                assert!((0.99..2.01).contains(&part), "{size:?}: drawn {w}x{h}");
+                assert!((w as f32 / part - size.0.max(1) as f32).abs() <= 1.0, "{size:?}: drawn {w}x{h}");
+            }
+        }
+        // behind the pages it is as large as the window
+        assert_eq!(View { size: (1920, 1080), framed: false }.drawn(GameId::S4), ((1920, 1080), 1.2));
     }
 }
