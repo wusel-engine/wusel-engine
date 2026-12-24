@@ -301,7 +301,7 @@ def footing():
     return material("slab", [(56, 34, 14), (104, 70, 32), (156, 112, 60)], (.12, .12, .3), detail=6, bump=.5, contrast=(.2, .8))
 
 
-def walls_(W, D, H, I, mats, trim, door=None, fans=1.5, big=(6.6, 12), foot=None):
+def walls_(W, D, H, I, mats, trim, door=None, fans=1.5, big=(6.6, 12), foot=None, gap=.055):
     """The plinth and the leaning walls of an Egyptian house. `door`: (wall, from, to, height)."""
     if foot:
         # one course of loose heavy stones all round
@@ -323,7 +323,7 @@ def walls_(W, D, H, I, mats, trim, door=None, fans=1.5, big=(6.6, 12), foot=None
     for k, w in enumerate(shaft(0, 0, W, D, 0, H, I)):
         back(w, mats[3])
         hole = door and door[0] == k
-        blocks(w, mats[0], *big, 1.8, even=.6, gap=.09 if foot else .055, skip=(lambda s, t: door[1] < s + I * t / H < door[2] and t < door[3]) if hole else None)
+        blocks(w, mats[0], *big, 1.8, even=.6, gap=.09 if foot else gap, skip=(lambda s, t: door[1] < s + I * t / H < door[2] and t < door[3]) if hole else None)
     # a corner of golden knots, a golden course round the foot, painted fans on it
     lean = lambda z: I * z / H
     z = 7.0

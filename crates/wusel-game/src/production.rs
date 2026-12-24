@@ -42,13 +42,13 @@ pub fn default_weapon_pct(_tribe: u8) -> Vec<u8> {
     v
 }
 
-/// The tribe's special weapon.
+/// The tribe's special weapon, if it does not use swords.
 pub fn special_weapon(tribe: u8) -> Option<u8> {
     match tribe {
         1 => Some(good::BATTLEAXE),
         2 => Some(good::BLOWGUN),
         4 => Some(good::BACKPACKCATAPULT),
-        _ => None,
+        _ => crate::folk::get(tribe).map(|f| f.weapon).filter(|&w| w != good::SWORD),
     }
 }
 

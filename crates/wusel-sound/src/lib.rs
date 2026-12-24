@@ -67,6 +67,7 @@ pub mod bank;
 pub mod cd;
 pub mod decode;
 pub mod desk;
+pub mod device;
 pub mod ear;
 pub mod fm;
 pub mod midi;

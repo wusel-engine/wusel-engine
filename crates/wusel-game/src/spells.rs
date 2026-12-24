@@ -14,8 +14,6 @@ use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const TRIBES: [&str; 5] = ["Roman", "Viking", "Maya", "Dark", "Trojan"];
-
 /// Engine defaults, same for every tribe.
 const PRESENT_GOODS: [i32; 8] = [7, 32, 20, 14, 34, 8, 25, 18];
 const PRESENT_CHANCES: [i32; 8] = [125, 250, 375, 500, 625, 750, 875, 1000];
@@ -65,7 +63,7 @@ pub struct SpellState {
 
 impl Game {
     fn magic_cfg(&self, key: &str, tribe: u8) -> Option<wusel_formats::cfg::Value> {
-        let t = TRIBES.get(tribe as usize).copied().unwrap_or("Roman");
+        let t = crate::folk::magic_name(tribe);
         self.rules()
             .config
             .get("MAGIC", &format!("{key}{t}"))
@@ -94,11 +92,12 @@ impl Game {
     }
 
     /// Effects of the non-military spells (called by `cast_effect`); returns how much they did.
-    pub(crate) fn cast_civil_spell(&mut self, owner: u8, tribe: u8, k: u8, at: Pos, radius: i32, limit: usize) -> usize {
-        if tribe == crate::military::DARK_TRIBE || tribe > 4 {
+    /// `like`: the tribe of the game's files and the number of its spell that does the same.
+    pub(crate) fn cast_civil_spell(&mut self, owner: u8, tribe: u8, like: (u8, u8), at: Pos, radius: i32, limit: usize) -> usize {
+        if tribe == crate::military::DARK_TRIBE || !crate::folk::exists(tribe) {
             return 0;
         }
-        match (tribe, k) {
+        match like {
             (_, spell::GIFT) => self.spell_gift(tribe, at, radius, limit),
             (_, spell::CONVERT_GOODS) => self.spell_convert(tribe, at, radius, limit),
             (0, spell::FOOD) => self.spell_more_fish(at, radius, limit),
@@ -160,7 +159,7 @@ impl Game {
     /// Convert goods: whole piles of the source good in the radius, lying about or in stock,
     /// become the destination good; about `limit` units, whoever owns them.
     fn spell_convert(&mut self, tribe: u8, at: Pos, r: i32, limit: usize) -> usize {
-        let (ds, dd) = CONVERT[tribe as usize];
+        let (ds, dd) = CONVERT.get(tribe as usize).copied().unwrap_or_default();
         let src = self.magic_key(tribe, "ConvertGood", "Src", ds).clamp(0, 255) as u8;
         let dst = self.magic_key(tribe, "ConvertGood", "Dst", dd).clamp(0, 255) as u8;
         if src == 0 || dst == 0 || dst as usize >= good::COUNT || src == dst {
@@ -194,7 +193,7 @@ impl Game {
 
     /// `<prefix><Tribe><suffix>` of `[MAGIC]`, e.g. `ConvertGoodRomanSrc`.
     fn magic_key(&self, tribe: u8, prefix: &str, suffix: &str, default: i32) -> i32 {
-        let t = TRIBES[tribe as usize];
+        let t = crate::folk::magic_name(tribe);
         self.rules()
             .config
             .int("MAGIC", &format!("{prefix}{t}{suffix}"), default)
@@ -357,7 +356,7 @@ impl Game {
     /// source ground decides what is changed. As in the original, melting snow does not count as a
     /// cast spell for a script or a computer player, and finding nothing does.
     fn spell_terrain(&mut self, tribe: u8, at: Pos, r: i32) -> usize {
-        let (src, dst) = TERRAIN[tribe as usize];
+        let (src, dst) = TERRAIN.get(tribe as usize).copied().unwrap_or_default();
         let src = self.magic_key(tribe, "Terrain", "Src", src).clamp(0, 255) as u8;
         let dst = self.magic_key(tribe, "Terrain", "Dst", dst).clamp(0, 255) as u8;
         let found = self.spell_cells(at, r - 2).into_iter().find_map(|c| {

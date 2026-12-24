@@ -4,17 +4,15 @@
 //! caller fetches the sound with [`Desk::render`], for tests and for files.
 
 use crate::mixer::{Cmd, Event, Group, Mixer, Sample};
-use crate::{Error, Result};
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SizedSample};
+use crate::Result;
+use crate::device::{Device, Source};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
 enum Output {
-    /// Dropping the stream stops the callback.
     Device {
-        _stream: cpal::Stream,
+        device: Device,
         since: Instant,
     },
     Pull {
@@ -40,8 +38,9 @@ impl Desk {
     pub fn open() -> Result<Self> {
         let (tx, crx) = channel();
         let (etx, events) = channel();
-        let (stream, rate) = open_device(crx, etx)?;
-        let output = Output::Device { _stream: stream, since: Instant::now() };
+        let device = Device::open(|rate| Box::new(Mixer::new(rate, crx, etx)))?;
+        let rate = device.rate();
+        let output = Output::Device { device, since: Instant::now() };
         Ok(Self { tx, events, rate, next: 0, output })
     }
 
@@ -87,8 +86,11 @@ impl Desk {
         }
     }
 
-    /// Voices and streams that have ended since the last call.
+    /// Voices and streams that have ended since the last call: once per frame.
     pub fn events(&mut self) -> Vec<Event> {
+        if let Output::Device { device, .. } = &self.output {
+            device.look_after();
+        }
         self.events.try_iter().collect()
     }
 
@@ -140,53 +142,10 @@ impl Desk {
     }
 }
 
-fn device_error(e: impl std::fmt::Display) -> Error {
-    Error::Device(e.to_string())
-}
-
-fn open_device(cmds: Receiver<Cmd>, events: Sender<Event>) -> Result<(cpal::Stream, u32)> {
-    let host = cpal::default_host();
-    let device = host.default_output_device().ok_or_else(|| device_error("no output device"))?;
-    let supported = device.default_output_config().map_err(device_error)?;
-    let format = supported.sample_format();
-    let config: cpal::StreamConfig = supported.into();
-    let rate = config.sample_rate;
-    let channels = config.channels as usize;
-    let mixer = Mixer::new(rate, cmds, events);
-    let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::I16 => build::<i16>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::U16 => build::<u16>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::I32 => build::<i32>(&device, config, channels, mixer)?,
-        cpal::SampleFormat::F64 => build::<f64>(&device, config, channels, mixer)?,
-        f => return Err(device_error(format!("unsupported sample format {f}"))),
-    };
-    stream.play().map_err(device_error)?;
-    log::info!("audio output: {rate} Hz, {channels} channels, {format}");
-    Ok((stream, rate))
-}
-
-fn build<T: SizedSample + FromSample<f32>>(
-    device: &cpal::Device,
-    config: cpal::StreamConfig,
-    channels: usize,
-    mut mixer: Mixer,
-) -> Result<cpal::Stream> {
-    let callback = move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-        let ch = channels.max(1);
-        let mixed = mixer.mix(data.len() / ch);
-        for (out, m) in data.chunks_exact_mut(ch).zip(mixed.chunks_exact(2)) {
-            if ch == 1 {
-                out[0] = T::from_sample(0.5 * (m[0] + m[1]));
-            } else {
-                out[0] = T::from_sample(m[0]);
-                out[1] = T::from_sample(m[1]);
-                out[2..].fill(T::from_sample(0.0));
-            }
-        }
-    };
-    let failed = |e| log::warn!("audio stream error: {e}");
-    device.build_output_stream(config, callback, failed, None).map_err(device_error)
+impl Source for Mixer {
+    fn mix(&mut self, frames: usize) -> &[f32] {
+        Mixer::mix(self, frames)
+    }
 }
 
 #[cfg(test)]

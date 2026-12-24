@@ -7,7 +7,9 @@
 //! other peoples and tribes of both have a burner here. The tribes of The Settlers IV also have the
 //! storehouse, the gems mine and the laboratory of The Settlers III, its Vikings a maker of
 //! ammunition and its Romans somebody who grows their vines. The peoples of The Settlers III have
-//! what the economy of The Settlers IV needs besides, and its twelve ornaments.
+//! what the economy of The Settlers IV needs besides, and its twelve ornaments. What only some of
+//! them have in their game the others have here: the gems mine is drawn for the Romans and the
+//! Asians, the laboratory for all but the Amazons.
 //!
 //! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
 //! ships.

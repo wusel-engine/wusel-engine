@@ -4,7 +4,12 @@
 //! Sizes are whole pixels, so that a glyph is drawn once and used again.
 
 use fontdue::{Font, FontSettings};
-use std::{borrow::Cow, cell::OnceCell, collections::HashMap, rc::Rc};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    rc::Rc,
+    sync::{Arc, OnceLock},
+};
 
 /// One character at its place. `y` is the baseline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +63,22 @@ struct Face {
     name: String,
     bytes: Cow<'static, [u8]>,
     /// Read on first use: a Chinese font takes a while.
-    font: Rc<OnceCell<Option<Font>>>,
+    font: Arc<OnceLock<Option<Font>>>,
+}
+
+impl Face {
+    fn read(&self) -> Option<&Font> {
+        self.font.get_or_init(|| Font::from_bytes(&self.bytes[..], FontSettings::default()).ok()).as_ref()
+    }
+}
+
+/// Fonts for another thread: [`Fonts::read`].
+pub struct Faces(Vec<Face>);
+
+impl From<Faces> for Fonts {
+    fn from(f: Faces) -> Fonts {
+        Fonts { faces: f.0, ..Fonts::default() }
+    }
 }
 
 #[derive(Clone)]
@@ -126,7 +146,7 @@ fn breaks(a: char, b: char) -> bool {
 
 impl Fonts {
     pub fn add(&mut self, name: &str, bytes: impl Into<Cow<'static, [u8]>>) {
-        self.faces.push(Face { name: name.into(), bytes: bytes.into(), font: Rc::default() });
+        self.faces.push(Face { name: name.into(), bytes: bytes.into(), font: Arc::default() });
         self.chains.clear();
         self.infos.clear();
         self.laid.clear();
@@ -145,8 +165,18 @@ impl Fonts {
     }
 
     pub fn font(&self, face: u16) -> Option<&Font> {
-        let f = self.faces.get(face as usize)?;
-        f.font.get_or_init(|| Font::from_bytes(&f.bytes[..], FontSettings::default()).ok()).as_ref()
+        self.faces.get(face as usize)?.read()
+    }
+
+    /// Reads those with these names, all at the same time. Otherwise the first text does it, one
+    /// after the other.
+    pub fn read(self, names: &[String]) -> Faces {
+        std::thread::scope(|s| {
+            for f in self.faces.iter().filter(|f| names.contains(&f.name)) {
+                s.spawn(move || f.read().is_some());
+            }
+        });
+        Faces(self.faces)
     }
 
     /// Fonts by name, separated by commas; a character comes from the first
@@ -420,12 +450,18 @@ fn cut(units: &[Unit], w: f32) -> (Vec<(usize, usize, f32)>, bool) {
 mod tests {
     use super::*;
 
-    fn fonts() -> (Fonts, Style) {
+    /// None of them read yet.
+    fn files() -> Fonts {
         let mut f = Fonts::default();
         let read = |n: &str| std::fs::read(format!("{}/../../assets/fonts/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         f.add("regular", read("LiberationSans-Regular.ttf"));
         f.add("bold", read("LiberationSans-Bold.ttf"));
         f.add("chinese", read("NotoSansSC-Subset.otf"));
+        f
+    }
+
+    fn fonts() -> (Fonts, Style) {
+        let mut f = files();
         let (chain, strong) = (f.chain("regular, chinese"), f.chain("bold, chinese!"));
         (f, Style { chain, strong, size: 30.0, min: 20.0, line: 1.3, gap: 0.0, even_digits: false })
     }
@@ -435,6 +471,15 @@ mod tests {
         let units = f.units(text, false, s);
         let (lines, _) = cut(&units, w / s.size);
         lines.iter().map(|l| units[l.0..l.1].iter().map(|u| u.ch).collect()).collect()
+    }
+
+    #[test]
+    fn another_thread_reads_the_fonts() {
+        let read = std::thread::spawn(|| files().read(&["regular".into(), "chinese".into()])).join().unwrap();
+        let f = Fonts::from(read);
+        let there: Vec<bool> = f.faces.iter().map(|f| f.font.get().is_some()).collect();
+        assert_eq!(there, [true, false, true]);
+        assert!(f.font(1).is_some() && !f.lacks('字'));
     }
 
     #[test]

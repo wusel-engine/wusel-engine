@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""Hunters' huts for the Egyptians, Asians and Amazons of The Settlers III (the Romans' is `hunter3.py`).
-blender -b --python hunters3.py -- OUT egyptian|asian|amazon house|frame [times] [samples]"""
+"""Hunters' huts for the Egyptians and Amazons of The Settlers III (the Romans' is in `hunter3.py`, the Asians' in `last3.py`).
+blender -b --python hunters3.py -- OUT egyptian|amazon house|frame [times] [samples]"""
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -42,46 +42,6 @@ def egyptian():
     horns((I - 6, (y0 + y1) / 2, H + 5), 1.5, M["bone"], shape=[(1, 0), (4, 1.4), (6, 5), (5.8, 10), (4.4, 15)])
     spear((W - 2, -13, 0), (W - 6, 3, 52), M["plank"], 1.1)
     spear((W - 7, -13, 0), (W - 9, 3, 47), M["plank"], 1.1)
-
-
-def asian():
-    """A timbered house with a hanging roof; a deer's skin on a frame and antlers on the gable."""
-    wood = material("wood", [(42, 10, 14), (96, 32, 32), (148, 64, 56)], (.6, .6, .06), detail=5, bump=.6)
-    dark = material("darkwood", [(40, 8, 12), (92, 24, 26), (140, 50, 44)], (.6, .6, .06), detail=5, bump=.6)
-    shingle = straw_colors("tile", [(12, 24, 18), (44, 72, 50), (84, 118, 84), (166, 190, 146)], (.5, .5, .5), .8, 3)
-    lattice = material("lattice", [(84, 56, 6), (150, 106, 22), (200, 150, 50)], (.6, .6, .1), detail=4, bump=.4)
-    white = material("white", [(170, 156, 126), (224, 212, 184), (248, 242, 224)], (.6, .6, .6), detail=5, bump=.3)
-    wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
-        [(100, 98, 86), (164, 160, 142), (222, 218, 198)], [(80, 80, 72), (134, 134, 120), (188, 186, 168)]))]
-    W, D, H, R = 40, 56, 40, 23
-    for n, w in enumerate(shaft(0, 0, W, D, 0, H)):
-        if n == 0:
-            timbered(w, 5, white, wood, lattice, (0,), (4,))
-        elif n == 1:
-            timbered(w, 4, white, wood, lattice, (1, 2))
-        else:
-            back(w, dark, 0)
-            boards(w, 9, dark, 1.3)
-    posts(((-1, -1), (W + 1, -1), (-1, D + 1), (W + 1, D + 1)), 0, H - 2, 4.4, wood)
-    skeleton(1, 1, W - 1, D - 1, (H - 1,), 3.4, wood)
-    planks((16, -24, 0), M["plank"], 4)
-    gold = material("goldwood", [(150, 84, 6), (214, 138, 24), (250, 184, 60)], (.6, .6, .1), detail=4, bump=.4)
-    for x, y in ((-1, -1), (-1, D + 1), (W + 1, -1)):
-        box((x - 1.6, y - 1.6, 12), (3, 3, 3), gold, wear=.2)
-    stretched(D / 2, 1.34, lambda: horned((W / 2, D / 2, 0), W / 2 + 7, H + 1, H + 11, H + 28, 14, shingle, wood, gold, white, (3, 4), 4.2, 2.4, 5, 4))
-    # a skin on the white wall, below a pole
-    at = lambda a, b, c=0: Vector((-4 - c, D * .5 - a * .95, 34 + b * .78))
-    stick(at(-14, 1.4, .6), at(14, 1.4, .6), 1.4, wood)
-    skin(PAW, at, fox)
-    # an open shed with what was shot
-    plum = material("plum", [(44, 8, 14), (104, 30, 32), (152, 62, 52)], (.6, .6, .06), detail=5, bump=.6)
-    shed(-6, D + 13, 17, D + 37, 26, 12, wood, plum, M["brown"])
-    feather = material("feather", [(90, 60, 30), (170, 120, 70), (226, 190, 140)], (.6, .6, .6), detail=5, bump=.5)
-    cream = material("cream", [(150, 120, 84), (226, 200, 160)], (.6, .6, .6), bump=.4)
-    for i, y in enumerate((D + 17, D + 25, D + 33)):
-        bird((-8, y, 27), feather, cream, 1.05)
-    horns((W / 2, D / 2 - 26, H + 17), 1.35, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
-
 
 
 def amazon():
@@ -137,4 +97,4 @@ def amazon():
 
 globals()[who]()
 print("built")
-finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.1, asian=1.12, amazon=1.02)[who])
+finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.1, amazon=1.02)[who])

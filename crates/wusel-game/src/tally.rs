@@ -74,7 +74,7 @@ impl Game {
         for e in self.entities.iter().filter(|e| e.alive) {
             let Some(t) = all.get_mut(usize::from(e.owner).wrapping_sub(1)) else { continue };
             match &e.kind {
-                Kind::Settler(s) if s.stype < DOOR => *t.people.entry(s.stype).or_default() += 1,
+                Kind::Settler(s) if !(DOOR..=crate::dark::MANAKOPTER).contains(&s.stype) => *t.people.entry(s.stype).or_default() += 1,
                 Kind::Building(b) if b.site.is_none() => *t.buildings.entry(b.btype).or_default() += 1,
                 Kind::Pile(p) => {
                     if let Some(n) = t.stock.get_mut(usize::from(p.good)) {
