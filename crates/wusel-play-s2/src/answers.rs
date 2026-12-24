@@ -134,6 +134,7 @@ pub struct Answers<'a> {
     /// Everybody's number is to be seen beside their colour.
     pub numbers: bool,
     pub letters: &'a Letters,
+    pub cheats: crate::cheats::Cheats,
     pub eyes: &'a Eyes,
     pub ground: &'a Ground,
     pub minis: &'a Minis,
@@ -566,6 +567,7 @@ impl Game for Answers<'_> {
                 }
             });
         ui::Node {
+            headquarters: self.cheats.headquarters && state.free_headquarters_fits(p),
             site: names::site(quality).filter(|_| flag.is_none()),
             instead: state.room_for_another(p, self.player).and_then(names::site),
             no_military: state.military_building_near(p, self.player),

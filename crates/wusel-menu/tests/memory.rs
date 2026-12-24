@@ -27,7 +27,8 @@ const MB: usize = 1 << 20;
 /// Everything together, and those pictures a look draws itself that wait for their page, in the
 /// usual memory.
 const PACKED: usize = 32 * MB;
-const ALL: usize = 100 * MB;
+/// (oak reads 20 MB of large pictures from files: 101 MB in all on a desktop)
+const ALL: usize = 112 * MB;
 const ALL_PHONE: usize = 80 * MB;
 
 fn sizes() -> [(&'static str, Screen); 2] {

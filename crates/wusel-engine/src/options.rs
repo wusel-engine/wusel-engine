@@ -16,7 +16,7 @@
 //! - the key that shows other pictures for now ([`switch_pictures`]).
 
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
 use wusel_options::{Amount, Difference, Unit};
 pub use wusel_options::{
@@ -226,6 +226,18 @@ pub fn sharpen() -> i32 {
         1 => 40,
         _ => 90,
     }
+}
+
+static NO_WORLD: AtomicBool = AtomicBool::new(false);
+
+/// The program was started with `--no-world`.
+pub fn start_without_world() {
+    NO_WORLD.store(true, Ordering::Relaxed);
+}
+
+/// In a match only the interface is drawn, not the land and what is on it.
+pub fn hides_world() -> bool {
+    NO_WORLD.load(Ordering::Relaxed) || on("no_world")
 }
 
 /// Choose the active preset (kept in settings.cfg).

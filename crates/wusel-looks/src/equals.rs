@@ -127,7 +127,7 @@ use Equal::{Composed, Drawn, Figure, Near, Same};
 const DARK_BUILDING: &str = "the Dark Tribe has no economy: use another tribe's building, \
     darkened, until there are drawings";
 
-const OURS: &str = "our own, for each tribe in its manner";
+const OURS: &str = "our own, for each tribe or people in its manner";
 
 const ADDON: &str = "of an addon for Settlers II: its stand-in there";
 
@@ -228,8 +228,8 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
     use Building as B;
     use s3::Building as T;
     match kind {
-        B::Headquarters => Near(T::Castle, "no headquarters; the largest building with soldiers"),
-        B::Barracks => Near(T::Barrack, "trains soldiers there"),
+        B::Headquarters => Drawn(Kind::Headquarters, OURS),
+        B::Barracks => Drawn(Kind::GuardHut, OURS),
         B::Guardhouse => Same(T::Tower),
         B::Watchtower => Same(T::BigTower),
         B::Fortress => Same(T::Castle),
@@ -238,7 +238,7 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::IronMine => Same(T::Ironmine),
         B::GoldMine => Same(T::Goldmine),
         B::LookoutTower => Same(T::LookoutTower),
-        B::Catapult => Equal::None("a workshop with a catapult in its yard"),
+        B::Catapult => Drawn(Kind::Catapult, OURS),
         B::Woodcutter => Same(T::Lumberjack),
         B::Fishery => Same(T::Fisher),
         B::Quarry => Same(T::Stonecutter),
@@ -335,7 +335,7 @@ pub fn job_s3(job: Job) -> Equal<s3::Settler> {
         J::Forester => Same(T::Forester),
         J::Carpenter => Same(T::Sawmiller),
         J::Stonemason => Same(T::Stonecutter),
-        J::Hunter => Equal::None("the bowman of the first level in plain clothes"),
+        J::Hunter => Figure(people::Job::Hunter, OURS),
         J::Farmer => Same(T::Farmer),
         J::Miller => Same(T::Miller),
         J::Baker => Same(T::Baker),
@@ -353,11 +353,11 @@ pub fn job_s3(job: Job) -> Equal<s3::Settler> {
         J::Private => Same(T::SwordsmanL1),
         J::PrivateFirstClass => Same(T::SwordsmanL2),
         J::Sergeant => Same(T::SwordsmanL3),
-        J::Officer => Near(T::PikemanL2, "three ranks only"),
-        J::General => Near(T::PikemanL3, "three ranks only"),
+        J::Officer => Figure(people::Job::Officer, OURS),
+        J::General => Figure(people::Job::Leader, OURS),
         J::Geologist => Same(T::Geologist),
         J::Shipwright => Same(T::Dockworker),
-        J::Scout => Near(T::Thief, "the thief explores foreign land"),
+        J::Scout => Figure(people::Job::Scout, OURS),
         J::CharBurner => Same(T::CharcoalBurner),
         J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
             job_s3(job.like())
@@ -954,13 +954,19 @@ mod tests {
     fn our_own_buildings_have_pictures_and_real_names() {
         use wusel_drawings::art;
         let peoples = [Manner::S3Romans, Manner::S3Egyptians, Manner::S3Asians, Manner::S3Amazons];
-        for (building, kind) in
-            [(Building::Hunter, Kind::Hunter), (Building::GraniteMine, Kind::Stonemine)]
-        {
+        let drawn = [
+            (Building::Hunter, Kind::Hunter),
+            (Building::GraniteMine, Kind::Stonemine),
+            (Building::Headquarters, Kind::Headquarters),
+            (Building::Barracks, Kind::GuardHut),
+            (Building::Catapult, Kind::Catapult),
+        ];
+        for (building, kind) in drawn {
             let equal = building_s3(building);
             assert_eq!((equal.own(), equal.thing()), (Some(kind), None));
             assert!(peoples.iter().all(|&m| art(kind, m).is_some()), "{kind:?}");
         }
+        assert!(peoples.iter().all(|&m| art(Kind::Catapult, m).is_some_and(|a| a.stand.is_some())));
         // These two have a charcoal burner in their game, all others one of ours.
         let has = |m: &Manner| matches!(m, Manner::S3Romans | Manner::S4Vikings);
         assert!(Manner::ALL.iter().all(|m| art(Kind::Charburner, *m).is_none() == has(m)));

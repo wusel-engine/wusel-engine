@@ -3,6 +3,7 @@ menu-warp = Warp
 menu-warp-tip = Warp: dort weitermachen, wo du aufgehört hast
 menu-downloading-save = Spielstand wird heruntergeladen…
 menu-sync-off = Warpzone-Sync ist aus
+release-launcher = Tritt im Warpzone-Launcher bei: Er holt diese Version und startet sie.
 friends-now = Du und { $name } seid jetzt Freunde
 friends-request-sent = Freundschaftsanfrage an { $name } gesendet
 friends-accepted = Anfrage angenommen

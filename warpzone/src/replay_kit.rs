@@ -116,6 +116,7 @@ impl Store for KitStore {
         let header = ReplayHeader {
             game: GAME_ID.into(),
             game_version: env!("CARGO_PKG_VERSION").into(),
+            rules: crate::release::number(&h.rules),
             build: crate::release::build(&h.rules),
             data_hash: None,
             lockfile: None,

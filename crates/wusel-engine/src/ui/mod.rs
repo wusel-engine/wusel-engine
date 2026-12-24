@@ -10,6 +10,7 @@ mod dark;
 pub mod guise;
 mod history;
 pub mod keys;
+mod leaves;
 mod military;
 mod own_names;
 mod panels;
@@ -100,8 +101,6 @@ pub(super) enum Local {
     VehView(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(Id),
-    /// The next eight players of a page, or those before.
-    Leaf { next: bool },
     /// Other pictures, or the original's again.
     SwitchLook,
     /// All settings, over the match.
@@ -326,6 +325,8 @@ pub struct Ui {
     /// Volumes before muting with the on/off toggles.
     audio_saved: (u8, u8),
     player: u8,
+    /// How many there are in the match, once a page has listed them.
+    players: usize,
     /// Output size in pixels (for the tooltip box).
     pub screen: (u32, u32),
     /// Greyed building pictures (building set, image).
@@ -394,6 +395,7 @@ impl Ui {
             Ok((set, GuiDat::open(&path)?))
         };
         let (set, mut dat) = pages(folk::kin(tribe))?;
+        leaves::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -536,6 +538,7 @@ impl Ui {
             touch: false,
             audio_saved: (100, 100),
             player: 1,
+            players: 0,
             screen: (1600, 900),
             grey_pics: HashMap::new(),
             small_pics: HashMap::new(),
@@ -758,6 +761,9 @@ impl Ui {
         if matches!(i, 28 | 75 | 76) {
             self.open_statistics(i);
         }
+        if i == 58 {
+            self.first_leaf();
+        }
         if i == 29 {
             // type reset; button 1240 only looks selected
             self.sel.find = 0;
@@ -903,7 +909,8 @@ impl Ui {
 
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
-        self.overlay_hit(x, y) || self.hit(x, y).is_some()
+        let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
+        self.overlay_hit(x, y) || self.hit(x, y).is_some() || extra()
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -986,8 +993,6 @@ impl Ui {
                     self.shaman_cast = on.then_some(s);
                 }
                 Some(Local::VehView(v)) => self.veh_view = v,
-                // (the page knows where it ends)
-                Some(Local::Leaf { next }) => self.sel.leaf = if next { self.sel.leaf + 1 } else { self.sel.leaf.saturating_sub(1) },
                 Some(Local::TradePick(id)) => {
                     let on = self.trade_pick != Some(id);
                     self.leave_modes();

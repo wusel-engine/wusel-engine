@@ -468,6 +468,7 @@ def crest(m, half, z0, z1, rows, tile, wood, white, ring=None, top=None, along="
 
 def upright(a, b, w, mat):
     """A post with its middle on the line from a to b (`beam` stands a post one breadth behind that line)."""
+    a, b = Vector(a), Vector(b)
     back_ = Vector((0, w, 0))
     beam(a - back_, b - back_, w, mat)
 

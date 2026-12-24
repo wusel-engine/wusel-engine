@@ -26,13 +26,6 @@ pub fn text_of(path: &Path) -> String {
     std::fs::read(path).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
 }
 
-/// Writes a small file so that a crash or a full disk in the middle leaves the old one.
-pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    let new = path.with_extension("new");
-    std::fs::write(&new, text)?;
-    std::fs::rename(&new, path)
-}
-
 /// A new file for a picture of the screen.
 pub fn screenshot() -> PathBuf {
     let time = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs());
