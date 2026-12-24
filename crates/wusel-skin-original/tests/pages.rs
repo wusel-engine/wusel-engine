@@ -164,3 +164,34 @@ fn there_is_only_this_game() {
         }
     }
 }
+
+/// With guests the same pages list all games, and still nothing is cut or out of reach.
+#[test]
+fn guests_have_room() {
+    let with_guests = |game| {
+        let mut w = world("full", game);
+        w.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
+        assert!(w.has_guests());
+        w
+    };
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else { continue };
+        let wrong = every_size(|size, screen| {
+            let mut out = Vec::new();
+            for language in ["de", "zh-Hans"] {
+                let mut d = Desk::new(game, &folder, language, screen, with_guests(game));
+                d.plug_pad(1);
+                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "generator"] {
+                    d.show(kind);
+                    let lost = d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect::<Vec<_>>();
+                    out.extend(whole(&mut d).into_iter().chain(lost).map(|p| format!("{game:?} {kind} {size} {language}: {p}")));
+                    if ["campaigns", "maps"].contains(&kind) && d.menu.shown().part("game").is_none() {
+                        out.push(format!("{game:?} {kind} {size}: where are the guests?"));
+                    }
+                }
+            }
+            out
+        });
+        assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    }
+}

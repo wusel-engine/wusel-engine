@@ -211,6 +211,76 @@ pub fn thin(mut i: Image, seen: f32) -> Image {
     i
 }
 
+/// In another size, every pixel made of those that lie under it.
+pub fn sized(i: &Image, w: u32, h: u32) -> Image {
+    if i.w == 0 || i.h == 0 || w == 0 || h == 0 {
+        return empty(w, h);
+    }
+    // which pixels one is made of, and how much of each
+    let of = |n: u32, from: u32, to: u32| -> Vec<(usize, f32)> {
+        let step = from as f32 / to as f32;
+        let (middle, far) = ((n as f32 + 0.5) * step - 0.5, step.max(1.0));
+        let (a, b) = ((middle - far).ceil() as i32, (middle + far).floor() as i32);
+        let all: Vec<(usize, f32)> =
+            (a..=b).map(|k| (k.clamp(0, from as i32 - 1) as usize, 1.0 - (k as f32 - middle).abs() / far)).filter(|k| k.1 > 0.0).collect();
+        let sum: f32 = all.iter().map(|k| k.1).sum();
+        all.into_iter().map(|(k, v)| (k, v / sum)).collect()
+    };
+    let sum = |parts: &[(usize, f32)], from: &dyn Fn(usize) -> [f32; 4]| {
+        let mut out = [0f32; 4];
+        for (k, v) in parts {
+            out.iter_mut().zip(from(*k)).for_each(|(o, c)| *o += c * v);
+        }
+        out
+    };
+    // (colours count as much as they are seen)
+    let wide = i.w as usize;
+    let get = |at: usize| {
+        let p = &i.rgba[at * 4..at * 4 + 4];
+        let a = f32::from(p[3]) / 255.0;
+        [f32::from(p[0]) * a, f32::from(p[1]) * a, f32::from(p[2]) * a, a]
+    };
+    let across: Vec<Vec<(usize, f32)>> = (0..w).map(|x| of(x, i.w, w)).collect();
+    let rows: Vec<Vec<[f32; 4]>> = (0..i.h as usize).map(|y| across.iter().map(|parts| sum(parts, &|k| get(y * wide + k))).collect()).collect();
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let parts = of(y, i.h, h);
+        for x in 0..w as usize {
+            let p = sum(&parts, &|k| rows[k][x]);
+            let plain = |c: f32| if p[3] < 0.002 { 0 } else { (c / p[3]).round().clamp(0.0, 255.0) as u8 };
+            rgba.extend([plain(p[0]), plain(p[1]), plain(p[2]), (p[3] * 255.0).round().clamp(0.0, 255.0) as u8]);
+        }
+    }
+    Image { w, h, rgba }
+}
+
+/// Dark at the top, and less and less of it down to this row: letters can be read there.
+/// `most`: 0 to 1.
+pub fn shaded(mut i: Image, down: u32, most: f32) -> Image {
+    let row = (i.w * 4).max(4) as usize;
+    for (y, line) in i.rgba.chunks_exact_mut(row).enumerate().take(down as usize) {
+        let k = 1.0 - most * (1.0 - y as f32 / down as f32);
+        line.chunks_exact_mut(4).for_each(|p| p[..3].iter_mut().for_each(|c| *c = (f32::from(*c) * k) as u8));
+    }
+    i
+}
+
+/// `from` on `to` with its middle at this place, from the top; as wide as this part of `to`.
+pub fn title(to: &mut Image, from: &Image, middle: u32, wide: f32) {
+    let w = (to.w as f32 * wide) as u32;
+    let i = sized(from, w, from.h * w / from.w.max(1));
+    put(to, &i, ((to.w as i32 - w as i32) / 2, middle as i32 - i.h as i32 / 2));
+}
+
+/// The part of it that can be seen at all.
+pub fn trimmed(i: &Image) -> Image {
+    let seen = |x: u32, y: u32| i.rgba[((y * i.w + x) * 4 + 3) as usize] > 8;
+    let columns = || (0..i.w).filter(|x| (0..i.h).any(|y| seen(*x, y)));
+    let rows = || (0..i.h).filter(|y| (0..i.w).any(|x| seen(x, *y)));
+    let (Some(l), Some(t), Some(r), Some(b)) = (columns().next(), rows().next(), columns().next_back(), rows().next_back()) else { return i.clone() };
+    crop(i, Cut(l as i32, t as i32, r + 1 - l, b + 1 - t))
+}
+
 /// Lying on its left side.
 pub fn turned(i: &Image) -> Image {
     let mut out = empty(i.h, i.w);
@@ -301,6 +371,24 @@ mod tests {
         assert_eq!((big.w, big.h), (10, 6));
         assert!(big.rgba.chunks_exact(4).all(|p| p == [10, 200, 30, 255]));
         assert_eq!(twice(&empty(0, 4)).rgba.len(), 0);
+    }
+
+    #[test]
+    fn a_picture_can_have_any_size() {
+        for (w, h) in [(3, 2), (7, 5), (20, 31)] {
+            let i = sized(&plain(7, 5, [10, 200, 30, 255]), w, h);
+            assert_eq!((i.w, i.h, i.rgba.len()), (w, h, (w * h * 4) as usize));
+            assert!(i.rgba.chunks_exact(4).all(|p| p == [10, 200, 30, 255]), "{w}x{h}");
+        }
+        // half of it cannot be seen: its colour is not either
+        let half = Image { w: 2, h: 1, rgba: vec![200, 100, 0, 255, 0, 0, 255, 0] };
+        assert_eq!(sized(&half, 1, 1).rgba, [200, 100, 0, 128]);
+        assert_eq!(sized(&empty(0, 3), 2, 2).rgba, [0; 16]);
+        let mut board = empty(9, 9);
+        put(&mut board, &plain(3, 2, [1, 2, 3, 255]), (4, 5));
+        assert_eq!(trimmed(&board), plain(3, 2, [1, 2, 3, 255]));
+        let dark = shaded(plain(2, 4, [100, 100, 100, 255]), 2, 0.5);
+        assert_eq!([0, 8, 16, 24].map(|n| dark.rgba[n]), [50, 75, 100, 100]);
     }
 
     #[test]

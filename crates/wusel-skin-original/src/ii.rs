@@ -248,12 +248,19 @@ fn window(of: &dyn Fn(&str) -> Result<Image, String>) -> Result<Image, String> {
     Ok(out)
 }
 
-/// Its ship and its name, as large as the picture of a map.
-pub fn preview(folder: &Path, language: &str) -> Result<Image, String> {
+/// Its ship, and its name above it.
+pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
     let l = first_page(folder, language)?;
-    let all = image(&l.picture, &l.palette);
-    let mut out = art::crop(&all, Cut(160, 90, 480, 300));
-    art::lay(&mut out, &all, NAME, (0, 0), Fade { right: 12, bottom: 12, ..Fade::NONE });
+    let ship = art::sized(&art::crop(&image(&l.picture, &l.palette), Cut(292, 20, 345, 460)), 540, 720);
+    let mut out = art::shaded(ship, 300, 0.55);
+    // (the English and the French first page have none)
+    let file = if language == "de" { "GFX/PICS/SETUP900.LBM" } else { "GFX/PICS/SETUP901.LBM" };
+    if let Ok(l) = Lbm::open(&resolve(folder, file)) {
+        let all = image(&l.picture, &l.palette);
+        // (what stands below the name is not part of it)
+        let name = art::trimmed(&art::crop(&all, Cut(0, 0, all.w, all.h * if language == "de" { 52 } else { 66 } / 100)));
+        art::title(&mut out, &name, 120, 0.9);
+    }
     Ok(out)
 }
 

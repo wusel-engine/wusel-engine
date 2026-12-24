@@ -49,6 +49,7 @@ pub fn folder(game: GameId) -> Option<PathBuf> {
         GameId::S1 => "WUSEL_DATA_S1",
         GameId::S2 => "WUSEL_DATA_S2",
         GameId::S3 => "WUSEL_DATA_S3",
+        GameId::Wl => "WUSEL_DATA_WL",
         _ => "WUSEL_DATA",
     };
     let all = std::env::var_os(variable)?;

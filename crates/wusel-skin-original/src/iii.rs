@@ -148,10 +148,11 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     Ok(p.done())
 }
 
-/// The helmets of the first page, as large as the picture of a map.
-pub fn preview(folder: &Path) -> Result<Image, String> {
+/// The name and the helmets of the first page.
+pub fn poster(folder: &Path, german: bool) -> Result<Image, String> {
     let g = Graphics::open(&gfx(folder)).map_err(|e| e.to_string())?;
-    Ok(art::crop(&first_page(&g, false)?.0, Cut(260, 296, 480, 300)))
+    let first = first_page(&g, german)?.0;
+    Ok(art::sized(&art::crop(&first, Cut(296, 0, 450, 600)), 540, 720))
 }
 
 /// In the middle of a square, as signs are.

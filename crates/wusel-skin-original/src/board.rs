@@ -9,11 +9,20 @@ use wusel_ui::{node::*, page::*, screen::Room, theme::{Role, Theme}};
 
 /// Pictures by name, each made larger once.
 #[derive(Default)]
-pub struct Pieces(Vec<(String, Image)>);
+pub struct Pieces {
+    small: Vec<(String, Image)>,
+    /// These are large enough.
+    large: Vec<(String, Image)>,
+}
 
 impl Pieces {
     pub fn add(&mut self, name: &str, i: Image) {
-        self.0.push((name.into(), i));
+        self.small.push((name.into(), i));
+    }
+
+    /// Made for screens of today: it stays as it is.
+    pub fn add_large(&mut self, name: &str, i: Image) {
+        self.large.push((name.into(), i));
     }
 
     /// Something with two ends: so many pixels of it are the first and the last.
@@ -27,7 +36,7 @@ impl Pieces {
     /// They are enlarged on a few processors: somebody waits.
     pub fn done(self) -> Vec<(String, Image)> {
         let next = std::sync::atomic::AtomicUsize::new(0);
-        let all = &self.0;
+        let all = &self.small;
         let some = || {
             let mut out = Vec::new();
             while let Some((name, i)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
@@ -37,7 +46,8 @@ impl Pieces {
         };
         std::thread::scope(|s| {
             let others: Vec<_> = (0..3).map(|_| s.spawn(some)).collect();
-            let mut out = some();
+            let mut out = self.large;
+            out.extend(some());
             out.extend(others.into_iter().filter_map(|t| t.join().ok()).flatten());
             out
         })

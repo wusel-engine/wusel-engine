@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The menus as the original games had them: every page of ours in the look of
-//! Settlers I, II, III or IV. Nothing of the games is in here: backgrounds, buttons and
+//! Settlers I, II, III or IV or of Widelands. Nothing of the games is in here: backgrounds, buttons and
 //! figures are cut out of the files of the player's own copy when the look is
 //! made ([`Skin::pictures`]), and pieces that repeat themselves make them as
 //! wide as any screen.
@@ -18,6 +18,7 @@
 //! | [`board`] | what all games need: places on a page, the button of a page |
 //! | [`letters`] | a font made of the small pictures the older games have for letters |
 //! | [`i`], [`ii`], [`iii`], [`iv`] | Settlers I to IV |
+//! | [`wl`] | Widelands |
 #![forbid(unsafe_code)]
 
 pub mod art;
@@ -27,6 +28,7 @@ pub mod ii;
 pub mod iii;
 pub mod iv;
 pub mod letters;
+pub mod wl;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -35,7 +37,7 @@ use wusel_match::GameId;
 use wusel_ui::{node::Node, page::Page, screen::Room, skin::Skin, theme::Theme};
 
 /// The games whose menus are here.
-pub const GAMES: [GameId; 4] = [GameId::S4, GameId::S3, GameId::S2, GameId::S1];
+pub const GAMES: [GameId; 5] = [GameId::S4, GameId::S3, GameId::S2, GameId::S1, GameId::Wl];
 
 /// The language of the pictures of the games for somebody who reads this one.
 pub fn language_of(language: &str) -> &'static str {
@@ -56,7 +58,7 @@ pub struct Original {
 }
 
 impl Original {
-    /// `None`: this game has no look of its own here, or its files are not in this folder.
+    /// `None`: the files of this game are not in this folder.
     pub fn new(game: GameId, folder: &Path, language: &str) -> Option<Original> {
         Original::is_there(game, folder).then(|| Original::with(game, folder, language, theme_of(game)))
     }
@@ -68,7 +70,7 @@ impl Original {
             GameId::S3 => iii::is_there(folder),
             GameId::S2 => ii::is_there(folder),
             GameId::S1 => i::is_there(folder),
-            _ => false,
+            GameId::Wl => wl::is_there(folder),
         }
     }
 
@@ -93,20 +95,20 @@ pub fn theme_of(game: GameId) -> &'static str {
         GameId::S3 => iii::THEME,
         GameId::S2 => ii::THEME,
         GameId::S1 => i::THEME,
-        _ => "",
+        GameId::Wl => wl::THEME,
     }
 }
 
-/// Something of its main menu, to choose it by.
-pub fn preview(game: GameId, folder: &Path, language: &str) -> Option<Image> {
+/// A tall picture to choose it by: three units wide and four high.
+pub fn poster(game: GameId, folder: &Path, language: &str) -> Option<Image> {
     let made = match game {
-        GameId::S4 => iv::preview(folder),
-        GameId::S3 => iii::preview(folder),
-        GameId::S2 => ii::preview(folder, language),
-        GameId::S1 => i::preview(folder, language),
-        _ => return None,
+        GameId::S4 => iv::poster(folder, language == "de"),
+        GameId::S3 => iii::poster(folder, language == "de"),
+        GameId::S2 => ii::poster(folder, language),
+        GameId::S1 => i::poster(folder, language),
+        GameId::Wl => wl::poster(folder),
     };
-    made.inspect_err(|e| log::info!("no picture of the menu of {game:?}: {e}")).ok()
+    made.inspect_err(|e| log::info!("no picture of {game:?}: {e}")).ok()
 }
 
 /// The pointer of a game, and the point of it that points.
@@ -122,7 +124,8 @@ pub fn pointer(game: GameId, folder: &Path) -> Option<Pointer> {
         GameId::S3 => iii::pointer(folder),
         GameId::S2 => ii::pointer(folder),
         GameId::S1 => i::pointer(folder),
-        _ => return None,
+        GameId::Wl => wl::pointer(folder),
+        GameId::S4 => return None,
     };
     let (image, at) = made.inspect_err(|e| log::info!("no pointer of {game:?}: {e}")).ok()?;
     if image.w == 0 || image.h == 0 {
@@ -138,7 +141,7 @@ fn stretched(game: GameId) -> &'static [&'static str] {
         GameId::S3 => &iii::STRETCHED,
         GameId::S2 => &ii::STRETCHED,
         GameId::S1 => &i::STRETCHED,
-        _ => &[],
+        GameId::Wl => &[],
     }
 }
 
@@ -153,7 +156,7 @@ impl Skin for Original {
             GameId::S3 => iii::arrange(page, room, &self.theme),
             GameId::S2 => ii::arrange(page, room, &self.theme, self.named),
             GameId::S1 => i::arrange(page, room, &self.theme),
-            _ => None,
+            GameId::Wl => wl::arrange(page, room, &self.theme),
         }
     }
 
@@ -177,7 +180,7 @@ impl Skin for Original {
             GameId::S3 => iii::pictures(&self.folder, german),
             GameId::S2 => ii::pictures(&self.folder, &self.language),
             GameId::S1 => i::pictures(&self.folder, &self.language),
-            _ => Ok(Vec::new()),
+            GameId::Wl => wl::pictures(&self.folder),
         };
         made.unwrap_or_else(|e| {
             log::error!("the menu of {:?} has no pictures: {e}", self.game);

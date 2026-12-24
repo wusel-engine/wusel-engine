@@ -320,8 +320,9 @@ fn window(get: Get, green: &Image) -> Result<Image, String> {
     Ok(out)
 }
 
-/// Its name and its parties, as large as the picture of a map.
-pub fn preview(folder: &Path, language: &str) -> Result<Image, String> {
+/// Its name on its rock, and below it a knight on his white horse.
+pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
+    const KNIGHT: usize = 31;
     let all = open(folder, language)?;
     let colours = all.palette(content::palette::GAME).map_err(|e| e.to_string())?;
     let get = |n: usize| all.picture(n).map(|p| image(&p, &colours)).map_err(|e| format!("picture {n}: {e}"));
@@ -329,11 +330,11 @@ pub fn preview(folder: &Path, language: &str) -> Result<Image, String> {
     for n in 0..5 {
         art::put(&mut rock, &get(1160 + n)?, (0, 8 * n as i32));
     }
-    let mut out = art::tiled(&rock, 240, 150);
-    art::lay(&mut out, &get(1153)?, Cut(38, 0, 244, 40), (0, 6), Fade { left: 4, right: 4, ..Fade::NONE });
-    for (n, face) in [FACES[0], FACES[1]].into_iter().enumerate() {
-        art::put(&mut out, &party_frame(&get, face)?, (32 + 96 * n as i32, 58));
-    }
+    let (w, h, top) = (256, 341, 50);
+    let mut out = art::tiled(&rock, w, h);
+    art::lay(&mut out, &get(1153)?, Cut(38, 0, 244, 40), (6, 5), Fade { left: 4, right: 4, ..Fade::NONE });
+    let knight = get(KNIGHT)?;
+    art::put(&mut out, &art::sized(&knight, w - 8, h - top - 4), (4, top as i32));
     Ok(art::twice(&out))
 }
 

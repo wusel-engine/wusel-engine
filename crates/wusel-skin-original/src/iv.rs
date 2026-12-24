@@ -135,11 +135,13 @@ pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, Str
     Ok(p.done())
 }
 
-/// The heroes of the main menu, as large as the picture of a map.
-pub fn preview(folder: &Path) -> Result<Image, String> {
+/// The heroes of the main menu below its name.
+pub fn poster(folder: &Path, german: bool) -> Result<Image, String> {
     let set = GfxFile::open(&folder.join("Gfx"), 0).map_err(|e| e.to_string())?;
-    let i = set.image(FIGURES[0].1).map_err(|e| e.to_string())?;
-    Ok(art::crop(&Image { w: i.width, h: i.height, rgba: i.rgba }, Cut(84, 24, 480, 300)))
+    let get = |n: usize| set.image(n).map(|i| Image { w: i.width, h: i.height, rgba: i.rgba }).map_err(|e| format!("picture {n}: {e}"));
+    let mut out = art::shaded(art::sized(&art::crop(&get(FIGURES[0].1)?, Cut(128, 14, 345, 460)), 540, 720), 200, 0.4);
+    art::title(&mut out, &art::trimmed(&get(if german { 130 } else { 131 })?), 640, 0.86);
+    Ok(out)
 }
 
 type Get<'a> = &'a dyn Fn(usize) -> Result<Image, String>;

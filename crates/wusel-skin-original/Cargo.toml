@@ -11,10 +11,13 @@ wusel-formats = { path = "../wusel-formats" }
 wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-input = { path = "../wusel-input", default-features = false }
 wusel-match = { path = "../wusel-match" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-ui = { path = "../wusel-ui", default-features = false }
+# the landscapes of Widelands
+zune-jpeg = { version = "0.4", default-features = false, features = ["std", "x86", "neon"] }
 
 [dev-dependencies]
 png = "0.17"
