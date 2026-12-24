@@ -350,6 +350,13 @@ impl Miracle {
         guest::miracle_name(self.guest?.miracle(self.number), language)
     }
 
+    /// The name in the rules of one that The Settlers III does not have.
+    pub fn own(self) -> Option<&'static str> {
+        let name = self.guest?.miracle(self.number);
+        guest::miracle(name).map(|_| name)
+    }
+
+    /// In the game's files; one that is not there has the picture of the most similar one.
     pub fn icon(self) -> PictureRef {
         self.entry().1
     }
@@ -373,6 +380,11 @@ pub fn machine(people: People) -> ([ui::Button; 2], u16) {
     let (first, text) = [(234, 162), (228, 163), (243, 164), (237, 366)][people as usize];
     let p = |n: u16| pic(f, first + n);
     ([b(p(0), p(3)), b(p(6), p(9))], text)
+}
+
+/// What that machine shoots. The Amazons' gong needs nothing.
+pub fn ammunition(people: People) -> Option<Good> {
+    [Some(Good::CatapultAmmo), Some(Good::BallistaAmmo), Some(Good::CannonAmmo), None][people as usize]
 }
 
 pub fn settler_icon(people: People, settler: Settler) -> PictureRef {

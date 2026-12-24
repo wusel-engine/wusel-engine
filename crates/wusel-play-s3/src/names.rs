@@ -17,6 +17,7 @@ use wusel_s3::magic::Spell;
 use wusel_ui_s3::game::Point;
 use wusel_ui_s3::guest::Guest;
 use wusel_ui_s3::kinds::{self as page, House, Miracle};
+use wusel_view_s3::look::Miracle as Drawn;
 
 /// For each kind of the rules the one with the same name.
 fn table<A: Copy, B>(all: &[A], name: impl Fn(A) -> &'static str, find: impl Fn(&str) -> Option<B>) -> Vec<Option<B>> {
@@ -253,10 +254,45 @@ pub fn spell(miracle: Miracle) -> Option<Spell> {
     spells.find(|s| format!("{s:?}").eq_ignore_ascii_case(&name))
 }
 
+/// What we have drawn of a spell that The Settlers III does not have; `None`: it is in the game.
+pub fn own_miracle(spell: Spell) -> Option<Drawn> {
+    Some(match spell {
+        Spell::Bloodlust => Drawn::Bloodlust,
+        Spell::Fear => Drawn::Fear,
+        Spell::WrathOfThor => Drawn::WrathOfThor,
+        Spell::PunishBowmen => Drawn::PunishBowmen,
+        Spell::RaiseRank => Drawn::RaiseRank,
+        Spell::RestockMines => Drawn::RestockMines,
+        Spell::FortifyDoors => Drawn::FortifyDoors,
+        Spell::Invisibility => Drawn::Invisibility,
+        Spell::Pacify => Drawn::Pacify,
+        Spell::Lightning => Drawn::Lightning,
+        Spell::MoreResources => Drawn::MoreResources,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_s3::magic::Influence;
+    use wusel_view_s3::look::Spell as Sign;
     use wusel_view_s3::s3look::has_picture;
+
+    /// The spells of the tribes from Settlers IV show no effect and no sign of another one.
+    #[test]
+    fn spells_of_the_guests_look_like_nobody_elses() {
+        for &spell in Spell::ALL {
+            let native = rules::People::ALL.iter().any(|&p| p.is_native() && spell.is_known_to(p));
+            assert_eq!(own_miracle(spell).is_none(), native, "{spell:?}");
+            assert!(own_miracle(spell).is_none_or(|m| Drawn::named(&format!("{spell:?}")) == Some(m)), "{spell:?}");
+        }
+        assert_eq!(Influence::ALL.len(), Sign::ALL.len());
+        for (influence, sign) in Influence::ALL.into_iter().zip(Sign::ALL) {
+            let (a, b) = (format!("{influence:?}"), format!("{sign:?}"));
+            assert!(a == b || (a.as_str(), b.as_str()) == ("Shielded", "Shield"), "{a} shows {b}");
+        }
+    }
 
     /// Every kind of the rules has a picture and a name of its own.
     #[test]

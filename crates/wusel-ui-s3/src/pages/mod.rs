@@ -15,7 +15,7 @@ use crate::{
     geom::{Rect, rect},
     guest::Guest,
     item::{Act, Item, button},
-    kinds::{Arm, House, Miracle, is_made_by, settler_icon},
+    kinds::{Arm, House, Miracle, ammunition, is_made_by, settler_icon},
     layout::Sheet,
     look::{Look, Pic, Size, Thing, fill},
     options::Options,
@@ -191,6 +191,23 @@ impl Ctx<'_> {
         let kind = [Settler::Catapult, Settler::Ballista, Settler::Cannon, Settler::Gong][people as usize];
         let thing = Thing::Settler(kind, people, self.color());
         if guest.is_some() { self.of_player(self.pic(usual), thing) } else { self.pic(usual) }
+    }
+
+    /// The button of a miracle; one of a guest's own is drawn by us.
+    pub fn miracle_pic(&self, miracle: Miracle) -> Pic {
+        let Some(name) = miracle.own() else { return self.pic(miracle.icon()) };
+        let (w, h) = [(36, 24), (48, 32), (60, 40)][self.size as usize];
+        Pic::Lent { look: 0, thing: Thing::Miracle(name), w, h }
+    }
+
+    /// The ammunition of the machine of a people: normal, or as the button that is on.
+    pub fn ammunition_pic(&self, button: ui::Button, people: People, guest: Option<Guest>, on: bool) -> Pic {
+        let usual = self.pic(if on { button.active } else { button.normal });
+        let good = match guest {
+            Some(Guest::Mayan | Guest::Trojan) => ammunition(people),
+            _ => None,
+        };
+        good.map_or(usual, |g| self.of_player(usual, Thing::Ammunition(g, on)))
     }
 
     /// The colour of the player whose interface this is.

@@ -141,6 +141,9 @@ impl Look for Shares {
     fn stack(&self, good: Good, count: u8, out: &mut Parts) -> bool {
         self.0.stack(good, count, out)
     }
+    fn icon(&self, good: Good, size: u32, pressed: bool, out: &mut Parts) -> bool {
+        self.0.icon(good, size, pressed, out)
+    }
     fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
         self.0.nature(what, at, out)
     }

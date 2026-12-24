@@ -81,6 +81,10 @@ pub enum Thing {
     HouseButton(Building, People, Color),
     Settler(Settler, People, Color),
     Good(Good),
+    /// The button for ammunition in a hall of machines, `true` if it is on.
+    Ammunition(Good, bool),
+    /// The button of a miracle that only a guest knows, by its name in the rules.
+    Miracle(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

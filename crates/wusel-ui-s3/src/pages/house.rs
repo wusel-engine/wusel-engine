@@ -151,7 +151,7 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
                 let pics = [machine.normal, machine.active].map(|pic| cx.machine_pic(pic, h.people, h.guest));
                 let tip = h.guest.map_or(cx.t(tip), |g| g.machine(cx.look.language));
                 let first = (pics, *makes, tip, Product::Machine);
-                let pics = [ammunition.normal, ammunition.active].map(|pic| cx.pic(pic));
+                let pics = [false, true].map(|on| cx.ammunition_pic(ammunition, h.people, h.guest, on));
                 let second = (pics, *ammo, cx.t(165), Product::Ammunition);
                 let loads = h.guest.is_none_or(|g| g.has_ammunition());
                 products(cx, s, h, &[first, second][..1 + loads as usize], true);
