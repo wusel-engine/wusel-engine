@@ -37,7 +37,6 @@ impl Scene {
 
     /// The cell under a point of the view, also on the small map; none under the interface.
     fn shown_cell(&self, x: f32, y: f32) -> Option<Pos> {
-        let world = &self.session.game().world;
         if let Some(p) = self.cell_on_map(x, y) {
             return Some(p);
         }
@@ -167,7 +166,7 @@ impl Scene {
     /// On the small map, under its frame: also where the player is attacked.
     pub(super) fn mark_signals(&mut self, gpu: &Gpu) {
         let g = self.session.game();
-        let (m, world) = (self.session.running(), &g.world);
+        let m = self.session.running();
         let shows = crate::options::on("attack_marks") && self.viewer() == Some(self.player);
         let attacks: Vec<(Pos, f32)> = if shows { self.mil.attacks(g.tick).collect() } else { Vec::new() };
         if !attacks.is_empty() {

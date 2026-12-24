@@ -1276,7 +1276,7 @@ impl Scene {
     pub fn ui_frame(&mut self) {
         let player = self.player;
         self.order_areas();
-        let seconds = ui::script::game_seconds(self.session.game().tick);
+        let seconds = crate::ui::script::game_seconds(self.session.game().tick);
         self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), f32::from(self.game_speed())).lines();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
@@ -1342,7 +1342,7 @@ impl Scene {
         if x >= crate::minimap::W as f32 || y >= crate::minimap::H as f32 {
             return false;
         }
-        let Some(p) = crate::minimap::SMALL.cell_at(&self.session.game().world, x, y) else {
+        let Some(p) = crate::minimap::SMALL.cell_at(self.land_size(), x, y) else {
             return false;
         };
         let (w, h) = self.ui.screen;

@@ -81,7 +81,7 @@ mod tests {
             let now = if n == 0 { (0, 0) } else { (2, 1) };
             diary.add(Look { time: n * PAUSE, counts: vec![Default::default(), [n; 16]], wares: vec![Vec::new(), vec![(0, now.0, now.1, n + 5)]] });
         }
-        let c = Client { diary: Arc::new(diary) };
+        let c = Client { diary: Arc::new(diary), numbers: Vec::new() };
         let made = c.flow(1, 0, Flow::Made, 20 * PAUSE);
         assert_eq!(made.len(), 20);
         assert!(made.iter().all(|v| v.1 == 2.0));

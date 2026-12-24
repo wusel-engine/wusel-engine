@@ -120,7 +120,6 @@ struct Active {
     shown: [Option<Shown>; 3],
 }
 
-/// Raised when values may have changed, see [`version`].
 #[cfg(test)]
 thread_local! {
     /// (tests of whole pages) In this thread every option is there and has this value, or the
@@ -128,6 +127,7 @@ thread_local! {
     pub static EVERY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
+/// Raised when values may have changed, see [`version`].
 static VERSION: AtomicU32 = AtomicU32::new(0);
 
 /// Another number than before: options or settings may have other values, and

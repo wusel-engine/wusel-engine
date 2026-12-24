@@ -61,24 +61,24 @@ impl Shape {
     }
 
     /// The picture pixel of a cell.
-    fn screen_of(self, world: &World, p: Pos) -> (i32, i32) {
+    fn screen_of(self, land: (i32, i32), p: Pos) -> (i32, i32) {
         let part = |v: i32, size: i32| v * self.n / size.max(1);
-        self.screen(part(p.x, world.w), part(p.y, world.h))
+        self.screen(part(p.x, land.0), part(p.y, land.1))
     }
 
-    /// Where a cell is, in the picture.
-    pub fn spot(self, world: &World, p: Pos) -> [f32; 2] {
-        let (x, y) = self.screen_of(world, p);
+    /// Where a cell of a land of this size is, in the picture.
+    pub fn spot(self, land: (i32, i32), p: Pos) -> [f32; 2] {
+        let (x, y) = self.screen_of(land, p);
         [x as f32 + 0.5, y as f32 + 0.5]
     }
 
     /// The cell under a point of the picture.
-    pub fn cell_at(self, world: &World, x: f32, y: f32) -> Option<Pos> {
+    pub fn cell_at(self, land: (i32, i32), x: f32, y: f32) -> Option<Pos> {
         let (x, y, n) = (x.floor() as i32, y.floor() as i32, self.n);
         let j = y - self.y;
         let i = x - self.x - (n - j) / 2 + n / 2;
         let cell = |v: i32, size: i32| (v * size / n).min(size - 1);
-        ((0..=n).contains(&j) && (0..=n).contains(&i)).then(|| Pos::new(cell(i, world.w), cell(j, world.h)))
+        ((0..=n).contains(&j) && (0..=n).contains(&i)).then(|| Pos::new(cell(i, land.0), cell(j, land.1)))
     }
 
     /// An empty picture, with the frame of a large map around it.
@@ -274,7 +274,7 @@ pub fn people(shape: Shape, shown: &Shown, others: &[Somebody]) -> Vec<([f32; 2]
         .chain(others)
         .filter(|(_, _, at)| g.world.inside(*at) && shown.fog_at(*at) < 3)
         .filter_map(|(what, owner, at)| {
-            let (x, y) = shape.screen_of(&g.world, at);
+            let (x, y) = shape.screen_of((g.world.w, g.world.h), at);
             Some((what == What::Soldier, [x as f32, y as f32], shown.dot(what, owner)?))
         })
         .collect();
@@ -496,7 +496,6 @@ mod tests {
     /// that is drawn there.
     #[test]
     fn a_large_map_has_a_frame() {
-        let world = World { w: 320, h: 320, ..World::default() };
         for shape in [1, 2, 3, 4].map(Shape::large) {
             let picture = shape.empty();
             let at = |x: i32, y: i32| &picture[((y * shape.w as i32 + x) * 4) as usize..][..4];
@@ -510,8 +509,8 @@ mod tests {
             }
             assert_eq!(at(0, 0)[3], 0);
             for p in [(0, 0), (319, 0), (0, 319), (160, 160), (37, 250)].map(|(x, y)| Pos::new(x, y)) {
-                let [x, y] = shape.spot(&world, p);
-                let found = shape.cell_at(&world, x, y).unwrap();
+                let [x, y] = shape.spot((320, 320), p);
+                let found = shape.cell_at((320, 320), x, y).unwrap();
                 assert!((found.x - p.x).abs() <= 3 && (found.y - p.y).abs() <= 3, "{shape:?}: {p:?} is {found:?}");
             }
         }

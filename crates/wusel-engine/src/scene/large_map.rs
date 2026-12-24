@@ -104,12 +104,18 @@ impl Scene {
         true
     }
 
+    /// How wide and high the land is.
+    pub(super) fn land_size(&self) -> (i32, i32) {
+        let world = &self.session.game().world;
+        (world.w, world.h)
+    }
+
     /// The cell under a point of the large map, unless a page of the interface lies on it.
     pub(super) fn cell_on_large_map(&self, x: f32, y: f32) -> Option<Pos> {
         let large = self.large.open.as_ref()?;
         let [left, top] = place(large.size, self.ui.screen);
         let zoom = large.size.1 as f32;
-        let at = large.map.shape.cell_at(&self.session.game().world, (x - left) / zoom, (y - top) / zoom);
+        let at = large.map.shape.cell_at(self.land_size(), (x - left) / zoom, (y - top) / zoom);
         at.filter(|_| !self.ui.covers(x, y))
     }
 
@@ -117,19 +123,18 @@ impl Scene {
     pub(super) fn cell_on_map(&self, x: f32, y: f32) -> Option<Pos> {
         let small = || {
             let there = x < minimap::W as f32 && y < minimap::H as f32;
-            there.then(|| SMALL.cell_at(&self.session.game().world, x, y)).flatten()
+            there.then(|| SMALL.cell_at(self.land_size(), x, y)).flatten()
         };
         self.cell_on_large_map(x, y).or_else(small)
     }
 
     /// Where a cell is on the maps that are open.
     pub(super) fn spots_on_maps(&self, p: Pos) -> impl Iterator<Item = [f32; 2]> + use<> {
-        let world = &self.session.game().world;
         let large = self.large.open.as_ref().map(|l| {
-            let ([left, top], [x, y]) = (place(l.size, self.ui.screen), l.map.shape.spot(world, p));
+            let ([left, top], [x, y]) = (place(l.size, self.ui.screen), l.map.shape.spot(self.land_size(), p));
             [left + x * l.size.1 as f32, top + y * l.size.1 as f32]
         });
-        [SMALL.spot(world, p)].into_iter().chain(large)
+        [SMALL.spot(self.land_size(), p)].into_iter().chain(large)
     }
 
     pub(super) fn draw_large_map(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
