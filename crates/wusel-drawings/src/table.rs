@@ -49,6 +49,424 @@ static S2_ROMANS_LABORATORY: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S2_ROMANS_TAVERN: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-house.png"), [31, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-shadow.png"), [-20, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-frame.png"), [21, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-frameshadow.png"), [17, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-door.png"), [-7, 8], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-winter.png"), [31, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/tavern-winterdoor.png"), [-7, 8], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_INN: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-house.png"), [37, 67], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-shadow.png"), [-20, 28], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-frame.png"), [35, 68], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-frameshadow.png"), [32, 28], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-door.png"), [-8, 4], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-winter.png"), [37, 67], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/inn-winterdoor.png"), [-8, 4], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_BARRACKS: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-house.png"), [35, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-shadow.png"), [-13, 18], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-frame.png"), [32, 51], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-frameshadow.png"), [27, 26], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-door.png"), [-8, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-winter.png"), [35, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barracks-winterdoor.png"), [-8, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_SCOUTHOUSE: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-house.png"), [26, 71], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-shadow.png"), [-11, 27], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-frame.png"), [24, 55], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-frameshadow.png"), [22, 21], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-winter.png"), [26, 71], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/scouthouse-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_DEEPMINE: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-house.png"), [56, 51], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-shadow.png"), [-22, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-frame.png"), [30, 49], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-frameshadow.png"), [28, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-door.png"), [-6, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-winter.png"), [56, 51], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/deepmine-winterdoor.png"), [-6, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_ARENA: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-house.png"), [64, 57], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-shadow.png"), [-10, 18], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-frame.png"), [64, 49], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-frameshadow.png"), [61, 28], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-winter.png"), [64, 57], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/arena-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_TRAININGCAMP: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-house.png"), [45, 52], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-shadow.png"), [-33, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-frame.png"), [34, 52], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-frameshadow.png"), [32, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-winter.png"), [45, 52], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/trainingcamp-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_ARMORSMITHY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-house.png"), [60, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-shadow.png"), [-10, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-frame.png"), [58, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-frameshadow.png"), [55, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-winter.png"), [60, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/armorsmithy-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_WEAVINGMILL: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-house.png"), [17, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-shadow.png"), [-17, 21], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-frame.png"), [16, 61], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-frameshadow.png"), [13, 23], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-winter.png"), [17, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/weavingmill-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_FERRYYARD: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-house.png"), [80, 44], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-shadow.png"), [58, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-frame.png"), [61, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-frameshadow.png"), [58, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-winter.png"), [80, 44], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/ferryyard-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_MARKET: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/market-house.png"), [52, 35], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/market-shadow.png"), [33, 5], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/market-frame.png"), [48, 36], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/market-frameshadow.png"), [45, 10], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/market-door.png"), [-7, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/market-winter.png"), [52, 35], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/market-winterdoor.png"), [-7, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_CITADEL: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-house.png"), [76, 72], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-shadow.png"), [28, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-frame.png"), [63, 64], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-frameshadow.png"), [60, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-door.png"), [-5, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-winter.png"), [76, 72], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/citadel-winterdoor.png"), [-5, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_VINEYARD: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-house.png"), [85, 39], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-shadow.png"), [42, 5], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-frame.png"), [60, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-frameshadow.png"), [58, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-door.png"), [-8, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-winter.png"), [85, 39], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/vineyard-winterdoor.png"), [-8, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_WINERY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-house.png"), [22, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-shadow.png"), [-21, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-frame.png"), [19, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-frameshadow.png"), [16, 20], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-door.png"), [-8, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-winter.png"), [22, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/winery-winterdoor.png"), [-8, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_SHEEPFARM: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-house.png"), [29, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-shadow.png"), [-3, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-frame.png"), [26, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-frameshadow.png"), [22, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-winter.png"), [29, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/sheepfarm-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_STONEMASON: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-house.png"), [27, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-shadow.png"), [16, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-frame.png"), [19, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-frameshadow.png"), [16, 21], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-door.png"), [-8, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-winter.png"), [27, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/stonemason-winterdoor.png"), [-8, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_COLOSSEUM: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-house.png"), [68, 64], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-shadow.png"), [-16, 25], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-frame.png"), [67, 57], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-frameshadow.png"), [65, 30], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-winter.png"), [68, 64], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/colosseum-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_OUTPOST: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-house.png"), [38, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-shadow.png"), [9, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-frame.png"), [36, 46], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-frameshadow.png"), [33, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-door.png"), [-6, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-winter.png"), [38, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/outpost-winterdoor.png"), [-6, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_ROMANS_BARRIER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-house.png"), [56, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-shadow.png"), [-8, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-frame.png"), [30, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-frameshadow.png"), [27, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-door.png"), [-5, 9], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-winter.png"), [56, 59], false),
+    Picture::new(include_bytes!("../pictures/s2-romans/barrier-winterdoor.png"), [-5, 9], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_CHARBURNER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-house.png"), [29, 30], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-shadow.png"), [-7, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-frame.png"), [24, 31], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-frameshadow.png"), [24, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-door.png"), [-7, 2], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-winter.png"), [29, 30], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/charburner-winterdoor.png"), [-7, 2], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_REEDYARD: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-house.png"), [45, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-shadow.png"), [46, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-frame.png"), [28, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-frameshadow.png"), [27, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-winter.png"), [45, 37], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/reedyard-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_LIMEKILN: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-house.png"), [39, 32], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-shadow.png"), [-2, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-frame.png"), [30, 33], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-frameshadow.png"), [28, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-winter.png"), [39, 32], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/limekiln-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_TAVERN: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-house.png"), [44, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-shadow.png"), [-11, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-frame.png"), [41, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-frameshadow.png"), [37, 19], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-door.png"), [-6, 7], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-winter.png"), [44, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/tavern-winterdoor.png"), [-6, 7], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_INN: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-house.png"), [31, 43], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-shadow.png"), [-9, 11], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-frame.png"), [24, 44], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-frameshadow.png"), [21, 16], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-door.png"), [-7, 4], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-winter.png"), [31, 43], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/inn-winterdoor.png"), [-7, 4], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_BIGINN: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-house.png"), [45, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-shadow.png"), [-14, 20], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-frame.png"), [40, 57], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-frameshadow.png"), [37, 22], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-winter.png"), [45, 63], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/biginn-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_BARRACKS: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-house.png"), [47, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-shadow.png"), [2, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-frame.png"), [43, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-frameshadow.png"), [42, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-winter.png"), [47, 38], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/barracks-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_SCOUTHOUSE: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-house.png"), [39, 51], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-shadow.png"), [-10, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-frame.png"), [34, 31], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-frameshadow.png"), [30, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-door.png"), [-7, 0], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-winter.png"), [39, 51], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/scouthouse-winterdoor.png"), [-7, 0], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_DEEPMINE: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-house.png"), [47, 55], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-shadow.png"), [-3, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-frame.png"), [23, 47], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-frameshadow.png"), [20, 8], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-door.png"), [-6, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-winter.png"), [47, 55], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/deepmine-winterdoor.png"), [-6, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_ARENA: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-house.png"), [64, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-shadow.png"), [61, 20], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-frame.png"), [61, 47], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-frameshadow.png"), [59, 25], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-door.png"), [-6, 8], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-winter.png"), [64, 45], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/arena-winterdoor.png"), [-6, 8], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_TRAININGCAMP: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-house.png"), [67, 49], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-shadow.png"), [-11, 12], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-frame.png"), [44, 43], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-frameshadow.png"), [43, 14], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-winter.png"), [67, 49], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/trainingcamp-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_ARMORSMITHY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-house.png"), [37, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-shadow.png"), [-10, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-frame.png"), [32, 42], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-frameshadow.png"), [30, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-winter.png"), [37, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/armorsmithy-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_WARMILL: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-house.png"), [54, 42], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-shadow.png"), [18, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-frame.png"), [37, 43], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-frameshadow.png"), [35, 15], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-winter.png"), [54, 42], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/warmill-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_SECONDBREWERY: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-house.png"), [39, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-shadow.png"), [-12, 20], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-frame.png"), [35, 44], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-frameshadow.png"), [31, 22], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-winter.png"), [39, 40], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/secondbrewery-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_WEAVINGMILL: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-house.png"), [37, 48], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-shadow.png"), [-10, 20], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-frame.png"), [32, 50], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-frameshadow.png"), [30, 23], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-door.png"), [-7, 5], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-winter.png"), [37, 48], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/weavingmill-winterdoor.png"), [-7, 5], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_GAMEKEEPER: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-house.png"), [50, 30], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-shadow.png"), [47, 6], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-frame.png"), [20, 31], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-frameshadow.png"), [17, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-door.png"), [-7, 0], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-winter.png"), [50, 30], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/gamekeeper-winterdoor.png"), [-7, 0], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_FERRYYARD: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-house.png"), [48, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-shadow.png"), [24, 10], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-frame.png"), [30, 42], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-frameshadow.png"), [28, 13], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-door.png"), [-7, 6], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-winter.png"), [48, 41], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/ferryyard-winterdoor.png"), [-7, 6], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_MARKET: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-house.png"), [59, 33], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-shadow.png"), [58, 5], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-frame.png"), [35, 34], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-frameshadow.png"), [34, 7], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-door.png"), [-8, -1], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-winter.png"), [59, 33], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/market-winterdoor.png"), [-8, -1], false),
+];
+
+#[rustfmt::skip]
+static S2_VIKINGS_CITADEL: [Picture; 7] = [
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-house.png"), [64, 70], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-shadow.png"), [-35, 9], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-frame.png"), [50, 62], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-frameshadow.png"), [49, 17], true),
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-door.png"), [-5, 4], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-winter.png"), [64, 70], false),
+    Picture::new(include_bytes!("../pictures/s2-vikings/citadel-winterdoor.png"), [-5, 4], false),
+];
+
+#[rustfmt::skip]
 static S3_ROMANS_LABORATORY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-romans/laboratory-house.png"), [55, 82], false),
     Picture::new(include_bytes!("../pictures/s3-romans/laboratory-shadow.png"), [46, 42], true),
@@ -848,7 +1266,7 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
 ];
 
-pub static ALL: [Art; 104] = [
+pub static ALL: [Art; 142] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -889,6 +1307,424 @@ pub static ALL: [Art; 104] = [
         snow: true,
         door_y: 14,
         smoke: Some((1, [13, -48])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tavern,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_TAVERN,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [28, -46])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Inn,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_INN,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Barracks,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_BARRACKS,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_SCOUTHOUSE,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::DeepMine,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_DEEPMINE,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_ARENA,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_TRAININGCAMP,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ArmorSmithy,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_ARMORSMITHY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-30, -36])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_WEAVINGMILL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_FERRYYARD,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_MARKET,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Citadel,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_CITADEL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_VINEYARD,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_WINERY,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::SheepFarm,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_SHEEPFARM,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Stonemason,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_STONEMASON,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Colosseum,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_COLOSSEUM,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Outpost,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_OUTPOST,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Barrier,
+        manner: Manner::S2Romans,
+        pictures: &S2_ROMANS_BARRIER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_CHARBURNER,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-10, -3])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ReedYard,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_REEDYARD,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::LimeKiln,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_LIMEKILN,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-12, -10])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tavern,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_TAVERN,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [11, -34])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Inn,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_INN,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [8, -41])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::BigInn,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_BIGINN,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [7, -54])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Barracks,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_BARRACKS,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_SCOUTHOUSE,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::DeepMine,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_DEEPMINE,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_ARENA,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_TRAININGCAMP,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::ArmorSmithy,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_ARMORSMITHY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((2, [-22, -35])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::WarMill,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_WARMILL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::SecondBrewery,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_SECONDBREWERY,
+        snow: true,
+        door_y: 13,
+        smoke: Some((1, [22, -36])),
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_WEAVINGMILL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Gamekeeper,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_GAMEKEEPER,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_FERRYYARD,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_MARKET,
+        snow: true,
+        door_y: 13,
+        smoke: None,
+        yard: None,
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Citadel,
+        manner: Manner::S2Vikings,
+        pictures: &S2_VIKINGS_CITADEL,
+        snow: true,
+        door_y: 13,
+        smoke: None,
         yard: None,
         plan: None,
         stand: None,

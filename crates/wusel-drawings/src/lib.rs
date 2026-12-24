@@ -10,7 +10,8 @@
 //! what the economy of The Settlers IV needs besides, and its twelve ornaments. What only some of
 //! them have in their game the others have here: the gems mine is drawn for the Romans and the
 //! Asians, the laboratory for all but the Amazons. The tribes of The Settlers IV also have what only
-//! The Settlers II knows: headquarters, a guard hut and a catapult.
+//! The Settlers II knows: headquarters, a guard hut and a catapult. The Vikings of The Settlers II have
+//! what the Barbarians of Widelands need besides, so that these can look like them.
 //!
 //! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
 //! ships.
@@ -64,11 +65,54 @@ pub enum Kind {
     /// The emplacement of a catapult. The machine stands on [`Art::stand`], turns there and throws: it is a
     /// figure, [`people::Job::Catapult`].
     Catapult,
+    // What the tribes of Widelands build, and none of the other games:
+    /// Cuts reed for roofs.
+    ReedYard,
+    /// Burns lime, or bricks.
+    LimeKiln,
+    Tavern,
+    Inn,
+    /// The inn enlarged.
+    BigInn,
+    /// Makes soldiers; not the smallest military building of The Settlers II.
+    Barracks,
+    ScoutHouse,
+    /// Any mine that was dug deeper.
+    DeepMine,
+    /// The smaller training site.
+    Arena,
+    /// The larger training site.
+    TrainingCamp,
+    /// Makes helmets, or all armour.
+    ArmorSmithy,
+    /// Makes the better weapons.
+    WarMill,
+    /// Makes the stronger drink.
+    SecondBrewery,
+    WeavingMill,
+    /// Sets out game, as the forester does trees.
+    Gamekeeper,
+    FerryYard,
+    Market,
+    /// The largest castle, a fortress enlarged.
+    Citadel,
+    /// Grows grapes; its own house, whatever else may be grown for a drink is [`Self::DrinkFarm`].
+    Vineyard,
+    Winery,
+    SheepFarm,
+    /// Hews marble into columns.
+    Stonemason,
+    /// The arena enlarged.
+    Colosseum,
+    /// A small military building with two floors.
+    Outpost,
+    /// A gate between two towers.
+    Barrier,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 51] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -95,6 +139,31 @@ impl Kind {
         Self::Headquarters,
         Self::GuardHut,
         Self::Catapult,
+        Self::ReedYard,
+        Self::LimeKiln,
+        Self::Tavern,
+        Self::Inn,
+        Self::BigInn,
+        Self::Barracks,
+        Self::ScoutHouse,
+        Self::DeepMine,
+        Self::Arena,
+        Self::TrainingCamp,
+        Self::ArmorSmithy,
+        Self::WarMill,
+        Self::SecondBrewery,
+        Self::WeavingMill,
+        Self::Gamekeeper,
+        Self::FerryYard,
+        Self::Market,
+        Self::Citadel,
+        Self::Vineyard,
+        Self::Winery,
+        Self::SheepFarm,
+        Self::Stonemason,
+        Self::Colosseum,
+        Self::Outpost,
+        Self::Barrier,
     ];
 
     /// Its place in [`Self::ALL`].
@@ -111,6 +180,7 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Manner {
     S2Romans,
+    S2Vikings,
     S3Romans,
     S3Egyptians,
     S3Asians,
@@ -122,8 +192,9 @@ pub enum Manner {
 }
 
 impl Manner {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::S2Romans,
+        Self::S2Vikings,
         Self::S3Romans,
         Self::S3Egyptians,
         Self::S3Asians,
@@ -142,7 +213,7 @@ impl Manner {
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
-            Self::S2Romans => 64,
+            Self::S2Romans | Self::S2Vikings => 64,
             Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
             Self::S4Romans | Self::S4Vikings | Self::S4Mayans | Self::S4Trojans => 128,
         }
@@ -416,10 +487,10 @@ mod tests {
                 assert!(i.rgba.chunks(4).all(|c| c[3] == 0 || c[3] == full), "{what}");
                 assert!(i.rgba.chunks(4).any(|c| c[3] == full), "{what}");
             }
-            // The point lies in the lower half of the house, its door below it.
+            // The point lies in the lower part of the house, its door below it; a market has stalls before it.
             let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
             assert!(x > 0 && x < house.width as i32, "{:?}", a.kind);
-            assert!(y > house.height as i32 / 2 && y < house.height as i32, "{:?}", a.kind);
+            assert!(y > house.height as i32 * 2 / 5 && y < house.height as i32, "{:?}", a.kind);
             assert!(y + (a.door_y as i32) <= house.height as i32, "{:?}", a.kind);
         }
     }
@@ -428,7 +499,7 @@ mod tests {
     #[test]
     fn the_yard_belongs_to_the_house() {
         for a in all() {
-            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans || a.kind.is_ornament(), "{:?}", a.kind);
+            assert_eq!(a.yard.is_none(), a.manner.shadow() == 64 || a.kind.is_ornament(), "{:?}", a.kind);
             let Some(yard) = a.yard else { continue };
             let what = format!("{:?} {:?}", a.kind, a.manner);
             let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);

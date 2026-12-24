@@ -26,8 +26,18 @@ BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind i
 BUILDINGS += [("viking4-ammo", "AmmoMaker", "S4Vikings"), ("roman4-vines", "DrinkFarm", "S4Romans")]
 BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in (("head", "Headquarters"), ("guard", "GuardHut"), ("cata", "Catapult"))
               for tribe in ("roman", "viking", "mayan", "trojan")]
+# What Widelands' Barbarians need, for the Vikings of The Settlers II (viking2.py).
+VIKING2 = dict(charcoal="Charburner", reedyard="ReedYard", limekiln="LimeKiln", tavern="Tavern", inn="Inn", biginn="BigInn", barracks="Barracks",
+               scouthut="ScoutHouse", deepmine="DeepMine", battlearena="Arena", trainingcamp="TrainingCamp", helmsmithy="ArmorSmithy", warmill="WarMill",
+               microbrewery="SecondBrewery", weavingmill="WeavingMill", gamekeeper="Gamekeeper", ferryyard="FerryYard", market="Market", citadel="Citadel")
+BUILDINGS += [(name, kind, "S2Vikings") for name, kind in VIKING2.items()]
+# What its Empire needs, for the Romans (empire2.py).
+EMPIRE2 = dict(etavern="Tavern", einn="Inn", eweaving="WeavingMill", emason="Stonemason", ewinery="Winery", esheep="SheepFarm", emarket="Market",
+               eferry="FerryYard", ebarracks="Barracks", earena="Arena", ecolosseum="Colosseum", etraining="TrainingCamp", edeepmine="DeepMine",
+               earmor="ArmorSmithy", escout="ScoutHouse", evineyard="Vineyard", eoutpost="Outpost", ebarrier="Barrier", ecastle="Citadel")
+BUILDINGS += [(name, kind, "S2Romans") for name, kind in EMPIRE2.items()]
 KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine", "GemsMine", "AmmoMaker", "DrinkFarm", "Storehouse", "SulfurMine"]
-FOLDER = dict(S2Romans="s2-romans", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
+FOLDER = dict(S2Romans="s2-romans", S2Vikings="s2-vikings", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
               S4Romans="s4-romans", S4Vikings="s4-vikings", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
 PEOPLES = dict(roman="S3Romans", egyptian="S3Egyptians", asian="S3Asians", amazon="S3Amazons")
 BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker", "S3Egyptians"), ("ammo_amazon", "AmmoMaker", "S3Amazons"),
@@ -36,7 +46,8 @@ BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker
 BUILDINGS += [("gems_roman", "GemsMine", "S3Romans"), ("gems_asian", "GemsMine", "S3Asians"), ("lab_roman", "Laboratory", "S3Romans"),
               ("lab_egypt", "Laboratory", "S3Egyptians"), ("lab_asian", "Laboratory", "S3Asians"), ("hunter_asian", "Hunter", "S3Asians")]
 BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
-KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"]
+KINDS += [f"Ornament{n}" for n in range(1, 13)] + ["Headquarters", "GuardHut", "Catapult"] + [k for k in VIKING2.values() if k != "Charburner"]
+KINDS += ["Vineyard", "Winery", "SheepFarm", "Stonemason", "Colosseum", "Outpost", "Barrier"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
@@ -192,7 +203,7 @@ def cut4(src, name):
 def take(src, name, kind, manner):
     folder = f"{CRATE}/pictures/{FOLDER[manner]}"
     os.makedirs(folder, exist_ok=True)
-    if manner == "S2Romans":
+    if manner.startswith("S2"):
         with open(f"{src}/{name}.json") as f:
             about = json.load(f)
         pictures = {what: Image.open(f"{src}/{name}-{what}.png") for what in ORDER if what in about}

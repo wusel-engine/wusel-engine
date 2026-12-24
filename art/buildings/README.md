@@ -12,6 +12,8 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `model.py` | Buildings as lists of flat polygons |
 | `pixels.py` | Paints them pixel by pixel in the manner of The Settlers II; also shadow, wooden frame, snow |
 | `roman2.py` | Charcoal burner, big residence, healer and laboratory of the Romans |
+| `viking2.py` | What the Barbarians of Widelands need, among the Vikings of The Settlers II: reed yard, lime kiln, tavern, two inns, charcoal burner, barracks, scout's hut, deep mine, arena, training camp, helm smithy, war mill, micro brewery, weaving mill, gamekeeper, ferry yard, market, citadel |
+| `empire2.py` | What the Empire of Widelands needs, among the Romans of The Settlers II: tavern, inn, weaving mill, stonemason, winery, vineyard, sheep farm, market, ferry yard, barracks, arena, colosseum, training camp, deep mine, armour smithy, scout's house, outpost, barrier, castle |
 | `stage.py`, `hunter3.py`, `finish.py` | The hunter's hut for the Romans of The Settlers III: modelled and rendered with Blender, then made small |
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
@@ -31,6 +33,8 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures:
 
     python3 roman2.py OUT
+    python3 viking2.py OUT                                        # or with names: reedyard tavern ...
+    python3 empire2.py OUT
     blender -b --python hunter3.py -- OUT house 4 40
     blender -b --python hunter3.py -- OUT frame 4 40
     python3 finish.py OUT/hunter3-house-x4.png OUT/hunter3-house-shadow.npy OUT/hunter3-house 4 1.1
@@ -92,7 +96,15 @@ What only The Settlers II knows, for the tribes of The Settlers IV, judged in th
 | Guard hut | 4.3 | 3.0 | 4.7 | 3.3 |
 | Emplacement with its catapult | 4.0 | 4.0 | 3.0 | 4.7 |
 
-`iv.py` renders them too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
+The houses of `viking2.py`, each among eleven of the Vikings' original houses drawn at random, three judges:
+citadel, deep mine, tavern, inn and big inn 1.0, market and micro brewery 1.3, helm smithy and ferry yard 1.7, war mill and arena 2.0,
+lime kiln and weaving mill 2.3, reed yard, training camp and gamekeeper 2.7, charcoal burner, barracks and scout's hut 3.0.
+
+Those of `empire2.py` among the Romans' houses: tavern, colosseum, arena, vineyard and stonemason 1.0, castle 1.3, inn, market and ferry
+yard 1.7, scout's house 2.3, weaving mill and deep mine 2.7, winery, sheep farm and barrier 3.0, barracks, training camp and armour
+smithy 3.3, outpost 3.7.
+
+`iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 
 `pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
 from what the model covers. The crate keeps the numbers of each building in a file beside its pictures, and

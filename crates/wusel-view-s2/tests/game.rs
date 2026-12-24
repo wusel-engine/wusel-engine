@@ -5,6 +5,7 @@
 //! tests do nothing. The last one also needs a graphics card.
 
 use std::path::PathBuf;
+use wusel_drawings::{Art, Manner};
 use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
 use wusel_formats_s2::map::{Layer, Map, Resource};
 use wusel_formats_s2::resolve;
@@ -439,8 +440,8 @@ fn render(gpu: &Gpu, view: &mut View, size: (u32, u32), scene: &Scene, camera: &
     buffer.slice(..).get_mapped_range().unwrap().to_vec()
 }
 
-/// A building of our own among the Romans' has pictures for every stage and season; other
-/// nations and other looks show what stands in for it.
+/// A building of our own among the Romans' or the Vikings' has pictures for every stage and season;
+/// where nobody has drawn it, what stands in for it is shown.
 #[test]
 fn our_own_buildings_are_drawn() {
     for root in roots() {
@@ -452,8 +453,15 @@ fn our_own_buildings_are_drawn() {
                 let pictures = out.list.iter().map(|p| look.image(p.picture).unwrap());
                 pictures.map(|i| (i.width, i.height, i.rgba)).collect::<Vec<_>>()
             };
-            let plain = BuildingInfo::new(Building::Woodcutter, Nation::Romans);
-            for own in [Own::Charburner, Own::Residence, Own::Healer, Own::Laboratory] {
+            let nation = |a: &Art| match a.manner {
+                Manner::S2Romans => Some(Nation::Romans),
+                Manner::S2Vikings => Some(Nation::Vikings),
+                _ => None,
+            };
+            let ours = wusel_drawings::all().iter().filter_map(|a| Some((a.kind, nation(a)?)));
+            assert_eq!(ours.clone().count(), 4 + 19 + 19);
+            for (own, nation) in ours {
+                let plain = BuildingInfo::new(Building::Woodcutter, nation);
                 let info = BuildingInfo { own: Some(own), ..plain };
                 let house = shown(&info);
                 assert_eq!(house.len(), 2, "a shadow and a house: {own:?}");
@@ -464,10 +472,11 @@ fn our_own_buildings_are_drawn() {
                 assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 5 + 4, "{own:?}");
                 let Door::OnWay { y } = look.door_of(&info) else { panic!("{own:?}") };
                 assert!((10.0..20.0).contains(&y), "{own:?}");
-                let vikings = BuildingInfo { nation: Nation::Vikings, ..info };
-                assert_eq!(shown(&vikings), shown(&BuildingInfo { own: None, ..vikings }));
+                let others = BuildingInfo { nation: Nation::Japanese, ..info };
+                assert_eq!(shown(&others), shown(&BuildingInfo { own: None, ..others }));
             }
             // Nobody has drawn it for this game.
+            let plain = BuildingInfo::new(Building::Woodcutter, Nation::Romans);
             let hunter = BuildingInfo { own: Some(Own::Hunter), ..plain };
             assert_eq!(shown(&hunter), shown(&plain));
         }

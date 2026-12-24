@@ -68,20 +68,22 @@ fn offset([x, y]: [i8; 2]) -> (f32, f32) {
 
 /// Our own drawing of a building that the game does not have.
 pub(super) fn own(what: &BuildingInfo) -> Option<&'static Art> {
-    match what.nation {
-        Nation::Romans => drawings::art(what.own?, Manner::S2Romans),
-        // Nobody has drawn them yet.
-        Nation::Vikings | Nation::Japanese | Nation::Africans => None,
-    }
+    let manner = match what.nation {
+        Nation::Romans => Manner::S2Romans,
+        Nation::Vikings => Manner::S2Vikings,
+        // Nobody has drawn any yet.
+        Nation::Japanese | Nation::Africans => return None,
+    };
+    drawings::art(what.own?, manner)
 }
 
-fn own_id(what: Own, picture: usize) -> PictureId {
-    id(OWN, what.number() << 4 | picture)
+fn own_id(art: &Art, picture: usize) -> PictureId {
+    id(OWN, art.manner.number() << 12 | art.kind.number() << 4 | picture)
 }
 
 pub(super) fn own_image(number: usize) -> Option<Image> {
-    let kind = *Own::ALL.get(number >> 4)?;
-    let picture = drawings::picture(kind, Manner::S2Romans, number & 15)?;
+    let (manner, kind) = (*Manner::ALL.get(number >> 12)?, *Own::ALL.get(number >> 4 & 255)?);
+    let picture = drawings::picture(kind, manner, number & 15)?;
     let p = picture.get();
     Some(Image {
         width: p.width,
@@ -97,8 +99,8 @@ fn drawn(look: &S2Look, art: &Art, what: &BuildingInfo, at: Moment, out: &mut Pa
     let snowy = look.landscape.is_winter() && art.snow;
     let house = if snowy { drawings::WINTER } else { drawings::HOUSE };
     let pair = |out: &mut Parts, shadow, picture, visible| {
-        out.shadow(own_id(art.kind, shadow)).visible(visible);
-        out.push(own_id(art.kind, picture)).visible(visible);
+        out.shadow(own_id(art, shadow)).visible(visible);
+        out.push(own_id(art, picture)).visible(visible);
     };
     if let Stage::Construction { boards, stones, frame, walls } = what.stage {
         site(what, art.door_y as f32, boards, stones, out);
@@ -113,7 +115,7 @@ fn drawn(look: &S2Look, art: &Art, what: &BuildingInfo, at: Moment, out: &mut Pa
     pair(out, drawings::SHADOW, house, 1.0);
     if what.door_open {
         let door = if snowy { drawings::WINTER_DOOR } else { drawings::DOOR };
-        out.push(own_id(art.kind, door));
+        out.push(own_id(art, door));
     }
     if let Some((kind, [x, y])) = art.smoke.filter(|_| what.work.is_some()) {
         smoke(kind as usize, (x, y), at, out);
