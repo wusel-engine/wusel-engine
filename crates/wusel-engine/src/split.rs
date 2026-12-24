@@ -26,6 +26,7 @@ pub struct Input {
     pub press: Option<(f64, f64)>,
     pub right: Option<(f64, f64)>,
     pub building: Option<usize>,
+    pub(crate) begun: Vec<crate::hands::Begun>,
 }
 
 /// A further player's view.

@@ -1,0 +1,170 @@
+//! Signals between allies ([`crate::signals`]) in the view of Settlers IV: the keys and the
+//! button that give them, the lines among the messages, the pictures on the land and on the
+//! small map.
+
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use wusel_game::grid::Pos;
+use wusel_match::signals::Signal;
+
+use super::{Gpu, Scene, landscape, to_screen};
+use crate::minimap::{self, Minimap};
+use crate::signals::{self, Button, Pictures, Signals};
+
+#[derive(Default)]
+pub struct Signs {
+    all: Signals,
+    pictures: Option<Pictures>,
+    button: Button,
+    /// The last frame.
+    last: Option<Instant>,
+}
+
+impl Scene {
+    /// Whose signals are to be seen; `None`: everybody's.
+    fn viewer(&self) -> Option<u8> {
+        (!self.session.is_replay() || self.shown_view > 0).then_some(self.player)
+    }
+
+    /// The part of the view where the land is not under the panel.
+    fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
+        let left = (minimap::W as f32).min(w as f32 / 2.0);
+        [left, 0.0, w as f32 - left, h as f32]
+    }
+
+    /// The cell under a point of the view, also on the small map; none under the interface.
+    fn shown_cell(&self, x: f32, y: f32) -> Option<Pos> {
+        let world = &self.session.game().world;
+        if let Some(p) = Minimap::cell_at(world, x, y) {
+            return Some(p);
+        }
+        let (w, h) = self.ui.screen;
+        self.pick(x, y, w, h).filter(|_| !self.ui.covers(x, y))
+    }
+
+    /// Shows the allies a point of the view. False if there is nothing to show, or it would be
+    /// too much.
+    pub(super) fn give_signal(&mut self, signal: Signal, (x, y): (f32, f32)) -> bool {
+        if self.session.is_replay() {
+            return false;
+        }
+        let at = self.shown_cell(x, y).and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));
+        let Some(order) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
+        self.session.command(self.player, order);
+        true
+    }
+
+    /// A finger comes down; true if it is on the button.
+    pub fn signal_tap(&mut self, x: f32, y: f32) -> bool {
+        let open = self.open_land(self.ui.screen);
+        self.has_signal_button() && self.signs.button.tap(open, x, y)
+    }
+
+    /// The land was tapped or clicked after a signal was chosen with the button.
+    pub fn signal_chosen(&mut self, x: f32, y: f32) -> bool {
+        let Some(signal) = self.signs.button.armed() else { return false };
+        if self.shown_cell(x, y).is_none() {
+            return false;
+        }
+        self.signs.button.disarm();
+        self.give_signal(signal, (x, y));
+        true
+    }
+
+    /// The allies whose signals can be switched off.
+    pub fn mates(&self) -> Vec<String> {
+        let here: Vec<u8> = self.company.iter().map(|c| c.0).chain([self.player]).collect();
+        signals::mates(self.session.running(), self.session.player_names(), &here)
+    }
+
+    /// Fingers were used here, and there is somebody who could see a signal.
+    fn has_signal_button(&self) -> bool {
+        if !self.touch_ui || self.session.is_replay() || !crate::options::on("signals") {
+            return false;
+        }
+        let m = self.session.running();
+        let mut others = self.session.player_names().into_keys().chain(self.company.iter().map(|c| c.0));
+        others.any(|p| p != self.player && m.are_allies(self.player, p))
+    }
+
+    /// Once per frame: what has come.
+    pub(super) fn look_for_signals(&mut self) {
+        let dt = self.signs.last.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
+        let viewer = self.viewer();
+        let m = self.session.running();
+        let names = || {
+            let mut names: BTreeMap<u8, String> = self.session.player_names().into_iter().collect();
+            names.extend(self.company.iter().cloned());
+            names
+        };
+        let new = self.signs.all.look(m, dt.min(1.0), names);
+        if new.is_empty() {
+            return;
+        }
+        let names = names();
+        let shown = |from: u8| viewer.is_none_or(|v| m.is_shown(from, v));
+        let mut lines = Vec::new();
+        for n in new {
+            let (s, seen) = (n.shown, shown(n.shown.player));
+            // (the first view makes the sounds for the others at this screen)
+            let heard = seen || self.company.iter().any(|c| m.is_shown(s.player, c.0));
+            if heard && self.audio.is_heard() && signals::may_sound() {
+                self.audio.signal(signals::sound_of(s.signal));
+            }
+            if seen && !n.own {
+                let who = names.get(&s.player).cloned().unwrap_or_else(|| tr!("player-number", n = s.player.to_string().as_str()));
+                lines.push((signals::line(s.signal, &who), Pos::new(s.at[0].into(), s.at[1].into()), s.player));
+            }
+        }
+        for (text, at, from) in lines {
+            self.ui.push_signal(text, at, from);
+        }
+    }
+
+    /// On the land, under the interface.
+    pub(super) fn draw_signals(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
+        if self.signs.all.is_empty() && !self.has_signal_button() {
+            return;
+        }
+        let (viewer, mut open) = (self.viewer(), self.open_land((w, h)));
+        // (the arrows at the edge stay above the messages)
+        open[3] = self.ui.messages_top().map_or(open[3], |y| y.clamp(open[3] / 2.0, open[3]));
+        let pictures = self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
+        let m = self.session.running();
+        let world = &self.session.game().world;
+        let spot = |s: &signals::Seen| {
+            let p = Pos::new(s.shown.at[0].into(), s.shown.at[1].into());
+            let at = landscape::point_pos(p.x as u32, p.y as u32, *world.height.get(world.idx(p))?);
+            Some(to_screen(&self.camera, w, h, at))
+        };
+        let all = self.signs.all.of(m, viewer).map(|s| (s, spot(s)));
+        pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32), 0.0);
+    }
+
+    /// On the small map, under its frame.
+    pub(super) fn mark_signals(&mut self) {
+        let Some(pictures) = &self.signs.pictures else { return };
+        let (m, world) = (self.session.running(), &self.session.game().world);
+        for s in self.signs.all.of(m, self.viewer()) {
+            let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
+            pictures.draw_mark(&mut self.ui_batch, s, at);
+        }
+    }
+
+    /// Above the interface.
+    pub(super) fn draw_signal_button(&mut self, (w, h): (u32, u32)) {
+        let open = self.open_land((w, h));
+        if !self.has_signal_button() {
+            self.signs.button.disarm();
+        } else if let Some(pictures) = &self.signs.pictures {
+            pictures.draw_button(&mut self.ui_batch, &self.signs.button, open);
+        }
+    }
+
+    /// For pictures without a window: the signals are so many seconds old.
+    pub fn age_signals(&mut self, seconds: f32) {
+        self.signs.all.grow(seconds);
+        self.signs.last = None;
+    }
+}

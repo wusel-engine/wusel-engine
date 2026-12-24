@@ -640,6 +640,9 @@ impl Menu {
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor") && self.pick_row(kind, name);
             if self.look(kind, name) || chosen {
+                if kind == "maps" {
+                    self.describe();
+                }
                 self.show(ui);
             }
             return;
