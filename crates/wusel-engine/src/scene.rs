@@ -506,7 +506,7 @@ fn draw_flag(
         (obj, 0, 0)
     } else {
         // one global frame counter, one step per game tick
-        let c = (e.owner.max(1) - 1) as usize % 8;
+        let c = sprites.worn.drawn(e.owner.saturating_sub(1));
         (544 + c, usize::from(!b.working), g.tick as usize % 12)
     };
     let Some(gfx) = sets.get(5) else { return };
@@ -524,7 +524,7 @@ fn draw_flag(
         // emblem: the owner's logo (set 1), placed at the standard's
         // top-left minus the logo's own hotspot
         let Some(logos) = sets.get(1) else { return };
-        let idx = 2 * (e.owner.max(1) as usize - 1);
+        let idx = 2 * sprites.worn.drawn(e.owner.saturating_sub(1));
         if let Some(logo) = sprites.get(&gpu.device, &gpu.queue, logos, idx, 0) {
             let off = (
                 miniflag.0 + flag.offset[0] as i32,
@@ -932,7 +932,9 @@ impl Parts {
     #[allow(clippy::too_many_arguments)]
     pub fn of_match(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, player: u8, texture_set: u32, shared: Option<&Scene>, but: Option<GameId>) -> Result<Self> {
         let game = m.s4().context("no match of Settlers IV")?;
-        let parts = Self::load(gpu, format, game, player, texture_set, shared)?;
+        let mut parts = Self::load(gpu, format, game, player, texture_set, shared)?;
+        parts.sprites.worn = crate::worn::Worn::of(m);
+        parts.ui.worn = parts.sprites.worn.clone();
         Ok(Self { guests: crate::among::Guests::of(gpu, format, m, but)?, ..parts })
     }
 }
@@ -2079,7 +2081,7 @@ impl Scene {
                         continue;
                     }
                 }
-                let Some(image) = gfx.frame(job, 0, (owner - 1) % frames) else {
+                let Some(image) = gfx.frame(job, 0, self.sprites.worn.drawn(owner as u8 - 1) % frames) else {
                     continue;
                 };
                 let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
@@ -2860,7 +2862,7 @@ impl Scene {
     /// Whether everybody's number is to be seen beside their colour.
     fn numbered(&self) -> bool {
         let g = self.session.game();
-        let playing = (0..g.players.len()).map(wusel_formats::gfx::player_color);
+        let playing = (0..g.players.len()).map(|p| self.sprites.worn.rgb(p as u8));
         crate::table::numbers().now(playing)
     }
 
@@ -2883,7 +2885,7 @@ impl Scene {
         let white = self.white(gpu);
         for ([x, y], owner) in all {
             // (black and white)
-            let color = wusel_formats::gfx::player_color(usize::from(owner) - 1);
+            let color = self.sprites.worn.rgb(owner - 1);
             let font = if wusel_players::color::ink(color) == [0; 3] { 8 } else { 6 };
             let (text, high) = (owner.to_string(), crate::text::TextRenderer::line_height(font) + 2.0);
             let wide = (self.ui.text.width(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &text, font) + 6.0).round();
@@ -2921,6 +2923,7 @@ impl Scene {
                 self.ui.minimap_mask,
                 &others.unwrap_or_default(),
                 self.numbered(),
+                &self.sprites.worn,
             );
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),

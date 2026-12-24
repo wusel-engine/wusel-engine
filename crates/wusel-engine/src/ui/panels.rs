@@ -1857,12 +1857,13 @@ impl Ui {
             let name = self.player_name(g, p);
             self.set_text(58, ids[0], name);
             let foe = g.alliance(p) != g.alliance(me);
+            let color = self.worn.drawn(at as u8) as u16;
             if let Some(k) = self.ctl(58, ids[0]) {
                 k.font = Some(if foe { 13 } else { 11 });
             }
             if let Some(k) = self.ctl(58, ids[2]) {
-                k.image = Some((505 + i, 0));
                 // (the game has eight colours for it)
+                k.image = Some((505 + color, 0));
                 k.hidden = at >= 8;
             }
             let ai = g.ai.players.get(at).is_some_and(|a| a.level > 0);
@@ -1970,14 +1971,16 @@ impl Ui {
         }
         // listed players: 1..N, row = id − 1 (goods page: the local player)
         let first = rows.map_or(0, |[name0, _, _]| self.leaf(c, n, name0 + 7));
+        let listed = self.worn.listed((first..n.min(first + 8)).map(|p| p as u8));
         let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
             (first..n.min(first + 8))
-                .filter(|p| !self.sel.stat_hidden.contains(*p))
-                .map(|p| (p, tables::PLAYER_COLORS[p % 8]))
+                .zip(&listed)
+                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p))
+                .map(|(p, color)| (p, tables::PLAYER_COLORS[*color]))
                 .collect()
         } else {
             let p = self.player.saturating_sub(1) as usize;
-            vec![(p, tables::PLAYER_COLORS[p % 8])]
+            vec![(p, tables::PLAYER_COLORS[self.worn.drawn(p as u8)])]
         };
         if let Some([name0, toggle0, value0]) = rows {
             for i in 0..8u16 {
@@ -1994,7 +1997,7 @@ impl Ui {
                 // toggle images by the player's colour
                 let imgs = [(153, 154), (151, 152), (149, 150), (147, 148), (145, 146), (143, 144), (141, 142), (136, 140)];
                 if let Some(k) = self.ctl(c, toggle0 + i) {
-                    k.image = Some(imgs[i as usize % 8]);
+                    k.image = Some(imgs[listed.get(usize::from(i)).copied().unwrap_or(0)]);
                 }
                 let shown = !self.sel.stat_hidden.contains(at);
                 self.set_pressed(c, toggle0 + i, shown);

@@ -2,7 +2,6 @@
 //! at container pixel (95 + i − ⌊j/2⌋, 8 + j), drawn under the
 //! see-through window of the frame (container 0).
 
-use wusel_formats::gfx::player_color;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
@@ -111,6 +110,7 @@ impl Minimap {
         mask: u8,
         others: &[Somebody],
         numbered: bool,
+        worn: &crate::worn::Worn,
     ) -> Vec<u8> {
         let w = &g.world;
         let mut out = vec![0u8; (W * H * 4) as usize];
@@ -205,7 +205,7 @@ impl Minimap {
                 if col.is_none() && owner > 0 {
                     let border = g.border_stone(p) || mask & 8 != 0;
                     if border {
-                        col = Some(player_color((owner - 1) as usize));
+                        col = Some(worn.rgb(owner - 1));
                     }
                 }
                 if let Some(c) = col {
@@ -240,7 +240,7 @@ impl Minimap {
         for (i, j, c) in dots {
             put(&mut out, i, j, q565(c.map(|v| v as i32)));
         }
-        numbers.write(&mut out, |n| player_color(usize::from(n) - 1));
+        numbers.write(&mut out, |n| worn.rgb(n - 1));
         // view rectangle, clipped to the parallelogram
         if let Some(([sx, sy], [vw, vh])) = view {
             let c0 = (sx * gs[0]) as i32;

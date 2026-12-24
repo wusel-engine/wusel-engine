@@ -9,6 +9,7 @@ pub mod tr;
 pub mod fps;
 pub mod replay;
 mod among;
+mod worn;
 mod guise;
 pub mod audio;
 pub mod campaign;

@@ -18,6 +18,8 @@ pub struct SpriteCache {
     pub finer: bool,
     /// Those of Settlers III (`crate::guise`), if they were asked for; `Some(None)`: there are none.
     pub(crate) faces: Option<Option<Box<crate::guise::Faces>>>,
+    /// The colours of the players it is asked for.
+    pub(crate) worn: crate::worn::Worn,
 }
 
 impl SpriteCache {
@@ -28,6 +30,7 @@ impl SpriteCache {
             hd: None,
             finer: false,
             faces: None,
+            worn: Default::default(),
         }
     }
 
@@ -43,7 +46,7 @@ impl SpriteCache {
                 let card = gpu.adapter.get_info().device_type;
                 let budget = crate::hd::budget(crate::options::value("hd_memory"), card);
                 log::info!("HD graphics: up to {} MB on the card, {form:?}", budget >> 20);
-                Self { atlas: Atlas::with_fine(&gpu.device, budget), map: HashMap::new(), hd: Some(hd), finer: false, faces: None }
+                Self { atlas: Atlas::with_fine(&gpu.device, budget), hd: Some(hd), ..Self::new(&gpu.device) }
             }
             None => Self::new(&gpu.device),
         }
@@ -102,6 +105,7 @@ impl SpriteCache {
         image: usize,
         player: u8,
     ) -> Option<SpriteRef> {
+        let player = self.worn.color(player);
         if let (true, Some(hd), Some(store)) = (self.finer, &mut self.hd, self.atlas.fine()) {
             if let Some(s) = hd.get(store, gfx, image, player) {
                 return Some(s);

@@ -146,7 +146,7 @@ impl Ui {
     /// A script's own words (`dbg.stm`): permanent, with the player's colour
     /// as its picture like a line of chat.
     pub fn push_literal(&mut self, text: String) {
-        let icon = 505 + u16::from(self.player.saturating_sub(1)) % 8;
+        let icon = 505 + self.worn.drawn(self.player.saturating_sub(1)) as u16;
         self.push_msg(text, None, icon, true, false);
     }
 

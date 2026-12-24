@@ -240,6 +240,8 @@ pub struct Ui {
     gone_buttons: Vec<u16>,
     /// Whose pictures of Settlers III the player has (`crate::guise`).
     pub(crate) guise: Option<wusel_formats_s3::contents::People>,
+    /// The colours of the players.
+    pub(crate) worn: crate::worn::Worn,
     /// Whose pages are those of the Dark Tribe (`dark.rs`).
     dark: bool,
     pub text: TextRenderer,
@@ -526,6 +528,7 @@ impl Ui {
             build_buttons,
             gone_buttons,
             guise: None,
+            worn: Default::default(),
             dark: false,
             about: None,
             text: TextRenderer::new()?,
