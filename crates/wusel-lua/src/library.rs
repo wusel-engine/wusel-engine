@@ -4,7 +4,7 @@
 
 use crate::pattern::{self, Match};
 use crate::value::{Ref, Table, Text, Value, number, whole};
-use crate::vm::{Args, Error, Host, Lua, Nobody, Result, Status, first};
+use crate::vm::{Args, Error, Host, Lua, Nobody, PAIR, Result, Status, first};
 use wusel_script::value::fmt_g;
 
 type Plain = fn(&mut Lua, &mut dyn Host, Args) -> Result<Vec<Value>>;
@@ -251,6 +251,10 @@ fn pairs(lua: &mut Lua, host: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
         out.resize(3, Value::Nil);
         return Ok(out);
     }
+    if let Value::Object(_) = a.get(0) {
+        // (a list of the host)
+        return ipairs(lua, host, a);
+    }
     let t = a.table(0)?;
     Ok(vec![lua.own("next"), Value::Table(t), Value::Nil])
 }
@@ -345,7 +349,7 @@ fn fmod(_: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
     match (a.get(0), a.get(1)) {
         (Value::Int(_), Value::Int(0)) => wrong("bad argument #2 (zero)"),
         (Value::Int(a), Value::Int(b)) => one(a.wrapping_rem(*b)),
-        _ => one(a.number(0)? % a.number(1)?),
+        _ => one(libm::fmod(a.number(0)?, a.number(1)?)),
     }
 }
 
@@ -432,10 +436,10 @@ fn char(_: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
 }
 
 fn rep(lua: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
-    let (s, n) = (a.text(0)?, a.integer(1)?.max(0) as usize);
+    let (s, n) = (a.text(0)?, usize::try_from(a.integer(1)?.max(0)).unwrap_or(usize::MAX));
     let between = if a.get(2).is_nil() { "".into() } else { a.text(2)? };
     let len = (s.bytes().len() + between.bytes().len()).saturating_mul(n);
-    if len > LONGEST {
+    if len > lua.longest() {
         return wrong("a text gets too long");
     }
     lua.spend(len / 64)?;
@@ -476,7 +480,7 @@ fn find_or_match(lua: &mut Lua, a: Args, places: bool) -> Result<Vec<Value>> {
 /// before it.
 fn step_of_gmatch(lua: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
     let (s, p) = (a.text(0)?, a.text(1)?);
-    let last = if a.get(2).is_nil() { None } else { Some(a.integer(2)?.max(0) as usize) };
+    let last = if a.get(2).is_nil() { None } else { Some(usize::try_from(a.integer(2)?.max(0)).unwrap_or(usize::MAX)) };
     let mut at = last.unwrap_or(0);
     while at <= s.bytes().len() {
         match search(lua, s.bytes(), p.bytes(), at)? {
@@ -526,7 +530,7 @@ fn gsub(lua: &mut Lua, host: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
             Some(v @ (Value::Int(_) | Value::Num(_))) => out.extend(written(&v).as_bytes()),
             Some(v) => return wrong(format!("invalid replacement value (a {})", v.kind())),
         }
-        if out.len() > LONGEST {
+        if out.len() > lua.longest() {
             return wrong("a text gets too long");
         }
         (at, last) = (m.to, Some(m.to));
@@ -657,7 +661,7 @@ fn format(lua: &mut Lua, host: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
             b'q' => quoted(a.get(n), &mut out)?,
             c => return wrong(format!("invalid conversion '%{}' to 'format'", c as char)),
         }
-        if out.len() > LONGEST {
+        if out.len() > lua.longest() {
             return wrong("a text gets too long");
         }
     }
@@ -740,7 +744,7 @@ fn concat(lua: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
         if i < to {
             out.extend(between.bytes());
         }
-        if out.len() > LONGEST {
+        if out.len() > lua.longest() {
             return wrong("a text gets too long");
         }
     }
@@ -752,13 +756,17 @@ fn insert(lua: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
     let t = a.table(0)?;
     let len = lua.table(t).len();
     match a.0.len() {
-        2 => lua.table_mut(t).insert(len, a.get(1).clone()),
+        2 => {
+            lua.grow(PAIR);
+            lua.table_mut(t).insert(len, a.get(1).clone());
+        }
         3 => {
             let at = a.integer(1)?;
             if !(1..=len as i64 + 1).contains(&at) {
                 return wrong("bad argument #2 (position out of bounds)");
             }
             lua.spend((len + 1 - at as usize) / 8)?;
+            lua.grow(PAIR);
             lua.table_mut(t).insert(at as usize - 1, a.get(2).clone());
         }
         _ => return wrong("wrong number of arguments to 'insert'"),
@@ -792,6 +800,7 @@ fn shift(lua: &mut Lua, _: &mut dyn Host, a: Args) -> Result<Vec<Value>> {
             return wrong("too many elements to move");
         }
         lua.spend(many as usize)?;
+        lua.grow(many as u64 * PAIR);
         let values: Vec<Value> = (first..=last).map(|i| lua.table(from).get(&Value::Int(i))).collect();
         let t = lua.table_mut(to);
         (at..).zip(values).for_each(|(i, v)| t.set(Value::Int(i), v));
