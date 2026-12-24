@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The finished pieces of one people: a few pictures, and a table that says
+//! where on them each piece lies. Both are made by `art/menu/stone/`.
+
+use std::collections::HashMap;
+use wusel_input::draw::Image;
+use wusel_ui::{
+    draw::Pic,
+    files::{Bytes, decode, size},
+    geom::Rect,
+    node::id,
+};
+
+/// What a people brings along.
+pub struct Folk {
+    pub name: &'static str,
+    table: &'static str,
+    /// Every plate of the toolkit.
+    plates: &'static [u8],
+    /// Name and WebP file of what is shown in parts.
+    files: &'static [(&'static str, &'static [u8])],
+}
+
+macro_rules! folk {
+    ($name:literal) => {
+        Folk {
+            name: $name,
+            table: include_str!(concat!("../assets/", $name, ".txt")),
+            plates: include_bytes!(concat!("../assets/", $name, "-sheet.webp")),
+            files: &[
+                ("things", include_bytes!(concat!("../assets/", $name, "-things.webp"))),
+                ("crew", include_bytes!(concat!("../assets/", $name, "-crew.webp"))),
+                ("gate", include_bytes!(concat!("../assets/", $name, "-gate.webp"))),
+                ("hall", include_bytes!(concat!("../assets/", $name, "-hall.webp"))),
+                ("painted", include_bytes!(concat!("../assets/", $name, "-painted.webp"))),
+                ("room", include_bytes!(concat!("../assets/", $name, "-room.webp"))),
+            ],
+        }
+    };
+}
+
+pub const FOLKS: [Folk; 2] = [folk!("roman"), folk!("viking")];
+
+/// Heads of settlers of all peoples, shared.
+const MEDALS: (&str, &[u8]) = (include_str!("../assets/medals.txt"), include_bytes!("../assets/roman-medals.webp"));
+const MARKS: (&str, &[u8]) = (include_str!("../assets/marks.txt"), include_bytes!("../assets/marks.webp"));
+
+/// Where a piece lies. All in pixels of its file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub file: Pic,
+    /// With its shadow.
+    pub at: Rect,
+    /// How far the shadow reaches beyond the piece, on all sides.
+    pub out: f32,
+    /// Of the whole file.
+    pub of: (f32, f32),
+}
+
+impl Spot {
+    /// This part of it (0 to 1 across and down) as a part of the file.
+    pub fn part(&self, x: (f32, f32), y: (f32, f32)) -> Rect {
+        let (w, h) = self.of;
+        let a = &self.at;
+        Rect::new((a.x + a.w * x.0) / w, (a.y + a.h * y.0) / h, a.w * (x.1 - x.0) / w, a.h * (y.1 - y.0) / h)
+    }
+}
+
+/// The table of one people, read.
+pub struct Table {
+    /// Pixels for one unit.
+    pub scale: f32,
+    pub spots: HashMap<String, Spot>,
+    /// Places on the large pictures, in units: `gate.saved`, `hall.free`.
+    pub places: HashMap<String, Rect>,
+}
+
+/// The name under which the toolkit knows a large picture.
+pub fn file_name(folk: &Folk, file: &str) -> String {
+    format!("{}.{file}", folk.name)
+}
+
+impl Table {
+    pub fn read(folk: &Folk) -> Table {
+        let mut t = Table { scale: 1.0, spots: HashMap::new(), places: HashMap::new() };
+        let sizes: HashMap<&str, (f32, f32)> =
+            folk.files.iter().chain([&("sheet", folk.plates), &("medals", MEDALS.1)]).filter_map(|(n, b)| size(b).map(|(w, h)| (*n, (w as f32, h as f32)))).collect();
+        for line in folk.table.lines().chain(MEDALS.0.lines().filter(|l| !l.starts_with("scale"))) {
+            let w: Vec<&str> = line.split_whitespace().collect();
+            let num = |n: usize| w.get(n).and_then(|x| x.parse::<f32>().ok()).unwrap_or(0.0);
+            match w[..] {
+                [] | ["#", ..] => {}
+                ["scale", _] => t.scale = num(1).max(0.1),
+                ["-", name, ..] => _ = t.places.insert(name.into(), Rect::new(num(2), num(3), num(4), num(5))),
+                [file, name, ..] => {
+                    let of = sizes.get(file).copied().unwrap_or((1.0, 1.0));
+                    let pic = if file == "medals" { id("stone.medals") } else { id(&file_name(folk, file)) };
+                    t.spots.insert(name.into(), Spot { file: pic, at: Rect::new(num(2), num(3), num(4), num(5)), out: num(6), of });
+                    if w.len() > 7 {
+                        // where this picture lies on the whole, in units
+                        t.places.insert(format!("{name}.at"), Rect::new(num(7), num(8), num(4) / t.scale, num(5) / t.scale));
+                    }
+                }
+                _ => {}
+            }
+        }
+        t
+    }
+}
+
+/// A piece out of a sheet.
+fn cut(sheet: &(u32, u32, Vec<u8>), at: Rect) -> Image {
+    let (sw, sh, all) = sheet;
+    let (x, y) = ((at.x as u32).min(*sw), (at.y as u32).min(*sh));
+    let (w, h) = ((at.w as u32).min(sw - x), (at.h as u32).min(sh - y));
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for line in y..y + h {
+        let from = ((line * sw + x) * 4) as usize;
+        rgba.extend_from_slice(&all[from..from + (w * 4) as usize]);
+    }
+    Image { w, h, rgba }
+}
+
+/// The plates of this people and the signs, each a picture of its own.
+pub fn pictures(folk: &Folk, table: &Table) -> Vec<(String, Image)> {
+    let mut out = Vec::new();
+    match decode(folk.plates) {
+        Ok(all) => {
+            let of = id(&file_name(folk, "sheet"));
+            out.extend(table.spots.iter().filter(|s| s.1.file == of).map(|(name, s)| (format!("stone:{name}"), cut(&all, s.at))));
+        }
+        Err(e) => eprintln!("the stones of the menu cannot be read: {e}"),
+    }
+    if let Ok(all) = decode(MARKS.1) {
+        for (name, at) in marks() {
+            out.push((format!("mark:{name}"), cut(&all, at)));
+        }
+    }
+    out
+}
+
+/// The signs and where they lie.
+pub fn marks() -> impl Iterator<Item = (&'static str, Rect)> {
+    MARKS.0.lines().filter_map(|l| {
+        let mut w = l.split_whitespace();
+        let name = w.next()?;
+        let mut num = || w.next()?.parse::<f32>().ok();
+        Some((name, Rect::new(num()?, num()?, num()?, num()?)))
+    })
+}
+
+/// What the toolkit reads when a page shows it.
+pub fn files(folk: &Folk) -> Vec<(String, Bytes)> {
+    let own = folk.files.iter().map(|(n, b)| (file_name(folk, n), Bytes::Borrowed(*b)));
+    own.chain([("stone.medals".to_string(), Bytes::Borrowed(MEDALS.1))]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the pages name is there for every people.
+    #[test]
+    fn nothing_is_missing() {
+        for f in &FOLKS {
+            let t = Table::read(f);
+            assert!(t.scale >= 1.0, "{}", f.name);
+            for (name, s) in &t.spots {
+                assert!(s.at.right() <= s.of.0 && s.at.bottom() <= s.of.1, "{} {name}: {s:?}", f.name);
+            }
+            for name in crate::chisel::NEEDED {
+                assert!(t.spots.contains_key(name), "{} has no {name}", f.name);
+            }
+            for name in ["gate.saved", "gate.title", "hall.campaigns", "hall.free", "hall.ranked", "gate.at", "hall.at", "painted.free.at"] {
+                assert!(t.places.contains_key(name), "{} has no place {name}", f.name);
+            }
+        }
+    }
+}

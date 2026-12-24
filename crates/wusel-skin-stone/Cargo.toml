@@ -1,0 +1,18 @@
+[package]
+name = "wusel-skin-stone"
+description = "A look for the menus: the masons' work, in the style of a people"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ttf-parser = "0.25"
+wusel-input = { path = "../wusel-input", default-features = false }
+wusel-ui = { path = "../wusel-ui", default-features = false }
+
+[dev-dependencies]
+png.workspace = true
+wgpu = "30.0.1"
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-menu = { path = "../wusel-menu" }
+wusel-ui = { path = "../wusel-ui" }

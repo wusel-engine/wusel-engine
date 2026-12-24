@@ -85,15 +85,6 @@ COIN = [(.95, -.2), (1, .12), (.97, .25), (.90, .34), (.78, .40), (.57, .43), (.
 RING = [(1, -.2), (1, .30), (.97, .38), (.92, .38), (.88, .30)]
 
 
-def switch(on):
-    def make(x0, x1, s0, s1):
-        inlay(W["good"] if on else W["groove"], W["gold"] if on else W["rim"], 5)(x0, x1, s0, s1)
-        h = s1 - s0
-        a = x1 - h + 2 if on else x0 - 2
-        turned_disc(W["gold"] if on else W["rim"], KNOB)(a, a + h, s0, s1)
-    return make
-
-
 def line_below(x0, x1, s0, s1):
     y = 8
     tube([(x0 + 2, y, Z(s1 - 2, y)), (x1 - 2, y, Z(s1 - 2, y))], [(1.7, .8)] * 2, W["rim"], 6, 1)
@@ -197,6 +188,9 @@ def sheet():
     s.put("board", 440, 104, 20, board["plain"])
     s.put("board.hot", 440, 104, 20, board["hot"])
     s.put("board.kept", 440, 104, 20, board["kept"])
+    s.put("main", 440, 104, 20, slab_(W["board"], W["gold"], 6, 2.2))
+    s.put("main.hot", 440, 104, 20, slab_(W["hot"], W["gold"], 6, 2.2))
+    s.put("main.kept", 440, 104, 20, slab_(W["kept"], W["gold"], 6, 2.2))
     s.put("card", 360, 280, 20, slab_(W["board"], W["rim"], 5, 1.2))
     s.put("card.hot", 360, 280, 20, slab_(W["hot"], W["gold"], 5, 1.4))
     s.put("card.kept", 360, 280, 20, slab_(W["kept"], W["rim"], 5, 1.2))
@@ -205,11 +199,11 @@ def sheet():
     s.put("leaf", 720, 480, 36, slab_(W["board"], W["gold"], 8, 2.2, y=-12, deep=22, step=12))
     s.put("title", 640, 92, 14, inlay(W["kept"], W["gold"], 6))
     s.put("field", 360, 64, 6, inlay(W["bed"], W["rim"], 5))
-    s.put("field.hot", 360, 64, 6, inlay(W["bed"], W["gold"], 7))
+    s.put("field.hot", 360, 64, 6, inlay(W["hot"], W["gold"], 5))
     s.put("strip", 360, 64, 6, inlay(W["groove"], W["rim"], 5))
     s.put("tab.hot", 220, 60, 4, slab_(W["hot"], W["gold"], 5, .9))
     s.put("tab.kept", 220, 60, 4, slab_(W["kept"], W["rim"], 5, .9))
-    s.put("row", 640, 80, 2, line_below)
+    s.put("row", 640, 80, 4, line_below)
     s.put("row.hot", 640, 80, 4, slab_(W["hot"], W["gold"], 6, .8, y=6))
     s.put("row.kept", 640, 80, 4, slab_(W["kept"], W["rim"], 6, .8, y=6))
     s.put("bubble", 360, 72, 20, slab_(W["board"], None))
@@ -218,10 +212,8 @@ def sheet():
     s.put("key", 88, 76, 12, slab_(W["block"], None, chip=(5, .8, 2)))
     s.put("key.hot", 88, 76, 12, slab_(W["hot"], W["gold"], 5, .8))
     s.put("groove", 260, 22, 6, inlay(W["groove"], W["rim"], 4))
-    s.put("level", 260, 14, 2, slab_(W["hot"], None, chip=(2, 0, 0), y=8))
+    s.put("level", 260, 14, 4, slab_(W["hot"], None, chip=(2, 0, 0), y=8))
     s.put("knob", 46, 46, 14, turned_disc(W["gold"], KNOB))
-    s.put("on", 108, 46, 8, switch(True))
-    s.put("off", 108, 46, 8, switch(False))
     s.put("rail", 20, 260, 4, inlay(W["groove"], W["rim"], 3))
     s.put("grip", 16, 130, 6, slab_(W["gold"], None, chip=(5, 0, 0), y=5))
     s.put("coin", 60, 60, 12, turned_disc("white", COIN))
@@ -243,10 +235,11 @@ def sheet():
     s.build()
 
 
-HEADS = [("roman", "s4-roman-alchemist", 0), ("viking", "s4-viking-pikeman3", 0), ("mayan", "s4-mayan-pikeman3", 0), ("trojan", "s4-trojan-pikeman3", 0), ("roman3", "s3-roman-leader", 0), ("egyptian", "s3-egyptian-leader", 0), ("asian", "s3-asian-leader", 0), ("amazon", "s3-amazon-leader", 0), ("legion", "s4-roman-pikeman3", 0), ("smith", "s4-viking-alchemist", 0)]
+# the last number: how much more of the body is seen, for whoever has something tall on the head; that stands out over the rim
+HEADS = [("roman", "s4-roman-alchemist", 0), ("viking", "s4-viking-pikeman3", 0), ("mayan", "s4-mayan-pikeman3", 5), ("trojan", "s4-trojan-pikeman3", 5.5), ("roman3", "s3-roman-leader", 5.5), ("egyptian", "s3-egyptian-leader", 4), ("asian", "s3-asian-leader", 5.5), ("amazon", "s3-amazon-leader", 3.5), ("legion", "s4-roman-pikeman3", 5.5), ("smith", "s4-viking-alchemist", 0)]
 
 
-def medal(who, how):
+def medal(who, how, more):
     """A round shield with the head of a settler, bare or painted."""
     def make(x0, x1, s0, s1):
         x, sy, r, y = (x0 + x1) / 2, (s0 + s1) / 2, (x1 - x0) / 2 - 9, 0
@@ -261,8 +254,7 @@ def medal(who, how):
         a, b = figure(who, "walk" if "walk" in moves else next((m for m in moves if m.startswith("walk")), moves[0]), .0)
         v = np.concatenate(a.verts)
         top = v[:, 2].max()
-        body = people.F[who]["build"] if "build" in people.F[who] else None
-        keep = top - 15.5
+        keep = top - 15.5 - more
         from figure import Shape
         s = Shape()
         s.names = a.names
@@ -275,10 +267,10 @@ def medal(who, how):
 
 
 def medals():
-    s = Sheet(960)
+    s = Sheet(1120)
     for how, end in (("paint", ""), ("stone", ".bare")):
-        for name, who, _ in HEADS:
-            s.put(f"medal.{name}{end}", 160, 160, 12, medal(who, how))
+        for name, who, more in HEADS:
+            s.put(f"medal.{name}{end}", 160, 160, 28, medal(who, how, more))
     s.build()
 
 

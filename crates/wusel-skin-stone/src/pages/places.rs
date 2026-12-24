@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The places of a match, or the people at this screen.
+
+use super::{usual::*, *};
+
+impl Build<'_> {
+    pub(super) fn places(&self) -> Option<Node> {
+        let (slot, table) = self.page.parts.iter().find_map(|p| if let Body::People(x) = &p.body { Some((p.slot, x)) } else { None })?;
+        if self.small() {
+            return None;
+        }
+        let low = self.low();
+        let mut rest = Rest::of(self.page);
+        rest.slot(slot);
+        let mut top = Vec::new();
+        let mut left: Vec<Node> = Vec::new();
+        let mut foot: Vec<Node> = Vec::new();
+        let mut dropped: Vec<&Part> = Vec::new();
+        // who may come in, and how
+        let mut free = self.inner() - self.head_w() - 124.0;
+        for p in rest.take(|p| matches!(p.body, Body::Pick(_)) || p.slot == "door") {
+            match &p.body {
+                Body::Pick(k) => match self.fitting(k, &mut free) {
+                    Some(n) => top.push(n),
+                    None => dropped.push(p),
+                },
+                Body::Items(l) if self.row_w(p) + 12.0 < free => {
+                    free -= self.row_w(p) + 12.0;
+                    top.extend(l.items.iter().map(button));
+                }
+                _ => dropped.push(p),
+            }
+        }
+        let act = rest.slot("act");
+        let map = rest.slot("map");
+        // the buttons in the plinth, beside the help
+        let mut foot_h = BLOCK.max(self.finger);
+        if let Some(Part { body: Body::Items(l), .. }) = act {
+            foot_h = l.items.iter().map(|i| self.button_h(i, self.stands_w(i))).fold(foot_h, f32::max);
+        }
+        let body_h = self.body_h(foot_h);
+        let side = if map.is_none() { (self.inner() * 0.3).min(540.0) } else { (self.inner() * 0.32).clamp(400.0, 600.0) };
+        let mut spare = body_h;
+        if let Some(Part { body: Body::Items(l), .. }) = map {
+            left.extend(l.items.iter().map(|i| self.map_card(i)));
+            spare -= 270.0;
+        }
+        let high = BLOCK.max(self.finger) + 8.0;
+        // the most important first
+        let talks = |slot: &str| rest.0.iter().any(|p| p.slot == slot) && !low;
+        if talks("chat") {
+            spare -= 330.0;
+        }
+        if talks("say") {
+            spare -= high;
+        }
+        let mut others = std::mem::replace(&mut rest, Rest(Vec::new())).0;
+        others.sort_by_key(|p| ["rules", "story", "more"].iter().position(|s| *s == p.slot).unwrap_or(9));
+        let mut talk = Vec::new();
+        for p in others {
+            match &p.body {
+                Body::Story { title, text, pic } if ["story", "chat"].contains(&p.slot) && !low => {
+                    let n = self.story(p.slot, title, text, *pic, if p.slot == "chat" && spare > 0.0 { 330.0 } else { 260.0 });
+                    if p.slot == "chat" {
+                        talk.insert(0, n.tall());
+                    } else if spare > 260.0 {
+                        spare -= 260.0;
+                        left.push(n.tall());
+                    } else {
+                        dropped.push(p);
+                    }
+                }
+                // something to say, not to look for: without the glass
+                Body::Search { .. } if !low => talk.extend(search(&p.body).map(|n| Node { key: None, ..n })),
+                Body::Options(o) if spare > 330.0 => {
+                    spare -= 300.0;
+                    left.push(self.whole_entries(p.slot, o).tall());
+                }
+                Body::Options(_) if spare > high + 40.0 => {
+                    spare -= high;
+                    left.push(opens(p));
+                }
+                Body::Items(l) if only_buttons(l) && l.items.iter().any(|i| i.rank == Rank::Main) => foot.extend(l.items.iter().map(|i| self.stands(i))),
+                Body::Items(l) if only_buttons(l) && spare > self.buttons_h(l, side) + 10.0 && !low => {
+                    spare -= self.buttons_h(l, side) + 10.0;
+                    left.push(self.buttons(l, 180.0));
+                }
+                _ => dropped.push(p),
+            }
+        }
+        left.extend(talk);
+        foot.extend(opens_all(&dropped));
+        if let Some(Part { body: Body::Items(l), .. }) = act {
+            foot.extend(l.items.iter().map(|i| self.stands(i)));
+        }
+        let room = self.inner() - if left.is_empty() { 0.0 } else { side + 20.0 };
+        // wide enough for the longest name
+        let name = |p: &Person| Seated::of(p, &table.columns).and_then(|s| if let Some(Cell::Press { name, .. } | Cell::Name(name) | Cell::Note(name)) = s.who { Some(name.clone()) } else { None });
+        let names: Vec<Rc<str>> = table.rows.iter().filter_map(name).collect();
+        let most = |cols: usize| {
+            let w = (room / cols as f32 - 34.0) * SEAT_NAME - 98.0;
+            names.iter().map(|n| self.lines_of(n, 27.5, w)).max().unwrap_or(1)
+        };
+        let mut cols = ((room / 292.0) as usize).max(1);
+        while cols > 2 && most(cols) > 2 {
+            cols -= 1;
+        }
+        let strips = table.rows.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max().unwrap_or(1);
+        // what stands on the chairs nobody has taken needs its room too
+        let w = (room / cols as f32 - 34.0) * FREE_NAME - 30.0;
+        let words = |c: &Cell| match c {
+            Cell::Name(t) => 38.0 * self.lines_of(t, 30.0, w).min(2) as f32,
+            Cell::Note(t) => 34.0 * self.lines_of(t, 27.0, w).min(5) as f32,
+            _ => 0.0,
+        };
+        let free = table.rows.iter().filter(|p| Seated::of(p, &table.columns).is_none());
+        let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 60.0).fold(0.0, f32::max);
+        let size = SeatSize { lines: most(cols).clamp(1, 3), strips, least };
+        let cards = table.rows.iter().map(|p| self.seat(p, &table.columns, size)).collect();
+        let mut inside = grid(270.0, cols, cards).gap(4.0);
+        inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
+        let mut body = vec![scroll(table.id, inside).width(Len::Fill(1.0)).tall()];
+        if !left.is_empty() {
+            body.insert(0, column(left).gap(8.0).width(Len::Units(side)).tall());
+        }
+        let body = row(body).align(Align::Stretch, Align::Start).gap(20.0).fill();
+        let mut all = self.whole(top, vec![body], foot, foot_h);
+        all.kids.splice(0..0, self.reads(&["medals"]));
+        Some(all)
+    }
+
+    fn map_card(&self, i: &Item) -> Node {
+        let over = match i.pic {
+            Some(p) => framed(p, 1.0, 1.0).fill(),
+            None => column(vec![Mark::Own("maps").node(90.0)]).align(Align::Center, Align::Center).fill(),
+        };
+        let mut names: Vec<Node> = coins_of(i, 56.0);
+        let mut words = vec![head(&i.name).lines(2)];
+        if !i.note.is_empty() {
+            words.push(note(&i.note).lines(2));
+        }
+        names.push(column(words).gap(0.0).wide());
+        names.push(sign(Sign::Down, 30.0));
+        let inside = column(vec![over, row(names).gap(14.0).pad(8.0, 2.0)]).gap(6.0).fill();
+        let mut n = press(i.id, inside).plate(Plate::Card).width(Len::Fill(1.0)).height(Len::Fill(1.4)).least(0.0, 260.0);
+        (n.first, n.off) = (i.first, i.locked);
+        n.help(&i.help)
+    }
+
+    /// One place of a match as a plate with a cloth in the colour of whoever
+    /// has it.
+    fn seat(&self, p: &Person, columns: &[Column], size: SeatSize) -> Node {
+        let line_h = 64.0f32.max(self.finger);
+        let cloth_h = (size.lines as f32 * 36.0 + 26.0).max(line_h) + 62.0;
+        let high = Len::Units((cloth_h + size.strips as f32 * (line_h + 2.0) + 40.0).max(size.least));
+        let Some(s) = Seated::of(p, columns) else {
+            // nobody yet, or somebody who only watches
+            let free = !p.cells.iter().any(|c| matches!(c, Cell::Name(_)));
+            let mut words = Vec::new();
+            for c in &p.cells {
+                match c {
+                    Cell::Number(n) if free => words.push(coin(n, [0x8a, 0x7a, 0x66, 255], 46.0)),
+                    Cell::Name(t) => words.push(label(t).lines(2)),
+                    Cell::Note(t) | Cell::Number(t) => words.push(note(t).lines(5)),
+                    Cell::Sign(x) => words.push(sign_of(*x).node(38.0)),
+                    _ => {}
+                }
+            }
+            let words = column(words).gap(8.0).align(Align::Start, Align::Center).fill();
+            return column(vec![words]).plate(Plate::Card).height(high);
+        };
+        let ink = if ink_on(s.color) == WHITE { WHITE } else { DARK };
+        let tone = if s.taken { Tone::Is(ink) } else { Tone::Ink };
+        let mut mine = p.seat;
+        let mut begins = |n: Node| if n.press { n.begins(mine.take()) } else { n };
+        // the head of a settler and the number, right names, below them the signs
+        let head = crate::chisel::HEADS[p.seat.unwrap_or(s.number.max(1) - 1) % crate::chisel::HEADS.len()];
+        let d = (cloth_h - 24.0).min(112.0);
+        let mut face = Vec::new();
+        if s.taken {
+            face.push(sized(&format!("medal.{head}.lit"), d, d).anchor(0.5, 0.5));
+        }
+        face.push(coin(&s.number.to_string(), s.color, 44.0).anchor(0.0, 0.0));
+        let face = stack(face).width(Len::Units(d + 12.0)).tall();
+        let mut right: Vec<Node> = Vec::new();
+        match s.who {
+            Some(Cell::Press { id, name, help }) => {
+                let n = press(*id, row(vec![label(name).right().lines(size.lines as u16).tone(Tone::Ink).wide()])).plate(Plate::Key).help(help);
+                right.push(begins(n));
+            }
+            Some(Cell::Name(t) | Cell::Note(t) | Cell::Number(t)) => right.push(label(t).right().lines(size.lines as u16).tone(tone)),
+            _ => {}
+        }
+        let mut signs: Vec<Node> = s.signs.iter().map(|x| if *x == Sign::Check { seal(Sign::Check, [0x3a, 0x7a, 0x28, 255]) } else { sign_of(*x).node(36.0).tone(tone) }).collect();
+        signs.extend(s.states.iter().map(|t| note(t).tone(tone)));
+        right.push(row(signs).align(Align::Center, Align::End).gap(10.0));
+        let right = column(right).gap(4.0).align(Align::Stretch, Align::Center).fill();
+        let mut banner = Vec::new();
+        if s.taken {
+            banner.push(tinted(piece("cloth.wide"), s.color));
+        }
+        banner.push(row(vec![face, right]).align(Align::Stretch, Align::Start).gap(6.0).pad(10.0, 8.0).fill());
+        let banner = stack(banner).width(Len::Fill(1.0)).height(Len::Units(cloth_h));
+        let below: Vec<Node> = s.below.iter().map(|(c, share)| {
+            let n = match c {
+                Cell::Press { id, name, help } => {
+                    let n = press(*id, row(vec![label(name).wide(), sign(Sign::Down, 18.0).spare()]).gap(4.0)).plate(Plate::Quiet).help(help);
+                    begins(n)
+                }
+                Cell::Name(t) | Cell::Note(t) | Cell::Number(t) => row(vec![note(t)]).pad(14.0, 0.0).least(0.0, line_h),
+                _ => space().height(Len::Fit),
+            };
+            n.width(Len::Fill(*share))
+        }).collect();
+        let per = if below.len() > 2 { 2 } else { below.len().max(1) };
+        let mut lines: Vec<Node> = Vec::new();
+        let mut below = below.into_iter().peekable();
+        while below.peek().is_some() {
+            let some: Vec<Node> = below.by_ref().take(per).collect();
+            lines.push(row(some).gap(4.0));
+        }
+        let mut inside = vec![banner];
+        if size.strips > 0 && (s.taken || !lines.is_empty()) {
+            inside.push(column(lines).gap(2.0).height(Len::Units(size.strips as f32 * (line_h + 2.0))));
+        }
+        let mut n = column(inside).gap(6.0).plate(Plate::Card).height(high);
+        n.pad = Sides::of(-4.0, -4.0);
+        n
+    }
+}
+
+/// How much of a place's card the name may take.
+const SEAT_NAME: f32 = 0.66;
+const FREE_NAME: f32 = 0.62;
+
+/// The same for all cards of a page.
+#[derive(Clone, Copy)]
+struct SeatSize {
+    /// Lines of the longest name.
+    lines: usize,
+    /// Lines of tribe, team and so on.
+    strips: usize,
+    /// Units for the words where nobody sits.
+    least: f32,
+}
+
+/// What the cells of a place say.
+struct Seated<'a> {
+    number: usize,
+    color: Color,
+    taken: bool,
+    who: Option<&'a Cell>,
+    signs: Vec<Sign>,
+    states: Vec<Rc<str>>,
+    below: Vec<(&'a Cell, f32)>,
+}
+
+impl Seated<'_> {
+    fn of<'a>(p: &'a Person, columns: &[Column]) -> Option<Seated<'a>> {
+        let mut out: Option<Seated> = None;
+        for (c, col) in p.cells.iter().zip(columns) {
+            if let Cell::Place { number, color } = c {
+                let new = Seated { number: *number, color: *color, taken: false, who: None, signs: vec![], states: vec![], below: vec![] };
+                out.get_or_insert(new);
+                continue;
+            }
+            let Some(s) = out.as_mut() else { continue };
+            match c {
+                Cell::Empty | Cell::Place { .. } => {}
+                Cell::Sign(x) => {
+                    s.taken |= matches!(x, Sign::Pad | Sign::Mouse | Sign::Touch | Sign::Keyboard | Sign::Person | Sign::Computer);
+                    s.signs.push(*x);
+                }
+                _ if s.who.is_none() => s.who = Some(c),
+                Cell::Name(t) | Cell::Note(t) | Cell::Number(t) if matches!(col.w, Len::Units(_)) => s.states.push(t.clone()),
+                _ => {
+                    let share = if let Len::Fill(f) = col.w { f } else { 1.0 };
+                    s.taken = true;
+                    s.below.push((c, share));
+                }
+            }
+        }
+        out
+    }
+}

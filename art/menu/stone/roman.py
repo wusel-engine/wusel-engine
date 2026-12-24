@@ -394,6 +394,7 @@ def gate(x0, x1):
     # piers
     for a, b in ((x0, c - R), (c + R, x1)):
         ashlar_wall(a, b, spring, low + 8, y, 41, 110, "marble", 74)
+    backing(c, zc, R + 5, x0 + 4, x1 - 4, Z(low, y), Z(230, y), y + 34, "dark")
     # the ring of wedges, the keystone stands out
     n = 13
     for i in range(n):
@@ -421,6 +422,7 @@ def gate(x0, x1):
     cornice(x0 - 12, x1 + 12, 176, 34, 30, ya, "marble")
     yb = y - 26
     ashlar_wall(x0 + 4, x1 - 4, 66, 178, yb, 58, 150, "marble", 60)
+    block(x0 + 10, x1 - 10, Z(172, yb), Z(70, yb), yb + 24, yb + 50, "dark", 1, 0, 0, 40)
     cornice(x0 - 6, x1 + 6, 42, 28, 22, yb, "marble", False)
     a, b = x0 + 40, x1 - 40
     z0, z1 = Z(166, yb - 6), Z(80, yb - 6)
@@ -429,6 +431,13 @@ def gate(x0, x1):
     RECTS["title"] = [a + 10, 86, b - 10, 160]
     RECTS["saved"] = [c - R, spring - R, c + R, low]
     block(x0 - 14, x1 + 14, Z(786, y - 34), Z(750, y - 34), y - 34, y + 60, "marble", 4, .7, 2)
+
+
+def backing(c, zc, R, x0, x1, z0, z1, y, mat):
+    """Behind the joints: nobody looks through them."""
+    mesh("back", *spandrel(c, zc, R, x0, x1, z1, y), mat, False)
+    for a, b in ((x0, c - R), (c + R, x1)):
+        mesh("back", [(a, y, z0), (b, y, z0), (b, y, zc), (a, y, zc)], [(0, 1, 2, 3)], mat, False)
 
 
 def spandrel(c, zc, R, x0, x1, z1, y):

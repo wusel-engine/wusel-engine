@@ -3,7 +3,8 @@
 
     python3 pack.py FOLDER TRIBE… [medals]
 
-FOLDER has TRIBE-gate.png, TRIBE-hall.png, TRIBE-painted-*.png, TRIBE-room.png and TRIBE-sheet.png with their json files.
+FOLDER has TRIBE-gate.png, TRIBE-hall.png, TRIBE-painted-*.png, TRIBE-room.png, TRIBE-crew.png and TRIBE-sheet.png with their
+json files, and roman-medals.png for `medals`.
 The table has one line for each piece: file, name, x, y, width, height, how far its shadow reaches beyond (all in pixels of
 the file) and, for parts of a large picture, where they lie on it in units."""
 import json
@@ -26,14 +27,32 @@ def load(path):
         return Image.open(path + ".png").convert("RGBA"), json.load(f)
 
 
+# What the program puts on the page itself, and never as a plate of the toolkit.
+THINGS = ("board", "back", "coin", "cloth", "hang", "pole", "rack", "token", "laid", "laurel", "frame")
+
+
 def sheet(folder, tribe, kind, lines, quality=88):
+    """Pieces beside each other; the plates and the other things of a people in two files."""
     im, d = load(f"{folder}/{tribe}-{kind}")
     k = d["scale"]
+    files = {}
     for name, p in d["at"].items():
         (x0, y0, x1, y1), out = p["at"], p["out"]
-        a, b, c, e = round((x0 - out) * k), round((y0 - out) * k), round((x1 + out) * k), round((y1 + out) * k)
-        lines.append(f"{kind} {name} {a} {b} {c - a} {e - b} {out * k:.2f}")
-    save(im, f"{tribe}-{kind}", quality)
+        r = round((x0 - out) * k), round((y0 - out) * k), round((x1 + out) * k), round((y1 + out) * k)
+        to = "things" if kind == "sheet" and name.split(".")[0] in THINGS else kind
+        files.setdefault(to, []).append((r[3] - r[1], r[2] - r[0], name, r, out))
+    for to, all_ in files.items():
+        wide, x, y, row, spots = 1480 if kind != "sheet" else 1400, 0, 0, 0, []
+        for h, w, name, r, out in sorted(all_, reverse=True):
+            if x + w > wide:
+                x, y, row = 0, y + row, 0
+            spots.append((x, y, r))
+            lines.append(f"{to} {name} {x} {y} {w} {h} {out * k:.2f}")
+            x, row = x + w + 2, max(row, h + 2)
+        out_ = Image.new("RGBA", (wide, y + row))
+        for x, y, r in spots:
+            out_.paste(im.crop(r), (x, y))
+        save(out_, f"{tribe}-{to}", quality)
     return k
 
 
@@ -76,15 +95,16 @@ def main():
     for t in tribes:
         lines = []
         if t == "medals":
-            k = sheet(folder, "all", "medals", lines, 84)
+            k = sheet(folder, "roman", "medals", lines, 84)
         else:
             k = sheet(folder, t, "sheet", lines)
+            sheet(folder, t, "crew", lines, 86)
             for kind in ("gate", "hall", "room"):
                 if os.path.exists(f"{folder}/{t}-{kind}.png"):
                     scene(folder, t, kind, lines)
             if os.path.exists(f"{folder}/{t}-painted-ranked.png"):
                 painted(folder, t, lines)
-        with open(f"{OUT}/{'all-medals' if t == 'medals' else t}.txt", "w") as f:
+        with open(f"{OUT}/{t}.txt", "w") as f:
             f.write(f"# made by art/menu/stone/pack.py\nscale {k}\n" + "\n".join(lines) + "\n")
 
 

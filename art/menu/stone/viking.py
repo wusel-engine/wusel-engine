@@ -303,6 +303,7 @@ def gate(x0, x1):
     c, y = (x0 + x1) / 2, -44
     R, spring, low = 176, 432, 636
     zc = Z(spring, y)
+    R_.backing(c, zc, R + 8, x0 + 4, x1 - 4, Z(low, y), Z(214, y), y + 46, "tar")
     # upright planks with a round doorway cut out of them
     n = 13
     w = (x1 - x0) / n
