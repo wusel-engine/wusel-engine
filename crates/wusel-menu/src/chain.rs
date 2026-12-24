@@ -7,6 +7,7 @@
 use std::rc::Rc;
 use wusel_ui::{
     draw::Pic,
+    geom::Sides,
     node::*,
     screen::Room,
     theme::{Plate, Role},
@@ -159,7 +160,8 @@ fn card(c: &Card, w: f32, high: f32) -> Node {
 
 fn hand(h: &Hand, w: f32) -> Node {
     let n = column(vec![h.what.node(40.0).0, sign(Sign::Right, 28.0).tone(Tone::Accent)]).gap(2.0).align(Align::Center, Align::Center);
-    press(h.id, n).plate(Plate::Quiet).pad(0.0, 0.0).chosen(h.chosen).help(&h.what.name).width(Len::Units(w))
+    // so narrow that the room some plates leave at their ends would cut the picture
+    press(h.id, n).plate(Plate::Quiet).rim(Sides::of(6.0, 6.0)).chosen(h.chosen).help(&h.what.name).width(Len::Units(w))
 }
 
 /// About how wide the longest word is, in the letters of notes.
