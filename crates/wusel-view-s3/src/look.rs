@@ -44,6 +44,7 @@
 //!   frames over it as it has. An action never ends early or late.
 
 pub use wusel_drawings::Kind as Own;
+pub use wusel_drawings::small::Spell as Miracle;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, Landscape, People, Settler};
 use wusel_formats_s3::map::types::Resource;
 
@@ -451,8 +452,12 @@ pub enum EffectInfo {
     Smoke { fire: bool },
     /// The soul of a dying settler.
     Ghost,
+    /// He himself falls. The Settlers III has no pictures of that: only the soul is seen.
+    Dying { kind: Settler, people: People, direction: Direction },
     /// A priest's spell, by the number of its animation in the original files.
     Spell(u16),
+    /// A miracle that The Settlers III does not have, drawn by us.
+    Miracle(Miracle),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,10 +477,14 @@ pub enum Spell {
     NoArrows,
     Frozen,
     GreenThumb,
+    /// These three only happen with tribes of Settlers IV.
+    Bloodlust,
+    Afraid,
+    Invisible,
 }
 
 impl Spell {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Motivated,
         Self::Morale,
         Self::Defeatism,
@@ -483,7 +492,20 @@ impl Spell {
         Self::NoArrows,
         Self::Frozen,
         Self::GreenThumb,
+        Self::Bloodlust,
+        Self::Afraid,
+        Self::Invisible,
     ];
+
+    /// Of whose sign the drawing is ours; `None`: it is in the game's files.
+    pub fn own(self) -> Option<Miracle> {
+        match self {
+            Self::Bloodlust => Some(Miracle::Bloodlust),
+            Self::Afraid => Some(Miracle::Fear),
+            Self::Invisible => Some(Miracle::Invisibility),
+            _ => None,
+        }
+    }
 }
 
 /// Symbols drawn over the land for the person playing.
@@ -632,6 +654,12 @@ pub trait Look: Send + Sync {
 
     /// `count` pieces (1 to 8) on one stack.
     fn stack(&self, _good: Good, _count: u8, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// The picture of a good for a panel, made for a height of `size` pixels, `pressed` if it is on
+    /// a button that is on. `false`: there is none, so the panel takes a stack of one.
+    fn icon(&self, _good: Good, _size: u32, _pressed: bool, _out: &mut Parts) -> bool {
         false
     }
 

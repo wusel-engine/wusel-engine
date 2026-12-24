@@ -4,12 +4,19 @@
 //! building, settler or good as the map, whichever look that comes from.
 
 use crate::look::{Image, Look, Part, Parts};
+use wusel_drawings::small::{self, Spell};
 use wusel_formats_s3::picture::Picture;
 
 /// Pixels fainter than this do not count when the size of a thing is measured.
 const FAINT: u8 = 24;
 /// How much larger than in the files a picture may become.
 const LARGEST: f32 = 1.35;
+
+/// The button of a miracle that The Settlers III does not have, by its name in the rules.
+pub fn miracle(name: &str, height: u32) -> Option<Picture> {
+    let button = small::spell(Spell::named(name)?, height)?.1.frame(0, 0).body.pixels;
+    Some(Picture { width: button.width, height: button.height, rgba: button.rgba, ..Picture::default() })
+}
 
 struct Layer<'a> {
     part: &'a Part,
@@ -75,9 +82,14 @@ const RIM: u32 = 2;
 pub fn on_button(look: &dyn Look, parts: &Parts, color: [u8; 3], width: u32, height: u32) -> Option<Picture> {
     let small = fitted(look, parts, color, width.checked_sub(2 * RIM)?, height.checked_sub(2 * RIM)?)?;
     let (w, h) = (small.width as i32, small.height as i32);
-    let solid = |x: i32, y: i32| -> Option<&[u8]> {
+    let any = |x: i32, y: i32| -> Option<&[u8]> {
         let inside = (0..w).contains(&x) && (0..h).contains(&y);
         inside.then(|| &small.rgba[((y * w + x) * 4) as usize..][..4]).filter(|p| p[3] >= 128)
+    };
+    // Crumbs that lie around the house are left out.
+    let solid = |x: i32, y: i32| {
+        let others = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).filter(|&(a, b)| any(x + a, y + b).is_some());
+        any(x, y).filter(|_| others.count() > 2)
     };
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     let rim = RIM as i32;

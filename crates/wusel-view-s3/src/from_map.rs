@@ -160,9 +160,9 @@ pub(crate) fn window_count(kind: Building, people: People) -> usize {
     }
 }
 
-/// All goods that can lie on the land, in the order of their icons.
+/// All goods that can lie on the land, in the order of their icons, those of other games last.
 pub fn goods() -> impl Iterator<Item = Good> {
-    Good::ALL.iter().copied().filter(|g| g.stack(1).is_some())
+    Good::ALL.iter().copied().filter(|g| g.stack(1).is_some() || Good::GUESTS.contains(g))
 }
 
 #[cfg(test)]
@@ -186,6 +186,6 @@ mod tests {
         assert_eq!(places, [0, 1, 2, 3, 4]);
         assert_eq!(guards[0].kind, Settler::SwordsmanL3);
         assert_eq!(guards[3].kind, Settler::BowmanL1);
-        assert_eq!(goods().count(), 34);
+        assert_eq!(goods().count(), 34 + 3 + Good::GUESTS.len());
     }
 }

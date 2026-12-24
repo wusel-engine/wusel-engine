@@ -19,6 +19,8 @@ use crate::sprite::{Atlas, Batch, SpriteRef};
 use crate::ui::guise::Shown;
 use std::collections::HashMap;
 use wusel_drawings::{Picture, Pixels, people::{Cut, Frame, Tribe}};
+use wusel_drawings::sheet::Sheet;
+use wusel_drawings::small::{self, FALLS, Small};
 use wusel_formats::defines::{self, SETTLER_TYPES};
 use wusel_formats::gamedata::BuildingInfo as Plan;
 use wusel_formats::gfx::{GfxFile, player_color};
@@ -82,6 +84,12 @@ pub fn people_of(m: &Match, player: u8) -> Option<People> {
     let usual = || m.tribe(player).usual_variant(GameId::S3).filter(|_| crate::options::value("look_tribes") == 1);
     let guise = m.guise(player).or_else(usual)?;
     (guise.game == GameId::S3).then(|| same::people(guise.number)).flatten()
+}
+
+/// Whether what somebody of a people shoots is seen as a net: the special fighters of the Amazons
+/// stand for the ones with blowguns, whose victims cannot move either.
+pub fn throws_nets(people: Option<People>, missile: u8) -> bool {
+    people == Some(People::Amazon) && missile == wusel_game::military::missile::DART
 }
 
 /// A picture, its size in 1/64 and the player's colour in it.
@@ -169,6 +177,20 @@ impl Faces {
         sprites
     }
 
+    /// A frame of one of our own effects.
+    fn small(&mut self, card: Card, atlas: &mut Atlas, sheet: &'static Sheet, frame: usize) -> Option<SpriteRef> {
+        let key = (std::ptr::from_ref(sheet) as usize, 0, frame, PLAIN);
+        let sprites = self.figures.entry(key).or_insert_with(|| {
+            let image = image_of(&sheet.frame(0, frame).body);
+            let body = (image.width > 0 && image.height > 0).then(|| {
+                let (rgba, [w, h], offset) = enlarged(&painted(&image, [0; 3], false), &image, SCALE);
+                atlas.add(card.0, card.1, w, h, &rgba, offset)
+            });
+            [None, body]
+        });
+        sprites[1]
+    }
+
     /// Shadow and picture of one of our own plants.
     fn plant(&mut self, card: Card, atlas: &mut Atlas, [shadow, plant]: [&'static Picture; 2]) -> [Option<SpriteRef>; 2] {
         let key = (std::ptr::from_ref(plant) as usize, 0, 0, PLAIN);
@@ -240,7 +262,9 @@ impl SpriteCache {
             }
             Shown::Good(number) => {
                 let Some(good) = same::other_good(number, people) else { return Vec::new() };
-                self.still(card, color, |look, parts| look.stack(good, 1, parts))
+                // our own are as large as those of the panels, the others stand on the land
+                let icon = self.shown(card, color, 1.0, |look, parts| look.icon(good, 32, false, parts));
+                if icon.is_empty() { self.still(card, color, |look, parts| look.stack(good, 1, parts)) } else { icon }
             }
         }
     }
@@ -280,6 +304,10 @@ impl SpriteCache {
 
     /// The pictures of something that stands still, without its shadow; none if there are none.
     fn still(&mut self, card: Card, color: u8, ask: impl FnOnce(&S3Look, &mut Parts) -> bool) -> Vec<(SpriteRef, [f32; 2])> {
+        self.shown(card, color, SCALE, ask)
+    }
+
+    fn shown(&mut self, card: Card, color: u8, scale: f32, ask: impl FnOnce(&S3Look, &mut Parts) -> bool) -> Vec<(SpriteRef, [f32; 2])> {
         if self.faces().is_none() {
             return Vec::new();
         }
@@ -287,7 +315,7 @@ impl SpriteCache {
         let mut parts = Parts::default();
         ask(&faces.look, &mut parts);
         let visible = parts.list.iter().filter(|p| !p.shadow);
-        visible.filter_map(|p| Some((faces.sprite(card, atlas, p, SCALE, color)?, p.at.map(|v| v * SCALE)))).collect()
+        visible.filter_map(|p| Some((faces.sprite(card, atlas, p, scale, color)?, p.at.map(|v| v * scale)))).collect()
     }
 
     /// The pictures of Settlers III; opened when somebody asks for them first.
@@ -559,6 +587,28 @@ impl<'a> Brush<'a> {
         let draw = |sprite| Draw { sprite, at: spot.at, order: spot.order, fraction: built, tint: spot.tint };
         self.out.extend(sprites.into_iter().flatten().map(draw));
         sprites[1].is_some()
+    }
+
+    /// A net in flight, `way` from 0 to 1.
+    pub fn net(&mut self, spot: Spot, way: f32) -> bool {
+        self.small(spot, Small::Net, |frames| (way.clamp(0.0, 0.999) * frames as f32) as usize)
+    }
+
+    /// A net over somebody who stands there, `age` ticks after it reached him.
+    pub fn caught(&mut self, spot: Spot, age: u32) -> bool {
+        let turn = |frames| {
+            let n = (age / 2) as usize;
+            if n < FALLS { n } else { FALLS + (n - FALLS) % (frames - FALLS) }
+        };
+        self.small(spot, Small::Caught, turn)
+    }
+
+    fn small(&mut self, spot: Spot, what: Small, frame: impl Fn(usize) -> usize) -> bool {
+        let Some((_, sheet)) = small::find(what) else { return false };
+        let card = (&self.gpu.device, &self.gpu.queue);
+        let sprite = self.faces.small(card, self.atlas, sheet, frame(sheet.frames()));
+        self.out.extend(sprite.map(|sprite| Draw { sprite, at: spot.at, order: spot.order, fraction: 1.0, tint: spot.tint }));
+        sprite.is_some()
     }
 
     pub fn settler(&mut self, spot: Spot, people: People, dir: u8, pose: &same::Pose) -> bool {

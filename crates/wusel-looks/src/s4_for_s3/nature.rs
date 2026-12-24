@@ -7,8 +7,9 @@
 use super::{S4Look, SCALE, on_point, put, table};
 use crate::s4::files::{Frames, set};
 use crate::s4::number;
-use crate::s4::pictures::{Paint, Picture};
+use crate::s4::pictures::{Picture, own_small};
 use crate::s4::place::{Place, cell};
+use wusel_drawings::small::{self, Small};
 use wusel_formats::defines;
 use wusel_formats_s3::map::types::Resource;
 use wusel_view_s3::look::*;
@@ -55,19 +56,21 @@ impl S4Look {
             }
             NatureInfo::Sign { found, amount } => {
                 let some = 1 + ((amount.clamp(0.0, 1.0) * 3.0) as u8).min(2);
+                if found == Some(Resource::Gems)
+                    && let Some((sheet, _)) = small::find(Small::GemSign)
+                {
+                    put(out, &on_point(), own_small(sheet, 0, u32::from(some) - 1), [0.0; 2]);
+                    return Some(());
+                }
                 let name = match found {
                     Some(Resource::Coal) => format!("COAL{some}"),
                     Some(Resource::GoldOre) => format!("GOLD{some}"),
                     Some(Resource::IronOre) => format!("IRON{some}"),
                     Some(Resource::Sulfur) => format!("SULFUR{some}"),
-                    // (gold ore, painted)
-                    Some(Resource::Gems) => format!("GOLD{some}"),
-                    Some(Resource::Fish) | None => "EMPTY".into(),
+                    Some(Resource::Gems | Resource::Fish) | None => "EMPTY".into(),
                 };
                 let f = self.object(&format!("OBJECT_SHIELD_{name}_OBJECT"))?;
-                let gems = found == Some(Resource::Gems);
-                let paint = if gems { Paint::Gems } else { Paint::None };
-                put(out, &on_point(), Picture::new(set::OBJECTS, f.first).paint(paint), [0.0; 2]);
+                put(out, &on_point(), Picture::new(set::OBJECTS, f.first), [0.0; 2]);
                 Some(())
             }
             NatureInfo::Waves | NatureInfo::Fish => None,
