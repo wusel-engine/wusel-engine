@@ -447,13 +447,15 @@ fn mouse(b: Option<MouseButton>, wheel: Option<Dir>, h: u32, g: &Grid, c: &Color
     let mut to = Canvas::new(h, h);
     if let Some(d) = wheel {
         body(&mut to, Some(MouseButton::Middle), 4.0, 12.0, g, c);
-        let (size, sides): (f32, &[f32]) = match d {
-            Dir::Up | Dir::Down => (1.6, &[2.0, 14.0]),
-            Dir::Left => (1.9, &[1.8]),
-            Dir::Right => (1.9, &[14.2]),
+        // (up and down are told apart by where the arrows are, too: they are small)
+        let (size, y, sides): (f32, f32, &[f32]) = match d {
+            Dir::Up => (1.6, 3.5, &[2.0, 14.0]),
+            Dir::Down => (1.6, 12.5, &[2.0, 14.0]),
+            Dir::Left => (1.9, 5.5, &[1.8]),
+            Dir::Right => (1.9, 5.5, &[14.2]),
         };
         for x in sides {
-            to.fill_rimmed(&g.arrow((*x, 5.5), size, d), c.sign, g.thin() * 0.8, c.face);
+            to.fill_rimmed(&g.arrow((*x, y), size, d), c.sign, g.thin() * 0.8, c.face);
         }
     } else {
         body(&mut to, b, 2.0, 14.0, g, c);
