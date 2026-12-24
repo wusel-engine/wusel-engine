@@ -72,6 +72,7 @@ pub struct Source {
     original: Arc<dyn Look>,
     ways: WaysOf,
     sounds: sound::Sounds,
+    ground: OnceLock<Option<Ground>>,
 }
 
 impl Source {
@@ -82,11 +83,15 @@ impl Source {
         ways: WaysOf,
     ) -> wusel_formats::Result<Arc<Self>> {
         let sounds = sound::Sounds::open(root);
-        Ok(Arc::new(Self { files: Files::open(root)?, original, ways, sounds }))
+        Ok(Arc::new(Self { files: Files::open(root)?, original, ways, sounds, ground: OnceLock::new() }))
     }
 
     pub fn files(&self) -> &Files {
         &self.files
+    }
+
+    fn ground(&self) -> &Option<Ground> {
+        self.ground.get_or_init(|| ground::make(self))
     }
 }
 
@@ -123,6 +128,22 @@ impl S4Look {
 
     pub fn tribe(&self) -> Tribe {
         self.tribe
+    }
+
+    /// Does what takes a while and is otherwise done for the first picture: for a thread,
+    /// before a match that runs gets this look. `peoples`: whose sites its buildings stand on.
+    pub fn warm(&self, peoples: &[People], ground: bool) {
+        for set in set::of(self.tribe as u8) {
+            self.files().set(set);
+        }
+        for &people in peoples {
+            for &kind in Building::ALL {
+                self.model(kind, None, people);
+            }
+        }
+        if ground {
+            self.source.ground();
+        }
     }
 
     fn files(&self) -> &Files {
@@ -294,7 +315,7 @@ impl Look for S4Look {
     }
 
     fn ground(&self) -> Option<Ground> {
-        ground::make(&self.source)
+        self.source.ground().clone()
     }
 
     fn ground_part(&self, what: &GroundTriangle) -> Option<GroundPart> {

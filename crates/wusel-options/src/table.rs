@@ -108,6 +108,7 @@ pub const OPTIONS: &[Opt] = &[
     local("look_nature", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
     local("look_ground", C::Display, &[S2, S3], LOOK, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
+    local("look_switch", C::Display, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
@@ -189,6 +190,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
     // the balancing of another remake, as the base of the numbers people change
     rule("mono_economy", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),

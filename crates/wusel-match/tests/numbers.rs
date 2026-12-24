@@ -249,7 +249,7 @@ fn settlers_iii_keeps_them() {
         let n = m.s3().unwrap().numbers();
         let boards = |people| n.cost(people, s3::BuildingKind::Lumberjack, s3::Good::Plank);
         (boards(s3::People::Roman), boards(s3::People::Egyptian)) == (7, 2)
-            && n.person(s3::MovableKind::Swordsman1).health == 900 * s3::HEALTH_UNIT
+            && n.health(s3::People::Roman, s3::MovableKind::Swordsman1) == 900 * s3::HEALTH_UNIT
     };
     if let Some((_, map)) = some_map(GameId::S3, "Map/MULTI", "map") {
         goes_along(GameId::S3, &map, &changes, arrived);

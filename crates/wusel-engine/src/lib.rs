@@ -39,6 +39,7 @@ pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
 pub mod painter;
+pub mod pictures;
 #[cfg(not(target_os = "android"))]
 pub mod pad;
 pub mod split;
@@ -661,6 +662,10 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Ok(d) = std::env::var("WUSEL_DIFFICULTY") {
         l.difficulty = d.parse().unwrap_or(0);
     }
+    // "5,0": the tribes of the players, for tests
+    if let Ok(t) = std::env::var("WUSEL_TRIBES") {
+        l.tribes = t.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+    }
     platform::get().game_started(Some(&l));
     launch_game(&l, rules)
 }
@@ -832,6 +837,8 @@ pub struct Running {
     pub menu: Option<menu::Menu>,
     /// The menu for all games, in place of the one of Settlers IV.
     pub home: Option<home::Home>,
+    /// The settings over the match at the table.
+    pub(crate) over: Option<home::over::Over>,
     /// A match was left, and the menu is not there yet.
     pub(crate) leaving: Option<home::leave::Leaving>,
     /// For the menu that opens next.
@@ -1034,6 +1041,7 @@ impl App {
             table: None,
             menu,
             home: None,
+            over: None,
             leaving: None,
             prepared: None,
             finger: false,
@@ -1504,6 +1512,9 @@ impl ApplicationHandler for App {
                             // the player may have copied a game, or allowed us to see it
                             h.returned();
                         }
+                        if let Some(h) = home::over::pages_mut(r) {
+                            h.returned();
+                        }
                         if let Some(t) = r.table.as_mut() {
                             t.mute(false);
                             if std::mem::take(&mut r.paused_by_suspend) {
@@ -1592,6 +1603,10 @@ impl ApplicationHandler for App {
         check_views(r);
         if r.video.is_some() {
             r.window.request_redraw();
+        } else if home::over::is_open(r) {
+            if now - r.last_frame > std::time::Duration::from_millis(100) {
+                home::over::step(r, &self.args, el);
+            }
         } else if let Some(t) = r.table.as_mut() {
             if now - r.last_frame > std::time::Duration::from_millis(100) {
                 t.advance((now - r.last_frame).as_secs_f32() * 1000.0);
@@ -1633,7 +1648,11 @@ impl ApplicationHandler for App {
 
     fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
         let Some(r) = self.run.as_mut() else { return };
-        if let Some(t) = r.table.as_mut() {
+        if home::over::is_open(r) {
+            if let Some(h) = home::over::pages_mut(r) {
+                h.device_event(id, &event);
+            }
+        } else if let Some(t) = r.table.as_mut() {
             t.device_event(id, &event);
         } else if let Some(b) = r.beside.as_mut() {
             b.play.device_event(id, &event);
@@ -1683,6 +1702,10 @@ impl ApplicationHandler for App {
         }
         if r.leaving.is_some() {
             home::leave::event(r, el, event);
+            return;
+        }
+        if home::over::is_open(r) {
+            home::over::event(r, &self.args, el, event);
             return;
         }
         if r.table.is_some() {
@@ -2149,6 +2172,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             }
         }
         WindowEvent::RedrawRequested => {
+            home::over::look(r);
             let Some(frame) = next_frame(r) else { return };
             let size = (r.config.width, r.config.height);
             let now = std::time::Instant::now();
@@ -2226,7 +2250,12 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let table = r.table.take();
             return home::leave::begin(r, home::leave::Old { table, ..Default::default() }, None, outcome);
         }
-        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
+        table::Out::SwitchLook => match pictures::switch_lands() {
+            Some(text) => Ok(text),
+            None => return,
+        },
+        table::Out::Settings => return home::over::open(r),
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
         Ok(text) => t.message(&text),
@@ -2294,6 +2323,10 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Leave => return leave_match(r, None),
+        table::Out::SwitchLook => match pictures::switch_lands() {
+            Some(text) => text,
+            None => return,
+        },
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
@@ -3029,7 +3062,9 @@ fn debug_building(sc: &Scene, i: usize) -> u16 {
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
-    let hidden = beside || r.table.as_ref().is_some_and(|t| t.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
+    let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
+    let hidden = beside || over.map_or_else(table, |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
@@ -3054,6 +3089,7 @@ fn update_cursor(r: &mut Running) {
 /// is saved or told, see [`back_to_menu`].
 pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     (r.scene, r.table, r.beside, r.mission) = (None, None, None, None);
+    r.over = None;
     if home::window::wanted() {
         return home::window::open(r);
     }
@@ -3170,6 +3206,7 @@ fn show_menu(r: &mut Running, el: &ActiveEventLoop, result: Option<spmenu::GameR
 fn sync_ime(r: &mut Running) {
     let wants = r.menu.as_ref().is_some_and(|m| m.wants_text())
         || r.table.as_ref().is_some_and(|t| t.is_typing())
+        || home::over::pages(r).is_some_and(|h| h.is_typing())
         || r.beside.as_ref().is_some_and(|b| b.play.is_typing())
         || r.home.as_ref().is_some_and(|h| h.is_typing())
         || r.scene.as_ref().is_some_and(|s| s.wants_text());
@@ -3394,6 +3431,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::FindSettler(t, m) => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.find_settlers(t, m);
+            }
+        }
+        ui::UiEvent::SwitchLook => {
+            if let (Some(text), Some(sc)) = (pictures::switch_four(), r.scene.as_mut()) {
+                sc.ui.push_state(text);
             }
         }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
@@ -4115,6 +4157,11 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
                 Err(e) => log::warn!("{e:#}"),
             }
             scene.ui.refresh_saves();
+        }
+        Some(ui::UiEvent::SwitchLook) => {
+            if let Some(text) = pictures::switch_four() {
+                scene.ui.push_state(text);
+            }
         }
         Some(ui::UiEvent::DeleteSave(p)) => {
             let _ = std::fs::remove_file(p);

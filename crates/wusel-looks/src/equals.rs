@@ -152,8 +152,9 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
     }
 }
 
-/// Which of our own buildings stands for one of Settlers III where a game has nothing like it:
-/// for its economy with the graphics of Settlers II. [`wusel_drawings::art`] has the pictures.
+/// Which of our own buildings stands for one of Settlers III where a game or a people has nothing
+/// like it: for its economy with the graphics of Settlers II, or for that of another people of
+/// Settlers III. [`wusel_drawings::art`] has the pictures; not every manner has every kind.
 pub fn own_for_s3(kind: s3::Building) -> Option<wusel_drawings::Kind> {
     use s3::Building as T;
     use wusel_drawings::Kind as K;
@@ -162,6 +163,9 @@ pub fn own_for_s3(kind: s3::Building) -> Option<wusel_drawings::Kind> {
         T::BigLivinghouse => K::Residence,
         T::Hospital => K::Healer,
         T::Laboratory => K::Laboratory,
+        T::Gemsmine => K::GemsMine,
+        T::Sulfurmine => K::SulfurMine,
+        T::PowderMaker => K::AmmoMaker,
         _ => return None,
     })
 }
@@ -708,8 +712,17 @@ mod tests {
         let has = |m: &Manner| matches!(m, Manner::S3Romans | Manner::S4Vikings);
         assert!(Manner::ALL.iter().all(|m| art(Kind::Charburner, *m).is_none() == has(m)));
         let lent: Vec<_> = s3::Building::ALL.iter().filter_map(|&b| own_for_s3(b)).collect();
-        assert_eq!(lent.len(), 4);
-        assert!(lent.iter().all(|&k| art(k, Manner::S2Romans).is_some()));
+        assert_eq!(lent.len(), 7);
+        let romans = lent.iter().filter(|&&k| art(k, Manner::S2Romans).is_some());
+        assert_eq!(romans.count(), 4);
+        // Every people of Settlers III has all of them, from its game or from us.
+        for (people, manner) in s3::People::ALL.iter().zip(peoples) {
+            for &building in s3::Building::ALL {
+                let Some(kind) = own_for_s3(building) else { continue };
+                let theirs = s3::building(*people, building).is_some();
+                assert!(theirs || art(kind, manner).is_some(), "{people:?} {building:?}");
+            }
+        }
         let names: Vec<_> = defines::BUILDING_TYPES.iter().filter_map(|(_, n)| own_for_s4(n)).collect();
         assert_eq!(names.len(), 10 + 12);
         assert_eq!(own_for_s4("BUILDING_EYECATCHER12"), Some(Kind::Ornament(12)));

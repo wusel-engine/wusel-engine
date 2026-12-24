@@ -4,7 +4,7 @@
 //! all four tribe layouts.
 
 use super::tables;
-use super::{Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
+use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
@@ -212,7 +212,8 @@ impl Ui {
             }
             for k in c.controls.iter().filter(|k| k.kind == 6) {
                 let name = self.tname(k.tooltip);
-                let bind = if name.contains("_GOODS_") {
+                // (the add-on's own ones: coal and sulfur of the Trojans)
+                let bind = if name.contains("_GOODS_") || name.starts_with("AO_GUI_NEW_") {
                     match self.tip_good.get(&k.tooltip) {
                         Some(&g) => Bind::Good(g),
                         None => continue,
@@ -573,7 +574,15 @@ impl Ui {
             })
             .map_or([0; 3], |i| [i.boards, i.stone, i.gold].map(|v| v.max(0) as u32));
         for (c, list, cost_ids) in pages {
+            for id in self.gone_buttons.clone() {
+                self.set_hidden(*c, id, true);
+            }
             for &(b, count_id, plus_id) in list.iter() {
+                let Some(b) = wusel_game::folk::own_building(tribe, b) else {
+                    self.set_hidden(*c, count_id, true);
+                    self.set_hidden(*c, plus_id, true);
+                    continue;
+                };
                 self.set_text(*c, count_id, done.get(&b).copied().unwrap_or(0).to_string());
                 let n = sites.get(&b).copied().unwrap_or(0);
                 self.set_text(*c, plus_id, format!("+{n}"));
@@ -592,6 +601,9 @@ impl Ui {
         let b = building::plain(b);
         if let Some(n) = self.building_names.get(&b) {
             return n.clone();
+        }
+        if let Some(name) = super::own_names::building(b) {
+            return name;
         }
         let sym = wusel_formats::defines::name(wusel_formats::defines::BUILDING_TYPES, b as i32)
             .unwrap_or("?")
@@ -753,7 +765,7 @@ impl Ui {
                 // GUI house picture: military buildings by the local
                 // player's tribe, others by the building's
                 let t = if c == 16 { self.tribe } else { tribe };
-                let col = match t {
+                let col = match wusel_game::folk::kin(t) {
                     1 => 1,
                     2 => 2,
                     4 => 3,
@@ -1428,6 +1440,10 @@ impl Ui {
 
     fn fill_priority(&mut self, g: &Game, transport: &[u8]) {
         let slots = self.priority_slots(g);
+        // (its kin has more goods)
+        let icons = self.container(25).into_iter().flat_map(|c| &c.controls).filter(|k| k.kind == 2 && k.width == 32 && k.height == 32);
+        let left: Vec<u16> = icons.map(|k| k.id).filter(|id| slots.iter().all(|s| s.0 != *id)).collect();
+        left.into_iter().for_each(|id| self.set_hidden(25, id, true));
         self.snap.trp_goods.clear();
         for (i, (id, _)) in slots.iter().enumerate() {
             match transport.get(i) {
@@ -1553,7 +1569,7 @@ impl Ui {
             let button = super::tables::HOUSE_BUTTONS
                 .iter()
                 .find(|(t, _)| *t == b)
-                .map(|(_, v)| v[(self.tribe as usize).min(4)])
+                .map(|(_, v)| v[(wusel_game::folk::kin(self.tribe) as usize).min(4)])
                 .filter(|&i| i > 0);
             if let Some(p) = pics.get(i) {
                 if let Some(s) = self.ctl(26, p.id) {
@@ -2099,6 +2115,10 @@ impl Ui {
                 self.set_pressed(36, 1171, true);
                 if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
                     self.set_pressed(36, 1169, true);
+                }
+                if crate::options::may_switch_pictures() {
+                    let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 32.0);
+                    self.extras.push(Extra::local([x, y, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
             }
             37 => {

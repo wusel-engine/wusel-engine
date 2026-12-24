@@ -90,6 +90,7 @@ fn shared_or_personal() {
         // hides what the others could see
         "statistics_of_others",
         "no_defeat",
+        "quick_steps",
         "fire_duration",
         "shared_tribes",
         "coop_campaign",
@@ -133,6 +134,7 @@ fn shared_or_personal() {
         "look_nature",
         "look_ground",
         "look_tribes",
+        "look_switch",
         "national_catapults",
         "smooth_pixels",
         "free_zoom",

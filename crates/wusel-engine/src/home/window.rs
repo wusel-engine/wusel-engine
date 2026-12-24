@@ -187,6 +187,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         t.attach();
         r.views.clear();
         (r.table, r.scene, r.beside) = (Some(t), None, None);
+        r.over = None;
     } else {
         let split::Screen { mut scene, views, mut beside } =
             split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?;
@@ -208,6 +209,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             r.pad.seat(devices);
         }
         (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
+        r.over = None;
     }
     // a map somebody works on waits until the match is over
     if let Some(b) = r.home.as_mut().and_then(Home::take_bench) {

@@ -487,7 +487,7 @@ impl ui::Game for Answers<'_> {
             can_promote: names::ARMS.map(|a| mana.can_promote(a, self.state.numbers())),
             // The rules do it at once.
             promoting: None,
-            promotion: mana.promotion_price(self.state.numbers()).map_or(0, |price| percent(mana.amount, price)),
+            promotion: mana.promotion_progress(self.state.numbers()).map_or(0, |(made, step)| percent(made, step)),
             weapons: Arm::ALL.map(|a| self.stock(a.weapon()).min(999) as u16),
             ordered: names::ARMS.map(|a| player.recruits.ordered[a as usize]),
             automatic: player.recruits.automatic,
@@ -516,7 +516,7 @@ impl ui::Game for Answers<'_> {
             _ => {
                 let mut list: Vec<ui::Picked> = Vec::new();
                 for m in all {
-                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded(self.state.numbers()) as u32);
+                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded(self.state) as u32);
                     match list.iter_mut().find(|p| p.kind == kind) {
                         Some(p) => (p.count, p.wounded) = (p.count + 1, p.wounded + hurt),
                         None => list.push(ui::Picked { kind, count: 1, wounded: hurt }),

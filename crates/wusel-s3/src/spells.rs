@@ -15,7 +15,7 @@ use crate::arena::MovableId;
 use crate::geo::{Circle, Pos, rings};
 use crate::ground::{Crop, Standing};
 use crate::building::{mine, tower};
-use crate::kinds::{Arm, Good, HEALTH_UNIT, Landscape, MAX_RESOURCE, MovableKind, Resource, STACK_SIZE};
+use crate::kinds::{Arm, Good, HEALTH_UNIT, Landscape, MAX_RESOURCE, MovableKind, People, Resource};
 use crate::magic::Spell;
 use crate::movable::{Movable, units};
 use crate::numbers::{Magic, influence_of};
@@ -26,10 +26,6 @@ use crate::state::World;
 use crate::terraform;
 use crate::war::Hit;
 
-/// The usual radius around the target in which people and goods are concerned,
-/// and that in which landscapes change.
-const AREA: i32 = 10;
-const LAND: i32 = 7;
 /// One of so many places gets a stone, so that people can still pass.
 const STONE_DISTANCE: usize = 10;
 const EFFECT_TIME: u32 = 2000;
@@ -42,12 +38,40 @@ impl Spell {
         Some(match self {
             Spell::AmazonEye => return None,
             Spell::Gifts => 3,
-            Spell::MoreResources => 8,
-            Spell::CurseMountain | Spell::SummonFish => 5,
-            Spell::Irrigate | Spell::Desertification | Spell::DrainMoor | Spell::MeltSnow => LAND,
-            Spell::SummonForest => LAND,
-            _ => AREA,
+            Spell::Gilding | Spell::ConvertFood | Spell::MeltStone | Spell::SendGoods | Spell::CallGoods => 6,
+            Spell::DrainMoor | Spell::BurnForest => 6,
+            Spell::Defect | Spell::CurseBowman | Spell::DestroyArrows => 7,
+            Spell::Irrigate | Spell::Desertification | Spell::MeltSnow | Spell::GreenThumb => 8,
+            Spell::CurseMountain | Spell::SummonFish | Spell::FreezeFoes | Spell::RemoveGold => 8,
+            Spell::Defeatism | Spell::IncreaseMorale | Spell::MotivateSwordsman => 9,
+            Spell::Shield | Spell::CallHelp => 9,
+            Spell::SendFoes | Spell::SummonStone => 16,
+            Spell::SummonForest => 18,
+            Spell::RomanEye => 32,
+            // those of the peoples from The Settlers IV, like the nearest of the others
+            Spell::Pacify | Spell::RaiseRank | Spell::PunishBowmen => 7,
+            Spell::Fear | Spell::Lightning | Spell::MoreResources => 8,
+            Spell::Bloodlust | Spell::Invisibility => 9,
+            Spell::WrathOfThor | Spell::FortifyDoors | Spell::RestockMines => 10,
         })
+    }
+}
+
+/// What priests of a people conjure up, each with the least and the most
+/// pieces: what lay there after thirty casts in the original.
+#[rustfmt::skip]
+fn gift_goods(people: People) -> [(Good, u32, u32); 7] {
+    use Good::*;
+    match people {
+        People::Roman => [(Gold, 3, 5), (Iron, 2, 5), (Coal, 4, 8), (Sword, 1, 4), (Bow, 2, 4), (FishingRod, 1, 2), (Scythe, 1, 2)],
+        People::Egyptian => [(Fish, 3, 6), (Stone, 4, 8), (Meat, 1, 3), (Coal, 3, 8), (Spear, 1, 4), (Pick, 1, 2), (Gems, 2, 3)],
+        People::Asian => [(Coal, 4, 8), (Sulfur, 2, 5), (Iron, 2, 5), (Meat, 1, 3), (Bow, 2, 4), (Sword, 1, 4), (Saw, 1, 2)],
+        People::Amazon => [(Flour, 2, 6), (Sulfur, 2, 5), (Gems, 2, 3), (Bow, 2, 4), (Sword, 1, 4), (Pick, 1, 2), (Blade, 1, 2)],
+        // (ours, in the same way: what they need most, two weapons and a tool)
+        People::Viking => [(Gold, 3, 5), (Iron, 2, 5), (Coal, 4, 8), (Meat, 1, 3), (BattleAxe, 1, 4), (Sword, 1, 4), (Axe, 1, 2)],
+        People::Mayan => [(Stone, 4, 8), (Iron, 2, 5), (Sulfur, 2, 5), (Flour, 2, 6), (Blowgun, 1, 4), (Bow, 2, 4), (Pick, 1, 2)],
+        People::Trojan => [(Iron, 2, 5), (Sulfur, 2, 5), (Coal, 3, 8), (Fish, 3, 6), (BackpackCatapult, 1, 4), (Sword, 1, 4), (Saw, 1, 2)],
+        People::RomanFour => [(Coal, 4, 8), (Gold, 3, 5), (Stone, 4, 8), (Meat, 1, 3), (MedicBag, 1, 4), (Sword, 1, 4), (Scythe, 1, 2)],
     }
 }
 
@@ -88,7 +112,7 @@ impl World<'_> {
         let friend = |w: &Self, m: &Movable| w.same_team(m.player, player);
         let soldier = |m: &Movable| m.kind.is_soldier();
         let bowman = |m: &Movable| m.kind.shoots();
-        let hit = Hit { strength: magic.damage * HEALTH_UNIT, player, from, by: None };
+        let hit = Hit { strength: magic.damage * HEALTH_UNIT, magic: 100, player, from, by: None };
         match spell {
             // --- goods ---
             Spell::SendGoods => self.move_goods(c, from, at, |_, _| true),
@@ -122,11 +146,11 @@ impl World<'_> {
                 self.influence(them, spell);
             }
             Spell::Shield => {
-                let them = self.units_near(c, at, friend);
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m));
                 self.influence(them, spell);
             }
             Spell::DestroyArrows => {
-                let them = self.units_near(c, at, |w, m| foe(w, m) && bowman(m));
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m));
                 self.influence(them, spell);
             }
             Spell::FreezeFoes => {
@@ -252,8 +276,10 @@ impl World<'_> {
             Spell::SummonFish => {
                 let mut places = self.circle(at, magic.radius);
                 places.retain(|&p| self.g.landscape(p) == Landscape::Water1);
-                let more = (MAX_RESOURCE as u32 * magic.percent / 100) as u8;
                 for &p in &places {
+                    // one to four parts of the most
+                    let more = MAX_RESOURCE as u32 * magic.percent * (1 + self.s.rng.below(4)) / 400;
+                    let more = more.clamp(1, MAX_RESOURCE as u32) as u8;
                     let fish = if let (Resource::Fish, amount) = self.g.resource(p) { amount } else { 0 };
                     self.g.set_resource(p, Resource::Fish, fish.saturating_add(more).min(MAX_RESOURCE));
                 }
@@ -346,26 +372,25 @@ impl World<'_> {
         places
     }
 
+    /// A few heaps on neighbouring places, on the own land or that of nobody.
     fn make_gifts(&mut self, c: Cast) -> Vec<Pos> {
-        // the weapon of a pikeman is of no use to somebody who has none
-        let people = self.s.players[c.player as usize].people;
-        let own = |good| if good == Good::Spear { people.weapon(Arm::Pikeman) } else { good };
-        let mut free = self.circle(c.at, c.magic.radius);
-        free.retain(|&p| {
-            let is_open = !self.g.is_blocked(p) && !self.g.is_protected(p);
-            is_open && (self.g.owner(p).is_none() || self.is_land_of_team(p, c.player))
-        });
+        let is_open = |w: &Self, p: Pos| {
+            let is_free = !w.g.is_blocked(p) && !w.g.is_protected(p);
+            is_free && (w.g.owner(p).is_none() || w.is_land_of_team(p, c.player))
+        };
+        let near = self.circle_from(c.at, c.magic.radius, c.at);
+        let Some(center) = near.into_iter().find(|&p| is_open(self, p)) else { return Vec::new() };
+        let goods = gift_goods(self.s.players[c.player as usize].people);
         let mut places = Vec::new();
-        for _ in 0..1 + self.s.rng.below(c.magic.limit) {
-            if free.is_empty() {
-                break;
+        for _ in 0..c.magic.limit {
+            // the first of them comes twice as often
+            let nth = self.s.rng.below(goods.len() as u32 + 1).saturating_sub(1);
+            let (good, least, most) = goods[nth as usize];
+            for _ in 0..least + self.s.rng.below(most - least + 1) {
+                if let Some(p) = self.drop_good_near(center, good).filter(|p| !places.contains(p)) {
+                    places.push(p);
+                }
             }
-            let p = free.remove(self.s.rng.below(free.len() as u32) as usize);
-            let good = own(Good::droppable()[self.s.rng.below(Good::NATIVE as u32) as usize]);
-            for _ in 0..1 + self.s.rng.below(STACK_SIZE as u32) {
-                self.drop_good(p, good);
-            }
-            places.push(p);
         }
         places
     }

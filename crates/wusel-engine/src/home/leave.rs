@@ -51,6 +51,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
     if let Some(t) = &mut old.table {
         t.mute(true);
     }
+    r.over = None;
     wait(r, old, tr!("leaving-match"), To::Back(result, outcome));
 }
 

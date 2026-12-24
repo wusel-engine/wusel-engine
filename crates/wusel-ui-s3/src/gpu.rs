@@ -5,7 +5,7 @@
 //! [`Renderer::draw`].
 
 use crate::{
-    art::Art,
+    art::{Art, Lender},
     geom::Rect,
     look::{Font, Fonts, Pic, Size},
     paint::Draw,
@@ -54,6 +54,11 @@ impl Renderer {
             letters: HashMap::new(),
             slots: Vec::new(),
         }
+    }
+
+    /// Who draws pictures of other looks from now on. Those that were there keep their numbers.
+    pub fn lend(&mut self, lender: Lender) {
+        self.art.lender = Some(lender);
     }
 
     /// Begins a new frame.
