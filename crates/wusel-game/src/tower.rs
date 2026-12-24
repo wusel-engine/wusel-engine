@@ -342,11 +342,9 @@ impl Game {
             u.chasing = false;
         }
         self.break_blow(unit);
-        if let Some(s) = self.entities.settler_mut(unit) {
-            s.walker.stop();
-        }
+        self.sent_on(unit);
         if self.unit(unit).is_some_and(|u| u.attack_until == 0) {
-            self.sched.register(unit, 1);
+            self.heed(unit);
         }
     }
 
@@ -357,7 +355,7 @@ impl Game {
             u.mode = Mode::Idle;
             u.dest = None;
         }
-        self.sched.register(unit, 1);
+        self.heed(unit);
     }
 
     /// Surplus soldiers leave when no enemy is near.

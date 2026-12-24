@@ -102,6 +102,7 @@ pub struct Table {
     view: View,
     closet: Closet,
     art: Art,
+    sharpen: wusel_gpu::sharpen::Sharpen,
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
@@ -156,6 +157,7 @@ impl Table {
             places: Vec::new(),
             input,
             art: Art::new(gpu, format, files, state.data.clone()),
+            sharpen: Default::default(),
             view,
             closet,
             batch: Batch::default(),
@@ -798,12 +800,16 @@ impl Table {
         if self.listen {
             self.listened = self.clock;
         }
+        let first = load;
+        let land = self.sharpen.land(gpu, target, self.options.sharpen);
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
             let camera = self.places[i].eye.camera(self.places[i].k);
-            self.world(gpu, target, state, i, camera, [x, y, w, h], load);
+            self.world(gpu, &land, state, i, camera, [x, y, w, h], load);
             load = wgpu::LoadOp::Load;
         }
+        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
+        self.sharpen.put(gpu, target, first, parts);
         if self.bare {
             return self.go_on_dressing(gpu, state);
         }
