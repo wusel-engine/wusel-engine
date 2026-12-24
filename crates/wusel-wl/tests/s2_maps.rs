@@ -12,6 +12,8 @@ use wusel_formats_s2::map::{Map as S2Map, Object, Resource};
 use wusel_formats_s2::terrain::{Landscape, Property};
 use wusel_formats_wl::map::Map;
 use wusel_formats_wl::model::Data;
+use wusel_s2::data::Nation;
+use wusel_s2::settings::{Control, PlayerSetup, Settings};
 use wusel_wl::ground::{Dir, Pt, caps};
 use wusel_wl::immovable::growth;
 use wusel_wl::{Seat, State, from_s2, stone};
@@ -75,7 +77,10 @@ fn all_maps() {
 
         // people walk where they walk in II, and houses fit where they fit there
         let allows = |t: u8| landscape.terrain(t).map_or(Property::Buildable, |t| t.property);
-        let (mut walk, mut build) = ([0u32; 4], [0u32; 4]);
+        let nobody = PlayerSetup { control: Control::Nobody, ..PlayerSetup::human(Nation::Romans) };
+        let second = wusel_s2::State::from_map_at(&from, &[], &[nobody], Settings::default(), &Default::default()).expect("a match of Settlers II");
+        let empty = State::new(data.clone(), &map, &vec![None; map.info.players.len()], 1).expect("a land");
+        let (mut walk, mut build, mut mines) = ([0u32; 4], [0u32; 4], [0u32; 4]);
         for p in nodes() {
             let around = g.triangles(p).map(|(q, side)| {
                 let (below, right) = from.terrains(q.x, q.y);
@@ -85,9 +90,10 @@ fn all_maps() {
             let there = !danger && around.iter().any(|a| matches!(a, Property::Buildable | Property::Mineable | Property::Walkable));
             let here = g[p].max_caps & caps::WALK != 0;
             walk[usize::from(there) * 2 + usize::from(here)] += 1;
-            let there = around.iter().all(|a| *a == Property::Buildable);
-            let here = g[p].max_caps & caps::SIZE != 0;
+            let (there, here) = (second.house_fits(p), empty.ground[p].caps & caps::SIZE != 0);
             build[usize::from(there) * 2 + usize::from(here)] += 1;
+            let (there, here) = (around.iter().all(|a| *a == Property::Mineable), empty.ground[p].caps & caps::MINE != 0);
+            mines[usize::from(there) * 2 + usize::from(here)] += 1;
         }
 
         // enough of everything lies in the ground
@@ -128,7 +134,7 @@ fn all_maps() {
             assert!(land.len() > 150 && room > 15, "{name}: player {} has {} nodes, {room} for houses", n + 1, land.len());
         }
         println!(
-            "{name:10} {:?} {}x{} {trees} trees, {rocks} rocks, {} other, {} animals, {} ports of {}; walk only II {} only here {} both {}; build only II {} only here {} both {}; moved {moved:?}; {lies:?}",
+            "{name:10} {:?} {}x{} {trees} trees, {rocks} rocks, {} other, {} animals, {} ports of {}; walk only II {} only here {} both {}; houses only II {} only here {} both {}; mines only II {} only here {} both {}; moved {moved:?}; {lies:?}",
             landscape,
             g.size.w,
             g.size.h,
@@ -142,10 +148,15 @@ fn all_maps() {
             build[2],
             build[1],
             build[3],
+            mines[2],
+            mines[1],
+            mines[3],
         );
         let same = |n: [u32; 4]| n[1] + n[2] <= (n[1] + n[2] + n[3]) / 4;
         assert!(same(walk), "{name}: walk {walk:?}");
-        assert!(same(build), "{name}: build {build:?}");
+        // (the two do not agree about slopes)
+        let enough = |n: [u32; 4]| (n[1] + n[3]) * 2 >= n[2] + n[3];
+        assert!(enough(build) && enough(mines), "{name}: houses {build:?}, mines {mines:?}");
     }
     for ((landscape, kind), (sum, n)) in chances {
         println!("{:?}: tree {kind}: {n}, grow with {} %", Landscape::ALL[usize::from(landscape)], sum * 100 / n / 1024);
