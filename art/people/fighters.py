@@ -212,7 +212,7 @@ def fringe(s, b, mat="fur", low=-3.7, high=1.3, rx=5.9, ry=6.6):
 # --- pikemen of IV
 
 def pikes(n):
-    return dict(walk=acts.going(n, acts.PIKE, dict(load="pike")), fight=acts.thrusting(12))
+    return dict(walk=acts.going(n, acts.PIKE, dict(load="pike")), fight=acts.thrusting(12), die=acts.dying(12, acts.PIKE))
 
 
 def pike(s, b, x, long=15.0, point="blade", tuft=None, back=14):
@@ -394,7 +394,7 @@ ASIAN = dict(steel=C(178, 194, 210, shine=.4, rough=.35), steel2=C(44, 50, 62, s
 
 
 def leading(n):
-    return dict(walk=acts.going(n, acts.SWORD, dict(load="sword")), fight=acts.striking(13))
+    return dict(walk=acts.going(n, acts.SWORD, dict(load="sword")), fight=acts.striking(13), die=acts.dying(12, acts.SWORD))
 
 
 def cloak(s, b, low=-2.0, border=None, gap=118):
@@ -607,7 +607,7 @@ def _(s, b, x, rank):
                 s.blob(V(math.cos(a) * (10 - 2 * k), math.sin(a) * (10 - 2 * k), 2 + 24 * k), (1.0 * e + .25,) * 3, "spark", n=(5, 6))
 
 
-ranks("s3-roman-special", SLIM, {**ROME, **ARMS, **STEEL3}, dict(walk=acts.going(12, acts.STANDARD, dict(load="standard")), heal=acts.blessing(17), fight=acts.pole_fight(25)), _)
+ranks("s3-roman-special", SLIM, {**ROME, **ARMS, **STEEL3}, dict(walk=acts.going(12, acts.STANDARD, dict(load="standard")), heal=acts.blessing(17), fight=acts.pole_fight(25), die=acts.dying(12, acts.STANDARD, "standard")), _)
 
 
 def _(s, b, x, rank):
@@ -663,7 +663,7 @@ def _(s, b, x, rank):
         s.blob(h + e + V(0, 0, .5), (2.1,) * 3, "shot", n=(7, 9))
 
 
-ranks("s3-egyptian-special", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15), rope=C(240, 206, 128), whirl=C(216, 206, 170, vary=.2), shot=C(204, 204, 204))}, dict(walk=acts.going(12, acts.one_hand((3.0, -7.4, -3.4), (0, 0, -1)), dict(load="walk")), fight=acts.slinging(25)), _)
+ranks("s3-egyptian-special", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15), rope=C(240, 206, 128), whirl=C(216, 206, 170, vary=.2), shot=C(204, 204, 204))}, dict(walk=acts.going(12, acts.one_hand((3.0, -7.4, -3.4), (0, 0, -1)), dict(load="walk")), fight=acts.slinging(25), die=acts.dying(12, acts.one_hand((3.0, -7.4, -3.4), (0, 0, -1)), "walk")), _)
 
 
 def _(s, b, x, rank):
@@ -689,7 +689,7 @@ def _(s, b, x, rank):
         flames(s, e + d * 9.0, d, x["flame"], 1.05 + .15 * rank)
 
 
-ranks("s3-asian-special", SLIM, {**ASIA, **ARMS, **STEEL3, **ASIAN}, dict(walk=acts.going(12, acts.PIKE, dict(load="lance")), fight=acts.burning(25)), _)
+ranks("s3-asian-special", SLIM, {**ASIA, **ARMS, **STEEL3, **ASIAN}, dict(walk=acts.going(12, acts.PIKE, dict(load="lance")), fight=acts.burning(25), die=acts.dying(12, acts.PIKE, "lance")), _)
 
 
 def net(s, c, R, wide, sag=0.0, mat="net", spin=0.0):
@@ -751,4 +751,4 @@ def _(s, b, x, rank):
         net(s, h * (1 - g) + (h + V(25, 0, -1)) * g + V(3, 0, 2 + 6 * g * (1 - g)), turn(0, 62 - 30 * g), 8.4 + 1.6 * g, sag=2.5, spin=50 * g)
 
 
-ranks("s3-amazon-special", TALL, lambda rank: {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(net=C(244, 220, 158), netdark=C(122, 84, 44, vary=.3), lead=C(96, 104, 116, shine=.3), hair=(C(196, 74, 20), C(26, 28, 72, shine=.2), C(244, 186, 40))[rank - 1])}, dict(walk=acts.going(12, acts.NET, dict(load="net")), fight=acts.netting(25)), _)
+ranks("s3-amazon-special", TALL, lambda rank: {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(net=C(244, 220, 158), netdark=C(122, 84, 44, vary=.3), lead=C(96, 104, 116, shine=.3), hair=(C(196, 74, 20), C(26, 28, 72, shine=.2), C(244, 186, 40))[rank - 1])}, dict(walk=acts.going(12, acts.NET, dict(load="net")), fight=acts.netting(25), die=acts.dying(12, acts.NET, "net")), _)

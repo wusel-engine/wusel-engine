@@ -969,11 +969,17 @@ impl Ui {
         let area = self.m.area;
         let place = self.layers[l].sheet;
         let mut tree = std::mem::take(&mut self.layers[l].tree);
+        // a page that fills the window by itself, shown as a sheet: only the
+        // paper around it is too much, and that can go
+        if place.is_some() && self.too_high(&mut tree, true) {
+            let mut node = self.arrange(l);
+            let (rim, depth) = self.th.box_of(&node).map_or((0.0, 0.0), |b| (if node.tight { 0.0 } else { b.pad_y }, b.depth));
+            (node.pad.top, node.pad.bottom) = (node.pad.top - rim, node.pad.bottom - rim - depth);
+            tree = Tree::new(node);
+        }
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
-        let mut lay = Lay { t: &mut tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
-        let w = lay.wanted((area.w, area.h)).0;
-        if lay.height(0, if place.is_some() { w } else { area.w }) > area.h + 0.5 {
+        if self.too_high(&mut tree, place.is_some()) {
             let mut node = self.arrange(l);
             let plate = node.plate.take();
             let mut all = column(vec![scroll("all of it", node).height(Len::Fill(1.0))]).fill();
@@ -1007,6 +1013,14 @@ impl Ui {
             }
         }
         self.mend(l);
+    }
+
+    /// It needs more height than the window has.
+    fn too_high(&mut self, tree: &mut Tree, sheet: bool) -> bool {
+        let area = self.m.area;
+        let mut lay = Lay { t: tree, fonts: &mut self.fonts, th: &self.th, m: &self.m };
+        let w = lay.wanted((area.w, area.h)).0;
+        lay.height(0, if sheet { w } else { area.w }) > area.h + 0.5
     }
 
     fn sheet_at(&self, l: usize, p: Place, w: f32, h: f32) -> Rect {

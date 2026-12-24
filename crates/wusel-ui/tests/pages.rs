@@ -21,9 +21,9 @@ use wusel_input::{
     key::Key,
 };
 use wusel_ui::{
-    node::{Id, id},
+    node::{Id, Len, column, id, label},
     screen::Screen,
-    ui::{Event, Grip, What},
+    ui::{Event, Grip, Place, What},
 };
 
 const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
@@ -102,6 +102,25 @@ fn messages_do_not_pile_up() {
     }
     d.wait(0.5);
     assert_eq!(shown(&d), 4);
+}
+
+/// A page may be as high as the window. Shown as a sheet, it goes without the paper above and
+/// below it instead of moving as a whole.
+#[test]
+fn a_page_as_high_as_the_window_can_be_a_sheet() {
+    for name in SKINS {
+        let mut d = Desk::new(name, "en", HD);
+        d.show(KINDS[0]);
+        let high = d.ui.room().h;
+        for (extra, moves) in [(0.0, false), (40.0, true)] {
+            let page = column(vec![label("High")]).height(Len::Units(high + extra)).width(Len::Units(500.0));
+            d.ui.open_sheet("high", page, None, Place::Center);
+            d.wait(0.5);
+            assert_eq!(d.ui.rect(id("all of it")).is_some(), moves, "{name}: {extra} higher than the window");
+            d.ui.close("high");
+            d.wait(0.5);
+        }
+    }
 }
 
 /// The help of every option, in every part of the settings.

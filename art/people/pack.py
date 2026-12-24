@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """Puts finished figures into the crate `wusel-drawings`: pack.py FOLDER_WITH_THE_NPZ_FILES
+pack.py --add FOLDER: only more moves for figures that are there, in their colours.
 
 Every move of a figure becomes one sheet with a palette, a row for each direction and a column for each frame.
 What a pixel belongs to stands in its alpha: 255 the figure, 254 the player's colour (grey says how light), anything else
@@ -21,7 +22,7 @@ PEOPLE = dict(cart="TradeCart", burner="Charburner", alchemist="Alchemist", hunt
               **{f"pikeman{i}": f"Pikeman({i})" for i in (1, 2, 3)}, **{f"special{i}": f"Special({i})" for i in (1, 2, 3)})
 GOODS = dict(log="Log", plank="Board", board="Board", coal="Coal", flasks="Flasks", gems="Gems", sulfur="Sulfur", metals="Metals", gold="Gold", iron="Iron", meat="Meat",
              stone="Stone", drink="Drink", ammo="Ammunition", plant="Plant", crop="Crop")
-ACTS = dict(walk="Walk", empty="Walk", full="Loaded", mix="Work", work="Work", shoot="Work", take="Stoop", take_game="Skin", plant="Plant", fight="Fight", heal="Heal", turn="Turn", build="Built")
+ACTS = dict(walk="Walk", empty="Walk", full="Loaded", mix="Work", work="Work", shoot="Work", take="Stoop", take_game="Skin", plant="Plant", fight="Fight", heal="Heal", die="Die", turn="Turn", build="Built")
 SHADOW = dict(s3=136, s4=128)
 GREYS = 30
 
@@ -49,6 +50,71 @@ def nearest(pixels, table):
     return d.argmin(1)[back.reshape(-1)]
 
 
+def cut(z, greys, table):
+    """The numbers of the colours, without the empty edges, and where its left upper corner is."""
+    g = z["grey"]
+    mine = (z["body"][..., 3] > 0) & (g == 0)
+    i = np.zeros(g.shape, np.uint8)
+    i[z["shadow"]] = 1
+    i[g > 0] = 2 + np.abs(g[g > 0][:, None].astype(int) - greys[None]).argmin(1)
+    i[mine] = 2 + GREYS + nearest(z["body"][mine][:, :3], table)
+    tidy(i)
+    used = (i > 0).any((0, 1))
+    y, x = np.where(used.any(1))[0], np.where(used.any(0))[0]
+    return i[:, :, y[0]:y[-1] + 1, x[0]:x[-1] + 1], x[0], y[0]
+
+
+def tidy(i):
+    """Takes out what a long tool left in the cell next to its own: a few pixels at the edge, far from the figure."""
+    d, n, h, w = i.shape
+    for cell in i.reshape(d * n, h, w):
+        for part, long in ((cell, h), (cell.T, w)):
+            count = (part >= 2).sum(1)
+            r = np.where(count)[0]
+            for q in np.where(np.diff(r) > 5)[0]:
+                for rows, end in ((r[:q + 1], 0), (r[q + 1:], long - 1)):
+                    if end in rows and count[rows].sum() < 12:
+                        k = part[rows]
+                        k[k >= 2] = 0
+                        part[rows] = k
+    return i
+
+
+def save(i, file, colours, alpha):
+    d, n, h, w = i.shape
+    im = Image.fromarray(i.transpose(0, 2, 1, 3).reshape(d * h, n * w))
+    im.putpalette(colours.tobytes())
+    im.save(file, optimize=True, transparency=alpha)
+    return os.path.getsize(file)
+
+
+def entry(move, tribe, file, i, point, x, y):
+    return f"    Act::new(Move::{act(move)}, include_bytes!(\"../people/{tribe}/{file}\"), [{i.shape[0]}, {i.shape[1]}], [{point[0] - x}, {point[1] - y}]),\n"
+
+
+def add(src):
+    path = f"{CRATE}/src/people_table.rs"
+    text, total, count = open(path).read(), 0, 0
+    for f in sorted(glob.glob(f"{src}/s*.npz")):
+        m = re.match(r"(s[34]-[a-z]+)-([a-z]+[123]?)-([a-z_]+)\.npz$", os.path.basename(f))
+        if not m:
+            continue
+        tribe, person, move = m.groups()
+        folder, file = f"{CRATE}/people/{tribe}", f"{person}-{move}.png"
+        old = Image.open(f"{folder}/{person}-walk.png")
+        colours = np.array(old.getpalette("RGB"), np.uint8).reshape(-1, 3)
+        z = np.load(f)
+        i, x, y = cut({k: z[k] for k in z.files}, colours[2:2 + GREYS, 0], colours[2 + GREYS:])
+        total += save(i, f"{folder}/{file}", colours, bytes([0, SHADOW[tribe[:2]]] + [254] * GREYS))
+        name = f"{tribe}_{person}".upper().replace("-", "_")
+        rows = re.search(rf"static {name}: \[Act; \d+\] = \[\n(.*?)\];\n", text, re.S)
+        kept = [r for r in rows[1].splitlines(True) if f"/{file}" not in r] + [entry(move, tribe, file, i, z["point"], x, y)]
+        text = text[:rows.start()] + f"static {name}: [Act; {len(kept)}] = [\n{''.join(kept)}];\n" + text[rows.end():]
+        count += 1
+    open(path, "w").write(text)
+    print(count, "more sheets,", total // 1024, "KB")
+
+
 def main(src):
     found = collections.defaultdict(dict)
     for f in glob.glob(f"{src}/s*.npz"):
@@ -72,21 +138,10 @@ def main(src):
             os.makedirs(folder, exist_ok=True)
             acts = []
             for move, z in sheets.items():
-                g, px = z["grey"], z["point"]
-                i = np.zeros(g.shape, np.uint8)
-                i[z["shadow"]] = 1
-                i[g > 0] = 2 + np.abs(g[g > 0][:, None].astype(int) - greys[None]).argmin(1)
-                i[mine(z)] = 2 + GREYS + nearest(z["body"][mine(z)][:, :3], table)
-                used = (i > 0).any((0, 1))
-                y, x = np.where(used.any(1))[0], np.where(used.any(0))[0]
-                i = i[:, :, y[0]:y[-1] + 1, x[0]:x[-1] + 1]
-                d, n, h, w = i.shape
-                im = Image.fromarray(i.transpose(0, 2, 1, 3).reshape(d * h, n * w))
-                im.putpalette(colours.tobytes())
+                i, x, y = cut(z, greys, table)
                 file = f"{person}-{move}.png"
-                im.save(f"{folder}/{file}", optimize=True, transparency=alpha)
-                total += os.path.getsize(f"{folder}/{file}")
-                acts.append(f"    Act::new(Move::{act(move)}, include_bytes!(\"../people/{tribe}/{file}\"), [{d}, {n}], [{px[0] - x[0]}, {px[1] - y[0]}]),\n")
+                total += save(i, f"{folder}/{file}", colours, alpha)
+                acts.append(entry(move, tribe, file, i, z["point"], x, y))
             name = f"{tribe}_{person}".upper().replace("-", "_")
             tables.append(f"static {name}: [Act; {len(acts)}] = [\n{''.join(acts)}];\n")
             rows.append(f"    Person {{ job: Job::{PEOPLE[person]}, tribe: Tribe::{RUST[tribe]}, acts: &{name} }},\n")
@@ -98,6 +153,8 @@ def main(src):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2:  # to try it out somewhere else
-        CRATE = sys.argv[2]
-    main(sys.argv[1])
+    more = sys.argv[1] == "--add"
+    a = sys.argv[1 + more:]
+    if len(a) > 1:  # to try it out somewhere else
+        CRATE = a[1]
+    (add if more else main)(a[0])

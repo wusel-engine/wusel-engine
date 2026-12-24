@@ -275,3 +275,32 @@ def picking(n=12):
 
 def acts_low(b):
     return stand(b, lean=24, bend=26, root=(-2.2, 0, -1.4), nod=-8, handL=(6.6, 3.4, -6.4), handR=(6.6, .6, -6.4))
+
+
+def dying(n=12, hold=None, load="fight"):
+    """He is hit, his knees give way, he falls on his back and lies there. `hold`: how he held his weapon before."""
+    def key(b, x, z, lean, l, r, hands, **more):
+        """l, r: how far before the hips the feet are, their height and pitch."""
+        y = b["apart"]
+        k = b["upper"] / 5.6
+        (lx, lz, lp), (rx, rz, rp) = l, r
+        hl, hr, d = hands
+        p = stand(b, root=(x, 0, z), lean=lean, footL=(x + lx, y + 1.2, lz, lp, 12), footR=(x + rx, -y - 1.4, rz, rp, -14),
+                  handL=tuple(v * k for v in hl), handR=tuple(v * k for v in hr), dir=d, dirL=(d[0], -d[1], d[2]), elbowL=(-.7, 1, -.2), elbowR=(-.7, -1, -.2))
+        return {**p, **more}
+
+    def fall(b):
+        down = 3.7 - b["hip"]  # hips on the ground
+        leg = b["thigh"] + b["shin"]
+        guard = lambda b: stand(b, **(hold(b, None) if hold else {}))
+        hit = lambda b: key(b, -1.8, -.8, -13, (4.4, 0, 0), (-1.8, 0, 14), ((2.6, 7.4, 1.6), (1.4, -7.8, -.4), (.55, -.45, .70)), bend=-12, nod=-22, twist=-10)
+        knees = lambda b: key(b, -3.2, .42 * down, -20, (4.8, 0, 0), (.8, 0, 26), ((3.6, 7.2, -1.8), (.6, -8.4, -2.2), (.35, -.80, .45)), bend=-6, nod=-8, twist=-6)
+        seat = lambda b: key(b, -5.0, .92 * down, -34, (.72 * leg, .3, -18), (.62 * leg, 0, -6), ((-.6, 7.8, -4.4), (-1.8, -8.4, -4.2), (.10, -.95, .25)), bend=-10, nod=14)
+        back = lambda b, up=0: key(b, -5.6, down, -78 + up, (.98 * leg, .8, -64), (.90 * leg, .6, -52), ((-1.4, 8.8, -3.4 + .1 * up), (-1.6, -9.2, -1.6), (.02, -.93, .34)), bend=-7, nod=12 - up, side=0, look=16)
+        jolt = lambda b: back(b, 7)
+        return path_of(((0, guard), (.13, hit), (.30, knees), (.48, seat), (.64, back), (.73, jolt), (.82, back), (1, back)), b, n)
+    return lambda b: [(p, dict(load=load, t=0)) for p in fall(b)]
+
+
+def path_of(keys, b, n):
+    return [path([(t, k(b)) for t, k in keys], i / (n - 1)) for i in range(n)]

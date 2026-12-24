@@ -347,8 +347,14 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
 fn groups_on_land(plan: &mut Plan, set: &Values) -> Vec<u8> {
     let n = plan.sites.len();
     let team = |s: usize| plan.starts.iter().position(|&i| i == plan.sites[s]).map_or(0, |p| plan.teams[p]);
-    let alone: Vec<u8> = (0..n as u8).collect();
-    let by_team: Vec<u8> = (0..n).map(|s| if team(s) == 0 { 100 + s as u8 } else { team(s) }).collect();
+    let alone: Vec<u8> = (0..n).map(|s| s as u8).collect();
+    // places nobody begins at get numbers that no team has, from the top
+    let mut free = u8::MAX;
+    let mut by_team = Vec::with_capacity(n);
+    for s in 0..n {
+        by_team.push(if team(s) == 0 { free } else { team(s) });
+        free = free.wrapping_sub(u8::from(team(s) == 0));
+    }
     let teams = set.n("teams") >= 2;
     if let Some(g) = plan.guide.as_ref().filter(|_| set.word("connected") == "auto") {
         // lands as they are drawn
@@ -425,7 +431,7 @@ pub fn borders(plan: &mut Plan, is_used: &[bool], seed: u64) {
         .collect();
     // starts on one land hold together: their ways are quick
     let wide = plan.spacing * STEP / 8;
-    for land in 0..plan.sites.len() as u8 {
+    for land in (0..plan.sites.len()).map(|l| l as u8) {
         let list: Vec<usize> = (0..plan.sites.len()).filter(|&s| plan.lands.get(s) == Some(&land)).map(|s| plan.sites[s]).collect();
         if list.len() == plan.sites.len() {
             break;
@@ -467,7 +473,7 @@ pub fn borders(plan: &mut Plan, is_used: &[bool], seed: u64) {
     }
     let home = best.1;
     let team = |s: u8| plan.starts.iter().position(|&i| i == plan.sites[s as usize]).map_or(0, |p| plan.teams[p]);
-    let teams: Vec<u8> = (0..plan.sites.len() as u8).map(team).collect();
+    let teams: Vec<u8> = (0..plan.sites.len()).map(|s| team(s as u8)).collect();
     let foes = |a: u8, b: u8| a != b && (teams[a as usize] == 0 || teams[a as usize] != teams[b as usize]);
     let lands = |a: u8, b: u8| plan.lands.get(a as usize) != plan.lands.get(b as usize);
     let border = to_border(plan, &home, foes);

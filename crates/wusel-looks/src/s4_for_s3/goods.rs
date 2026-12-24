@@ -2,11 +2,13 @@
 
 //! Goods on their stacks, shots, smoke and other things that happen.
 
-use super::{S4Look, direction, on_point, put, table};
+use super::{S4Look, direction, on_point, picture_id, put, table};
 use crate::s4::files::{Frames, set};
 use crate::s4::number;
-use crate::s4::pictures::Picture;
+use crate::equals::Tribe;
+use crate::s4::pictures::{Picture, own_small};
 use crate::s4::place::Place;
+use wusel_drawings::small::{self, Small, Ware};
 use wusel_formats::defines;
 use wusel_formats_s3::contents::{Direction, Good, Settler};
 use wusel_view_s3::look::*;
@@ -18,10 +20,38 @@ const SHOT_HEIGHT: f32 = 20.0;
 const STONE_HEIGHT: f32 = 35.0;
 const STONE_ARC: f32 = 280.0;
 
+/// What we have drawn of a good that a tribe does not have in Settlers IV. `home`: it is the tribe
+/// itself, not a people of Settlers III in its clothes.
+pub(super) fn ware(good: Good, tribe: Tribe, home: bool) -> Option<Ware> {
+    Some(match (good, tribe) {
+        (Good::Gems, _) => Ware::Gems,
+        (Good::Spear, Tribe::Roman | Tribe::Dark) if home => Ware::MedicBag,
+        (Good::BallistaAmmo, Tribe::Trojan) => Ware::ArrowBundle,
+        (Good::CannonAmmo, Tribe::Mayan) => Ware::PowderCharge,
+        _ => return None,
+    })
+}
+
 impl S4Look {
+    pub(super) fn ware(&self, good: Good) -> Option<Ware> {
+        ware(good, self.tribe, self.plans.is_some())
+    }
+
+    /// The first `count` pieces of a pile that we have drawn.
+    pub(super) fn own_pile(&self, good: Good, count: u32) -> Option<Picture> {
+        let (sheet, _) = small::find(Small::Pile(self.ware(good)?))?;
+        Some(own_small(sheet, 0, count.clamp(1, 8) - 1))
+    }
+
+    pub(super) fn draw_icon(&self, good: Good, size: u32, pressed: bool, out: &mut Parts) -> Option<()> {
+        let (sheet, _) = small::icon(self.ware(good)?, size)?;
+        out.push(picture_id(own_small(sheet, 0, pressed as u32)));
+        Some(())
+    }
+
     pub(super) fn draw_stack(&self, good: Good, count: u8, out: &mut Parts) -> Option<()> {
-        let pile = self.pile(table::good(good, self.tribe)?, count as u32)?;
-        let pile = pile.paint(table::paint(good));
+        let theirs = || Some(self.pile(table::good(good, self.tribe)?, count as u32)?.paint(table::paint(good)));
+        let pile = self.own_pile(good, count as u32).or_else(theirs)?;
         put(out, &Place { scale: STACK, origin: [0.0; 2] }, pile, [0.0; 2]);
         Some(())
     }
@@ -48,6 +78,10 @@ impl S4Look {
             ShotKind::Of(Settler::Catapult) => {
                 ("EFFECT_FLYINGSTONE1", STONE_HEIGHT * (1.0 - p) + STONE_ARC * p * (1.0 - p))
             }
+            // the arrow thrower
+            ShotKind::Of(Settler::Ballista) if self.tribe == Tribe::Trojan => {
+                ("EFFECT_FLYINGARROWS", SHOT_HEIGHT * (1.0 + p * (1.0 - p)))
+            }
             ShotKind::Of(_) => ("EFFECT_FLYINGSTONE1", SHOT_HEIGHT * (1.0 + p * (1.0 - p))),
         };
         let job = number(defines::EFFECTS, name)?;
@@ -73,11 +107,12 @@ impl S4Look {
     ) -> Option<()> {
         let p = progress.clamp(0.0, 0.9999);
         let (name, scale) = match what {
+            EffectInfo::Dying { kind, direction, .. } => return self.draw_dying(kind, direction as u32, p, out),
             EffectInfo::Smoke { fire: false } => ("EFFECT_SMALLSMOKE05", 0.6),
             EffectInfo::Smoke { fire: true } => ("EFFECT_DARKSMOKE02", 0.6),
             EffectInfo::Collapse => ("EFFECT_CRUSHBIG", 0.7),
             // Settlers III has better ones.
-            EffectInfo::Ghost | EffectInfo::Spell(_) => return None,
+            EffectInfo::Ghost | EffectInfo::Spell(_) | EffectInfo::Miracle(_) | EffectInfo::Blow => return None,
         };
         let (set, f) = self.effect_frames(name, 0)?;
         // The cloud of a collapse has blown away before its last pictures, which are empty.

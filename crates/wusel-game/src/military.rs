@@ -135,7 +135,8 @@ pub mod missile {
     /// Missile of a ranged soldier of settler type `stype`.
     pub fn of_soldier(stype: u16, tribe: u8) -> u8 {
         match stype {
-            41..=43 => DART,
+            // (a net flies like a dart; it is drawn as one where nobody has our picture of it)
+            41..=43 | 77..=79 => DART,
             61 | 62 => SMALL_STONE,
             63 => BIG_STONE,
             71..=73 => SMALL_STONE,

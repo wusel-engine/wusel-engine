@@ -140,6 +140,13 @@ pub fn standing(name: &str, people: People) -> Option<Shot> {
     Some(Shot { tribe: who.tribe, act: who.act(Move::Walk)?, row: 2, frame: 0 })
 }
 
+/// Somebody who falls and stays there; `done` from 0 to 1. `None`: he is not one of ours, or has no such pictures.
+pub fn dying(stype: u16, dir: u8, people: People, done: f32) -> Option<Shot> {
+    let who = drawn(own::name(SETTLER_TYPES, own::SETTLER_TYPES, i32::from(stype))?, people)?;
+    let act = who.act(Move::Die)?;
+    Some(Shot { tribe: who.tribe, act, row: dir as usize % 6, frame: through(act, done) })
+}
+
 /// The first picture stands, the others are two steps.
 fn walking(act: &'static Act, at: Moment) -> (&'static Act, usize) {
     let steps = act.frames().saturating_sub(1);
@@ -162,6 +169,18 @@ mod tests {
         assert_eq!(job("SETTLER_SLINGER_03"), Some(Job::Special(3)));
         assert_eq!(job("SETTLER_BUILDER"), None);
         assert_eq!(good("GOOD_MEAT"), Some(Good::Meat));
+    }
+
+    /// Special fighters and squad leaders of all levels fall with every people.
+    #[test]
+    fn fighters_of_ours_fall() {
+        for &people in People::ALL {
+            let falls = |t: &&(i32, &str)| dying(t.0 as u16, 2, people, 1.0).is_some_and(|s| s.frame + 1 == s.act.frames());
+            let names: Vec<_> = SETTLER_TYPES.iter().filter(falls).map(|t| t.1).collect();
+            assert_eq!(names.len(), 4 * 3 + 1, "{people:?}: {names:?}");
+            // those of the tribes of Settlers III, too
+            assert_eq!(own::SETTLER_TYPES.iter().filter(falls).count(), 4 * 3, "{people:?}");
+        }
     }
 
     #[test]
