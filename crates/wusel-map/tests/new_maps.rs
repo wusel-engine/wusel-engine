@@ -222,3 +222,19 @@ fn old_files_load() {
     }
     assert!(count >= 1);
 }
+
+/// The tribes of Settlers III in Settlers IV are played, but the original game does not know them.
+#[test]
+fn tribes_of_our_own() {
+    let mut e = s4_map();
+    e.edit_info("info", |i| {
+        i.players[0].tribe = "s4:egyptian".into();
+        i.players[1].tribe = "s4:trojan".into();
+    });
+    let tribes = |bytes: Vec<u8>| formats::read(bytes).unwrap().info().players.iter().map(|p| p.tribe.clone()).take(2).collect::<Vec<_>>();
+    assert_eq!(tribes(formats::for_playing(e.doc()).unwrap()), ["s4:egyptian", "s4:trojan"]);
+    assert_eq!(tribes(formats::write(e.doc(), Format::Own).unwrap()), ["s4:egyptian", "s4:trojan"]);
+    assert_eq!(tribes(formats::write(e.doc(), Format::S4).unwrap()), ["", "s4:trojan"]);
+    let lost = formats::losses(e.doc(), Format::S4);
+    assert_eq!(lost.iter().find(|l| l.what == Lost::Tribes).map(|l| l.count), Some(1));
+}

@@ -39,6 +39,8 @@ pub const MOST_PLAYERS: usize = 8;
 /// The original refuses longer texts.
 const LONGEST_TEXT: usize = 8192;
 const PREVIEW: usize = 256;
+/// Bytes of a player in the list of players.
+const PLAYER: usize = 45;
 
 /// By the number in the upper half of a point's resource byte.
 const RESOURCES: [Resource; 6] = [
@@ -186,7 +188,7 @@ fn read_part(doc: &mut Document, part: u32, number: u16, data: &[u8]) -> Result<
     match (part, number) {
         (kind::GENERAL, 0) => {}
         (kind::PLAYERS, 0) => {
-            for r in data.chunks_exact(45).take(MAX_PLAYERS) {
+            for r in data.chunks_exact(PLAYER).take(MAX_PLAYERS) {
                 let b = Bytes(r);
                 let (tribe, x, y) = (b.u32(0), b.u32(4), b.u32(8));
                 let on_map = (x, y) != (0, 0) && x < w as u32 && y < h as u32;
@@ -322,9 +324,17 @@ fn version(doc: &Document) -> u32 {
 }
 
 /// The map file with all parts packed, as the original game writes it. The
-/// map list of the original reads no others.
+/// map list of the original reads no others. Players whose tribe it does not
+/// know choose one.
 pub fn write(doc: &Document) -> Vec<u8> {
     let mut parts = chunks(doc);
+    for part in parts.iter_mut().filter(|p| p.0 == kind::PLAYERS) {
+        for player in part.3.chunks_exact_mut(PLAYER) {
+            if names::S4_OWN_TRIBES.contains(&u32::from(player[0])) && player[1..4] == [0; 3] {
+                player[0] = 255;
+            }
+        }
+    }
     if !parts.iter().any(|p| p.0 == END) {
         parts.push((END, 0, 0, vec![0; 4]));
     }

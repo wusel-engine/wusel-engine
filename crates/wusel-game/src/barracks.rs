@@ -29,7 +29,10 @@ pub fn recruit_need(tribe: u8, slot: usize) -> Option<RecruitNeed> {
                 1 => (38, good::BATTLEAXE),
                 2 => (41, good::BLOWGUN),
                 4 => (61, good::BACKPACKCATAPULT),
-                _ => return None,
+                _ => {
+                    let f = crate::folk::get(tribe)?;
+                    (f.fighter, f.weapon)
+                }
             };
             (base + lvl as u16 - 1, 2, weapon)
         }

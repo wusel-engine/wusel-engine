@@ -1029,7 +1029,7 @@ impl MilAi {
         let mut special = 0;
         if pa.level != 1 && sw > 10 && (ev.specialists as i64) < (sw + bw) / 8 {
             special = (g.rng.next() & 3) as i64 + 1;
-            if tribe == 0 {
+            if matches!(tribe, 0 | crate::folk::ROMANS_3) {
                 swords += special;
                 special = 0;
                 self.want_specialists = true;
@@ -1123,11 +1123,11 @@ impl MilAi {
                 }
                 parity = !parity;
                 match tribe {
-                    1 | 2 | 4 => {
+                    _ if crate::production::special_weapon(tribe).is_some() => {
                         want[6] = 12;
                         want[7] = 4;
                     }
-                    0 if self.want_specialists => {
+                    0 | crate::folk::ROMANS_3 if self.want_specialists => {
                         want[6] = 1;
                         want[7] = 1;
                         want[8] = 1;
@@ -1580,6 +1580,77 @@ impl MilAi {
         }
     }
 
+    /// Where at least six own soldiers stand idle, too far from `at` to come in time: most of them.
+    fn help_from(g: &Game, player: u8, at: Pos) -> Option<Pos> {
+        let idle = g.mil.units.iter().filter(|(_, u)| !u.inside && u.recruit.is_none() && u.target == 0);
+        let far: Vec<Pos> = idle
+            .filter_map(|(&id, u)| g.entities.get(id).filter(|e| e.alive && e.uid == u.uid && e.owner == player))
+            .filter(|e| g.entities.settler(e.id).is_some_and(|s| is_fighter(s.stype)) && e.pos.dist(at) > 30)
+            .map(|e| e.pos)
+            .collect();
+        let around = |c: Pos| far.iter().filter(|p| p.dist(c) <= 8).count();
+        let best = far.iter().map(|&c| (around(c), std::cmp::Reverse((c.x, c.y)), c)).max_by_key(|b| (b.0, b.1))?;
+        (best.0 >= 6).then_some(best.2)
+    }
+
+    /// The spell of a priest whose tribe has a table: each of the three for
+    /// the fight that the mana is there for is as likely as the others and as
+    /// none, if there is somebody it is good for.
+    fn folk_spell(
+        g: &mut Game,
+        player: u8,
+        tribe: u8,
+        at: Pos,
+        units: &[(Id, Pos, u8, u16)],
+        allowed: [bool; 3],
+    ) -> Option<(u8, Pos)> {
+        use crate::folk::Effect;
+        use crate::magic::spell;
+        let foes: Vec<bool> = (0..=crate::MAX_PLAYERS as u8).map(|o| g.enemies(player, o)).collect();
+        let foe = |u: &(Id, Pos, u8, u16)| foes.get(u.2 as usize).copied().unwrap_or(false);
+        // who a spell is good for, and how many of them make it worth its price
+        let mut choices: Vec<(u8, Pos)> = Vec::new();
+        for (i, allowed) in allowed.into_iter().enumerate() {
+            let k = spell::DEFENCE + i as u8;
+            let what = crate::folk::effect(tribe, k);
+            let suits = |u: &&(Id, Pos, u8, u16)| match what {
+                Effect::Pioneers | Effect::NoArrows | Effect::Of(2, spell::ATTACK) => foe(u) && warrior_type(u.3) == wt::BOW,
+                Effect::Of(1, spell::ATTACK) => u.2 == player && warrior_type(u.3) != wt::BOW,
+                Effect::Of(0, spell::DEFENCE) | Effect::Of(2, spell::SOLDIERS) | Effect::Of(4, spell::ATTACK) => u.2 == player,
+                _ => foe(u),
+            };
+            if what == Effect::CallHelp {
+                // where most of the others stand together
+                if allowed {
+                    choices.extend(Self::help_from(g, player, at).map(|c| (k, c)));
+                }
+                continue;
+            }
+            let good = units.iter().filter(suits).count();
+            let place = units.iter().filter(suits).min_by_key(|u| (u.1.dist(at), u.0)).map(|u| u.1);
+            let enough = if matches!(what, Effect::Pioneers | Effect::NoArrows) { 4 } else { 6 };
+            if !allowed || good < enough {
+                continue;
+            }
+            if what == Effect::Of(2, spell::DEFENCE) {
+                // the enemies around the priest go far away
+                let (w, h) = (g.world.w.max(33) as u32, g.world.h.max(33) as u32);
+                let away = (0..5).find_map(|_| {
+                    let c = Pos::new((g.rng.next() % (w - 32) + 16) as i32, (g.rng.next() % (h - 32) + 16) as i32);
+                    (g.world.inside(c) && !g.world.blocked(c)).then_some(c)
+                });
+                choices.extend(away.map(|c| (k, c)));
+            } else {
+                choices.extend(place.map(|c| (k, c)));
+            }
+        }
+        if choices.is_empty() {
+            return None;
+        }
+        let pick = g.rng.next() as usize % (choices.len() + 1);
+        choices.get(pick).copied()
+    }
+
     /// Spell decision of one priest.
     fn choose_spell(&self, g: &mut Game, player: u8, pa: &PlayerAi, at: Pos) -> Option<(u8, Pos)> {
         use crate::magic::spell;
@@ -1638,6 +1709,9 @@ impl MilAi {
         }
         if enemies < 5 && (g.rng.next() as i64) >= enemies * pct(20) as i64 {
             return None;
+        }
+        if crate::folk::get(tribe).is_some() {
+            return Self::folk_spell(g, player, tribe, at, &units, [a4, a5, a6]);
         }
         let mut w = [5i64, 5, 5, 5]; // spells 4, 5, 6, none
         match tribe {

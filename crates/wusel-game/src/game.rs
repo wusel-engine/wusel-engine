@@ -480,7 +480,9 @@ impl Game {
             .enumerate()
             .map(|(i, (tribe, start))| {
                 let tribe = if tribe > 4 {
-                    tribes.get(i).copied().filter(|&t| t <= 4).unwrap_or(0)
+                    // (a map of the editor can ask for one of the engine's own)
+                    let own = || u8::try_from(tribe).ok();
+                    tribes.get(i).copied().or_else(own).filter(|&t| crate::folk::exists(t)).unwrap_or(0)
                 } else {
                     tribe as u8
                 };

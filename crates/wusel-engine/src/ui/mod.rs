@@ -11,6 +11,7 @@ pub mod guise;
 mod history;
 pub mod keys;
 mod military;
+mod own_names;
 mod panels;
 mod saves;
 pub mod script;
@@ -19,11 +20,13 @@ pub(crate) mod tables;
 mod units;
 mod vehicles;
 
+pub use own_names::own_titles;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::{Container, Control, GuiDat};
 use wusel_game::entity::Id;
+use wusel_game::folk;
 use wusel_game::game::Command;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -229,6 +232,8 @@ pub struct Ui {
     tip_spec: HashMap<u16, u16>,
     /// Build button control id → building type.
     build_buttons: HashMap<u16, u16>,
+    /// Buttons for buildings that the tribe does not have, though its kin does.
+    gone_buttons: Vec<u16>,
     /// Whose pictures of Settlers III the player has (`crate::guise`).
     pub(crate) guise: Option<wusel_formats_s3::contents::People>,
     /// Whose pages are those of the Dark Tribe (`dark.rs`).
@@ -337,7 +342,8 @@ impl Ui {
         tribe: u8,
         names: &wusel_formats::gamedata::Names,
     ) -> anyhow::Result<Self> {
-        let (file, set) = match tribe {
+        // (a tribe with a table has the pages of its kin, with its own things in them)
+        let (file, set) = match folk::kin(tribe) {
             1 => ("GUISetVikings.DAT", 19),
             2 => ("GUISetMayas.DAT", 29),
             4 => ("GUISetTrojans.DAT", 39),
@@ -345,7 +351,7 @@ impl Ui {
         };
         let path = wusel_formats::text::find_ci(&game_dir.join("Menu"), file)
             .ok_or_else(|| anyhow::anyhow!("{file} missing"))?;
-        let dat = GuiDat::open(&path)?;
+        let mut dat = GuiDat::open(&path)?;
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -354,6 +360,7 @@ impl Ui {
         };
         // build buttons
         let mut build_buttons = HashMap::new();
+        let mut gone_buttons = Vec::new();
         for c in dat
             .containers
             .iter()
@@ -368,7 +375,10 @@ impl Ui {
                 let building = |name: &str| Some(names.g(&format!("BUILDING_{name}"))).filter(|&v| v > 0);
                 let ornament = || tables::ornament(abbr).and_then(|name| building(&name));
                 if let Some(v) = listed.iter().find_map(|name| building(name)).or_else(ornament) {
-                    build_buttons.insert(k.id, v as u16);
+                    match folk::own_building(tribe, v as u16) {
+                        Some(own) => drop(build_buttons.insert(k.id, own)),
+                        None => gone_buttons.push(k.id),
+                    }
                 }
             }
         }
@@ -376,9 +386,22 @@ impl Ui {
         for c in dat.containers.iter().flatten() {
             for k in &c.controls {
                 if let (Some(&b), Some(t)) = (build_buttons.get(&k.id), texts.as_ref()) {
-                    building_names.insert(b, t.get(k.tooltip as usize).to_string());
+                    let own = folk::get(tribe).and_then(|_| own_names::building(b));
+                    // (all of them keep pigs, whatever their kin has)
+                    let pigs = folk::get(tribe).filter(|_| b == wusel_game::ids::building::ANIMALRANCH);
+                    let pigs = pigs.and_then(|_| tooltip_names.iter().position(|n| n == "GUI_BB_PIGF_TT"));
+                    let name = own.unwrap_or_else(|| t.get(pigs.unwrap_or(k.tooltip as usize)).to_string());
+                    building_names.insert(b, name);
                 }
             }
+        }
+        // a tribe of our own does not have every good of its kin
+        let theirs = |g: u8| folk::get(tribe).is_none_or(|f| f.transport_goods().contains(&g));
+        let own_good = |tooltip: u16| tables::good_of_tooltip(tname(tooltip), names).map(|g| folk::own_good(tribe, g));
+        for c in dat.containers.iter_mut().flatten().filter(|c| c.index == 27) {
+            let gone = c.controls.iter().filter(|k| k.kind == 6 && own_good(k.tooltip).is_some_and(|g| !theirs(g)));
+            let ids: Vec<u16> = gone.flat_map(|k| labels_below(c, k).into_iter().take(1).map(|l| l.id).chain([k.id])).collect();
+            c.controls.retain(|k| !ids.contains(&k.id));
         }
         // good icons: static (type 6) and button pairs (types 2/3)
         let mut good_icon = HashMap::new();
@@ -392,7 +415,7 @@ impl Ui {
                 if k.width != 32 || k.height != 32 || k.image == 0 {
                     continue;
                 }
-                let Some(g) = tables::good_of_tooltip(tname(k.tooltip), names) else {
+                let Some(g) = own_good(k.tooltip).filter(|&g| theirs(g)) else {
                     continue;
                 };
                 good_tip.entry(g).or_insert(k.tooltip);
@@ -415,10 +438,10 @@ impl Ui {
             for k in &c.controls {
                 let n = tname(k.tooltip);
                 if let Some(g) = tables::good_of_tooltip(n, names) {
-                    tip_good.insert(k.tooltip, g);
+                    tip_good.insert(k.tooltip, folk::own_good(tribe, g));
                 }
                 if let Some(j) = tables::jobs_of_tooltip(n, names) {
-                    tip_jobs.insert(k.tooltip, j);
+                    tip_jobs.insert(k.tooltip, j.into_iter().map(|t| folk::own_soldier(tribe, t)).collect());
                 }
                 if let Some(a) = tables::abbr(n, &["GUI_SPEC_"]) {
                     if let Some((_, s)) = tables::SPEC_ABBR.iter().find(|(x, _)| *x == a) {
@@ -494,6 +517,7 @@ impl Ui {
             tooltip_names,
             texts,
             build_buttons,
+            gone_buttons,
             guise: None,
             dark: false,
             about: None,
@@ -543,6 +567,9 @@ impl Ui {
     }
 
     fn good_name(&self, g: u8) -> String {
+        if let Some(name) = own_names::good(g) {
+            return name;
+        }
         self.good_tip
             .get(&g)
             .map(|&t| self.text_id(t))
@@ -840,7 +867,7 @@ impl Ui {
         self.label.moved(on, (x, y));
         self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
         self.tip = hit.and_then(|(c, k)| {
-            let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone());
+            let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(c, &k));
             (custom.is_some() || k.tooltip != 0xFFFF).then_some((
                 k.tooltip,
                 if custom.is_some() {
@@ -1225,7 +1252,7 @@ impl Ui {
                     let guise = self.guise.filter(|_| tribe == self.tribe);
                     let parts = guise.map(|people| cache.machine((device, queue), vtype, people, player)).unwrap_or_default();
                     crate::guise::into_frame(batch, &parts, r);
-                    let set = 30 + if tribe == 3 { 0 } else { tribe as u32 };
+                    let set = crate::scene::vehicle_set(tribe);
                     let job = crate::scene::vehicle_job(vtype);
                     let img = sets.get(set).filter(|_| parts.is_empty()).and_then(|g| {
                         let i = g.frame(job, 1, 0).or_else(|| g.frame(job, 2, 0))?;
@@ -1340,7 +1367,7 @@ impl Ui {
         // building pictures, scaled into their frames
         if !pics.is_empty() {
             for (b, r, grey) in pics {
-                // (the Dark Tribe borrows some houses)
+                // (some tribes borrow houses)
                 let look = wusel_game::dark::set::look(self.tribe, b);
                 let set = 10 + u32::from(look.tribe);
                 if let Some(gfx) = sets.get(set) {

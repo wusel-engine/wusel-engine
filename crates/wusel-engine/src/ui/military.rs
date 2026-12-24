@@ -28,7 +28,7 @@ pub(super) fn soldier_of(tribe: u8, name: &str) -> Option<(u16, u8)> {
                 1 => 38,
                 2 => 41,
                 4 => 61,
-                _ => return None,
+                _ => wusel_game::folk::get(tribe)?.fighter,
             };
             (base, 6)
         }
@@ -369,7 +369,8 @@ mod tests {
 /// Occupant image of a soldier type on the military building page, by the
 /// local player's tribe.
 fn soldier_image(tribe: u8, stype: u16) -> Option<u16> {
-    let col = match tribe {
+    let stype = wusel_game::folk::moves_like(stype);
+    let col = match wusel_game::folk::kin(tribe) {
         0 => 0,
         1 => 1,
         2 => 2,

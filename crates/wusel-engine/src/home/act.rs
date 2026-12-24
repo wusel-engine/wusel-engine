@@ -192,7 +192,10 @@ impl Home {
             Out::Paste => self.menu.pasted(&mut self.ui, &outside::paste()),
             Out::RestartNow => {
                 updater::restart_now();
-                self.acts.push(Act::Quit);
+                // (a phone's installer asks first, and ends the app itself)
+                if !cfg!(target_os = "android") {
+                    self.acts.push(Act::Quit);
+                }
             }
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);

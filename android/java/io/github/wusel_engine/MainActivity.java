@@ -141,6 +141,16 @@ public class MainActivity extends NativeActivity {
         return f;
     }
 
+    /** Ask the system to install a downloaded update (the player confirms); false if it cannot. */
+    public boolean installUpdate(String name) {
+        try {
+            UpdateFiles.install(this, name);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
     /** Whether we may read the player's files (the games are among them). */
     public boolean seesFiles() {
         if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();

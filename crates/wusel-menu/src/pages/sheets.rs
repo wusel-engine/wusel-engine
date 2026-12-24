@@ -81,7 +81,8 @@ impl Menu {
                 Some(t) => {
                     // (at home in one game and by the rules of another: those who play at home are there as well)
                     let rules = self.t(&format!("game-{}", tag(t.game)));
-                    let text = |key: &str| self.tw(key, &[("game", &rules)]).into();
+                    // (short in the list, which is narrow; the whole name below)
+                    let text = |key: &str| self.tw(key, &[("game", &rules), ("short", badge(tag(t.game)))]).into();
                     let item = match t.is_adopted() {
                         true => Item { note: text("tribe-adopted"), help: text("tribe-adopted-help"), ..item },
                         false => item,

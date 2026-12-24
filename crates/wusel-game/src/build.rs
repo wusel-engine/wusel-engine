@@ -31,7 +31,7 @@ const STAKE: u16 = 123;
 
 /// Does the tribe put houses on that ground? (Grass and beach: everybody.)
 pub(crate) fn builds_on(tribe: u8, ground: u8) -> bool {
-    matches!((tribe, ground >> 4), (_, 1 | 3) | (1, 9) | (2, 4) | (4, 4 | 9))
+    crate::folk::builds_on(tribe, ground >> 4)
 }
 
 fn cells(info: &BuildingInfo, m: &wusel_formats::gamedata::Mask, at: Pos) -> Vec<Pos> {

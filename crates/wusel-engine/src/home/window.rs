@@ -95,7 +95,11 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             // (a match has begun: the next frame is its own)
             let Some(home) = r.home.as_mut() else { return r.window.request_redraw() };
             home.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
+            let opened = home.opened.take();
             crate::show(r, frame);
+            if let Some(since) = opened {
+                log::info!("the first page is seen {:?} after that", since.elapsed());
+            }
             r.window.request_redraw();
         }
         _ => r.window.request_redraw(),
@@ -115,6 +119,11 @@ pub fn advance(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
 }
 
 pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
+    let since = std::time::Instant::now();
+    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::Load(_))
+        || matches!(a, Act::Platform(MenuAction::Watch(_) | MenuAction::Load(_) | MenuAction::Launch(_)));
+    #[cfg(target_os = "android")]
+    let _busy = opens.then(crate::android::Busy::new);
     let done = match a {
         Act::Begin(b) => begin(r, args.zoom, *b),
         Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path),
@@ -156,6 +165,9 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
         }
         Act::Platform(_) => Ok(()),
     };
+    if opens {
+        log::info!("the match is open after {:?}", since.elapsed());
+    }
     if let Err(e) = done {
         log::warn!("{e:#}");
         options::set_campaign(None);

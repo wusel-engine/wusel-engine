@@ -60,7 +60,7 @@ pub fn skin(name: &str, screen: Screen) -> Rc<dyn Skin> {
         "storybook" => Rc::new(Storybook::new(screen.unit())),
         _ => Rc::new(Toybox::new("toybox", screen.unit())),
     };
-    Rc::new(Usual(skin))
+    Rc::new(Usual(skin, None))
 }
 
 /// Name and size: what people sit in front of.

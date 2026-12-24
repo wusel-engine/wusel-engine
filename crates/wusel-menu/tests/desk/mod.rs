@@ -49,10 +49,10 @@ pub fn skin(name: &str) -> Rc<dyn Skin> {
 
 fn load_skin(name: &str) -> Rc<dyn Skin> {
     if name == "paper" {
-        return Rc::new(Usual(Rc::new(paper::Paper::new())));
+        return Rc::new(Usual(Rc::new(paper::Paper::new()), None));
     }
     let night = include_str!("../../../../crates/wusel-ui/examples/pages/night.theme");
-    Rc::new(Usual(Rc::new(Plain::read(night, Vec::new()).expect("the theme of the toolkit"))))
+    Rc::new(Usual(Rc::new(Plain::read(night, Vec::new()).expect("the theme of the toolkit")), None))
 }
 
 fn load_fonts() -> Fonts {
