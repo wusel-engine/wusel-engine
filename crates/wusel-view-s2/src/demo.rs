@@ -160,11 +160,15 @@ pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     owners(&mut b);
 }
 
-/// Ours one after the other, every fifth place for an original if there is room; then some of them again, half built.
+/// Ours one after the other, the newest first if there are too many, every fifth place for an original if there is room; then some of
+/// them again, half built.
 fn drawn(manner: Manner) -> Vec<(Building, Option<Own>)> {
     use Building as B;
-    let drawn: Vec<Own> = all().iter().filter(|a| a.manner == manner).map(|a| a.kind).collect();
+    let mut drawn: Vec<Own> = all().iter().filter(|a| a.manner == manner).map(|a| a.kind).collect();
     let gap = if drawn.len() > 20 { 24 } else { 5 };
+    if drawn.len() > 23 {
+        drawn.reverse();
+    }
     let others = [B::Sawmill, B::Mill, B::Armory, B::Hunter];
     (0..32)
         .map(|i| match i {
