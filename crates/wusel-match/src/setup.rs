@@ -701,6 +701,10 @@ impl Setup {
             return false;
         }
         let before = self.clone();
+        let chooses = match wish {
+            Wish::Tribe { local, .. } | Wish::Guise { local, .. } => self.person(machine, local).and_then(|p| p.place),
+            _ => None,
+        };
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
@@ -794,6 +798,7 @@ impl Setup {
         }
         self.fit_repeat(0);
         self.free_starts();
+        self.share_tribes(chooses);
         *self != before
     }
 
@@ -1092,6 +1097,9 @@ impl Setup {
     /// of another game than the map's are only drawn where no other will do.
     pub fn draw_tribes(&mut self, choices: &[Tribe], mut random: u64) {
         for n in self.players() {
+            if self.place(n).is_some_and(|p| p.tribe.is_none()) && self.takes_from_others(n) {
+                continue;
+            }
             // a computer player gets one it can play
             let own = self.tribes(n);
             let computer = self.places[n as usize - 1].computer.is_some();
@@ -1099,6 +1107,7 @@ impl Setup {
             if choices.is_empty() && computer {
                 choices = own;
             }
+            self.for_all_alike(n, &mut choices);
             let p = &mut self.places[n as usize - 1];
             // (first the guise: on a map of its own game only tribes of the other one can have it)
             if let Some(guise) = p.guise
@@ -1240,6 +1249,9 @@ impl Setup {
             ..Default::default()
         };
         options::apply_s2(&self.options, &mut settings);
+        if self.campaign {
+            settings.options.peace = 0;
+        }
         settings.random_start &= !self.starts_chosen();
         settings
     }
@@ -1321,8 +1333,9 @@ impl Setup {
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
         if self.campaign {
-            // missions are made for the original numbers
+            // missions are made for the original numbers, and nobody has agreed on anything
             setup.options.without_bases();
+            setup.options.agreed = Default::default();
         }
         setup.numbers = self.changes_for(GameId::S3).cloned().unwrap_or_default();
         (setup.seed, setup.mission) = (seed, self.campaign);
@@ -1419,6 +1432,9 @@ impl Setup {
         let starts: Vec<_> = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| S4Pos::new(x.into(), y.into()))).collect();
         let mut game = Game::from_map_at(map, rules, setup, &starts).map_err(|e| e.to_string())?;
         game.tweaks = options::s4(&self.options);
+        if self.campaign {
+            game.tweaks.agreed = Default::default();
+        }
         if mixed {
             let changes = |g| self.changes_for(g).cloned().unwrap_or_default();
             let s2 = || {

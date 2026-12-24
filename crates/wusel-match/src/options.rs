@@ -10,6 +10,7 @@ use crate::{
     GameId, Match,
     starts::{self, Starts},
 };
+use wusel_game::agreed::Agreed;
 use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
@@ -189,6 +190,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
         military_control: of(&CONTROL, v("military_control")),
         border_must_be_reachable: on("reachable_borders"),
         peaceful: on("peaceful"),
+        peace: peace_of(values),
         train_single_soldier: on("single_promotion"),
         stranded_search_halves: of(&STRANDED, v("stranded_soldiers")),
         foresters_avoid_granite: on("foresters_avoid_granite"),
@@ -273,6 +275,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
         ("military_control", at(&CONTROL, &o.military_control)),
         ("reachable_borders", o.border_must_be_reachable.into()),
         ("peaceful", o.peaceful.into()),
+        ("peace_time", choice_of(&PEACE, o.peace)),
         ("single_promotion", o.train_single_soldier.into()),
         ("stranded_soldiers", nearest(&STRANDED, o.stranded_search_halves)),
         ("foresters_avoid_granite", o.foresters_avoid_granite.into()),
@@ -293,6 +296,15 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.mono_military = value_in(values, "mono_military") != 0;
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
+    options.agreed = wusel_s3::agreed::Agreed {
+        peace: peace_of(values),
+        axis: value_in(values, "peace_axis") != 0,
+        mines: value_in(values, "all_mines") as u8,
+        endless_fish: value_in(values, "endless_fish") != 0,
+        allied_ferries: value_in(values, "allied_ferries") != 0,
+        statistics: value_in(values, "statistics_of_others") as u8,
+        given_up: value_in(values, "giving_up") as u8,
+    };
 }
 
 /// The options a match of Settlers III was begun with.
@@ -305,6 +317,14 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_economy", o.mono_economy.into()),
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
+        ("peaceful", (o.agreed.peace == u16::MAX).into()),
+        ("peace_time", choice_of(&PEACE, o.agreed.peace)),
+        ("peace_axis", o.agreed.axis.into()),
+        ("all_mines", o.agreed.mines.into()),
+        ("endless_fish", o.agreed.endless_fish.into()),
+        ("allied_ferries", o.agreed.allied_ferries.into()),
+        ("statistics_of_others", o.agreed.statistics.into()),
+        ("giving_up", o.agreed.given_up.into()),
     ])
 }
 
@@ -318,7 +338,33 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         make_way: v("make_way") != 0,
         sturdy_computers: v("sturdy_computers") != 0,
         archers_retreat: v("archers_retreat") != 0,
+        agreed: Agreed {
+            peace: peace_of(values),
+            axis: v("peace_axis") != 0,
+            mines: v("all_mines") as u8,
+            endless_fish: v("endless_fish") != 0,
+            ground: v("ground_stays") as u8,
+            allied_ferries: v("allied_ferries") != 0,
+            leader_for_all: v("leader_for_all") != 0,
+            statistics: v("statistics_of_others") as u8,
+            given_up: v("giving_up") as u8,
+        },
     }
+}
+
+/// Minutes of peace, by the choice in the table.
+const PEACE: [u16; 10] = [0, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+
+/// How long nobody can attack, in minutes; [`u16::MAX`]: never.
+fn peace_of(values: &[(String, i32)]) -> u16 {
+    if value_in(values, "peaceful") != 0 {
+        return u16::MAX;
+    }
+    PEACE.get(value_in(values, "peace_time").max(0) as usize).copied().unwrap_or(0)
+}
+
+fn choice_of(list: &[u16], minutes: u16) -> i32 {
+    list.iter().position(|m| *m == minutes).unwrap_or(0) as i32
 }
 
 /// The options a match of Settlers IV was begun with.
@@ -330,6 +376,16 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("make_way", t.make_way.into()),
         ("sturdy_computers", t.sturdy_computers.into()),
         ("archers_retreat", t.archers_retreat.into()),
+        ("peaceful", (t.agreed.peace == u16::MAX).into()),
+        ("peace_time", choice_of(&PEACE, t.agreed.peace)),
+        ("peace_axis", t.agreed.axis.into()),
+        ("all_mines", t.agreed.mines.into()),
+        ("endless_fish", t.agreed.endless_fish.into()),
+        ("ground_stays", t.agreed.ground.into()),
+        ("allied_ferries", t.agreed.allied_ferries.into()),
+        ("leader_for_all", t.agreed.leader_for_all.into()),
+        ("statistics_of_others", t.agreed.statistics.into()),
+        ("giving_up", t.agreed.given_up.into()),
     ])
 }
 
@@ -360,7 +416,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace"].contains(&key);

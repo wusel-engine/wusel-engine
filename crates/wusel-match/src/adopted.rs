@@ -92,6 +92,7 @@ impl Setup {
     pub fn set_options(&mut self, options: Vec<(String, i32)>) {
         self.options = options;
         self.check_tribes();
+        self.share_tribes(None);
     }
 
     /// Tribes that cannot be chosen go: one that was adopted keeps its pictures and gets the
