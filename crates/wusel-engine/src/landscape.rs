@@ -71,7 +71,7 @@ fn triangle(
     odd_wedge: [usize; 3],
     out: &mut Vec<Vertex>,
 ) {
-    let types = pts.map(|(x, y)| land.tile(x, y).terrain);
+    let types = paths(pts.map(|(x, y)| shown(land.tile(x, y))));
     let (mut page, uvs) = choose(types, quad_x, pts, odd_wedge);
     if pts.iter().any(|&(x, y)| land.tile(x, y).dark_land()) && page < 22 {
         page += 22;
@@ -88,6 +88,23 @@ fn triangle(
         });
     }
 }
+
+/// The ground of a corner as it is drawn: paths only where somebody looks, in the fog
+/// there is grass.
+fn shown(t: Tile) -> u8 {
+    let fog = usize::from((t.flags >> 3) & 7);
+    if matches!(t.terrain, DUSTY | PAVED) && FOG_SHADE[fog] <= 59 { GRASS } else { t.terrain }
+}
+
+/// Both kinds of paths in one triangle: all of it is paved. There are no pictures in which
+/// one runs into the other.
+fn paths(t: [u8; 3]) -> [u8; 3] {
+    if t.contains(&PAVED) { t.map(|g| if g == DUSTY { PAVED } else { g }) } else { t }
+}
+
+const GRASS: u8 = 16;
+const DUSTY: u8 = 28;
+const PAVED: u8 = 29;
 
 fn choose(
     t: [u8; 3],
@@ -698,5 +715,16 @@ mod tests {
         assert_eq!(land.tiles[at(CHUNK, CHUNK)].height, 1);
         // unchanged: nothing to rebuild
         assert_eq!(changes(&mut land, vec![at(CHUNK, CHUNK)]), [false; 4]);
+    }
+
+    #[test]
+    fn paths_that_meet_are_paved() {
+        assert_eq!(paths([DUSTY, PAVED, DUSTY]), [PAVED; 3]);
+        assert_eq!(paths([DUSTY, GRASS, PAVED]), [PAVED, GRASS, PAVED]);
+        assert_eq!(paths([DUSTY, GRASS, DUSTY]), [DUSTY, GRASS, DUSTY]);
+        // in the fog of war there are none
+        let tile = |terrain, fog: u8| Tile { terrain, flags: fog << 3, ..Tile::default() };
+        assert_eq!([0, 2, 3, 6].map(|fog| shown(tile(DUSTY, fog))), [DUSTY, DUSTY, GRASS, GRASS]);
+        assert_eq!(shown(tile(48, 6)), 48);
     }
 }
