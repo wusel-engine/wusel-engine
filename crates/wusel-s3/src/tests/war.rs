@@ -134,7 +134,7 @@ fn orders_again_and_again_make_nobody_faster_or_slower() {
         let mut was: Vec<[i32; 2]> = ids.iter().map(|&id| place(&s, id)).collect();
         for t in 0..400u32 {
             if t == 0 || every > 0 && t.is_multiple_of(every) {
-                let to = at(120 + (t / every.max(1) % 2) as i16, 60);
+                let to = at(120 + (t / every.max(1) % 2) as i32, 60);
                 s.apply(0, &Command::Move { movables: ids.clone(), to }).unwrap();
             }
             s.step();
