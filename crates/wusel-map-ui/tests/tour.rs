@@ -66,6 +66,13 @@ fn changed(l: Layer) -> impl Fn(&Shot, &Shot) -> bool {
     move |a, b| a.layer(l) != b.layer(l)
 }
 
+/// Does something; if that is impossible, why.
+fn tried(act: impl FnOnce()) -> Option<String> {
+    let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(act)).err()?;
+    let why = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+    Some(why.unwrap_or_else(|| "it fails".into()).chars().take(300).collect())
+}
+
 struct Tour {
     p: Person,
     game: Game,
@@ -73,7 +80,7 @@ struct Tour {
     /// Another number for every question.
     asked: u64,
     /// What was done and what was wrong with it.
-    rows: Vec<(String, Vec<&'static str>)>,
+    rows: Vec<(String, Vec<String>)>,
     /// Points of the map with the place on the screen where they are.
     places: Vec<(usize, (f32, f32))>,
 }
@@ -155,14 +162,14 @@ impl Tour {
     /// Somebody does something, and `right` looks at the map before and after it.
     fn does(&mut self, what: &str, act: impl FnOnce(&mut Tour), right: impl Fn(&Shot, &Shot) -> bool) {
         let before = Shot::of(&self.p);
-        act(self);
+        let mut wrong: Vec<String> = Vec::new();
+        wrong.extend(tried(|| act(self)));
         self.p.wait(0.1);
         let after = Shot::of(&self.p);
-        let mut wrong = Vec::new();
         if after == before {
-            wrong.push("nothing happens");
+            wrong.push("nothing happens".into());
         } else if !right(&before, &after) {
-            wrong.push("something else happens");
+            wrong.push("something else happens".into());
         }
         let mut steps = 0;
         while Shot::of(&self.p) != before && steps < 10 {
@@ -170,15 +177,15 @@ impl Tour {
             steps += 1;
         }
         if Shot::of(&self.p) != before {
-            wrong.push("cannot be taken back");
+            wrong.push("cannot be taken back".into());
         } else {
             (0..steps).for_each(|_| self.p.ctrl(Key::KeyY));
             if Shot::of(&self.p) != after {
-                wrong.push("is not the same when done again");
+                wrong.push("is not the same when done again".into());
             }
             (0..steps).for_each(|_| self.p.ctrl(Key::KeyZ));
             if steps > 1 {
-                wrong.push("takes several steps back");
+                wrong.push("takes several steps back".into());
             }
         }
         self.rows.push((what.into(), wrong));
@@ -453,7 +460,7 @@ impl Tour {
         assert_eq!(towers, 4, "{game:?}: {:?}", self.p.texts());
         for (n, name) in all.iter().enumerate() {
             let Some(spot) = (if rules { self.site(name, 1) } else { Some(self.at(8, 8)) }) else {
-                self.rows.push((format!("building {name}"), vec!["there is no place for it"]));
+                self.rows.push((format!("building {name}"), vec!["there is no place for it".into()]));
                 continue;
             };
             self.take(n);
@@ -580,23 +587,28 @@ impl Tour {
     }
 
     fn all(mut self) {
-        self.choosing();
-        self.grounds();
-        self.heights();
-        self.plants();
-        self.resources();
-        self.starts();
-        self.areas_if_any();
+        let mut parts: Vec<(&str, fn(&mut Tour))> = vec![
+            ("choosing", Tour::choosing),
+            ("grounds", Tour::grounds),
+            ("heights", Tour::heights),
+            ("plants", Tour::plants),
+            ("resources", Tour::resources),
+            ("starts", Tour::starts),
+        ];
+        if self.game != Game::S1 {
+            parts.push(("areas", Tour::areas));
+        }
         if matches!(self.game, Game::S3 | Game::S4) {
-            self.things();
+            parts.push(("things", Tour::things));
+        }
+        for (name, part) in parts {
+            // (whatever is in the way, the others are tried as well)
+            if let Some(why) = tried(|| part(&mut self)) {
+                self.rows.push((format!("everything after that, {name}"), vec![why]));
+                (0..4).for_each(|_| self.p.key(Key::Escape));
+            }
         }
         self.done();
-    }
-
-    fn areas_if_any(&mut self) {
-        if self.game != Game::S1 {
-            self.areas();
-        }
     }
 }
 
