@@ -14,6 +14,7 @@ use wusel_match::signals::Signal;
 use crate::keys::{Keys, Rules};
 use crate::scene::Scene;
 use crate::scene::hand::Pressed;
+use crate::session::Session;
 use crate::table::Play;
 
 const HELD: [(Mods, Key); 3] = [(Mods::SHIFT, Key::ShiftLeft), (Mods::CTRL, Key::ControlLeft), (Mods::ALT, Key::AltLeft)];
@@ -97,6 +98,9 @@ pub fn signal_at_table(t: &mut Play, player: u8, name: &str, by: (i32, i32)) -> 
     let Order::Signal { signal, at } = order(name, (i32::from(x) + by.0, i32::from(y) + by.1))? else { return Ok(()) };
     let me = t.seats.first().and_then(|s| s.player).unwrap_or(player);
     let at = t.session.running().place_for_all(me, at);
+    if let Session::Replay(v) = &mut t.session {
+        v.point(player.into(), signal, at);
+    }
     t.session.command(player, Order::Signal { signal, at });
     Ok(())
 }
@@ -104,6 +108,9 @@ pub fn signal_at_table(t: &mut Play, player: u8, name: &str, by: (i32, i32)) -> 
 pub fn signal_at_scene(sc: &mut Scene, player: u8, name: &str, by: (i32, i32), (w, h): (u32, u32)) -> Result<()> {
     let at = sc.pick(w as f32 / 2.0, h as f32 / 2.0, w, h).context("no land in the middle")?;
     let order = order(name, (at.x + by.0, at.y + by.1))?;
+    if let (Session::Replay(v), &Order::Signal { signal, at }) = (&mut sc.session, &order) {
+        v.point(player.into(), signal, at);
+    }
     sc.session.command(player, order);
     Ok(())
 }

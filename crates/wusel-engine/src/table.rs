@@ -403,6 +403,11 @@ impl Play {
         self.table.read_keys();
     }
 
+    /// What is watched, and its bar.
+    pub fn bar(&mut self) -> (&mut Session, Option<&mut Playback>) {
+        (&mut self.session, self.playback.as_mut())
+    }
+
     pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
         self.table.devices()
     }

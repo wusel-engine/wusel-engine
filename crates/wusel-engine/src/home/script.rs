@@ -30,6 +30,7 @@
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+N`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
+//! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
@@ -270,7 +271,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         screen.advance(FRAME * 1000.0);
                         screen.frame(FRAME, size);
                         hashes.print(&screen.scene.session);
-                        if screen.scene.session.is_multiplayer() {
+                        if screen.scene.session.is_shared() {
                             std::thread::sleep(Duration::from_secs_f32(FRAME));
                         }
                     }
@@ -304,6 +305,17 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                 }
                 on.go(0.1, size);
+            }
+            "bar" => {
+                let (session, bar) = match played.as_mut().context("no match was played")? {
+                    On::Table(t) => t.bar(),
+                    On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
+                };
+                let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
+                match second {
+                    "" => ensure!(bar.press(v, first), "nothing on the bar is called {first}"),
+                    seconds => v.go_to(seconds.parse()?),
+                }
             }
             "go" | "run" => {
                 let on = played.as_mut().context("no match was played")?;

@@ -10,6 +10,7 @@
 //! play that one: they have its table in a part of the window ([`Beside`]).
 //! The scene runs the match, and the table borrows it like the views do.
 
+use crate::home::playback::Playback;
 use crate::savegame::Desk;
 use crate::scene::Scene;
 use crate::session::Session;
@@ -265,6 +266,8 @@ pub struct Screen {
     pub scene: Scene,
     pub views: Vec<View>,
     pub beside: Option<Beside>,
+    /// Of somebody who watches a replay.
+    pub bar: Option<Playback>,
 }
 
 impl Screen {
@@ -328,16 +331,21 @@ impl Screen {
         };
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
-        Ok(Screen { scene, views, beside })
+        let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        Ok(Screen { scene, views, beside, bar })
     }
 
     pub fn advance(&mut self, ms: f32) {
         advance(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
     }
 
-    /// The table's part of a frame, see [`Beside::frame`].
+    /// The table's part of a frame, see [`Beside::frame`], and the bar's.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
-        let area = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1).table;
+        let Layout { views, table: area } = layout(self.views.len() + 1, self.beside.as_ref(), size.0, size.1);
+        if let (Some(bar), Session::Replay(v)) = (&mut self.bar, &mut self.scene.session) {
+            bar.frame(v, dt, size);
+            look_along(&mut self.scene, &mut self.views, &views, bar.bottom(), dt);
+        }
         match (&mut self.beside, area) {
             (Some(b), Some(area)) => b.frame(&mut self.scene, dt, size, area),
             _ => Vec::new(),
@@ -353,6 +361,9 @@ impl Screen {
 
     pub fn render(&mut self, gpu: &crate::gpu::Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
         render(gpu, target, w, h, &mut self.scene, &mut self.views, self.beside.as_mut());
+        if let Some(bar) = &mut self.bar {
+            bar.render(gpu, target, (w, h));
+        }
     }
 }
 

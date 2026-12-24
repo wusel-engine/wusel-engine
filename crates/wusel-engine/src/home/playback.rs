@@ -268,6 +268,15 @@ impl Playback {
         v.of_action(seat, act.action).is_some_and(|c| v.press(c))
     }
 
+    /// For scripts: press what has this name, shown or not. False: there is no such thing.
+    pub fn press(&mut self, v: &mut Viewer, name: &str) -> bool {
+        let all = v.list().into_iter().chain(v.buttons());
+        let Some(c) = all.into_iter().find(|c| id_of(*c) == id(name)) else { return false };
+        v.press(c);
+        self.used = self.clock;
+        true
+    }
+
     /// Back to the land.
     fn close(&mut self, v: &mut Viewer) {
         (self.focus, v.along.at, v.along.open, v.seats) = (None, 0, false, None);

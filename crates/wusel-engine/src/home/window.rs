@@ -212,7 +212,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         (r.table, r.scene, r.beside) = (Some(t), None, None);
         r.over = None;
     } else {
-        let split::Screen { mut scene, views, mut beside } =
+        let split::Screen { mut scene, views, mut beside, bar } =
             split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?.named(&title);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);
@@ -229,9 +229,14 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             let mut devices = vec![device(Some(scene.player))];
             devices.extend(views.iter().map(|v| device(Some(v.scene.player))));
             devices.extend(beside.iter().flat_map(|b| &b.play.seats).map(|s| s.device.clone()));
+            // (whoever watches has no player)
+            if scene.session.is_replay() {
+                devices = seats.iter().map(|s| s.device.clone()).collect();
+            }
             r.pad.seat(devices);
         }
         (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
+        r.bar = bar;
         r.over = None;
     }
     // a map somebody works on waits until the match is over
