@@ -183,9 +183,14 @@ impl Build<'_> {
         self.skin.gate.set(Some(((way.0 + way.2 / 2.0) / all.0, (way.1 + way.3 / 2.0) / all.1)));
         let (x0, y0, x1, y1) = self.drawn("hall");
         kids.push(at(piece("hall"), hall.of(x0, y0, x1, if plates.is_some() { 652.0 } else { y1 }), all));
+        // the gate of the Asians is a whole ring, and stands a little above the plate
+        let ring = self.skin.folk.name == "asian";
         // the saved match, seen through the arch
         if let Some(pic) = p.gate.pic {
-            kids.push(at(picture(pic, 1.0, 1.0).fill(), g.of(156.0, 252.0, 516.0, 662.0), all));
+            kids.push(at(picture(pic, 1.0, 1.0).fill(), g.of(156.0, 252.0, 516.0, if ring { 640.0 } else { 662.0 }), all));
+        }
+        if ring {
+            kids.push(at(mortar(), g.of(112.0, 642.0, 562.0, 664.0), all));
         }
         let name = format!("{}.gate", self.skin.folk.name);
         let (x0, y0, x1, y1) = self.drawn("gate");
