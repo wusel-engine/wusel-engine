@@ -31,6 +31,8 @@ const FOR_RESOURCES: usize = 20;
 const TO_BROADEN: usize = 40;
 /// So many carriers stay without work, and ten times as many tenths for each building.
 const IDLE_BEARERS: u32 = 10;
+/// So few are left when there is nothing to build with.
+const FEWEST: u32 = 3;
 /// Whoever has as many should have had a coal mine long ago.
 const MANY_BUILDINGS: u32 = 25;
 /// A place this close to the last one is no new one.
@@ -112,8 +114,10 @@ impl Mind {
                 if is_full { groups.broaden.insert(id) } else { groups.resources.insert(id) };
             }
         }
-        let bearers = c.movables(MovableKind::Bearer).saturating_sub(IDLE_BEARERS);
-        let mut keep = IDLE_BEARERS.max(c.all.sum() * 6 / 5);
+        let is_stuck = self.is_without_stones(s);
+        let least = if is_stuck { FEWEST } else { IDLE_BEARERS };
+        let bearers = c.movables(MovableKind::Bearer).saturating_sub(least);
+        let mut keep = if is_stuck { 1 } else { IDLE_BEARERS.max(c.all.sum() * 6 / 5) };
         // Without coal there are never any weapons, and without weapons there are no more houses
         // while so many have nothing to do: then these go and look for some.
         if self.fixes.measured_building && c.all[CoalMine] == 0 && c.all.sum() >= MANY_BUILDINGS {
@@ -155,8 +159,10 @@ impl Mind {
     /// The place at the own border from where the nearest of what is missing can be reached.
     fn resource_target(&mut self, s: &Scene) -> Option<Pos> {
         let last = self.pioneers.target.unwrap_or(s.census.center);
-        let first = if self.fixes.ore_first { missing_ore(s) } else { Vec::new() };
-        let found = first.into_iter().chain(missing_things(s)).find_map(|need| need.find(s, last));
+        let cut_off = self.fixes.holds_mines && !s.home.cut_off.is_empty() && has_cut_off(s);
+        let ore = if self.fixes.ore_first { missing_ore(s) } else { Vec::new() };
+        let first = cut_off.then_some(Need::CutOff).into_iter().chain(ore);
+        let found = first.chain(missing_things(s)).find_map(|need| need.find(s, last));
         let mut chance = Chance(self.chance);
         // from somewhere else there may be something close by
         self.pioneers.target = found.or_else(|| s.home.border.get(chance.below(s.home.border.len())));
@@ -202,6 +208,12 @@ impl Need {
             }
         }
     }
+}
+
+/// There are finished buildings nothing can be carried to or from.
+fn has_cut_off(s: &Scene) -> bool {
+    let is_away = |b: &&Building| b.is_finished() && s.v.reader().partition_at(b.door()) != s.census.base;
+    s.census.buildings.iter().any(is_away)
 }
 
 /// The ore of which there is not enough for a single mine in the own land. Without stones and

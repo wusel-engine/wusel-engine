@@ -30,10 +30,12 @@ use wusel_s3::building::status::Idle;
 use wusel_s3::geo::at;
 use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::{self, *};
-use wusel_s3::kinds::{Good, Resource};
+use wusel_s3::kinds::{Good, MovableKind, Resource};
 use wusel_s3::state::State;
 
 const PEOPLES: [&str; 8] = ["roman", "egypt", "asian", "amazon", "viking", "mayan", "trojan", "roman4"];
+/// What there was not before the first iron was looked after.
+const NEW: [&str; 5] = ["right_food", "saves_iron", "ore_first", "holds_mines", "gets_stones"];
 /// Whoever leads by less has not won, in percent.
 const LEAD: f64 = 10.0;
 
@@ -115,9 +117,13 @@ impl Look {
         let made = |goods: &[Good]| goods.iter().map(|&g| statistics.produced[g.index()]).sum::<u32>();
         let stored = |good: Good| r.goods_stored(me, good);
         let soldiers = state.movables.iter().filter(|m| m.player == me && m.kind.is_soldier()).count() as u32;
-        let bearers = state.movables.iter().filter(|m| m.player == me && m.kind == wusel_s3::kinds::MovableKind::Bearer).count();
+        let bearers = state.movables.iter().filter(|m| m.player == me && m.kind == MovableKind::Bearer).count();
         let towers = own.iter().filter(|b| b.is_finished() && b.kind.is_military() && b.is_occupied()).count() as u32;
         let people = state.players[usize::from(me)].people;
+        // where most buildings are
+        let mut parts = BTreeMap::new();
+        own.iter().for_each(|b| *parts.entry(r.partition_at(b.door())).or_insert(0) += 1);
+        let base = parts.into_iter().max_by_key(|p| p.1).map_or(r.partition_at(at(0, 0)), |p| p.0);
         Look {
             fields: vec![
                 ("land", ore[2]),
@@ -128,6 +134,9 @@ impl Look {
                 ("built", own.iter().filter(|b| b.is_finished()).count() as u32),
                 ("sites", own.iter().filter(|b| !b.is_finished()).count() as u32),
                 ("bearers", bearers as u32),
+                ("pioneers", state.movables.iter().filter(|m| m.player == me && m.kind == MovableKind::Pioneer).count() as u32),
+                ("cut_off", own.iter().filter(|b| b.is_finished() && r.partition_at(b.door()) != base).count() as u32),
+                ("stones", stored(Good::Stone)),
                 ("coal_land", ore[0]),
                 ("iron_land", ore[1]),
                 ("coal_mines", done(CoalMine)),
@@ -293,7 +302,7 @@ fn run() -> Result<(), String> {
 fn main() -> ExitCode {
     wusel_ai_s3::register();
     ai::register(JSettlers::variant("original", Fixes::NONE));
-    ai::register(JSettlers::variant("before", Fixes::without(&["right_food", "saves_iron", "ore_first"])));
+    ai::register(JSettlers::variant("before", Fixes::without(&NEW)));
     for (name, _) in SWITCHES {
         ai::register(JSettlers::variant(&format!("no-{name}"), Fixes::without(&[name])));
     }

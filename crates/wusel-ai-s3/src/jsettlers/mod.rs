@@ -173,10 +173,17 @@ pub struct Fixes {
     pub saves_iron: bool,
     /// Without coal or iron in its land it goes there first, before trees and more stones.
     pub ore_first: bool,
+    /// Builds a tower beside mines that none holds, and sends pioneers first to land that is cut
+    /// off with buildings on it. Otherwise pioneers of an enemy take the way to the mines, and
+    /// whatever is dug there stays there.
+    pub holds_mines: bool,
+    /// Without any stonecutter nor stones in its land it sends pioneers for some, however few
+    /// carriers are left. The original always keeps ten of them, and may stand still for ever.
+    pub gets_stones: bool,
 }
 
 /// Every switch by its name, for programs that compare them.
-pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 12] = [
+pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 14] = [
     ("mixed_army", |f| &mut f.mixed_army),
     ("dry_marches", |f| &mut f.dry_marches),
     ("keep_work_areas", |f| &mut f.keep_work_areas),
@@ -189,6 +196,8 @@ pub const SWITCHES: [(&str, fn(&mut Fixes) -> &mut bool); 12] = [
     ("right_food", |f| &mut f.right_food),
     ("saves_iron", |f| &mut f.saves_iron),
     ("ore_first", |f| &mut f.ore_first),
+    ("holds_mines", |f| &mut f.holds_mines),
+    ("gets_stones", |f| &mut f.gets_stones),
 ];
 
 impl Fixes {
@@ -216,6 +225,8 @@ impl Fixes {
             right_food: on,
             saves_iron: on,
             ore_first: on,
+            holds_mines: on,
+            gets_stones: on,
         }
     }
 }

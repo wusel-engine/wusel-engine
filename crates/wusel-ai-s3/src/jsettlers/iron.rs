@@ -5,12 +5,15 @@
 //! Every tool needs iron, iron needs miners who have eaten, and food needs tools: whoever spends
 //! the first iron on shovels, or feeds the miners what they do not like, never gets any more.
 
-use super::home::Census;
+use super::build::threatened;
+use super::shortage::has_tool;
 use super::{Mind, Scene};
 use wusel_s3::building::Building;
 use wusel_s3::building::status::Idle;
 use wusel_s3::command::Command;
 use wusel_s3::data;
+use wusel_s3::geo::Pos;
+use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::{self, *};
 use wusel_s3::kinds::{Good, People};
 
@@ -18,6 +21,9 @@ const MINES: [BuildingKind; 4] = [CoalMine, IronMine, GoldMine, GemsMine];
 const FOODS: [Good; 3] = [Good::Bread, Good::Meat, Good::Fish];
 /// Farms for the first bread and the first meat.
 pub const FIRST_FARMS: u32 = 2;
+const FIRST_FISHERS: u32 = 2;
+/// Tiles with fish that are worth a fisher.
+const FISH: usize = 40;
 /// So much coal or ore is more than the smiths need soon.
 const PLENTY: u32 = 8;
 /// So much iron is enough for everybody.
@@ -46,10 +52,55 @@ impl Mind {
         self.fixes.saves_iron && s.census.offered(Good::Iron) < MUCH_IRON
     }
 
-    /// The first mill, pig farm and slaughterhouse need one farm only: a mine does not need more.
-    pub(super) fn is_first_food(&self, c: &Census, kind: BuildingKind) -> bool {
-        let is_food = matches!(kind, Waterworks | Mill | PigFarm | Slaughterhouse);
-        self.fixes.right_food && is_food && c.all[kind] == 0 && c.all[Farm] > 0
+    /// Bread for the first coal mine, then meat for the first iron mine, all of it at the same time:
+    /// one after the other they would take half an hour.
+    pub(super) fn first_food(&self, s: &Scene) -> Vec<BuildingKind> {
+        let c = s.census;
+        if !self.fixes.right_food || self.level().like_enemies || c.all[CoalMine] == 0 {
+            return Vec::new();
+        }
+        let mut kinds = Vec::new();
+        if s.home.fish.len() >= FISH && has_tool(s, Fisher) {
+            kinds.push(Fisher);
+        }
+        kinds.extend([Farm, Waterworks, Mill, Baker]);
+        if c.all[IronMine] > 0 && c.finished[Mill] > 0 {
+            kinds.extend([PigFarm, Slaughterhouse]);
+        }
+        kinds.retain(|&kind| c.all[kind] == 0 && has_tool(s, kind));
+        // pigs eat as much as the mill grinds
+        let needs_corn = c.all[PigFarm] > 0 && c.all[Farm] < FIRST_FARMS && has_tool(s, Farm);
+        kinds.extend(needs_corn.then_some(Farm));
+        kinds
+    }
+
+    /// What hungry miners should get: somebody fishes sooner than there is bread, but what a miner
+    /// likes best is worth five fish.
+    pub(super) fn missing_food(&self, s: &Scene, mine: BuildingKind) -> [Good; 2] {
+        let best = best_food(s.v.people(), mine);
+        if s.census.all[Fisher] >= FIRST_FISHERS { [best, Good::Fish] } else { [Good::Fish, best] }
+    }
+
+    /// Places that need a tower: mines first, then the border close to an enemy.
+    pub(super) fn unguarded(&self, s: &Scene) -> Vec<Pos> {
+        let c = s.census;
+        let has_soldier = || c.infantry() > c.buildings.iter().filter(|b| b.kind.is_military()).count() as u32;
+        let is_open = |p: Pos| s.v.reader().tile(p).is_some_and(|t| !s.v.state().economy.is_guarded(t));
+        let mines = c.buildings.iter().filter(|b| matches!(b.kind, CoalMine | IronMine)).map(|b| b.pos);
+        let mut places = Vec::new();
+        if self.fixes.holds_mines && has_soldier() {
+            places.extend(mines.filter(|&p| is_open(p)));
+        }
+        places.extend(threatened(s));
+        places
+    }
+
+    /// Nobody cuts stones, there are none in the land, and none are left for a tower.
+    pub(super) fn is_without_stones(&self, s: &Scene) -> bool {
+        let c = s.census;
+        let cost = s.v.numbers().cost(s.v.people(), Tower, Good::Stone);
+        let is_cut = c.of(Stonecutter).any(|b| b.is_finished() && !b.cannot_work);
+        self.fixes.gets_stones && !is_cut && s.home.lacks_stones() && c.offered(Good::Stone) < cost + 4
     }
 
     /// Bread for coal, meat for iron, and fish for whoever makes what is missing.

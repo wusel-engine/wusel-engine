@@ -48,7 +48,7 @@ impl Mind {
             match r.why_idle(b.id) {
                 Some(Idle::NoGoods(goods)) => lacks.extend(goods),
                 // the slaughterhouse needs too much for being the first
-                Some(Idle::Hungry(_)) if self.fixes.right_food => lacks.extend([Good::Fish, best_food(s.v.people(), kind)]),
+                Some(Idle::Hungry(_)) if self.fixes.right_food => lacks.extend(self.missing_food(s, kind)),
                 Some(Idle::Hungry(_)) => lacks.extend([Good::Fish, Good::Bread]),
                 // it makes enough, or it will soon
                 Some(Idle::NoRoom(_) | Idle::NoWorker { .. } | Idle::NoOrders) => return,

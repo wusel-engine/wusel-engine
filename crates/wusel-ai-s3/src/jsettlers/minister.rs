@@ -195,7 +195,8 @@ impl List<'_> {
             self.add_all(&[LJ, SC, Sawmill, LJ, SC, LJ, FO, HOUSE, LJ]);
             self.add_all(&[Fisher, CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Farm, Fisher]);
             if self.s.right_food {
-                self.add_all(&[Waterworks, Mill, Baker, CoalMine, IronMine, Farm, PigFarm, Slaughterhouse]);
+                self.add_all(&[Waterworks, Mill, Baker, CoalMine, IronMine, Weaponsmith, Barrack]);
+                self.add_all(&[Farm, PigFarm, Slaughterhouse]);
             }
         }
         match self.s.goods {
