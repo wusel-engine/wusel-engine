@@ -5,7 +5,8 @@
 
 KIND is `gate`, `hall`, `painted` (the three reliefs with their colours), `room` (the wall of the other pages), `sheet` (stones,
 plates, frames …), `cloths` (more cloths, grass), `crew` (a crane, and who works and walks around the building) or `medals` (heads of settlers of all
-peoples). Beside the picture a json file says where each piece
+peoples). Several of them with `+` between (then OUT has the word
+KIND in its name) are made one after the other. Beside the picture a json file says where each piece
 lies on it: [x0, y0, x1, y1] of the piece itself and how far its shadow reaches beyond."""
 import json
 import sys
@@ -320,7 +321,10 @@ def cut(names):
             AT[n] = dict(at=[round(v, 1) for v in r], out=0)
 
 
-if __name__ == "__main__":
+def picture(kind, out):
+    global KIND
+    KIND = kind
+    AT.clear()
     reset(lit=KIND == "painted")
     T.materials()
     T.relief_paints()
@@ -348,11 +352,16 @@ if __name__ == "__main__":
             border = (606, 214, 1920, 772)
     T.__dict__.get("lamps", light)(*T.LIGHT)
     cut(lambda n: True)
-    with open(OUT.rsplit(".", 1)[0] + ".json", "w") as f:
+    with open(out.rsplit(".", 1)[0] + ".json", "w") as f:
         json.dump(dict(size=list(SIZE), scale=SCALE / 100, border=border, at=AT), f)
     if KIND == "painted":
         for n in ("campaigns", "free", "ranked"):
             a = RECTS[n + "-relief"]
-            render(OUT[:-4] + f"-{n}.png", SAMPLES, SCALE, border=(a[0] - 8, a[1] - 8, a[2] + 8, a[3] + 8))
+            render(out[:-4] + f"-{n}.png", SAMPLES, SCALE, border=(a[0] - 8, a[1] - 8, a[2] + 8, a[3] + 8))
     else:
-        render(OUT, SAMPLES, SCALE, border=border)
+        render(out, SAMPLES, SCALE, border=border)
+
+
+if __name__ == "__main__":
+    for k in KIND.split("+"):
+        picture(k, OUT.replace("KIND", k))
