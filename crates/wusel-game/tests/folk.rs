@@ -205,18 +205,26 @@ fn the_special_soldiers_fight() {
         let at = g.players[0].start;
         let foes = [32, 32, 32].map(|s| soldier(&mut g, 2, s, at));
         let ids = [0, 1, 2].map(|_| soldier(&mut g, 1, f.fighter + 2, at));
-        let friend = soldier(&mut g, 1, 31, at);
-        g.entities.get_mut(friend).unwrap().health = 20;
         let caught = |g: &Game| foes.iter().any(|&i| g.unit(i).is_some_and(|u| u.frozen_until > g.tick));
-        let healed = |g: &Game| g.entities.get(friend).is_some_and(|e| e.health > 20);
         let hurt = |g: &Game| foes.iter().any(|&i| g.entities.get(i).is_none_or(|e| !e.alive || e.health < g.max_hp(0, 32)));
-        let done = until(&mut g, 1500, |g| match f.fighter {
-            folk::NETTHROWER => caught(g),
-            folk::STANDARDBEARER => healed(g),
-            _ => hurt(g),
-        });
+        let done = until(&mut g, 1500, |g| if f.fighter == folk::NETTHROWER { caught(g) } else { hurt(g) });
         assert!(done && ids.iter().any(|&i| g.entities.get(i).is_some_and(|e| e.alive)), "{}", f.name);
     }
+}
+
+/// A standard bearer heals the wounded around him. (Nobody fights: they stand a cell apart, and
+/// somebody nearly dead would often be shot before it is his turn.)
+#[test]
+fn the_standard_bearer_heals() {
+    let Some(mut g) = game(&[folk::ROMANS_3, 0]) else { return };
+    let at = g.players[0].start;
+    let bearer = soldier(&mut g, 1, folk::STANDARDBEARER + 2, at);
+    let wounded = [0, 1, 2].map(|_| soldier(&mut g, 1, 31, at));
+    wounded.iter().for_each(|&i| g.entities.get_mut(i).unwrap().health = 20);
+    let health = |g: &Game| wounded.map(|i| g.entities.get(i).map_or(0, |e| e.health));
+    assert!(until(&mut g, 1500, |g| health(g).iter().any(|&h| h > 20)), "nobody is healed");
+    let better = health(&g).iter().filter(|&&h| h > 20).count();
+    assert!(better > 1, "his standard helps more than one at once: {:?} around {:?}", health(&g), g.entities.get(bearer).map(|e| e.pos));
 }
 
 /// Every spell does something where there is something to do.

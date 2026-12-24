@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish};
-use wusel_match::{GameId, Match, Rulebook, ai, files};
+use wusel_match::{GameId, Match, Rulebook, files};
 
 fn some_map(game: GameId) -> Option<PathBuf> {
     let place = if game == GameId::S3 { "Map/MULTI" } else { "Map/Multiplayer" };
@@ -40,7 +40,10 @@ fn every_tribe_offered_can_be_played() {
                 let mut s = lobby.clone();
                 assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(tribe) }), "{name}");
                 if neighbour.is_some() {
-                    (s.places[1].tribe, s.places[1].computer) = (neighbour, neighbour.and_then(ai::stand_in));
+                    s.add_machine(1, "Guest");
+                    s.apply(1, Wish::Files { games: files::installed() });
+                    assert!(s.apply(1, Wish::Join { local: 0, name: "Q".into(), device: Device::Mouse }), "{name}");
+                    assert!(s.apply(1, Wish::Tribe { local: 0, tribe: neighbour }), "{name}");
                 }
                 let mut m = s.begin(&map, Some(&path), &book, 7).unwrap_or_else(|e| panic!("{name}: {e}"));
                 let tribes = |m: &Match| (m.tribe(1), neighbour.map(|_| m.tribe(2)));
