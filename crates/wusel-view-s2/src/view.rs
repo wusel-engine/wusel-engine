@@ -793,6 +793,8 @@ impl View {
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.building(&info, at, o));
             }
             What::Fire(info) if clear => {
+                // (nobody knows any more whose house it was)
+                let brush = Brush { nation: None, ..brush };
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.fire(&info, at, o));
             }
             What::Flag { kind, goods } => {
