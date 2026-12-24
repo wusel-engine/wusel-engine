@@ -288,6 +288,7 @@ impl Menu {
         self.change(|s| {
             s.set_options(rules);
             s.starts_as_optioned();
+            s.repeat_as_optioned();
         });
     }
 
@@ -549,7 +550,7 @@ impl Menu {
             }
         }
         // how people begin has a page of its own; here is only what is behind it
-        let here = |o: &&Opt| o.key == "start_kind" && !s.campaign || !o.key.starts_with("start_");
+        let here = |o: &&Opt| o.key == "start_kind" && !s.campaign || !o.key.starts_with("start_") && o.key != "repeat_map";
         for o in self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game))).filter(here) {
             let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
             out.push(Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) });

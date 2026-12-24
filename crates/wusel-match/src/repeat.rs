@@ -350,6 +350,14 @@ impl Setup {
         }
     }
 
+    /// Host: the options may say that the land grows with the players. What was chosen for
+    /// this match stays.
+    pub fn repeat_as_optioned(&mut self) {
+        if self.repeat.is_once() && wusel_options::value_in(&self.options, "repeat_map") != 0 {
+            self.set_repeat_as_needed(true);
+        }
+    }
+
     /// Host: another map has come with [`Setup::set_map`], and `new` is a setup
     /// for it. It is repeated as the last one was (`before`).
     pub fn repeat_as_before(&mut self, new: &Setup, before: &Repeat) {
@@ -501,6 +509,16 @@ mod tests {
         s.people[0].place = Some(14);
         assert!(s.set_repeat(1, 1, false));
         assert_eq!((s.places.len(), s.people[0].place, s.title()), (4, Some(1), "Isle".into()));
+        // the options may ask for as many as there are players; once chosen, it stays
+        let mut t = setup(2);
+        t.set_options(vec![("repeat_map".into(), 1)]);
+        t.repeat_as_optioned();
+        assert!(t.repeat.as_needed && t.repeat.is_once());
+        let mut t = setup(2);
+        assert!(t.set_repeat(3, 1, false));
+        t.set_options(vec![("repeat_map".into(), 1)]);
+        t.repeat_as_optioned();
+        assert!(!t.repeat.as_needed && t.repeat.copies() == 3);
         // the same again is no change
         assert!(!s.set_repeat(1, 1, false));
         // no coordinates for that

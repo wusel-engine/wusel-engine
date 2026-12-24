@@ -361,6 +361,7 @@ impl HostMap {
             }
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(&[self.game()]));
+            setup.repeat_as_optioned();
         }
         Ok(setup)
     }
