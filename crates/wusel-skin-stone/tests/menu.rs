@@ -20,12 +20,11 @@ use desk::screens;
 use real::Desk;
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
-use wusel_match::setup::Device;
-use wusel_menu::{KINDS, sample, usual, world::{Local, World}};
+use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_ui::{node::id, screen::Screen};
 
 const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
-const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
     KINDS.into_iter().filter(|k| *k != "mind" && (world != "room" || ["free", "people"].contains(k))).collect()
@@ -108,40 +107,38 @@ fn nothing_is_forgotten() {
     });
 }
 
-/// So many people at this screen, with names of one letter and of twenty: each
-/// of them has a place on the start page, and nothing else moves for that.
+/// So many people at this screen and so many other machines, with names of one letter and of
+/// twenty: all of them have a place on the start page, and nothing else moves for that. (The tests
+/// of `wusel-menu` try more of them.)
 #[test]
 fn everybody_has_a_place() {
-    const NAMES: [[&str; 3]; 2] = [["A", "Bo", "Eva"], ["Maximiliane Wasserma", "Bartholomaeus Schmid", "Wolkenschiebermeiste"]];
+    let short = |n: usize| char::from(b'A' + (n % 26) as u8).to_string();
     let wrong: Vec<String> = std::thread::scope(|s| {
-        let all: Vec<_> = screens()
-            .into_iter()
-            .map(|(size, screen)| {
-                s.spawn(move || {
-                    let mut out = Vec::new();
-                    for language in LANGUAGES {
-                        let mut stones = None;
-                        for (long, names) in NAMES.iter().enumerate() {
-                            for many in [1usize, 2, 4, 5, 8, 12] {
-                                let mut world = sample::full();
-                                let device = |n| if n == 0 { Device::Mouse } else { Device::Controller };
-                                world.people = (0..many).map(|n| Local { seat: n, name: names[n % 3].into(), device: device(n) }).collect();
-                                let mut d = Desk::new(None, language, screen, world);
-                                d.show("start");
-                                let at = format!("{size} {language}, {many} people{}", if long > 0 { " with long names" } else { "" });
-                                out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
-                                // the stones stay where they are
-                                let now = ["continue", "options"].map(|n| d.at(n));
-                                if *stones.get_or_insert(now) != now {
-                                    out.push(format!("{at}: the page has moved"));
-                                }
-                            }
+        let one = |(size, screen): (&'static str, Screen)| {
+            s.spawn(move || {
+                let mut out = Vec::new();
+                for language in ["de", "ru"] {
+                    let mut d = Desk::new(None, language, screen, sample::full());
+                    let mut stones = None;
+                    for (long, here, houses) in [(false, 1, 0), (true, 4, 0), (true, 4, 3), (false, 5, 1), (true, 8, 30), (false, 12, 30), (true, 12, 3)] {
+                        let name = |n: usize| if long { format!("{}ntoinette Wintersber", short(n)) } else { short(n) };
+                        let party = sample::party(here, houses, name);
+                        let w = &mut d.menu.world;
+                        (w.people, w.setup, w.lobby, w.machine, w.can.people) = (party.people, party.setup, party.lobby, party.machine, 12);
+                        d.show("start");
+                        let at = format!("{size} {language}, {here} here, {houses} machines{}", if long { ", long names" } else { "" });
+                        out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
+                        // the stones stay where they are
+                        let now = ["people", "options"].map(|n| d.at(n));
+                        if *stones.get_or_insert(now) != now {
+                            out.push(format!("{at}: the page has moved"));
                         }
                     }
-                    out
-                })
+                }
+                out
             })
-            .collect();
+        };
+        let all: Vec<_> = screens().into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));

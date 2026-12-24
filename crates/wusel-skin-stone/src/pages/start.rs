@@ -9,7 +9,7 @@
 
 use super::{usual::*, *};
 
-type Box4 = (f32, f32, f32, f32);
+pub(super) type Box4 = (f32, f32, f32, f32);
 
 /// Where a building stands: a point of the drawing is at `x + s * px`.
 #[derive(Clone, Copy)]
@@ -46,7 +46,7 @@ struct Parts<'a> {
     big: Vec<&'a Item>,
     few: Vec<&'a Item>,
     news: Option<&'a Item>,
-    people: Option<&'a Items>,
+    people: Option<&'a Party>,
     /// Where all of `few` can be opened.
     more: Option<&'a Part>,
 }
@@ -67,7 +67,7 @@ impl Build<'_> {
         for p in &self.page.parts {
             match &p.body {
                 Body::Explain(_) => {}
-                Body::Items(l) if p.slot == "people" => people = Some(l),
+                Body::Party(l) => people = Some(l),
                 Body::Items(l) if p.slot == "news" && l.items.len() == 1 => news = l.items.first(),
                 Body::Items(l) => {
                     for i in l.items.iter() {
@@ -330,12 +330,12 @@ impl Build<'_> {
     fn roof(&self, p: &Parts, area: Box4, s: f32, all: (f32, f32)) -> Vec<Node> {
         let (x, y, w, h) = area;
         let mut kids = Vec::new();
-        let least = if p.news.is_some() { 236.0 } else { 0.0 };
         let mut left = w;
-        if let Some(l) = p.people.filter(|l| !l.items.is_empty()) {
-            let (crowd, wide) = self.crowd(l, w - least, h - 4.0);
+        if let Some(l) = p.people {
+            // as wide whether there are news or not
+            let wide = (w - 300.0).min(940.0);
             left -= wide + 18.0;
-            kids.push(at(crowd, (x + w - wide, y + 4.0, wide, h - 4.0), all));
+            kids.push(at(self.company(l, (wide, h - 4.0)), (x + w - wide, y + 4.0, wide, h - 4.0), all));
         }
         let man = (118.0 * s.max(0.86), 133.0 * s.max(0.86));
         let foot = y + h + 6.0 * s;
@@ -379,140 +379,6 @@ impl Build<'_> {
             kids.push(at(piece("chief"), (from - man.0 * 2.0, foot - man.1, man.0, man.1), all));
         }
         kids
-    }
-
-    /// Everybody at this screen, in at most this much room; and how wide that
-    /// is. One to four with their whole names, up to twelve in two rows, one
-    /// cloth for all where there is no room.
-    fn crowd(&self, l: &Items, most: f32, h: f32) -> (Node, f32) {
-        let here: Vec<&Item> = l.items.iter().filter(|i| !i.badge.is_empty()).collect();
-        let add = l.items.iter().find(|i| i.badge.is_empty());
-        let gap = 16.0;
-        if here.len() <= 4 {
-            let high = (h - 30.0).min(116.0);
-            let name = |i: &Item| self.skin.wide(&i.name) * 29.0;
-            let wide = |i: &Item| (name(i) + 34.0).max(high * 1.4);
-            let two = |i: &Item| {
-                let word = i.name.split(' ').map(|w| self.skin.wide(w)).fold(0.0, f32::max) * 29.0;
-                (word.max(name(i) * 0.56) + 40.0).max(high * 1.3)
-            };
-            let sum = here.iter().map(|i| wide(i) + gap).sum::<f32>() + add.map_or(0.0, |i| two(i) + gap);
-            if high >= 84.0 && sum <= most {
-                let mut kids: Vec<Node> = here.iter().map(|i| self.banner(i, (wide(i), high), h)).collect();
-                kids.extend(add.map(|i| self.linen(i, (two(i), high), h)));
-                return (row(kids).gap(gap).align(Align::Stretch, Align::End), sum);
-            }
-        }
-        // two rows of six
-        let (cw, ch) = (98.0, 82.0);
-        let pitch = (cw + 8.0, ch + 16.0);
-        if h >= 2.0 * pitch.1 + 6.0 && 6.0 * pitch.0 <= most && here.len() <= 12 {
-            let all = (6.0 * pitch.0, h);
-            let mut kids = Vec::new();
-            let top = (h - 2.0 * pitch.1 - 14.0).max(4.0);
-            let spot = |n: usize| ((n % 6) as f32 * pitch.0 + 4.0, top + (n / 6) as f32 * pitch.1);
-            for n in 0..6 {
-                kids.push(at(piece("pole"), (spot(n).0 + cw / 2.0 - 8.0, top, 16.0, h - top), all));
-            }
-            for n in 0..12 {
-                let (x, y) = spot(n);
-                kids.push(at(self.small_cloth(here.get(n).copied(), n, (cw, ch)), (x, y, cw, ch), all));
-            }
-            let help = here.first().map_or("", |i| &i.help);
-            let open = add.or(here.first().copied());
-            let node = press(open.map_or(Id::NONE, |i| i.id), stack(kids).fill()).plate(Plate::Page).help(help);
-            return (node, all.0);
-        }
-        // one cloth for all of them
-        let wide = most.min(360.0);
-        (self.one_cloth(&here, add, (wide, h)), wide)
-    }
-
-    /// One cloth for everybody: who came first, how many there are, and that
-    /// more can join.
-    fn one_cloth(&self, here: &[&Item], add: Option<&Item>, (w, h): (f32, f32)) -> Node {
-        let high = (h - 8.0).min(140.0).max(100.0);
-        let strip = high * 60.0 / 146.0;
-        let all = (w, h);
-        let first = here.first();
-        let seat = first.map_or(0, |i| seat_of(i));
-        let (paint, ink) = self.paint(seat);
-        let mut words = vec![label(first.map_or("", |i| &i.name)).role(Role::Head).tone(Tone::Is(ink))];
-        if here.len() > 1 {
-            words.push(label(&format!("+{}", here.len() - 1)).role(Role::Head).tone(Tone::Is(ink)).width(Len::Units(66.0)));
-        }
-        let words = row(words).gap(12.0).align(Align::Center, Align::Center).fill().pad(18.0, 4.0);
-        let below = add.map_or("", |i| &i.name);
-        let below = row(vec![Mark::Own("people").node(26.0), label(below)]).gap(10.0).align(Align::Center, Align::Center).fill().pad(12.0, 0.0);
-        let y = h - high - 4.0;
-        let kids = vec![
-            at(piece("pole"), (6.0, y - 4.0, 18.0, h - y + 4.0), all),
-            at(piece("pole"), (w - 24.0, y - 4.0, 18.0, h - y + 4.0), all),
-            at(tinted(piece("cloth.wide"), paint), (0.0, y, w, high - strip + 6.0), all),
-            at(piece("hang.wide"), (0.0, y, w, high), all),
-            at(words, (0.0, y + 4.0, w, high - strip - 4.0), all),
-            at(below, (0.0, y + high - strip, w, strip), all),
-        ];
-        let open = add.or(first.copied());
-        press(open.map_or(Id::NONE, |i| i.id), stack(kids).fill()).plate(Plate::Page).help(first.map_or("", |i| &i.help))
-    }
-
-    /// The colour of a person, and letters on it.
-    fn paint(&self, seat: usize) -> (Color, Color) {
-        let t = &self.skin.theme;
-        let n = seat % t.seats.len();
-        (t.seats[n], if t.seat_inks[n] == WHITE { WHITE } else { DARK })
-    }
-
-    /// A cloth in somebody's colour, with number, device and the whole name.
-    fn banner(&self, i: &Item, (w, high): (f32, f32), h: f32) -> Node {
-        let y = (h - high - 34.0).max(4.0);
-        let all = (w, h);
-        let mut kids = vec![at(piece("pole"), (w / 2.0 - 9.0, y - 6.0, 18.0, h - y + 6.0), all)];
-        kids.extend(self.cloth(Some(i), seat_of(i), (w, high)).into_iter().map(|(n, b)| at(n, (b.0, b.1 + y, b.2, b.3), all)));
-        painted(i, stack(kids).fill()).width(Len::Units(w)).tall()
-    }
-
-    /// The parts of such a cloth and their places.
-    fn cloth(&self, i: Option<&Item>, seat: usize, (w, high): (f32, f32)) -> Vec<(Node, Box4)> {
-        let strip = (high * 38.0 / 92.0).max(32.0);
-        let (paint, ink) = self.paint(seat);
-        let mut kids = vec![(tinted(piece("cloth"), paint), (0.0, 0.0, w, high - strip + 5.0)), (piece("hang.name"), (0.0, 0.0, w, high))];
-        let size = (high * 0.32).clamp(26.0, 38.0);
-        let mut words = vec![label(&(seat + 1).to_string()).role(if high > 100.0 { Role::Head } else { Role::Label }).tone(Tone::Is(ink))];
-        words.extend(i.and_then(|i| i.sign).map(|s| sign_of(s).node(size).tone(Tone::Is(ink))));
-        kids.push((row(words).gap(size * 0.4).align(Align::Center, Align::Center), (0.0, 5.0, w, high - strip - 5.0)));
-        if let Some(i) = i {
-            kids.push((column(vec![label(&i.name).centered().role(if high > 100.0 { Role::Label } else { Role::Note })]).align(Align::Stretch, Align::Center).pad(4.0, 0.0), (0.0, high - strip, w, strip)));
-        }
-        kids
-    }
-
-    /// One of twelve: with a name only where that fits, bare if nobody is there.
-    fn small_cloth(&self, i: Option<&Item>, seat: usize, (w, h): (f32, f32)) -> Node {
-        let Some(i) = i else {
-            let mut cloth = sized("linen", w, h - 10.0).anchor(0.5, 0.0);
-            cloth.off = true;
-            let number = note(&(seat + 1).to_string()).centered().tone(Tone::Note).width(Len::Units(w)).anchor(0.5, 0.45);
-            return stack(vec![cloth, number]);
-        };
-        if self.skin.wide(&i.name) * 24.0 > w - 10.0 {
-            let (paint, ink) = self.paint(seat_of(i));
-            let words = column(vec![label(&(seat_of(i) + 1).to_string()).tone(Tone::Is(ink)), i.sign.map_or_else(space, |s| sign_of(s).node(28.0).tone(Tone::Is(ink)))]).gap(0.0).align(Align::Center, Align::Center);
-            return stack(vec![tinted(piece("cloth"), paint), piece("hang"), words.fill()]);
-        }
-        stack(self.cloth(Some(i), seat_of(i), (w, h)).into_iter().map(|(n, b)| at(n, b, (w, h))).collect())
-    }
-
-    /// A cloth without a colour: there is room for one more.
-    fn linen(&self, i: &Item, (w, high): (f32, f32), h: f32) -> Node {
-        let y = (h - high - 34.0).max(4.0);
-        let all = (w, h);
-        let mut words: Vec<Node> = mark_of(i).map(|m| m.node(30.0)).into_iter().collect();
-        words.push(label(&i.name).lines(2).centered());
-        let words = column(words).gap(2.0).align(Align::Center, Align::Center).pad(10.0, 4.0);
-        let kids = vec![at(piece("pole"), (w / 2.0 - 9.0, y - 6.0, 18.0, h - y + 6.0), all), at(piece("linen"), (0.0, y, w, high), all), at(words, (0.0, y + 4.0, w, high - 8.0), all)];
-        painted(i, stack(kids).fill()).width(Len::Units(w)).tall()
     }
 
     // ---- a phone, and other low windows ----
@@ -575,13 +441,10 @@ impl Build<'_> {
     fn phone_roof(&self, p: &Parts, (x, y, w, h): Box4, all: (f32, f32)) -> Vec<Node> {
         let mut kids = Vec::new();
         let mut left = w;
-        if let Some(l) = p.people.filter(|l| !l.items.is_empty()) {
-            let here: Vec<&Item> = l.items.iter().filter(|i| !i.badge.is_empty()).collect();
-            let add = l.items.iter().find(|i| i.badge.is_empty());
-            let name = |i: &&Item| self.skin.wide(&i.name) * LARGE + 130.0;
-            let wide = here.first().map_or(300.0, name).clamp(300.0, 420.0);
+        if let Some(l) = p.people {
+            let wide = 420.0f32.min(w * 0.5);
             left -= wide + 20.0;
-            kids.push(at(self.one_cloth(&here, add, (wide, h - 2.0)), (x + w - wide, y + 2.0, wide, h - 2.0), all));
+            kids.push(at(self.company(l, (wide, h - 2.0)), (x + w - wide, y + 2.0, wide, h - 2.0), all));
         }
         let man = (112.0, 126.0);
         if let Some(i) = p.news {
@@ -604,11 +467,6 @@ impl Build<'_> {
         }
         kids
     }
-}
-
-/// The seat of a person: its number says it.
-fn seat_of(i: &Item) -> usize {
-    i.badge.parse::<usize>().unwrap_or(1).max(1) - 1
 }
 
 /// One stone of a course: something that can be done, or the way to the rest.

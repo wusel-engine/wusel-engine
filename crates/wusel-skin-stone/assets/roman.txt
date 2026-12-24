@@ -98,7 +98,7 @@ hall hall 0 0 1747 742 0 606.02 214.29
 - hall.free 1087.3 664.0 327.4 82.0 0
 - hall.ranked-relief 1476.7 356.0 339.3 294.0 0
 - hall.ranked 1482.7 664.0 327.3 82.0 0
-room room 0 0 2554 1436 0 0.00 0.00
+room room 0 0 2553 1436 0 0.00 0.00
 painted painted.campaigns 0 0 468 406 0 679.70 350.38
 painted painted.free 470 0 468 406 0 1075.19 350.38
 painted painted.ranked 940 0 467 406 0 1470.68 350.38

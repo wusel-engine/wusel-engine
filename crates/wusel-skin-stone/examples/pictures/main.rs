@@ -6,7 +6,8 @@
 //! `menu-…` those of the menu with its made-up world, `room-…` a match with
 //! guests. `LIVE=<file.png>` is shown behind the pages instead of a plain
 //! colour, `FOLK=viking` is who played last, `TWELVE=1` puts twelve people on
-//! the toolkit's pages, `PEOPLE=5` so many on those of the menu.
+//! the toolkit's pages, `PARTY=5,3` so many people and other machines on those
+//! of the menu.
 
 #[path = "../../../wusel-ui/examples/pages/app.rs"]
 #[allow(dead_code)]
@@ -23,8 +24,7 @@ use desk::{Blind, Desk, screens};
 use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
-use wusel_match::setup::Device;
-use wusel_menu::{KINDS, sample, world::Local};
+use wusel_menu::{KINDS, sample};
 use wusel_skin_stone::Stone;
 use wusel_ui::{
     draw::List,
@@ -37,7 +37,7 @@ use wusel_ui::{
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const LANGUAGES: [&str; 4] = ["en", "de", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 6] = ["en", "de", "ru", "zh-Hans", "fr", "es"];
 const TOOLKIT: [&str; 7] = ["start", "campaigns", "people", "options", "maps", "keyboard", "dialog"];
 /// Of the menu: sheets that lie over a page.
 const SHEETS: [&str; 5] = ["seat", "tribe", "rename", "behind", "leave"];
@@ -130,10 +130,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                         continue;
                     }
                     let mut content = if world == "menu" { sample::full() } else { sample::room_world() };
-                    if let Some(many) = std::env::var("PEOPLE").ok().and_then(|p| p.parse::<usize>().ok()) {
-                        const NAMES: [&str; 12] = ["Anna", "Paul", "Clara", "Jonas", "Mia", "Viktor", "Frieda", "Emil", "Nora", "Oskar", "Luise", "Tom"];
-                        let device = |n| if n == 0 { Device::Mouse } else { Device::Controller };
-                        content.people = (0..many.min(12)).map(|n| Local { seat: n, name: NAMES[n].into(), device: device(n) }).collect();
+                    if let Some((here, houses)) = std::env::var("PARTY").ok().and_then(|p| p.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
+                        let party = sample::party(here, houses, |n| sample::PEOPLE[n % sample::PEOPLE.len()].into());
+                        (content.people, content.setup, content.lobby, content.machine, content.can.people) = (party.people, party.setup, party.lobby, party.machine, 12);
                     }
                     let skin = s.skin();
                     let mut d = real::Desk::new(Some(skin), language, screen, content);

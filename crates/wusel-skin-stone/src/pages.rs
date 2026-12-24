@@ -70,6 +70,7 @@ struct Build<'a> {
 }
 
 mod campaigns;
+mod party;
 mod places;
 mod start;
 mod usual;
@@ -188,6 +189,7 @@ fn sign_of(s: Sign) -> Mark {
         Sign::Mouse => Mark::Own("mouse"),
         Sign::Pad => Mark::Own("pad"),
         Sign::Touch => Mark::Own("finger"),
+        Sign::Wait => Mark::Own("replays"),
         s => Mark::Usual(s),
     }
 }

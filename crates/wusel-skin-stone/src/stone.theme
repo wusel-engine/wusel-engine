@@ -188,3 +188,14 @@ sound.back = stone-back
 sound.key = stone-key
 sound.refused = stone-refused
 sound.note = stone-note
+
+# a glazed coin with the number of whoever is there, on the upper edge of a stone
+token.picture = v:coin
+token.w = 34
+token.h = 34
+token.rise = 0.5
+token.along = 0.5
+token.row = 6
+token.number_x = 0.5
+token.number_y = 0.5
+token.rings = false

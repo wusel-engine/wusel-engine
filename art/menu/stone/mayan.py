@@ -119,13 +119,13 @@ def cornice(x0, x1, sy, h, out, y, mat, dentil=True):
         lathe(x, y - out * .16, [(4.4, z - h * .74), (4.8, z - h * .56), (4.4, z - h * .38)], "jade" if i % 5 == 2 else mat, 12)
 
 
-def feathers(x, sy, y, r, a0, a1, n, mats=("quetzal", "scarlet", "quetzal2"), wide=1.0):
+def feathers(x, sy, y, r, a0, a1, n, mats=("quetzal", "scarlet", "quetzal2"), wide=1.0, up=1.0):
     """A fan of long feathers around a point."""
     for i in range(n):
         a = a0 + (a1 - a0) * i / (n - 1)
         L = r * (1 if i % 2 else .84)
         c, s = math.cos(a), math.sin(a)
-        P = lambda t, d=0: (x + c * L * t - s * d, y - 2 - 7 * math.sin(t * 2.6) - i % 2, Z(sy, y) + s * L * t + c * d - 6 * t * t)
+        P = lambda t, d=0: (x + c * L * t - s * d, y - 2 - 7 * math.sin(t * 2.6) - i % 2, Z(sy, y) + (s * L * t - 6 * t * t) * up + c * d)
         tube([P(.16), P(.5), P(.86), P(1)], [(r * .035 * wide, 1.4), (r * .075 * wide, 1.8), (r * .085 * wide, 1.6), (r * .02, .8)], mats[i % len(mats)], 7, 4)
         tube([P(.16), P(.95)], [.9, .5], "bone", 5, 3)
 
@@ -168,7 +168,7 @@ def gate(x0, x1):
         x = x0 + 26 + i * (x1 - x0 - 52) / 11
         if abs(x - c) > 72:
             fret(x - 17, x + 17, 186, 219, ya + 4, "bone" if i % 2 else "jade", x > c)
-    feathers(c, 214, ya + 2, 118, .16, math.pi - .16, 15, wide=.9)
+    feathers(c, 214, ya + 2, 118, .16, math.pi - .16, 15, wide=.9, up=.44)
     mask(c, 205, ya - 2, 96)
     cornice(x0 - 12, x1 + 12, 160, 26, 26, ya, "marble")
     yb = y - 26

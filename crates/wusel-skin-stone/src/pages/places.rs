@@ -97,7 +97,10 @@ impl Build<'_> {
         let room = self.inner() - if left.is_empty() { 0.0 } else { side + 20.0 };
         // wide enough for the longest name
         let name = |p: &Person| Seated::of(p, &table.columns).and_then(|s| if let Some(Cell::Press { name, .. } | Cell::Name(name) | Cell::Note(name)) = s.who { Some(name.clone()) } else { None });
-        let names: Vec<Rc<str>> = table.rows.iter().filter_map(name).collect();
+        // whoever plays elsewhere stands below, one plate for each machine
+        let first = table.rows.iter().position(|p| matches!(p.who, Who::House(_) | Who::Afar)).unwrap_or(table.rows.len());
+        let (here, afar) = table.rows.split_at(first);
+        let names: Vec<Rc<str>> = here.iter().filter_map(name).collect();
         let most = |cols: usize| {
             let w = (room / cols as f32 - 34.0) * SEAT_NAME - 98.0;
             names.iter().map(|n| self.lines_of(n, 27.5, w)).max().unwrap_or(1)
@@ -106,7 +109,7 @@ impl Build<'_> {
         while cols > 2 && most(cols) > 2 {
             cols -= 1;
         }
-        let strips = table.rows.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max().unwrap_or(1);
+        let strips = here.iter().filter_map(|p| Seated::of(p, &table.columns)).map(|s| s.below.len().div_ceil(2)).max().unwrap_or(1);
         // what stands on the chairs nobody has taken needs its room too
         let w = (room / cols as f32 - 34.0) * FREE_NAME - 30.0;
         let words = |c: &Cell| match c {
@@ -114,11 +117,17 @@ impl Build<'_> {
             Cell::Note(t) => 34.0 * self.lines_of(t, 27.0, w).min(5) as f32,
             _ => 0.0,
         };
-        let free = table.rows.iter().filter(|p| Seated::of(p, &table.columns).is_none());
+        let free = here.iter().filter(|p| Seated::of(p, &table.columns).is_none());
         let least = free.map(|p| p.cells.iter().map(words).sum::<f32>() + 60.0).fold(0.0, f32::max);
         let size = SeatSize { lines: most(cols).clamp(1, 3), strips, least };
-        let cards = table.rows.iter().map(|p| self.seat(p, &table.columns, size)).collect();
-        let mut inside = grid(270.0, cols, cards).gap(4.0);
+        let cards = here.iter().map(|p| self.seat(p, &table.columns, size)).collect();
+        let mut inside = vec![grid(270.0, cols, cards).gap(4.0)];
+        if !afar.is_empty() {
+            inside.push(row(vec![Mark::Own("ship").node(44.0)]).align(Align::Center, Align::Center).height(Len::Units(60.0)));
+            let houses = afar.chunk_by(|_, b| !matches!(b.who, Who::House(_))).map(|h| self.house(h)).collect();
+            inside.push(grid(380.0, 3, houses).gap(6.0));
+        }
+        let mut inside = column(inside).gap(4.0);
         inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
         let mut body = vec![scroll(table.id, inside).width(Len::Fill(1.0)).tall()];
         if !left.is_empty() {
@@ -146,6 +155,44 @@ impl Build<'_> {
         let mut n = press(i.id, inside).plate(Plate::Card).width(Len::Fill(1.0)).height(Len::Fill(1.4)).least(0.0, 260.0);
         (n.first, n.off) = (i.first, i.locked);
         n.help(&i.help)
+    }
+
+    /// Another machine on a clay token, below it who is there.
+    fn house(&self, rows: &[Person]) -> Node {
+        let mut kids = Vec::new();
+        for p in rows {
+            let mut line: Vec<Node> = Vec::new();
+            let mut told: Vec<&str> = Vec::new();
+            let mut press_ = None;
+            for c in &p.cells {
+                match c {
+                    Cell::Place { number, color } => line.push(coin(&number.to_string(), *color, 40.0)),
+                    Cell::Sign(Sign::Globe) => line.insert(0, Mark::Own("ship").node(32.0)),
+                    Cell::Sign(s) => line.push(sign_of(*s).node(28.0)),
+                    Cell::Press { id, name, help } => {
+                        press_ = Some((*id, help));
+                        line.push(label(name).lines(2).wide());
+                    }
+                    Cell::Name(t) => line.push(label(t).lines(2).wide()),
+                    Cell::Note(t) | Cell::Number(t) => told.push(t),
+                    Cell::Empty => {}
+                }
+            }
+            let head = matches!(p.who, Who::House(_));
+            if let Who::House(stand) = p.who {
+                line.extend(stand.sign().map(|s| sign_of(s).node(28.0)));
+            }
+            let mut words = vec![row(line).gap(10.0).align(Align::Start, Align::Center)];
+            if !told.is_empty() {
+                words.push(note(&told.join(" · ")).lines(2));
+            }
+            let words = column(words).gap(0.0).pad(if head { 6.0 } else { 18.0 }, 4.0);
+            kids.push(match press_ {
+                Some((id, help)) => stack(vec![piece("token"), press(id, words).plate(Plate::Quiet).help(help).wide()]).wide(),
+                None => words,
+            });
+        }
+        column(kids).gap(2.0).plate(Plate::Card).wide()
     }
 
     /// One place of a match as a plate with a cloth in the colour of whoever

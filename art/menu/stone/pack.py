@@ -10,16 +10,24 @@ the file) and, for parts of a large picture, where they lie on it in units."""
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+METHOD = int(os.environ.get("METHOD", "6"))      # 2: fast, for a try
 OUT = HERE + "/../../../crates/wusel-skin-stone/assets"
 
 
+# several files at once
+HANDS = ThreadPoolExecutor(3)
+
+
 def save(im, name, quality):
-    # what cannot be seen has no colour: smaller files and clean edges
-    im.save(f"{OUT}/{name}.webp", quality=quality, method=6, alpha_quality=92, exact=False)
-    print(f"{name}: {im.width} x {im.height}, {os.path.getsize(f'{OUT}/{name}.webp') // 1024} KB")
+    def write():
+        # what cannot be seen has no colour: smaller files and clean edges
+        im.save(f"{OUT}/{name}.webp", quality=quality, method=METHOD, alpha_quality=70, exact=False)
+        print(f"{name}: {im.width} x {im.height}, {os.path.getsize(f'{OUT}/{name}.webp') // 1024} KB")
+    HANDS.submit(write)
 
 
 def load(path):
@@ -31,7 +39,7 @@ def load(path):
 THINGS = ("linen", "tuft", "board", "back", "coin", "cloth", "hang", "pole", "rack", "token", "laid", "laurel", "frame")
 
 
-def sheet(folder, tribe, kinds, lines, quality=88):
+def sheet(folder, tribe, kinds, lines, quality=80):
     """Pieces beside each other; the plates and the other things of a people in two files."""
     files = {}
     for kind in kinds:
@@ -99,7 +107,7 @@ def main():
             k = sheet(folder, "roman", ["medals"], lines, 84)
         else:
             k = sheet(folder, t, ["sheet", "cloths"], lines)
-            sheet(folder, t, ["crew"], lines, 86)
+            sheet(folder, t, ["crew"], lines, 82)
             for kind in ("gate", "hall", "room"):
                 if os.path.exists(f"{folder}/{t}-{kind}.png"):
                     scene(folder, t, kind, lines)
