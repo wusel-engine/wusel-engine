@@ -335,7 +335,10 @@ impl<'a> Maker<'a> {
         // not higher than all of it is
         let more = |(p, out): (&Piece, &bool)| if *out || p.grows == 0.0 { 0.0 } else { (p.most - p.least).max(0.0) };
         let whole = used(&out) + pieces.iter().zip(&out).map(more).sum::<f32>();
-        let room = room.min(whole.max(self.stand.low - EDGE - other));
+        // (what is told or listed changes all the time: a board of some height
+        // does not jump about with it)
+        let calm = if pieces.iter().any(|p| p.grows > 0.0) { self.stand.low - EDGE - other } else { 0.0 };
+        let room = room.min(whole.max(calm));
         let mut free = (room - used(&out)).max(0.0);
         // what cannot go and still is too much: whatever can be moved in its
         // place gets less of it
@@ -376,7 +379,7 @@ impl<'a> Maker<'a> {
                 if let Some(b) = p.body
                     && gone.contains(&i)
                 {
-                    row_of.push(door(p.slot, b, w / many as f32 - 12.0).height(Len::Units(self.stand.t)));
+                    row_of.push(door(p.slot, b, w / many as f32 - 12.0, self.stand.t));
                 }
                 continue;
             }
@@ -786,7 +789,7 @@ impl<'a> Maker<'a> {
             kids.push(plank(one, rest).wide().height(Len::Units(h)));
         } else if l.items.len() > 2 {
             let more = Items::new("act-rest", l.items[1..].to_vec());
-            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest).height(Len::Units(h)));
+            kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest, h));
         }
         row(kids).gap(14.0)
     }
