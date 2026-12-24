@@ -346,9 +346,22 @@ fn column_w(w: Len) -> Len {
     }
 }
 
-/// Least widths of the columns that always stay, and what the longest names
-/// may have of a table `w` wide: a width and how many lines.
-fn table(p: &People, w: f32) -> (Vec<f32>, f32, u16) {
+/// How a table with people is laid out in the width there is.
+struct Plan {
+    /// Least widths of the columns that always stay.
+    least: Vec<f32>,
+    /// What a name may have, on so many lines.
+    most: f32,
+    lines: u16,
+    /// Columns there is no room for.
+    gone: Vec<usize>,
+}
+
+fn name_of(c: &Cell) -> Option<&str> {
+    if let Cell::Name(s) | Cell::Press { name: s, .. } = c { Some(s) } else { None }
+}
+
+fn plan(p: &People, w: f32) -> Plan {
     // names can end early, everything else cannot
     let name = |c: &Cell| match c {
         Cell::Name(s) => wide(s, 28.0),
@@ -364,32 +377,43 @@ fn table(p: &People, w: f32) -> (Vec<f32>, f32, u16) {
             _ => (least.max(most(&fixed)), most(&name)),
         }
     };
-    let kept: Vec<(f32, f32)> = p.columns.iter().enumerate().filter(|(_, c)| c.drop == 0).map(one).collect();
+    let columns = || p.columns.iter().enumerate();
+    let kept: Vec<(f32, f32)> = columns().filter(|(_, c)| c.drop == 0).map(one).collect();
     let longest = kept.iter().map(|c| c.1).fold(0.0, f32::max);
     let others: f32 = kept.iter().map(|c| if c.1 == longest { 0.0 } else { c.0.max(c.1) }).sum();
-    let most = (w - 70.0 - others).max(w * 0.35);
-    // rather a name on two lines than nothing about the teams
-    let next = p.columns.iter().enumerate().filter(|(_, c)| c.drop > 0).max_by_key(|(_, c)| std::cmp::Reverse(c.drop));
-    let less = next.map_or(0.0, |n| {
-        let (a, b) = one(n);
-        most - a.max(b)
-    });
-    let two = less > 200.0 && longest > less;
-    let most = if two { less } else { most };
-    let kept = kept.iter().map(|c| c.0.max(c.1.min(most))).collect();
-    // (on two lines the name's column gets all that is left, see `people`)
-    if two { (kept, most + 30.0, 2) } else { (kept, most - 50.0, 1) }
+    let all = (w - 70.0 - others).max(w * 0.35);
+    let least = |most: f32| kept.iter().map(|c| c.0.max(c.1.min(most))).collect();
+    let mut rest: Vec<(u8, usize, f32)> = columns().filter(|(_, c)| c.drop > 0).map(|(n, c)| (c.drop, n, one((n, c)))).map(|(d, n, c)| (d, n, c.0.max(c.1))).collect();
+    rest.sort_by_key(|r| r.0);
+    if longest > all - rest.iter().map(|r| r.2).sum::<f32>() {
+        // rather a name on two lines than nothing about the teams; the other
+        // columns only if every name still has room on two lines
+        let names = columns().filter(|(_, c)| c.drop == 0).flat_map(|(n, _)| p.rows.iter().take(40).filter_map(move |r| name_of(r.cells.get(n)?))).collect::<Vec<_>>();
+        let (mut left, mut gone) = (all, Vec::new());
+        for (i, (_, n, w)) in rest.iter().enumerate() {
+            if gone.is_empty() && left - w > 200.0 && (i == 0 || names.iter().all(|s| lines_of(s, 28.0, left - w) <= 2)) {
+                left -= w;
+            } else {
+                gone.push(*n);
+            }
+        }
+        if left < all {
+            // (the names' column gets all that is left, see `people`)
+            return Plan { least: least(left), most: left + 30.0, lines: 2, gone };
+        }
+    }
+    Plan { least: least(all), most: all - 50.0, lines: 1, gone: Vec::new() }
 }
 
 /// The least width of a table where there is room for `w`.
 pub fn table_w(p: &People, w: f32) -> f32 {
-    table(p, w).0.iter().sum::<f32>() + 70.0
+    plan(p, w).least.iter().sum::<f32>() + 70.0
 }
 
 /// How high a table `w` wide is, with rows at least `line` high.
 pub fn table_h(p: &People, w: f32, line: f32) -> f32 {
-    let (_, most, lines) = table(p, w);
-    let long = |r: &&Person| r.cells.iter().any(|c| matches!(c, Cell::Name(s) | Cell::Press { name: s, .. } if wide(s, 28.0) > most));
+    let Plan { most, lines, .. } = plan(p, w);
+    let long = |r: &&Person| r.cells.iter().filter_map(name_of).any(|s| wide(s, 28.0) > most);
     let more = if lines > 1 { p.rows.iter().filter(long).count() as f32 * (92.0 - line).max(0.0) } else { 0.0 };
     p.rows.len() as f32 * line + more + 46.0
 }
@@ -397,9 +421,10 @@ pub fn table_h(p: &People, w: f32, line: f32) -> f32 {
 /// Everything about one of many people.
 /// `w`: how wide the table will be.
 pub fn people(p: &People, w: f32) -> Node {
-    let (_, most, lines) = table(p, w);
-    let names = |n: usize| p.rows.iter().take(40).filter_map(|r| r.cells.get(n)).any(|c| matches!(c, Cell::Name(s) | Cell::Press { name: s, .. } if wide(s, 28.0) > most));
-    let columns = p.columns.iter().enumerate().map(|(n, c)| {
+    let Plan { most, lines, gone, .. } = plan(p, w);
+    let there = |n: usize| !gone.contains(&n);
+    let names = |n: usize| p.rows.iter().take(40).filter_map(|r| name_of(r.cells.get(n)?)).any(|s| wide(s, 28.0) > most);
+    let columns = p.columns.iter().enumerate().filter(|(n, _)| there(*n)).map(|(n, c)| {
         let w = match column_w(c.w) {
             Len::Fill(_) if lines > 1 && !names(n) => Len::Fill(0.05),
             w => w,
@@ -409,6 +434,7 @@ pub fn people(p: &People, w: f32) -> Node {
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {
         let mut r = r.clone();
+        r.cells = r.cells.into_iter().enumerate().filter(|(n, _)| there(*n)).map(|c| c.1).collect();
         for c in &mut r.cells {
             match c {
                 Cell::Name(s) => *s = short(s, 28.0, most, lines).into(),

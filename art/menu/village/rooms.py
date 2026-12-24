@@ -750,8 +750,8 @@ def stall_room():
                 tube("cloth", (p + V((0, -15.4, 0)), p + V((0, -14, 0))), 3.5, 14, tint=rng.choice([(.7, .1, .08), (.1, .25, .6), (.1, .45, .2), (.9, .65, .1)]), vary=0)
                 rock("ink_", p + V((0, -15.6, 0)), (1.4, .4, 1.4), 1, 0, vary=0)
     flush(bpy.context.scene.collection)
-    person_("s3-asian-servant", "offer", HOLD, floor(590, 1050), 150, GREEN, 2.0)
-    g = floor(590, 1050)
+    person_("s3-asian-servant", "offer", HOLD, floor(432, 1062), 150, GREEN, 2.0)
+    g = floor(432, 1062)
     scroll(V((g.x - 13, g.y - 14, Z0 + 50)), (1, .2, 0), 34, 3)
     from scene import cart_at
     cart_at(floor(1660, 1034) + UP * 0, 180 - 45, BLUE, "asian", 1.6)
