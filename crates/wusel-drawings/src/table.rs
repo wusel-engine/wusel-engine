@@ -82,10 +82,10 @@ static S3_ROMANS_GEMSMINE: [Picture; 4] = [
 
 #[rustfmt::skip]
 static S3_ROMANS_AMMOMAKER: [Picture; 4] = [
-    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-house.png"), [51, 67], false),
-    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-shadow.png"), [46, 29], true),
-    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-frame.png"), [49, 61], false),
-    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-frameshadow.png"), [43, 29], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-house.png"), [60, 67], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-shadow.png"), [60, 29], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-frame.png"), [60, 61], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-frameshadow.png"), [60, 29], true),
 ];
 
 #[rustfmt::skip]
@@ -237,7 +237,7 @@ static S3_EGYPTIANS_AMMOMAKER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-house.png"), [61, 77], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-shadow.png"), [57, 36], true),
     Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-frame.png"), [61, 49], false),
-    Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-frameshadow.png"), [61, 23], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-frameshadow.png"), [58, 23], true),
 ];
 
 #[rustfmt::skip]

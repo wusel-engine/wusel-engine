@@ -79,9 +79,10 @@ static S3_ROMAN_SABOTEUR: [Act; 2] = [
 ];
 
 #[rustfmt::skip]
-static S3_ROMAN_LEADER: [Act; 2] = [
+static S3_ROMAN_LEADER: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-roman/leader-walk.png"), [6, 12], [16, 35]),
     Act::new(Move::Fight, include_bytes!("../people/s3-roman/leader-fight.png"), [6, 13], [28, 39]),
+    Act::new(Move::Die, include_bytes!("../people/s3-roman/leader-die.png"), [6, 12], [32, 37]),
 ];
 
 #[rustfmt::skip]
@@ -93,24 +94,27 @@ static S3_ROMAN_WARSHIP: [Act; 4] = [
 ];
 
 #[rustfmt::skip]
-static S3_ROMAN_SPECIAL1: [Act; 3] = [
+static S3_ROMAN_SPECIAL1: [Act; 4] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-roman/special1-walk.png"), [6, 12], [18, 49]),
     Act::new(Move::Fight, include_bytes!("../people/s3-roman/special1-fight.png"), [6, 25], [30, 50]),
     Act::new(Move::Heal, include_bytes!("../people/s3-roman/special1-heal.png"), [6, 17], [17, 53]),
+    Act::new(Move::Die, include_bytes!("../people/s3-roman/special1-die.png"), [6, 12], [45, 52]),
 ];
 
 #[rustfmt::skip]
-static S3_ROMAN_SPECIAL2: [Act; 3] = [
+static S3_ROMAN_SPECIAL2: [Act; 4] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-roman/special2-walk.png"), [6, 12], [18, 49]),
     Act::new(Move::Fight, include_bytes!("../people/s3-roman/special2-fight.png"), [6, 25], [30, 49]),
     Act::new(Move::Heal, include_bytes!("../people/s3-roman/special2-heal.png"), [6, 17], [17, 53]),
+    Act::new(Move::Die, include_bytes!("../people/s3-roman/special2-die.png"), [6, 12], [45, 52]),
 ];
 
 #[rustfmt::skip]
-static S3_ROMAN_SPECIAL3: [Act; 3] = [
+static S3_ROMAN_SPECIAL3: [Act; 4] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-roman/special3-walk.png"), [6, 12], [18, 51]),
     Act::new(Move::Fight, include_bytes!("../people/s3-roman/special3-fight.png"), [6, 25], [33, 51]),
     Act::new(Move::Heal, include_bytes!("../people/s3-roman/special3-heal.png"), [6, 17], [17, 54]),
+    Act::new(Move::Die, include_bytes!("../people/s3-roman/special3-die.png"), [6, 12], [47, 55]),
 ];
 
 #[rustfmt::skip]
@@ -197,9 +201,10 @@ static S3_EGYPTIAN_SABOTEUR: [Act; 2] = [
 ];
 
 #[rustfmt::skip]
-static S3_EGYPTIAN_LEADER: [Act; 2] = [
+static S3_EGYPTIAN_LEADER: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/leader-walk.png"), [6, 12], [15, 34]),
     Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/leader-fight.png"), [6, 13], [27, 39]),
+    Act::new(Move::Die, include_bytes!("../people/s3-egyptian/leader-die.png"), [6, 12], [29, 35]),
 ];
 
 #[rustfmt::skip]
@@ -211,21 +216,24 @@ static S3_EGYPTIAN_WARSHIP: [Act; 4] = [
 ];
 
 #[rustfmt::skip]
-static S3_EGYPTIAN_SPECIAL1: [Act; 2] = [
+static S3_EGYPTIAN_SPECIAL1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special1-walk.png"), [6, 12], [13, 30]),
     Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special1-fight.png"), [6, 25], [30, 37]),
+    Act::new(Move::Die, include_bytes!("../people/s3-egyptian/special1-die.png"), [6, 12], [26, 31]),
 ];
 
 #[rustfmt::skip]
-static S3_EGYPTIAN_SPECIAL2: [Act; 2] = [
+static S3_EGYPTIAN_SPECIAL2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special2-walk.png"), [6, 12], [13, 30]),
     Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special2-fight.png"), [6, 25], [30, 37]),
+    Act::new(Move::Die, include_bytes!("../people/s3-egyptian/special2-die.png"), [6, 12], [26, 31]),
 ];
 
 #[rustfmt::skip]
-static S3_EGYPTIAN_SPECIAL3: [Act; 2] = [
+static S3_EGYPTIAN_SPECIAL3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/special3-walk.png"), [6, 12], [13, 33]),
     Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/special3-fight.png"), [6, 25], [30, 37]),
+    Act::new(Move::Die, include_bytes!("../people/s3-egyptian/special3-die.png"), [6, 12], [28, 34]),
 ];
 
 #[rustfmt::skip]
@@ -287,9 +295,10 @@ static S3_ASIAN_SABOTEUR: [Act; 2] = [
 ];
 
 #[rustfmt::skip]
-static S3_ASIAN_LEADER: [Act; 2] = [
+static S3_ASIAN_LEADER: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-asian/leader-walk.png"), [6, 12], [19, 38]),
     Act::new(Move::Fight, include_bytes!("../people/s3-asian/leader-fight.png"), [6, 13], [31, 42]),
+    Act::new(Move::Die, include_bytes!("../people/s3-asian/leader-die.png"), [6, 12], [36, 39]),
 ];
 
 #[rustfmt::skip]
@@ -301,21 +310,24 @@ static S3_ASIAN_WARSHIP: [Act; 4] = [
 ];
 
 #[rustfmt::skip]
-static S3_ASIAN_SPECIAL1: [Act; 2] = [
+static S3_ASIAN_SPECIAL1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-asian/special1-walk.png"), [6, 12], [28, 30]),
     Act::new(Move::Fight, include_bytes!("../people/s3-asian/special1-fight.png"), [6, 25], [43, 39]),
+    Act::new(Move::Die, include_bytes!("../people/s3-asian/special1-die.png"), [6, 12], [39, 46]),
 ];
 
 #[rustfmt::skip]
-static S3_ASIAN_SPECIAL2: [Act; 2] = [
+static S3_ASIAN_SPECIAL2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-asian/special2-walk.png"), [6, 12], [28, 35]),
     Act::new(Move::Fight, include_bytes!("../people/s3-asian/special2-fight.png"), [6, 25], [46, 54]),
+    Act::new(Move::Die, include_bytes!("../people/s3-asian/special2-die.png"), [6, 12], [39, 46]),
 ];
 
 #[rustfmt::skip]
-static S3_ASIAN_SPECIAL3: [Act; 2] = [
+static S3_ASIAN_SPECIAL3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-asian/special3-walk.png"), [6, 12], [28, 35]),
     Act::new(Move::Fight, include_bytes!("../people/s3-asian/special3-fight.png"), [6, 25], [46, 54]),
+    Act::new(Move::Die, include_bytes!("../people/s3-asian/special3-die.png"), [6, 12], [39, 46]),
 ];
 
 #[rustfmt::skip]
@@ -391,9 +403,10 @@ static S3_AMAZON_SABOTEUR: [Act; 2] = [
 ];
 
 #[rustfmt::skip]
-static S3_AMAZON_LEADER: [Act; 2] = [
+static S3_AMAZON_LEADER: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-amazon/leader-walk.png"), [6, 12], [16, 39]),
     Act::new(Move::Fight, include_bytes!("../people/s3-amazon/leader-fight.png"), [6, 13], [29, 46]),
+    Act::new(Move::Die, include_bytes!("../people/s3-amazon/leader-die.png"), [6, 12], [34, 44]),
 ];
 
 #[rustfmt::skip]
@@ -405,21 +418,24 @@ static S3_AMAZON_WARSHIP: [Act; 4] = [
 ];
 
 #[rustfmt::skip]
-static S3_AMAZON_SPECIAL1: [Act; 2] = [
+static S3_AMAZON_SPECIAL1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-amazon/special1-walk.png"), [6, 12], [15, 46]),
     Act::new(Move::Fight, include_bytes!("../people/s3-amazon/special1-fight.png"), [6, 25], [43, 46]),
+    Act::new(Move::Die, include_bytes!("../people/s3-amazon/special1-die.png"), [6, 12], [33, 47]),
 ];
 
 #[rustfmt::skip]
-static S3_AMAZON_SPECIAL2: [Act; 2] = [
+static S3_AMAZON_SPECIAL2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-amazon/special2-walk.png"), [6, 12], [15, 46]),
     Act::new(Move::Fight, include_bytes!("../people/s3-amazon/special2-fight.png"), [6, 25], [43, 46]),
+    Act::new(Move::Die, include_bytes!("../people/s3-amazon/special2-die.png"), [6, 12], [33, 47]),
 ];
 
 #[rustfmt::skip]
-static S3_AMAZON_SPECIAL3: [Act; 2] = [
+static S3_AMAZON_SPECIAL3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-amazon/special3-walk.png"), [6, 12], [15, 46]),
     Act::new(Move::Fight, include_bytes!("../people/s3-amazon/special3-fight.png"), [6, 25], [43, 46]),
+    Act::new(Move::Die, include_bytes!("../people/s3-amazon/special3-die.png"), [6, 12], [33, 47]),
 ];
 
 #[rustfmt::skip]
@@ -461,21 +477,24 @@ static S4_ROMAN_GROWER: [Act; 7] = [
 ];
 
 #[rustfmt::skip]
-static S4_ROMAN_PIKEMAN1: [Act; 2] = [
+static S4_ROMAN_PIKEMAN1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-roman/pikeman1-walk.png"), [6, 13], [35, 43]),
     Act::new(Move::Fight, include_bytes!("../people/s4-roman/pikeman1-fight.png"), [6, 12], [40, 45]),
+    Act::new(Move::Die, include_bytes!("../people/s4-roman/pikeman1-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_ROMAN_PIKEMAN2: [Act; 2] = [
+static S4_ROMAN_PIKEMAN2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-roman/pikeman2-walk.png"), [6, 13], [35, 49]),
     Act::new(Move::Fight, include_bytes!("../people/s4-roman/pikeman2-fight.png"), [6, 12], [40, 48]),
+    Act::new(Move::Die, include_bytes!("../people/s4-roman/pikeman2-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_ROMAN_PIKEMAN3: [Act; 2] = [
+static S4_ROMAN_PIKEMAN3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-roman/pikeman3-walk.png"), [6, 13], [35, 48]),
     Act::new(Move::Fight, include_bytes!("../people/s4-roman/pikeman3-fight.png"), [6, 12], [40, 51]),
+    Act::new(Move::Die, include_bytes!("../people/s4-roman/pikeman3-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
@@ -509,21 +528,24 @@ static S4_VIKING_AMMOMAN: [Act; 8] = [
 ];
 
 #[rustfmt::skip]
-static S4_VIKING_PIKEMAN1: [Act; 2] = [
+static S4_VIKING_PIKEMAN1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-viking/pikeman1-walk.png"), [6, 13], [35, 46]),
     Act::new(Move::Fight, include_bytes!("../people/s4-viking/pikeman1-fight.png"), [6, 12], [40, 45]),
+    Act::new(Move::Die, include_bytes!("../people/s4-viking/pikeman1-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_VIKING_PIKEMAN2: [Act; 2] = [
+static S4_VIKING_PIKEMAN2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-viking/pikeman2-walk.png"), [6, 13], [35, 46]),
     Act::new(Move::Fight, include_bytes!("../people/s4-viking/pikeman2-fight.png"), [6, 12], [40, 46]),
+    Act::new(Move::Die, include_bytes!("../people/s4-viking/pikeman2-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_VIKING_PIKEMAN3: [Act; 2] = [
+static S4_VIKING_PIKEMAN3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-viking/pikeman3-walk.png"), [6, 13], [35, 48]),
     Act::new(Move::Fight, include_bytes!("../people/s4-viking/pikeman3-fight.png"), [6, 12], [40, 47]),
+    Act::new(Move::Die, include_bytes!("../people/s4-viking/pikeman3-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
@@ -554,21 +576,24 @@ static S4_MAYAN_ALCHEMIST: [Act; 14] = [
 ];
 
 #[rustfmt::skip]
-static S4_MAYAN_PIKEMAN1: [Act; 2] = [
+static S4_MAYAN_PIKEMAN1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-mayan/pikeman1-walk.png"), [6, 13], [35, 49]),
     Act::new(Move::Fight, include_bytes!("../people/s4-mayan/pikeman1-fight.png"), [6, 12], [40, 49]),
+    Act::new(Move::Die, include_bytes!("../people/s4-mayan/pikeman1-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_MAYAN_PIKEMAN2: [Act; 2] = [
+static S4_MAYAN_PIKEMAN2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-mayan/pikeman2-walk.png"), [6, 13], [35, 51]),
     Act::new(Move::Fight, include_bytes!("../people/s4-mayan/pikeman2-fight.png"), [6, 12], [40, 52]),
+    Act::new(Move::Die, include_bytes!("../people/s4-mayan/pikeman2-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_MAYAN_PIKEMAN3: [Act; 2] = [
+static S4_MAYAN_PIKEMAN3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-mayan/pikeman3-walk.png"), [6, 13], [35, 55]),
     Act::new(Move::Fight, include_bytes!("../people/s4-mayan/pikeman3-fight.png"), [6, 12], [40, 57]),
+    Act::new(Move::Die, include_bytes!("../people/s4-mayan/pikeman3-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
@@ -599,21 +624,24 @@ static S4_TROJAN_ALCHEMIST: [Act; 14] = [
 ];
 
 #[rustfmt::skip]
-static S4_TROJAN_PIKEMAN1: [Act; 2] = [
+static S4_TROJAN_PIKEMAN1: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-trojan/pikeman1-walk.png"), [6, 13], [35, 43]),
     Act::new(Move::Fight, include_bytes!("../people/s4-trojan/pikeman1-fight.png"), [6, 12], [40, 45]),
+    Act::new(Move::Die, include_bytes!("../people/s4-trojan/pikeman1-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_TROJAN_PIKEMAN2: [Act; 2] = [
+static S4_TROJAN_PIKEMAN2: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-trojan/pikeman2-walk.png"), [6, 13], [35, 43]),
     Act::new(Move::Fight, include_bytes!("../people/s4-trojan/pikeman2-fight.png"), [6, 12], [40, 46]),
+    Act::new(Move::Die, include_bytes!("../people/s4-trojan/pikeman2-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]
-static S4_TROJAN_PIKEMAN3: [Act; 2] = [
+static S4_TROJAN_PIKEMAN3: [Act; 3] = [
     Act::new(Move::Walk, include_bytes!("../people/s4-trojan/pikeman3-walk.png"), [6, 13], [35, 48]),
     Act::new(Move::Fight, include_bytes!("../people/s4-trojan/pikeman3-fight.png"), [6, 12], [40, 51]),
+    Act::new(Move::Die, include_bytes!("../people/s4-trojan/pikeman3-die.png"), [6, 12], [55, 65]),
 ];
 
 #[rustfmt::skip]

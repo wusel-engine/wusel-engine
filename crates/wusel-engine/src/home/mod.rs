@@ -707,6 +707,9 @@ impl Home {
         if let Some(b) = &mut self.bench {
             b.desk.wear(self.look.skin.clone());
         }
+        // (some options are for some looks only)
+        self.menu.world.options = gather::options();
+        self.menu.refresh(&mut self.ui);
     }
 
     /// Pictures of the look are still to come.

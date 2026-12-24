@@ -7,12 +7,14 @@
 //! [`wusel_drawings::Kind`] and [`wusel_drawings::Manner`], or of the people's
 //! [`Job`](wusel_drawings::people::Job): a new one is shown as soon as it is in the crate.
 
+use super::goods::ware;
 use super::table::{self, Found};
 use crate::equals::Tribe;
 use std::fmt::Debug;
 use wusel_drawings::Art;
 use wusel_drawings::people::{self, Person};
-use wusel_formats_s3::contents::{Building, Settler};
+use wusel_drawings::small::{self, Small};
+use wusel_formats_s3::contents::{Building, Good, Settler};
 
 /// The name of the manner in which a tribe's buildings are drawn.
 pub fn manner(tribe: Tribe) -> &'static str {
@@ -53,6 +55,16 @@ pub struct StandIn {
     pub wanted: &'static str,
 }
 
+/// Goods of a tribe that Settlers IV does not know, and what we call them.
+fn lacks(tribe: Tribe) -> &'static [(Good, &'static str)] {
+    match tribe {
+        Tribe::Roman | Tribe::Dark => &[(Good::Gems, "Gems"), (Good::Spear, "MedicBag")],
+        Tribe::Viking => &[(Good::Gems, "Gems")],
+        Tribe::Mayan => &[(Good::Gems, "Gems"), (Good::CannonAmmo, "PowderCharge")],
+        Tribe::Trojan => &[(Good::Gems, "Gems"), (Good::BallistaAmmo, "ArrowBundle")],
+    }
+}
+
 /// Everything that still waits for a drawing.
 pub fn stand_ins() -> Vec<StandIn> {
     let mut all = Vec::new();
@@ -74,6 +86,19 @@ pub fn stand_ins() -> Vec<StandIn> {
             if figure(found.wanted, tribe).is_none() {
                 add(format!("settler {kind:?}"), found);
             }
+        }
+        for (good, wanted) in lacks(tribe) {
+            let ours = ware(*good, tribe, true);
+            let drawn = |w| {
+                small::find(Small::Pile(w)).is_some() && small::find(Small::Carried(w)).is_some() && small::icon(w, 24).is_some()
+            };
+            if !ours.is_some_and(drawn) {
+                let name = table::good(*good, tribe).unwrap_or_default();
+                add(format!("good {good:?}"), Found { name, tribe, note: "another good", wanted });
+            }
+        }
+        if small::find(Small::GemSign).is_none() {
+            add("sign for gems".into(), Found { name: "EMPTY", tribe, note: "no gems in Settlers IV", wanted: "GemSign" });
         }
     }
     all
