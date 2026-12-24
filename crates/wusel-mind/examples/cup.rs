@@ -138,7 +138,9 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let mut houses: BTreeMap<u16, u32> = BTreeMap::new();
                 c.buildings.iter().filter(|b| b.built).for_each(|b| *houses.entry(b.btype).or_default() += 1);
                 let houses: Vec<String> = houses.iter().map(|(t, n)| format!("{t}:{n}")).collect();
-                println!("  {now} min {} {}: {:?} {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "));
+                let stock = [("log", good::LOG), ("board", good::BOARD), ("stone", good::STONE), ("coal", good::COAL), ("ore", good::IRONORE), ("iron", good::IRONBAR), ("fish", good::FISH), ("meat", good::MEAT), ("bread", good::BREAD), ("grain", good::GRAIN)];
+                let stock: Vec<String> = stock.iter().map(|(name, good)| format!("{name} {}/{}", c.stock(*good), g.players[usize::from(p) - 1].produced[usize::from(*good)])).collect();
+                println!("  {now} min {} {}: {:?} {} | {} | {} sites", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), c.sites());
             }
         }
         if g.loss_rule(1) != g.loss_rule(2) {

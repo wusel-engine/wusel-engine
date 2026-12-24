@@ -16,6 +16,7 @@
 pub mod dark;
 pub mod eco;
 pub mod mil;
+mod needs;
 pub mod script_squads;
 pub mod steer;
 pub mod tribe;

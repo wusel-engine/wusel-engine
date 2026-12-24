@@ -405,7 +405,7 @@ fn res_kind(code: i32) -> Option<ResKind> {
 }
 
 /// Amount of resource `code` in a square.
-fn sq_amount(g: &Game, sx: i32, sy: i32, code: i32) -> u32 {
+pub(super) fn sq_amount(g: &Game, sx: i32, sy: i32, code: i32) -> u32 {
     let Some(s) = g.ai.res.get(sx, sy) else {
         return 0;
     };
@@ -418,7 +418,7 @@ fn sq_amount(g: &Game, sx: i32, sy: i32, code: i32) -> u32 {
 
 /// Raw materials the expansion manager goes for one after the other: coal, stones, iron, gold,
 /// trees.
-const EXPAND_CODES: [i32; 5] = [16, 96, 32, 48, 112];
+pub(super) const EXPAND_CODES: [i32; 5] = [16, 96, 32, 48, 112];
 /// A tower that shall just bring more land, wherever there is something of use.
 const NEAR_BORDER: i32 = -5;
 /// Its turns until it gives up a start it has heard nothing of.
@@ -921,7 +921,7 @@ impl EcoAi {
         pa.census.count(btype) + self.planned(btype)
     }
 
-    fn working(pa: &PlayerAi, btype: u16) -> usize {
+    pub(super) fn working(pa: &PlayerAi, btype: u16) -> usize {
         pa.census.built(btype)
     }
 
@@ -1076,7 +1076,7 @@ impl EcoAi {
     // ---------------------------------------------------------------- managers
 
     /// Debit level of a good.
-    fn target(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
+    pub(super) fn target(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
         let t = match pa.dial(dial::WAR_TIME) {
             Some(p) => (u64::from(g.tick) * 100 / p as u64).min(u32::MAX.into()) as u32,
             None => g.tick,
@@ -1145,6 +1145,9 @@ impl EcoAi {
                 }
             }
             _ => {}
+        }
+        if t > 5000 && pa.sturdy(g) {
+            v = v.max(Self::food_for_mines(pa, good_));
         }
         match pa.dial(dial::WAR_GOODS) {
             Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,
@@ -1241,13 +1244,22 @@ impl EcoAi {
         if !looks {
             return false;
         }
-        if self.target(g, pa, tribe, good_) <= self.capacity(pa, tribe, good_) {
+        let mined = match good_ {
+            good::STONE if pa.sturdy(g) => Self::working(pa, b::STONEMINE) as i32 * prod(b::STONEMINE).map_or(0, |p| p.cap),
+            _ => 0,
+        };
+        if self.target(g, pa, tribe, good_) <= self.capacity(pa, tribe, good_) + mined {
             return false;
         }
         let single = matches!(good_, good::FISH | good::STONE | gd::WINE);
         if *state == 1 && single {
             *state = 2;
             return false;
+        }
+        // another coal mine, smelter and smith are of no use without any ore
+        let no_ore = matches!(good_, good::SWORD | good::IRONBAR) && self.count_all(pa, b::COALMINE) > 0 && self.count_all(pa, b::IRONMINE) == 0;
+        if *state == 2 && no_ore && pa.sturdy(g) {
+            *state = 3;
         }
         match *state {
             // (as long as nothing of it stands or is planned only the whole chain helps)
@@ -1374,6 +1386,10 @@ impl EcoAi {
                 return true;
             }
             *pending = None;
+        }
+        // (`stone_mines` says when that one wants a mine)
+        if code == 80 && pa.sturdy(g) {
+            return false;
         }
         let tribe = g.tribe_of(player);
         // what to build, near what, and what has to work already
@@ -1633,6 +1649,10 @@ impl EcoAi {
                 }
             } else if need[1] > census.stock(good::STONE) && census.built(b::STONECUTTER) == 0 {
                 alert = b::STONECUTTER;
+                // where there are no rocks left only the mine helps
+                if pa.sturdy(g) && self.in_ground(g, player, super::needs::ROCKS) == 0 {
+                    alert = if census.built(b::STONEMINE) == 0 { b::STONEMINE } else { 0 };
+                }
             }
             let now = g.tick;
             self.alert_blocked.retain(|b| b.1 > now);
@@ -1815,7 +1835,7 @@ impl EcoAi {
     }
 
     /// Own squares of the eco-sector (owner count > 0).
-    fn own_squares(&self, g: &Game, player: u8) -> Vec<(i32, i32)> {
+    pub(super) fn own_squares(&self, g: &Game, player: u8) -> Vec<(i32, i32)> {
         let n = g.ai.res.w;
         let mut v = Vec::new();
         for sy in 0..g.ai.res.h {
@@ -1865,16 +1885,21 @@ impl EcoAi {
         }
         let wait = pa.dial(dial::EXPAND).map_or(EXPAND_WAIT, |p| (EXPAND_WAIT / 100 * p as u32).max(20));
         if *outcome != 0 {
+            let sturdy = pa.sturdy(g);
+            let aims = if sturdy { self.aims(g, player, pa) } else { EXPAND_CODES.to_vec() };
             if *outcome == 1 {
                 // no tower: at once for the next one
                 *again = true;
                 *cycle += 1;
-                if usize::from(*cycle) >= EXPAND_CODES.len() {
+                if usize::from(*cycle) >= aims.len() {
                     *cycle = 0;
                 }
+            } else if sturdy {
+                // (it lacks something else now)
+                *cycle = 0;
             }
             if *again && *act > wait / 50 && !self.expansion_running() {
-                self.start_expansion(EXPAND_CODES[usize::from(*cycle) % EXPAND_CODES.len()], key);
+                self.start_expansion(aims[usize::from(*cycle) % aims.len()], key);
                 *outcome = 0;
                 *act = 0;
                 *again = false;
@@ -2168,6 +2193,9 @@ impl EcoAi {
             let piles = g.entities.building(c.id).map(|b| &b.piles[..]).unwrap_or_default();
             piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good).map(|p| u32::from(p.amount)).sum()
         };
+        if is_mine(c.btype) && pa.sturdy(g) {
+            return Self::feed(g, player, pa, c.btype);
+        }
         let mut raise: Vec<u8> = Vec::new();
         let inputs = prod(c.btype).map_or([0; 2], |p| p.inputs);
         if let Some(&good) = inputs.iter().find(|i| SHARED.contains(i) && holds(**i) < FEW) {
@@ -2176,10 +2204,6 @@ impl EcoAi {
             && holds(food) < FEW
         {
             raise.extend([good::FISH, good::MEAT, good::BREAD].into_iter().filter(|f| pa.census.stock(*f) > 0));
-            // a careful one keeps the food where it feeds best
-            if pa.sturdy(g) && raise.contains(&food) {
-                raise = vec![food];
-            }
         }
         for good in raise {
             let share = g.players.get(usize::from(player) - 1).and_then(|p| p.supply.get(&(c.btype, good))).copied().unwrap_or(0);
@@ -2272,9 +2296,8 @@ impl EcoAi {
                     self.entries.iter().filter(|(_, e)| is(e)).count()
                 };
                 let enough = if pa.sturdy(g) {
-                    // one forester does not keep more than two woodcutters going
-                    2 * (near(b::FORESTER) + planned(2)) >= near(b::WOODCUTTER)
-                        || self.count_all(pa, b::FORESTER) >= Self::cap(pa, tribe, g.ai.eco_flags, b::FORESTER)
+                    // one forester does not keep more than one woodcutter going
+                    near(b::FORESTER) + planned(2) >= near(b::WOODCUTTER) || self.count_all(pa, b::FORESTER) > pa.census.count(b::WOODCUTTER)
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };

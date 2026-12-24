@@ -101,7 +101,7 @@ const FOUNDATION: [(u16, usize); 4] = [(b::STONECUTTER, 1), (b::SAWMILL, 1), (b:
 const FIRST_SITES: usize = 6;
 
 /// It still lacks what brings wood and stones.
-fn begins(pa: &PlayerAi) -> bool {
+pub(super) fn begins(pa: &PlayerAi) -> bool {
     FOUNDATION[..3].iter().any(|f| pa.census.built(f.0) < f.1)
 }
 
@@ -330,11 +330,18 @@ impl EcoAi {
                 self.no_place.push((btype, g.tick));
                 // more land may have what this land has not
                 if !self.tower_underway() {
-                    self.start_expansion(-5, 0);
+                    self.start_expansion(if btype == b::STONEMINE { 80 } else { -5 }, 0);
                 }
             }
         }
         self.no_place.retain(|x| x.1 + NO_PLACE > g.tick);
+        // stones come before everything else that needs them
+        let mines = self.count_all(pa, b::STONEMINE);
+        if mines < self.stone_mines(g, player, pa) && !self.no_place.iter().any(|x| x.0 == b::STONEMINE) {
+            let at = [b::IRONMINE, b::COALMINE].iter().find_map(|t| Self::mean_pos(pa, *t)).unwrap_or(pa.base);
+            self.wanted = Some((b::STONEMINE, self.request(Goal::Near { btype: b::STONEMINE, at })));
+            return;
+        }
         let Some(steer) = &pa.steer else { return };
         if pa.census.sites() + self.unplaced() >= most_sites(g, pa) {
             return;
@@ -403,6 +410,8 @@ impl EcoAi {
             furthest(t).into_iter().collect()
         } else if let Some(id) = missing.clone().find_map(|f| furthest(f.0)) {
             vec![id]
+        } else if let Some(id) = furthest(b::STONEMINE).filter(|_| pa.census.stock(good::STONE) < SCARCE) {
+            vec![id]
         } else {
             let wants = pa.steer.iter().flat_map(|s| &s.wants);
             let want = wants.filter(|w| pa.census.built(w.0) < usize::from(w.1)).find_map(|w| furthest(w.0));
@@ -439,7 +448,7 @@ impl EcoAi {
 
     /// It brings what all the other sites wait for: their number does not matter.
     pub(super) fn is_urgent(pa: &PlayerAi, btype: u16) -> bool {
-        btype == b::STONECUTTER && pa.census.stock(good::STONE) < SCARCE && pa.census.count(btype) == 0
+        matches!(btype, b::STONECUTTER | b::STONEMINE) && pa.census.stock(good::STONE) < SCARCE && pa.census.count(btype) == 0
     }
 
     /// All material of a site is there: whoever finishes it takes nothing from others, and its

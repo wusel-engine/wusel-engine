@@ -1,6 +1,6 @@
 //! What a side has: `census <map> <ticks>` counts the first one's people and buildings at the end,
 //! `census <map> <ticks> <every> [level]` tells what every side has, every so many ticks: people
-//! by type | buildings | goods | sites. `level` is that of the map's computer players.
+//! by type | buildings | goods | sites | goods made until then. `level` is that of the map's computer players.
 use std::collections::BTreeMap;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
@@ -38,7 +38,8 @@ fn main() -> anyhow::Result<()> {
         if every.is_some_and(|n| t == 1 || t % n.max(1) == 0) {
             for p in sides.clone() {
                 let lists = count(&g, p).map(|l| l.iter().map(|(k, n)| format!("{k}:{n}")).collect::<Vec<_>>().join(" "));
-                println!("t {t} p{p} {}", lists.join(" | "));
+                let made = g.players[usize::from(p) - 1].produced.iter().enumerate().filter(|(_, n)| **n > 0);
+                println!("t {t} p{p} {} | {}", lists.join(" | "), made.map(|(k, n)| format!("{k}:{n}")).collect::<Vec<_>>().join(" "));
             }
         }
     }
