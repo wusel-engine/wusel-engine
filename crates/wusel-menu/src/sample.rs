@@ -548,6 +548,45 @@ pub fn empty() -> World {
     }
 }
 
+/// What people can find on the page about the games (kind `files`) as the first page of all, for
+/// [`first`]: on a phone before and after the app may see the files, at a desk with and without a
+/// window for folders, with a game that lacks something, while Widelands is loading, when that did
+/// not work, and with games that are here.
+pub const FIRST: [&str; 8] = ["phone", "allowed", "desk", "typing", "broken", "loading", "failed", "found"];
+
+/// One of [`FIRST`].
+pub fn first(name: &str) -> World {
+    let hands = !["desk", "typing", "failed"].contains(&name);
+    let can = Can { phone: hands, folders: name != "typing", people: if hands { 1 } else { 4 }, ..Can::default() };
+    let game = |tag: &str, folder: &str, problem: Option<&str>| GameFiles {
+        tag: tag.into(),
+        edition: "History Edition".into(),
+        folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
+        problem: problem.map(String::from),
+    };
+    let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
+    let state = match name {
+        "loading" => OfferState::Loading(0.42),
+        "failed" => OfferState::Failed("There is no connection.".into()),
+        _ => OfferState::Away,
+    };
+    let library = offers().into_iter().filter(|o| o.kind == OfferKind::Data).map(|o| Offer { state: state.clone(), ..o });
+    World {
+        can,
+        first: true,
+        no_access: name == "phone",
+        games: match name {
+            "broken" => vec![game("s4", "Settlers 4", Some(why))],
+            "found" => vec![game("s3", "S3", None), game("s4", "S4", None)],
+            _ => Vec::new(),
+        },
+        library: library.collect(),
+        library_state: Net::Ready,
+        welcome: vec!["updates".into(), "crashes".into()],
+        ..empty()
+    }
+}
+
 /// The match on a made-up map, as a client makes it from the map's file.
 pub fn setup(map: &MapEntry) -> Setup {
     let names = map.game.tribes();

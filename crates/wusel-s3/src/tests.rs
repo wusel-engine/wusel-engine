@@ -19,6 +19,7 @@ use crate::state::{LoadError, Options, State, World};
 use wusel_stats::Changes;
 
 mod goals;
+mod adopted;
 mod looks;
 mod magic;
 mod mono;
@@ -324,7 +325,7 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
 fn land_changes_hands() {
     let mut s = village();
     let (home, count) = s.with(|w| (w.partition_at(at(50, 50)), w.partition(w.partition_at(at(50, 50))).unwrap().tiles)).unwrap();
-    assert_eq!(count, 3505, "the original has 3500");
+    assert_eq!(count, 3500);
     s.with(|w| {
         people(w, 0, MovableKind::Bearer, 1, at(80, 60));
         people(w, 1, MovableKind::Bearer, 3, at(100, 60));
@@ -672,8 +673,9 @@ fn varied_land_with(seed: u64, numbers: &Changes, options: Options) -> State {
         if i % 5 == 0 { land.put_stone(p, 6) } else { land.put_tree(p) };
     }
     // all pairs of peoples come up
-    let people = |n: u64| People::ALL[(n % 4) as usize];
-    let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / 4), 1)];
+    let peoples = People::COUNT as u64;
+    let people = |n: u64| People::ALL[(n % peoples) as usize];
+    let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / peoples), 1)];
     let mut s = State::new(land, players, options, seed);
     s.set_numbers(numbers);
     s.with(|w| {
@@ -738,6 +740,13 @@ fn in_the_lake(rng: &mut crate::rng::Rng) -> Pos {
     at(rng.range(110, 139), rng.range(20, 49))
 }
 
+/// One of those that the people of the player has.
+fn any_house(s: &State, player: u8, rng: &mut crate::rng::Rng) -> BuildingKind {
+    let people = s.players[player as usize].people;
+    let own: Vec<_> = BuildingKind::ALL.iter().filter(|&&k| crate::data::building(people, k).is_some()).collect();
+    *own[rng.below(own.len() as u32) as usize]
+}
+
 fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     fn any<T: Copy>(rng: &mut crate::rng::Rng, list: &[T]) -> T {
         list[rng.below(list.len() as u32) as usize]
@@ -790,7 +799,7 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
         59 => Command::Unload { ferries: s.movables.ids() },
         60 => Command::SetRecruiting { automatic: rng.chance(2, 3) },
         61 => Command::OrderSoldiers { arm: any(rng, &[Arm::Swordsman, Arm::Pikeman, Arm::Bowman]), count: rng.below(12) as u8 },
-        0..12 => Command::Build { kind: any(rng, BuildingKind::ALL), at },
+        0..12 => Command::Build { kind: any_house(s, player, rng), at },
         12 => Command::DestroyBuilding { building },
         13..16 => {
             Command::SetPriority { building, priority: any(rng, &[Priority::Stopped, Priority::Low, Priority::High]) }
@@ -916,7 +925,7 @@ fn turmoil(s: &mut State, seed: u64, seconds: u32) -> Option<war::Report> {
         let player = i % 2;
         let around = s.players[player as usize].start;
         let p = around.plus((rng.range(-30, 30), rng.range(-30, 30)));
-        let kind = BuildingKind::ALL[rng.below(BuildingKind::ALL.len() as u32) as usize];
+        let kind = any_house(s, player, &mut rng);
         s.with(|w| {
             if !kind.is_military() && w.can_build(player, kind, p) {
                 w.add_building(player, kind, p, true);

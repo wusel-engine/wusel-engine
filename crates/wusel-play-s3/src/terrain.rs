@@ -13,8 +13,21 @@ use wusel_s3::ground::Ground;
 use wusel_s3::kinds::Landscape;
 use wusel_s3::land::S3Ground;
 use wusel_s3::state::State;
-use wusel_view_s3::grid::Visible;
+use wusel_view_s3::grid::{self, Rows, Visible};
 use wusel_view_s3::scene::NOBODY;
+
+/// In a match with another game, on its land.
+#[derive(Clone, Debug, Default)]
+pub struct Among {
+    /// Heights of all points as that game counts them, and land pixels for one
+    /// step of these.
+    pub heights: Vec<u8>,
+    pub step: f32,
+    pub rows: Rows,
+    /// What can be seen of each point, as in a scene's land, if it is the other
+    /// game's fog that counts.
+    pub seen: Option<Vec<u8>>,
+}
 
 /// Looks, one for each game frame unless it goes faster, until everything was
 /// compared.
@@ -36,6 +49,11 @@ pub struct Terrain {
     /// Where the comparison goes on.
     next: usize,
     names: Vec<Shown>,
+    /// The heights if they are not those of the rules, see [`Among`].
+    given: Option<Vec<u8>>,
+    /// Land pixels for a step of the heights.
+    pub step: f32,
+    pub rows: Rows,
 }
 
 /// The columns of a view in a row, within the map.
@@ -62,6 +80,10 @@ pub fn rows_now(view: &Visible, height: usize, look: u32) -> impl Iterator<Item 
 
 impl Terrain {
     pub fn new(state: &State) -> Self {
+        Self::of(state, None)
+    }
+
+    pub fn of(state: &State, among: Option<&Among>) -> Self {
         let (width, height) = state.size();
         let (width, height) = (width.max(0) as usize, height.max(0) as usize);
         let mut terrain = Self {
@@ -75,9 +97,19 @@ impl Terrain {
             highest: 0,
             next: 0,
             names: Landscape::ALL.iter().map(|&l| names::landscape(l)).collect(),
+            given: among.map(|a| a.heights.clone()).filter(|h| h.len() == width * height),
+            step: among.map_or(grid::HEIGHT_STEP, |a| a.step),
+            rows: among.map_or(Rows::default(), |a| a.rows),
         };
         terrain.look_everywhere(state);
         terrain
+    }
+
+    /// The other game's land has changed: it is found like everything else.
+    pub fn set_heights(&mut self, heights: &[u8]) {
+        if let Some(given) = self.given.as_mut().filter(|g| g.len() == heights.len()) {
+            given.copy_from_slice(heights);
+        }
     }
 
     pub fn highest(&self) -> u8 {
@@ -125,7 +157,7 @@ impl Terrain {
         let mut changed = false;
         for x in columns {
             let (i, p) = (y * self.width + x, Pos::new(x as i32, y as i32));
-            let height = land.height(p);
+            let height = self.given.as_ref().map_or_else(|| land.height(p), |g| g[i]);
             let landscape = self.names[land.landscape(p).index()];
             let owner = land.owner(p).unwrap_or(NOBODY);
             if self.heights[i] != height || self.landscape[i] != landscape || self.owner[i] != owner {

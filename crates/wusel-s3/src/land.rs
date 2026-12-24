@@ -54,9 +54,22 @@ pub(crate) const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
 pub(crate) const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
 pub(crate) const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
 pub(crate) const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
+pub(crate) const AGAVE: Growth = Growth { grow: 600, ripe: 240, dead: 120 };
+pub(crate) const SUNFLOWER: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
 const STONE_REST: u32 = 400;
-pub(crate) const HIVE_EMPTY: (i32, i32) = (90, 180);
-const HIVE_FILLING: (i32, i32) = (110, 180);
+
+// Measured in the original, nine huts with one to nineteen trees for an hour: a
+// hive is empty at first, then bees fly around it, then it is full, and each of
+// these ends by chance, the sooner the more trees stand around.
+/// So often it is seen whether the next stage begins.
+const HIVE_TRY: u32 = 6000;
+/// Every full-grown tree around is one chance in so many.
+const HIVE_CHANCES: u32 = 270;
+/// How far from the hive's own tree the others count, and how far the hives are
+/// from each other.
+const HIVE_REACH: i32 = 6;
+/// What it comes to with ten trees: milliseconds until a hive is full.
+pub(crate) const HIVE_TIME: u32 = 2 * HIVE_TRY * HIVE_CHANCES / 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NatureKind {
@@ -73,6 +86,8 @@ pub enum NatureKind {
     Decoration(u8),
     Waves,
     BurningTree,
+    Agave,
+    Sunflower,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -99,9 +114,25 @@ pub struct Nature {
 
 /// So many of the first kinds of trees are planted, see [`Nature::left`].
 const PLANTED_KINDS: u32 = 10;
+/// On which side of a hive its tree stands.
+const HIVE_TREE: Dir = Dir::NorthEast;
+
+/// What stands in two games of a match alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shared {
+    Nothing,
+    Tree { grown: bool },
+    /// Pieces left, up to 12.
+    Stone(u8),
+}
+
 const STONE_TILES: [(i32, i32); 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (0, 1), (1, 0), (1, 1)];
 
 impl Nature {
+    fn is_grown_tree(&self) -> bool {
+        self.kind == NatureKind::Tree && self.stage == Stage::Ripe
+    }
+
     /// How far the stage has gone, 0 to 1000, for drawing.
     pub fn progress(&self, now: u32) -> u32 {
         match self.duration {
@@ -129,6 +160,7 @@ impl Nature {
     fn is_small(&self) -> bool {
         match self.kind {
             NatureKind::Corn | NatureKind::Wine | NatureKind::StoneRest => true,
+            NatureKind::Agave | NatureKind::Sunflower => true,
             NatureKind::Decoration(_) => self.blocks().is_empty(),
             NatureKind::Tree => self.stage == Stage::Dead,
             _ => false,
@@ -250,6 +282,10 @@ impl S3Ground {
             && [self.trodden.len(), self.regions.len(), self.standing.len(), self.nature.tiles()] == [count; 4]
     }
 
+    pub(crate) fn owner_of(&self, tile: usize) -> Option<u8> {
+        self.owners.get(tile)?.checked_sub(1)
+    }
+
     /// Where heights, landscapes and owners have changed.
     pub fn changed(&self) -> &Rows {
         &self.news
@@ -290,6 +326,10 @@ impl S3Ground {
         if !nature.blocks().iter().all(room) {
             return None;
         }
+        Some(self.put_anyway(p, tile, nature))
+    }
+
+    fn put_anyway(&mut self, p: Pos, tile: usize, nature: Nature) -> Key {
         let key = self.nature.add(tile, nature);
         for &o in nature.blocks() {
             self.set_blocked(p.plus(o), true, true);
@@ -304,7 +344,7 @@ impl S3Ground {
             }
             _ => {}
         }
-        Some(key)
+        key
     }
 
     fn remove(&mut self, key: Key) {
@@ -313,6 +353,10 @@ impl S3Ground {
         for &o in nature.blocks() {
             // on the maps some stand so close that two block the same place
             let q = p.plus(o);
+            // (where another game has put them they may reach into the water)
+            if self.landscape(q).is_blocking() {
+                continue;
+            }
             if !rings(q, 0, 1).any(|r| self.has(r, |n| n.blocks().iter().any(|&o| r.plus(o) == q))) {
                 self.set_blocked(q, false, false);
             }
@@ -344,19 +388,20 @@ impl S3Ground {
         }
         let now = self.now;
         let Some(nature) = self.nature.get_mut(key) else { return };
+        if nature.kind == NatureKind::Hive {
+            return self.fill_hive(key);
+        }
         let ripe = match nature.kind {
             NatureKind::Corn => CORN.ripe,
             NatureKind::Wine => WINE.ripe,
             NatureKind::Rice => RICE.ripe,
+            NatureKind::Agave => AGAVE.ripe,
+            NatureKind::Sunflower => SUNFLOWER.ripe,
             _ => 0,
         };
         let (stage, duration) = match nature.stage {
-            Stage::Empty => {
-                // the time was planned together with this change
-                (Stage::Growing, nature.left as u32 * 1000)
-            }
             Stage::Growing => (Stage::Ripe, ripe * 1000),
-            Stage::Ripe if nature.kind != NatureKind::Hive => (Stage::Dead, 120_000),
+            Stage::Ripe => (Stage::Dead, 120_000),
             stage => (stage, nature.duration),
         };
         if stage != nature.stage {
@@ -425,16 +470,42 @@ impl S3Ground {
         true
     }
 
-    fn start_hive(&mut self, key: Key, time: u32) {
-        let empty = self.rng.range(HIVE_EMPTY.0, HIVE_EMPTY.1) as u32 * 10 * time;
-        let filling = self.rng.range(HIVE_FILLING.0, HIVE_FILLING.1) as u32;
+    /// Between two tries. Hives of older versions had other times there.
+    fn hive_period(hive: &Nature) -> u32 {
+        if (1..=10 * HIVE_TRY).contains(&hive.duration) { hive.duration } else { HIVE_TRY }
+    }
+
+    /// The bees begin again.
+    fn empty_hive(&mut self, key: Key) {
         let since = self.now;
-        if let Some(hive) = self.nature.get_mut(key) {
-            // a hive has no pieces; the field keeps the time of the next stage
-            *hive = Nature { stage: Stage::Empty, since, duration: empty, left: filling as u8, ..*hive };
+        let Some(hive) = self.nature.get_mut(key) else { return };
+        let duration = Self::hive_period(hive);
+        *hive = Nature { stage: Stage::Empty, since, duration, ..*hive };
+        self.plan(key, duration, Change::NextStage);
+    }
+
+    /// Perhaps the bees have found something.
+    fn fill_hive(&mut self, key: Key) {
+        let Some(&hive) = self.nature.get(key) else { return };
+        let next = match hive.stage {
+            Stage::Empty => Stage::Growing,
+            Stage::Growing => Stage::Ripe,
+            _ => return,
+        };
+        let Some(p) = self.nature.tile_of(key).map(|t| self.position(t)) else { return };
+        let around = Circle::new(p.step(HIVE_TREE), HIVE_REACH);
+        let trees = around.places().filter(|&p| self.has(p, Nature::is_grown_tree)).count() as u32;
+        let (duration, mut stage) = (Self::hive_period(&hive), hive.stage);
+        if self.rng.chance(trees, HIVE_CHANCES) {
+            stage = next;
+            let since = self.now;
+            if let Some(hive) = self.nature.get_mut(key) {
+                *hive = Nature { stage, since, duration, ..*hive };
+            }
         }
-        self.plan(key, empty, Change::NextStage);
-        self.plan(key, empty + filling * 1000, Change::NextStage);
+        if stage != Stage::Ripe {
+            self.plan(key, duration, Change::NextStage);
+        }
     }
 
     /// The closer a tree is to the fire, the more likely it burns, too.
@@ -466,15 +537,16 @@ impl S3Ground {
         slope.is_some_and(|d| !self.has(p.step(d), is_wine) && !self.has(p.step(d.opposite()), is_wine))
     }
 
+    /// Plants that stand alone on open ground.
+    fn field_fits(&self, p: Pos, kind: NatureKind, allowed: &[Landscape]) -> bool {
+        !rings(p, 0, 1).any(|n| self.has(n, |n| n.kind == kind)) && self.is_area_of(p, 1, allowed)
+    }
+
     fn hive_fits(&self, p: Pos) -> bool {
-        let is_hive = |n: &Nature| n.kind == NatureKind::Hive;
-        let is_tree = |n: &Nature| n.kind == NatureKind::Tree && n.stage == Stage::Ripe;
-        if self.has(p, is_hive) || !self.is_area_of(p, 1, &[Landscape::Grass]) {
-            return false;
-        }
-        // one hive per tree
-        let tree = p.neighbours().find(|&n| self.has(n, is_tree));
-        tree.is_some_and(|t| !t.neighbours().any(|n| self.has(n, is_hive)))
+        let is_near = |q: &Pos| Circle::square(p, *q) < HIVE_REACH * HIVE_REACH;
+        self.has(p.step(HIVE_TREE), Nature::is_grown_tree)
+            && self.is_area_of(p, 1, &[Landscape::Grass])
+            && !Circle::new(p, HIVE_REACH).places().filter(is_near).any(|q| self.has(q, |n| n.kind == NatureKind::Hive))
     }
 
     fn find_crop(&self, p: Pos, crop: Crop) -> Option<Key> {
@@ -485,8 +557,91 @@ impl S3Ground {
             Crop::Wine => NatureKind::Wine,
             Crop::Rice => NatureKind::Rice,
             Crop::Hive => NatureKind::Hive,
+            Crop::Agave => NatureKind::Agave,
+            Crop::Sunflower => NatureKind::Sunflower,
         };
         self.nature.find(self.index(p)?, |n| n.kind == kind && n.stage == Stage::Ripe)
+    }
+
+    // --- in a match with another game ---
+
+    /// What stands here and can stand in another game, too.
+    pub fn shared(&self, p: Pos) -> Shared {
+        let of = |n: &Nature| match (n.kind, n.stage) {
+            (NatureKind::Tree, Stage::Growing | Stage::Ripe) => Some(Shared::Tree { grown: n.stage == Stage::Ripe }),
+            (NatureKind::Stone, _) => Some(Shared::Stone(n.left)),
+            _ => None,
+        };
+        self.nature(p).find_map(of).unwrap_or(Shared::Nothing)
+    }
+
+    /// Makes it so, whatever stands close to it. A tree that is not wanted any more is felled.
+    pub fn set_shared(&mut self, p: Pos, wanted: Shared) {
+        let Some(tile) = self.index(p) else { return };
+        if let (Shared::Tree { grown: true }, Shared::Nothing) = (self.shared(p), wanted) {
+            self.harvest(p, Crop::Tree);
+            return;
+        }
+        while let Some(key) = self.nature.find(tile, |n| matches!(n.kind, NatureKind::Tree | NatureKind::Stone)) {
+            self.remove(key);
+        }
+        let (kind, stage, duration, left) = match wanted {
+            Shared::Nothing => return,
+            Shared::Tree { grown: true } => (NatureKind::Tree, Stage::Ripe, 0, 0),
+            Shared::Tree { grown: false } => (NatureKind::Tree, Stage::Growing, TREE.grow * 1000, 0),
+            Shared::Stone(left) => (NatureKind::Stone, Stage::Ripe, 0, left.min(MAX_STONES)),
+        };
+        let key = self.put_anyway(p, tile, Nature { kind, stage, since: self.now, duration, left });
+        if stage == Stage::Growing {
+            self.plan(key, duration, Change::NextStage);
+        }
+    }
+
+    /// Everything that grows or lies here is gone, and nothing is in the way.
+    pub(crate) fn make_room(&mut self, p: Pos) {
+        let Some(tile) = self.index(p) else { return };
+        while let Some(key) = self.nature.find(tile, |_| true) {
+            self.remove(key);
+        }
+        if !self.landscape(p).is_blocking() {
+            self.set_blocked(p, false, false);
+        }
+    }
+
+    /// Something of the other game stands here, or no longer does.
+    pub fn set_obstacle(&mut self, p: Pos, on: bool) {
+        if self.landscape(p).is_blocking() {
+            return;
+        }
+        // what stands around here keeps the place
+        let is_taken = |r: Pos| self.has(r, |n| n.blocks().iter().any(|&o| r.plus(o) == p));
+        if on || !rings(p, 0, 1).any(is_taken) {
+            self.set_blocked(p, on, on);
+        }
+    }
+
+    pub fn set_height(&mut self, p: Pos, height: u8) {
+        if let Some(i) = self.index(p)
+            && std::mem::replace(&mut self.heights[i], height) != height
+        {
+            self.is_new(i);
+        }
+    }
+
+    /// The ground is another one in the other game, which has rules of its own for what may lie
+    /// next to what.
+    pub fn replace_landscape(&mut self, p: Pos, to: Landscape) {
+        let Some(tile) = self.index(p) else { return };
+        let from = self.landscape(p);
+        if from == to {
+            return;
+        }
+        if to.is_blocking() || from.is_blocking() {
+            self.set_blocked(p, to.is_blocking(), to.is_blocking());
+        }
+        self.landscapes[tile] = to as u8;
+        self.is_new(tile);
+        self.change_passage(p, to.passage());
     }
 
     // --- islands and waters ---
@@ -750,6 +905,11 @@ impl Ground for S3Ground {
             Crop::Wine => self.wine_fits(p),
             Crop::Rice => self.landscape(p).is_moor() && !self.has(p, |n| n.kind == NatureKind::Rice),
             Crop::Hive => self.hive_fits(p),
+            // agaves grow in the desert, too
+            Crop::Agave => {
+                self.field_fits(p, NatureKind::Agave, &[Landscape::Grass, Landscape::Earth, Landscape::Desert])
+            }
+            Crop::Sunflower => self.field_fits(p, NatureKind::Sunflower, &[Landscape::Grass, Landscape::Earth]),
         }
     }
 
@@ -759,14 +919,17 @@ impl Ground for S3Ground {
             Crop::Corn => self.plant_growing(p, NatureKind::Corn, CORN, time),
             Crop::Wine => self.plant_growing(p, NatureKind::Wine, WINE, time),
             Crop::Rice => self.plant_growing(p, NatureKind::Rice, RICE, time),
+            Crop::Agave => self.plant_growing(p, NatureKind::Agave, AGAVE, time),
+            Crop::Sunflower => self.plant_growing(p, NatureKind::Sunflower, SUNFLOWER, time),
             Crop::Stone => {
                 let left = self.rng.range(1, MAX_STONES as i32) as u8;
                 self.put_stone(p, left)
             }
             Crop::Hive => {
-                let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration: 0, left: 0 };
+                let duration = (HIVE_TRY * time / 100).max(1);
+                let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration, left: 0 };
                 let key = self.put(p, hive);
-                key.inspect(|&key| self.start_hive(key, time)).is_some()
+                key.inspect(|&key| self.empty_hive(key)).is_some()
             }
         }
     }
@@ -783,8 +946,10 @@ impl Ground for S3Ground {
             Crop::Corn => CORN.dead,
             Crop::Wine => WINE.dead,
             Crop::Rice => RICE.dead,
+            Crop::Agave => AGAVE.dead,
+            Crop::Sunflower => SUNFLOWER.dead,
             Crop::Hive => {
-                self.start_hive(key, 100);
+                self.empty_hive(key);
                 return true;
             }
             Crop::Stone => {
@@ -952,13 +1117,71 @@ mod tests {
     fn hives_fill_again_and_again() {
         let mut land = meadow();
         land.put_tree(at(10, 10));
-        let p = at(11, 11);
+        let p = at(10, 11);
         assert!(land.can_plant(p, Crop::Hive) && !land.can_plant(at(20, 20), Crop::Hive));
         assert!(land.plant(p, Crop::Hive, 100));
-        assert!(!land.can_plant(at(10, 11), Crop::Hive), "one hive per tree");
+        // the next one is some way off
+        for (x, fits) in [(12, false), (15, false), (16, true)] {
+            assert!(land.put_tree(at(x, 10)));
+            assert_eq!(land.can_plant(at(x, 11), Crop::Hive), fits, "{x}");
+        }
         for _ in 0..3 {
             assert_eq!(stage(&land, p), Some(Stage::Empty));
-            run(&mut land, 361);
+            let mut stages = vec![Stage::Empty];
+            while stages.last() != Some(&Stage::Ripe) && land.now < 60 * 3_600_000 {
+                run(&mut land, 1);
+                let now = stage(&land, p).unwrap();
+                if stages.last() != Some(&now) {
+                    stages.push(now);
+                }
+            }
+            assert_eq!(stages, [Stage::Empty, Stage::Growing, Stage::Ripe]);
+            assert!(land.harvest(p, Crop::Hive));
+        }
+    }
+
+    /// As in the original: an hour with one tree, ten minutes with four, and
+    /// so on.
+    #[test]
+    fn hives_among_many_trees_are_full_sooner() {
+        let minutes = |trees: usize, time: u32| {
+            let mut land = S3Ground::new(40, 40, 3, |_| Tile::default());
+            let p = at(20, 20);
+            let places = [(0, 0), (2, 0), (4, 0), (-2, 0), (0, -2), (2, -2), (-2, -2), (0, -4), (-2, -4), (2, -4)];
+            for &by in &places[..trees] {
+                assert!(land.put_tree(p.step(HIVE_TREE).plus(by)));
+            }
+            assert!(land.plant(p, Crop::Hive, time));
+            let mut full = 0;
+            for _ in 0..200 * 60 {
+                run(&mut land, 10);
+                full += u32::from(land.harvest(p, Crop::Hive));
+            }
+            2000 / full
+        };
+        assert!((45..=65).contains(&minutes(1, 100)), "{}", minutes(1, 100));
+        assert!((11..=16).contains(&minutes(4, 100)), "{}", minutes(4, 100));
+        assert!((4..=7).contains(&minutes(10, 100)), "{}", minutes(10, 100));
+        assert!((9..=13).contains(&minutes(10, 200)), "{}", minutes(10, 200));
+    }
+
+    /// Hives of older versions have both changes planned already.
+    #[test]
+    fn hives_of_older_versions_go_on() {
+        let mut land = meadow();
+        land.put_tree(at(10, 10));
+        let p = at(11, 11);
+        let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration: 120_000, left: 150 };
+        let key = land.put(p, hive).unwrap();
+        land.plan(key, 120_000, Change::NextStage);
+        land.plan(key, 270_000, Change::NextStage);
+        for _ in 0..2 {
+            for _ in 0..1000 {
+                run(&mut land, 60);
+                if stage(&land, p) == Some(Stage::Ripe) {
+                    break;
+                }
+            }
             assert!(land.harvest(p, Crop::Hive));
         }
     }

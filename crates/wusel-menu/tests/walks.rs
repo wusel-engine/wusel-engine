@@ -68,6 +68,46 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
+/// as long as the option allows it.
+#[test]
+fn a_tribe_of_another_game() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut world = sample::full();
+    let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
+    let more = Opt { key: "more_tribes".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), value: 1, lobby: false, ..rule };
+    world.options.push(Opt { games: vec![GameId::S3], ..more });
+    world.preset = 2; // (Recommended)
+    let mut d = desk(world);
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S3 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let vikings = Tribe { game: GameId::S3, number: 4 };
+    let all = d.menu.world.setup.as_ref().unwrap().all_tribes(own);
+    let at = 1 + all.iter().position(|t| *t == vikings).expect("they are offered");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list is longer than its window)
+    d.ui.focus(0, format!("choice:{at}").as_str(), 0);
+    d.wait(0.6);
+    let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
+    assert!(d.reads("Vikings"), "{:?}", texts(&d));
+    d.click(&format!("choice:{at}"));
+    d.wait(0.4);
+    let place = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().clone();
+    assert_eq!((place(&d).tribe, place(&d).guise), (Some(vikings), None));
+    // (the Vikings of Settlers IV themselves can play here, too)
+    assert!(all.contains(&vikings.home()));
+    assert!(d.reads("III Vikings (IV)"), "{:?}", texts(&d));
+    d.click("begin");
+    assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
+}
+
 #[test]
 fn another_computer_player_and_its_tribes() {
     let mut d = desk(sample::full());
@@ -417,25 +457,105 @@ fn a_map_from_the_community() {
     assert_eq!(d.asked(|o| *o == Out::Web("https://maps.example/4".into())), 1);
 }
 
-/// The files of a free game: from the page of the files to the download.
+/// The files of a free game, loaded from the page about the games.
 #[test]
 fn a_free_game() {
     let mut d = desk(sample::full());
     d.show("files");
-    // choosing the row asks for a folder; that window was closed again
     d.say("folder:wl", What::Press);
-    assert_eq!(d.asked(|o| *o == Out::ChooseFolder("wl".into())), 1);
+    assert!(d.reads("GPL-2.0-or-later") && d.reads("Widelands Development Team") && d.reads("310.0 MB"));
     d.click("get");
-    assert_eq!(d.menu.page(), "library");
-    assert!(d.reads("GPL-2.0-or-later") && d.reads("Widelands Development Team"));
-    d.click("download");
+    assert_eq!(d.menu.page(), "files");
     assert_eq!(d.asked(|o| *o == Out::Download("wl/data".into())), 1);
-    d.push(1, B::East);
-    d.wait(0.3);
+    d.click("cancel");
+    assert_eq!(d.asked(|o| *o == Out::StopDownload("wl/data".into())), 1);
     d.say("folder:s1", What::Press);
     let page = d.menu.shown();
     let Some(Body::Items(act)) = page.part("act") else { panic!() };
-    assert!(act.items.iter().any(|i| &*i.name == "Ubisoft"));
+    assert!(act.items.iter().any(|i| i.name.contains("Ubisoft")));
+    // the first press shows a game, the second does what is suggested
+    assert_eq!(d.asked(|o| matches!(o, Out::ChooseFolder(_))), 0);
+    d.say("folder:s1", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ChooseFolder("s1".into())), 1);
+}
+
+/// As a client begins without any game.
+fn first_start(world: &str) -> Desk {
+    let phone = desk::screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
+    let mut d = Desk::new("paper", "en", phone, sample::first(world));
+    d.menu = Menu::new(sample::first(world), sample::say("en"));
+    d.ui.forget_below();
+    d.menu.open(&mut d.ui, "files");
+    d.ui.forget_below();
+    d.wait(1.0);
+    d
+}
+
+/// The first start on a phone: allow it, come back, and go on.
+#[test]
+fn the_first_start_on_a_phone() {
+    let mut d = first_start("phone");
+    assert!(d.reads("Widelands is free"));
+    assert!(d.menu.shown().back.is_none(), "nothing was before it");
+    // one press with a controller is enough
+    d.plug_pad(1);
+    d.frame();
+    d.push(1, B::Up);
+    d.push(1, B::South);
+    assert_eq!(d.asked(|o| *o == Out::AskAccess), 1);
+    // allowed, but nothing is there yet
+    d.menu.world.no_access = false;
+    d.menu.refresh(&mut d.ui);
+    d.click("choose");
+    assert_eq!(d.asked(|o| *o == Out::ChooseFolder(String::new())), 1);
+    // how the files get here
+    d.click("how");
+    assert!(d.ui.is_open("message") && d.reads("USB"));
+    d.click("answer:0");
+    d.menu.world.games = sample::first("found").games;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("The Settlers III, The Settlers IV"));
+    d.click("go-on");
+    assert_eq!(d.menu.page(), "welcome");
+    d.click("ok");
+    assert_eq!(d.menu.page(), "start");
+    assert!(d.menu.shown().back.is_none());
+}
+
+/// Somebody who only wants to look around gets to the menu without a game.
+#[test]
+fn a_first_start_without_a_game() {
+    let mut d = first_start("allowed");
+    d.click("go-on");
+    assert_eq!(d.menu.page(), "welcome");
+    // "back" on the first page leaves the program, after a question
+    let mut d = first_start("allowed");
+    d.plug_pad(1);
+    d.frame();
+    d.push(1, B::Up);
+    d.push(1, B::East);
+    d.wait(0.3);
+    assert!(d.ui.is_open("message"));
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Quit), 1);
+}
+
+/// A game that lacks something is what the page begins with; it does not count as here.
+#[test]
+fn a_game_that_lacks_something() {
+    let mut d = first_start("broken");
+    assert!(d.menu.world.have().is_empty());
+    assert!(d.reads("incomplete") && d.reads("S4_Main.exe"));
+    d.click("choose");
+    assert_eq!(d.asked(|o| *o == Out::ChooseFolder("s4".into())), 1);
+    // the system has no window for folders
+    d.menu.type_folder(&mut d.ui, "s4");
+    d.wait(0.3);
+    assert!(d.ui.is_open("message"));
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "message".into(), id: "text".into(), index: 0, what: What::Text("/games/s4".into()) });
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Folder { tag: "s4".into(), folder: "/games/s4".into() }), 1);
 }
 
 #[test]
@@ -615,6 +735,14 @@ fn every_text_is_there() {
             }
             found
         });
+        for state in sample::FIRST {
+            let mut d = Desk::new("night", language, screens()[2].1, sample::first(state));
+            d.menu = Menu::new(sample::first(state), say.clone());
+            d.menu.open(&mut d.ui, "files");
+            for name in ["folder:s1", "folder:wl", "folder:s4", "how"] {
+                d.say(name, What::Press);
+            }
+        }
         for world in [sample::full, sample::empty, sample::room_world] {
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {
                 let mut d = Desk::new("night", language, screens()[2].1, world());

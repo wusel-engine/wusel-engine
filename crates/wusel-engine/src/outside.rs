@@ -3,7 +3,7 @@
 //! What other programs do for us: the browser, the file manager, the
 //! clipboard.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Open a page in the browser. Many of the links come from lists other people
 /// make: nothing but pages of the web.
@@ -22,6 +22,31 @@ pub fn web(url: &str) -> bool {
 /// Show a folder in the file manager.
 pub fn folder(path: &Path) -> bool {
     path.is_dir() && !cfg!(target_os = "android") && open(path.as_ref())
+}
+
+/// Open the manual of The Settlers IV that came with the game.
+pub fn manual(game: &Path) -> bool {
+    !cfg!(target_os = "android") && find_manual(game, &crate::tr::language()).is_some_and(|p| open(p.as_ref()))
+}
+
+fn find_manual(game: &Path, language: &str) -> Option<PathBuf> {
+    // (the editions keep it in different folders)
+    let own: &[&str] = match language {
+        "de" => &["Handbuch"],
+        "fr" => &["Handbook/french"],
+        _ => &[],
+    };
+    own.iter().chain(&["Manual", "Handbook/english", "Handbuch"]).find_map(|folder| {
+        let files = std::fs::read_dir(game.join(folder)).ok()?;
+        let name = best_manual(files.flatten().filter_map(|f| f.file_name().into_string().ok()))?;
+        Some(game.join(folder).join(name))
+    })
+}
+
+/// The one for the whole game, not those of the add-ons.
+fn best_manual(names: impl Iterator<Item = String>) -> Option<String> {
+    let pages = names.filter(|n| n.to_lowercase().ends_with(".pdf"));
+    pages.min_by_key(|n| (!n.to_lowercase().contains("gold"), n.len(), n.clone()))
 }
 
 fn open(what: &std::ffi::OsStr) -> bool {
@@ -66,6 +91,10 @@ pub fn copy(text: &str) {
     *OWN.lock().unwrap_or_else(|e| e.into_inner()) = text.to_owned();
     #[cfg(not(target_os = "android"))]
     clipboard(|c| c.set_text(text));
+    #[cfg(target_os = "android")]
+    if !crate::android::copy(text) {
+        log::warn!("no clipboard: the text stays in the game");
+    }
 }
 
 pub fn paste() -> String {
@@ -73,11 +102,23 @@ pub fn paste() -> String {
     if let Some(t) = clipboard(|c| c.get_text()) {
         return t;
     }
+    #[cfg(target_os = "android")]
+    if let Some(t) = crate::android::paste() {
+        return t;
+    }
     OWN.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn manual_of_the_whole_game() {
+        let best = |names: &[&str]| super::best_manual(names.iter().map(|n| n.to_string()));
+        assert_eq!(best(&["Addon Manual.pdf", "Manual.pdf", "tips.html"]).as_deref(), Some("Manual.pdf"));
+        assert_eq!(best(&["Manual.pdf", "Gold Manual.pdf"]).as_deref(), Some("Gold Manual.pdf"));
+        assert_eq!(best(&["tips.html"]), None);
+    }
+
     #[test]
     fn only_pages_of_the_web() {
         for bad in ["file:///etc/passwd", "calc.exe", "javascript:alert(1)", "https://a.example/ --x", "http://a\n.example", ""] {

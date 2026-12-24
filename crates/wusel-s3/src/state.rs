@@ -11,7 +11,7 @@
 //!   [`State::step_on`], [`State::apply_on`], [`State::with_ground`].
 
 use crate::save_layout;
-use crate::arena::{Arena, BuildingId, PartitionId};
+use crate::arena::{Arena, BuildingId, MovableId, PartitionId};
 use crate::building::{Building, Part};
 use crate::command::{Command, CommandError};
 use crate::data;
@@ -61,10 +61,13 @@ pub struct Options {
     pub mono_military: bool,
     /// Everybody is quicker on trails.
     pub fast_trails: bool,
+    /// Everybody walks as in the first versions of these rules, a third faster
+    /// than in the original.
+    pub quick_steps: bool,
 }
 
 impl Options {
-    /// The usual numbers, whatever was chosen ([`crate::mono`]).
+    /// The usual numbers, whatever was chosen ([`crate::mono`]). The pace stays.
     pub fn without_bases(&mut self) {
         (self.mono_economy, self.mono_military, self.fast_trails) = (false, false, false);
     }
@@ -72,7 +75,7 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false }
     }
 }
 
@@ -115,6 +118,9 @@ pub struct State {
     // what follows from the rest or is of no importance for the game
     #[serde(skip)]
     pub(crate) notices: Vec<Notice>,
+    /// Changes when towers begin or cease to hold land, for the match.
+    #[serde(skip)]
+    pub(crate) guard_changes: u32,
     #[serde(skip)]
     pub(crate) finder: PathFinder,
     /// The building on every tile, its number + 1.
@@ -185,6 +191,7 @@ impl State {
             fights: Vec::new(),
             history: History::default(),
             notices: Vec::new(),
+            guard_changes: 0,
             finder: PathFinder::default(),
             sites: vec![0; tiles],
         }
@@ -197,6 +204,13 @@ impl State {
     /// The numbers of buildings and units this game is played with.
     pub fn numbers(&self) -> &Numbers {
         &self.numbers
+    }
+
+    /// The health somebody of this player begins with, in
+    /// [`HEALTH_UNIT`](crate::kinds::HEALTH_UNIT)s.
+    pub fn full_health(&self, player: u8, kind: MovableKind) -> i32 {
+        let people = self.players.get(player as usize).map_or(People::Roman, |p| p.people);
+        self.numbers.health(people, kind)
     }
 
     /// Changes the numbers. Only for a game that has not begun: before anybody
@@ -227,6 +241,10 @@ impl State {
     /// The land, if the state has its own.
     pub fn land(&self) -> Option<&S3Ground> {
         self.land.as_ref()
+    }
+
+    pub(crate) fn land_of_state(&mut self) -> Option<&mut S3Ground> {
+        self.land.as_mut()
     }
 
     /// Runs `f` with the rules on the state's own land. On a shared land
@@ -301,9 +319,23 @@ impl State {
             save_layout::upgrade(&mut state, from.format);
         }
         state.numbers = Numbers::new(&state.base, state.numbers.changes().clone());
+        if from.is_some() {
+            state.limit_health();
+        }
         state.check().map_err(|e| LoadError::Damaged(e.into()))?;
         state.with(|w| w.restore());
         Ok(state)
+    }
+
+    /// Nobody has more health than there is, as pikemen and thieves of older versions had. (Only
+    /// for their games: whoever changed sides may have more than the new people's soldiers.)
+    fn limit_health(&mut self) {
+        for id in self.movables.ids::<MovableId>() {
+            let Some(full) = self.movables.get(id).map(|m| self.full_health(m.player, m.kind)) else { continue };
+            if let Some(m) = self.movables.get_mut(id) {
+                m.health = m.health.min(full);
+            }
+        }
     }
 
     /// Completes a loaded game that uses a shared land.

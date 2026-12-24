@@ -191,7 +191,8 @@ fn choose_product(w: &mut World<'_>, id: MovableId) -> bool {
         let player = b.player;
         // (counted only if there is a limit)
         let limit = w.s.numbers.weapon_stock;
-        let lacks = Good::WEAPONS.map(|good| (good, limit == 0 || w.weapons_around(player, good) < limit));
+        let weapons = w.s.players.get(player as usize).map_or(Good::WEAPONS, |p| p.people.weapons());
+        let lacks = weapons.map(|good| (good, limit == 0 || w.weapons_around(player, good) < limit));
         let lacks = |weapon| lacks.iter().any(|&(good, lacks)| good == weapon && lacks);
         let partition = w.s.economy.partitions.get_mut(home);
         partition.and_then(|p| p.settings.production.next_weapon(&mut w.s.rng, lacks))

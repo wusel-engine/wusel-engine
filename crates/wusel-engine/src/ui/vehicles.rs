@@ -268,7 +268,7 @@ impl Ui {
 
     // ---- trade context (17) ----
 
-    pub(super) fn update_trade(&mut self, g: &Game, id: Id) {
+    pub(super) fn update_trade(&mut self, id: Id) {
         let c = 17;
         let Some(cont) = self.container(c).cloned() else {
             return;
@@ -303,11 +303,9 @@ impl Ui {
     pub(super) fn trade_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {
         match self.tname(k.tooltip) {
             "GUI_CT_TARGET_TT" => {
-                self.trade_pick = if self.trade_pick == Some(id) {
-                    None
-                } else {
-                    Some(id)
-                };
+                let on = self.trade_pick != Some(id);
+                self.leave_modes();
+                self.trade_pick = on.then_some(id);
             }
             "GUI_CT_TRADE_TT" => self.toggle_sidebar(53),
             "GUI_TRADESIDEBAR_TT" => self.toggle_sidebar(54),

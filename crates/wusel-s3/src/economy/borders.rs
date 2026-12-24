@@ -13,7 +13,8 @@
 use super::settings::Settings;
 use super::{NOBODY, Partition};
 use crate::arena::{Key, PartitionId};
-use crate::geo::{Circle, Pos};
+use crate::geo::{Land, Pos};
+use crate::guests::Foreign;
 use crate::kinds::{Good, Passage};
 use crate::notify::Notice;
 use crate::state::World;
@@ -33,8 +34,8 @@ pub struct Tower {
 }
 
 impl Tower {
-    fn area(&self) -> Circle {
-        Circle::land(self.at, self.radius)
+    fn area(&self) -> Land {
+        Land::new(self.at, self.radius)
     }
 }
 
@@ -100,7 +101,7 @@ impl World<'_> {
     /// of others were waiting for it.
     pub(crate) fn remove_tower(&mut self, at: Pos) {
         let Some(tower) = self.take_down(at) else { return };
-        let tiles: Vec<Pos> = tower.area().places().filter(|&p| self.g.inside(p)).collect();
+        let tiles: Vec<Pos> = tower.area().around().filter(|&p| self.g.inside(p)).collect();
         self.count_guards(&tiles);
         self.give_to_other_towers(&tower, tiles);
     }
@@ -111,7 +112,7 @@ impl World<'_> {
         let Some(tower) = self.take_down(at) else { return };
         let ground: BTreeSet<Pos> = tower.ground.iter().copied().collect();
         let around = |p: &Pos| self.g.inside(*p) && !ground.contains(p);
-        let tiles: Vec<Pos> = tower.area().places().filter(around).collect();
+        let tiles: Vec<Pos> = tower.area().around().filter(around).collect();
         self.count_guards(&tiles);
         self.give_to_other_towers(&tower, tiles);
         self.add_tower(player, at, tower.radius, tower.ground);
@@ -127,7 +128,7 @@ impl World<'_> {
         let is_free = |w: &Self, p: Pos| w.tile(p).is_some_and(|t| !w.s.economy.is_guarded(t));
         tiles.retain(|&p| is_free(self, p));
         let others = self.s.economy.towers.iter().filter(|t| t.player != tower.player);
-        let mut others: Vec<(u8, Circle)> = others.map(|t| (t.player, t.area())).collect();
+        let mut others: Vec<(u8, Land)> = others.map(|t| (t.player, t.area())).collect();
         others.sort_by_key(|(_, area)| area.center.square(tower.at));
         let mut all_taken = Vec::new();
         for (player, area) in others {
@@ -147,9 +148,83 @@ impl World<'_> {
         for &p in tiles {
             let Some(t) = self.tile(p) else { continue };
             let owner = self.owner(p);
+            if owner.is_none() && self.g.owner(p).is_some() {
+                continue; // (the other game says whether somebody holds it)
+            }
             let e = &mut self.s.economy;
             let guards = e.towers.iter().filter(|t| Some(t.player) == owner && t.area().contains(p)).count();
             e.guards[t] = guards.min(u8::MAX as usize) as u8;
+        }
+        self.s.guard_changes = self.s.guard_changes.wrapping_add(1);
+    }
+
+    // --- land of guests ---
+
+    /// Land of players of other games has changed hands. They take it from anybody, only the
+    /// ground of a tower stays with its owner. What is free or held by no tower any more goes to
+    /// towers of this game that reach it.
+    pub(crate) fn set_foreign_land(&mut self, changes: &[(Pos, Foreign)]) {
+        let mut lost: BTreeMap<PartitionId, Vec<usize>> = BTreeMap::new();
+        // (whose, by whom), how much, and one of the places
+        let mut losers: BTreeMap<(u8, u8), (u32, Pos)> = BTreeMap::new();
+        let (mut taken, mut open) = (Vec::new(), Vec::new());
+        let ground: BTreeSet<Pos> = self.s.economy.towers.iter().flat_map(|t| t.ground.iter().copied()).collect();
+        for &(p, Foreign { owner: to, held }) in changes {
+            let Some(t) = self.tile(p) else { continue };
+            let home = self.partition_at(p);
+            let owner = self.partition(home).and_then(|h| h.player);
+            match (to, owner) {
+                (Some(_), Some(_)) if ground.contains(&p) => continue,
+                (Some(to), _) => {
+                    if let Some(owner) = owner {
+                        lost.entry(home).or_default().push(t);
+                        losers.entry((owner, to)).or_insert((0, p)).0 += 1;
+                        self.relabel(t, p, NOBODY);
+                    }
+                    self.g.set_owner(p, Some(to));
+                    self.s.economy.guards[t] = held as u8;
+                    taken.push(p);
+                }
+                (None, Some(_)) => continue,
+                (None, None) => {
+                    self.g.set_owner(p, None);
+                    self.s.economy.guards[t] = 0;
+                }
+            }
+            if !held {
+                open.push(p);
+            }
+        }
+        for (home, tiles) in lost {
+            self.sweep(home);
+            self.split(home, &tiles);
+        }
+        self.s.border_changes = self.s.border_changes.wrapping_add(1);
+        for p in taken {
+            let stands = |id| self.s.buildings.get(id).is_some_and(|b| !self.s.is_guest(b.player));
+            if let Some(id) = self.building_at(p).filter(|&id| stands(id)) {
+                self.destroy_building(id, self.g.owner(p));
+            }
+        }
+        for ((loser, by), (tiles, at)) in losers {
+            self.notify(Notice::LandLost { player: loser, by, tiles, at });
+        }
+        if !open.is_empty() {
+            self.give_to_towers(open);
+        }
+    }
+
+    /// Land that nobody holds goes to the towers that reach it, the oldest first.
+    fn give_to_towers(&mut self, mut tiles: Vec<Pos>) {
+        let towers: Vec<(u8, Land)> = self.s.economy.towers.iter().map(|t| (t.player, t.area())).collect();
+        for (player, area) in towers {
+            let (reached, rest) = tiles.into_iter().partition(|&p| area.contains(p));
+            tiles = rest;
+            if !Vec::is_empty(&reached) {
+                let taken = self.take_tiles(player, &reached);
+                self.count_guards(&reached);
+                self.destroy_foreign_buildings(player, &taken);
+            }
         }
     }
 
@@ -196,9 +271,8 @@ impl World<'_> {
             if owner == Some(player) && (home != outside) == walkable {
                 continue; // already as it should be
             }
-            // land of a player of another game is not ours to take
-            let foreign = owner.is_none() && self.g.owner(p).is_some();
-            if owner != Some(player) && (foreign || self.s.economy.is_guarded(t)) {
+            // (land of a player of another game is guarded, too, where a tower holds it)
+            if owner != Some(player) && self.s.economy.is_guarded(t) {
                 continue;
             }
             lost.entry(home).or_default().push(t);
@@ -339,13 +413,13 @@ impl World<'_> {
         let player = old.player;
         for good in Good::droppable() {
             for priority in 0..2 {
-                old.offers[good.index()][priority].retain(|&key| {
+                old.offers[good.slot()][priority].retain(|&key| {
                     let Some(at) = self.s.economy.offers.get(key).map(|o| o.at) else { return false };
                     let to = self.partition_at(at);
                     if to != home {
                         self.s.economy.offers[key].home = to;
                         if let Some(to) = self.s.economy.partitions.get_mut(to) {
-                            to.offers[good.index()][priority].push(key);
+                            to.offers[good.slot()][priority].push(key);
                         }
                     }
                     to == home
@@ -354,7 +428,7 @@ impl World<'_> {
         }
         for good in Good::droppable() {
             let goes = |k: Key| self.s.economy.requests.get(k).is_none_or(|r| self.partition_at(r.at) != home);
-            for key in old.requests[good.index()].take(goes) {
+            for key in old.requests[good.slot()].take(goes) {
                 let Some(r) = self.s.economy.requests.get(key).copied() else { continue };
                 let to = self.partition_at(r.at);
                 let same = self.partition(to).is_some_and(|p| p.player == player);

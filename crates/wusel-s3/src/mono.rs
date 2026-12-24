@@ -12,17 +12,17 @@
 //! of carriers instead of 6, and they grow over after 3 to 5 minutes); only that nobody
 //! looks for them on the way.
 //!
-//! The lists have what differs, by the names of [`crate::numbers::stats`], and what
-//! belongs to it although it is the same now. What was measured in the original (land
-//! of towers, strength by gold, bees, promotions, dearer spells) is not in them: it is part
-//! of our rules.
+//! The lists have what differs, by the names of [`crate::numbers::stats`]. What was measured in
+//! the original (land of towers, strength by gold, bees, promotions, offerings, spells, shares,
+//! armour of pikemen) is part of our rules, and here only where it is another number there.
 //!
-//! How the units go together: a step takes 400 ms there and 450 ms here. The time of
+//! How the units go together: a step takes 400 ms there and 575 ms here. The time of
 //! a workshop there is only the work inside, without a rest, and here it is
 //! without the short things a worker does in a fixed time, so those are taken off. A
 //! door here loses half of what a hit is worth. A height there is 1.8 of ours.
 
 use crate::kinds::{Good, MovableKind};
+use crate::numbers;
 use crate::state::Options;
 use wusel_stats::Changes;
 
@@ -46,7 +46,7 @@ const ECONOMY: List = &[
     ("pigfarm.growth", 8000), ("pigfarm.pause", 100),
     ("toolsmith.time", 10_000), ("toolsmith.pause", 100),
     ("weaponsmith.time", 10_000), ("weaponsmith.pause", 100),
-    ("bow.share", 70), ("spear.share", 45), ("sword.share", 100), ("weapons.stock", 8),
+    ("bow.share", 70), ("spear.share", 45), ("weapons.stock", 8),
     // those who work outside
     ("lumberjack.time", 10_000), ("lumberjack.pause", 4000),
     ("stonecutter.time", 8000), ("stonecutter.pause", 4000),
@@ -65,14 +65,14 @@ const ECONOMY: List = &[
     ("mines.radius", 3), ("mines.full", 32),
     ("resources.ore", 47), ("resources.fish", 24),
     // who gets what
-    ("mill.share.grain", 100), ("pigfarm.share.grain", 75), ("brewery.share.grain", 75), ("donkeyfarm.share.grain", 25),
-    ("donkeyfarm.share.water", 35),
-    ("coalmine.share.bread", 100), ("ironmine.share.bread", 0), ("goldmine.share.bread", 0),
-    ("gemsmine.share.bread", 0), ("sulfurmine.share.bread", 10),
-    ("coalmine.share.meat", 0), ("ironmine.share.meat", 100), ("goldmine.share.meat", 0),
-    ("gemsmine.share.meat", 10),
-    ("coalmine.share.fish", 0), ("ironmine.share.fish", 0), ("goldmine.share.fish", 100),
-    ("gemsmine.share.fish", 100),
+    ("weaponsmith.share.coal", 100), ("toolsmith.share.coal", 100), ("distillery.share.coal", 100),
+    ("powdermaker.share.coal", 100), ("machinehall.share.coal", 100),
+    ("dockyard.share.iron", 100), ("machinehall.share.iron", 100),
+    ("charcoalburner.share.boards", 50), ("machinehall.share.stone", 100),
+    ("pigfarm.share.grain", 75), ("brewery.share.grain", 75), ("donkeyfarm.share.grain", 25),
+    ("brewery.share.water", 100), ("meadbrewery.share.water", 100), ("donkeyfarm.share.water", 35),
+    ("meadbrewery.share.honey", 100), ("sulfurmine.share.honey", 100),
+    ("sulfurmine.share.bread", 10), ("gemsmine.share.meat", 10), ("gemsmine.share.fish", 100),
     ("gold.stored", 1), ("gems.stored", 1), ("axe.stored", 1), ("pick.stored", 1), ("saw.stored", 1),
     ("hammer.stored", 1), ("blade.stored", 1), ("scythe.stored", 1), ("fishingrod.stored", 1),
     ("sword.stored", 1), ("bow.stored", 1), ("spear.stored", 1),
@@ -103,10 +103,11 @@ const ECONOMY: List = &[
 const MILITARY: List = &[
     ("swordsmanl1.health", 100), ("swordsmanl2.health", 130), ("swordsmanl3.health", 170),
     ("swordsmanl1.damage", 12), ("swordsmanl2.damage", 16), ("swordsmanl3.damage", 20),
+    ("swordsmanl1.attack.time", 1000), ("swordsmanl2.attack.time", 1000), ("swordsmanl3.attack.time", 1000),
     ("swordsmanl1.step", 364), ("swordsmanl2.step", 364), ("swordsmanl3.step", 364),
     ("pikemanl1.health", 130), ("pikemanl2.health", 169), ("pikemanl3.health", 221),
     ("pikemanl1.damage", 9), ("pikemanl2.damage", 12), ("pikemanl3.damage", 15),
-    ("pikemanl1.armour", 50), ("pikemanl2.armour", 50), ("pikemanl3.armour", 50),
+    ("pikemanl1.attack.time", 1000), ("pikemanl2.attack.time", 1000), ("pikemanl3.attack.time", 1000),
     ("pikemanl1.step", 381), ("pikemanl2.step", 381), ("pikemanl3.step", 381),
     ("bowmanl1.health", 80), ("bowmanl2.health", 104), ("bowmanl3.health", 136),
     ("bowmanl1.damage", 4), ("bowmanl2.damage", 5), ("bowmanl3.damage", 7),
@@ -126,7 +127,7 @@ const MILITARY: List = &[
     ("geologist.health", 40),
     ("thief.health", 40), ("thief.sight", 26), ("thief.radius", 5), ("thief.step", 400), ("thief.step.loaded", 200),
     ("pioneer.health", 40), ("pioneer.radius", 10), ("pioneer.time", 2000), ("pioneer.step", 400),
-    ("mage.health", 60), ("mage.range", 24), ("mage.time", 1500), ("mage.step", 400),
+    ("mage.health", 60), ("mage.time", 1500), ("mage.step", 400),
     // machines; what our halls have no place for is replaced by what they have
     ("catapult.cost.boards", 6), ("catapult.cost.stone", 6), ("catapult.cost.iron", 3), ("catapult.time", 45_000),
     ("ballista.cost.boards", 5), ("ballista.cost.iron", 6), ("ballista.cost.stone", 6), ("ballista.time", 51_000),
@@ -142,38 +143,7 @@ const MILITARY: List = &[
     ("catapult.hit.chance", 50), ("ballista.hit.chance", 75), ("cannon.hit.chance", 90), ("gong.hit.chance", 50),
     ("catapult.shot.step", 36), ("ballista.shot.step", 18), ("cannon.shot.step", 12), ("gong.shot.step", 0),
     // spells
-    ("defect.mana", 60), ("defect.radius", 7), ("defect.limit", 10),
-    ("cursemountain.mana", 20), ("cursemountain.radius", 8), ("cursemountain.rest", 50),
-    ("gilding.mana", 15), ("gilding.radius", 6), ("gilding.limit", 40),
-    ("gifts.mana", 10),
-    ("defeatism.mana", 15), ("defeatism.radius", 9), ("defeatism.limit", 25), ("defeatism.duration", 25_000),
-    ("defeatism.strength", 50),
-    ("greenthumb.mana", 8), ("greenthumb.radius", 8), ("greenthumb.duration", 180_000),
-    ("irrigate.mana", 4), ("irrigate.radius", 8),
-    ("romaneye.mana", 2), ("romaneye.radius", 32), ("romaneye.duration", 20_000),
-    ("cursebowman.mana", 15), ("cursebowman.radius", 7), ("cursebowman.limit", 10),
-    ("sendfoes.mana", 20), ("sendfoes.radius", 16), ("sendfoes.limit", 20),
-    ("increasemorale.mana", 25), ("increasemorale.radius", 9), ("increasemorale.limit", 25),
-    ("increasemorale.duration", 25_000), ("increasemorale.strength", 200),
-    ("burnforest.mana", 20), ("burnforest.radius", 6),
-    ("convertfood.mana", 10), ("convertfood.radius", 6), ("convertfood.limit", 40),
-    ("drainmoor.mana", 15), ("drainmoor.radius", 6),
-    ("desertification.mana", 20), ("desertification.radius", 8),
-    ("callhelp.mana", 10), ("callhelp.radius", 9), ("callhelp.limit", 20),
-    ("motivateswordsman.mana", 15), ("motivateswordsman.radius", 9), ("motivateswordsman.limit", 25),
-    ("motivateswordsman.duration", 25_000), ("motivateswordsman.strength", 133), ("motivateswordsman.attack.time", 50),
-    ("shield.mana", 20), ("shield.radius", 9), ("shield.limit", 25), ("shield.duration", 25_000), ("shield.damage.taken", 67),
-    ("meltstone.mana", 25), ("meltstone.radius", 6), ("meltstone.limit", 40),
-    ("summonfish.mana", 10), ("summonfish.radius", 8),
-    ("summonstone.mana", 12), ("summonstone.radius", 16),
-    ("meltsnow.mana", 10), ("meltsnow.radius", 8),
-    ("destroyarrows.mana", 20), ("destroyarrows.radius", 7), ("destroyarrows.limit", 25), ("destroyarrows.duration", 25_000),
-    ("callgoods.mana", 2), ("callgoods.radius", 6), ("callgoods.limit", 48),
-    ("removegold.mana", 10), ("removegold.radius", 8), ("removegold.limit", 40),
-    ("sendgoods.mana", 15), ("sendgoods.radius", 6), ("sendgoods.limit", 48),
-    ("freezefoes.mana", 15), ("freezefoes.radius", 8), ("freezefoes.limit", 25), ("freezefoes.duration", 15_000),
-    ("summonforest.mana", 10), ("summonforest.radius", 18),
-    ("amazoneye.mana", 30), ("amazoneye.duration", 20_000),
+    ("greenthumb.duration", 180_000),
 ];
 
 /// Of every machine.
@@ -181,6 +151,60 @@ const MILITARY: List = &[
 const MACHINES: List = &[
     ("health", 200), ("step", 667), ("damage", 25), ("damage.people", 0), ("damage.radius", 0), ("scatter", 0),
     ("range.min", 0), ("attack.time", 5000),
+];
+
+/// The tribes of The Settlers IV, which monoSettlers does not have: these numbers are ours, as far
+/// from theirs in our usual rules as those of the others are.
+#[rustfmt::skip]
+const ADOPTED_ECONOMY: List = &[
+    ("agavedistillery.time", 10_000), ("agavedistillery.pause", 100),
+    ("oilpress.time", 10_000), ("oilpress.pause", 100),
+    ("agavefarm.time", 4000), ("agavefarm.time.plant", 4000), ("agavefarm.pause", 4000),
+    ("sunflowerfarm.time", 4000), ("sunflowerfarm.time.plant", 4000), ("sunflowerfarm.pause", 4000),
+    ("growth.agaves", 330_000), ("growth.sunflowers", 300_000),
+    ("battleaxe.share", 45), ("blowgun.share", 45), ("backpackcatapult.share", 45), ("medicbag.share", 45),
+    ("battleaxe.stored", 1), ("blowgun.stored", 1), ("backpackcatapult.stored", 1), ("medicbag.stored", 1),
+];
+
+/// Their fighters, about as good as pikemen in a mixed army (`examples/duel.rs --mono 1`), and
+/// their machines. Thor's hammer hits rarely, but hard, and lives on mana.
+#[rustfmt::skip]
+const ADOPTED_MILITARY: List = &[
+    ("axewarriorl1.health", 175), ("axewarriorl2.health", 228), ("axewarriorl3.health", 290),
+    ("axewarriorl1.damage", 37), ("axewarriorl2.damage", 49), ("axewarriorl3.damage", 61),
+    ("axewarriorl1.attack.time", 1900), ("axewarriorl2.attack.time", 1900), ("axewarriorl3.attack.time", 1900),
+    ("axewarriorl1.step", 381), ("axewarriorl2.step", 381), ("axewarriorl3.step", 381),
+    ("blowgunnerl1.health", 122), ("blowgunnerl2.health", 155), ("blowgunnerl3.health", 195),
+    ("blowgunnerl1.armour", 25), ("blowgunnerl2.armour", 25), ("blowgunnerl3.armour", 25),
+    ("blowgunnerl1.damage", 6), ("blowgunnerl2.damage", 8), ("blowgunnerl3.damage", 10),
+    ("blowgunnerl1.attack.time", 1200), ("blowgunnerl2.attack.time", 1200), ("blowgunnerl3.attack.time", 1200),
+    ("blowgunnerl1.range.min", 5), ("blowgunnerl2.range.min", 5), ("blowgunnerl3.range.min", 5),
+    ("blowgunnerl1.step", 381), ("blowgunnerl2.step", 381), ("blowgunnerl3.step", 381),
+    ("backpackcatapultistl1.health", 110), ("backpackcatapultistl2.health", 143), ("backpackcatapultistl3.health", 187),
+    ("backpackcatapultistl1.damage", 12), ("backpackcatapultistl2.damage", 16), ("backpackcatapultistl3.damage", 20),
+    ("backpackcatapultistl1.attack.time", 2000), ("backpackcatapultistl2.attack.time", 2000),
+    ("backpackcatapultistl3.attack.time", 2000),
+    ("backpackcatapultistl1.range.min", 4), ("backpackcatapultistl2.range.min", 4), ("backpackcatapultistl3.range.min", 4),
+    ("backpackcatapultistl1.step", 427), ("backpackcatapultistl2.step", 427), ("backpackcatapultistl3.step", 427),
+    ("medicl1.health", 145), ("medicl2.health", 188), ("medicl3.health", 246),
+    ("medicl1.armour", 50), ("medicl2.armour", 50), ("medicl3.armour", 50),
+    ("medicl1.damage", 6), ("medicl2.damage", 8), ("medicl3.damage", 10),
+    ("medicl1.attack.time", 1000), ("medicl2.attack.time", 1000), ("medicl3.attack.time", 1000),
+    ("medicl1.step", 381), ("medicl2.step", 381), ("medicl3.step", 381),
+    ("thorshammer.cost.boards", 8), ("thorshammer.cost.iron", 6), ("thorshammer.cost.gold", 2), ("thorshammer.time", 54_000),
+    ("powderthrower.cost.boards", 8), ("powderthrower.cost.iron", 6), ("powderthrower.time", 51_000),
+    ("arrowthrower.cost.boards", 8), ("arrowthrower.cost.iron", 6), ("arrowthrower.time", 51_000),
+    ("stonethrower.cost.boards", 7), ("stonethrower.cost.iron", 3), ("stonethrower.cost.stone", 4), ("stonethrower.time", 45_000),
+    ("powderthrower.ammo.cost.gunpowder", 6), ("powderthrower.ammo.time", 27_000), ("powderthrower.ammo.output", 6),
+    ("powderthrower.load", 6),
+    ("arrowthrower.ammo.cost.wood", 3), ("arrowthrower.ammo.cost.coal", 3), ("arrowthrower.ammo.cost.sulfur", 3),
+    ("arrowthrower.ammo.time", 27_000), ("arrowthrower.ammo.output", 6), ("arrowthrower.load", 6),
+    ("stonethrower.ammo.cost.stone", 6), ("stonethrower.ammo.time", 18_000), ("stonethrower.ammo.output", 6),
+    ("stonethrower.load", 6),
+    ("thorshammer.range", 40), ("powderthrower.range", 44), ("arrowthrower.range", 45), ("stonethrower.range", 42),
+    ("thorshammer.hit.chance", 60), ("powderthrower.hit.chance", 75), ("arrowthrower.hit.chance", 75),
+    ("stonethrower.hit.chance", 50),
+    ("powderthrower.shot.step", 24), ("arrowthrower.shot.step", 18), ("stonethrower.shot.step", 36),
 ];
 
 /// The step of everybody who works on the own land, of donkeys and geologists.
@@ -191,27 +215,41 @@ const TRANSPORT: [Good; Good::DROPPABLE] = {
     use Good::*;
     [
         Plank, Stone, Trunk, Iron, Coal, IronOre, Pig, Crop, Flour, Meat, Fish, Bread, Water, Sword, Bow, Spear,
+        BattleAxe, Blowgun, BackpackCatapult, MedicBag,
         Blade, Hammer, GoldOre, Scythe, FishingRod, Saw, Pick, Axe, Gold, Keg, Gems, Wine, Mead, Honey, Rice,
-        Liquor, Sulfur, GunPowder,
+        Liquor, Sulfur, GunPowder, Agave, AgaveSpirit, Sunflower, SunflowerOil,
     ]
 };
 
 fn economy() -> Changes {
     let walks = |k: &MovableKind| k.needs_own_ground() || matches!(k, MovableKind::Donkey | MovableKind::Geologist);
     let kinds = MovableKind::ALL.iter().filter(|k| **k != MovableKind::WhiteflaggedDonkey && walks(k));
-    let steps = kinds.map(|&k| (format!("{}.step", crate::numbers::word(k.name())), STEP));
-    Changes(ECONOMY.iter().map(|&(name, value)| (name.to_owned(), value)).chain(steps).collect())
+    let steps = kinds.map(|&k| (format!("{}.step", numbers::word(k.name())), STEP));
+    let list = ECONOMY.iter().chain(ADOPTED_ECONOMY);
+    Changes(list.map(|&(name, value)| (name.to_owned(), value)).chain(steps).collect())
 }
 
 fn military() -> Changes {
-    let machines = ["catapult", "ballista", "cannon", "gong"];
+    let machines =
+        ["catapult", "ballista", "cannon", "gong", "thorshammer", "powderthrower", "arrowthrower", "stonethrower"];
     let of_machines = machines.into_iter().flat_map(|m| MACHINES.iter().map(move |&(field, value)| (format!("{m}.{field}"), value)));
-    Changes(MILITARY.iter().map(|&(name, value)| (name.to_owned(), value)).chain(of_machines).collect())
+    let list = MILITARY.iter().chain(ADOPTED_MILITARY);
+    Changes(list.map(|&(name, value)| (name.to_owned(), value)).chain(of_machines).collect())
 }
 
-/// What the options change: the base of a match. Nothing if both are off.
+/// Everybody as fast as in the first versions of these rules ([`Options::quick_steps`]).
+fn quick_steps() -> Changes {
+    let kinds = MovableKind::ALL.iter().filter(|k| **k != MovableKind::WhiteflaggedDonkey);
+    Changes(kinds.map(|&k| (format!("{}.step", numbers::word(k.name())), numbers::brisk_step(k))).collect())
+}
+
+/// What the options change: the base of a match. Nothing if all are off.
 pub fn base(options: &Options) -> Changes {
     let mut base = Changes::default();
+    // (first: who has a pace of his own in the other balancing keeps it)
+    if options.quick_steps {
+        base.0.extend(quick_steps().0);
+    }
     if options.mono_economy {
         base.0.extend(economy().0);
     }
@@ -227,4 +265,24 @@ pub fn base(options: &Options) -> Changes {
 /// The order in which goods are carried until the player changes it.
 pub(crate) fn transport(options: &Options) -> &'static [Good] {
     if options.mono_economy { &TRANSPORT } else { &Good::DEFAULT_PRIORITIES }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::numbers::stats;
+
+    /// What is the same in the original is part of our rules, so it is not in the lists, except
+    /// for a few numbers they have in common by chance.
+    #[test]
+    fn the_lists_have_only_what_differs() {
+        const BY_CHANCE: [&str; 9] = [
+            "farm.time", "winegrower.time.plant", "mines.other", "gold.stored", "swordsmanl3.damage", "bowmanl3.damage",
+            "tower.health", "cannon.cost.coal", "cannon.load",
+        ];
+        let usual = stats();
+        let differs = |name: &str, value: i32| usual.iter().any(|s| s.name == name && s.original != value);
+        let same: Vec<_> = ECONOMY.iter().chain(MILITARY).filter(|(name, value)| !differs(name, *value)).map(|l| l.0).collect();
+        assert_eq!(same, BY_CHANCE);
+    }
 }

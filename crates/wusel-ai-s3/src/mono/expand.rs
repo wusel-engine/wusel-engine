@@ -137,7 +137,7 @@ impl Mind {
         add(home.stones.len() < SOME_STONES, Need::Thing(Thing::Stone));
         add(home.trees.len() < FEW_TREES, Need::Thing(Thing::Tree));
         add(home.rivers.is_empty() || has_no_place(Waterworks), Need::Thing(Thing::River));
-        add(people == People::Asian && home.riches.moor < MOOR, Need::Moor);
+        add(people.drink_farm() == Some(RiceFarm) && home.riches.moor < MOOR, Need::Moor);
         let has_other = self.books.no_place.keys().any(|&k| !k.is_mine() && k != Tower && k != Hospital);
         add(has_other, Need::Grass);
         // gold when the list has come that far
@@ -248,13 +248,17 @@ impl Mind {
     fn shares(&mut self, s: &Scene) -> [u32; 3] {
         let outside = s.v.reader().idle_soldiers(s.v.me()).count();
         self.care.has_army = outside >= if self.care.has_army { 15 } else { 20 };
-        let [sword, spear] = [Arm::Swordsman, Arm::Pikeman].map(|arm| {
-            let kind = MovableKind::soldier(arm, s.v.own().mana.level(arm));
-            worth(s.v.numbers(), kind, s.v.numbers().person(kind).health)
+        let people = s.v.people();
+        let [sword, special, bow] = [Arm::Swordsman, Arm::Pikeman, Arm::Bowman].map(|arm| {
+            let kind = people.soldier(arm, s.v.own().mana.level(arm));
+            worth(s.v.numbers(), kind, s.v.numbers().health(people, kind))
         });
-        let old = super::tried(64);
+        // some peoples have one who shoots in the place of the pikemen
+        let shoots = people.soldier(Arm::Pikeman, 0).shoots();
         match self.care.has_army {
-            true if spear > sword || old => [150, 1000, 800],
+            _ if shoots && special > bow => [1000, 700, 150],
+            _ if shoots => [1000, 150, 700],
+            true if special > sword => [150, 1000, 800],
             true => [1000, 150, 800],
             false => [1000, 300, 700],
         }
@@ -264,7 +268,7 @@ impl Mind {
         let shares = self.shares(s);
         let Some(partition) = s.v.reader().partition(s.census.base) else { return };
         let now = &partition.settings.production;
-        for (good, share) in [Good::Sword, Good::Spear, Good::Bow].into_iter().zip(shares) {
+        for (good, share) in s.v.people().weapons().into_iter().zip(shares) {
             if now.weapon_shares.get(good) != share {
                 commands.push(Command::SetProductionShare { at: s.census.center, good, share });
             }

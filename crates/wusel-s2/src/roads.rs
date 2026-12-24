@@ -15,6 +15,8 @@ use crate::arena::ObjId;
 use crate::figures::carrier::{CarrierKind, CarrierState};
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
+use crate::pace::clock;
+use crate::settings::Pace;
 use crate::world::RoadLook;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +39,9 @@ pub struct Road {
     pub route: Vec<Dir>,
     /// A person (or a boat) and a donkey.
     pub carriers: [Option<ObjId>; 2],
+    /// How much goes over it, for the rules of the original game, and when it was reckoned.
+    traffic: u32,
+    traffic_at: u32,
 }
 
 impl Road {
@@ -64,7 +69,8 @@ impl State {
     pub(crate) fn new_road(&mut self, kind: RoadKind, ends: [ObjId; 2], route: Vec<Dir>) -> ObjId {
         let (first, last) = (route[0], route[route.len() - 1]);
         let pos = self.pos(ends[0]);
-        let id = self.add(pos, Kind::Road(Box::new(Road { kind, ends, route, carriers: [None; 2] })));
+        let road = Road { kind, ends, route, carriers: [None; 2], traffic: 0, traffic_at: self.events.now() };
+        let id = self.add(pos, Kind::Road(Box::new(road)));
         self.node_mut(ends[0]).routes[first as usize] = Some(id);
         self.node_mut(ends[1]).routes[last.opposite() as usize] = Some(id);
         id
@@ -259,6 +265,31 @@ impl State {
             if Some(carrier) != except {
                 self.carrier_remove_ware_job(carrier);
             }
+        }
+    }
+
+    /// A ware is carried over a road or a settler steps on it. In the original game a road
+    /// over which much goes gets a donkey.
+    pub(crate) fn road_is_used(&mut self, id: ObjId) {
+        /// So much for a donkey.
+        const BUSY: u32 = 100;
+        /// One is forgotten after this time.
+        const FORGETS: u32 = clock(500);
+        let now = self.events.now();
+        let road = self.road(id);
+        // (A door has no carrier.)
+        if road.kind != RoadKind::Normal
+            || road.len() < 2
+            || self.pace(self.node(road.ends[0]).player) == Pace::Roots
+        {
+            return;
+        }
+        let road = self.road_mut(id);
+        let forgotten = (now - road.traffic_at) / FORGETS;
+        road.traffic = road.traffic.saturating_sub(forgotten) + 1;
+        road.traffic_at += forgotten * FORGETS;
+        if road.traffic >= BUSY {
+            self.upgrade_road(id);
         }
     }
 

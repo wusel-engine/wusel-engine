@@ -98,7 +98,7 @@ impl Options {
     pub fn vanilla_plus() -> Self {
         Self {
             ui: wusel_ui_s3::Options::plus(),
-            zoom: (0.5, 3.0),
+            zoom: (0.125, 3.0),
             free_zoom: true,
             more_keys: true,
             button_hints: true,
@@ -110,7 +110,7 @@ impl Options {
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, zoom: (0.25, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

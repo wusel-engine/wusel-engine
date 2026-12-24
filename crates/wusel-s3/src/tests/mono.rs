@@ -23,6 +23,7 @@ const OFF: Options = Options {
     mono_economy: false,
     mono_military: false,
     fast_trails: false,
+    quick_steps: false,
 };
 
 fn with(list: &[(&str, i32)]) -> Changes {
@@ -63,6 +64,23 @@ fn a_base_is_allowed_and_arrives() {
     }
     let [economy, military, both] = [ECONOMY, MILITARY, BOTH].map(|o| mono::base(&o));
     assert_eq!(both.0.len(), economy.0.len() + military.0.len(), "a number is in both");
+}
+
+/// The old pace is one more base; who has a pace of his own in the other balancing keeps it.
+#[test]
+fn quick_steps_are_a_base() {
+    let quick = Options { quick_steps: true, ..OFF };
+    let step = |options: Options, kind| Numbers::new(&mono::base(&options), Changes::default()).person(kind).step;
+    use MovableKind::*;
+    let steps = |options| [Swordsman1, Pikeman3, Bowman2, Bearer, Mage].map(|kind| step(options, kind));
+    assert_eq!(steps(OFF), [450, 525, 575, 575, 700]);
+    assert_eq!(steps(quick), [337, 375, 450, 450, 525]);
+    assert_eq!(steps(Options { mono_economy: true, ..quick }), [337, 375, 450, 400, 525]);
+    assert_eq!(steps(Options { mono_military: true, ..quick }), [364, 381, 400, 450, 400]);
+    // missions keep the original's numbers, but whoever wants the old pace has it there, too
+    let mut mission = Options { quick_steps: true, ..BOTH };
+    mission.without_bases();
+    assert_eq!(steps(mission), steps(quick));
 }
 
 /// What people change lies on top, and a value that is usual without the base can be
@@ -335,7 +353,7 @@ fn buildings_keep_their_distance() {
 // --- war ---
 
 fn hit(strength: i32) -> Hit {
-    Hit { strength: strength * HEALTH_UNIT, player: 0, from: at(60, 60), by: None }
+    Hit { strength: strength * HEALTH_UNIT, magic: 100, player: 0, from: at(60, 60), by: None }
 }
 
 #[test]
@@ -345,12 +363,14 @@ fn armour_takes_part_of_a_hit() {
         s.with(|w| {
             let id = people(w, 1, MovableKind::Pikeman1, 1, at(62, 60))[0];
             let before = w.s.movables.get(id).unwrap().health;
-            w.hit_movable(id, hit(20));
+            w.hit_movable(id, hit(21));
             (before - w.s.movables.get(id).unwrap().health) / HEALTH_UNIT
         })
         .unwrap()
     };
-    assert_eq!((health(&[]), health(&[("pikemanl1.armour", 50)])), (20, 10));
+    // whole points, rounded down
+    let with = |percent| health(&[("pikemanl1.armour", percent)]);
+    assert_eq!((health(&[]), with(0), with(50), with(90)), (10, 21, 10, 2));
 }
 
 fn door(s: &State, id: BuildingId) -> i32 {

@@ -27,7 +27,7 @@ pub(super) fn workshop(typ: BuildingType, options: Options) -> (State, ObjId) {
 }
 
 fn usual_options(typ: BuildingType) -> (State, ObjId) {
-    workshop(typ, Options::default())
+    workshop(typ, roots())
 }
 
 /// The worker is there, as if he had just come through the door.
@@ -126,7 +126,7 @@ fn craftsmen_make_their_goods() {
         (B::Skinner, Good::Skins, 590),
     ];
     for (typ, product, frames) in made {
-        let (mut state, id) = workshop(typ, Options { wine: true, leather: true, ..Options::default() });
+        let (mut state, id) = workshop(typ, Options { wine: true, leather: true, ..roots() });
         supply_all(&mut state, id, 2);
         let worker = staff(&mut state, id);
         assert_eq!(round(state.fig(worker).job), frames, "{typ:?}");
@@ -214,7 +214,7 @@ fn productivity_is_the_mean_of_seven_periods() {
 #[test]
 fn the_armory_makes_swords_and_shields_by_turns() {
     for (half_cost, iron_left) in [(false, 2), (true, 4)] {
-        let (mut state, id) = workshop(BuildingType::Armory, Options { half_cost_weapons: half_cost, ..Options::default() });
+        let (mut state, id) = workshop(BuildingType::Armory, Options { half_cost_weapons: half_cost, ..roots() });
         state.players[0].nation = Nation::Vikings;
         supply_all(&mut state, id, 6);
         staff(&mut state, id);
@@ -224,7 +224,7 @@ fn the_armory_makes_swords_and_shields_by_turns() {
         assert_eq!(produced(&state, Good::ShieldRomans), 2);
     }
     // With the option a shield needs nothing more.
-    let (mut state, id) = workshop(BuildingType::Armory, Options { half_cost_weapons: true, ..Options::default() });
+    let (mut state, id) = workshop(BuildingType::Armory, Options { half_cost_weapons: true, ..roots() });
     supply_all(&mut state, id, 1);
     staff(&mut state, id);
     assert_eq!(next_ware(&mut state, id, 1200).1, Good::Sword);
@@ -235,7 +235,7 @@ fn the_armory_makes_swords_and_shields_by_turns() {
 
 #[test]
 fn tools_come_by_order_and_priority() {
-    let (mut state, id) = workshop(BuildingType::Metalworks, Options { tool_ordering: true, ..Options::default() });
+    let (mut state, id) = workshop(BuildingType::Metalworks, Options { tool_ordering: true, ..roots() });
     supply_all(&mut state, id, 6);
     let mut priorities = [0; TOOLS];
     priorities[Tool::Scythe as usize] = 3;
@@ -260,7 +260,7 @@ fn metalworks_without_wishes() {
     staff(&mut state, id);
     assert!(next_ware(&mut state, id, 1300).1.is_tool());
 
-    let (mut state, id) = workshop(BuildingType::Metalworks, Options { idle_metalworks: true, ..Options::default() });
+    let (mut state, id) = workshop(BuildingType::Metalworks, Options { idle_metalworks: true, ..roots() });
     order(&mut state, nothing).unwrap();
     supply_all(&mut state, id, 4);
     let worker = staff(&mut state, id);
@@ -295,7 +295,7 @@ fn donkeys_leave_the_stable() {
 
 #[test]
 fn the_temple_gives_what_was_chosen() {
-    let options = Options { wine: true, ..Options::default() };
+    let options = Options { wine: true, ..roots() };
     for (mode, good) in [
         (TempleMode::IronOre, Good::IronOre),
         (TempleMode::Coal, Good::Coal),
@@ -328,7 +328,7 @@ fn mine(behavior: MineBehavior, more: Options) -> (State, ObjId) {
 
 #[test]
 fn a_mine_digs_until_nothing_is_left() {
-    let (mut state, id) = mine(MineBehavior::Default, Options::default());
+    let (mut state, id) = mine(MineBehavior::Default, roots());
     let place = state.world.next(state.pos(id), Dir::W);
     supply(&mut state, id, Good::Fish, 2);
     supply(&mut state, id, Good::Bread, 3);
@@ -355,7 +355,7 @@ fn a_mine_digs_until_nothing_is_left() {
 #[test]
 fn mines_that_never_end() {
     for behavior in [MineBehavior::Inexhaustible, MineBehavior::WorksEverywhere, MineBehavior::SlowExhaustion] {
-        let options = Options { mine_fallback: MineFallback::LowerGrade, ..Options::default() };
+        let options = Options { mine_fallback: MineFallback::LowerGrade, ..roots() };
         let (mut state, id) = mine(behavior, options);
         if behavior == MineBehavior::WorksEverywhere {
             let place = state.world.next(state.pos(id), Dir::W);
@@ -384,7 +384,7 @@ fn mines_that_never_end() {
 #[test]
 fn wells_and_water() {
     for (water, buckets) in [(Water::Inexhaustible, 3), (Water::Exhaustible, 2)] {
-        let (mut state, id) = workshop(BuildingType::Well, Options { water, ..Options::default() });
+        let (mut state, id) = workshop(BuildingType::Well, Options { water, ..roots() });
         let p = state.pos(id);
         put_resource(&mut state, p, ResourceKind::Water, 2);
         staff(&mut state, id);
@@ -398,7 +398,7 @@ fn wells_and_water() {
 
 #[test]
 fn exhausted_buildings_can_come_down_by_themselves() {
-    let options = Options { water: Water::Exhaustible, demolish_exhausted: true, ..Options::default() };
+    let options = Options { water: Water::Exhaustible, demolish_exhausted: true, ..roots() };
     let (mut state, id) = workshop(BuildingType::Well, options);
     let p = state.pos(id);
     put_resource(&mut state, p, ResourceKind::Water, 1);
@@ -490,7 +490,7 @@ fn stonemasons_hew_the_rock_away() {
 #[test]
 fn fishers_and_their_luck() {
     for (endless, amount) in [(false, 3), (true, 3)] {
-        let (mut state, id) = workshop(BuildingType::Fishery, Options { endless_fish: endless, ..Options::default() });
+        let (mut state, id) = workshop(BuildingType::Fishery, Options { endless_fish: endless, ..roots() });
         let water = beside(&state, id, 3);
         put_resource(&mut state, water, ResourceKind::Fish, amount);
         let worker = staff(&mut state, id);
@@ -548,7 +548,7 @@ fn farmers_sow_and_reap() {
 
 #[test]
 fn vines_need_wood_and_water() {
-    let (mut state, id) = workshop(BuildingType::Vineyard, Options { wine: true, ..Options::default() });
+    let (mut state, id) = workshop(BuildingType::Vineyard, Options { wine: true, ..roots() });
     let worker = staff(&mut state, id);
     run(&mut state, 2000);
     assert_eq!(state.objects().filter(|(_, o)| matches!(o.kind, Kind::Field(_))).count(), 0);
@@ -562,7 +562,7 @@ fn vines_need_wood_and_water() {
 
 #[test]
 fn a_charburner_builds_a_pile() {
-    let (mut state, id) = workshop(BuildingType::Charburner, Options { charburner: true, ..Options::default() });
+    let (mut state, id) = workshop(BuildingType::Charburner, Options { charburner: true, ..roots() });
     supply_all(&mut state, id, 20);
     staff(&mut state, id);
     let state_of_pile = |s: &State, wanted: PileState| {
@@ -631,7 +631,7 @@ fn an_animal_is_free_again() {
 
 #[test]
 fn a_skinner_takes_what_hunters_leave() {
-    let options = Options { leather: true, ..Options::default() };
+    let options = Options { leather: true, ..roots() };
     let (mut state, id) = workshop(BuildingType::Skinner, options);
     let worker = staff(&mut state, id);
     let p = beside(&state, id, 2);
@@ -655,7 +655,7 @@ fn a_skinner_takes_what_hunters_leave() {
 /// The house goes at any moment of the work: nothing stays reserved, nobody is forgotten.
 fn burns_at_any_time(trades: &[BuildingType]) {
     use BuildingType as B;
-    let options = Options { wine: true, leather: true, charburner: true, ..Options::default() };
+    let options = Options { wine: true, leather: true, charburner: true, ..roots() };
     for &typ in trades {
         for moment in (0..1500).step_by(37) {
             let (mut state, id) = workshop(typ, options.clone());
@@ -734,7 +734,7 @@ fn signs(state: &State) -> Vec<(Pt, Resource)> {
 
 #[test]
 fn geologists_put_up_signs() {
-    let (mut state, flag, home) = outpost(Job::Geologist, Options::default());
+    let (mut state, flag, home) = outpost(Job::Geologist, roots());
     let size = state.world.size();
     for p in std::iter::once(flag).chain(size.around(flag, 12)) {
         let kind = if p.x >= flag.x { ResourceKind::Coal } else { ResourceKind::Fish };
@@ -777,7 +777,7 @@ fn geologists_put_up_signs() {
 #[test]
 fn a_geologist_loses_his_flag_at_any_time() {
     for moment in (100..2500).step_by(83) {
-        let (mut state, flag, _) = outpost(Job::Geologist, Options::default());
+        let (mut state, flag, _) = outpost(Job::Geologist, roots());
         order(&mut state, Command::CallSpecialist { flag, job: Job::Geologist }).unwrap();
         for _ in 0..moment {
             state.step();
@@ -790,7 +790,7 @@ fn a_geologist_loses_his_flag_at_any_time() {
 
 #[test]
 fn scouts_see_new_land() {
-    let (mut state, flag, home) = outpost(Job::Scout, Options::default());
+    let (mut state, flag, home) = outpost(Job::Scout, roots());
     let seen = |s: &State| s.world.size().points().filter(|&p| *s.fog_with_allies(p, 0) != Fog::Unseen).count();
     let before = seen(&state);
     order(&mut state, Command::CallSpecialist { flag, job: Job::Scout }).unwrap();
@@ -836,7 +836,7 @@ fn work_can_be_stopped() {
 // Changed numbers
 
 fn set_numbers(state: &mut State, list: &[(&str, i32)]) {
-    let known = crate::numbers::stats();
+    let known = crate::numbers::stats(crate::settings::Pace::Roots);
     for (name, value) in list {
         assert!(known.iter().any(|s| s.name == *name && (s.min..=s.max).contains(value)), "{name} = {value}");
     }

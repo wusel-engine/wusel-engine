@@ -3,13 +3,14 @@
 //!
 //! The game data is the player's own install, copied to the device. Looked for
 //! in the app's own external folder (`Android/data/<package>/files/S4`, needs no
-//! permission) and in a few shared-storage folders (need "all files access").
+//! permission) and in a few shared-storage folders (need "all files access"),
+//! or where the player says (the system's window for folders).
 //! The other games: folders `S1`, `S2` and `S3` in the same places.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use winit::platform::android::EventLoopBuilderExtAndroid;
 use winit::platform::android::activity::AndroidApp;
-use wusel_match::{GameId, files};
+use wusel_match::{GameId, files, folders};
 
 /// Where the game data may be (first match wins).
 pub fn data_candidates() -> Vec<PathBuf> {
@@ -19,7 +20,7 @@ pub fn data_candidates() -> Vec<PathBuf> {
         v.push(ext.clone());
     }
     for d in ["WuselEngine", "Wusel Engine", "S4", "Download/S4", "Download/WuselEngine", "Settlers4"] {
-        v.push(Path::new("/storage/emulated/0").join(d));
+        v.push(storage().join(d));
     }
     v.extend(crate::platform::get().data_folders());
     v
@@ -27,7 +28,7 @@ pub fn data_candidates() -> Vec<PathBuf> {
 
 /// Folders that may hold any of the games, or one folder for each.
 fn games_folders() -> Vec<PathBuf> {
-    let shared = Path::new("/storage/emulated/0");
+    let shared = storage();
     let mut v: Vec<PathBuf> = std::env::var_os("WUSEL_EXTERNAL").map(PathBuf::from).into_iter().collect();
     v.extend(["WuselEngine", "Wusel Engine", "Download/WuselEngine"].map(|d| shared.join(d)));
     let own = ["S1", "S2", "S3", "Settlers1", "Settlers2", "Settlers3"];
@@ -37,16 +38,14 @@ fn games_folders() -> Vec<PathBuf> {
     v
 }
 
-fn looks_like_install(p: &Path) -> bool {
-    // (the folders of Settlers III have the same names)
-    GameId::S4.is_in(p)
-}
-
-/// Point `WUSEL_DATA` at the first folder that holds the game; false if none.
-/// A folder that also holds `S4_Main.exe` wins over one without it.
+/// Look for the games in all these places, and use the first folder that holds
+/// Settlers IV; false if none. A folder that also holds `S4_Main.exe` wins
+/// over one without it.
 pub fn locate_data() -> bool {
-    files::add_folders(games_folders());
-    let found: Vec<PathBuf> = data_candidates().into_iter().filter(|p| looks_like_install(p)).collect();
+    let places = games_folders();
+    files::add_folders(places.clone());
+    let inside = places.iter().flat_map(|p| folders::games_in(p)).filter(|(g, _)| *g == GameId::S4).map(|(_, p)| p);
+    let found: Vec<PathBuf> = data_candidates().into_iter().filter(|p| GameId::S4.is_in(p)).chain(inside).collect();
     let best = found
         .iter()
         .find(|p| wusel_formats::install::exe_path(p).is_some())
@@ -55,9 +54,7 @@ pub fn locate_data() -> bool {
     match best {
         Some(p) => {
             log::info!("game data: {}", p.display());
-            // SAFETY: called on the main thread before game threads read it
-            // (audio/network threads only start after the data was found).
-            unsafe { std::env::set_var("WUSEL_DATA", &p) };
+            files::choose(GameId::S4, p);
             true
         }
         None => false,
@@ -68,7 +65,7 @@ pub fn locate_data() -> bool {
 /// reads the names of its texts and buttons from the executable, so without
 /// it tabs, build buttons and many texts do not work.
 pub fn exe_missing() -> Option<PathBuf> {
-    let d = PathBuf::from(std::env::var_os("WUSEL_DATA")?);
+    let d = files::folder(GameId::S4)?;
     wusel_formats::install::exe_path(&d).is_none().then_some(d)
 }
 
@@ -301,35 +298,6 @@ pub fn restart() {
     quit();
 }
 
-/// Open the system page where the player allows "All files access" for us
-/// (to read game data outside Android/data, e.g. Download/S4).
-pub fn open_all_files_settings() {
-    with_activity(|env, activity| {
-        let action = env.new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION")?;
-        let uri_s = env.new_string(format!("package:{}", package()))?;
-        let uri = env
-            .call_static_method(
-                jni::jni_str!("android/net/Uri"),
-                jni::jni_str!("parse"),
-                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
-                &[JValue::Object(&uri_s)],
-            )?
-            .l()?;
-        let intent = env.new_object(
-            jni::jni_str!("android/content/Intent"),
-            jni::jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
-            &[JValue::Object(&action), JValue::Object(&uri)],
-        )?;
-        env.call_method(
-            activity,
-            jni::jni_str!("startActivity"),
-            jni::jni_sig!("(Landroid/content/Intent;)V"),
-            &[JValue::Object(&intent)],
-        )?;
-        Ok(())
-    });
-}
-
 /// A web page in the browser.
 pub fn open_web(url: &str) -> bool {
     let opened = with_activity(|env, activity| {
@@ -359,30 +327,143 @@ pub fn open_web(url: &str) -> bool {
     opened.is_some()
 }
 
-/// Android 11+ and the player has not allowed "All files access" yet.
-pub fn needs_all_files_access() -> bool {
-    with_activity(|env, _| {
-        let sdk = env
-            .get_static_field(
-                jni::jni_str!("android/os/Build$VERSION"),
-                jni::jni_str!("SDK_INT"),
-                jni::jni_sig!("I"),
-            )?
-            .i()?;
-        if sdk < 30 {
+/// `Context.getSystemService("clipboard")`.
+fn clipboard_manager<'j>(env: &mut Env<'j>, activity: &JObject<'j>) -> jni::errors::Result<JObject<'j>> {
+    let name = env.new_string("clipboard")?;
+    env.call_method(
+        activity,
+        jni::jni_str!("getSystemService"),
+        jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+        &[JValue::Object(&name)],
+    )?
+    .l()
+}
+
+/// Puts a text on the system's clipboard. False: it is not there.
+pub fn copy(text: &str) -> bool {
+    let copied = with_activity(|env, activity| {
+        let clipboard = clipboard_manager(env, activity)?;
+        if clipboard.is_null() {
             return Ok(false);
         }
-        let ok = env
+        let (label, text) = (env.new_string("Wusel Engine")?, env.new_string(text)?);
+        let clip = env
             .call_static_method(
-                jni::jni_str!("android/os/Environment"),
-                jni::jni_str!("isExternalStorageManager"),
-                jni::jni_sig!("()Z"),
-                &[],
+                jni::jni_str!("android/content/ClipData"),
+                jni::jni_str!("newPlainText"),
+                jni::jni_sig!("(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"),
+                &[JValue::Object(&label), JValue::Object(&text)],
             )?
-            .z()?;
-        Ok(!ok)
+            .l()?;
+        env.call_method(
+            &clipboard,
+            jni::jni_str!("setPrimaryClip"),
+            jni::jni_sig!("(Landroid/content/ClipData;)V"),
+            &[JValue::Object(&clip)],
+        )?;
+        Ok(true)
+    });
+    copied.unwrap_or(false)
+}
+
+/// The text on the system's clipboard, whoever has put it there. The system shows it only to the
+/// app that the player is using.
+pub fn paste() -> Option<String> {
+    with_activity(|env, activity| {
+        let clipboard = clipboard_manager(env, activity)?;
+        if clipboard.is_null() {
+            return Ok(None);
+        }
+        let clip = env
+            .call_method(&clipboard, jni::jni_str!("getPrimaryClip"), jni::jni_sig!("()Landroid/content/ClipData;"), &[])?
+            .l()?;
+        if clip.is_null() || env.call_method(&clip, jni::jni_str!("getItemCount"), jni::jni_sig!("()I"), &[])?.i()? == 0 {
+            return Ok(None);
+        }
+        let item = env
+            .call_method(
+                &clip,
+                jni::jni_str!("getItemAt"),
+                jni::jni_sig!("(I)Landroid/content/ClipData$Item;"),
+                &[JValue::Int(0)],
+            )?
+            .l()?;
+        // (chats copy with bold letters and the like: only the text of it)
+        let text = env
+            .call_method(
+                &item,
+                jni::jni_str!("coerceToText"),
+                jni::jni_sig!("(Landroid/content/Context;)Ljava/lang/CharSequence;"),
+                &[JValue::Object(activity)],
+            )?
+            .l()?;
+        if text.is_null() {
+            return Ok(None);
+        }
+        let text = env.call_method(&text, jni::jni_str!("toString"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let text = unsafe { JString::from_raw(env, text.into_raw()) };
+        Ok(Some(text.try_to_string(env)?))
+    })
+    .flatten()
+}
+
+/// The player has not allowed us yet to see their files.
+pub fn needs_all_files_access() -> bool {
+    with_activity(|env, activity| {
+        Ok(!env.call_method(activity, jni::jni_str!("seesFiles"), jni::jni_sig!("()Z"), &[])?.z()?)
     })
     .unwrap_or(false)
+}
+
+/// Ask for it: Android 11+ has a page in its settings, older ones a question.
+pub fn ask_files_access() {
+    with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("askForFiles"), jni::jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
+/// Show the system's window for folders; false if there is none.
+pub fn choose_folder() -> bool {
+    with_activity(|env, activity| env.call_method(activity, jni::jni_str!("chooseFolder"), jni::jni_sig!("()Z"), &[])?.z())
+        .unwrap_or(false)
+}
+
+/// The address of the folder chosen there, once; empty if the window was
+/// closed without one, `None` while there is no answer.
+pub fn take_folder() -> Option<String> {
+    with_activity(|env, activity| {
+        let s = env.call_method(activity, jni::jni_str!("takeFolder"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        if s.is_null() {
+            return Ok(None);
+        }
+        let s = unsafe { JString::from_raw(env, s.into_raw()) };
+        Ok(Some(s.try_to_string(env)?))
+    })
+    .flatten()
+}
+
+/// The storage that the player sees in a file manager.
+pub fn storage() -> PathBuf {
+    static STORAGE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    STORAGE
+        .get_or_init(|| {
+            let asked = with_activity(|env, _| {
+                let f = env
+                    .call_static_method(
+                        jni::jni_str!("android/os/Environment"),
+                        jni::jni_str!("getExternalStorageDirectory"),
+                        jni::jni_sig!("()Ljava/io/File;"),
+                        &[],
+                    )?
+                    .l()?;
+                let p = env.call_method(&f, jni::jni_str!("getAbsolutePath"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+                let p = unsafe { JString::from_raw(env, p.into_raw()) };
+                p.try_to_string(env)
+            });
+            asked.filter(|p| p.starts_with('/')).unwrap_or_else(|| "/storage/emulated/0".into()).into()
+        })
+        .clone()
 }
 
 /// The app's cache folder (downloaded updates go there for the installer).

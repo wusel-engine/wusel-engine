@@ -33,6 +33,8 @@ pub enum WalkResult {
     Step(u8),
     /// No step this tick.
     Wait,
+    /// Nobody makes room: a step apart from the others, as idle people do, then a new way.
+    Aside,
     Arrived,
     Failed,
     Idle,
@@ -78,6 +80,8 @@ pub struct Ctx<'a> {
     pub occ: &'a dyn Occupancy,
     /// Next fine cell of the walker standing on a cell (head-on detection).
     pub next_of: &'a dyn Fn(Pos) -> Option<Pos>,
+    /// Two who walk towards each other may change places.
+    pub swap: bool,
 }
 
 impl Walker {
@@ -106,6 +110,9 @@ impl Walker {
     pub fn walk(&mut self, pos: Pos, ctx: &Ctx) -> WalkResult {
         let w = ctx.world;
         let mut blocked_once = false;
+        // in this call he got on / planned anew because of somebody walking towards him /
+        // because of people standing there
+        let (mut onward, mut met, mut planned) = (false, false, false);
         for _ in 0..32 {
             match self.state {
                 State::Idle => return WalkResult::Idle,
@@ -207,18 +214,20 @@ impl Walker {
                     }
                 }
                 State::Stepping => {
-                    if self.next.is_none() || self.next == Some(pos) {
-                        if self.next == Some(pos) {
-                            self.retry = 0;
-                            if self.arrived_at(pos) {
-                                self.state = State::Arrived;
-                                continue;
-                            }
+                    if self.next == Some(pos) {
+                        self.retry = 0;
+                        self.next = None;
+                        onward = true;
+                        if self.arrived_at(pos) {
+                            self.state = State::Arrived;
+                            continue;
                         }
-                        match self.fine.pop_front() {
-                            Some(d) => self.next = Some(pos.step(d)),
+                    }
+                    let next = match self.next {
+                        Some(next) => next,
+                        None => match self.fine.pop_front() {
+                            Some(d) => *self.next.insert(pos.step(d)),
                             None => {
-                                self.next = None;
                                 if let Some(&g) = self.coarse.front() {
                                     if pos == g || pos.dist(g) <= 1 {
                                         self.coarse.pop_front();
@@ -231,14 +240,47 @@ impl Walker {
                                 };
                                 continue;
                             }
-                        }
-                    }
-                    let next = self.next.unwrap();
+                        },
+                    };
                     if pos.dist(next) != 1 {
                         // pushed off the path: re-plan
                         self.next = None;
                         self.state = State::PlanFine;
                         continue;
+                    }
+                    if !onward {
+                        // the last call did not get him any further, or the way is a new one
+                        self.retry += 1;
+                        if self.retry > 2 {
+                            if self.flags & wflag::CLOSE_ENOUGH != 0 && pos.dist(self.target) <= 3 {
+                                self.state = State::Arrived;
+                                continue;
+                            }
+                            self.next = None;
+                            if self.retry > 16 || planned {
+                                // the new way leads into them as well (looking again would find
+                                // the same): apart from the others, one tick later after a
+                                // head-on meeting (the original's limit of plans in one call)
+                                let later = met && self.retry <= 16;
+                                self.retry = if later { 16 } else { 0 };
+                                self.state = State::GoalCheck;
+                                return if later { WalkResult::Wait } else { WalkResult::Aside };
+                            }
+                            planned = true;
+                            self.state = State::PlanFine;
+                            continue;
+                        }
+                        if (self.retry == 1 || !ctx.swap)
+                            && w.map_obj[w.idx(next)] != 0
+                            && (ctx.next_of)(next) == Some(pos)
+                        {
+                            // head-on: re-plan at once
+                            met |= self.retry == 1;
+                            self.next = None;
+                            self.state = State::PlanFine;
+                            continue;
+                        }
+                        onward = true;
                     }
                     if w.blocked(next) {
                         self.next = None;
@@ -250,36 +292,12 @@ impl Walker {
                         self.state = State::PlanFine;
                         continue;
                     }
-                    self.retry += 1;
-                    if self.retry == 1
-                        && w.map_obj[w.idx(next)] != 0
-                        && (ctx.next_of)(next) == Some(pos)
-                    {
-                        // head-on: re-plan at once
-                        self.next = None;
-                        self.state = State::PlanFine;
-                        continue;
-                    }
-                    if self.retry > 2 {
-                        if self.flags & wflag::CLOSE_ENOUGH != 0 && pos.dist(self.target) <= 3 {
-                            self.state = State::Arrived;
-                            continue;
-                        }
-                        if self.retry > 16 {
-                            self.retry = 0;
-                            self.next = None;
-                            self.state = State::GoalCheck;
-                            return WalkResult::Wait;
-                        }
-                        self.next = None;
-                        self.state = State::PlanFine;
-                        continue;
-                    }
                     let d = crate::grid::direction_of(next.x - pos.x, next.y - pos.y);
                     return WalkResult::Step(d);
                 }
             }
         }
+        self.state = State::GoalCheck;
         WalkResult::Wait
     }
 }

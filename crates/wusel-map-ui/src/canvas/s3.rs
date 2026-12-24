@@ -178,7 +178,9 @@ impl Canvas for S3 {
         if changed.whole || changed.things || changed.info {
             let tribe = |p: &doc::Player| {
                 let n = names::tribe_number(Game::S3, &p.tribe)?;
-                [People::Roman, People::Egyptian, People::Asian, People::Amazon].get(n as usize).copied()
+                // (those of Settlers IV look like the ones they are most like)
+                use People::{Amazon, Asian, Egyptian, Roman};
+                [Roman, Egyptian, Asian, Amazon, Amazon, Asian, Egyptian, Roman].get(n as usize).copied()
             };
             let list = doc.info().players.iter().enumerate();
             self.scene.players = list
@@ -204,7 +206,7 @@ impl Canvas for S3 {
         self.scene.nature.clear();
         let (w, h) = now.doc.size();
         let objects = now.doc.layer(Layer::Object);
-        let see = View::visible(&camera, now.eye.size, 255.0 * FILE_HEIGHT_STEP);
+        let see = View::visible(&camera, now.eye.size, 255.0 * FILE_HEIGHT_STEP, self.scene.land.rows);
         for y in (*see.rows().start()).max(0)..=(*see.rows().end()).min(h as i32 - 1) {
             let columns = see.columns(y);
             for x in (*columns.start()).max(0)..=(*columns.end()).min(w as i32 - 1) {

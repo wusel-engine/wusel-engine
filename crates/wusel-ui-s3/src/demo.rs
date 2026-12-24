@@ -4,8 +4,9 @@
 
 use crate::{
     game::*,
-    pages::Page,
+    guest::Guest,
     kinds::{GOODS, House, Miracle, TOOLS, WEAPONS, is_made_by},
+    pages::Page,
 };
 use std::{cell::RefCell, sync::Arc};
 use wusel_formats_s3::{
@@ -15,6 +16,7 @@ use wusel_formats_s3::{
 
 pub struct Demo {
     pub people: People,
+    pub guest: Option<Guest>,
     pub players: Vec<Player>,
     pub status: Status,
     pub orders: [(u8, u8); 10],
@@ -77,6 +79,11 @@ const fn k(b: Building) -> House {
 impl Demo {
     /// A match with `count` players, one of them this one.
     pub fn new(people: People, count: u8) -> Self {
+        Self::of(people, None, count)
+    }
+
+    pub fn of(people: People, guest: Option<Guest>, count: u8) -> Self {
+        let people = guest.map_or(people, Guest::like);
         let names = ["Livia", "Khufu", "Tsu", "Myrina", "Marius", "Ptah", "Lin", "Kleo"];
         let player = |n: u8| Player {
             number: n,
@@ -91,14 +98,14 @@ impl Demo {
             offers: n == 3,
         };
         let all = |list: &[Building]| -> Vec<(House, u8)> {
-            let there = list.iter().map(|b| k(*b)).filter(|h| h.is_of(people));
+            let there = list.iter().map(|b| k(*b)).filter(|h| h.whose(people, guest).is_some());
             there.enumerate().map(|(i, h)| (h, [100, 50, 80, 20, 60, 40][i % 6])).collect()
         };
         use Building::*;
         let shares = vec![
             (Good::Coal, all(&[Ironmelt, Goldmelt, Toolsmith, Weaponsmith])),
             (Good::Iron, all(&[Toolsmith, Weaponsmith, Dockyard])),
-            (Good::Plank, all(&[Stock, Toolsmith, Dockyard, CharcoalBurner])),
+            (Good::Plank, all(&[LookoutTower, Dockyard, CharcoalBurner])),
             (Good::Crop, all(&[Mill, PigFarm, DonkeyFarm, Brewery])),
             (Good::Rice, all(&[Distillery, PigFarm, DonkeyFarm])),
             (Good::Honey, all(&[MeadBrewery, Hospital])),
@@ -107,13 +114,14 @@ impl Demo {
             (Good::Meat, all(&[Ironmine, Coalmine, Goldmine, Sulfurmine])),
             (Good::Fish, all(&[Goldmine, Coalmine, Ironmine])),
         ];
-        let mine: Vec<Good> = GOODS.into_iter().filter(|g| is_made_by(*g, people)).collect();
+        let mine: Vec<Good> = GOODS.into_iter().filter(|g| is_made_by(*g, people, guest)).collect();
         Self {
             people,
+            guest,
             players: (0..count.max(1)).map(player).collect(),
             status: Status { paused: false, alone: count < 2, can_save: true, time: 4212, left: None },
             orders: [(2, 40), (0, 60), (1, 25), (3, 50), (0, 50), (0, 10), (12, 0), (4, 100), (0, 50), (7, 30)],
-            shares: shares.into_iter().filter(|(g, s)| !s.is_empty() && is_made_by(*g, people)).collect(),
+            shares: shares.into_iter().filter(|(g, s)| !s.is_empty() && is_made_by(*g, people, guest)).collect(),
             stored: mine.iter().enumerate().filter(|(i, _)| i % 4 != 1).map(|(_, g)| *g).collect(),
             transport: mine,
             professions: Professions { carriers: 20, diggers: 25, builders: 25 },
@@ -150,7 +158,8 @@ impl Demo {
         Selection::House(Box::new(HouseInfo {
             id: 7,
             house,
-            people: self.people,
+            people: house.whose(self.people, self.guest).unwrap_or(self.people),
+            guest: self.guest,
             work: Work::Normal,
             can_stop: matches!(inside, Inside::Plain | Inside::Site { .. } | Inside::Mine { .. }),
             has_area: matches!(house, House(Building::Farm | Building::Forester | Building::Lumberjack)),
@@ -373,6 +382,10 @@ impl Game for Demo {
         self.people
     }
 
+    fn guest(&self) -> Option<Guest> {
+        self.guest
+    }
+
     fn me(&self) -> u8 {
         0
     }
@@ -412,7 +425,7 @@ impl Game for Demo {
     }
 
     fn stock(&self, good: Good) -> u32 {
-        if is_made_by(good, self.people) { good as u32 * 37 % 113 } else { 0 }
+        if is_made_by(good, self.people, self.guest) { good as u32 * 37 % 113 } else { 0 }
     }
 
     fn is_stored(&self, good: Good) -> bool {

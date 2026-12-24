@@ -50,7 +50,7 @@ impl Mind {
         let mut targets: Vec<Target> = Vec::new();
         let mut empty = 0;
         // Soldiers go farther, but fewer.
-        let reach = v.state().numbers().attack_distance - 1;
+        let reach = v.state().attack_range(self.me) - 1;
         for id in own.into_iter().filter(|&id| v.is_front(id)) {
             self.budget.spend(200);
             for building in v.enemies_near(v.state().pos(id), reach) {

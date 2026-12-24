@@ -51,7 +51,8 @@ pub struct Pages {
     pub presets: List,
     pub numbers: numbers::Shown,
     pub controls: options::Controls,
-    pub files: List,
+    /// The game that is shown, `folder:s2`; empty: all of them.
+    pub files: String,
     pub minds: List,
     pub editor: editor::Editor,
     pub honours: List,
@@ -95,7 +96,6 @@ impl Pages {
             "saves" => &mut self.saves,
             "replays" => &mut self.replays,
             "presets" => &mut self.presets,
-            "files" => &mut self.files,
             "minds" => &mut self.minds,
             "numbers" => &mut self.numbers.list,
             "editor" => &mut self.editor.recent,
@@ -209,6 +209,7 @@ impl Menu {
     }
 
     pub(crate) fn tribe_name(&self, t: wusel_match::setup::Tribe) -> String {
+        let t = t.home();
         self.t(&format!("tribe-{}-{}", crate::world::tag(t.game), t.number))
     }
 

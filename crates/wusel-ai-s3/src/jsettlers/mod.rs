@@ -46,7 +46,6 @@
 pub mod army;
 pub mod build;
 pub mod explore;
-mod food;
 pub mod healing;
 pub mod home;
 pub mod minister;
@@ -420,7 +419,7 @@ impl Mind {
                 if self.fixes.quick_start {
                     shortage::order_tools(s, self.counts[Farm], commands);
                 }
-                self.share_food(s, commands);
+                self.share_alike(s, commands);
                 Phase::Pioneers
             }
             Phase::Pioneers => {
@@ -449,7 +448,7 @@ pub fn learn(known: &mut Known, state: &State, me: u8) {
     known.look(state, me);
     for b in state.buildings.iter().filter(|b| b.player == me && b.is_finished() && b.cannot_work) {
         if b.kind == Fisher && !known.is_fished_out(b.work_center) {
-            known.fished_out(b.work_center, state.numbers().house(b.kind).radius);
+            known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
         } else if let Some((resource, _)) = b.kind.mined() {
             known.mined_out(mine::reach(b.data(), b.pos, state.numbers()).into_iter(), resource);
         }

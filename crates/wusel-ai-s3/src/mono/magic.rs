@@ -14,12 +14,10 @@ use serde::{Deserialize, Serialize};
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Dir, Pos, at, rings};
 use wusel_s3::kinds::{Arm, MovableKind, People};
-use wusel_s3::magic::{Influence, Spell};
+use wusel_s3::magic::{Influence, MAX_LEVEL, Spell};
 use wusel_s3::movable::Movable;
 use wusel_s3::movable::units::Mode;
 
-/// Before the first spell soldiers get better so often.
-const PROMOTIONS_FIRST: u8 = 2;
 /// A spell must reach so many.
 const FEWEST: usize = 3;
 /// Own soldiers so close to enemies are in a fight.
@@ -51,12 +49,17 @@ fn spell_of(people: People) -> Spell {
         People::Egyptian => Spell::IncreaseMorale,
         People::Asian => Spell::MotivateSwordsman,
         People::Amazon => Spell::FreezeFoes,
+        // the original does not have these
+        People::Viking => Spell::FreezeFoes,
+        People::Mayan => Spell::RaiseRank,
+        People::Trojan => Spell::Pacify,
+        People::RomanFour => Spell::Lightning,
     }
 }
 
 /// It works on enemies, not on the own soldiers.
 fn is_curse(spell: Spell) -> bool {
-    matches!(spell, Spell::Defect | Spell::FreezeFoes)
+    matches!(spell, Spell::Defect | Spell::FreezeFoes | Spell::Pacify | Spell::Lightning)
 }
 
 fn is_free(m: &Movable) -> bool {
@@ -69,20 +72,18 @@ fn mages<'a>(f: &Field<'a>) -> Vec<&'a Movable> {
 }
 
 impl Mind {
-    fn promotions(f: &Field) -> u8 {
-        [Arm::Swordsman, Arm::Bowman, Arm::Pikeman].map(|arm| f.s.v.own().mana.level(arm)).iter().sum()
-    }
-
     pub(super) fn command_mages(&mut self, f: &Field, commands: &mut Vec<Command>) {
         let (v, now) = (f.s.v, f.s.v.now());
         let (mana, numbers) = (&v.own().mana, v.numbers());
+        // these cost nothing, only enough mana must have been made
+        let mut arms = [Arm::Swordsman, Arm::Bowman, Arm::Pikeman].into_iter();
+        commands.extend(arms.find(|&arm| mana.can_promote(arm, numbers)).map(|arm| Command::Promote { arm }));
         let mages = mages(f);
         self.magic.casts.retain(|c| c.1 + PAUSE > now);
         let mut free: Vec<&Movable> = mages.iter().copied().filter(|m| is_free(m)).collect();
         let spell = spell_of(v.people());
-        let is_ready = Self::promotions(f) >= PROMOTIONS_FIRST || mana.promotion_price(numbers).is_none();
         let mut left = mana.amount;
-        if is_ready && !free.is_empty() {
+        if !free.is_empty() {
             let price = mana.price(spell, numbers);
             for to in self.targets(f, spell) {
                 let apart = 2 * numbers.spell(spell).radius;
@@ -98,11 +99,6 @@ impl Mind {
             }
         }
         if left == mana.amount {
-            let arms = [Arm::Swordsman, Arm::Bowman, Arm::Pikeman];
-            if let Some(arm) = arms.into_iter().find(|&arm| mana.can_promote(arm, numbers)) {
-                commands.push(Command::Promote { arm });
-                return;
-            }
             self.make_gifts(f, &mut free, commands);
         }
         // behind the soldiers, or at home
@@ -125,7 +121,7 @@ impl Mind {
             }
             let hits = |influence: Influence, m: &&Movable| !m.influences.has(influence, now);
             let (people, at): (Vec<&Movable>, Pos) = match spell {
-                Spell::Defect => {
+                Spell::Defect | Spell::Pacify | Spell::Lightning => {
                     (group.members.iter().copied().filter(|m| m.kind.is_soldier()).collect(), group.center)
                 }
                 Spell::FreezeFoes => {
@@ -137,6 +133,11 @@ impl Mind {
                         hits(Influence::Motivated, m) && m.kind.arm() == Some(Arm::Swordsman) && fights(m)
                     };
                     let people: Vec<&Movable> = own.into_iter().filter(hit).collect();
+                    let at = center_of(&people);
+                    (people, at)
+                }
+                Spell::RaiseRank => {
+                    let people: Vec<&Movable> = own.into_iter().filter(|m| m.kind.level() < MAX_LEVEL).collect();
                     let at = center_of(&people);
                     (people, at)
                 }
@@ -161,23 +162,18 @@ impl Mind {
         let v = f.s.v;
         let spell = spell_of(v.people());
         is_curse(spell)
-            && Self::promotions(f) >= PROMOTIONS_FIRST
             && group.members.len() >= FEWEST
             && strength * 100 >= need * TURN
             && v.own().mana.can_pay(spell, v.numbers())
             && mages(f).iter().any(|m| m.pos.distance(group.center) <= WAY)
     }
 
-    /// What mana is good for when all soldiers are as good as they can be.
+    /// What mana is good for when there is more than the fights need.
     fn make_gifts(&mut self, f: &Field, free: &mut Vec<&Movable>, commands: &mut Vec<Command>) {
         let (v, r, now) = (f.s.v, f.s.v.reader(), f.s.v.now());
         let (mana, numbers) = (&v.own().mana, v.numbers());
         let need = mana.price(Spell::Gifts, numbers) + KEPT * mana.price(spell_of(v.people()), numbers);
-        if !self.has(Habit::Summoner)
-            || mana.promotion_price(numbers).is_some()
-            || mana.amount < need
-            || now < self.magic.next_gift
-        {
+        if !self.has(Habit::Summoner) || mana.amount < need || now < self.magic.next_gift {
             return;
         }
         self.magic.next_gift = now + GIFT_PAUSE;

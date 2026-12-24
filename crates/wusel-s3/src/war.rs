@@ -16,13 +16,14 @@
 use crate::arena::{BuildingId, Key, MovableId, Slots};
 use crate::building::tower;
 use crate::geo::{Dir, Pos, rings};
-use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
+use crate::kinds::{Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::{Influence, Spell};
 use crate::movable::route::Route;
 use crate::movable::{Movable, cargo, soldier, units};
+use crate::numbers::Person;
 use crate::objects::Effect;
 use crate::read::Reader;
-use crate::siege::Shot;
+use crate::siege::{DUST_TIME, Shot};
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -41,8 +42,10 @@ pub enum Target {
 /// One hit on its way to somebody.
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
-    /// In [`HEALTH_UNIT`]s.
+    /// In [`HEALTH_UNIT`]s, without the spells whoever hits is under.
     pub strength: i32,
+    /// What those spells make of it, in percent. They count after the armour.
+    pub magic: i32,
     pub player: u8,
     pub from: Pos,
     /// Who hits, if it is no arrow.
@@ -59,6 +62,9 @@ pub struct Arrow {
     pub since: u32,
     pub lands: u32,
     strength: i32,
+    /// Who shot, if it is no arrow but the dart of a blowgun or the stone of a
+    /// backpack catapult.
+    pub by: Option<MovableKind>,
 }
 
 impl Arrow {
@@ -94,73 +100,95 @@ pub(crate) struct Look {
     pub bowman: bool,
     /// Doors of towers, too.
     pub towers: bool,
+    /// Soldiers of guests, too: not from inside a tower. The guests' game has this tower as
+    /// well and shoots from there.
+    pub guests: bool,
 }
 
-/// log2(n / 100) in 4096ths.
-fn log2_of_hundredths(n: u32) -> i32 {
-    const BITS: u32 = 20;
-    let x = ((n as u64) << BITS) / 100;
-    if x < 1 << BITS {
-        return 0;
+/// Full strength.
+const WHOLE: i32 = 2048;
+
+/// Nobody loses a part of a point, but whoever is hit always loses something.
+fn whole_points(strength: i64) -> i32 {
+    let unit = HEALTH_UNIT as i64;
+    if strength <= 0 { 0 } else { (strength / unit * unit).clamp(unit, i32::MAX as i64 / unit * unit) as i32 }
+}
+
+/// A part of a hit, rounded down.
+fn percent_of(strength: i32, percent: i32) -> i32 {
+    whole_points(strength as i64 * percent as i64 / 100)
+}
+
+/// The strength abroad with so many bars of gold.
+fn strength_of(bars: u32) -> i32 {
+    /// Up to so many bars each adds so much.
+    const STEPS: [(i32, i32); 5] = [(48, 16), (80, 8), (144, 4), (272, 2), (i32::MAX / 2, 1)];
+    let bars = bars.min(1_000_000) as i32;
+    let (mut from, mut strength) = (0, 256);
+    for (to, each) in STEPS {
+        strength += (bars.min(to) - from).max(0) * each;
+        from = to;
     }
-    let whole = x.ilog2() - BITS;
-    let mut rest = x >> whole;
-    let mut result = whole as i32;
-    for _ in 0..12 {
-        rest = (rest * rest) >> BITS;
-        result *= 2;
-        if rest >= 2 << BITS {
-            rest >>= 1;
-            result += 1;
-        }
-    }
-    result
+    strength
 }
 
 impl<'a> Reader<'a> {
     /// Whether this is somebody soldiers attack.
     pub fn is_target(self, m: &Movable) -> bool {
-        m.visible && m.is_attackable()
+        m.visible && m.is_attackable() && !m.influences.has(Influence::Invisible, self.s.now)
     }
 
-    /// How strong the soldiers of a player are, in thousandths: the more gold
+    /// How strong the soldiers of a player are, in [`WHOLE`]ths: the more gold
     /// lies on the player's land, the stronger they are abroad. For the
     /// Egyptians gold is worth half, but gems count twice.
-    pub fn combat_strength(self, player: u8, on_own_land: bool) -> i32 {
-        /// By number of players, in hundredths.
-        const START: [u32; 20] =
-            [2900, 2200, 1400, 1025, 800, 600, 500, 470, 420, 380, 330, 310, 290, 270, 260, 240, 230, 220, 210, 200];
-        let players = self.s.players.iter().filter(|p| p.playing).count().clamp(1, START.len());
+    fn strength(self, player: u8, on_own_land: bool) -> i32 {
+        let players = self.s.players_for_strength();
         let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
         let gold = self.goods_stored(player, Good::Gold);
-        let moral = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
-        // log2(moral + start) / 9
-        let sum = moral.min(1_000_000) * 100 + START[players - 1];
-        let abroad = log2_of_hundredths(sum) * 1000 / (9 * 4096);
-        if on_own_land { abroad.max(10 * self.s.numbers.home_strength) } else { abroad }
+        let gold = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
+        let abroad = strength_of(gold.saturating_add(self.s.numbers.first_gold(players)));
+        if on_own_land { abroad.max(self.s.numbers.home_strength * WHOLE / 100) } else { abroad }
     }
 
-    /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s.
+    /// The same in thousandths.
+    pub fn combat_strength(self, player: u8, on_own_land: bool) -> i32 {
+        (self.strength(player, on_own_land) as i64 * 1000 / WHOLE as i64) as i32
+    }
+
+    /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s,
+    /// against somebody without armour or shield.
     pub fn hit_strength(self, m: &Movable) -> i32 {
+        let (strength, magic) = self.blow(m);
+        percent_of(strength, magic)
+    }
+
+    /// The same without the spells the soldier is under, and what they make of
+    /// it in percent.
+    pub(crate) fn blow(self, m: &Movable) -> (i32, i32) {
         let now = self.s.now;
         let owner = self.g.owner(m.pos);
         let friendly = owner.is_some_and(|o| self.same_team(o, m.player));
         let numbers = &self.s.numbers;
-        let percent = |spell: Spell| numbers.spell(spell).percent as i64;
-        let strength = numbers.person(m.kind).damage as i64;
-        let mut strength = strength * self.combat_strength(m.player, owner == Some(m.player)) as i64;
-        // both work only away from the land of friends: one protects the land
-        // of those who cast it, the other makes up for being far from home
-        if !friendly && m.influences.has(Influence::Defeatism, now) {
-            strength = strength * percent(Spell::Defeatism) / 100;
+        let mut magic = 100;
+        let mut cast = |spell: Spell| magic = (magic * numbers.spell(spell).percent as i64 / 100).min(1_000_000);
+        // one protects the land of those who cast it, the other makes up for
+        // being far from home
+        if owner.is_some() && !friendly && m.influences.has(Influence::Defeatism, now) {
+            cast(Spell::Defeatism);
         }
         if !friendly && m.influences.has(Influence::Morale, now) {
-            strength = strength * percent(Spell::IncreaseMorale) / 100;
+            cast(Spell::IncreaseMorale);
         }
         if m.influences.has(Influence::Motivated, now) {
-            strength = strength * percent(Spell::MotivateSwordsman) / 100;
+            cast(Spell::MotivateSwordsman);
         }
-        strength.min(i32::MAX as i64) as i32
+        if !m.kind.shoots() && m.influences.has(Influence::Bloodlust, now) {
+            cast(Spell::Bloodlust);
+        }
+        // whole points, half of one counts as one
+        let strength = self.strength(m.player, owner == Some(m.player)) as i64;
+        let points = (numbers.person(m.kind).damage as i64 * strength + WHOLE as i64 / 2) / WHOLE as i64;
+        (whole_points(points.saturating_mul(HEALTH_UNIT as i64)), magic as i32)
     }
 }
 
@@ -174,15 +202,19 @@ impl World<'_> {
     /// Somebody made a step or `appears`: enemies who can see each other
     /// become alert.
     pub(crate) fn seen(&mut self, id: MovableId, appears: bool) {
-        let Some(m) = self.s.movables.get(id).filter(|m| self.is_target(m)) else { return };
+        let Some(m) = self.s.movables.get(id).filter(|m| m.visible && m.is_attackable()) else { return };
         let (at, player, kind) = (m.pos, m.player, m.kind);
+        // whoever is invisible sees, but is not seen
+        let is_seen = self.is_target(m);
         // whoever walks comes into view at the edge
         let ring = |sight: i32| if appears { (1, sight) } else { (sight - 1, sight - 1) };
         let (min, max) = ring(self.s.numbers.soldier_sight);
         let mut found = false;
         for p in rings(at, min, max) {
             let Some(enemy) = self.enemy_at(p, player).map(|m| m.id) else { continue };
-            soldier::alert(self, enemy);
+            if is_seen {
+                soldier::alert(self, enemy);
+            }
             if !std::mem::replace(&mut found, true) {
                 soldier::alert(self, id);
             }
@@ -192,10 +224,11 @@ impl World<'_> {
         let is_enemy_tower = |&(door, tower): &(Pos, BuildingId)| {
             in_view(door) && self.s.buildings.get(tower).is_some_and(|b| !self.same_team(b.player, player))
         };
-        if kind.arm() != Some(Arm::Bowman) && self.s.war.towers.iter().any(is_enemy_tower) {
+        if !kind.shoots() && self.s.war.towers.iter().any(is_enemy_tower) {
             soldier::alert(self, id);
         }
-        for i in 0..self.s.war.lookouts.len() {
+        let lookouts = if is_seen { self.s.war.lookouts.len() } else { 0 };
+        for i in 0..lookouts {
             let (place, bowman) = self.s.war.lookouts[i];
             if in_view(place) && self.s.movables.get(bowman).is_some_and(|b| !self.same_team(b.player, player)) {
                 soldier::alert(self, bowman);
@@ -205,7 +238,7 @@ impl World<'_> {
 
     /// The nearest one to attack.
     pub(crate) fn nearest_enemy(&self, look: Look) -> Option<Target> {
-        let Look { player, from, min, max, bowman, towers } = look;
+        let Look { player, from, min, max, bowman, towers, guests } = look;
         let door = |&(door, id): &(Pos, BuildingId)| {
             let distance = door.distance(from);
             let b = self.s.buildings.get(id)?;
@@ -218,7 +251,9 @@ impl World<'_> {
         let tower = if towers && !bowman { self.s.war.towers.iter().filter_map(door).min() } else { None };
         let max = tower.map_or(max, |t| t.0);
         let team = self.s.players.get(player as usize).map_or(0, |p| p.team);
-        let hidden = |m: &Movable| bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team);
+        let hidden = |m: &Movable| {
+            bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team) || !guests && self.s.is_guest(m.player)
+        };
         rings(from, min.max(1), max)
             .find_map(|p| self.enemy_at(p, player).filter(|m| !hidden(m)))
             .map(|m| Target::Movable(m.id))
@@ -258,11 +293,11 @@ impl World<'_> {
         }
         let now = self.s.now;
         let team = self.s.players.get(hit.player as usize).map_or(0, |p| p.team);
-        let shield = self.s.numbers.spell(Spell::Shield).percent as i32;
+        let numbers = &self.s.numbers;
         let Some(m) = self.s.movables.get_mut(id) else { return };
-        let shielded = m.influences.has(Influence::Shielded, now);
-        let strength = if shielded { hit.strength / 100 * shield } else { hit.strength };
-        let strength = strength - strength / 100 * self.s.numbers.person(m.kind).armour;
+        let armour = 100 - numbers.person(m.kind).armour;
+        let shield = if m.influences.has(Influence::Shielded, now) { numbers.spell(Spell::Shield).percent as i32 } else { 100 };
+        let strength = [armour, hit.magic, shield].into_iter().filter(|&p| p != 100).fold(hit.strength, percent_of);
         m.health = m.health.saturating_sub(strength);
         let (player, dead) = (m.player, m.health <= 0);
         units::was_hit(m, team);
@@ -279,7 +314,7 @@ impl World<'_> {
 
     /// Shoots an arrow at a place. Whoever stands there when it arrives is
     /// hit, whether friend or enemy.
-    pub(crate) fn shoot(&mut self, to: Pos, hit: Hit) {
+    pub(crate) fn shoot(&mut self, to: Pos, hit: Hit, shooter: MovableKind) {
         // the root of the square of the time for a tile times the square of the
         // distance
         let tile = self.s.numbers.arrow_time as i64;
@@ -291,7 +326,8 @@ impl World<'_> {
             to,
             since: now,
             lands: now + time,
-            strength: hit.strength,
+            strength: percent_of(hit.strength, hit.magic),
+            by: Some(shooter).filter(|k| k.is_special_fighter()),
         };
         let key = self.s.war.arrows.add(arrow);
         self.s.timer.add(Task::Arrow(key), time);
@@ -299,18 +335,58 @@ impl World<'_> {
 
     pub(crate) fn arrow_lands(&mut self, key: Key) {
         let Some(arrow) = self.s.war.arrows.remove(key) else { return };
-        let Arrow { player, from, to, strength, .. } = arrow;
-        if let Some(id) = self.movable_at(to).filter(|m| self.is_target(m)).map(|m| m.id) {
-            self.hit_movable(id, Hit { strength, player, from, by: None });
+        let Arrow { player, from, to, strength, by, .. } = arrow;
+        let hit = Hit { strength, magic: 100, player, from, by: None };
+        if let Some(shooter) = by {
+            return self.special_shot_lands(shooter, to, hit);
+        }
+        if let Some(m) = self.movable_at(to).filter(|m| self.is_target(m)) {
+            if m.influences.has(Influence::NoArrows, self.s.now) {
+                return;
+            }
+            let id = m.id;
+            self.hit_movable(id, hit);
         } else {
             let rest = ARROW_REST + self.s.rng.below(ARROW_REST);
             self.put_effect(to, Effect::Arrow(Dir::towards(from, to)), player, rest);
         }
     }
 
+    /// A dart hits one enemy, who may be unable to move for a while; a stone hurts
+    /// those around it, too.
+    fn special_shot_lands(&mut self, shooter: MovableKind, to: Pos, hit: Hit) {
+        let &Person { stun, stun_time, splash, .. } = self.s.numbers.person(shooter);
+        for p in rings(to, 0, i32::from(splash > 0)) {
+            let safe = |m: &Movable| m.influences.has(Influence::NoArrows, self.s.now);
+            let Some(id) = self.enemy_at(p, hit.player).filter(|m| !safe(m)).map(|m| m.id) else { continue };
+            let strength = if p == to { hit.strength } else { percent_of(hit.strength, splash) };
+            self.hit_movable(id, Hit { strength, ..hit });
+            let now = self.s.now;
+            if p == to
+                && stun > 0
+                && self.s.rng.chance(stun, 100)
+                && let Some(m) = self.s.movables.get_mut(id)
+                && m.influences.left(Influence::Frozen, now) < stun_time
+            {
+                m.influences.begin(Influence::Frozen, now, stun_time);
+            }
+        }
+        if splash > 0 {
+            self.put_effect(to, Effect::Puff, hit.player, DUST_TIME);
+        }
+    }
+
+    /// Gives somebody back some health, but not more than there was.
+    pub(crate) fn treat(&mut self, id: MovableId, points: i32) {
+        let Some(most) = self.s.movables.get(id).map(|m| self.s.full_health(m.player, m.kind)) else { return };
+        if let Some(m) = self.s.movables.get_mut(id) {
+            m.health = (m.health + points * HEALTH_UNIT).min(most.max(m.health));
+        }
+    }
+
     /// Makes somebody healthy again.
     pub(crate) fn heal(&mut self, id: MovableId) {
-        let Some(health) = self.s.movables.get(id).map(|m| self.s.numbers.person(m.kind).health) else { return };
+        let Some(health) = self.s.movables.get(id).map(|m| self.s.full_health(m.player, m.kind)) else { return };
         if let Some(m) = self.s.movables.get_mut(id) {
             m.health = health;
             units::was_healed(m);
@@ -318,21 +394,17 @@ impl World<'_> {
     }
 }
 
-const _: () = assert!(HEALTH_UNIT == 1000, "strength is points times thousandths");
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn logarithms() {
-        assert_eq!(log2_of_hundredths(100), 0);
-        assert_eq!(log2_of_hundredths(200), 4096);
-        assert_eq!(log2_of_hundredths(51_200), 9 * 4096);
-        for n in [110, 1025, 2900, 3333, 98_765, 100_000_000] {
-            let exact = (n as f64 / 100.0).log2() * 4096.0;
-            assert!((log2_of_hundredths(n) as f64 - exact).abs() < 2.0, "{n}");
-        }
-        assert!((100..60_000).all(|n| log2_of_hundredths(n) <= log2_of_hundredths(n + 1)));
+    fn gold_gives_less_and_less() {
+        // what the original shows with so many bars, 48 of them the start for two players
+        let percent = |bars: u32| strength_of(bars) * 100 / WHOLE;
+        assert_eq!([48, 48 + 16, 48 + 32, 48 + 96, 48 + 992].map(percent), [50, 56, 62, 75, 125]);
+        assert_eq!((percent(0), percent(27), percent(14)), (12, 33, 23));
+        assert!((0..2000).all(|bars| strength_of(bars) < strength_of(bars + 1)));
+        assert!(strength_of(u32::MAX) > 0);
     }
 }

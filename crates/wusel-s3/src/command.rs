@@ -69,7 +69,8 @@ pub enum Command {
     /// A tower wants one more, or one less.
     CallSoldier { building: BuildingId, arm: Arm },
     DismissSoldier { building: BuildingId, arm: Arm },
-    /// New soldiers of an arm are better from now on; costs mana.
+    /// New soldiers of an arm are better from now on; takes that much mana has
+    /// been made, but costs none.
     Promote { arm: Arm },
     /// A priest goes to `at`, if the spell needs that, and casts it.
     Cast { mage: MovableId, spell: Spell, at: Pos },
@@ -205,7 +206,7 @@ impl World<'_> {
                     self.own_building(player, building)?;
                     return ok(stock::set_accepted(self, building, good, accept));
                 }
-                self.own_partition(player, at)?.settings.stock[good.index()] = accept;
+                self.own_partition(player, at)?.settings.stock[good.slot()] = accept;
                 let home = self.partition_at(at);
                 for id in self.s.buildings.ids() {
                     let is_there = |b: &Building| b.kind == BuildingKind::Stock && self.partition_at(b.pos) == home;

@@ -18,7 +18,7 @@ use crate::war::Hit;
 use serde::{Deserialize, Serialize};
 
 /// How long the dust of a hit is seen.
-const DUST_TIME: u32 = 600;
+pub(crate) const DUST_TIME: u32 = 600;
 
 /// A stone, a bolt or a ball in the air, or the sound of a gong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,7 +50,9 @@ pub fn ammunition(machine: MovableKind) -> Option<Good> {
     Some(match machine {
         MovableKind::Catapult => Good::CatapultAmmo,
         MovableKind::Ballista => Good::BallistaAmmo,
-        MovableKind::Cannon => Good::CannonAmmo,
+        MovableKind::Cannon | MovableKind::PowderThrower => Good::CannonAmmo,
+        MovableKind::ArrowThrower => Good::BallistaAmmo,
+        MovableKind::StoneThrower => Good::CatapultAmmo,
         _ => return None,
     })
 }
@@ -115,17 +117,17 @@ impl World<'_> {
         let hurt = rings(to, 0, numbers.radius).filter_map(|p| self.movable_at(p)).filter(|m| self.is_target(m));
         let hurt: Vec<MovableId> = hurt.map(|m| m.id).collect();
         for id in hurt {
-            self.hit_movable(id, Hit { strength: numbers.damage_people * HEALTH_UNIT, player, from, by: None });
+            self.hit_movable(id, Hit { strength: numbers.damage_people * HEALTH_UNIT, magic: 100, player, from, by: None });
         }
         if let Some(building) = self.building_at(to) {
             let strength = self.s.numbers.person(machine).damage * HEALTH_UNIT;
-            self.break_building(building, Hit { strength, player, from, by: None });
+            self.break_building(building, Hit { strength, magic: 100, player, from, by: None });
         }
     }
 
     /// Breaks a part of a building, unless it belongs to a friend. In the end
     /// it falls down, and whoever is inside has to go.
-    fn break_building(&mut self, id: BuildingId, hit: Hit) {
+    pub(crate) fn break_building(&mut self, id: BuildingId, hit: Hit) {
         let Some(b) = self.s.buildings.get(id) else { return };
         let (owner, kind) = (b.player, b.kind);
         if self.same_team(owner, hit.player) {

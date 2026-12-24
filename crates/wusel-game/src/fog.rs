@@ -96,6 +96,11 @@ impl Fog {
         }
     }
 
+    /// Made by [`Fog::given`].
+    pub fn is_given(&self) -> bool {
+        self.given
+    }
+
     pub fn set(&mut self, p: Pos, value: u8) {
         if p.x < 0 || p.y < 0 || p.x >= self.w || p.y >= self.h {
             return;

@@ -60,18 +60,18 @@ fn halls_build_what_is_ordered() {
         let machines = |s: &State| s.movables.iter().filter(|m| m.kind == kind).map(|m| m.id).collect::<Vec<_>>();
         let mut second = 0;
         while machines(&s).is_empty() {
-            run(&mut s, 1);
-            second += 1;
-            if second % 9 == 0 {
+            if second % 9 == 8 {
                 save_and_load(&mut s, people.name());
                 check(&mut s);
             }
+            run(&mut s, 1);
+            second += 1;
             assert!(second < 400, "{people:?}: {:?}", s.buildings.get(hall).unwrap());
         }
         let id = machines(&s)[0];
         println!("{people:?}: a {} after {second} s", kind.name());
         assert!(s.notices.iter().any(|n| matches!(n, Notice::MachineFinished { player: 0, movable, .. } if *movable == id)));
-        assert_eq!(ammo(&s, id), 0);
+        assert_eq!(s.movables.get(id).unwrap().ammo(), (!kind.takes_mana()).then_some(0));
         // only one for each order
         run(&mut s, 100);
         assert_eq!((machines(&s).len(), why(&mut s)), (1, Some(Idle::NoOrders)));
@@ -82,6 +82,12 @@ fn halls_build_what_is_ordered() {
         let used = |c: &(Good, u8)| c.1 as u32;
         for c in numbers.cost.iter().filter(|c| c.1 > 0) {
             assert_eq!(all(&mut s, c.0), 8 - used(c), "{people:?} {:?}", c.0);
+        }
+        if numbers.ammo_cost.iter().all(|c| c.1 == 0) {
+            // it strikes with the strength of its god
+            assert!(numbers.mana > 0, "{people:?}");
+            check(&mut s);
+            continue;
         }
         // a machine that stands at the hall gets all of it
         s.apply(0, &order(false, true)).unwrap();
@@ -213,8 +219,8 @@ fn people_are_hit_where_the_shot_lands() {
     let [enemy, friend] = s.with(|w| [(1, 75), (0, 76)].map(|(p, x)| w.add_movable(Gong, p, at(x, 60)))).unwrap();
     let health = |s: &State, id| s.movables.get(id).unwrap().health / HEALTH_UNIT;
     assert!(run_until(&mut s, 30, |s| ammo(s, id) == 5 && s.war.shots.is_empty()));
-    assert_eq!((health(&s, enemy), health(&s, friend)), (220, 220));
-    assert_eq!(health(&s, id), 300);
+    assert_eq!((health(&s, enemy), health(&s, friend)), (421, 421));
+    assert_eq!(health(&s, id), 501);
     // soldiers break machines
     s.with(|w| machine::empty(w, id));
     s.with(|w| people(w, 1, MovableKind::Swordsman3, 4, at(66, 64)));

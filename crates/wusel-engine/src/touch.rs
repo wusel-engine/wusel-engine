@@ -17,6 +17,37 @@ use winit::event::{
 };
 
 const HOLD: Duration = Duration::from_millis(450);
+/// A picture that took longer counts as one of this length.
+const SLOW: Duration = Duration::from_millis(100);
+
+/// For tests: `WUSEL_TOUCH=1` makes the mouse a finger and the pages those of a phone.
+pub fn imitated() -> bool {
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("WUSEL_TOUCH").is_some_and(|v| v == "1"));
+    *ON
+}
+
+/// Fingers are what people here have.
+pub fn is_phone() -> bool {
+    cfg!(target_os = "android") || imitated()
+}
+
+/// The mouse's event as one of a finger; `mouse` and `down` are what is remembered.
+pub fn imitate(event: WindowEvent, mouse: &mut (f64, f64), down: &mut bool) -> Option<WindowEvent> {
+    let (device_id, phase) = match event {
+        WindowEvent::CursorMoved { device_id, position } => {
+            *mouse = position.into();
+            (device_id, down.then_some(TouchPhase::Moved)?)
+        }
+        WindowEvent::MouseInput { device_id, state, button: MouseButton::Left } => {
+            *down = state == ElementState::Pressed;
+            (device_id, if *down { TouchPhase::Started } else { TouchPhase::Ended })
+        }
+        WindowEvent::MouseInput { .. } => return None,
+        other => return Some(other),
+    };
+    let location = PhysicalPosition::new(mouse.0, mouse.1);
+    Some(WindowEvent::Touch(Touch { device_id, phase, location, force: None, id: 1 }))
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -35,7 +66,9 @@ pub struct TouchInput {
     fingers: Vec<(u64, (f64, f64))>,
     mode: Mode,
     start: (f64, f64),
-    t0: Instant,
+    /// How long the first finger has been down, see [`TouchInput::pass`].
+    rested: Duration,
+    passed: Instant,
     pinch: f64,
     /// Menu list scrolling: pixels not yet turned into a wheel step.
     scroll_acc: f64,
@@ -55,7 +88,8 @@ impl Default for TouchInput {
             fingers: Vec::new(),
             mode: Mode::Idle,
             start: (0.0, 0.0),
-            t0: Instant::now(),
+            rested: Duration::ZERO,
+            passed: Instant::now(),
             pinch: 0.0,
             scroll_acc: 0.0,
             last: (0.0, 0.0),
@@ -128,6 +162,14 @@ impl TouchInput {
         }
     }
 
+    /// Between any two pictures, for the time that a finger rests. When one takes long, the
+    /// finger may have lifted long ago and only nobody could look: that must not make a
+    /// right click of a tap.
+    pub fn pass(&mut self) {
+        self.rested += self.passed.elapsed().min(SLOW);
+        self.passed = Instant::now();
+    }
+
     /// No finger down.
     pub fn idle(&self) -> bool {
         self.fingers.is_empty()
@@ -157,7 +199,8 @@ impl TouchInput {
                     self.mode = Mode::Pending;
                     self.start = p;
                     self.last = p;
-                    self.t0 = Instant::now();
+                    self.rested = Duration::ZERO;
+                    self.passed = Instant::now();
                     self.scroll_acc = 0.0;
                     out.push(moved(p.0, p.1));
                 } else {
@@ -181,7 +224,7 @@ impl TouchInput {
                     Mode::Pending => {
                         let d = (p.0 - self.start.0).abs() + (p.1 - self.start.1).abs();
                         if d > self.slop {
-                            if (self.select || self.t0.elapsed() >= HOLD) && !menu {
+                            if (self.select || self.rested >= HOLD) && !menu {
                                 self.mode = Mode::Box;
                                 out.push(moved(self.start.0, self.start.1));
                                 out.push(button(MouseButton::Left, true));
@@ -219,7 +262,7 @@ impl TouchInput {
                 self.fingers.retain(|f| f.0 != t.id);
                 match self.mode {
                     Mode::Pending if !cancelled => {
-                        let b = if self.t0.elapsed() >= HOLD && !menu {
+                        let b = if self.rested >= HOLD && !menu {
                             MouseButton::Right
                         } else {
                             MouseButton::Left
@@ -379,6 +422,23 @@ mod tests {
             WindowEvent::CursorMoved { position, .. } => assert_eq!(position.x, 200.0),
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_slow_picture_makes_no_right_click() {
+        let mut t = TouchInput::default();
+        let lifts = |t: &mut TouchInput| names(&t.handle(touch(1, TouchPhase::Ended, 100.0, 100.0), false));
+        t.handle(touch(1, TouchPhase::Started, 100.0, 100.0), false);
+        std::thread::sleep(HOLD + SLOW);
+        t.pass();
+        assert_eq!(lifts(&mut t), ["move", "LeftPressed", "LeftReleased"]);
+        // one that really rests
+        t.handle(touch(1, TouchPhase::Started, 100.0, 100.0), false);
+        for _ in 0..12 {
+            std::thread::sleep(HOLD / 10);
+            t.pass();
+        }
+        assert_eq!(lifts(&mut t), ["move", "RightPressed", "RightReleased"]);
     }
 
     #[test]

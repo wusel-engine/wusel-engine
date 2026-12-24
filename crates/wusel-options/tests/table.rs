@@ -82,12 +82,15 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
-        "first_fog", "open_map",
+        "first_fog",
+        "more_tribes",
+        "open_map",
         "peaceful",
         "economy_match",
         // hides what the others could see
         "statistics_of_others",
         "no_defeat",
+        "quick_steps",
         "fire_duration",
         "shared_tribes",
         "coop_campaign",
@@ -102,6 +105,7 @@ fn shared_or_personal() {
         "start_time",
         "start_apart",
         "start_secret",
+        "pace",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
@@ -119,6 +123,8 @@ fn shared_or_personal() {
         "repeat_build",
         "map_search",
         "destination_list",
+        "save_name",
+        "wasd_scroll",
         "game_speed",
         "split_screen",
         "frame_log",
@@ -134,6 +140,7 @@ fn shared_or_personal() {
         "window_comfort",
         "quick_orders",
         "road_preview",
+        "building_places",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",

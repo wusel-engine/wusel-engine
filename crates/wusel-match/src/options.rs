@@ -14,7 +14,7 @@ use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
     CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
-    Options as S2Options, RankStrength, SeaAttack, Settings as S2Settings, Water,
+    Options as S2Options, Pace, RankStrength, SeaAttack, Settings as S2Settings, Water,
 };
 use wusel_s3::state::Options as S3Options;
 
@@ -76,6 +76,7 @@ pub fn of(m: &Match) -> Values {
 }
 
 // The values of a choice, in the order of the table. The original comes first.
+const PACE: [Pace; 2] = [Pace::Original, Pace::Roots];
 const WATER: [Water; 3] = [Water::Inexhaustible, Water::Everywhere, Water::Exhaustible];
 const MINES: [MineBehavior; 8] = [
     MineBehavior::Default,
@@ -140,6 +141,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
     settings.locked_teams = !on("treaties");
     let old = S2Options::default();
     settings.options = S2Options {
+        pace: of(&PACE, v("pace")),
         refund_quarters: (v("demolition_refund") / 25) as u8,
         refund_in_emergency: on("emergency_refund"),
         water: of(&WATER, v("well_water")),
@@ -220,6 +222,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
     values([
         ("open_map", i32::from(settings.exploration == Exploration::Disabled)),
         ("treaties", (!settings.locked_teams).into()),
+        ("pace", at(&PACE, &o.pace)),
         ("demolition_refund", i32::from(o.refund_quarters) * 25),
         ("emergency_refund", o.refund_in_emergency.into()),
         ("well_water", at(&WATER, &o.water)),
@@ -286,6 +289,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.mono_economy = value_in(values, "mono_economy") != 0;
     options.mono_military = value_in(values, "mono_military") != 0;
     options.fast_trails = value_in(values, "fast_trails") != 0;
+    options.quick_steps = value_in(values, "quick_steps") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -294,6 +298,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("open_map", (!o.fog).into()),
         ("no_defeat", (!o.players_lose).into()),
         ("treaties", o.treaties.into()),
+        ("quick_steps", o.quick_steps.into()),
         ("mono_economy", o.mono_economy.into()),
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
@@ -342,9 +347,9 @@ mod tests {
     }
 
     fn s3(values: &[(String, i32)]) -> S3Options {
-        let mut o = S3Options::default();
-        apply_s3(values, &mut o);
-        o
+        let mut s = S3Options::default();
+        apply_s3(values, &mut s);
+        s
     }
 
     /// Every value of every shared option comes out of the rules' types as it
@@ -352,7 +357,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "dark_tribe"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
@@ -405,7 +410,7 @@ mod tests {
     fn vanilla_is_the_original() {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
         assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
-        assert_eq!(s3(&vanilla), S3Options::default());
+        assert_eq!(s3(&vanilla), Default::default());
         assert_eq!(s4(&vanilla), Tweaks::default());
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;
         assert!(recommended.idle_metalworks && recommended.tool_ordering && recommended.sign_durability == 3);

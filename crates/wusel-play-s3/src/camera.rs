@@ -5,7 +5,7 @@
 use crate::layout::Area;
 use crate::options::Options;
 use wusel_gpu::Camera;
-use wusel_view_s3::grid::{POINT_WIDTH, ROW_HEIGHT, to_land, to_point};
+use wusel_view_s3::grid::{POINT_WIDTH, Rows};
 
 /// Places to go back to.
 const REMEMBERED: usize = 20;
@@ -33,14 +33,25 @@ pub struct Eye {
     covered: u32,
     /// Points of the map.
     map: (u32, u32),
+    rows: Rows,
+    /// It may go beyond the edges of the map: somebody else moves it.
+    pub free: bool,
     /// Where the view was before jumps, the last one at the end.
     before: Vec<[f32; 2]>,
 }
 
 impl Eye {
-    pub fn new(map: (u32, u32), at: (u16, u16)) -> Self {
-        let center = to_land(at.0 as f32, at.1 as f32, 0.0);
-        Self { center, zoom: 1.0, scale: 1, size: (640, 480), covered: 0, map, before: Vec::new() }
+    pub fn new(map: (u32, u32), rows: Rows, at: (u16, u16)) -> Self {
+        let center = rows.to_land(at.0 as f32, at.1 as f32, 0.0);
+        Self { center, zoom: 1.0, scale: 1, size: (640, 480), covered: 0, map, rows, free: false, before: Vec::new() }
+    }
+
+    /// The land is seen from another angle: the same points stay in the middle.
+    pub fn set_rows(&mut self, rows: Rows) {
+        for at in self.before.iter_mut().chain([&mut self.center]) {
+            at[1] *= rows.0 / self.rows.0;
+        }
+        self.rows = rows;
     }
 
     /// The view has another size.
@@ -84,16 +95,19 @@ impl Eye {
     /// The map does not go round the world: the view ends at its edges, or
     /// shows its middle where it is smaller than the view.
     fn stay(&mut self) {
+        if self.free {
+            return;
+        }
         let k = self.enlargement();
         let free = [self.size.0 - self.covered, self.size.1].map(|s| s as f32 / k / 2.0 - BEYOND);
         let within = |v: f32, from: f32, to: f32, half: f32| {
             let (low, high) = (from + half.max(0.0), to - half.max(0.0));
             if low > high { (from + to) / 2.0 } else { v.clamp(low, high) }
         };
-        let (width, height) = (self.map.0 as f32 * POINT_WIDTH, self.map.1 as f32 * ROW_HEIGHT);
+        let (width, height) = (self.map.0 as f32 * POINT_WIDTH, self.map.1 as f32 * self.rows.0);
         self.center[1] = within(self.center[1], 0.0, height, free[1]);
         // Every row begins a little further to the left.
-        let left = to_land(0.0, self.center[1] / ROW_HEIGHT, 0.0)[0];
+        let left = self.rows.to_land(0.0, self.center[1] / self.rows.0, 0.0)[0];
         self.center[0] = within(self.center[0], left, left + width, free[0]);
     }
 
@@ -108,7 +122,7 @@ impl Eye {
 
     /// The same without a way back, for holding the button on the small map.
     pub fn look_at(&mut self, (x, y): (u16, u16)) {
-        self.center = to_land(x as f32, y as f32, 0.0);
+        self.center = self.rows.to_land(x as f32, y as f32, 0.0);
         self.stay();
     }
 
@@ -131,12 +145,17 @@ impl Eye {
 
     pub fn zoom_by(&mut self, options: &Options, by: f32, at: [f32; 2]) {
         let (low, high) = options.zoom;
+        // every row begins half a point further to the left
+        let (points, rows) = (self.map.0 as f32 + self.map.1 as f32 / 2.0, self.map.1 as f32);
+        let land = [points * POINT_WIDTH, rows * self.rows.0];
+        let view = (self.size.0 - self.covered, self.size.1);
+        let low = wusel_gpu::farthest(low, self.scale as f32, view, land);
         self.zoom_to((self.zoom * by).clamp(low, high), at);
     }
 
     /// The point in the middle, as if the land were flat.
     pub fn middle(&self) -> (u16, u16) {
-        let [x, y] = to_point(self.center, 0.0);
+        let [x, y] = self.rows.to_point(self.center, 0.0);
         let on = |v: f32, size: u32| v.round().clamp(0.0, size.max(1) as f32 - 1.0) as u16;
         (on(x, self.map.0), on(y, self.map.1))
     }
@@ -153,9 +172,10 @@ impl Eye {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_view_s3::grid::{ROW_HEIGHT, to_land};
 
     fn eye(covered: u32) -> Eye {
-        let mut eye = Eye::new((256, 256), (128, 128));
+        let mut eye = Eye::new((256, 256), Rows::default(), (128, 128));
         eye.fit(Area { x: 0, y: 0, w: 800, h: 600 }, covered, 1);
         eye
     }

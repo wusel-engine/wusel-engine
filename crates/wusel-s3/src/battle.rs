@@ -9,7 +9,8 @@ use crate::command::Command;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{Arm, MovableKind};
-use crate::movable::units;
+use crate::movable::machine;
+use crate::player::Player;
 use crate::state::{State, World};
 
 /// How far from the start soldiers may be placed.
@@ -38,14 +39,39 @@ pub fn muster(w: &mut World<'_>, player: u8, count: usize) -> usize {
     places.len()
 }
 
-/// Sends all free soldiers of every player to the nearest tower of an enemy.
+/// Somebody stands there from now on, for matches between armies alone.
+pub fn enlist(state: &mut State, player: u8, kind: MovableKind, p: Pos) -> Option<MovableId> {
+    state.with(|w| w.add_movable(kind, player, p))
+}
+
+/// Every player gets so many machines of the own kind, with all they need, close enough to the
+/// nearest tower of an enemy to shoot at it.
+pub fn besiege(state: &mut State, count: usize) {
+    for player in 0..state.players.len() as u8 {
+        let Player { start, people, .. } = state.players[player as usize];
+        let nearest = state.read().and_then(|r| r.enemy_towers(player, start).first().map(|b| b.door()));
+        let Some(to) = nearest else { continue };
+        let movables = state.with(|w| {
+            let is_free = |w: &World<'_>, p: Pos| w.g.inside(p) && !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody;
+            let places: Vec<Pos> = rings(to, 16, 24).filter(|&p| (p.x + p.y) % 4 == 0 && is_free(w, p)).take(count).collect();
+            let all: Vec<MovableId> = places.iter().map(|&p| w.add_movable(MovableKind::machine_of(people), player, p)).collect();
+            all.iter().for_each(|&id| machine::fill(w, id));
+            all
+        });
+        state.players[player as usize].mana.add(1000);
+        let _ = state.apply(player, &Command::Move { movables: movables.unwrap_or_default(), to });
+    }
+}
+
+/// Sends all soldiers of every player to the nearest tower of an enemy, but
+/// those who fight or are on their way already: an order would stop them.
 pub fn march(state: &mut State) {
     let mut orders: Vec<(u8, Command)> = Vec::new();
     for player in 0..state.players.len() as u8 {
-        let soldiers = state.movables.iter().filter(|m| m.player == player && m.kind.is_soldier() && units::obeys(m));
-        let movables: Vec<MovableId> = soldiers.map(|m| m.id).collect();
+        let Some(r) = state.read() else { return };
+        let movables: Vec<MovableId> = r.idle_soldiers(player).map(|m| m.id).collect();
         let start = state.players[player as usize].start;
-        let nearest = state.read().and_then(|r| r.enemy_towers(player, start).first().map(|b| b.door()));
+        let nearest = r.enemy_towers(player, start).first().map(|b| b.door());
         if let (Some(to), false) = (nearest, movables.is_empty()) {
             orders.push((player, Command::Move { movables, to }));
         }

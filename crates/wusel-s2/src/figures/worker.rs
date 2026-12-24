@@ -87,12 +87,25 @@ pub struct Worker {
     /// Pieces of it that are out already.
     pub(crate) brought: u8,
     pub task: Task,
+    /// The frame before which he does not begin again, with [`Pace::Original`].
+    pub(crate) rests_until: u32,
 }
 
 impl Worker {
+    fn on_the_way(building: Option<ObjId>) -> Self {
+        Self {
+            state: WorkState::OnTheWay,
+            building,
+            ware: None,
+            brought: 0,
+            task: Task::default(),
+            rests_until: 0,
+        }
+    }
+
     /// He does not belong to a building any more.
     fn forget(&mut self) {
-        *self = Self { state: WorkState::OnTheWay, building: None, ware: None, brought: 0, task: Task::default() };
+        *self = Self::on_the_way(None);
     }
 
     /// The node this worker has reserved.
@@ -103,13 +116,7 @@ impl Worker {
 
 impl State {
     pub(crate) fn new_building_worker(&mut self, job: Job, pos: Pt, player: u8, building: ObjId) -> ObjId {
-        let role = Role::Worker(Worker {
-            state: WorkState::OnTheWay,
-            building: Some(building),
-            ware: None,
-            brought: 0,
-            task: Task::default(),
-        });
+        let role = Role::Worker(Worker::on_the_way(Some(building)));
         self.new_figure(job, pos, player, Some(building), role)
     }
 
@@ -149,7 +156,10 @@ impl State {
                 }
                 self.usual_starts_idling(building);
             }
-            WorkState::EnterBuilding => self.try_to_work(id),
+            WorkState::EnterBuilding => {
+                self.back_from_work(id, building);
+                self.try_to_work(id);
+            }
             WorkState::CarryOut => self.worker_puts_ware_down(id, building),
             _ => self.work_walked(id),
         }
@@ -187,7 +197,7 @@ impl State {
     pub(crate) fn try_to_work(&mut self, id: ObjId) {
         let Some(building) = self.worker(id).building else { return };
         if !self.usual(building).stopped && self.work_goods_available(id, building) {
-            let pause = self.house(building).pause.max(1);
+            let pause = self.pause_before_work(id, building);
             let timer = self.events.add(id, pause, WORK);
             self.walk_mut(id).timer = Some(timer);
             self.worker_mut(id).state = WorkState::Pause;

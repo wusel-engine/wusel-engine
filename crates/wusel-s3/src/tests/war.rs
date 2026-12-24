@@ -63,11 +63,12 @@ pub(super) fn check_garrisons(s: &State) {
     }
     let bound = |m: &&crate::movable::Movable| matches!(&m.job, Job::Unit(u) if u.soldier.duty != Duty::Free);
     assert_eq!(s.movables.iter().filter(bound).count(), inside);
-    let bowmen = s.movables.iter().filter(|m| m.kind.arm() == Some(Arm::Bowman));
+    let bowmen = s.movables.iter().filter(|m| m.kind.shoots());
     assert_eq!(s.war.lookouts.len(), bowmen.filter(|m| matches!(duty(s, m.id), Duty::Inside(_))).count());
     let towers = s.buildings.iter().filter(|b| b.is_finished() && b.kind.is_military()).count();
     assert_eq!(s.war.towers.len(), towers);
-    assert!(s.movables.iter().all(|m| m.health > 0));
+    let dead: Vec<_> = s.movables.iter().filter(|m| m.health <= 0).map(|m| (m.kind, m.health, m.serial)).collect();
+    assert!(dead.is_empty(), "{dead:?}");
 }
 
 #[test]
@@ -127,7 +128,7 @@ fn orders_say_how_to_go() {
     let order = |i: usize, to, mode| Command::MoveAs { movables: vec![ids[i]], to, mode };
     s.apply(0, &order(0, at(100, 60), Mode::Walk)).unwrap();
     s.apply(0, &order(1, at(100, 90), Mode::Attack)).unwrap();
-    run(&mut s, 30);
+    run(&mut s, 34);
     // the first did not look at it, the second did
     assert_eq!(s.movables.get(ids[0]).unwrap().pos, at(100, 60));
     assert!(s.movables.get(ids[1]).unwrap().pos.distance(at(60, 75)) < 6);
@@ -188,12 +189,11 @@ fn arrows_fly_and_hit_a_place() {
     let health = s.movables.get(target).unwrap().health;
     run(&mut s, 1);
     let hurt = health - s.movables.get(target).unwrap().health;
-    // 5 points, abroad, without gold, two players
-    let expected = 5 * s.with(|w| w.combat_strength(0, false)).unwrap();
-    assert_eq!(hurt, expected);
+    // half of 5 points abroad without gold, for two players
+    assert_eq!(hurt, 3 * HEALTH_UNIT);
     assert!(run_until(&mut s, 60, |s| s.movables.get(target).is_none()));
     // an arrow at an empty place sticks in the ground for a while
-    s.with(|w| w.shoot(at(66, 66), Hit { strength: 1, player: 0, from: at(60, 60), by: None }));
+    s.with(|w| w.shoot(at(66, 66), Hit { strength: 1, magic: 100, player: 0, from: at(60, 60), by: None }, Bowman1));
     run(&mut s, 1);
     let sticks = |s: &mut State| {
         let is_arrow = |o: &Object| matches!(o, Object::Effect { effect: Effect::Arrow(_), .. });
@@ -202,6 +202,14 @@ fn arrows_fly_and_hit_a_place() {
     assert!(sticks(&mut s));
     run(&mut s, 121);
     assert!(!sticks(&mut s));
+    // six tiles are far enough for a shot, five are not
+    for (x, stays) in [(65, false), (66, true)] {
+        let mut s = meadow(|_| Tile::default());
+        s.with(|w| (w.add_movable(Bowman1, 0, at(60, 60)), w.add_movable(MovableKind::Geologist, 1, at(x, 60))));
+        assert!(run_until(&mut s, 5, |s| !s.war.arrows.is_empty()));
+        let arrow = *s.war.arrows.iter().next().unwrap().1;
+        assert_eq!((arrow.from == at(60, 60), arrow.from.distance(arrow.to) >= 6), (stays, true), "{x}");
+    }
     // too close: the bowman goes away from the enemy
     s.with(|w| w.add_movable(MovableKind::Geologist, 1, at(62, 60)));
     let from = s.movables.get(bow).unwrap().pos;
@@ -216,13 +224,13 @@ fn arrows_fly_and_hit_a_place() {
         })
         .unwrap();
     run(&mut s, 5);
-    assert!(!s.movables.get(thief).unwrap().is_wounded(&s.numbers));
+    assert!(!s.movables.get(thief).unwrap().is_wounded(&s));
     s.with(|w| {
-        w.hit_movable(thief, Hit { strength: 1, player: 0, from: at(70, 61), by: None });
+        w.hit_movable(thief, Hit { strength: 1, magic: 100, player: 0, from: at(70, 61), by: None });
         w.seen(thief, true);
     });
     run(&mut s, 5);
-    assert!(s.movables.get(thief).unwrap().health < 100 * HEALTH_UNIT - 1000);
+    assert!(s.movables.get(thief).unwrap().health < 20 * HEALTH_UNIT);
     // healed, it is a stranger again
     s.with(|w| w.heal(thief));
     run(&mut s, 1);
@@ -236,12 +244,12 @@ fn arrows_fly_and_hit_a_place() {
 fn gold_makes_strong() {
     let mut s = village();
     let strength = |s: &mut State, player, home| s.with(|w| w.combat_strength(player, home)).unwrap();
-    // log2(22) / 9
-    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (495, 1000));
-    s.with(|w| (0..10).for_each(|i| goods(w, at(60 + i, 60), Good::Gold, 5)));
-    // log2(72) / 9
-    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (685, 1000));
-    assert_eq!(strength(&mut s, 1, false), 495);
+    // as if there were 48 bars
+    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (500, 1000));
+    s.with(|w| (0..4).for_each(|i| goods(w, at(60 + i, 60), Good::Gold, 8)));
+    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (625, 1000));
+    s.with(|w| (4..12).for_each(|i| goods(w, at(60 + i, 60), Good::Gold, 8)));
+    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 1, false)), (750, 500));
     s.with(|w| {
         for y in 0..20 {
             (0..10).for_each(|i| goods(w, at(60 + i, 62 + y), Good::Gold, 8));
@@ -249,13 +257,14 @@ fn gold_makes_strong() {
     });
     let home = strength(&mut s, 0, true);
     assert!(home > 1000 && home == strength(&mut s, 0, false), "{home}");
-    // gems for the Egyptians
+    // gems for the Egyptians, to whom gold is worth half
     let mut s = village();
     s.players[0].people = People::Egyptian;
     s.with(|w| goods(w, at(60, 60), Good::Gold, 8));
-    s.with(|w| goods(w, at(61, 60), Good::Gems, 5));
-    // log2(22 + 4 + 10) / 9
-    assert_eq!(strength(&mut s, 0, false), 574);
+    s.with(|w| goods(w, at(61, 60), Good::Gems, 6));
+    assert_eq!(strength(&mut s, 0, false), 562);
+    // the more players, the weaker everybody is at first
+    assert_eq!([2, 5, 9].map(|n| s.numbers().first_gold(n)), [48, 27, 14]);
     // what one hit does: at home and with spells
     s.with(|w| {
         let id = w.add_movable(Swordsman1, 0, at(65, 60));
@@ -263,10 +272,26 @@ fn gold_makes_strong() {
         assert_eq!(w.hit_strength(&m), 10_000);
         m.influences.begin(Influence::Morale, 0, 9000);
         m.influences.begin(Influence::Defeatism, 0, 9000);
-        assert_eq!(w.hit_strength(&m), 10_000, "both work abroad");
+        assert_eq!(w.hit_strength(&m), 10_000, "neither works at home");
         m.influences.begin(Influence::Motivated, 0, 9000);
-        assert_eq!(w.hit_strength(&m), 13_300);
+        assert_eq!(w.hit_strength(&m), 13_000, "whole points");
     });
+}
+
+/// Whoever is told to go somewhere stops fighting at once.
+#[test]
+fn an_order_ends_a_fight() {
+    let mut s = meadow(|_| Tile::default());
+    let own = s.with(|w| people(w, 0, Swordsman3, 5, at(60, 60))).unwrap();
+    s.with(|w| people(w, 1, Swordsman3, 5, at(62, 64)));
+    let fights = |s: &State, id: &MovableId| matches!(s.movables.get(*id).unwrap().action, Action::Action1 | Action::Action2);
+    assert!(run_until(&mut s, 20, |s| own.iter().filter(|id| fights(s, id)).count() >= 3));
+    run(&mut s, 3);
+    s.apply(0, &Command::MoveAs { movables: own.clone(), to: at(100, 30), mode: Mode::Walk }).unwrap();
+    run(&mut s, 2);
+    assert!(!own.iter().any(|id| s.movables.get(*id).is_some_and(|_| fights(&s, id))));
+    // and at the goal they look around again
+    assert!(run_until(&mut s, 60, |s| own.iter().filter_map(|&id| s.movables.get(id)).all(|m| m.pos.distance(at(100, 30)) < 6)));
 }
 
 /// Two towers: of player 0 at (50, 50), of player 1 at (110, 60).
@@ -317,7 +342,7 @@ fn a_tower_is_defended() {
     // a strong man at the door
     let guard = tower_of(&s, tower).places[0].soldier().unwrap();
     s.movables.get_mut(guard).unwrap().kind = Swordsman3;
-    s.movables.get_mut(guard).unwrap().health = Swordsman3.health();
+    s.movables.get_mut(guard).unwrap().health = 151 * HEALTH_UNIT;
     let attackers = s.with(|w| people(w, 0, Swordsman1, 3, at(100, 85))).unwrap();
     let door = s.buildings.get(tower).unwrap().door();
     s.apply(0, &Command::Move { movables: attackers, to: door }).unwrap();
@@ -416,7 +441,7 @@ fn weapons_make_soldiers() {
     assert!(s.apply(0, &Command::Promote { arm: Arm::Swordsman }).is_err());
     s.players[0].mana.add(10);
     s.apply(0, &Command::Promote { arm: Arm::Swordsman }).unwrap();
-    assert_eq!(s.players[0].mana.amount, 0);
+    assert_eq!(s.players[0].mana.amount, 10, "it costs nothing");
     s.with(|w| goods(w, at(60, 62), Good::Sword, 1));
     assert!(run_until(&mut s, 120, |s| count(s, 0, MovableKind::Swordsman2) == 1));
     run(&mut s, 20);
@@ -473,8 +498,8 @@ fn an_army_finds_its_way_together() {
     run(&mut s, 60);
     run(&mut copy, 60);
     assert_eq!(copy.hash(), s.hash());
-    // about 230 steps of a third of a second
-    assert!(run_until(&mut s, 50, there));
+    // about 230 steps of almost half a second
+    assert!(run_until(&mut s, 80, there));
     check(&mut s);
     // where there is no way, nobody looks for long
     s.with(|w| (0..160).for_each(|y| w.g.set_blocked(at(100, y), true, true)));
@@ -508,14 +533,15 @@ pub(super) fn arm(s: &mut State) -> Report {
             // with other numbers there may be too little land
             assert!(place.is_some() || !w.s.numbers.changes().is_empty(), "room for a barrack");
             place.map(|p| w.add_building(player, BuildingKind::Barrack, p, true).unwrap());
-            for good in Good::WEAPONS.into_iter().flat_map(|g| [g; 8]) {
+            let people = w.s.players[player as usize].people;
+            for good in people.weapons().into_iter().flat_map(|g| [g; 8]) {
                 w.drop_good_near(start.plus((0, 14)), good);
             }
             let kinds = [MovableKind::Mage, Bowman1, Pikeman1, MovableKind::Bowman3, Swordsman3, MovableKind::Thief];
             for kind in [Bearer; 30].into_iter().chain(kinds.into_iter().cycle().take(18)) {
                 let free = |q: &Pos| w.g.standing(*q) == Standing::Nobody && !w.g.is_blocked(*q);
                 let p = crate::geo::rings(start.plus((3, 12)), 0, 30).find(free).unwrap();
-                w.add_movable(kind, player, p);
+                w.add_movable(people.own(kind), player, p);
             }
         }
     });

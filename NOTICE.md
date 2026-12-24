@@ -77,7 +77,8 @@ Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`), the balancing in
 `crates/wusel-s3/src/mono.rs` and the computer players in `crates/wusel-ai-s3/src/mono/`
 (with their texts in `crates/wusel-menu/i18n`) are ported from monogameSettlers (monoSettlers),
 https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the terms of the MIT
-License printed above.
+License printed above. Some rules of `crates/wusel-s3` (prices of spells, promotions, offerings)
+were compared with the original game because its notes had other values.
 
     Copyright (c) 2026 Marian (meue)
 
@@ -130,7 +131,10 @@ in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minima
 `crates/wusel-ai-s3` (its computer player), `crates/wusel-ai/src/s3/places.rs`,
 `crates/wusel-sound/src/s3.rs` and `crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
-in their header.
+in their header. The table of shares at the beginning in
+`crates/wusel-s3/src/economy/settings.rs` is from a contribution to it by christti98 (pull request
+87 there), and that orders end a fight (`crates/wusel-s3/src/movable/soldier.rs`) follows a
+change by TheRealDrNick (commit 83c8c3408 of their fork), both under the same licence.
 
     The MIT License (MIT)
 

@@ -69,6 +69,8 @@ pub struct Building {
     /// Those about to leave and, with warehouses and military buildings, the soldiers.
     pub garrison: Garrison,
     pub what: What,
+    /// Holds land since this frame.
+    pub(crate) holds_since: u32,
 }
 
 /// The nodes a large building covers besides its own.
@@ -193,8 +195,15 @@ impl State {
             crate::data::Class::Usual => What::Usual(Usual::default()),
             crate::data::Class::Military => What::Military(Military::default()),
         };
-        let building =
-            Building { node: RoadNode::new(player), typ, nation, door: 0, garrison: Garrison::default(), what };
+        let building = Building {
+            node: RoadNode::new(player),
+            typ,
+            nation,
+            door: 0,
+            garrison: Garrison::default(),
+            what,
+            holds_since: self.events.now(),
+        };
         let id = self.place(p, Kind::Building(Box::new(building)));
         self.connect_building(id, typ);
         match typ.class() {

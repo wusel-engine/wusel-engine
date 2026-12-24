@@ -4,7 +4,8 @@
 //!
 //! ```text
 //! arena <map> <seat,seat…> [--minutes 60] [--seed 1] [--every 20] [--goods 2] [--list 1]
-//!       [--show <player>] [--options mono_economy,mono_military] [--fights 1]
+//!       [--show <player>] [--options mono_economy=1,no_defeat=1] [--numbers medicl1.heal=4,…]
+//!       [--fights 1]
 //! ```
 //!
 //! A seat is `jsettlers:4`: the computer player's id and its level; `jsettlers:4:sight` may see
@@ -15,7 +16,8 @@
 //! It prints how everybody does every few minutes, which orders the rules refused, and how
 //! long thinking took. `--list 1` also prints the buildings, people and goods of everybody in
 //! the end, `--list 2` every time, `--show 2` every order of the second player. `--fights 1`
-//! prints with every table how the soldiers died since the last one.
+//! prints with every table how the soldiers died since the last one. `--numbers` changes the
+//! balance: the names are those of `crates/wusel-s3/numbers.txt`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,7 +26,7 @@ use std::time::{Duration, Instant};
 use wusel_ai_s3::jsettlers::{Fixes, JSettlers};
 use wusel_match::ai::{self, Cheat, Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
-use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_match::{Changes, GameId, Match, Order, Rulebook};
 use wusel_s3::arena::MovableId;
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::{Good, MovableKind};
@@ -34,7 +36,7 @@ use wusel_s3::movable::units::Mode;
 
 /// Ticks of a minute.
 const MINUTE: u32 = 20 * 60;
-const PEOPLES: [&str; 4] = ["roman", "egypt", "asian", "amazon"];
+const PEOPLES: [&str; 8] = ["roman", "egypt", "asian", "amazon", "viking", "mayan", "trojan", "roman4"];
 
 type Switch = fn(&mut Fixes);
 const SWITCHES: [(&str, Switch); 9] = [
@@ -74,10 +76,11 @@ fn seat(text: &str, number: usize) -> Result<(Computer, u8), String> {
     if computer.is_possible() { Ok((computer, people as u8)) } else { Err(format!("there is no computer player {text}")) }
 }
 
-fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32, rules: &str) -> Result<Match, String> {
+fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, rules: &str, seed: u32, numbers: Changes) -> Result<Match, String> {
     let path = Path::new(map);
     let data = MapData::open(GameId::S3, path)?;
     let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::S3])?;
+    setup.set_options(vec![("more_tribes".into(), 1)]);
     let count = seats.len();
     let mut seats = seats.into_iter();
     for place in &mut setup.places {
@@ -94,7 +97,10 @@ fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32, rules: &st
         return Err(format!("{map} has room for {} players only", setup.places.len()));
     }
     setup.goods = goods;
-    setup.options.extend(rules.split(',').filter(|o| !o.is_empty()).map(|o| (o.to_string(), 1)));
+    for (key, value) in rules.split(',').filter_map(|o| o.split_once('=')) {
+        setup.options.push((key.to_owned(), value.parse().map_err(|_| format!("{key}={value}"))?));
+    }
+    setup.set_changes(GameId::S3, numbers);
     setup.begin(&data, Some(path), &Rulebook::default(), seed.into())
 }
 
@@ -125,7 +131,7 @@ fn print_standing(m: &Match, minute: u32) {
             made(&[Good::Fish, Good::Bread, Good::Meat]),
             made(&[Good::Coal]),
             made(&[Good::Iron]),
-            made(&Good::WEAPONS),
+            made(&state.players[usize::from(me)].people.weapons()),
             stats.soldiers,
             stats.kills,
             state.players[usize::from(me)].mana.made,
@@ -212,8 +218,10 @@ fn play() -> Result<(), String> {
     let [map, seats] = &words[..] else { return Err("arena <map> <seat,seat…>".into()) };
     let seats: Vec<_> = seats.split(',').enumerate().map(|(i, s)| seat(s, i)).collect::<Result<_, _>>()?;
     let every = number("every", 20).max(1);
-    let rules = options.get("options").map_or("", String::as_str);
-    let mut m = begin(map, seats, number("goods", 2) as u8, number("seed", 1), rules)?;
+    let list = |name: &str| options.get(name).map_or("", String::as_str);
+    let numbers = list("numbers").split(',').filter_map(|c| c.split_once('='));
+    let numbers = numbers.filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?))).collect();
+    let mut m = begin(map, seats, number("goods", 2) as u8, list("options"), number("seed", 1), Changes(numbers))?;
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
     wusel_ai_s3::mono::TRY.store(number("try", 0), std::sync::atomic::Ordering::Relaxed);
     let mut crew = Crew::default();

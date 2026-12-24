@@ -27,7 +27,8 @@ use crate::data::{BuildingType, Good, Job, Product, Tool};
 use crate::geometry::{Dir, Pt};
 use crate::ground::{Ground, ResourceKind};
 use crate::notes::{Message, Note, Sound};
-use crate::settings::{MineBehavior, MineFallback, Water};
+use crate::pace::AFTER_WORK;
+use crate::settings::{MineBehavior, MineFallback, Pace, Water};
 use crate::statistics::Stat;
 
 /// With [`MineBehavior::SlowExhaustion`]: so much in the ground is found every time.
@@ -77,6 +78,11 @@ fn mine(typ: BuildingType) -> Option<(ResourceKind, usize, Good)> {
 impl State {
     fn trade_of(&self, building: ObjId) -> Trade {
         Trade::of(self.building(building).typ)
+    }
+
+    /// Does its worker leave the house for his work?
+    pub(crate) fn works_outside(&self, building: ObjId) -> bool {
+        matches!(self.trade_of(building), Trade::Outside | Trade::Hunter)
     }
 
     /// He has just come to the building for the first time.
@@ -195,10 +201,10 @@ impl State {
         self.walk_mut(id).timer = Some(timer);
     }
 
-    /// Nothing to do at the moment: the same pause once more.
+    /// Nothing to do at the moment: he looks again after a pause.
     pub(super) fn pause_again(&mut self, id: ObjId, building: ObjId) {
         self.worker_mut(id).state = WorkState::Pause;
-        self.set_work_timer(id, self.house(building).pause.max(1));
+        self.set_work_timer(id, self.pause_before_next_look(id, building));
         self.usual_starts_idling(building);
     }
 
@@ -233,7 +239,11 @@ impl State {
                 }
             }
             WorkState::Working => {
-                self.set_work_timer(id, self.fig(id).job.info().wait2.max(1));
+                let rest = match self.pace(self.fig(id).player) {
+                    Pace::Roots => self.fig(id).job.info().wait2.max(1),
+                    Pace::Original => AFTER_WORK,
+                };
+                self.set_work_timer(id, rest);
                 self.worker_mut(id).state = WorkState::Rest;
                 self.usual_mut(building).working = false;
             }
@@ -244,6 +254,7 @@ impl State {
                     self.start_walking(id, Dir::SE);
                     self.worker_mut(id).state = WorkState::CarryOut;
                 } else {
+                    self.pause_begins(id, building);
                     self.try_to_work(id);
                 }
                 match self.building(building).typ {

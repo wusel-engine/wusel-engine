@@ -7,6 +7,7 @@ use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
+use wusel_match::mixed::{Somebody, What};
 
 pub const W: u32 = 281;
 pub const H: u32 = 210;
@@ -99,7 +100,8 @@ impl Minimap {
 
     /// Render the minimap image (W×H RGBA) for player `me`. `view` is the
     /// main view's top-left in cells (sheared column, row) and its size in
-    /// cells (columns, rows): the white view rectangle.
+    /// cells (columns, rows): the white view rectangle. `others`: who there is of the other
+    /// games in the match.
     pub fn render(
         &self,
         g: &Game,
@@ -107,6 +109,7 @@ impl Minimap {
         fog: Option<&wusel_game::fog::Fog>,
         view: Option<([f32; 2], [f32; 2])>,
         mask: u8,
+        others: &[Somebody],
     ) -> Vec<u8> {
         let w = &g.world;
         let mut out = vec![0u8; (W * H * 4) as usize];
@@ -206,6 +209,22 @@ impl Minimap {
                         put(&mut out, i, j, q565(c.map(|v| v as i32)));
                     }
                 }
+            }
+        }
+        for s in others.iter().filter(|s| w.inside(s.at) && fog_at(s.at) < 3) {
+            let bit = match s.what {
+                What::Building => 1,
+                What::Soldier => 2,
+                What::Civilian => 4,
+            };
+            if mask & bit != 0 {
+                let color = match s.what {
+                    What::Soldier if g.alliance(s.player) == my_alliance => ALLY,
+                    What::Soldier => FOE,
+                    _ => OTHER,
+                };
+                let at = |v: i32, scale: f32| ((v as f32 * scale).round() as i32).min(N - 1);
+                dots.push((at(s.at.x, gs[0]), at(s.at.y, gs[1]), color));
             }
         }
         for (i, j, c) in dots {

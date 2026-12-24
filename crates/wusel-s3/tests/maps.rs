@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
-use wusel_formats_s3::map::{MapFile, StartGoods};
+use wusel_formats_s3::map::{MapFile, StartGoods, types};
 use wusel_s3::battle;
 use wusel_s3::building::Part;
 use wusel_s3::building::trade::Amount;
@@ -73,6 +73,9 @@ fn load_all(part: usize) {
         soldiers += inside;
         on_map += wanted;
         count += 1;
+        let wrong = wrong_borders(path, &map, &mut state);
+        // there a castle came after the tower that stands behind it in the list
+        assert!(wrong == if name == "Gong.map" { 176 } else { 0 }, "{name}: {wrong} places are not as in the file");
         check(&mut state, &name);
         for _ in 0..200 {
             state.step();
@@ -87,6 +90,37 @@ fn load_all(part: usize) {
     }
     println!("{count} maps: {buildings} buildings, {movables} movables, no room for {left_out}");
     println!("{soldiers} soldiers in towers; {on_map} in the files");
+}
+
+/// Missions in whose files towers that are no longer there still have land.
+const LEFT_OVER: [&str; 5] = ["G02.MAP", "G04.MAP", "G05.MAP", "G06.MAP", "Z07.MAP"];
+
+/// The files tell whose land is whose. How many places are not as in the file;
+/// 0 for maps without towers, where players begin with their first.
+///
+/// Whoever drew the missions moved towers back and forth, so what two towers
+/// contend for is not always with the one that is first in the file. But
+/// nothing belongs to somebody that has no owner there.
+fn wrong_borders(path: &Path, map: &MapFile, state: &mut State) -> usize {
+    let is_tower = |kind| {
+        let kind = types::building(kind).and_then(|b| BuildingKind::from_name(b.name()));
+        kind.is_some_and(BuildingKind::is_military)
+    };
+    if !map.buildings().unwrap().iter().any(|b| is_tower(b.kind)) {
+        return 0;
+    }
+    let is_mission = path.iter().any(|p| p.to_string_lossy().to_uppercase().starts_with("MIS_M"));
+    let has_more = is_mission && LEFT_OVER.iter().any(|m| path.ends_with(m));
+    let area = map.area().unwrap();
+    let place = |i: usize| at((i % area.size as usize) as i32, (i / area.size as usize) as i32);
+    let owners = area.tiles.iter().enumerate();
+    let is_wrong = |ours: Option<u8>, theirs: Option<u8>| match (ours, theirs) {
+        (Some(a), Some(b)) => a != b && !is_mission,
+        (None, Some(_)) => !has_more,
+        (Some(_), None) => true,
+        (None, None) => false,
+    };
+    state.with(|w| owners.filter(|&(i, t)| is_wrong(w.g.owner(place(i)), t.owner)).count()).unwrap()
 }
 
 /// Checks that whom the map puts into a tower is there as far as the places go,
@@ -177,7 +211,7 @@ fn an_opening_runs_the_same_twice() {
     }
 }
 
-/// Nine minutes of war between four players with a thousand soldiers, almost
+/// Eleven minutes of war between four players with a thousand soldiers, almost
 /// half of them on one side.
 fn fight(path: &Path, save: bool) -> (State, Vec<u64>, usize) {
     let map = MapFile::open(path).unwrap();
@@ -192,7 +226,7 @@ fn fight(path: &Path, save: bool) -> (State, Vec<u64>, usize) {
     muster(&mut state, &[0, 1, 3], 180);
     muster(&mut state, &[2], 460);
     let (mut hashes, mut conquered) = (Vec::new(), 0);
-    for half_minute in 0..18 {
+    for half_minute in 0..22 {
         battle::march(&mut state);
         for _ in 0..30 * 40 {
             state.step();
@@ -245,7 +279,7 @@ fn a_whole_economy() {
     let Some(maps) = maps() else { return };
     let path = maps.iter().find(|p| p.ends_with("Krakula.map")).expect("a map of the game");
     let mut setup = Setup::of_map(&MapFile::open(path).unwrap()).unwrap();
-    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::ALL.iter().copied()) {
+    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::NATIVE.iter().copied()) {
         seat.people = people;
     }
     let (mut state, _) = start(&MapFile::open(path).unwrap(), &setup).unwrap();

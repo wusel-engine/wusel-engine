@@ -84,6 +84,11 @@ pub struct Ui {
     pub border: bool,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// A finger is the pointer: it is over something only while it is down.
+    pub touch: bool,
+    /// Whether the places for buildings are shown. If this is set, the first game's panel has a
+    /// button for them; there the original only knows a click with both mouse buttons.
+    pub aid: Option<bool>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -133,6 +138,8 @@ impl Ui {
             options,
             border: true,
             show_pointer: true,
+            touch: false,
+            aid: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -265,7 +272,8 @@ impl Ui {
         if self.single() {
             let (x, y) = match self.is_first() {
                 // Always at the same place, just above the panel.
-                true => (self.panel().x + 96, self.panel().y - 19 - h),
+                true if size.0 == first::WINDOW.0 => (self.panel().x + 96, self.panel().y - 19 - h),
+                true => ((self.size.0 - size.0) / 2, self.panel().y - 19 - h),
                 false => ((self.size.0 - size.0) / 2, (self.size.1 - h) / 2),
             };
             return rect(x.max(0), y.max(0), size.0, h);
@@ -421,6 +429,7 @@ impl Ui {
                 road: self.road.is_some(),
                 away: self.away,
                 lit: self.now / 600 % 2 == 0,
+                aid: self.aid,
             };
             return state.items(self.panel());
         }
@@ -622,7 +631,7 @@ impl Ui {
                 f.over = (here || handle == Handle::Title).then_some(handle);
                 f.down = true;
             }
-            None if !self.keys => {
+            None if !self.keys && !self.touch => {
                 f.over = self.pointer.and_then(|(x, y)| f.handle(x, y)).filter(|h| *h != Handle::Title);
             }
             _ => {}
@@ -768,7 +777,12 @@ impl Ui {
 
     fn pressed_right(&mut self, game: &dyn Game, out: &mut Vec<Action>) -> bool {
         let (Some(i), Some(pointer)) = (self.over_window(game), self.pointer) else {
-            return self.is_modal(game);
+            let modal = self.is_modal(game);
+            if !modal && self.is_first() && self.over_bar(game) == Some(0) {
+                out.extend([Action::Play(Click::Button), Action::ToggleAid]);
+                return true;
+            }
+            return modal;
         };
         let w = &self.windows[i];
         let p = self.place(game, w);
@@ -854,11 +868,29 @@ impl Ui {
                         out.push(Action::Play(Click::Button));
                         self.run(game, window, item.act, out);
                     }
+                    Kind::Edit { text } if self.touch => {
+                        out.push(Action::Play(Click::Button));
+                        self.open_letters(game, text);
+                    }
                     _ => {}
                 }
             }
         }
         true
+    }
+
+    /// Letters on the screen for the field with this text.
+    fn open_letters(&mut self, game: &dyn Game, text: &str) {
+        if self.windows.last().is_none_or(|w| w.window == Window::Letters) {
+            return;
+        }
+        self.open(game, Window::Letters);
+        if let Some(w) = self.windows.last_mut()
+            && text != game.save_name()
+        {
+            // (a name that was only suggested makes room for the player's own)
+            w.state.text = text.to_string();
+        }
     }
 
     fn fold(&mut self, i: usize, out: &mut Vec<Action>) {
@@ -986,7 +1018,7 @@ impl Ui {
             Act::Done => {
                 let text = std::mem::take(&mut s.text);
                 self.close(i);
-                if let Some(below) = self.windows.last_mut() {
+                if let Some(below) = self.windows.last_mut().filter(|_| !text.trim().is_empty()) {
                     below.state.text = text;
                 }
             }
@@ -1313,7 +1345,7 @@ impl Ui {
             let field = p.items.iter().any(|i| matches!(i.kind, Kind::Edit { .. }));
             let main = |a: &Act| match a {
                 Act::All(all) => matches!(all[..], [Act::Close, Act::Game(_)]),
-                Act::Close => true,
+                Act::Close | Act::Done => true,
                 _ => false,
             };
             return (field || p.modal) && self.press_where(game, out, main);
@@ -1323,12 +1355,7 @@ impl Ui {
         self.windows[i].chosen = Some(item.at);
         match item.kind {
             Kind::Slider { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
-            Kind::Edit { text } if self.windows[i].window != Window::Letters => {
-                self.open(game, Window::Letters);
-                if let Some(w) = self.windows.last_mut() {
-                    w.state.text = text;
-                }
-            }
+            Kind::Edit { text } => self.open_letters(game, &text),
             Kind::Button { .. } => {
                 out.push(Action::Play(Click::Button));
                 self.run(game, id, item.act, out);
@@ -1498,7 +1525,13 @@ impl Ui {
             } else if let Some((n, (x, y))) = pointed.zip(self.pointer) {
                 let item = &placed.items[n];
                 let text = told(item, area, x, y);
-                if beside && !text.is_empty() && self.held.is_none() {
+                // A finger that rests on a button sees its name; what is no button is named after a tap.
+                let asked = match self.held {
+                    Some(Held::Item { window, at }) => self.touch && window == w.id && at == item.at,
+                    Some(_) => false,
+                    None => !self.touch || !item.is_live(),
+                };
+                if beside && !text.is_empty() && asked {
                     hint = Some((text.to_string(), rect(x, y, 32, 24)));
                 }
             }
@@ -1535,7 +1568,7 @@ impl Ui {
     fn paint_item(&self, p: &mut Painter, w: &Open, item: &Item, area: Rect, pointer: Option<(i32, i32)>, chosen: bool) {
         let down = matches!(self.held, Some(Held::Item { window, at }) if window == w.id && at == item.at);
         // While a button is held, others do not light up.
-        let over = pointer.filter(|_| self.held.is_none() || down);
+        let over = pointer.filter(|_| if self.touch { down } else { self.held.is_none() || down });
         let touch = Touch { over, down, chosen };
         let item = Item { at: item.at.moved(area.x, area.y), ..item.clone() };
         item::draw(p, &item, &w.state, touch);
@@ -1554,10 +1587,14 @@ impl Ui {
             let over = self.pointer.filter(|(x, y)| free && b.at.contains(*x, *y));
             let chosen = self.keys && self.bar == Some(i);
             let down = self.held == Some(Held::Bar(i));
-            let over = over.filter(|_| self.held.is_none() || down);
+            let over = over.filter(|_| if self.touch { down } else { self.held.is_none() || down });
             item::draw(p, b, &State::default(), Touch { over, down, chosen });
             if chosen {
                 item::draw_ring(p, b.at, false);
+            }
+            // (the first game's signs have no names)
+            if b.tip.is_empty() {
+                continue;
             }
             if let (Some((x, y)), None) = (over, self.held) {
                 *hint = Some((b.tip.clone(), rect(x, y, 32, 24)));

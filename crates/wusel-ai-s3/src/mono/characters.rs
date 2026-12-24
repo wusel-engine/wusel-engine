@@ -94,7 +94,7 @@ impl Character {
     pub fn build_order(&self, people: People) -> Vec<(BuildingKind, u32)> {
         let is_later = |&(kind, count): &(BuildingKind, u32)| !FIRST.iter().any(|f| f.0 == kind && f.1 >= count);
         let mut order = FIRST.to_vec();
-        order.extend(build_order(people).iter().copied().filter(is_later));
+        order.extend(build_order(people).into_iter().filter(is_later));
         for kind in [GoldMine, GoldMelt] {
             if let Some(i) = order.iter().position(|o| o.0 == kind) {
                 let entry = order.remove(i);
@@ -134,16 +134,11 @@ impl Character {
             }
         }
         // mana makes every soldier better, so the first comes with the first weapons
-        let mana: &[BuildingKind] = match people {
-            People::Roman => &[Winegrower, Temple],
-            People::Egyptian => &[Brewery, Temple],
-            People::Asian => &[RiceFarm, Distillery, Temple],
-            People::Amazon => &[Beekeeping, MeadBrewery, Temple],
-        };
         for (after, count) in [((IronMine, 2), 1), ((Weaponsmith, 2), 2)] {
-            order.retain(|o| o.1 != count || !mana.contains(&o.0));
+            let mana = mana(people, count);
+            order.retain(|o| !mana.contains(o));
             let at = order.iter().position(|o| *o == after).map_or(order.len(), |i| i + 1);
-            order.splice(at..at, mana.iter().map(|&kind| (kind, count)));
+            order.splice(at..at, mana);
         }
         order
     }
@@ -237,23 +232,42 @@ pub const SKIRMISHER: Character = Character {
 /// All of them. The one for each tribe is found with [`of_people`].
 pub const ALL: [&Character; 6] = [&HOTHEAD, &UNYIELDING, &LEGION, &SKIRMISHER, &GENERAL, &STANDARD];
 
-/// Whom the original project lets play a tribe.
+/// Whom the original project lets play a tribe. Those from The Settlers IV are not there.
 pub fn of_people(people: People) -> &'static Character {
     match people {
-        People::Roman => &LEGION,
-        People::Egyptian => &HOTHEAD,
-        People::Asian => &UNYIELDING,
-        People::Amazon => &SKIRMISHER,
+        People::Roman | People::RomanFour => &LEGION,
+        People::Egyptian | People::Viking => &HOTHEAD,
+        People::Asian | People::Trojan => &UNYIELDING,
+        People::Amazon | People::Mayan => &SKIRMISHER,
     }
+}
+
+/// The people of The Settlers III that builds with as much wood and stone.
+fn like(people: People) -> People {
+    match people {
+        People::Viking => People::Asian,
+        People::Mayan => People::Egyptian,
+        People::Trojan | People::RomanFour => People::Roman,
+        native => native,
+    }
+}
+
+/// What so many small temples need, and they themselves.
+fn mana(people: People, temples: u32) -> Vec<(BuildingKind, u32)> {
+    // Egyptians brew of the corn that all farms grow; one field of agaves or sunflowers is not
+    // enough for one who presses them
+    let farm = people.drink_farm().filter(|&farm| farm != Farm);
+    let farms = farm.map(|farm| (farm, temples * if matches!(farm, AgaveFarm | SunflowerFarm) { 2 } else { 1 }));
+    farms.into_iter().chain([(people.drink_maker(), temples), (Temple, temples)]).collect()
 }
 
 /// Finished sawmills and stonecutters it takes for big houses, and for medium ones.
 pub fn houses(people: People) -> [(BuildingKind, u32, u32); 2] {
-    let [big, medium] = match people {
-        People::Roman => [(2, 3), (2, 2)],
+    let [big, medium] = match like(people) {
         People::Egyptian => [(1, 5), (1, 3)],
         People::Asian => [(3, 2), (2, 1)],
         People::Amazon => [(2, 2), (1, 1)],
+        _ => [(2, 3), (2, 2)],
     };
     [(BigResidence, big.0, big.1), (MediumResidence, medium.0, medium.1)]
 }
@@ -273,13 +287,20 @@ const FIRST: [(BuildingKind, u32); 8] = [
 
 type Order = &'static [(BuildingKind, u32)];
 
-fn build_order(people: People) -> Order {
-    match people {
-        People::Roman => ROMANS,
+fn build_order(people: People) -> Vec<(BuildingKind, u32)> {
+    let list = match like(people) {
         People::Egyptian => EGYPTIANS,
         People::Asian => ASIANS,
         People::Amazon => AMAZONS,
+        _ => ROMANS,
+    };
+    if people.is_native() {
+        return list.to_vec();
     }
+    // the others have drinks of their own, and nobody but Egyptians builds with gems
+    let own = mana(like(people), 1);
+    let is_theirs = |o: &&(BuildingKind, u32)| o.0 != GemsMine && !own.contains(o);
+    list.iter().filter(is_theirs).copied().chain(mana(people, 1)).collect()
 }
 
 #[rustfmt::skip]

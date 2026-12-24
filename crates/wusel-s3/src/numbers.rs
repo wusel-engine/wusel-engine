@@ -14,9 +14,10 @@
 //! Some numbers are rules the original does not have. Their usual value (mostly
 //! 0) means that it is as in the original.
 //!
-//! The four peoples differ in what buildings and ships cost, in who stands in
-//! their castles and in what their ships hold. Only those numbers have a tribe
-//! ([`Stat::tribe`]: [`People::index`]).
+//! The peoples differ in what buildings and ships cost, in who stands in their
+//! castles and in what their ships hold. Those from The Settlers IV also have
+//! their own times, areas and numbers of residents ([`Numbers::house_of`]). Only
+//! such numbers have a tribe ([`Stat::tribe`]: [`People::index`]).
 //!
 //! What stays fixed: where everything is on the ground, and that a stack holds
 //! [`STACK_SIZE`] goods.
@@ -26,9 +27,9 @@ use crate::building::residence;
 use crate::building::tower;
 use crate::building::trade::{DONKEY_LOAD, ship_load};
 use crate::data::{self, BuildingData, GarrisonPlace};
-use crate::economy::settings::MAX_SHARE;
+use crate::economy::settings::{MAX_SHARE, is_for_sites};
 use crate::ground::Crop;
-use crate::kinds::{Arm, BuildingKind, Good, HEALTH_UNIT, MovableKind, People, STACK_SIZE, SoldierClass};
+use crate::kinds::{AMAZONS_LESS, Arm, BuildingKind, Good, HEALTH_UNIT, MovableKind, People, STACK_SIZE, SoldierClass};
 use crate::land;
 use crate::load::usual_start;
 use crate::magic::{self, Influence, Spell};
@@ -83,6 +84,8 @@ pub struct House {
 struct Share {
     kind: BuildingKind,
     good: Good,
+    /// `None`: for every people the same.
+    people: Option<People>,
     percent: u32,
 }
 
@@ -92,8 +95,9 @@ pub struct Person {
     /// Milliseconds for a step.
     pub step: u32,
     pub sight: i32,
-    /// In [`HEALTH_UNIT`]s.
-    pub health: i32,
+    /// In [`HEALTH_UNIT`]s; of soldiers [`Tribe::soldiers`] has it. See
+    /// [`Numbers::health`].
+    health: i32,
     /// Strength of a hit in health points.
     pub damage: i32,
     /// Milliseconds for a hit or a shot.
@@ -103,6 +107,16 @@ pub struct Person {
     pub range_min: i32,
     /// The range from the top of a tower.
     pub range_tower: i32,
+    /// How well a soldier breaks doors, in percent of the usual damage.
+    pub door: i32,
+    /// Chance that a hit makes somebody unable to move, in percent, and for how
+    /// many milliseconds.
+    pub stun: u32,
+    pub stun_time: u32,
+    /// What enemies around the place feel of a hit, in percent.
+    pub splash: i32,
+    /// Health points a medic gives back at a time.
+    pub heal: i32,
     /// So much of every hit does no harm, in percent.
     pub armour: i32,
 }
@@ -115,7 +129,7 @@ pub struct Machine {
     pub cost: [(Good, u8); 3],
     pub time: u32,
     /// The same for ammunition, and the pieces that are made at once.
-    pub ammo_cost: [(Good, u8); 2],
+    pub ammo_cost: [(Good, u8); 3],
     pub ammo_time: u32,
     pub ammo_output: u8,
     /// Most pieces a hall keeps, and most a machine has with it. With 0 it needs
@@ -130,6 +144,9 @@ pub struct Machine {
     pub scatter: i32,
     /// Milliseconds a shot flies over a tile.
     pub flight: u32,
+    /// What a shot takes of the mana of the player. Such a machine has no
+    /// ammunition.
+    pub mana: u32,
     /// How many of a hundred shots go where they should; the others land beside.
     pub hit_chance: u32,
 }
@@ -148,6 +165,8 @@ pub struct Magic {
     pub percent: u32,
     /// The same for the time between two strokes of the sword.
     pub attack_time: u32,
+    /// In health points.
+    pub damage: i32,
 }
 
 /// Goods and people around the first tower.
@@ -170,6 +189,13 @@ struct Tribe {
     seats: usize,
     /// Stacks a trade ship holds.
     stacks: usize,
+    /// Mana for one offering.
+    offering: u32,
+    /// Health of the soldiers in [`HEALTH_UNIT`]s, in the order of
+    /// [`soldier_number`].
+    soldiers: [i32; 9],
+    /// By building, for a people from The Settlers IV; empty: those of all.
+    houses: Vec<House>,
 }
 
 /// All numbers of a game. Times are milliseconds, distances tiles.
@@ -180,8 +206,8 @@ pub struct Numbers {
     people: Vec<Person>,
     spells: Vec<Magic>,
     /// Those of [`MovableKind::machine_of`].
-    machines: [Machine; 4],
-    tribes: [Tribe; 4],
+    machines: Vec<Machine>,
+    tribes: Vec<Tribe>,
     /// By [`StartGoods`].
     start: [Start; 3],
 
@@ -202,6 +228,9 @@ pub struct Numbers {
     pub arrow_time: u32,
     /// Strength on the own land is never below this, in percent.
     pub home_strength: i32,
+    /// Everybody is as strong as if so many bars of gold were there from the
+    /// start, by number of players. See [`crate::war`] for what gold does.
+    first_gold: [u32; 20],
 
     pub pioneer_time: u32,
     pub pioneer_radius: i32,
@@ -252,14 +281,16 @@ pub struct Numbers {
     pub donkeys_idle: u32,
     /// Times a charcoal burner fetches planks.
     pub charcoal_boards: u32,
+    /// The same for the Vikings, who burn trunks.
+    pub charcoal_logs: u32,
     /// Most pieces of metal an alchemist makes, and the chance of each.
     pub metals: u32,
     pub metal_chance: u32,
 
     /// How goods are divided until the player changes it.
     shares: Vec<Share>,
-    /// The same for the weapons a smith makes, in the order of [`Good::WEAPONS`].
-    weapon_shares: [u32; 3],
+    /// The same for the weapons a smith makes, in the order of [`Good::ALL_WEAPONS`].
+    weapon_shares: [u32; 7],
     /// Smiths make no more of a weapon while there are so many; 0: no limit.
     pub weapon_stock: u32,
     /// Goods that go to the stores, by number.
@@ -267,31 +298,32 @@ pub struct Numbers {
     /// Percent of the people who stay carriers.
     pub kept_bearers: i32,
 
-    /// Mana for one offering, and for a new big temple.
-    pub offering_mana: u32,
+    /// Mana for a new big temple.
     pub temple_mana: u32,
     /// Priests that come out of a big temple.
     pub priests: u8,
     /// How close to the target a priest must be, for most spells.
     pub mage_range: i32,
     pub mage_time: u32,
-    /// Percent of the first price a spell gets dearer by with every time.
+    /// Percent of its last price a spell gets dearer by with every time.
     pub spell_increase: u32,
     pub promotions: [u32; 6],
 
     /// Stacks on a donkey.
     pub donkey_load: usize,
-    /// Growing times: trees, corn, wine, rice, hives.
-    growth: [u32; 5],
+    /// Growing times: trees, corn, wine, rice, hives, agaves, sunflowers.
+    growth: [u32; 7],
 }
 
 /// The usual growing times.
-const GROWTH: [u32; 5] = [
+const GROWTH: [u32; 7] = [
     land::TREE.grow * 1000,
     land::CORN.grow * 1000,
     land::WINE.grow * 1000,
     land::RICE.grow * 1000,
-    (land::HIVE_EMPTY.0 + land::HIVE_EMPTY.1) as u32 * 500,
+    land::HIVE_TIME as u32,
+    land::AGAVE.grow * 1000,
+    land::SUNFLOWER.grow * 1000,
 ];
 
 impl Default for Numbers {
@@ -317,6 +349,11 @@ impl<'de> Deserialize<'de> for Numbers {
 /// Towers in the order of [`Tribe::garrisons`].
 fn tower_number(kind: BuildingKind) -> Option<usize> {
     [BuildingKind::Tower, BuildingKind::BigTower, BuildingKind::Castle].iter().position(|&k| k == kind)
+}
+
+/// Soldiers in the order of [`Tribe::soldiers`].
+fn soldier_number(kind: MovableKind) -> Option<usize> {
+    kind.arm().filter(|_| !kind.is_special_fighter()).map(|arm| 3 * arm as usize + kind.level() as usize)
 }
 
 fn is_ferry(ship: MovableKind) -> bool {
@@ -347,6 +384,13 @@ impl Numbers {
         &self.houses[kind.index()]
     }
 
+    /// The same for a people, which may have its own pause, time, area and
+    /// number of residents.
+    #[inline]
+    pub fn house_of(&self, people: People, kind: BuildingKind) -> &House {
+        self.tribes[people.index()].houses.get(kind.index()).unwrap_or(&self.houses[kind.index()])
+    }
+
     /// How far a building sees while somebody works or stands in it.
     pub fn sight(&self, kind: BuildingKind) -> i32 {
         let sight = self.house(kind).sight;
@@ -356,6 +400,12 @@ impl Numbers {
     #[inline]
     pub fn person(&self, kind: MovableKind) -> &Person {
         &self.people[kind.index()]
+    }
+
+    /// Full health of somebody of this people, in [`HEALTH_UNIT`]s.
+    #[inline]
+    pub fn health(&self, people: People, kind: MovableKind) -> i32 {
+        soldier_number(kind).map_or(self.person(kind).health, |i| self.tribes[people.index()].soldiers[i])
     }
 
     #[inline]
@@ -405,6 +455,17 @@ impl Numbers {
         [(Good::Plank, planks), (Good::Iron, iron)]
     }
 
+    /// Bars of gold nobody has but everybody is as strong as, for a game of so
+    /// many players.
+    pub fn first_gold(&self, players: usize) -> u32 {
+        self.first_gold[players.clamp(1, self.first_gold.len()) - 1]
+    }
+
+    /// Mana a people gets for one offering in a small temple.
+    pub fn offering_mana(&self, people: People) -> u32 {
+        self.tribes[people.index()].offering
+    }
+
     /// Units that fit on a ferry.
     pub fn seats(&self, people: People) -> usize {
         self.tribes[people.index()].seats
@@ -435,6 +496,8 @@ impl Numbers {
             Crop::Wine => 2,
             Crop::Rice => 3,
             Crop::Hive => 4,
+            Crop::Agave => 5,
+            Crop::Sunflower => 6,
             Crop::Stone => return 100,
         };
         let usual = GROWTH[i] as u64;
@@ -447,13 +510,14 @@ impl Numbers {
     }
 
     /// The share of a good a kind of building gets at first.
-    pub(crate) fn share(&self, good: Good, kind: BuildingKind) -> u32 {
-        self.shares.iter().find(|s| (s.good, s.kind) == (good, kind)).map_or(100, |s| s.percent)
+    pub(crate) fn share(&self, people: People, good: Good, kind: BuildingKind) -> u32 {
+        let is_it = |s: &&Share| (s.good, s.kind) == (good, kind) && s.people.is_none_or(|p| p == people);
+        self.shares.iter().find(is_it).map_or(FULL_SHARE, |s| s.percent)
     }
 
     /// The share of a weapon among those a smith makes at first.
     pub(crate) fn weapon_share(&self, weapon: Good) -> u32 {
-        Good::WEAPONS.iter().position(|&w| w == weapon).map_or(0, |i| self.weapon_shares[i])
+        Good::ALL_WEAPONS.iter().position(|&w| w == weapon).map_or(0, |i| self.weapon_shares[i])
     }
 
     /// Whether stores take a good at first. Egyptians keep gems, too, which are
@@ -469,8 +533,8 @@ impl Numbers {
             houses: BuildingKind::ALL.iter().map(|&kind| usual_house(kind)).collect(),
             people: MovableKind::ALL.iter().map(|&kind| usual_person(kind)).collect(),
             spells: Spell::ALL.iter().map(|&spell| usual_spell(spell)).collect(),
-            machines: [People::Roman, People::Egyptian, People::Asian, People::Amazon].map(usual_machine),
-            tribes: [People::Roman, People::Egyptian, People::Asian, People::Amazon].map(usual_tribe),
+            machines: People::ALL.iter().map(|&p| usual_machine(p)).collect(),
+            tribes: People::ALL.iter().map(|&p| usual_tribe(p)).collect(),
             start: [StartGoods::Low, StartGoods::Medium, StartGoods::High].map(|goods| {
                 let (goods, people) = usual_start(goods);
                 Start { goods: goods.to_vec(), people: people.to_vec() }
@@ -483,6 +547,7 @@ impl Numbers {
             call_radius: tower::CALL_RADIUS,
             arrow_time: 11,
             home_strength: 100,
+            first_gold: [60, 48, 38, 32, 27, 22, 18, 16, 14, 11, 9, 8, 6, 5, 4, 3, 2, 1, 0, 0],
             pioneer_time: 1200,
             pioneer_radius: 30,
             geologist_time: 2900,
@@ -511,19 +576,19 @@ impl Numbers {
             donkey_meals: 4,
             donkeys_idle: 0,
             charcoal_boards: 5,
+            charcoal_logs: 4,
             metals: 5,
             metal_chance: 40,
             shares: usual_shares(),
-            weapon_shares: Good::WEAPONS.map(usual_weapon_share),
+            weapon_shares: Good::ALL_WEAPONS.map(usual_weapon_share),
             weapon_stock: 0,
             stored: Good::droppable().iter().map(|&g| u8::from(g == Good::Gold)).collect(),
             kept_bearers: 10,
-            offering_mana: 1,
             temple_mana: 8,
             priests: 100,
-            mage_range: 10,
+            mage_range: 24,
             mage_time: 1000,
-            spell_increase: 10,
+            spell_increase: 25,
             promotions: magic::PROMOTIONS,
             donkey_load: DONKEY_LOAD.0,
             growth: GROWTH,
@@ -541,19 +606,67 @@ impl Numbers {
     }
 }
 
-/// Everybody gets the same. By building, then by good.
+/// By building, then by good; by people only where they differ. What only one
+/// kind of building needs is not shared.
 fn usual_shares() -> Vec<Share> {
-    let divided = || Good::droppable().iter().copied().filter(|g| g.has_distribution());
-    let is_user = |kind, good| People::ALL.iter().any(|&p| data::users_of(p, good).any(|k| k == kind));
-    let of = |&kind: &BuildingKind| divided().filter(move |&g| is_user(kind, g)).map(move |good| Share { kind, good, percent: 100 });
-    BuildingKind::ALL.iter().flat_map(of).collect()
+    let users = |people, good| data::users_of(people, good).count() + usize::from(is_for_sites(good));
+    let is_shared = |good: &Good| good.has_distribution() && People::ALL.iter().any(|&p| users(p, *good) > 1);
+    let shared: Vec<Good> = Good::droppable().iter().copied().filter(is_shared).collect();
+    let mut shares = Vec::new();
+    for &kind in BuildingKind::ALL {
+        for &good in &shared {
+            let is_user = |people: &People| data::users_of(*people, good).any(|k| k == kind);
+            let of = |people| Share { kind, good, people: Some(people), percent: usual_share(people, good, kind) };
+            let mut users: Vec<Share> = People::ALL.iter().copied().filter(is_user).map(of).collect();
+            if users.windows(2).all(|s| s[0].percent == s[1].percent) {
+                users.truncate(1);
+                users.iter_mut().for_each(|s| s.people = None);
+            }
+            shares.extend(users);
+        }
+    }
+    shares
+}
+
+/// A full bar.
+const FULL_SHARE: u32 = 100;
+
+/// Who gets how much of a good in the beginning, in percent of a full bar, from
+/// the top of the original's page to its bottom.
+///
+/// The table for the four peoples is from a contribution to JSettlers by
+/// christti98 (pull request 87), the halls for machines and the gunpowder maker
+/// from the original's page itself.
+fn usual_share(people: People, good: Good, kind: BuildingKind) -> u32 {
+    use BuildingKind as K;
+    match (good, kind) {
+        (Good::Coal, K::Weaponsmith) => 75,
+        (Good::Coal, K::Toolsmith) => 38,
+        (Good::Coal, K::Distillery) => 50,
+        (Good::Coal, K::PowderMaker | K::MachineHall) => 25,
+        (Good::Iron | Good::Plank | Good::Stone, K::Dockyard | K::MachineHall) => 50,
+        (Good::Plank, K::CharcoalBurner) => 25,
+        // (only that of the Vikings)
+        (Good::Trunk, K::CharcoalBurner) => 50,
+        (Good::Trunk, K::MachineHall) => 25,
+        (Good::Crop | Good::Water, K::DonkeyFarm | K::Brewery | K::MeadBrewery | K::AgaveDistillery) => 50,
+        (Good::Honey, K::MeadBrewery | K::SulfurMine) => 50,
+        // bread is for coal, meat for iron, fish for what glitters
+        (Good::Bread, K::CoalMine) | (Good::Meat, K::IronMine) | (Good::Fish, K::GoldMine) => FULL_SHARE,
+        (Good::Fish, K::GemsMine) if people == People::Egyptian => FULL_SHARE,
+        (Good::Fish, K::GemsMine) => 50,
+        // (they have neither rice nor honey for it)
+        (Good::Bread, K::SulfurMine) if matches!(people, People::Mayan | People::Trojan) => 50,
+        (Good::Bread | Good::Meat | Good::Fish, _) => 0,
+        _ => FULL_SHARE,
+    }
 }
 
 fn usual_weapon_share(weapon: Good) -> u32 {
     match weapon {
         Good::Sword => 100,
-        Good::Bow => 70,
-        _ => 30,
+        Good::Bow => 75,
+        _ => 50,
     }
 }
 
@@ -583,6 +696,10 @@ fn usual_house(kind: BuildingKind) -> House {
         K::Brewery => (1000, 5000, 0),
         K::Distillery => (3000, 5000, 0),
         K::MeadBrewery => (3000, 3000, 0),
+        K::AgaveFarm => (8000, 3000, 3000),
+        K::SunflowerFarm => (8000, 3500, 3000),
+        K::AgaveDistillery => (3000, 4000, 0),
+        K::OilPress => (3000, 4000, 0),
         K::GoldMelt => (0, 3500, 0),
         K::IronMelt => (0, 5000, 0),
         K::Toolsmith | K::Weaponsmith => (1000, 6500, 0),
@@ -594,7 +711,7 @@ fn usual_house(kind: BuildingKind) -> House {
         K::Dockyard => (3000, 4500, 0),
         K::MachineHall => (3000, 0, 0),
         K::PowderMaker => (3000, 5000, 0),
-        K::Temple => (0, 30_000, 0),
+        K::Temple => (0, 35_700, 0),
         // from priest to priest
         K::BigTemple => (300_000, 0, 0),
         // from settler to settler
@@ -611,8 +728,9 @@ fn usual_house(kind: BuildingKind) -> House {
     House {
         input,
         output: u8::from(!data.gives.is_empty() && kind != K::Laboratory || data.smith_drop != (0, 0)),
-        pause,
-        time,
+        // what only a people from The Settlers IV has
+        pause: data.pause.unwrap_or(pause),
+        time: data.time.unwrap_or(time),
         plant_time,
         radius: data.work_radius,
         sight: if data.view_distance > EMPTY_SIGHT { data.view_distance } else { 0 },
@@ -634,16 +752,38 @@ fn usual_house(kind: BuildingKind) -> House {
     }
 }
 
+/// The numbers of a people that has its own.
+fn own_house(data: &BuildingData, usual: House) -> House {
+    House {
+        pause: data.pause.unwrap_or(usual.pause),
+        time: data.time.unwrap_or(usual.time),
+        residents: data.residents.unwrap_or(usual.residents),
+        radius: data.work_radius,
+        ..usual
+    }
+}
+
 fn usual_person(kind: MovableKind) -> Person {
     let (attack_time, range, range_min, range_tower) = match kind.arm() {
-        Some(Arm::Swordsman) => (1000, 1, 0, 1),
-        Some(Arm::Pikeman) => (1000, 2, 0, 2),
-        Some(Arm::Bowman) => (1200, 15, 7, 25),
+        // in proportion to the others
+        Some(_) if kind.is_axe_warrior() => (1475, 1, 0, 1),
+        Some(_) if kind.is_blowgunner() => (1550, 12, 4, 18),
+        Some(_) if kind.is_backpack_catapultist() => (2575, 12, 3, 20),
+        // 12 and 24 beats of 64 ms in the original, whose bowmen shoot at
+        // somebody six tiles away but not at five
+        Some(Arm::Swordsman) => (775, 1, 0, 1),
+        Some(Arm::Pikeman) if kind.is_medic() => (775, 1, 0, 1),
+        Some(Arm::Pikeman) => (775, 2, 0, 2),
+        Some(Arm::Bowman) => (1550, 15, 6, 25),
         None => match kind {
             MovableKind::Catapult => (6000, 35, 8, 0),
             MovableKind::Ballista => (4000, 25, 5, 0),
             MovableKind::Cannon => (5000, 30, 5, 0),
             MovableKind::Gong => (8000, 10, 0, 0),
+            MovableKind::ThorsHammer => (8000, 28, 5, 0),
+            MovableKind::PowderThrower => (5000, 28, 6, 0),
+            MovableKind::ArrowThrower => (4500, 30, 5, 0),
+            MovableKind::StoneThrower => (6000, 33, 8, 0),
             _ => (0, 0, 0, 0),
         },
     };
@@ -654,8 +794,13 @@ fn usual_person(kind: MovableKind) -> Person {
         MovableKind::Ballista => 30,
         MovableKind::Cannon => 50,
         MovableKind::Gong => 1000,
+        MovableKind::ThorsHammer => 100,
+        MovableKind::PowderThrower => 45,
+        MovableKind::ArrowThrower => 35,
+        MovableKind::StoneThrower => 18,
         _ => kind.strength(),
     };
+    let level = kind.level() as usize;
     Person {
         step: kind.step_time(),
         sight: kind.view_distance(),
@@ -665,7 +810,12 @@ fn usual_person(kind: MovableKind) -> Person {
         range,
         range_min,
         range_tower,
-        armour: 0,
+        door: if kind.is_axe_warrior() { 200 } else { 100 },
+        stun: if kind.is_blowgunner() { [40, 50, 50][level] } else { 0 },
+        stun_time: if kind.is_blowgunner() { 1500 } else { 0 },
+        splash: if kind.is_backpack_catapultist() { 35 } else { 0 },
+        heal: if kind.is_medic() { [3, 4, 5][level] } else { 0 },
+        armour: if kind.arm() == Some(Arm::Pikeman) && !kind.is_special_fighter() { 50 } else { 0 },
     }
 }
 
@@ -673,22 +823,36 @@ fn usual_person(kind: MovableKind) -> Person {
 const NO_GOOD: (Good, u8) = (Good::Iron, 0);
 
 /// The manual of the game tells what the machines are made of and how they
-/// differ, but has no numbers: these are chosen to fit what it says.
+/// differ, but has no numbers: these are chosen to fit what it says. Those of
+/// the peoples from The Settlers IV are made of what they take at home, and
+/// lie between the others.
 fn usual_machine(people: People) -> Machine {
     let none = NO_GOOD;
     let (cost, ammo_cost) = match people {
-        People::Roman => ([(Good::Iron, 2), (Good::Plank, 4), (Good::Stone, 2)], [(Good::Stone, 1), none]),
+        People::Roman => ([(Good::Iron, 2), (Good::Plank, 4), (Good::Stone, 2)], [(Good::Stone, 1), none, none]),
         People::Egyptian => {
-            ([(Good::Iron, 3), (Good::Plank, 4), (Good::Stone, 1)], [(Good::Iron, 1), (Good::Plank, 1)])
+            ([(Good::Iron, 3), (Good::Plank, 4), (Good::Stone, 1)], [(Good::Iron, 1), (Good::Plank, 1), none])
         }
-        People::Asian => ([(Good::Iron, 6), (Good::Coal, 3), (Good::GunPowder, 0)], [(Good::Iron, 1), (Good::GunPowder, 1)]),
-        People::Amazon => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [(Good::Gold, 1), none]),
+        People::Asian => {
+            ([(Good::Iron, 6), (Good::Coal, 3), (Good::GunPowder, 0)], [(Good::Iron, 1), (Good::GunPowder, 1), none])
+        }
+        People::Amazon => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [(Good::Gold, 1), none, none]),
+        People::Viking => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [none; 3]),
+        People::Mayan => ([(Good::Iron, 3), (Good::Plank, 5), none], [(Good::GunPowder, 1), none, none]),
+        People::Trojan => {
+            ([(Good::Iron, 3), (Good::Plank, 5), none], [(Good::Trunk, 1), (Good::Coal, 1), (Good::Sulfur, 1)])
+        }
+        People::RomanFour => ([(Good::Iron, 2), (Good::Plank, 5), (Good::Stone, 1)], [(Good::Stone, 1), none, none]),
     };
     let (ammo_output, load, damage_people, radius, scatter, flight) = match people {
         People::Roman => (2, 8, 60, 1, 7, 60),
         People::Egyptian => (3, 8, 100, 0, 2, 25),
         People::Asian => (2, 6, 80, 1, 0, 20),
         People::Amazon => (1, 3, 40, 3, 0, 5),
+        People::Viking => (0, 0, 60, 1, 0, 5),
+        People::Mayan => (2, 6, 90, 2, 4, 50),
+        People::Trojan => (4, 8, 60, 1, 2, 25),
+        People::RomanFour => (2, 8, 60, 1, 6, 60),
     };
     Machine {
         cost,
@@ -696,12 +860,13 @@ fn usual_machine(people: People) -> Machine {
         ammo_cost,
         ammo_time: 10_000,
         ammo_output,
-        ammo_store: 24,
+        ammo_store: if ammo_output > 0 { 24 } else { 0 },
         load,
         damage_people,
         radius,
         scatter,
         flight,
+        mana: if people == People::Viking { 2 } else { 0 },
         hit_chance: 100,
     }
 }
@@ -709,26 +874,43 @@ fn usual_machine(people: People) -> Machine {
 fn usual_spell(spell: Spell) -> Magic {
     use Spell as S;
     let limit = match spell {
-        S::SendGoods | S::CallGoods | S::RemoveGold | S::Gilding | S::ConvertFood | S::MeltStone => 40,
-        S::Defeatism | S::IncreaseMorale | S::MotivateSwordsman | S::Shield | S::DestroyArrows => 20,
-        S::FreezeFoes | S::SendFoes | S::CallHelp | S::CurseBowman => 20,
-        S::Defect => 10,
-        S::BurnForest | S::Gifts => 5,
+        S::SendGoods | S::CallGoods => 48,
+        S::RemoveGold | S::Gilding | S::ConvertFood | S::MeltStone => 40,
+        S::Defeatism | S::IncreaseMorale | S::MotivateSwordsman | S::Shield | S::DestroyArrows | S::FreezeFoes => 25,
+        S::Bloodlust | S::Fear | S::Invisibility => 25,
+        S::SendFoes | S::CallHelp => 20,
+        S::Defect | S::CurseBowman | S::Pacify | S::RaiseRank | S::Lightning | S::PunishBowmen => 10,
+        S::RestockMines | S::FortifyDoors => 5,
+        S::Gifts => 4,
+        // all of them
+        S::BurnForest => 500,
         S::GreenThumb => 1,
         _ => 0,
     };
     let duration = match spell {
-        S::RomanEye | S::AmazonEye => 6000,
+        S::RomanEye | S::AmazonEye => 20_000,
         _ => influence_of(spell).map_or(0, Influence::time),
     };
     let (percent, attack_time) = match spell {
-        S::Defeatism | S::GreenThumb | S::CurseMountain | S::SummonFish => (50, 0),
+        S::Defeatism | S::GreenThumb | S::CurseMountain => (50, 0),
+        // four fish, as maps have them
+        S::SummonFish => (68, 0),
         S::IncreaseMorale => (200, 0),
         S::MotivateSwordsman => (133, 50),
-        S::Shield => (66, 0),
+        S::Shield => (67, 0),
+        S::Bloodlust => (175, 0),
+        S::FortifyDoors => (100, 0),
+        S::MoreResources => (25, 0),
+        S::RestockMines => (20, 0),
         _ => (0, 0),
     };
-    Magic { mana: spell.base_price(), radius: spell.radius().unwrap_or(0), limit, duration, percent, attack_time }
+    let damage = match spell {
+        S::WrathOfThor => 100,
+        S::Lightning => 80,
+        S::PunishBowmen => 40,
+        _ => 0,
+    };
+    Magic { mana: spell.base_price(), radius: spell.radius().unwrap_or(0), limit, duration, percent, attack_time, damage }
 }
 
 /// What a spell does to people for some time.
@@ -741,6 +923,9 @@ pub(crate) fn influence_of(spell: Spell) -> Option<Influence> {
         Spell::Shield => Influence::Shielded,
         Spell::DestroyArrows => Influence::NoArrows,
         Spell::FreezeFoes => Influence::Frozen,
+        Spell::Bloodlust => Influence::Bloodlust,
+        Spell::Fear => Influence::Afraid,
+        Spell::Invisibility => Influence::Invisible,
         _ => return None,
     })
 }
@@ -754,13 +939,40 @@ fn usual_tribe(people: People) -> Tribe {
         amounts
     };
     let garrison = |kind| data::building(people, kind).map_or(Vec::new(), |d| d.garrison.clone());
+    let mut soldiers = [0; 9];
+    for &kind in MovableKind::ALL {
+        if let Some(i) = soldier_number(kind) {
+            soldiers[i] = kind.health() - if people == People::Amazon { AMAZONS_LESS } else { 0 };
+        }
+    }
     let ship = |kind| ship_cost(people, kind).map(|c| c.1);
+    let own = |&kind: &BuildingKind| {
+        let usual = usual_house(kind);
+        data::building(people, kind).map_or(usual, |data| own_house(data, usual))
+    };
     Tribe {
         build: BuildingKind::ALL.iter().map(build).collect(),
         garrisons: [BuildingKind::Tower, BuildingKind::BigTower, BuildingKind::Castle].map(garrison),
         ships: [ship(MovableKind::Ferry), ship(MovableKind::CargoShip)],
         seats: ferry::seats(people),
         stacks: ship_load(people).0,
+        // one jar of wine, beer or mead, but a barrel of liquor counts twice
+        offering: if people == People::Asian { 2 } else { 1 },
+        soldiers,
+        houses: if people.is_native() { Vec::new() } else { BuildingKind::ALL.iter().map(own).collect() },
+    }
+}
+
+/// Milliseconds for a step in the first versions of these rules, before the
+/// original was measured.
+pub(crate) fn brisk_step(kind: MovableKind) -> i32 {
+    match kind.arm() {
+        Some(_) if kind.is_backpack_catapultist() => 420,
+        Some(Arm::Swordsman) => 337,
+        Some(Arm::Pikeman) => 375,
+        None if kind == MovableKind::Mage => 525,
+        None if kind.is_machine() => 600,
+        _ => 450,
     }
 }
 
@@ -937,7 +1149,7 @@ fn walk(n: &mut Numbers, ask: &mut Ask) {
     // the donkey with the white flag is the same
     let donkey = n.people[MovableKind::Donkey.index()];
     let other = &mut n.people[MovableKind::WhiteflaggedDonkey.index()];
-    other.step = donkey.step;
+    (other.step, other.health, other.armour) = (donkey.step, donkey.health, donkey.armour);
     for &spell in Spell::ALL {
         magic(w, n, spell);
     }
@@ -972,18 +1184,19 @@ fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
         w.pieces(&whose, &format!("input.{}", good_word(*good)), amount, (1, STACK_SIZE as i32));
     }
     for share in n.shares.iter_mut().filter(|s| s.kind == kind) {
+        let whose = share.people.map_or_else(|| whose.clone(), |people| whose.of_people(people));
         w.percent(&whose, &format!("share.{}", good_word(share.good)), &mut share.percent, (0, MAX_SHARE as i32));
     }
     if house.output > 0 {
         w.pieces(&whose, "output", &mut house.output, (1, STACK_SIZE as i32));
     }
+    let pause = match kind {
+        K::BigTemple => (1000, 3_600_000),
+        _ if house.residents > 0 => TURN,
+        _ => WORK,
+    };
     if house.pause > 0 {
-        let limits = match kind {
-            K::BigTemple => (1000, 3_600_000),
-            _ if house.residents > 0 => TURN,
-            _ => WORK,
-        };
-        w.time(&whose, "pause", &mut house.pause, limits);
+        w.time(&whose, "pause", &mut house.pause, pause);
     }
     if house.time > 0 {
         w.time(&whose, "time", &mut house.time, WORK);
@@ -995,8 +1208,38 @@ fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
     if house.radius > 0 && kind != K::Barrack {
         w.fields(&whose, "radius", &mut house.radius, (2, 50));
     }
+    // whoever has numbers of their own has them besides those of all
+    let house = *house;
+    // (which those are does not depend on what a base or somebody has changed)
+    let usual = usual_house(kind);
+    let guests = People::ALL.iter().filter(|p| !p.is_native());
+    for (tribe, data) in guests.filter_map(|&p| Some((p, data::building(p, kind)?))) {
+        let whose = whose.of_people(tribe);
+        let theirs = own_house(data, usual);
+        let own = &mut n.tribes[tribe.index()].houses[kind.index()];
+        let before = std::mem::replace(own, house);
+        if theirs.pause != usual.pause {
+            own.pause = before.pause;
+            w.time(&whose, "pause", &mut own.pause, pause);
+        }
+        if theirs.time != usual.time {
+            own.time = before.time;
+            w.time(&whose, "time", &mut own.time, WORK);
+        }
+        if theirs.residents != usual.residents {
+            own.residents = before.residents;
+            w.pieces(&whose, "residents", &mut own.residents, (1, 250));
+        }
+        if theirs.radius != usual.radius && kind != K::Barrack {
+            own.radius = before.radius;
+            w.fields(&whose, "radius", &mut own.radius, (2, 50));
+        }
+    }
     match kind {
-        K::CharcoalBurner => w.pieces(&whose, "input.boards", &mut n.charcoal_boards, (1, 40)),
+        K::CharcoalBurner => {
+            w.pieces(&whose, "input.boards", &mut n.charcoal_boards, (1, 40));
+            w.pieces(&whose, "input.wood", &mut n.charcoal_logs, (1, 40));
+        }
         K::PigFarm => w.time(&whose, "growth", &mut n.pig_growth, (1000, 3_600_000)),
         K::DonkeyFarm => {
             w.time(&whose, "growth", &mut n.donkey_growth, (1000, 3_600_000));
@@ -1007,7 +1250,12 @@ fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
             w.pieces(&whose, "amount.max", &mut n.metals, (1, 40));
             w.percent(&whose, "chance", &mut n.metal_chance, (1, 100));
         }
-        K::Temple => w.points(&whose, "mana", &mut n.offering_mana, (1, 100)),
+        K::Temple => {
+            for &people in People::ALL {
+                let offering = &mut n.tribes[people.index()].offering;
+                w.points(&whose.of_people(people), "mana", offering, (1, 100));
+            }
+        }
         K::BigTemple => {
             w.points(&whose, "mana", &mut n.temple_mana, (0, 1000));
             w.pieces(&whose, "priests", &mut n.priests, (0, 250));
@@ -1061,12 +1309,18 @@ fn garrison(w: &mut Walk, whose: &Whose, places: &mut Vec<GarrisonPlace>) {
 
 fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
     let whose = Whose::person(kind);
+    if let Some(i) = soldier_number(kind) {
+        let has_them = |p: &&People| kind.arm().is_some_and(|arm| p.soldier(arm, kind.level()) == kind);
+        for &people in People::ALL.iter().filter(has_them) {
+            w.health(&whose.of_people(people), "health", &mut n.tribes[people.index()].soldiers[i], (1, 10_000));
+        }
+    }
     let p = &mut n.people[kind.index()];
     w.time(&whose, "step", &mut p.step, (75, 5000));
     if kind.is_controllable() {
         w.fields(&whose, "sight", &mut p.sight, (0, 60));
     }
-    if kind.is_attackable() && kind != MovableKind::Donkey {
+    if kind.is_attackable() && kind != MovableKind::Donkey && soldier_number(kind).is_none() {
         w.health(&whose, "health", &mut p.health, (1, 10_000));
     }
     if let Some(arm) = kind.arm() {
@@ -1074,9 +1328,12 @@ fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
         w.points(&whose, "damage", &mut p.damage, (0, 1000));
         w.time(&whose, "attack.time", &mut p.attack_time, (100, 20_000));
         w.fields(&whose, "range", &mut p.range, (1, 40));
-        if arm == Arm::Bowman {
+        if kind.shoots() {
             w.fields(&whose, "range.min", &mut p.range_min, (1, 30));
             w.fields(&whose, "range.tower", &mut p.range_tower, (1, 40));
+        }
+        if arm == Arm::Pikeman && kind.is_special_fighter() {
+            skill(w, &whose, p);
         }
     }
     if let Some(i) = People::ALL.iter().position(|&people| MovableKind::machine_of(people) == kind) {
@@ -1112,6 +1369,23 @@ fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
     }
 }
 
+/// What the fighters of the peoples from The Settlers IV can do.
+fn skill(w: &mut Walk, whose: &Whose, p: &mut Person) {
+    if p.door != 100 {
+        w.percent(whose, "damage.door", &mut p.door, (0, 1000));
+    }
+    if p.stun > 0 {
+        w.percent(whose, "stun", &mut p.stun, (0, 100));
+        w.time(whose, "stun.time", &mut p.stun_time, (100, 60_000));
+    }
+    if p.splash > 0 {
+        w.percent(whose, "damage.splash", &mut p.splash, (0, 1000));
+    }
+    if p.heal > 0 {
+        w.points(whose, "heal", &mut p.heal, (0, 1000));
+    }
+}
+
 fn machine(w: &mut Walk, whose: &Whose, p: &mut Person, m: &mut Machine) {
     w.points(whose, "damage", &mut p.damage, (0, 10_000));
     w.time(whose, "attack.time", &mut p.attack_time, (200, 60_000));
@@ -1127,10 +1401,14 @@ fn machine(w: &mut Walk, whose: &Whose, p: &mut Person, m: &mut Machine) {
     for (good, amount) in m.ammo_cost.iter_mut().filter(|c| **c != NO_GOOD) {
         w.pieces(whose, &format!("ammo.cost.{}", good_word(*good)), amount, limits);
     }
-    w.time(whose, "ammo.time", &mut m.ammo_time, WORK);
-    w.pieces(whose, "ammo.output", &mut m.ammo_output, (1, 100));
-    w.pieces(whose, "ammo.store", &mut m.ammo_store, (1, 250));
-    w.pieces(whose, "load", &mut m.load, (0, 250));
+    if m.mana > 0 {
+        w.points(whose, "mana", &mut m.mana, (1, 100));
+    } else {
+        w.time(whose, "ammo.time", &mut m.ammo_time, WORK);
+        w.pieces(whose, "ammo.output", &mut m.ammo_output, (1, 100));
+        w.pieces(whose, "ammo.store", &mut m.ammo_store, (1, 250));
+        w.pieces(whose, "load", &mut m.load, (0, 250));
+    }
     w.points(whose, "damage.people", &mut m.damage_people, (0, 10_000));
     w.fields(whose, "damage.radius", &mut m.radius, (0, 10));
     w.fields(whose, "scatter", &mut m.scatter, (0, 20));
@@ -1154,7 +1432,7 @@ fn magic(w: &mut Walk, n: &mut Numbers, spell: Spell) {
     let m = &mut n.spells[spell as usize];
     w.points(&whose, "mana", &mut m.mana, (0, 1000));
     if m.radius > 0 {
-        w.fields(&whose, "radius", &mut m.radius, (1, if spell == Spell::RomanEye { 60 } else { 30 }));
+        w.fields(&whose, "radius", &mut m.radius, (1, 60));
     }
     if m.limit > 0 {
         w.pieces(&whose, "limit", &mut m.limit, (1, 500));
@@ -1163,17 +1441,23 @@ fn magic(w: &mut Walk, n: &mut Numbers, spell: Spell) {
         w.time(&whose, "duration", &mut m.duration, (1000, 3_600_000));
     }
     match spell {
-        Spell::Defeatism | Spell::IncreaseMorale | Spell::MotivateSwordsman => {
+        Spell::Defeatism | Spell::IncreaseMorale | Spell::MotivateSwordsman | Spell::Bloodlust => {
             w.percent(&whose, "strength", &mut m.percent, (0, 1000));
         }
         Spell::Shield => w.percent(&whose, "damage.taken", &mut m.percent, (0, 100)),
         Spell::GreenThumb => w.percent(&whose, "growth.time", &mut m.percent, (5, 100)),
         Spell::CurseMountain => w.percent(&whose, "rest", &mut m.percent, (0, 100)),
         Spell::SummonFish => w.percent(&whose, "fish", &mut m.percent, (1, 100)),
+        Spell::FortifyDoors => w.percent(&whose, "door", &mut m.percent, (0, 1000)),
+        Spell::MoreResources => w.percent(&whose, "more", &mut m.percent, (0, 1000)),
+        Spell::RestockMines => w.pieces(&whose, "food", &mut m.percent, (1, 250)),
         _ => {}
     }
     if m.attack_time > 0 {
         w.percent(&whose, "attack.time", &mut m.attack_time, (10, 100));
+    }
+    if m.damage > 0 {
+        w.points(&whose, "damage", &mut m.damage, (0, 10_000));
     }
 }
 
@@ -1187,7 +1471,7 @@ const FIRST_PEOPLE: [MovableKind; 14] = {
 };
 
 fn start(w: &mut Walk, n: &mut Numbers) {
-    for (weapon, share) in Good::WEAPONS.into_iter().zip(&mut n.weapon_shares) {
+    for (weapon, share) in Good::ALL_WEAPONS.into_iter().zip(&mut n.weapon_shares) {
         w.percent(&Whose::good(weapon), "share", share, (0, MAX_SHARE as i32));
     }
     for (&good, stored) in Good::droppable().iter().zip(&mut n.stored) {
@@ -1255,7 +1539,9 @@ fn general(w: &mut Walk, n: &mut Numbers) {
     for (i, price) in n.promotions.iter_mut().enumerate() {
         w.points(g, &format!("promotion.mana.{}", i + 1), price, (0, 1000));
     }
-    let fields = ["growth.trees", "growth.crops", "growth.wine", "growth.rice", "growth.hives"];
+    let fields = [
+        "growth.trees", "growth.crops", "growth.wine", "growth.rice", "growth.hives", "growth.agaves", "growth.sunflowers",
+    ];
     for ((field, time), usual) in fields.into_iter().zip(&mut n.growth).zip(GROWTH) {
         w.time(g, field, time, (usual as i32 / 20, usual as i32 * 10));
     }

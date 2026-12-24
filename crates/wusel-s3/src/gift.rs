@@ -5,6 +5,7 @@
 //! alike. They appear beside the player's first building; what finds no room
 //! is lost.
 
+use crate::arena::MovableId;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{Good, MovableKind, Passage};
@@ -47,6 +48,11 @@ impl State {
         self.with(|w| people(w, player, (0..usize::from(amount)).map(|n| SOLDIERS[(turn + n) % SOLDIERS.len()])));
     }
 
+    /// For tests: so many of a kind around a place.
+    pub fn spawn_for_test(&mut self, player: u8, kind: MovableKind, amount: usize, at: Pos) -> Vec<MovableId> {
+        self.with(|w| appear(w, player, std::iter::repeat_n(kind, amount), at)).unwrap_or_default()
+    }
+
     pub fn gift_settlers(&mut self, player: u8, amount: u16) {
         self.with(|w| people(w, player, (0..amount).map(|_| MovableKind::Bearer)));
     }
@@ -59,10 +65,19 @@ fn place(w: &World<'_>, player: u8) -> Option<Pos> {
 }
 
 fn people(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind>) {
-    let Some(at) = place(w, player) else { return };
+    if let Some(at) = place(w, player) {
+        let people = w.s.players[usize::from(player)].people;
+        appear(w, player, kinds.map(|kind| people.own(kind)), at);
+    }
+}
+
+/// As many as there is room for.
+fn appear(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind>, at: Pos) -> Vec<MovableId> {
+    let mut all = Vec::new();
     for kind in kinds {
         let free = |p: &Pos| w.g.inside(*p) && w.g.passage(*p) == Passage::Land && !w.g.is_blocked(*p) && w.g.standing(*p) == Standing::Nobody;
-        let Some(p) = rings(at, 0, FAR).find(free) else { return };
-        w.add_movable(kind, player, p);
+        let Some(p) = rings(at, 0, FAR).find(free) else { break };
+        all.push(w.add_movable(kind, player, p));
     }
+    all
 }

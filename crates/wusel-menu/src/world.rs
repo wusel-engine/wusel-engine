@@ -8,7 +8,7 @@
 //! is a key for the text function ([`crate::words`]).
 
 use serde_json::{Map, Value};
-use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
 use wusel_catalog::{Campaign, Language, MapEntry, Progress};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
@@ -85,6 +85,10 @@ pub struct World {
     /// Keys of the options that the page `welcome` asks about: what the program
     /// may do by itself.
     pub welcome: Vec<String>,
+    /// That page is still to come, after the one about the games.
+    pub first: bool,
+    /// The system has not allowed us yet to see the files of the games.
+    pub no_access: bool,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -114,6 +118,8 @@ pub struct Can {
     pub watch: bool,
     /// The system has a window to choose a folder.
     pub folders: bool,
+    /// A phone or tablet: the games come from a computer.
+    pub phone: bool,
     /// Most people at this screen.
     pub people: usize,
 }
@@ -134,6 +140,7 @@ impl Default for Can {
             ranked: false,
             watch: false,
             folders: true,
+            phone: false,
             people: 12,
         }
     }
@@ -147,14 +154,14 @@ pub struct GameFiles {
     /// "History Edition", if somebody knows.
     pub edition: String,
     pub folder: Option<PathBuf>,
-    /// What is not as it should be, ready to read.
+    /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
 }
 
 /// The land of the map that is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Land {
-    pub spots: Rc<Spots>,
+    pub spots: Arc<Spots>,
     /// For [`Picture::Land`].
     pub picture: u64,
 }
@@ -748,7 +755,7 @@ pub fn clock(seconds: u64) -> String {
 
 impl World {
     pub fn installed(&self, tag: &str) -> bool {
-        self.games.iter().any(|g| g.tag == tag && g.folder.is_some())
+        self.games.iter().any(|g| g.tag == tag && g.folder.is_some() && g.problem.is_none())
     }
 
     /// The games whose files are here.

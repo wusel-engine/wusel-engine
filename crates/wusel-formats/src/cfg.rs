@@ -100,7 +100,7 @@ impl Config {
             } else if value.contains('.') {
                 (
                     name_full.to_string(),
-                    Value::Float(value.parse().unwrap_or(0.0)),
+                    Value::Float(atof(value)),
                 )
             } else {
                 (name_full.to_string(), Value::Int(parse_int(value, names)))
@@ -113,9 +113,35 @@ impl Config {
     }
 }
 
+/// C `atof`: the number at the start (a comment may follow: `3 ; min. amount`), else 0.
+fn atof(s: &str) -> f32 {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let mut end = usize::from(s.starts_with(['-', '+']));
+    end += digits(&s[end..]);
+    if s[end..].starts_with('.') {
+        end += 1 + digits(&s[end + 1..]);
+    }
+    s[..end].parse().unwrap_or(0.0)
+}
+
 fn parse_int(v: &str, names: &Names) -> i32 {
     match (v.find('<'), v.find('>')) {
         (Some(a), Some(b)) if a < b => names.g(&v[a + 1..b]),
         _ => atoi(v),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comments_behind_numbers() {
+        let mut c = Config::default();
+        let text = "[ANIMALS]\n{\n\tMANY = 1000 \t; at most\n\tFISH = 3\t; min. amount\n\tFLOWERS = 20 ; kinds 1..3\n\tHALF = 0.5\n\tCOLD = -2.5 ; degrees\n\tNONE = .\n}\n";
+        c.load_str(text, &Names::default(), None);
+        let int = |name| c.int("ANIMALS", name, 7);
+        assert_eq!((int("MANY"), int("FISH"), int("FLOWERS"), int("COLD"), int("NONE")), (1000, 3, 20, -2, 0));
+        assert_eq!(c.get("ANIMALS", "HALF"), Some(&Value::Float(0.5)));
     }
 }

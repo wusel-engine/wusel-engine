@@ -28,9 +28,10 @@ pub mod res {
     pub const THIEF: u16 = 139;
     pub const PAUSED: u16 = 143;
     pub const CART: u16 = 144;
-    pub const ALL: [u16; 17] = [
+    pub const WINDOW: u16 = 146;
+    pub const ALL: [u16; 18] = [
         ARROW, SCROLL, BUILD, TRADE_DEST, SPLIT, WORK_AREA, MOVE, GARDENER, GEOLOGIST, PRIEST,
-        SWORD, PATROL, PIONEER, SABOTEUR, THIEF, PAUSED, CART,
+        SWORD, PATROL, PIONEER, SABOTEUR, THIEF, PAUSED, CART, WINDOW,
     ];
 }
 
@@ -121,6 +122,9 @@ pub fn choose(scene: &Scene, input: Input) -> u16 {
     }
     if ui.work_area.is_some() {
         return WORK_AREA;
+    }
+    if ui.window.choosing {
+        return WINDOW;
     }
     if ui.trade_pick.is_some() {
         return TRADE_DEST;

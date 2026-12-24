@@ -72,16 +72,17 @@ pub struct Flight {
     pub dir: usize,
 }
 
+/// Which of a picture's 16 directions points along `d`, a way on the screen.
+pub fn dir16(d: [f32; 2]) -> Option<usize> {
+    let phi = d[1].atan2(d[0]).to_degrees();
+    (d != [0.0; 2]).then(|| (((phi - 123.75).rem_euclid(360.0)) / 22.5) as usize % 16)
+}
+
 impl Flight {
     pub fn new(look: &MissileLook, a: [f32; 2], b: [f32; 2]) -> Flight {
         let d = [b[0] - a[0], b[1] - a[1]];
         let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
-        let dir = if look.dir16 && len > 0.0 {
-            let phi = d[1].atan2(d[0]).to_degrees();
-            (((phi - 123.75).rem_euclid(360.0)) / 22.5) as usize % 16
-        } else {
-            0
-        };
+        let dir = dir16(d).filter(|_| look.dir16).unwrap_or(0);
         let flight = len - 2.0 * look.size;
         if len <= 0.0 || flight <= 0.0 {
             return Flight {
@@ -151,6 +152,8 @@ pub mod fx {
     pub const MAGIC_PILE: u16 = 51;
     pub const MAGIC_SETTLER: u16 = 55;
     pub const CRUSHBIG: u16 = 60;
+    /// Something small vanishes.
+    pub const PUFF: u16 = 64;
     pub const DARKSMOKE: u16 = 67;
     pub const SLAVEFX: u16 = 76;
     pub const MUSHROOMFARM_CRASH: u16 = 77;
@@ -167,6 +170,7 @@ pub mod snd {
     pub const WARMACHINE: u16 = 103;
     pub const THUNDER: u16 = 51;
     pub const TELEPORT: u16 = 63;
+    pub const PUFF: u16 = 69;
     pub const CRUSH_BIG: u16 = 89;
     pub const SLAVE: u16 = 93;
     pub const DARKDRY: u16 = 97;
@@ -197,6 +201,8 @@ pub struct MilView {
     pub strikes: Vec<(Pos, Pos, u32)>,
     /// Spores on their way: from, to, start, ticks before they fly, arrival.
     pub spores: Vec<(Pos, Pos, u32, u32, u32)>,
+    /// Butterflies, birds and the like.
+    pub critters: crate::critters::Critters,
     /// Selected own units, specialists or vehicles.
     pub selected: Vec<Id>,
     /// Selection rectangle being dragged (window pixels x0, y0, x1, y1).
@@ -219,6 +225,7 @@ impl MilView {
             attacks: Vec::new(),
             strikes: Vec::new(),
             spores: Vec::new(),
+            critters: Default::default(),
             selected: Vec::new(),
             drag_box: None,
             last_tick: g.tick,
@@ -242,6 +249,7 @@ impl MilView {
             self.missiles.clear();
             self.angels.clear();
             self.effects.clear();
+            self.critters.clear();
             self.attacks.clear();
             self.selected.clear();
         }
@@ -347,6 +355,7 @@ impl MilView {
             }
         }
         self.dark_events(g);
+        self.critters.on_tick(g, &mut self.effects, &mut self.sounds);
         self.effects.retain(|e| t < e.start + EFFECT_TICKS);
         self.strikes.retain(|s| t < s.2 + STRIKE_TICKS);
         self.spores.retain(|s| t < s.4);
@@ -508,6 +517,42 @@ pub fn sel_kind(g: &Game, player: u8, id: Id) -> Option<SelKind> {
         Some(SelKind::Kopter)
     } else {
         None
+    }
+}
+
+/// What is selected together, as in the original.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Sort {
+    /// Specialists, soldiers with their priests, vehicles, ships: of what there is in a
+    /// box, it takes the last of these.
+    pub class: u8,
+    /// Specialists: the trade; a box takes one of them only.
+    pub trade: u16,
+    /// Soldiers: swords, bows and so on. A box takes them all, a click with a key held
+    /// down only those of the same arm.
+    pub arm: u8,
+}
+
+impl Sort {
+    /// Whether a box that takes `self` takes `other` too.
+    pub fn in_box_with(self, other: Self) -> bool {
+        (self.class, self.trade) == (other.class, other.trade)
+    }
+}
+
+pub fn sort_of(g: &Game, player: u8, id: Id) -> Option<Sort> {
+    use wusel_game::military::{warrior_type, wt};
+    let sort = |class, trade, arm| Some(Sort { class, trade, arm });
+    let kind = sel_kind(g, player, id)?;
+    match (&g.entities.get(id)?.kind, kind) {
+        (Kind::Vehicle(v), _) => sort(if wusel_game::vehicle::is_ship(v.vtype) { 5 } else { 4 }, 0, 0),
+        (_, SelKind::Kopter) => sort(4, 1, 0),
+        (Kind::Settler(s), SelKind::Units) => match warrior_type(s.stype) {
+            wt::PRIEST => sort(3, 0, 0),
+            arm => sort(3, 0, arm),
+        },
+        (Kind::Settler(s), _) => sort(2, s.stype, 0),
+        _ => None,
     }
 }
 

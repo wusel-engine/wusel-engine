@@ -229,6 +229,24 @@ pub fn share(all: f32, of: &[(f32, f32, f32, f32)]) -> Vec<f32> {
     w
 }
 
+/// The same in whole pixels, without losing any: a text gets exactly the
+/// width its lines were counted for.
+fn whole(of: Vec<f32>) -> Vec<f32> {
+    let mut end = 0.0f32;
+    let cut = |w: f32| {
+        let from = end.round();
+        end += w;
+        end.round() - from
+    };
+    of.into_iter().map(cut).collect()
+}
+
+/// Where a column of a grid begins and how wide it is, in whole pixels.
+fn cell(n: usize, cols: usize, w: f32, gap: f32) -> (f32, f32) {
+    let at = |n: usize| (n as f32 * (w + gap) / cols as f32).floor();
+    (at(n), at(n + 1) - at(n) - gap)
+}
+
 pub struct Lay<'a> {
     pub t: &'a mut Tree,
     pub fonts: &'a mut Fonts,
@@ -267,7 +285,7 @@ impl Lay<'_> {
                     p.left += hint_room(self.m);
                 }
             }
-            self.t.items[i].pad = p;
+            self.t.items[i].pad = Sides { left: p.left.round(), top: p.top.round(), right: p.right.round(), bottom: p.bottom.round() };
         }
     }
 
@@ -504,7 +522,7 @@ impl Lay<'_> {
                 None => (least, natural.max(least), grow, most),
             });
         }
-        share(w - gaps, &of)
+        whole(share(w - gaps, &of))
     }
 
     /// Of a child in a column or stack, for the width there is.
@@ -514,7 +532,7 @@ impl Lay<'_> {
         let cap = if n.most_w > 0.0 { self.m.px(n.most_w).min(w) } else { w };
         match n.w {
             Len::Fill(_) => cap,
-            Len::Part(p) => p * w,
+            Len::Part(p) => (p * w).round(),
             Len::Units(u) => self.m.px(u).min(w),
             Len::Fit if align == Align::Stretch => cap,
             // under its name a control takes the whole row
@@ -574,8 +592,8 @@ impl Lay<'_> {
                 h
             }
             Kind::Grid { .. } => {
-                let (cols, cw, gap) = self.grid(i, w);
-                let hs: Vec<f32> = kids.iter().map(|k| self.height(*k, cw)).collect();
+                let (cols, gap) = self.grid(i, w);
+                let hs: Vec<f32> = kids.iter().enumerate().map(|(n, k)| self.height(*k, cell(n % cols, cols, w, gap).1)).collect();
                 let rows = hs.chunks(cols).map(|r| r.iter().copied().fold(0.0, f32::max));
                 rows.sum::<f32>() + gap * kids.len().div_ceil(cols).saturating_sub(1) as f32
             }
@@ -617,15 +635,15 @@ impl Lay<'_> {
         }
     }
 
-    /// Columns, their width and the gap of a grid.
-    fn grid(&mut self, i: usize, w: f32) -> (usize, f32, f32) {
-        let Kind::Grid { least, most } = self.t.items[i].node.kind else { return (1, w, 0.0) };
+    /// Columns and the gap of a grid.
+    fn grid(&mut self, i: usize, w: f32) -> (usize, f32) {
+        let Kind::Grid { least, most } = self.t.items[i].node.kind else { return (1, 0.0) };
         let (gap, kids) = (self.gap(i), self.kids(i));
         let n = kids.len().max(1);
         // no column narrower than what stands in it
         let least = kids.into_iter().fold(self.m.px(least), |w, k| w.max(self.least(k)));
         let cols = (((w + gap) / (least + gap)) as usize).clamp(1, most.min(n).max(1));
-        (cols, (w - gap * (cols - 1) as f32) / cols as f32, gap)
+        (cols, gap)
     }
 
     /// Columns, height of everything, and distance from one row (or card)
@@ -701,15 +719,16 @@ impl Lay<'_> {
                 }
             }
             Kind::Grid { .. } => {
-                let (cols, cw, gap) = self.grid(i, inner.w);
+                let (cols, gap) = self.grid(i, inner.w);
                 let mut y = inner.y;
                 for r in kids.chunks(cols) {
                     let mut h = 0.0f32;
-                    for k in r {
-                        h = h.max(self.height(*k, cw));
+                    for (n, k) in r.iter().enumerate() {
+                        h = h.max(self.height(*k, cell(n, cols, inner.w, gap).1));
                     }
                     for (n, k) in r.iter().enumerate() {
-                        self.place(*k, Rect::new(inner.x + n as f32 * (cw + gap), y, cw, h));
+                        let (x, w) = cell(n, cols, inner.w, gap);
+                        self.place(*k, Rect::new(inner.x + x, y, w, h));
                     }
                     y += h + gap;
                 }
@@ -807,7 +826,7 @@ impl Lay<'_> {
             });
             ws.push(w);
         }
-        let hs = share(inner.h - gap * kids.len().saturating_sub(1) as f32, &of);
+        let hs = whole(share(inner.h - gap * kids.len().saturating_sub(1) as f32, &of));
         let rest = inner.h - hs.iter().sum::<f32>() - gap * kids.len().saturating_sub(1) as f32;
         let column = matches!(self.t.items[i].node.kind, Kind::Column);
         let justify = if column { self.t.items[i].node.justify } else { Align::Start };
@@ -1032,6 +1051,11 @@ mod tests {
         // too narrow: everybody gives in as far as they can
         assert_eq!(share(60.0, &[(20.0, 40.0, 0.0, inf), (20.0, 60.0, 1.0, inf)]), [26.666668, 33.333336]);
         assert_eq!(share(10.0, &[(20.0, 40.0, 0.0, inf)]), [20.0]);
+        // in whole pixels nothing is lost, and what was whole stays as it is
+        assert_eq!(whole(vec![100.4, 50.0, 100.6]), [100.0, 50.0, 101.0]);
+        assert_eq!(whole(vec![33.4; 5]).iter().sum::<f32>(), 167.0);
+        assert_eq!([0, 1, 2].map(|n| cell(n, 3, 100.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 28.0)]);
+        assert_eq!([0, 1, 2].map(|n| cell(n, 3, 101.0, 8.0)), [(0.0, 28.0), (36.0, 28.0), (72.0, 29.0)]);
     }
 
     #[test]

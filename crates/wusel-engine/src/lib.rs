@@ -14,6 +14,7 @@ pub mod audio;
 pub mod campaign;
 pub mod computers;
 pub mod crash;
+pub mod critters;
 pub mod cursor;
 pub mod game_flow;
 pub mod hd;
@@ -59,6 +60,7 @@ use anyhow::{Context, Result};
 use gpu::Gpu;
 use wusel_formats::install;
 use wusel_game::game::Command;
+use scene::hand::{Mods, Pressed};
 use scene::Scene;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -815,6 +817,8 @@ pub struct Running {
     pub window: Arc<Window>,
     /// None while the app is in the background (Android drops the window).
     pub surface: Option<wgpu::Surface<'static>>,
+    /// The last picture taken from it was not shown (yet), see [`next_frame`].
+    unshown: bool,
     pub config: wgpu::SurfaceConfiguration,
     pub gpu: Gpu,
     pub format: wgpu::TextureFormat,
@@ -828,6 +832,12 @@ pub struct Running {
     pub menu: Option<menu::Menu>,
     /// The menu for all games, in place of the one of Settlers IV.
     pub home: Option<home::Home>,
+    /// A match was left, and the menu is not there yet.
+    pub(crate) leaving: Option<home::leave::Leaving>,
+    /// For the menu that opens next.
+    prepared: Option<home::Prepared>,
+    /// The mouse is a finger ([`touch::imitated`]), and it is down.
+    finger: bool,
     /// The campaign mission that runs, and whether it is written down as won.
     pub mission: Option<(home::Mission, bool)>,
     /// A map somebody works on, while a match tries it.
@@ -888,6 +898,8 @@ struct App {
     from_pad: bool,
     /// The event is being handled for one view of a split screen.
     in_view: bool,
+    /// What comes in are the mouse events that a finger was made into.
+    of_finger: bool,
     args: Args,
     session: Option<(session::Session, u32)>,
     run: Option<Running>,
@@ -1012,6 +1024,7 @@ impl App {
         self.run = Some(Running {
             window,
             surface: Some(surface),
+            unshown: false,
             config,
             gpu,
             format,
@@ -1019,6 +1032,9 @@ impl App {
             table: None,
             menu,
             home: None,
+            leaving: None,
+            prepared: None,
+            finger: false,
             mission: None,
             bench: None,
             views: Vec::new(),
@@ -1061,7 +1077,15 @@ impl App {
             home::window::begin(r, self.args.zoom, begin)?;
         }
         if pages {
-            home::window::open(r)?;
+            match home::window::open(r) {
+                Ok(()) => {}
+                // (whoever has a game sees what went wrong, all others what to do)
+                Err(e) if data_ready() => return Err(e),
+                Err(e) => {
+                    log::error!("menu: {e:#}");
+                    r.notice = Some(notice::Notice::new(&r.gpu, r.format, no_data_text())?);
+                }
+            }
             if let (Some(h), Some(i)) = (r.home.as_mut(), &self.args.intent) {
                 h.launch(i);
             }
@@ -1429,6 +1453,7 @@ impl ApplicationHandler for App {
                         r.config.height = size.height.max(1);
                         s.configure(&r.gpu.device, &r.config);
                         r.surface = Some(s);
+                        r.unshown = false;
                         r.window.request_redraw();
                         if r.notice.is_some() {
                             // back from the settings or the file manager
@@ -1439,6 +1464,8 @@ impl ApplicationHandler for App {
                         }
                         if let Some(h) = r.home.as_mut() {
                             h.mute(false);
+                            // the player may have copied a game, or allowed us to see it
+                            h.returned();
                         }
                         if let Some(t) = r.table.as_mut() {
                             t.mute(false);
@@ -1503,7 +1530,13 @@ impl ApplicationHandler for App {
     /// (minimized or hidden window): other players would wait for us.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(r) = self.run.as_mut() else { return };
+        r.touch.pass();
         let now = std::time::Instant::now();
+        if r.leaving.is_some() {
+            home::leave::idle(r, el);
+            sync_ime(r);
+            return el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + std::time::Duration::from_millis(50)));
+        }
         // the platform's turn: launcher, online services, switching games
         match platform::get().frame(r, el) {
             Some(platform::Action::Start(session, ts)) => start_scene(r, &self.args, session, ts),
@@ -1577,6 +1610,13 @@ impl ApplicationHandler for App {
             }
             return;
         }
+        let event = match touch::imitated() && !self.in_view && !self.of_finger {
+            true => match touch::imitate(event, &mut r.mouse, &mut r.finger) {
+                Some(e) => e,
+                None => return,
+            },
+            false => event,
+        };
         if !self.from_pad {
             match &event {
                 WindowEvent::KeyboardInput { .. } => r.mode.key_input(),
@@ -1597,6 +1637,10 @@ impl ApplicationHandler for App {
         }
         if r.video.is_some() {
             video_event(r, el, event);
+            return;
+        }
+        if r.leaving.is_some() {
+            home::leave::event(r, el, event);
             return;
         }
         if r.table.is_some() {
@@ -1667,9 +1711,11 @@ impl ApplicationHandler for App {
             }) {
                 android::haptic_tick();
             }
+            self.of_finger = true;
             for ev in events {
                 self.window_event(el, id, ev);
             }
+            self.of_finger = false;
             return;
         }
         if let WindowEvent::Resized(s) = &event {
@@ -1738,7 +1784,7 @@ impl ApplicationHandler for App {
                 // the save page's name field has the keyboard
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if let Some(ev) = sc.ui.edit_key(code) {
-                        ui_event(r, el, ev);
+                        ui_event(r, ev);
                         return;
                     }
                 }
@@ -1758,39 +1804,33 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    // control groups: digit selects, Ctrl + digit assigns
-                    let digit = [
-                        KeyCode::Digit1,
-                        KeyCode::Digit2,
-                        KeyCode::Digit3,
-                        KeyCode::Digit4,
-                        KeyCode::Digit5,
-                        KeyCode::Digit6,
-                        KeyCode::Digit7,
-                        KeyCode::Digit8,
-                        KeyCode::Digit9,
-                    ]
-                    .iter()
-                    .position(|&k| k == code);
-                    if let Some(i) = digit {
-                        let n = i as u8 + 1;
-                        if r.ctrl {
-                            sc.assign_group(n);
-                        } else {
-                            sc.select_group(n);
-                        }
-                        return;
+                    if code == KeyCode::Space && !event.repeat {
+                        // tutorial helper: SPACE event
+                        sc.tutorial_event(7, &[]);
                     }
-                }
-                if event.physical_key == PhysicalKey::Code(KeyCode::Space) && !event.repeat {
-                    // tutorial helper: SPACE event
-                    sc.tutorial_event(7, &[]);
-                }
-                // single-player game speed (`game_speed` option)
-                match (event.physical_key, event.text.as_deref()) {
-                    (PhysicalKey::Code(KeyCode::NumpadAdd), _) | (_, Some("+")) => sc.change_speed(true),
-                    (PhysicalKey::Code(KeyCode::NumpadSubtract), _) | (_, Some("-")) => sc.change_speed(false),
-                    _ => {}
+                    // single-player game speed (`game_speed` option)
+                    let faster = match (code, event.text.as_deref()) {
+                        (KeyCode::NumpadAdd, _) | (_, Some("+")) => Some(true),
+                        (KeyCode::NumpadSubtract, _) | (_, Some("-")) => Some(false),
+                        _ => None,
+                    };
+                    let taken = faster.is_some_and(|f| sc.change_speed(f));
+                    let scrolls = options::on("wasd_scroll")
+                        && matches!(code, KeyCode::KeyW | KeyCode::KeyA | KeyCode::KeyS | KeyCode::KeyD);
+                    if !taken && !scrolls {
+                        match sc.key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
+                            Pressed::Nothing => {}
+                            Pressed::Done => {
+                                r.window.request_redraw();
+                                return;
+                            }
+                            Pressed::Event(ev) => {
+                                ui_event(r, Some(ev));
+                                r.window.request_redraw();
+                                return;
+                            }
+                        }
+                    }
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
                     if game_escape(r, el) {
@@ -1802,9 +1842,11 @@ impl ApplicationHandler for App {
                 let step = 200.0 / cam.zoom;
                 match event.physical_key {
                     PhysicalKey::Code(KeyCode::F11) if options::on("fullscreen_key") => toggle_fullscreen(r),
+                    PhysicalKey::Code(KeyCode::F1) if !event.repeat => {
+                        _ = install::find().is_some_and(|dir| outside::manual(&dir));
+                    }
                     PhysicalKey::Code(KeyCode::F5) => quick_save(r),
-                    // H: selected vehicles stop and drop their orders
-                    PhysicalKey::Code(KeyCode::KeyH) => r.scene.as_mut().unwrap().stop_vehicles(),
+                    PhysicalKey::Code(KeyCode::KeyS) if r.ctrl => quick_save(r),
                     PhysicalKey::Code(KeyCode::F9) => {
                         load_into(r, &savegame::latest("quicksave"));
                         return;
@@ -1817,10 +1859,17 @@ impl ApplicationHandler for App {
                             DEBUG_BUILDINGS[next]
                         ));
                     }
-                    PhysicalKey::Code(KeyCode::ArrowLeft | KeyCode::KeyA) => cam.center[0] -= step,
-                    PhysicalKey::Code(KeyCode::ArrowRight | KeyCode::KeyD) => cam.center[0] += step,
-                    PhysicalKey::Code(KeyCode::ArrowUp | KeyCode::KeyW) => cam.center[1] -= step,
-                    PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::KeyS) => cam.center[1] += step,
+                    PhysicalKey::Code(KeyCode::ArrowLeft) => cam.center[0] -= step,
+                    PhysicalKey::Code(KeyCode::ArrowRight) => cam.center[0] += step,
+                    PhysicalKey::Code(KeyCode::ArrowUp) => cam.center[1] -= step,
+                    PhysicalKey::Code(KeyCode::ArrowDown) => cam.center[1] += step,
+                    PhysicalKey::Code(key) if options::on("wasd_scroll") => match key {
+                        KeyCode::KeyA => cam.center[0] -= step,
+                        KeyCode::KeyD => cam.center[0] += step,
+                        KeyCode::KeyW => cam.center[1] -= step,
+                        KeyCode::KeyS => cam.center[1] += step,
+                        _ => {}
+                    },
                     _ => {}
                 }
                 r.window.request_redraw();
@@ -1838,7 +1887,7 @@ impl ApplicationHandler for App {
                     // camera moved
                 } else if r.scene.as_mut().unwrap().ui.covers(cx, cy) {
                     let ev = r.scene.as_mut().unwrap().ui.click(cx, cy);
-                    if ui_event(r, el, ev) {
+                    if ui_event(r, ev) {
                         return;
                     }
                 } else {
@@ -1855,18 +1904,15 @@ impl ApplicationHandler for App {
                 let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
                 let (w, h) = r.view_size();
                 if r.press.take().is_some() {
+                    let held = Mods::new(r.shift, r.ctrl, r.alt);
                     let sc = r.scene.as_mut().unwrap();
                     match sc.mil.drag_box.take() {
-                        Some(b) => {
-                            if !sc.select_units_in(b, w, h) {
-                                sc.clear_selection();
-                            }
-                        }
-                        None => map_click(r, cx, cy),
+                        Some(b) => drop(sc.select_units_in(b, (w, h), held.ctrl)),
+                        None => sc.click(cx, cy, (w, h), held, r.building.map(|i| debug_building(sc, i))),
                     }
                 } else {
                     let ev = r.scene.as_mut().unwrap().ui.mouse_up(cx, cy);
-                    ui_event(r, el, ev);
+                    ui_event(r, ev);
                 }
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -1885,18 +1931,13 @@ impl ApplicationHandler for App {
                     if pressed {
                         r.right = Some(r.cursor);
                     } else if let Some((x, y)) = r.right.take() {
-                        // a click (not a drag): move order for the selected units
+                        // a click, not a drag
                         let moved = (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs();
-                        let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
-                        let (w, h) = r.view_size();
-                        let sc = r.scene.as_mut().unwrap();
-                        if moved < 6.0 && sc.ui.selected_building.is_some() && options::value("repeat_build") != 0 {
-                            // repeated placing ends with a right click
-                            sc.ui.cancel_selection();
-                        } else if moved < 6.0 && !sc.ui.covers(cx, cy) {
-                            if let Some(at) = sc.pick(cx, cy, w, h) {
-                                sc.order_units(at, r.shift);
-                            }
+                        if moved < 6.0 && r.building.take().is_none() {
+                            let size = r.view_size();
+                            let held = Mods::new(r.shift, r.ctrl, r.alt);
+                            r.scene.as_mut().unwrap().right_click(r.cursor.0 as f32, r.cursor.1 as f32, size, held);
+                            r.window.request_redraw();
                         }
                     }
                 }
@@ -1946,20 +1987,7 @@ impl ApplicationHandler for App {
                 r.window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
-                let Some(surface) = &r.surface else { return };
-                let frame = match surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(f) => f,
-                    wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
-                        surface.configure(&r.gpu.device, &r.config);
-                        f
-                    }
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        surface.configure(&r.gpu.device, &r.config);
-                        r.window.request_redraw();
-                        return;
-                    }
-                    _ => return,
-                };
+                let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
                 border_scroll(r, interval.as_secs_f32());
@@ -1969,7 +1997,7 @@ impl ApplicationHandler for App {
                 if game_housekeeping(r, el) {
                     return;
                 }
-                beside_frame(r, el, interval.as_secs_f32());
+                beside_frame(r, interval.as_secs_f32());
                 if r.scene.is_none() {
                     return;
                 }
@@ -2005,7 +2033,7 @@ impl ApplicationHandler for App {
                         .unwrap()
                         .render(&r.gpu, &view, r.config.width, r.config.height);
                 }
-                r.gpu.queue.present(frame);
+                show(r, frame);
                 r.fps.frame(interval, now.elapsed(), sim);
                 r.window.request_redraw();
             }
@@ -2024,22 +2052,43 @@ fn not_started(r: &mut Running, why: &str) {
     }
 }
 
-/// The next picture of the window to draw on; `None`: not now.
-fn next_frame(r: &Running) -> Option<wgpu::SurfaceTexture> {
+/// The next picture of the window to draw on; `None`: not now. [`show`] it when it is done.
+///
+/// One that is dropped instead, because a match began or ended just then, is lost: Vulkan does
+/// not take it back. There are only two or three, so on a phone the window stood still for good
+/// after a few matches. Setting the surface up again makes new ones.
+fn next_frame(r: &mut Running) -> Option<wgpu::SurfaceTexture> {
+    use wgpu::CurrentSurfaceTexture as Got;
     let surface = r.surface.as_ref()?;
-    match surface.get_current_texture() {
-        wgpu::CurrentSurfaceTexture::Success(f) => Some(f),
-        wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
-            surface.configure(&r.gpu.device, &r.config);
+    let renew = || surface.configure(&r.gpu.device, &r.config);
+    if std::mem::take(&mut r.unshown) {
+        renew();
+    }
+    let mut got = surface.get_current_texture();
+    if let Got::Suboptimal(f) = got {
+        // (not while it is still out)
+        drop(f);
+        renew();
+        got = surface.get_current_texture();
+    }
+    match got {
+        Got::Success(f) | Got::Suboptimal(f) => {
+            r.unshown = true;
             Some(f)
         }
-        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-            surface.configure(&r.gpu.device, &r.config);
+        Got::Outdated | Got::Lost | Got::Timeout => {
+            renew();
             r.window.request_redraw();
             None
         }
         _ => None,
     }
+}
+
+/// The picture of [`next_frame`] is done.
+fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
+    r.gpu.queue.present(frame);
+    r.unshown = false;
 }
 
 /// An event of the window while a match of another game runs.
@@ -2072,7 +2121,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
             t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
-            r.gpu.queue.present(frame);
+            show(r, frame);
             r.fps.frame(interval, now.elapsed(), sim);
             r.window.request_redraw();
         }
@@ -2130,8 +2179,8 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
         table::Out::Leave => {
             t.session.leave_ranked();
             let outcome = home::window::outcome(r);
-            r.table = None;
-            return show_menu(r, el, None, outcome);
+            let table = r.table.take();
+            return home::leave::begin(r, home::leave::Old { table, ..Default::default() }, None, outcome);
         }
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
@@ -2145,17 +2194,17 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
 }
 
 /// One frame of the table beside the scene, and what its people want.
-fn beside_frame(r: &mut Running, el: &ActiveEventLoop, dt: f32) {
+fn beside_frame(r: &mut Running, dt: f32) {
     let size = (r.config.width, r.config.height);
     let area = r.layout().table;
     let (Some(sc), Some(b), Some(area)) = (r.scene.as_mut(), r.beside.as_mut(), area) else { return };
     for wish in b.frame(sc, dt, size, area) {
-        beside_wish(r, el, wish);
+        beside_wish(r, wish);
     }
 }
 
 /// The scene runs the match, so it does what they ask for.
-fn beside_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
+fn beside_wish(r: &mut Running, wish: table::Out) {
     let (Some(sc), Some(b)) = (r.scene.as_mut(), r.beside.as_mut()) else { return };
     let alone = !sc.session.is_multiplayer();
     let text = match wish {
@@ -2200,7 +2249,7 @@ fn beside_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
             return;
         }
-        table::Out::Leave => return back_to_menu(r, el),
+        table::Out::Leave => return leave_match(r, None),
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
@@ -2520,8 +2569,18 @@ pub fn run() -> Result<()> {
                     y.trim().parse().unwrap_or(0.0),
                 )
             };
+            scene.ui.screen = args.size;
+            scene.ui.fit_window();
             scene.ui_frame();
             for item in list.split(';').filter(|s| !s.is_empty()) {
+                if let Some(at) = item.strip_prefix('r') {
+                    // "rX,Y": a click with the right button
+                    let (x, y) = xy(at);
+                    scene.right_click(x, y, args.size, Mods::default());
+                    scene.run_ticks(1);
+                    scene.ui_frame();
+                    continue;
+                }
                 if let Some(n) = item.strip_prefix('t') {
                     // "tN": let N game ticks pass
                     scene.run_ticks(n.trim().parse().unwrap_or(0));
@@ -2536,7 +2595,7 @@ pub fn run() -> Result<()> {
                 if let Some((m, shift)) = item.strip_prefix('m').map(|m| (m, false)).or(item.strip_prefix('M').map(|m| (m, true))) {
                     // "mX,Y": a left click on the game view ("M": with Shift)
                     let (x, y) = xy(m);
-                    scene_map_click(&mut scene, None, x, y, args.size.0, args.size.1, shift);
+                    scene.click(x, y, args.size, Mods { shift, ..Mods::default() }, None);
                     scene.run_ticks(1);
                     scene.ui_frame();
                     continue;
@@ -2587,7 +2646,7 @@ pub fn run() -> Result<()> {
             // "x0,y0,x1,y1": box-select units; WUSEL_DEBUG_ORDER="x,y[,ticks]": move them
             let v: Vec<f32> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
             if v.len() == 4 {
-                let n = scene.select_units_in([v[0], v[1], v[2], v[3]], args.size.0, args.size.1);
+                let n = scene.select_units_in([v[0], v[1], v[2], v[3]], args.size, false);
                 log::info!("selected {n}");
             }
             if let Ok(o) = std::env::var("WUSEL_DEBUG_ORDER") {
@@ -2617,7 +2676,7 @@ pub fn run() -> Result<()> {
                     .and_then(|t| t.parse().ok())
                     .unwrap_or(100);
                 if let Some(at) = at {
-                    scene.order_units(at, false);
+                    scene.order_units(at, Mods::default());
                 }
                 scene.run_ticks(ticks);
                 scene.follow_selection();
@@ -2875,6 +2934,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
     let mut app = App {
         from_pad: false,
         in_view: false,
+        of_finger: false,
         session,
         args,
         run: None,
@@ -2886,27 +2946,25 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
 }
 
 /// Escape in the game: leave the end screen, drop a pick or a selection,
-/// else back to the menu. False when the scene is gone.
+/// else ask whether to go back to the menu. False when the scene is gone.
 pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let sc = r.scene.as_mut().unwrap();
     if sc.flow.ended.is_some() {
         sc.flow.exit = true;
         return true;
     }
-    let ui = &mut sc.ui;
-    if ui.trade_pick.is_some() || ui.shaman_cast.is_some() {
-        ui.trade_pick = None;
-        ui.shaman_cast = None;
-    } else if ui.selected_building.is_some() {
-        ui.cancel_selection();
-    } else if r.building.take().is_none() {
-        if platform::get().escape(r, el) {
-            return true;
-        }
-        back_to_menu(r, el);
-        return false;
+    if sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+        return true;
     }
-    true
+    // the side panel asks before a match ends, as in the original
+    let sc = r.scene.as_mut().unwrap();
+    let watching = matches!(sc.session, session::Session::Replay(_));
+    if !watching && let Some(ev) = sc.ui.ask_to_quit() {
+        ui_event(r, Some(ev));
+        return true;
+    }
+    leave_match(r, None);
+    false
 }
 
 /// Quit: the platform may finish something first (it then closes the
@@ -2919,77 +2977,11 @@ pub fn request_exit(r: &mut Running, el: &ActiveEventLoop) {
     el.exit();
 }
 
-/// A left click on the map: working area, placement, unit, building.
-fn map_click(r: &mut Running, cx: f32, cy: f32) {
-    let (w, h) = r.view_size();
-    let (building, shift) = (r.building, r.shift);
-    let sc = r.scene.as_mut().unwrap();
-    scene_map_click(sc, building, cx, cy, w, h, shift);
+/// The type of a building of the key that goes through some of them.
+fn debug_building(sc: &Scene, i: usize) -> u16 {
+    sc.game().rules().names().g(DEBUG_BUILDINGS[i]) as u16
 }
 
-/// Left click on the game view at window pixel (cx, cy).
-fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w: u32, h: u32, shift: bool) {
-    let Some(at) = sc.pick(cx, cy, w, h) else {
-        return;
-    };
-    if let Some(id) = sc.ui.work_area.take() {
-        // "set working area" mode (cursor 9)
-        sc.player_command(Command::SetWorkArea { id, at });
-        return;
-    }
-    if let Some(id) = sc.ui.trade_pick.take() {
-        // "set target" mode of a market place / port (cursor slot 6)
-        if let Some(target) = sc.building_at(at) {
-            sc.player_command(Command::SetTradeTarget { id, target });
-        }
-        return;
-    }
-    if let Some(spell) = sc.ui.shaman_cast.take() {
-        // shaman cast chosen in the side bar
-        let shamans: Vec<u16> = sc.selected_shamans();
-        for shaman in shamans {
-            sc.player_command(Command::DarkShamanCast { shaman, spell, at });
-        }
-        return;
-    }
-    if let Some(spell) = sc.ui.spell.take() {
-        // magic side bar: cast at the clicked cell
-        if let Some(priest) = sc.selected_priest() {
-            sc.player_command(Command::CastSpell { priest, spell, at });
-        }
-        return;
-    }
-    let btype = match (sc.ui.selected_building, building) {
-        (Some(b), _) => Some(b),
-        (None, Some(i)) => Some(sc.game().rules().names().g(DEBUG_BUILDINGS[i]) as u16),
-        _ => None,
-    };
-    if let Some(btype) = btype {
-        let player = sc.player;
-        // a valid spot places the site and ends placing (as in the
-        // original, unless placing repeatedly); an invalid one keeps the mode
-        if sc.game().check_build(player, btype, at).is_some() {
-            sc.player_command(Command::Build { player, btype, at });
-            let again = match options::value("repeat_build") {
-                1 => shift,
-                2 => true,
-                _ => false,
-            };
-            if sc.ui.selected_building.is_some() && !again {
-                sc.ui.cancel_selection();
-            }
-        }
-    } else if sc.select_unit_at(cx, cy, w, h) {
-        // unit selected
-    } else if let Some(id) = sc.building_at(at) {
-        sc.select(id);
-    } else {
-        sc.clear_selection();
-        sc.ui.close_context();
-    }
-}
-
-/// Leave the game for the main menu (also leaves a network game).
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
@@ -3025,12 +3017,23 @@ pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     Ok(())
 }
 
+/// Leave the game for the main menu (also leaves a network game).
 pub fn back_to_menu(r: &mut Running, el: &ActiveEventLoop) {
     back_to_menu_with(r, el, None);
 }
 
 /// Leave the game; with a result the end-of-game screen comes first.
 pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<spmenu::GameResult>) {
+    leave_match(r, result);
+    home::leave::now(r, el);
+}
+
+/// The same for the player: the menu opens as soon as it is ready, and until then
+/// something says so.
+fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
+    if r.leaving.is_some() {
+        return;
+    }
     if r.scene.is_some() {
         platform::get().leave_game(r, result.is_some());
     }
@@ -3039,8 +3042,19 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
         sc.session.leave_ranked();
     }
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
-    (r.scene, r.beside) = (None, None);
-    show_menu(r, el, result, outcome);
+    let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
+    home::leave::begin(r, old, result, outcome);
+}
+
+/// The window has another size.
+fn resized(r: &mut Running, s: winit::dpi::PhysicalSize<u32>) {
+    r.config.width = s.width.max(1);
+    r.config.height = s.height.max(1);
+    r.touch.set_screen(s.height);
+    r.scale = upscale::factor(s.height);
+    if let Some(sf) = &r.surface {
+        sf.configure(&r.gpu.device, &r.config);
+    }
 }
 
 /// The other main menu, once the player has chosen it in the options and is
@@ -3198,7 +3212,7 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         // a tutorial or campaign left by its script without a result
         let show = sc.flow.ended.is_some() || res.tutorial;
         platform::get().game_finished(sc.session.roster().is_some());
-        back_to_menu_with(r, el, show.then_some(res));
+        leave_match(r, show.then_some(res));
         return true;
     }
     false
@@ -3285,7 +3299,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
 }
 
 /// React to an interface event; true if the game was left.
-fn ui_event(r: &mut Running, el: &ActiveEventLoop, ev: Option<ui::UiEvent>) -> bool {
+fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
     let Some(ev) = ev else { return false };
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.gui_click();
@@ -3299,7 +3313,7 @@ fn ui_event(r: &mut Running, el: &ActiveEventLoop, ev: Option<ui::UiEvent>) -> b
         }
         ui::UiEvent::Clicked => {}
         ui::UiEvent::QuitToMenu => {
-            back_to_menu(r, el);
+            leave_match(r, None);
             return true;
         }
         ui::UiEvent::GoTo(p) => {
@@ -3405,26 +3419,17 @@ fn notice_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
                 // the data may sit in shared storage: let the player allow it
                 #[cfg(target_os = "android")]
                 if android::needs_all_files_access() {
-                    android::open_all_files_settings();
+                    android::ask_files_access();
                 }
             }
         }
         WindowEvent::RedrawRequested => {
-            let Some(surface) = &r.surface else { return };
-            let frame = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(f)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-                _ => {
-                    surface.configure(&r.gpu.device, &r.config);
-                    r.window.request_redraw();
-                    return;
-                }
-            };
+            let Some(frame) = next_frame(r) else { return };
             let view = frame.texture.create_view(&Default::default());
             if let Some(n) = r.notice.as_mut() {
                 n.render(&r.gpu, &view, r.config.width, r.config.height);
             }
-            r.gpu.queue.present(frame);
+            show(r, frame);
         }
         _ => {}
     }
@@ -3484,19 +3489,11 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         return;
     }
     if let WindowEvent::RedrawRequested = event {
-        let Some(surface) = &r.surface else { return };
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-            _ => {
-                surface.configure(&r.gpu.device, &r.config);
-                r.window.request_redraw();
-                return;
-            }
-        };
+        let Some(frame) = next_frame(r) else { return };
+        let Some(player) = r.video.as_mut() else { return };
         let view = frame.texture.create_view(&Default::default());
         player.render(&r.gpu, r.format, &view, r.config.width, r.config.height);
-        r.gpu.queue.present(frame);
+        show(r, frame);
         r.window.request_redraw();
     }
 }
@@ -3753,19 +3750,11 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
                 r.window.request_redraw();
                 return;
             }
-            let Some(surface) = &r.surface else { return };
-            let frame = match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(f)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-                _ => {
-                    surface.configure(&r.gpu.device, &r.config);
-                    r.window.request_redraw();
-                    return;
-                }
-            };
+            let Some(frame) = next_frame(r) else { return };
+            let Some(menu) = r.menu.as_mut() else { return };
             let view = frame.texture.create_view(&Default::default());
             menu.render(&r.gpu, &view, r.config.width, r.config.height);
-            r.gpu.queue.present(frame);
+            show(r, frame);
             r.window.request_redraw();
         }
         _ => {}

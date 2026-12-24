@@ -49,6 +49,7 @@ pub mod trade;
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
+use crate::economy::settings::SITES;
 use crate::geo::{Circle, Dir, Pos, rings};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
@@ -373,7 +374,8 @@ impl World<'_> {
         }
         if is_finished {
             self.block_area(id);
-            if !data.mine {
+            // (the other game has made the ground of its towers flat)
+            if !data.mine && !self.s.is_guest(player) {
                 let height = self.read().average_height(data, pos);
                 for p in data.area_at(pos) {
                     self.g.level(p, height);
@@ -509,7 +511,8 @@ impl World<'_> {
     fn add_stack(&mut self, id: BuildingId, stack: NewStack) {
         let Some(b) = self.s.buildings.get(id) else { return };
         let NewStack { at, good, amount, stock } = stack;
-        let request = NewRequest { at, good, building: id, kind: b.kind, priority: b.priority, amount, stock };
+        let kind = if b.is_finished() { b.kind } else { SITES };
+        let request = NewRequest { at, good, building: id, kind, priority: b.priority, amount, stock };
         let key = self.request(request);
         if let Some(b) = self.s.buildings.get_mut(id) {
             b.stacks.push(key);
@@ -621,7 +624,7 @@ impl World<'_> {
     pub(crate) fn set_work_center(&mut self, id: BuildingId, center: Pos) -> bool {
         let s = &mut *self.s;
         let Some(b) = s.buildings.get_mut(id) else { return false };
-        if b.pos.distance(center) >= FARTHEST_WORK * s.numbers.house(b.kind).radius {
+        if b.pos.distance(center) >= FARTHEST_WORK * s.numbers.house_of(b.people, b.kind).radius {
             return false;
         }
         b.work_center = center;
@@ -641,7 +644,9 @@ impl World<'_> {
         }
         self.put_effect(b.pos, Effect::Dust, b.player, DUST_TIME);
         self.notify(Notice::BuildingGone { player: b.player, building: id, kind: b.kind, at: b.pos, by });
-        self.pay_back(&b);
+        if !self.s.is_guest(b.player) {
+            self.pay_back(&b);
+        }
         removed(self, &b);
         self.release_stacks(b.stacks);
     }

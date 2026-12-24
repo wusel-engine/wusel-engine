@@ -75,7 +75,7 @@ impl Game {
                 }
             }
         }
-        // 3. resolution in spiral order around (x, y); land of guests is theirs
+        // 3. resolution in spiral order around (x, y); what guests hold is theirs
         let guests = self.has_guests();
         let mut changed = Vec::new();
         let mut burn = Vec::new();
@@ -85,7 +85,7 @@ impl Game {
             let c = at.offset(e.dx as i32, e.dy as i32);
             let Some(a) = area(c) else { continue };
             let i = self.world.idx(c);
-            if guests && self.is_guest(self.world.owner[i]) {
+            if guests && self.world.flags[i] & flag::MILITARY != 0 && self.is_guest(self.world.owner[i]) {
                 continue;
             }
             let b = best[a];
@@ -105,6 +105,26 @@ impl Game {
         }
         self.mil.land_version = self.mil.land_version.wrapping_add(1);
         self.apply_owner_changes_ex(&changed, &burn, exempt);
+    }
+
+    /// A tower that stands on the map from the start holds what the map gives its player
+    /// around it. It takes nothing: whose the land is, the map says (often no water, and
+    /// of two players' towers side by side either may have the cells between them).
+    /// Land of another size than the original's, and land beside another game, is claimed.
+    pub(crate) fn hold_land(&mut self, tower: Id) {
+        let Some(e) = self.entities.get(tower) else { return };
+        let Some(b) = self.entities.building(tower) else { return };
+        let (at, owner, entries) = (e.pos, e.owner, self.numbers().territory_entries(b.btype));
+        if self.numbers().territory != crate::numbers::ORIGINAL.territory || self.has_guests() {
+            return self.territory_update(at, 0);
+        }
+        for e in &Spiral::get().entries[..=entries] {
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if self.world.owner_at(c) == owner {
+                let i = self.world.idx(c);
+                self.world.flags[i] |= flag::MILITARY;
+            }
+        }
     }
 
     /// Effects of owner changes: tiles/eco-sectors, border stones, piles;
@@ -156,9 +176,10 @@ impl Game {
                 .footprint
                 .cells(info.hotspot)
                 .any(|(dx, dy)| burn.contains(&e.pos.offset(dx, dy)));
-            // an occupied military building keeps its land (hotspot = 255)
+            // an occupied military building keeps its land (hotspot = 255); a guest's one stands
+            // as long as it does in the other game, where the conqueror may still be at the door
             let occupied = self.mil.towers.get(&e.id).is_some_and(|t| t.occupied);
-            if hit && !occupied {
+            if hit && !occupied && !self.is_guest_tower(e.id) {
                 victims.push(e.id);
             }
         }

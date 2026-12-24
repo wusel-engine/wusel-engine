@@ -54,6 +54,8 @@ pub enum Effect {
     Arrow(Dir),
     /// What is seen of a spell, see [`Spell::animation`].
     Spell(Spell),
+    /// The dust of a small stone.
+    Puff,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

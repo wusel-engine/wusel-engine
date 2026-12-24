@@ -25,6 +25,13 @@ pub struct Stock {
     pub(super) piles: Piles,
 }
 
+impl Stock {
+    /// Saved by a version with fewer goods.
+    pub(crate) fn add_goods(&mut self) {
+        self.accepts.resize(Good::DROPPABLE, None);
+    }
+}
+
 impl Default for Stock {
     fn default() -> Self {
         Stock { accepts: vec![None; Good::DROPPABLE], piles: Piles::default() }
@@ -49,10 +56,10 @@ fn state_mut<'a>(w: &'a mut World<'_>, id: BuildingId) -> Option<&'a mut Stock> 
 /// Whether the stock takes the good.
 pub fn accepts(w: Reader<'_>, id: BuildingId, good: Good) -> bool {
     let Some((b, stock)) = state(w.s, id) else { return false };
-    let own = stock.accepts.get(good.index()).copied().flatten();
+    let own = stock.accepts.get(good.slot()).copied().flatten();
     own.unwrap_or_else(|| {
         let home = w.partition(w.partition_at(b.pos));
-        home.is_some_and(|p| p.settings.stock.get(good.index()).copied().unwrap_or(false))
+        home.is_some_and(|p| p.settings.stock.get(good.slot()).copied().unwrap_or(false))
     })
 }
 
@@ -85,9 +92,9 @@ pub(crate) fn update_offers(w: &mut World<'_>, id: BuildingId, good: Good) {
 pub(crate) fn set_accepted(w: &mut World<'_>, id: BuildingId, good: Good, accept: bool) -> bool {
     let Some((b, _)) = state(w.s, id) else { return false };
     let home = w.partition(w.partition_at(b.pos));
-    let usual = home.and_then(|p| p.settings.stock.get(good.index()).copied());
+    let usual = home.and_then(|p| p.settings.stock.get(good.slot()).copied());
     let own = (usual != Some(accept)).then_some(accept);
-    let Some(entry) = state_mut(w, id).and_then(|s| s.accepts.get_mut(good.index())) else { return false };
+    let Some(entry) = state_mut(w, id).and_then(|s| s.accepts.get_mut(good.slot())) else { return false };
     *entry = own;
     update_offers(w, id, good);
     true

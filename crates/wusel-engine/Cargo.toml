@@ -53,7 +53,7 @@ wusel-ui-s3 = { path = "../wusel-ui-s3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"
-jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }
 rand = "0.9"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "id3v2", "id3v1"] }
@@ -76,6 +76,11 @@ ndk-context = "0.1.1"
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gilrs = "0.11"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+
+# the system's window to choose a folder: on Linux through the desktop portal, no library to
+# install for it (macOS: see `outside.rs`)
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [dev-dependencies]
 wusel-formats-s2 = { path = "../wusel-formats-s2" }

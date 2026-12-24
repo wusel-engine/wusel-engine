@@ -22,6 +22,8 @@ const PLENTY: u32 = 12;
 const FISHERS_AT_ONCE: u32 = 3;
 /// Where nobody has caught a fish for so long there are none.
 const IN_VAIN: u32 = 240_000;
+/// A full bar on the page of the shares.
+const FULL: u32 = 100;
 
 impl Mind {
     /// What to build so that the smiths have more to do, the most important first.
@@ -81,7 +83,7 @@ impl Mind {
         let is_for_mana = matches!(
             kind,
             Winegrower | Brewery | RiceFarm | Distillery | Beekeeping | MeadBrewery | Temple | BigTemple
-        );
+        ) || matches!(kind, AgaveFarm | AgaveDistillery | SunflowerFarm | OilPress);
         let is_short = c.finished[Weaponsmith] == 0 || !shortage.is_empty();
         // they would take the corn or the food others need more
         let is_waste = match kind {
@@ -111,6 +113,19 @@ impl Mind {
         let mut others = c.of(Stonecutter).filter(|b| b.is_occupied());
         others.next().filter(|_| self.fixes.quick_start && is_needed && can_go)
     }
+
+    /// Everybody gets the same, as in JSettlers; the plan counts on all mines taking whatever food
+    /// there is: it has many fishers and bakers and one slaughterhouse, and that one late. By the
+    /// shares a match begins with iron mines only get meat, and coal mines no fish. Those of
+    /// building sites are fine: they come first.
+    pub(super) fn share_alike(&self, s: &Scene, commands: &mut Vec<Command>) {
+        let Some(partition) = s.v.reader().partition(s.census.base) else { return };
+        for &good in Good::droppable().iter().filter(|g| !matches!(g, Good::Plank | Good::Stone | Good::Trunk)) {
+            let shares = partition.settings.distribution(good).into_iter().flat_map(|shares| shares.iter());
+            let set = |(building, _)| Command::SetShare { at: s.census.center, good, building, share: FULL };
+            commands.extend(shares.filter(|s| s.1 != FULL).map(set));
+        }
+    }
 }
 
 /// Notes what the own fishers catch, and what they do not. `catches`: when each of them had a fish
@@ -124,7 +139,7 @@ pub fn watch_fishers(state: &State, me: u8, catches: &mut BTreeMap<BuildingId, u
         let last = catches.get(&b.id).copied().filter(|_| !has_fish).unwrap_or(state.now);
         new.insert(b.id, last);
         if state.now > last + IN_VAIN {
-            known.fished_out(b.work_center, state.numbers().house(b.kind).radius);
+            known.fished_out(b.work_center, state.numbers().house_of(b.people, b.kind).radius);
         }
     }
     *catches = new;

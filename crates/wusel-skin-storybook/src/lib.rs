@@ -53,7 +53,7 @@ use std::{
 };
 use wusel_input::draw::Image;
 use wusel_ui::{
-    draw::State,
+    draw::{Pic, State},
     geom::Rect,
     node::{Id, Node, id},
     page::Page,
@@ -105,6 +105,9 @@ const LANDMARKS: [(&str, &str); 39] = [
     ("wl:atlanteans", "trident"),
 ];
 
+/// The games on the page about them.
+const GAMES: [(&str, &str); 5] = [("folder:s1", "castle"), ("folder:s2", "gate"), ("folder:s3", "pyramid"), ("folder:s4", "temple"), ("folder:wl", "hall")];
+
 /// The leaf of the book turns.
 const TURN: u8 = 0;
 
@@ -135,6 +138,7 @@ impl Storybook {
         for (name, mark) in LANDMARKS {
             marks.insert(id(&format!("campaign:{name}")), mark);
         }
+        marks.extend(GAMES.map(|(name, mark)| (id(name), mark)));
         Storybook { theme, scale, marks }
     }
 }
@@ -203,7 +207,8 @@ impl Skin for Storybook {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         // bars over a land that is worked on: the usual ones, in this look
-        if matches!(&*page.kind, "land" | "choosing") {
+        // (and the page about the games, with large letters for whoever sees it first)
+        if matches!(&*page.kind, "land" | "choosing" | "files") {
             return None;
         }
         let make = book::Maker::new(page, room, &self.marks);
@@ -231,6 +236,12 @@ impl Skin for Storybook {
         let w = (screen.w * (1.0 - (1.0 - t).powi(2))).round();
         let (new, old) = (Rect::new(if back { 0.0 } else { screen.w - w }, 0.0, w, screen.h), Rect::new(if back { w } else { 0.0 }, 0.0, screen.w - w, screen.h));
         State { clip: Some(if leaving { old } else { new }), ..State::default() }
+    }
+
+    /// The landmarks, without colour for what is missing.
+    fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
+        let mark = self.marks.get(&of)?;
+        Some(id(&format!("book.mark.{mark}{}", if there { "" } else { ".pale" })).into())
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
@@ -263,7 +274,7 @@ mod tests {
 
     #[test]
     fn landmarks_exist() {
-        for (campaign, mark) in LANDMARKS {
+        for (campaign, mark) in LANDMARKS.into_iter().chain(GAMES) {
             assert!(world::marks().any(|m| m == mark), "{campaign}: {mark}");
         }
     }

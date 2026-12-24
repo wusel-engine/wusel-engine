@@ -45,7 +45,7 @@ const SHARES: [(Good, &[(BuildingKind, u32)]); 5] = [
     (Good::Coal, &[(IronMelt, 100), (Weaponsmith, 100), (Toolsmith, 50), (GoldMelt, 40), (Distillery, 40)]),
     (Good::Iron, &[(Weaponsmith, 100), (Toolsmith, 60)]),
     (Good::Crop, &[(Mill, 100), (PigFarm, 60), (Brewery, 25), (DonkeyFarm, 5)]),
-    (Good::Water, &[(Baker, 100), (PigFarm, 100), (Brewery, 50), (MeadBrewery, 50), (DonkeyFarm, 5)]),
+    (Good::Water, &[(Baker, 100), (PigFarm, 100), (Brewery, 50), (MeadBrewery, 50), (AgaveDistillery, 50), (DonkeyFarm, 5)]),
     (Good::Honey, &[(MeadBrewery, 100)]),
 ];
 

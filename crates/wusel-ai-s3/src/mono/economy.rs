@@ -18,7 +18,6 @@ use crate::jsettlers::{Fixes, Scene, build};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use wusel_s3::arena::BuildingId;
-use wusel_s3::building::residence::room;
 use wusel_s3::building::status::Idle;
 use wusel_s3::building::{Building, Part};
 use wusel_s3::command::Command;
@@ -142,6 +141,16 @@ fn sites(c: &Census) -> u32 {
 /// The trees there are will not last long.
 fn is_bare(s: &Scene) -> bool {
     s.home.trees.len() < TREES_EACH * s.census.all[Lumberjack] as usize
+}
+
+/// How far from its place of work somebody goes.
+fn radius(s: &Scene, kind: BuildingKind) -> i32 {
+    s.v.numbers().house_of(s.v.people(), kind).radius
+}
+
+/// Settlers who come out of a house.
+fn room(s: &Scene, b: &Building) -> u8 {
+    s.v.numbers().house_of(b.people, b.kind).residents
 }
 
 fn waits_for_worker(b: &Building) -> bool {
@@ -286,7 +295,7 @@ impl Mind {
         if c.all[Lumberjack] == 0 {
             return Some(c.center);
         }
-        let radius = s.v.numbers().house(Lumberjack).radius;
+        let radius = radius(s, Lumberjack);
         let has_forester = |p: Pos| c.of(Forester).any(|f| f.work_center.distance(p) <= radius);
         let trees = |b: &Building| s.home.trees.iter().filter(|t| t.distance(b.work_center) <= radius).count();
         let lumberjacks = c.of(Lumberjack).filter(|b| !has_forester(b.work_center));
@@ -305,7 +314,7 @@ impl Mind {
         }
         // those who will still come out of the houses there are
         let inside = |b: &Building| match &b.part {
-            Part::Residence(r) => u32::from(room(b.kind).saturating_sub(r.settlers)),
+            Part::Residence(r) => u32::from(room(s, b).saturating_sub(r.settlers)),
             _ => 0,
         };
         let coming: u32 = c.buildings.iter().map(|b| inside(b)).sum();
@@ -511,7 +520,7 @@ impl Mind {
     fn stop_foresters(&self, s: &Scene, commands: &mut Vec<Command>) {
         let many = (MANY_TREES * s.v.numbers().growth(Crop::Tree) / 100).max(10) as usize;
         for b in s.census.of(Forester).filter(|b| b.is_finished()) {
-            let radius = s.v.numbers().house(Forester).radius;
+            let radius = radius(s, Forester);
             let trees = s.home.trees.iter().filter(|t| t.distance(b.work_center) <= radius).count();
             let enough = if b.priority == Priority::Stopped { many * 2 / 3 } else { many };
             let priority = if trees >= enough { Priority::Stopped } else { Priority::Low };
@@ -561,7 +570,7 @@ impl Mind {
             if (times >= MOVES && b.kind != Lumberjack) || (times > 0 && now < last + NEXT_MOVE) {
                 continue;
             }
-            let radius = s.v.numbers().house(b.kind).radius;
+            let radius = radius(s, b.kind);
             let is_other = |p: Pos| p.distance(b.work_center) > radius;
             let center = match b.kind {
                 Stonecutter => s.home.stones.nearest(b.pos, 2 * radius, is_other),
@@ -583,8 +592,8 @@ impl Mind {
         }
         // houses everybody has moved out of
         let is_empty = |b: &&Building| {
-            let is_left = matches!(&b.part, Part::Residence(r) if r.settlers >= room(b.kind));
-            is_left && c.free_beds() >= u32::from(room(b.kind)) + SPARE_BEDS
+            let is_left = matches!(&b.part, Part::Residence(r) if r.settlers >= room(s, b));
+            is_left && c.free_beds() >= u32::from(room(s, b)) + SPARE_BEDS
         };
         let empty = c.buildings.iter().copied().find(|b| is_empty(&b));
         empty.or_else(|| self.in_the_way(s)).map(|b| Command::DestroyBuilding { building: b.id })

@@ -6,7 +6,9 @@
 
 //! The table of buildings: what every people's buildings look like on the
 //! ground, what they cost and what they work with. Read from
-//! `data/buildings-*.txt`, which were converted from JSettlers' building files.
+//! `data/buildings-*.txt`. Those of the game's own peoples were converted from
+//! JSettlers' building files; those of the peoples from The Settlers IV have the
+//! ground plans of their own houses.
 //!
 //! Each building is a block that starts with `building NAME`. The other lines
 //! are a word and its values; places are written `x,y` and count from the
@@ -26,6 +28,8 @@
 //! | `bricklayer x,y DIR` | where builders stand |
 //! | `build_marks x,y…` | posts around the building site |
 //! | `garrison CLASS x,y dx,dy left\|right` | place of a soldier; `dx,dy` in pixels |
+//! | `pause ms`, `time ms`, `residents n` | peoples from The Settlers IV: where they differ from what is usual |
+//! | `scale n` | the same: the size of the building's own picture, in land pixels for 100 of it |
 //! | `mine_work ms/1000 DIR GOOD…` | mines: work time, where the worker looks, foods by value |
 //! | `heal`, `pig_feed`, `donkey_feed`, `saw`, `oven`, `anvil`, `smith_drop`, `animals`, `molten_metal`, `melt_input`, `melt_output` | places of special workers |
 
@@ -123,6 +127,13 @@ pub struct BuildingData {
     pub melt_input: Option<MeltPlace>,
     pub melt_output: Option<MeltPlace>,
     pub mine_work: Option<MineWork>,
+    /// Rest, work and residents, if they are not the usual ones of the kind.
+    pub pause: Option<u32>,
+    pub time: Option<u32>,
+    pub residents: Option<u8>,
+    /// Land pixels for 100 pixels of the picture this ground plan was made
+    /// for; 0: the plan is that of the game's own picture.
+    pub scale: u8,
 }
 
 impl BuildingData {
@@ -162,6 +173,10 @@ impl BuildingData {
             melt_input: None,
             melt_output: None,
             mine_work: None,
+            pause: None,
+            time: None,
+            residents: None,
+            scale: 0,
         }
     }
 
@@ -208,17 +223,21 @@ impl BuildingData {
     }
 }
 
-const FILES: [&str; 4] = [
+const FILES: [&str; People::COUNT] = [
     include_str!("../data/buildings-roman.txt"),
     include_str!("../data/buildings-egyptian.txt"),
     include_str!("../data/buildings-asian.txt"),
     include_str!("../data/buildings-amazon.txt"),
+    include_str!("../data/buildings-viking.txt"),
+    include_str!("../data/buildings-mayan.txt"),
+    include_str!("../data/buildings-trojan.txt"),
+    include_str!("../data/buildings-roman-iv.txt"),
 ];
 
 type Table = Vec<Option<BuildingData>>;
 
 fn table(people: People) -> &'static Table {
-    static TABLES: [OnceLock<Table>; 4] = [const { OnceLock::new() }; 4];
+    static TABLES: [OnceLock<Table>; People::COUNT] = [const { OnceLock::new() }; People::COUNT];
     TABLES[people.index()].get_or_init(|| {
         // the files are part of the program and checked by a test
         parse(people, FILES[people.index()]).unwrap_or_else(|e| panic!("buildings of {}: {e}", people.name()))
@@ -277,6 +296,10 @@ fn read_line(b: &mut BuildingData, word: &str, w: &[&str]) -> Result<(), String>
         "work_center" => b.work_center = place(w, 0)?,
         "view_distance" => b.view_distance = number(w, 0)?,
         "mine" => b.mine = true,
+        "pause" => b.pause = Some(number(w, 0)? as u32),
+        "time" => b.time = Some(number(w, 0)? as u32),
+        "residents" => b.residents = Some(number(w, 0)? as u8),
+        "scale" => b.scale = number(w, 0)? as u8,
         "ground" => {
             for i in 0..w.len() {
                 b.ground.push(named(w, i, Landscape::from_name)?);
@@ -403,6 +426,7 @@ mod tests {
                 assert!(!b.bricklayers.is_empty() && !b.build.is_empty() && !b.ground.is_empty(), "{name}");
                 assert_eq!(b.mine, b.kind.is_mine(), "{name}");
                 assert_eq!(b.mine, b.mine_work.is_some(), "{name}");
+                assert_eq!(b.scale == 0, people.is_native(), "{name}");
                 assert_eq!(b.kind.is_military(), !b.garrison.is_empty(), "{name}");
                 assert!(b.build.iter().all(|s| s.good.is_droppable() && s.amount > 0));
                 for s in b.wants.iter().map(|s| s.at).chain(b.build.iter().map(|s| s.at)) {
@@ -410,7 +434,24 @@ mod tests {
                 }
             }
         }
-        assert_eq!(count, 153);
+        assert_eq!(count, 153 + 151);
+    }
+
+    /// What everybody needs to live, and what makes the peoples differ.
+    #[test]
+    fn every_people_can_live() {
+        for &people in People::ALL {
+            let has = |kind| building(people, kind).is_some();
+            for kind in table(People::Roman).iter().flatten().map(|b| b.kind) {
+                let own = [BuildingKind::Winegrower, BuildingKind::CharcoalBurner].contains(&kind);
+                assert!(has(kind) || own, "{people:?} has no {kind:?}");
+            }
+            assert!(has(people.drink_maker()) && people.drink_farm().is_none_or(has), "{people:?}");
+            assert!(users_of(people, people.drink()).eq([BuildingKind::Temple]), "{people:?}");
+            for weapon in people.weapons() {
+                assert!(users_of(people, weapon).eq([BuildingKind::Barrack]), "{people:?} {weapon:?}");
+            }
+        }
     }
 
     #[test]

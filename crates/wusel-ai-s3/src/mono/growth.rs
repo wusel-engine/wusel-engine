@@ -117,7 +117,8 @@ impl Growth {
     /// what they made.
     pub(super) fn is_idle(&self, kind: BuildingKind) -> bool {
         // for these it is a part of their work to wait until something has grown
-        let waits = matches!(kind, Farm | Winegrower | RiceFarm | Beekeeping | Forester | Fisher | Barrack);
+        let grows = matches!(kind, Farm | Winegrower | RiceFarm | Beekeeping | AgaveFarm | SunflowerFarm);
+        let waits = grows || matches!(kind, Forester | Fisher | Barrack);
         let is_seen = self.sum(|part| part.seen.get(&Some(kind))) > 0;
         !waits && self.is_ready() && is_seen && self.busy(kind) < IDLE
     }
@@ -166,7 +167,7 @@ impl Growth {
         kinds.retain(|&kind| !is_enough(kind));
         // whoever works all the time gets company
         let is_busy = |kind| c.all[kind] > 0 && self.busy(kind) >= BUSY;
-        let weapons: u32 = [Good::Sword, Good::Spear, Good::Bow].map(|good| c.offered(good)).iter().sum();
+        let weapons: u32 = s.v.people().weapons().map(|good| c.offered(good)).iter().sum();
         let company = [Weaponsmith, Temple, Barrack].into_iter().filter(|&kind| {
             is_busy(kind) && !is_enough(kind) && (kind != Barrack || weapons >= MANY_WEAPONS)
         });

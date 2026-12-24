@@ -64,7 +64,7 @@ impl GameId {
 }
 
 /// First entry of a folder whose name `wanted` accepts.
-fn entry(folder: &Path, wanted: impl Fn(&str) -> bool) -> Option<PathBuf> {
+pub(crate) fn entry(folder: &Path, wanted: impl Fn(&str) -> bool) -> Option<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
         .ok()?
         .flatten()

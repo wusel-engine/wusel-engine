@@ -9,11 +9,15 @@ use common::{MINUTE, THINKING, Table, computer};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
 use wusel_match::ai::{Computer, Crew};
-use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish};
+use wusel_match::setup::{Device, MapData, S3_PEOPLES, Setup, Tribe, Wish};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_s3::kinds::Good::{self, *};
 
-const PEOPLES: [&str; 4] = ["Romans", "Egyptians", "Asians", "Amazons"];
+const PEOPLES: [&str; 8] = ["Romans", "Egyptians", "Asians", "Amazons", "Vikings", "Mayans", "Trojans", "Romans of IV"];
+
+/// Those of the game itself, and those of Settlers IV.
+const NATIVE: [u8; 4] = [0, 1, 2, 3];
+const GUESTS: [u8; 4] = [4, 5, 6, 7];
 
 fn find(folder: &Path, name: &str) -> Option<PathBuf> {
     let mut paths: Vec<_> = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path()).collect();
@@ -33,6 +37,7 @@ fn on_map(name: &str, computers: &[(Computer, u8)], seed: u64) -> Option<Table> 
     let map = MapData::open(GameId::S3, &path).unwrap();
     let mut setup = Setup::for_map(&map, name, "Test", vec![GameId::S3]).unwrap();
     setup.goods = 2;
+    setup.set_options(vec![("more_tribes".into(), 1)]);
     let mut left = computers.iter();
     for place in setup.places.iter_mut().filter(|p| !p.closed) {
         let next = left.next();
@@ -44,15 +49,16 @@ fn on_map(name: &str, computers: &[(Computer, u8)], seed: u64) -> Option<Table> 
     Some(Table::new(setup.begin(&map, Some(&path), &Rulebook::default(), seed).unwrap()))
 }
 
-/// An hour of all four peoples: everything a soldier needs is made, by everybody. None of them
+/// An hour of four peoples: everything a soldier needs is made, by everybody. None of them
 /// sees more than a person would.
-fn an_hour_of_all_peoples(name: &str, ids: [&str; 4]) {
-    let mut people = 0..;
+fn an_hour_of(name: &str, ids: [&str; 4], peoples: [u8; 4]) {
+    let mut people = peoples.into_iter();
     let seats = ids.map(|id| (computer(id, 4, false), people.next().unwrap_or(0)));
     let Some(mut t) = on_map(name, &seats, 1) else { return };
     t.play(60 * MINUTE);
     let mut problems = Vec::new();
-    for (player, people) in (1..).zip(PEOPLES) {
+    for (player, number) in (1..).zip(peoples) {
+        let people = PEOPLES[number as usize];
         let made = |goods: &[Good]| t.made(player, goods);
         let what = [
             ("trunks", made(&[Trunk]), 100),
@@ -61,7 +67,8 @@ fn an_hour_of_all_peoples(name: &str, ids: [&str; 4]) {
             ("food", made(&[Fish, Bread, Meat]), 5),
             ("coal", made(&[Coal]), 20),
             ("iron", made(&[Iron]), 8),
-            ("weapons", made(&Good::WEAPONS), 1),
+            ("weapons", made(&S3_PEOPLES[number as usize].weapons()), 1),
+            ("the own weapon", made(&S3_PEOPLES[number as usize].weapons()[1..2]), u32::from(number > 3)),
             ("soldiers", t.player(player).statistics.soldiers, 1),
         ];
         eprintln!("{name}: {people} have {} buildings, {what:?}", t.buildings(player));
@@ -80,33 +87,84 @@ fn an_hour_of_all_peoples(name: &str, ids: [&str; 4]) {
 
 #[test]
 fn an_hour_on_utopia() {
-    an_hour_of_all_peoples("448-4-Utopia.map", ["jsettlers"; 4]);
+    an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], NATIVE);
 }
 
 #[test]
 fn an_hour_on_a_small_map() {
-    an_hour_of_all_peoples("384-4-Stargate.map", ["jsettlers"; 4]);
+    an_hour_of("384-4-Stargate.map", ["jsettlers"; 4], NATIVE);
 }
 
 #[test]
 fn an_hour_on_a_long_shore() {
-    an_hour_of_all_peoples("512-4-Fischauge.map", ["jsettlers"; 4]);
+    an_hour_of("512-4-Fischauge.map", ["jsettlers"; 4], NATIVE);
+}
+
+#[test]
+fn an_hour_of_the_guests_on_utopia() {
+    an_hour_of("448-4-Utopia.map", ["jsettlers"; 4], GUESTS);
+}
+
+#[test]
+fn an_hour_of_the_guests_on_a_small_map() {
+    an_hour_of("384-4-Stargate.map", ["jsettlers"; 4], GUESTS);
 }
 
 #[test]
 fn an_hour_of_mono_on_utopia() {
-    an_hour_of_all_peoples("448-4-Utopia.map", ["monosettlers"; 4]);
+    an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], NATIVE);
 }
 
 /// Every character with people it was not made for.
 #[test]
 fn an_hour_of_mono_on_a_small_map() {
-    an_hour_of_all_peoples("384-4-Stargate.map", ["hothead", "unyielding", "legion", "skirmisher"]);
+    an_hour_of("384-4-Stargate.map", ["hothead", "unyielding", "legion", "skirmisher"], NATIVE);
 }
 
 #[test]
 fn an_hour_of_mono_on_a_long_shore() {
-    an_hour_of_all_peoples("512-4-Fischauge.map", ["skirmisher", "general", "standard", "legion"]);
+    an_hour_of("512-4-Fischauge.map", ["skirmisher", "general", "standard", "legion"], NATIVE);
+}
+
+#[test]
+fn an_hour_of_mono_with_the_guests() {
+    an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], GUESTS);
+}
+
+/// Each of the peoples of Settlers IV builds up and wins against a weaker player who does not see
+/// the whole map. (The second place is the better one here.)
+fn wins(people: u8) {
+    let seats = [(computer("jsettlers", 1, false), 0), (computer("jsettlers", 4, true), people)];
+    let Some(mut t) = on_map("eYe-448-2-bigrock.map", &seats, 1) else { return };
+    let mut minutes = 0;
+    while minutes < 180 && !(1..=2).any(|player| t.m.defeated(player)) {
+        t.play(5 * MINUTE);
+        minutes += 5;
+    }
+    let of = |player| (t.player(player).statistics.soldiers, t.player(player).statistics.kills);
+    let who = PEOPLES[people as usize];
+    eprintln!("{who}: after {minutes} minutes: {:?} against {:?} (soldiers, kills)", of(2), of(1));
+    assert!(t.m.defeated(1) && !t.m.defeated(2), "{who} did not win in {minutes} minutes");
+}
+
+#[test]
+fn vikings_win() {
+    wins(4);
+}
+
+#[test]
+fn mayans_win() {
+    wins(5);
+}
+
+#[test]
+fn trojans_win() {
+    wins(6);
+}
+
+#[test]
+fn romans_of_iv_win() {
+    wins(7);
 }
 
 /// A long match of two: somebody attacks, and in the end there are fewer towers of the other.

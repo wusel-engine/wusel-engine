@@ -18,7 +18,7 @@ use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::Hospital;
 use wusel_s3::movable::units::Mode;
 use wusel_s3::movable::{Job, Movable, soldier::Duty};
-use wusel_s3::numbers::Numbers;
+use wusel_s3::state::State;
 
 /// Whoever has at most so much of its health left goes, in percent.
 const WOUNDED: i32 = 60;
@@ -36,8 +36,8 @@ pub struct Patient {
 
 pub type Patients = BTreeMap<MovableId, Patient>;
 
-fn is_wounded(m: &Movable, numbers: &Numbers) -> bool {
-    m.health * 100 <= numbers.person(m.kind).health * WOUNDED
+fn is_wounded(m: &Movable, state: &State) -> bool {
+    m.health * 100 <= state.full_health(m.player, m.kind) * WOUNDED
 }
 
 impl Mind {
@@ -47,7 +47,7 @@ impl Mind {
         let is_open = |b: &&Building| b.player == v.me() && b.kind == Hospital && b.is_finished() && b.is_occupied();
         let hospitals: Vec<&Building> = state.buildings.iter().filter(is_open).collect();
         self.patients.retain(|&id, patient| {
-            let is_ill = state.movables.get(id).is_some_and(|m| m.player == v.me() && is_wounded(m, v.numbers()));
+            let is_ill = state.movables.get(id).is_some_and(|m| m.player == v.me() && is_wounded(m, state));
             is_ill && hospitals.iter().any(|b| b.id == patient.hospital)
         });
         if hospitals.is_empty() || chance_of_care == 0 {
@@ -58,7 +58,7 @@ impl Mind {
             let has_duty = matches!(&m.job, Job::Unit(u) if u.soldier.duty != Duty::Free);
             m.player == v.me() && m.kind.is_controllable() && !m.kind.is_ship() && m.visible && !has_duty
         };
-        for m in state.movables.iter().filter(is_free).filter(|m| is_wounded(m, v.numbers())) {
+        for m in state.movables.iter().filter(is_free).filter(|m| is_wounded(m, state)) {
             if !self.patients.contains_key(&m.id) {
                 if !chance.is(chance_of_care as usize, 10) {
                     continue;
@@ -72,7 +72,7 @@ impl Mind {
             let Some(patient) = self.patients.get_mut(&m.id) else { continue };
             let Some(b) = hospitals.iter().find(|b| b.id == patient.hospital) else { continue };
             let is_new = patient.sent == 0;
-            if m.pos.distance(b.pos) >= v.numbers().house(b.kind).radius && (is_new || v.now() >= patient.sent + AGAIN) {
+            if m.pos.distance(b.pos) >= v.numbers().house_of(b.people, b.kind).radius && (is_new || v.now() >= patient.sent + AGAIN) {
                 patient.sent = v.now().max(1);
                 commands.push(Command::MoveAs { movables: vec![m.id], to: b.door(), mode: Mode::Walk });
             }

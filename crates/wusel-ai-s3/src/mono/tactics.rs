@@ -60,7 +60,7 @@ pub struct Care {
 
 /// In percent.
 fn health(f: &Field, m: &Movable) -> i32 {
-    m.health.saturating_mul(100) / f.s.v.numbers().person(m.kind).health.max(1)
+    m.health.saturating_mul(100) / f.s.v.state().full_health(m.player, m.kind).max(1)
 }
 
 fn hospitals<'a>(f: &Field<'a>) -> Vec<&'a Building> {
@@ -131,7 +131,7 @@ impl Mind {
         let hospitals = hospitals(f);
         let mut patients = std::mem::take(&mut self.care.patients);
         patients.retain(|id, hospital| {
-            let m = free.iter().copied().find(|m| m.id == *id && m.is_wounded(f.s.v.numbers()));
+            let m = free.iter().copied().find(|m| m.id == *id && m.is_wounded(f.s.v.state()));
             let b = hospitals.iter().find(|b| b.id == *hospital);
             let (Some(m), Some(b)) = (m, b) else { return false };
             // closer than that the healer calls them

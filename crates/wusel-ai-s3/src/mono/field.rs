@@ -19,7 +19,7 @@ use wusel_s3::building::{Building, Part};
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Pos, at};
 use wusel_s3::ground::Ground;
-use wusel_s3::kinds::{Arm, MovableKind, SoldierClass};
+use wusel_s3::kinds::{Arm, MovableKind, People, SoldierClass};
 use wusel_s3::magic::Influence;
 use wusel_s3::movable::soldier::Duty;
 use wusel_s3::movable::units::{Mode, Unit};
@@ -85,7 +85,7 @@ pub fn unit(m: &Movable) -> Option<&Unit> {
 }
 
 pub fn is_bowman(m: &Movable) -> bool {
-    m.kind.arm() == Some(Arm::Bowman)
+    m.kind.shoots()
 }
 
 pub fn is_infantry(m: &Movable) -> bool {
@@ -208,7 +208,7 @@ impl<'a> Field<'a> {
         let of = |kind: MovableKind, health: i32| worth(self.s.v.numbers(), kind, health);
         // as big as for a new swordsman at home, for whom it changes nothing
         let usual = MovableKind::soldier(Arm::Swordsman, 0);
-        let unit = of(usual, self.s.v.numbers().person(usual).health);
+        let unit = of(usual, self.s.v.numbers().health(People::Roman, usual));
         (of(kind, health) * morale / 1000 * unit).max(0).isqrt()
     }
 
@@ -216,7 +216,7 @@ impl<'a> Field<'a> {
     pub fn strength(&self, m: &Movable, p: Pos) -> i64 {
         let v = self.s.v;
         let is_known = v.sees_all() || v.reader().same_team(m.player, v.me());
-        let health = if is_known { m.health } else { v.numbers().person(m.kind).health };
+        let health = if is_known { m.health } else { v.state().full_health(m.player, m.kind) };
         let might = if m.kind.is_soldier() { self.might(m.kind, health, self.morale(m.player, p)) } else { 0 };
         let is_frozen = m.influences.has(Influence::Frozen, v.now());
         if is_frozen { might * FROZEN / 100 } else { might }
@@ -224,7 +224,7 @@ impl<'a> Field<'a> {
 
     /// Of a new soldier of a kind abroad.
     pub fn new_soldier(&self, kind: MovableKind) -> i64 {
-        self.might(kind, self.s.v.numbers().person(kind).health, self.own[0])
+        self.might(kind, self.s.v.numbers().health(self.s.v.people(), kind), self.own[0])
     }
 
     pub fn sum(&self, members: &[&Movable], p: Pos) -> i64 {
@@ -235,7 +235,7 @@ impl<'a> Field<'a> {
     fn fort(&self, b: &'a Building) -> Fort<'a> {
         let (v, mut fort) = (self.s.v, Fort { b, infantry: 0, bows: 0, swords: 0 });
         let mut add = |kind: MovableKind, strength: i64| {
-            let is_bow = kind.arm() == Some(Arm::Bowman);
+            let is_bow = kind.shoots();
             *(if is_bow { &mut fort.bows } else { &mut fort.infantry }) += strength;
             fort.swords += i64::from(!is_bow);
         };
@@ -249,7 +249,7 @@ impl<'a> Field<'a> {
         for place in v.numbers().garrison(b.people, b.kind) {
             let arm = if place.class == SoldierClass::Bowman { Arm::Bowman } else { Arm::Swordsman };
             let kind = MovableKind::soldier(arm, 0);
-            add(kind, self.might(kind, v.numbers().person(kind).health, self.morale(b.player, b.door())));
+            add(kind, self.might(kind, v.numbers().health(b.people, kind), self.morale(b.player, b.door())));
         }
         fort
     }

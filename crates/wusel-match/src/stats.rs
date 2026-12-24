@@ -11,12 +11,14 @@ pub use wusel_stats::{Changes, Report, Stat, Subject, Unit};
 /// from its files, the others bring theirs along. Empty: the files are missing,
 /// or this version cannot play the game.
 ///
+/// Those of Settlers II are the ones at the pace of the original.
+///
 /// [`Stat::tribe`] is the number of a [`crate::setup::Tribe`].
 pub fn stats(game: GameId, book: &Rulebook) -> Vec<Stat> {
     match game {
         GameId::S1 => wusel_s2::numbers::first_stats(),
         GameId::Wl => Vec::new(),
-        GameId::S2 => wusel_s2::numbers::stats(),
+        GameId::S2 => wusel_s2::numbers::stats(wusel_s2::settings::Pace::Original),
         GameId::S3 => wusel_s3::numbers::stats(),
         GameId::S4 => book.s4.as_ref().map_or(Vec::new(), |rules| wusel_game::numbers::stats(rules)),
     }
@@ -29,6 +31,8 @@ pub fn bases(game: GameId) -> Vec<(&'static str, Changes)> {
     let none = Options::default();
     match game {
         GameId::S3 => vec![
+            // (first, since the others have steps of their own)
+            ("quick_steps", mono::base(&Options { quick_steps: true, ..none })),
             ("mono_economy", mono::base(&Options { mono_economy: true, ..none })),
             ("mono_military", mono::base(&Options { mono_military: true, ..none })),
             ("fast_trails", mono::base(&Options { fast_trails: true, ..none })),

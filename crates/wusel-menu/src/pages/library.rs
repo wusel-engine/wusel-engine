@@ -86,7 +86,7 @@ impl Menu {
         self.world.library.iter().find(|i| i.id == id)
     }
 
-    fn megabytes(bytes: u64) -> String {
+    pub(super) fn megabytes(bytes: u64) -> String {
         if bytes < 100 << 10 { format!("{} KB", bytes.div_ceil(1 << 10)) } else { format!("{:.1} MB", bytes as f64 / (1 << 20) as f64) }
     }
 
