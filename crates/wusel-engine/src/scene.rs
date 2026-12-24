@@ -1313,7 +1313,7 @@ impl Scene {
         self.net.paused(&self.session) || self.session.paused_by() != 0
     }
 
-    /// What a savegame remembers of this screen (not one of Settlers IV alone).
+    /// What a savegame remembers of this screen (one of Settlers IV alone: the map).
     pub fn desk(&self) -> crate::savegame::Desk {
         let known = || self.session.player_names().remove(&self.player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());

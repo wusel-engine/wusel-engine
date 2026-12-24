@@ -247,8 +247,10 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
     for s in spmenu::list_saves() {
-        let auto = auto(&s.name);
-        all.push((s.modified, Save { id: id(&s.path), name: s.name, games: vec![GameId::S4], when: s.date, auto, ..Save::default() }));
+        let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
+        let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
+        let (games, seconds) = (vec![GameId::S4], head.seconds.into());
+        all.push((s.modified, Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, ..Save::default() }));
     }
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);
