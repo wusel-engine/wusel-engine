@@ -6,6 +6,7 @@ license.workspace = true
 description = "Computer players that people make in the game: a character, a plan and rules, no program"
 
 [dependencies]
+wusel-files = { path = "../wusel-files" }
 bincode = "1"
 log.workspace = true
 serde = { version = "1", features = ["derive"] }

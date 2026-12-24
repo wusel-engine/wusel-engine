@@ -285,6 +285,38 @@ impl Mind {
         &self.aims
     }
 
+    /// For the debug view, one line each ([`wusel_match::ai::Brain::plans`]).
+    pub fn plans(&self, now: u32) -> Vec<String> {
+        const MOST: usize = 12;
+        let mut lines = Vec::new();
+        if let Some(at) = self.stage() {
+            let since = now.saturating_sub(self.memory.stage_since);
+            lines.push(format!("stage {} of {}, for {since} s", at + 1, self.program.stages.len()));
+        }
+        if !self.aims.wants.is_empty() {
+            let more = if self.aims.wants.len() > MOST { " …" } else { "" };
+            let wants: Vec<String> = self.aims.wants.iter().take(MOST).map(|(thing, n)| format!("{} {n}", thing.name)).collect();
+            lines.push(format!("shall have: {}{more}", wants.join(", ")));
+        }
+        if !self.told.is_empty() {
+            lines.push(format!("no place for: {}", self.told.join(", ")));
+        }
+        if let Some(n) = self.aims.soldiers {
+            lines.push(format!("soldiers: up to {n}"));
+        }
+        if let Some(n) = self.aims.land {
+            lines.push(format!("land: up to {n} % of that at the start"));
+        }
+        if self.aims.peace {
+            lines.push("begins no attack".into());
+        }
+        let done: Vec<String> = self.memory.rules.iter().enumerate().filter(|(_, r)| r.1 > 0).map(|(i, r)| format!("{} ({}×)", i + 1, r.1)).collect();
+        if !done.is_empty() {
+            lines.push(format!("rules that have worked: {}", done.join(", ")));
+        }
+        lines
+    }
+
     /// A number from 0 to below 100.
     fn draw(&mut self) -> i64 {
         // xorshift64*

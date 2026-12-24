@@ -94,6 +94,17 @@ fn finds_coal_without_the_cheat() {
     assert!(done + sites > 0, "it never found the coal");
 }
 
+/// For the debug view.
+#[test]
+fn it_tells_its_plans() {
+    let mut t = a_match(1, [computer(4, false), computer(4, true)]);
+    t.play(3 * MINUTE);
+    let (plans, sites) = (t.crew.plans(1, &t.m).unwrap(), t.m.sites(1));
+    assert!(plans.iter().any(|l| l.starts_with("wants: ")), "{plans:?}");
+    assert!(plans.last().unwrap().ends_with(" soldiers outside"), "{plans:?}");
+    assert!(sites.iter().any(|s| s.contains(" 1 (") || s.contains(" 2 (")), "{sites:?}");
+}
+
 #[test]
 fn same_seed_same_match() {
     let hash = |seed| {

@@ -60,6 +60,8 @@ pub const ASIDE: &[Aside] = &[
     aside(SHARED, "folders", &[], "Where the games are installed."),
     aside(SHARED, "adopted", &[], "Which tribes the host may offer."),
     aside(SHARED, "guise", &[], "Whose pictures somebody has."),
+    aside(SHARED, "spot", &[], "What the debug view tells about a place."),
+    aside(SHARED, "plans", &[], "What the debug view tells about a player."),
     aside(SHARED, "stats", &[], "Lists the numbers that can be changed, for the menu."),
     aside(SHARED, "chronicle", &["Chronicle"], "The curves at the end; no rule asks for them, and no hash."),
     aside("wusel-formats", "bink", &[], SEEN),
