@@ -3,8 +3,8 @@
 //! Widelands. Reading all its rules takes a while, so only the script of the building that is
 //! wanted runs.
 
-use crate::Source;
 use crate::picture::{Layer, Portrait};
+use crate::{Source, Who};
 use std::path::Path;
 use wusel_formats_wl::sheet::{self, Scale};
 use wusel_formats_wl::{Files, animations};
@@ -16,6 +16,14 @@ pub struct Widelands {
 }
 
 const BUILDINGS: &str = "tribes/buildings";
+const WORKERS: &str = "tribes/workers";
+const WARES: &str = "tribes/wares";
+
+/// `barbarians_well`: the tribe and its own name for it.
+fn parts(name: &str) -> Option<(&str, &str)> {
+    let tribe = WL_TRIBES.iter().find(|t| name.strip_prefix(**t).is_some_and(|rest| rest.starts_with('_')))?;
+    Some((tribe, &name[tribe.len() + 1..]))
+}
 
 impl Widelands {
     pub fn open(folder: &Path, color: [u8; 3]) -> Result<Self, String> {
@@ -24,27 +32,35 @@ impl Widelands {
         Ok(Self { files, color })
     }
 
-    /// `barbarians_well`: `tribes/buildings/productionsites/barbarians/well/init.lua`.
-    fn script(&self, name: &str) -> Option<String> {
-        let tribe = WL_TRIBES.iter().find(|t| name.strip_prefix(**t).is_some_and(|rest| rest.starts_with('_')))?;
-        let own = &name[tribe.len() + 1..];
-        let mut kinds = self.files.list(BUILDINGS).into_iter().filter(|e| e.folder);
-        kinds.find_map(|kind| {
-            let script = format!("{BUILDINGS}/{}/{tribe}/{own}/init.lua", kind.name);
-            self.files.exists(&script).then_some(script)
-        })
-    }
-}
-
-impl Source for Widelands {
-    fn building(&self, _tribe: u8, name: &str) -> Option<Portrait> {
-        let units = animations(&self.files, &self.script(name)?);
+    /// The thing with this name that the script defines, as it stands there.
+    fn idle(&self, script: &str, name: &str) -> Option<Portrait> {
+        self.files.exists(script).then_some(())?;
+        let units = animations(&self.files, script);
         let units = units.map_err(|e| log::warn!("no picture of {name}: {e}")).ok()?;
         let (_, all) = units.into_iter().find(|u| u.0 == name)?;
         let idle = all.iter().find(|a| a.name == "idle").or(all.first())?;
         let sprites = sheet::sprites(&self.files, idle, Scale::One).map_err(|e| log::warn!("{e}")).ok()?;
         let p = sprites.colored(idle.representative_frame as usize, self.color)?;
         Portrait::of(&[Layer { at: [0, 0], width: p.width, height: p.height, rgba: p.rgba }])
+    }
+}
+
+impl Source for Widelands {
+    /// `barbarians_well`: `tribes/buildings/productionsites/barbarians/well/init.lua`.
+    fn building(&self, _who: Who, name: &str) -> Option<Portrait> {
+        let (tribe, own) = parts(name)?;
+        let kinds = self.files.list(BUILDINGS).into_iter().filter(|e| e.folder);
+        let scripts = kinds.map(|kind| format!("{BUILDINGS}/{}/{tribe}/{own}/init.lua", kind.name));
+        scripts.into_iter().find_map(|script| self.idle(&script, name))
+    }
+
+    fn unit(&self, _who: Who, name: &str) -> Option<Portrait> {
+        let (tribe, own) = parts(name)?;
+        self.idle(&format!("{WORKERS}/{tribe}/{own}/init.lua"), name)
+    }
+
+    fn good(&self, _who: Who, name: &str) -> Option<Portrait> {
+        self.idle(&format!("{WARES}/{name}/init.lua"), name)
     }
 
     fn typical(&self, tribe: u8) -> String {

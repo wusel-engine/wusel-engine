@@ -3,13 +3,13 @@
 //! Settlers I. Its matches run by the rules of Settlers II, so things have the names of those.
 
 use crate::picture::{Portrait, layers};
-use crate::{Source, s2};
+use crate::{Source, Who, s2};
 use std::path::Path;
 use std::sync::Arc;
 use wusel_formats_s1::{Game, Language};
 use wusel_formats_s2::content::Nation;
 use wusel_looks::s1::S1Look;
-use wusel_view_s2::look::{BuildingInfo, Look, Moment, Parts};
+use wusel_view_s2::look::{BuildingInfo, GoodPlace, Look, Moment, Parts};
 
 pub struct First {
     look: S1Look,
@@ -28,10 +28,23 @@ impl First {
 }
 
 impl Source for First {
-    fn building(&self, _tribe: u8, name: &str) -> Option<Portrait> {
+    fn building(&self, _who: Who, name: &str) -> Option<Portrait> {
         let info = BuildingInfo::new(s2::building(name)?, Nation::Romans);
         let mut parts = Parts::default();
         self.look.building(&info, Moment::default(), &mut parts).then_some(())?;
+        Portrait::of(&layers!(self.look, parts, self.color))
+    }
+
+    fn unit(&self, _who: Who, name: &str) -> Option<Portrait> {
+        let info = s2::standing(s2::person(name)?, Nation::Romans);
+        let mut parts = Parts::default();
+        self.look.settler(&info, Moment::default(), &mut parts).then_some(())?;
+        Portrait::of(&layers!(self.look, parts, self.color))
+    }
+
+    fn good(&self, _who: Who, name: &str) -> Option<Portrait> {
+        let mut parts = Parts::default();
+        self.look.good(s2::good(name)?, GoodPlace::Icon, &mut parts).then_some(())?;
         Portrait::of(&layers!(self.look, parts, self.color))
     }
 

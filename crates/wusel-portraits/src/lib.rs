@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Pictures of single things for menus and help pages: a building of a tribe as it stands on
-//! the map, but alone, without its shadow and without a graphics card. Everything is read from
-//! the player's own installations.
+//! Pictures of single things for menus and help pages: a building, a settler or a good of a tribe
+//! as it is seen on the map, but alone, without its shadow and without a graphics card. Everything
+//! is read from the player's own installations; what a game does not have for one of its tribes
+//! comes from our own drawings (`wusel-drawings`).
 //!
 //! ```no_run
 //! use wusel_match::{GameId, setup::Tribe};
@@ -13,6 +14,8 @@
 //! if let Some(mill) = portraits.get(vikings, &Thing::Building("BUILDING_MILL".into())) {
 //!     let _icon = mill.framed(240, 160);
 //! }
+//! // whoever has some
+//! let _mead = portraits.find(GameId::S4, None, &Thing::Good("GOOD_MEAD".into()));
 //! portraits.close();
 //! ```
 //!
@@ -20,6 +23,8 @@
 //! [`Portraits::close`]: ask on a thread, and close when nobody asks any more. A game that is
 //! not installed has no pictures, which is no error.
 
+mod drawn;
+mod guests;
 mod picture;
 mod s1;
 mod s2;
@@ -29,25 +34,46 @@ mod wl;
 
 pub use picture::Portrait;
 use std::path::{Path, PathBuf};
-use wusel_match::setup::Tribe;
+use wusel_match::setup::{DARK_TRIBE, Tribe};
 use wusel_match::{GameId, files};
 
 /// What to show. The names are those of the rules, as in `wusel_stats::Stat::of`
 /// (`BUILDING_MILL` in Settlers IV, `MILL` in III, `Mill` in II and I); in Widelands those of
-/// its files (`barbarians_well`).
+/// its files (`barbarians_well`, `barbarians_brewer`, `log`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Thing {
     /// The building that is most typical of the tribe.
     Tribe,
     Building(String),
+    /// Settlers, animals, machines and ships.
+    Unit(String),
+    Good(String),
 }
 
-/// The pictures of one game.
-trait Source: Send {
-    /// `tribe`: the game's own number.
-    fn building(&self, tribe: u8, name: &str) -> Option<Portrait>;
+/// Whose thing it is.
+#[derive(Debug, Clone, Copy)]
+struct Who {
+    /// By the numbers of the game whose rules it lives by, which has given the thing its name.
+    tribe: Tribe,
+    /// Its number at home, in the game whose pictures these are.
+    home: u8,
+}
 
-    /// The name of the building that is typical of a tribe.
+impl Who {
+    /// Lives by the rules of another game than its own.
+    fn is_guest(self) -> bool {
+        self.tribe.is_adopted()
+    }
+}
+
+/// The pictures of one game. `None`: the tribe does not have such a thing, or nobody has a
+/// picture of it.
+trait Source: Send {
+    fn building(&self, who: Who, name: &str) -> Option<Portrait>;
+    fn unit(&self, who: Who, name: &str) -> Option<Portrait>;
+    fn good(&self, who: Who, name: &str) -> Option<Portrait>;
+
+    /// The building that is typical of a tribe of this game.
     fn typical(&self, tribe: u8) -> String;
 }
 
@@ -66,16 +92,30 @@ impl Default for Portraits {
 }
 
 impl Portraits {
-    /// `None`: the game is not installed, or has no picture of it. A tribe that another game has
-    /// adopted is shown as at home.
+    /// `None`: the game is not installed, or the tribe has no such thing. A tribe that another
+    /// game has adopted has the pictures of its home.
     pub fn get(&mut self, tribe: Tribe, thing: &Thing) -> Option<Portrait> {
         let home = tribe.home();
         let folder = files::folder(home.game)?;
         let source = self.source(home.game, folder)?;
+        let who = Who { tribe, home: home.number };
         match thing {
-            Thing::Tribe => source.building(home.number, &source.typical(home.number)),
-            Thing::Building(name) => source.building(home.number, name),
+            Thing::Tribe => source.building(Who { tribe: home, ..who }, &source.typical(home.number)),
+            Thing::Building(name) => source.building(who, name),
+            Thing::Unit(name) => source.unit(who, name),
+            Thing::Good(name) => source.good(who, name),
         }
+    }
+
+    /// The same for whoever has it: the tribe with this number, or else the first one of the game
+    /// that does, its own before those it has adopted.
+    pub fn find(&mut self, game: GameId, tribe: Option<u8>, thing: &Thing) -> Option<Portrait> {
+        let dark = (game == GameId::S4).then_some(DARK_TRIBE.number);
+        let own = game.tribes().iter().copied().chain(dark);
+        let all: Vec<u8> = own.chain(game.adopted().iter().map(|a| a.0)).collect();
+        let others = all.iter().copied().filter(|n| Some(*n) != tribe);
+        let mut order = tribe.filter(|t| all.contains(t)).into_iter().chain(others);
+        order.find_map(|number| self.get(Tribe { game, number }, thing))
     }
 
     /// Files are open.

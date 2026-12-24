@@ -8,9 +8,11 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 use wusel_catalog::Campaign;
 use wusel_input::draw::Image;
+use wusel_match::GameId;
 use wusel_match::setup::Tribe;
-use wusel_menu::world::Picture;
-use wusel_portraits::{Portraits, Thing};
+use wusel_match::stats::Subject;
+use wusel_menu::world::{Picture, tag};
+use wusel_portraits::{Portrait, Portraits, Thing};
 use wusel_ui::draw::Pic;
 
 /// Pixels of a map's preview, at most.
@@ -31,8 +33,10 @@ enum What {
     Preview(PathBuf),
     /// All of a map and no more, to point at.
     Whole(PathBuf),
-    /// Something from a game's own pictures.
-    Thing(Tribe, Thing),
+    /// The building of a tribe.
+    Tribe(Tribe),
+    /// Something of a game: of the tribe with this number, or of whoever has it.
+    Thing(GameId, Option<u8>, Thing),
 }
 
 pub struct Pictures {
@@ -76,10 +80,8 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         let image = match &what {
             What::Preview(path) => preview(path),
             What::Whole(path) => drawn(path, wusel_catalog::whole(path, LAND)),
-            What::Thing(tribe, thing) => portraits.get(*tribe, thing).map(|p| {
-                let p = p.framed(THING.0, THING.1);
-                Image { w: p.width, h: p.height, rgba: p.rgba }
-            }),
+            What::Tribe(tribe) => portraits.get(*tribe, &Thing::Tribe).map(framed),
+            What::Thing(game, tribe, thing) => portraits.find(*game, *tribe, thing).map(framed),
         };
         if let Some(image) = image
             && send.send((pic, image)).is_err()
@@ -87,6 +89,11 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             return;
         }
     }
+}
+
+fn framed(p: Portrait) -> Image {
+    let p = p.framed(THING.0, THING.1);
+    Image { w: p.width, h: p.height, rgba: p.rgba }
 }
 
 fn preview(path: &Path) -> Option<Image> {
@@ -120,7 +127,17 @@ impl Pictures {
             Picture::Map(path) => Some(What::Preview(path.clone())),
             Picture::Campaign(c) => mission(c, None).map(|p| What::Preview(p.to_owned())),
             Picture::Mission(c, m) => mission(c, Some(m)).map(|p| What::Preview(p.to_owned())),
-            Picture::Tribe(tribe) => Some(What::Thing(*tribe, Thing::Tribe)),
+            Picture::Tribe(tribe) => Some(What::Tribe(*tribe)),
+            Picture::Subject(game, tribe, kind, name) => {
+                let game = GameId::ALL.into_iter().find(|g| tag(*g) == game);
+                let thing = match kind {
+                    Subject::Building => Some(Thing::Building(name.clone())),
+                    Subject::Unit => Some(Thing::Unit(name.clone())),
+                    Subject::Good => Some(Thing::Good(name.clone())),
+                    Subject::Spell | Subject::General => None,
+                };
+                game.zip(thing).map(|(game, thing)| What::Thing(game, *tribe, thing))
+            }
             _ => None,
         };
         if let Some(what) = what {

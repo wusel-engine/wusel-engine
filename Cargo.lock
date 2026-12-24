@@ -5092,14 +5092,17 @@ version = "0.5.0"
 dependencies = [
  "log",
  "png",
+ "wusel-drawings",
  "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-formats-wl",
+ "wusel-game",
  "wusel-looks",
  "wusel-match",
  "wusel-s2",
+ "wusel-s3",
  "wusel-view-s2",
  "wusel-view-s3",
 ]

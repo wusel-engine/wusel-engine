@@ -716,8 +716,9 @@ pub enum Picture {
     Offer(String),
     Save(String),
     Replay(String),
-    /// Game (`s2`), what kind of thing, name in the rules ([`Stat::of`]).
-    Subject(String, Subject, String),
+    /// Game (`s2`), its number for the tribe if one is chosen, what kind of thing, name in the
+    /// rules ([`Stat::of`]).
+    Subject(String, Option<u8>, Subject, String),
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
@@ -732,7 +733,8 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Land(_) | Offer(_) | Generated(_) | Tribe(_) => true,
-            Save(_) | Replay(_) | Subject(..) | Honour(_) | Game(_) => false,
+            Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
+            Save(_) | Replay(_) | Honour(_) | Game(_) => false,
         }
     }
 
