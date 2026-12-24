@@ -26,7 +26,7 @@ use wusel_ui::ui::Ui;
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
 /// Texts of a client for the options below: key, English, German.
-const TEXTS: [(&str, &str, &str); 64] = [
+const TEXTS: &[(&str, &str, &str)] = &[
     ("optcat-picture", "Picture", "Bild"),
     ("optcat-sound", "Sound", "Ton"),
     ("optcat-play", "While playing", "Beim Spielen"),
