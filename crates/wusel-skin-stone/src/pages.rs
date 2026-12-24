@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How the pages are built. Four of them look like nothing else (start,
-//! campaigns, one campaign, the places of a match); the rest, and whatever
+//! How the pages are built. Some of them look like nothing else (start,
+//! campaigns, one campaign, the places of a match, the files of the games); the rest, and whatever
 //! comes later, follows `usual`.
 
 use crate::{
@@ -28,17 +28,21 @@ const LINE_H: f32 = 34.0;
 /// Dark letters, and those on dark ground.
 const DARK: Color = [0x2a, 0x0c, 0x08, 255];
 
-pub fn arrange(skin: &Stone, page: &Page, room: &Room) -> Node {
+pub fn arrange(skin: &Stone, page: &Page, room: &Room) -> Option<Node> {
     let b = Build { skin, page, w: room.w, h: room.h, finger: room.finger, room };
     let own = match &*page.kind {
         "start" => b.start(),
         "campaigns" => b.campaigns(),
         "campaign" => b.campaign(),
         "people" | "free" => b.places(),
+        "files" => return b.files().map(finished),
         "choose" | "seat" | "message" | "behind" => Some(b.sheet()),
         _ => None,
     };
-    let mut n = own.unwrap_or_else(|| b.usual());
+    Some(finished(own.unwrap_or_else(|| b.usual())))
+}
+
+fn finished(mut n: Node) -> Node {
     held(&mut n, false);
     n
 }
@@ -69,6 +73,7 @@ struct Build<'a> {
 }
 
 mod campaigns;
+mod files;
 mod party;
 mod places;
 mod start;

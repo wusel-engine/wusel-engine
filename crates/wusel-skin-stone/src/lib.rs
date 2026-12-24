@@ -161,11 +161,10 @@ impl Skin for Stone {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         // bars over a land that is worked on: the usual ones, in this look
-        // (and the page about the games, with large letters for whoever sees it first)
-        if matches!(&*page.kind, "land" | "choosing" | "files") {
+        if matches!(&*page.kind, "land" | "choosing") {
             return None;
         }
-        Some(pages::arrange(self, page, room))
+        pages::arrange(self, page, room)
     }
 
     fn go(&self, _from: &str, _to: &str) -> Go {

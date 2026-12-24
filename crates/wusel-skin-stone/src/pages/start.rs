@@ -199,7 +199,11 @@ impl Build<'_> {
         let words = column(words).gap(0.0).align(Align::Stretch, Align::Center).fill().pad(26.0 * g.s, 0.0);
         let tablet = stack(vec![piece("board"), words]).width(Len::Fill(1.0)).height(Len::Units(plate.3)).anchor(0.0, 1.0);
         kids.push(at(painted(p.gate, stack(vec![tablet]).fill()), (a.0, a.1, a.2, plate.1 + plate.3 - a.1), all));
-        // the reliefs
+        // the reliefs; their names all with the same letters
+        let least = 341.0 * hall.s - 44.0;
+        let whole = |size: f32| p.bays.iter().all(|b| self.skin.wide(&b.0.name) * size < least);
+        // (a long one may shrink a little)
+        let (role, lines) = if whole(36.5) { (Role::Head, 1) } else { (Role::Label, 2) };
         for (n, (i, relief)) in p.bays.iter().enumerate() {
             let x = 686.0 + 395.4 * n as f32;
             let r = hall.of(x - 6.0, 350.0, x + 345.3, 656.0);
@@ -214,8 +218,7 @@ impl Build<'_> {
             let of = (r.0.min(t.0), r.1, r.2.max(t.2), t.1 + t.3 - r.1);
             let within = |b: Box4| (b.0 - of.0, b.1 - of.1, b.2, b.3);
             let size = (of.2, of.3);
-            let whole = self.skin.wide(&i.name) * LARGE * 1.03 < t.2 - 56.0;
-            let name = column(vec![label(&i.name).role(if whole { Role::Head } else { Role::Label }).lines(2).centered()]).align(Align::Stretch, Align::Center).fill().pad(18.0 * hall.s, 0.0);
+            let name = column(vec![label(&i.name).role(role).lines(lines).centered()]).align(Align::Stretch, Align::Center).fill().pad(18.0 * hall.s, 0.0);
             let inside = stack(vec![at(piece(&format!("bay.{relief}")), within(r), size), at(stack(vec![piece("board"), name]), within(t), size)]).fill();
             kids.push(at(painted(i, inside), of, all));
         }

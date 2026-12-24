@@ -106,6 +106,31 @@ def cast(im, out):
     return rgb
 
 
+def calm(im, much, lift):
+    """Less of the large blotches of a rough stone where words will stand on it, and a little more light; its grain stays."""
+    x0, y0, x1, y1 = im.getchannel("A").point(lambda v: 255 if v >= 246 else 0).getbbox()
+    box, soft_ = (x0 + 12, y0 + 12, x1 - 12, y1 - 12), 8
+    if box[2] - box[0] < 60 or box[3] - box[1] < 40:
+        return im
+    inner = im.crop(box).convert("RGB")
+    grey = inner.convert("L")
+    middle = sorted(grey.resize((64, 64)).getdata())[2048]
+    by = grey.filter(ImageFilter.GaussianBlur(22)).point([min(255, round(100 * lift * (middle / max(v, 1)) ** much)) for v in range(256)])
+    calc = getattr(ImageMath, "unsafe_eval", None) or ImageMath.eval
+    new = Image.merge("RGB", [calc("convert(min(c * f / 100, 255), 'L')", c=c.convert("I"), f=by.convert("I")) for c in inner.split()])
+    edge = Image.new("L", new.size)
+    edge.paste(255, (soft_, soft_, new.width - soft_, new.height - soft_))
+    out = im.copy()
+    new = Image.composite(new, inner, edge.filter(ImageFilter.GaussianBlur(soft_ / 2)))
+    new.putalpha(im.getchannel("A").crop(box))
+    out.paste(new, box[:2])
+    return out
+
+
+# Plates for words, and how much calmer they are than the masons left them.
+CALM = {"viking": (("panel", "leaf", "card", "field", "main", "bubble", "strip"), .72, 1.07)}
+
+
 def load(path):
     with open(path + ".json") as f:
         return Image.open(path + ".png").convert("RGBA"), json.load(f)
@@ -144,6 +169,9 @@ def sheet(folder, tribe, kinds, lines, quality=80):
             if name.startswith("cloth"):
                 edge = round(spare[name]) - 1
                 piece.paste((0, 0, 0, 0), (0, 0, edge, piece.height))
+            words, much, lift = CALM.get(tribe, ((), 0, 1))
+            if name in words:
+                piece = calm(piece, much, lift)
             if name.split(".")[0] in PLATES and name != "row":
                 piece = cast(piece, spare[name])
             out_.paste(piece, (x, y))

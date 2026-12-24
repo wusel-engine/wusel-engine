@@ -105,6 +105,8 @@ pub struct Chisel {
     scale: f32,
     room: Option<Spot>,
     hall: Option<Spot>,
+    /// Around a relief that hangs, for a people whose reliefs have no corners.
+    rim: Option<Spot>,
     /// The three reliefs with their frames, bare: parts of the hall.
     reliefs: Vec<Spot>,
     /// Plates that take room on a wall, and the one of the help.
@@ -201,6 +203,7 @@ impl Chisel {
             frames: ["stone:cool", "stone:hot", "stone:kept", "stone:down"].map(id),
             states,
             scale: table.scale,
+            rim: spot("frame").filter(|_| folk.name == "viking"),
             room: spot("room"),
             hall: spot("hall"),
             reliefs: BAYS.iter().filter_map(relief).collect(),
@@ -483,6 +486,9 @@ impl Chisel {
                 }
             }
             show(out, loads, s, at, s.part((0.0, 1.0), (0.0, 1.0)), WHITE);
+            if let Some(rim) = &self.rim {
+                nine(out, loads, rim, at.grow(9.0 * k), [26.0 * self.scale; 4], k / self.scale, WHITE);
+            }
         }
     }
 }
