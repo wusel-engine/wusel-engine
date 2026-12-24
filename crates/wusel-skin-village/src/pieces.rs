@@ -290,7 +290,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Press(_) => return t,
         Value::Switch(_) => (84.0f32.max(room.finger), 84.0f32.max(room.finger)),
         Value::Choice { names, .. } => {
-            let widest = names.iter().map(|n| wide(n, 28.0) * 1.07).fold(0.0, f32::max) + 2.0 * room.finger.max(44.0);
+            let widest = names.iter().map(|n| wide(n, 28.0) * 1.1).fold(0.0, f32::max) + 2.0 * room.finger.max(44.0);
             (widest.max(400.0), (widest + 24.0).max(400.0))
         }
         Value::Slider { unit, .. } => if unit.is_empty() { (170.0, 300.0) } else { (280.0, 410.0) },
@@ -298,7 +298,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Text { .. } => (200.0, 440.0),
     };
     let star = if e.changed { 46.0 } else { 0.0 };
-    let name = wide(&e.name, 28.0) * 1.07 + 20.0 + star;
+    let name = wide(&e.name, 28.0) * 1.1 + 20.0 + star;
     if name + likes <= w - 36.0 {
         t
     } else if name + least <= w - 36.0 {

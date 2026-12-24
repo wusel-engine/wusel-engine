@@ -13,11 +13,13 @@
 mod desk;
 
 use desk::{Desk, screens};
-use std::{error::Error, fs, path::PathBuf, time::Instant};
+use std::{collections::HashMap, error::Error, fs, path::PathBuf, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
-use wusel_input::device::PadButton;
+use wusel_input::{device::PadButton, draw::Image};
+use wusel_map::{doc::Game, picture::{Layout, render}};
+use wusel_mapgen::{Generator, Recipe};
 use wusel_menu::{KINDS, sample};
-use wusel_ui::{draw::List, geom::Rect, node::id, render::Renderer, screen::Screen};
+use wusel_ui::{draw::{List, Pic}, geom::Rect, node::id, render::Renderer, screen::Screen};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
@@ -28,6 +30,32 @@ struct Studio {
     gpu: Gpu,
     r: Renderer,
     out: PathBuf,
+    maps: Maps,
+}
+
+/// Pictures of maps as the program draws them, of a few made by chance.
+#[derive(Default)]
+struct Maps(HashMap<u32, Image>);
+
+impl Maps {
+    fn of(&mut self, d: &Desk, pic: Pic) -> Option<Image> {
+        use wusel_menu::world::Picture::*;
+        let p = d.menu.picture(pic)?;
+        let map = matches!(p, Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Save(_) | Replay(_));
+        let n = id(&format!("{p:?}")).0 as u32 % 6;
+        map.then(|| self.0.entry(n).or_insert_with(|| made(n).unwrap_or(Image { w: 0, h: 0, rgba: Vec::new() })).clone()).filter(|i| i.w > 0)
+    }
+}
+
+fn made(n: u32) -> Option<Image> {
+    let set = |r: &mut Recipe, key: &str, v| r.set(key, wusel_mapgen::settings::Value::Number(v)).ok();
+    let mut r = Recipe::new(Game::S4, ["amber falcon", "green valley", "quiet harbour", "seven hills", "old mill", "north wind"][n as usize % 6]);
+    set(&mut r, "players", 4)?;
+    set(&mut r, "size", 256)?;
+    let mut g = Generator::new(&r).ok()?;
+    while g.step() {}
+    let p = render(&g.finish().ok()?.doc, 512, Layout::Square);
+    Some(Image { w: p.width as u32, h: p.height as u32, rgba: p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect() })
 }
 
 impl Studio {
@@ -44,10 +72,12 @@ impl Studio {
         d.wait(1.0);
         self.r.take_from(&self.gpu.device, &self.gpu.queue, &mut d.ui);
         for pic in std::mem::take(&mut d.wanted) {
-            if let Some(i) = desk::picture(d, pic) {
+            if let Some(i) = self.maps.of(d, pic).or_else(|| desk::picture(d, pic)) {
                 self.r.set(&self.gpu.device, &self.gpu.queue, pic, i.w, i.h, &i.rgba);
+                d.ui.picture(pic, i.w as f32, i.h as f32);
             }
         }
+        d.wait(0.1);
         let mut list = List::default();
         if d.ui.live() {
             list.picture(id("live"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
@@ -81,7 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let hour = std::env::var("HOUR").ok().and_then(|h| h.parse().ok());
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let r = Renderer::new(&gpu.device, FORMAT);
-    let mut s = Studio { gpu, r, out };
+    let mut s = Studio { gpu, r, out, maps: Maps::default() };
     let live = desk::pictures::land(1280, 720, 1);
     s.r.set(&s.gpu.device, &s.gpu.queue, id("live"), live.w, live.h, &live.rgba);
     for (size, screen) in screens() {

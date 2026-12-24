@@ -13,5 +13,7 @@ wusel-ui = { path = "../wusel-ui", default-features = false }
 png.workspace = true
 wgpu = "30.0.1"
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-map = { path = "../wusel-map" }
+wusel-mapgen = { path = "../wusel-mapgen" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-ui = { path = "../wusel-ui" }

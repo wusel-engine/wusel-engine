@@ -50,7 +50,8 @@ pub fn word(s: &str, size: f32) -> f32 {
 /// Breaks a text as the toolkit will: how many lines, and where so many of
 /// them end.
 fn wrap(s: &str, size: f32, w: f32, most: u16) -> (u16, usize) {
-    let w = w / 1.04;
+    // (sizes are rounded to whole pixels: a line can be a little wider)
+    let w = w / 1.08;
     let (mut lines, mut x, mut end, mut from) = (1u16, 0.0, s.len(), 0);
     for (at, c) in s.char_indices() {
         let next = at + c.len_utf8();

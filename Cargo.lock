@@ -5252,6 +5252,8 @@ dependencies = [
  "wgpu",
  "wusel-gpu",
  "wusel-input",
+ "wusel-map",
+ "wusel-mapgen",
  "wusel-menu",
  "wusel-ui",
 ]
