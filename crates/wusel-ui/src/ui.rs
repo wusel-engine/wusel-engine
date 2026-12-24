@@ -1028,7 +1028,7 @@ impl Ui {
         let more = Node::new(Kind::More { word: told.word.clone(), mouse: told.mouse.clone(), touch: told.touch.clone() });
         let all = row(vec![explain(lines).wide(), more.own(Align::Center)]).gap(30.0).pad(10.0, 0.0).plate(Plate::Bubble);
         let edge = if low { 2.0 } else { 8.0 };
-        column(vec![all.width(Len::Units((room.w - 32.0).min(1720.0))).own(Align::Center)]).pad(16.0, edge)
+        column(vec![all.width(Len::Units((room.w - 32.0).min(1720.0))).own(Align::Center)]).pad(16.0, edge).wide()
     }
 
     /// As many lines as the longest help of the page needs, so that the strip is always as high and

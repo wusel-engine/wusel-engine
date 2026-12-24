@@ -526,9 +526,15 @@ impl<'a> Maker<'a> {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
                 Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
                     // many parts: a register down the leaf
-                    let marks: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(s.t.min(58.0).max(self.room.finger)))).collect();
-                    let n = marks.len() as f32;
-                    left.push(piece(scroll(p.slot, column(marks).gap(7.0).pad(9.0, 8.0)), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1));
+                    let (n, most, least) = (k.names.len() as f32, s.t.min(58.0).max(self.room.finger), self.room.finger.max(44.0));
+                    let make = move |h: f32| {
+                        // (closer together, if all of them are in view then)
+                        let close = ((h - 14.0) / n - 4.0).floor();
+                        let (high, gap) = if n * (most + 7.0) + 9.0 > h && close >= least && close < most { (close, 4.0) } else { (most, 7.0) };
+                        let marks: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(high))).collect();
+                        scroll(p.slot, column(marks).gap(gap).pad(9.0, 8.0))
+                    };
+                    left.push(Piece { make: Box::new(make), ..piece(space(), (n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0, 1) });
                 }
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name

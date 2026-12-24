@@ -749,12 +749,18 @@ impl<'a> Maker<'a> {
                 Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
                     // many parts: a ladder of boards
                     let (n, t) = (k.names.len() as f32, s.t);
+                    let least = self.room.finger.max(44.0);
                     let make = move |h: f32| {
+                        let steps = |high: f32| skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(high))).collect::<Vec<_>>();
+                        // all of them are in view, if they can hang closer together
+                        let close = ((h - 12.0) / n - 6.0).floor();
+                        if n * (t + 14.0) + 2.0 > h && close >= least && close < t {
+                            return scroll(p.slot, column(steps(close)).gap(6.0).pad(9.0, 8.0));
+                        }
                         // none of them is cut in two at the lower end
                         let seen = ((h - 2.0) / (t + 14.0)).floor().max(1.0);
                         let high = if seen < n { ((h - 2.0) / seen - 14.0).floor().clamp(t, t * 1.25) } else { t };
-                        let steps = skin::pick_items(k, |_, n| row(vec![label(n).wide()]).pad(8.0, 0.0)).into_iter().map(|n| n.height(Len::Units(high))).collect();
-                        let all = scroll(p.slot, column(steps).gap(14.0).pad(9.0, 8.0));
+                        let all = scroll(p.slot, column(steps(high)).gap(14.0).pad(9.0, 8.0));
                         if seen < n { column(vec![all.height(Len::Units(seen * (high + 14.0) + 2.0)), space()]).gap(0.0) } else { all }
                     };
                     left.push(Piece { make: Box::new(make), ..piece(space(), (n * (t + 14.0) + 16.0).min(4.5 * t), 3.0, 1) });

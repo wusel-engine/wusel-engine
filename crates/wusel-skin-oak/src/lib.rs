@@ -125,9 +125,9 @@ impl Skin for Oak {
 
     fn ground(&self, room: &Room, high: f32) -> Option<Node> {
         let posts = hall::Stand::of(room).below(high)?;
-        // (the lower edge of the same land)
+        // (the same land goes on)
         let bare = self.seen.get() < 1.0;
-        Some(if bare { stack(vec![wares::full(life::LAND).part(0.0, 0.9, 1.0, 0.1).bleed(), posts]).fill() } else { posts })
+        Some(if bare { stack(vec![wares::full(life::LAND).bleed(), posts]).fill() } else { posts })
     }
 
     /// Whoever comes for the first time has no match yet: our own land.

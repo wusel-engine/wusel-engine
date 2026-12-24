@@ -670,6 +670,7 @@ page-options-search = 搜索所有选项
 page-options-idle = 改动立即生效并会保存。搜索可以找到每个选项。
 page-options-changed = 已改动
 page-options-found = 已找到
+page-options-no-hits-text = 换一个词或少输入几个字试试。无论打开的是哪个类别，都会搜索全部内容。
 page-options-category = 类别
 page-options-unchanged = 没有改动
 page-options-unchanged-text = 这里显示这个预设与它所基于的预设的不同之处，并可以改回去。

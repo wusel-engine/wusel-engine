@@ -678,6 +678,7 @@ page-options-search = Искать везде
 page-options-idle = Изменения действуют сразу и сохраняются. Поиск находит любую настройку.
 page-options-changed = Изменённое
 page-options-found = Найдено
+page-options-no-hits-text = Попробуй другое слово или меньше букв. Поиск идёт везде, какой бы раздел ни был открыт.
 page-options-category = Раздел
 page-options-unchanged = Ничего не изменено
 page-options-unchanged-text = Здесь видно, чем этот профиль отличается от исходного, и как вернуть всё назад.

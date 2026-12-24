@@ -31,6 +31,8 @@ pub struct Options {
 const CHANGED: &str = "changed";
 /// … and, while somebody searches, what was found.
 const FOUND: &str = "found";
+/// What the list says then if it is empty, and what the strip at the lower edge does.
+const NO_HITS: (&str, &str) = ("no-hits", "options-no-hits-text");
 
 #[derive(Default)]
 pub struct Controls {
@@ -233,7 +235,10 @@ impl Menu {
                 all.push(&o.category);
             }
         }
-        if self.preset_changes() || self.at.options.category == CHANGED {
+        // (one after the other, so that the row does not get longer while somebody types)
+        if self.finding() {
+            all.push(FOUND);
+        } else if self.preset_changes() || self.at.options.category == CHANGED {
             all.push(CHANGED);
         }
         all
@@ -245,7 +250,8 @@ impl Menu {
 
     fn category(&self) -> &str {
         let all = self.categories();
-        all.iter().find(|c| **c == self.at.options.category).or(all.first()).copied().unwrap_or("")
+        let at = if self.finding() { FOUND } else { self.at.options.category.as_str() };
+        all.iter().find(|c| **c == at).or(all.first()).copied().unwrap_or("")
     }
 
     fn head(&self, name: &str, title: &str) -> Entry {
@@ -376,15 +382,15 @@ impl Menu {
 
     /// What both pages have: the options, the search, and the help below. Where there are none, the
     /// list says so (`none`), and why stands below: nothing on the page moves while somebody types.
-    fn options_page(&self, kind: &'static str, title: &str, mut entries: Vec<Entry>, none: &str) -> Page {
-        let mut idle = "options-idle".to_string();
+    fn options_page(&self, kind: &'static str, title: &str, mut entries: Vec<Entry>, none: (&str, &str)) -> Page {
+        let mut idle = "options-idle";
         if entries.is_empty() {
-            entries.push(self.head("none", &self.t(none)));
-            idle = format!("{none}-text");
+            entries.push(self.head("none", &self.t(none.0)));
+            idle = none.1;
         }
         let more = entries.iter().map(|e| e.id).filter(|id| self.name_of(*id).starts_with("opt:")).collect();
         let first = entries.iter().find(|e| !matches!(e.value, Value::Head)).map(|e| e.id).unwrap_or_default();
-        Page { told: Some(self.told(&idle, more)), ..Page::new(kind, kind, &self.t(title)) }
+        Page { told: Some(self.told(idle, more)), ..Page::new(kind, kind, &self.t(title)) }
             .with("main", Body::Options(entries.into()))
             .with("search", self.search("search", &self.at.options.text, "options-search"))
             .hint(Action::Search, &self.t("search"))
@@ -393,18 +399,14 @@ impl Menu {
 
     pub(crate) fn options(&self) -> Page {
         let entries = if self.finding() { self.found_options() } else { self.short_options() };
-        let p = self.options_page("options", "options", entries, "no-hits");
+        let p = self.options_page("options", "options", entries, NO_HITS);
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
         p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-advanced", Some(Sign::Gear))]))
     }
 
     /// All options of a game, one part after the other.
     pub(crate) fn advanced(&self) -> Page {
-        let (game, mut categories) = (self.option_game(), self.categories());
-        let category = if self.finding() { FOUND } else { self.category() };
-        if self.finding() {
-            categories.push(FOUND);
-        }
+        let (game, category, categories) = (self.option_game(), self.category(), self.categories());
         let entries = match category {
             FOUND => self.found_options(),
             CHANGED => self.changed_options(),
@@ -421,7 +423,7 @@ impl Menu {
                 all
             }
         };
-        let none = if category == CHANGED { "options-unchanged" } else { "no-hits" };
+        let none = if category == CHANGED { ("options-unchanged", "options-unchanged-text") } else { NO_HITS };
         let mut p = self.options_page("advanced", "options-advanced", entries, none).opening("game");
         let own = self.world.presets.get(self.world.preset);
         if let Some(own) = own {
@@ -459,8 +461,7 @@ impl Menu {
     pub(crate) fn on_options(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
             (What::Choose(n), "category") => {
-                // (the last one while something is looked for is what was found)
-                let chosen = self.categories().get(*n).map(|c| c.to_string());
+                let chosen = self.categories().get(*n).filter(|c| **c != FOUND).map(|c| c.to_string());
                 if let Some(c) = chosen {
                     self.at.options.text.clear();
                     self.at.options.category = c;
@@ -548,9 +549,9 @@ impl Menu {
         }
         let keys: Rc<[Id]> = entries.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.id).collect();
         p.first = keys.first().copied().unwrap_or_default();
-        p.told = Some(self.told(if entries.is_empty() { "no-hits-text" } else { "key-help" }, keys));
+        p.told = Some(self.told(if entries.is_empty() { NO_HITS.1 } else { "key-help" }, keys));
         if entries.is_empty() {
-            entries.push(self.head("none", &self.t("no-hits")));
+            entries.push(self.head("none", &self.t(NO_HITS.0)));
         }
         p = p.with("main", Body::Options(entries.into()));
         if groups.len() > 1 {

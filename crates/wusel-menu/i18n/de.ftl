@@ -673,6 +673,7 @@ page-options-search = Alles durchsuchen
 page-options-idle = Was du änderst, gilt sofort und bleibt so. Die Suche findet jede Einstellung.
 page-options-changed = Geändert
 page-options-found = Gefunden
+page-options-no-hits-text = Versuch es mit einem anderen Wort oder weniger Buchstaben. Gesucht wird überall, egal welcher Bereich offen ist.
 page-options-category = Bereich
 page-options-unchanged = Nichts ist geändert
 page-options-unchanged-text = Hier steht, was dieses Profil anders macht als das, aus dem es gemacht ist, mit dem Weg zurück.

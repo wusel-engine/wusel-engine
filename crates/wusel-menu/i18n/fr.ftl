@@ -674,6 +674,7 @@ page-options-search = Chercher partout
 page-options-idle = Ce que tu modifies compte tout de suite et reste. La recherche trouve chaque option.
 page-options-changed = Modifié
 page-options-found = Trouvé
+page-options-no-hits-text = Essaie un autre mot ou moins de lettres. La recherche parcourt tout, quelle que soit la partie ouverte.
 page-options-category = Partie
 page-options-unchanged = Rien n’est modifié
 page-options-unchanged-text = Ici apparaît ce que ce profil change par rapport à celui dont il vient, avec le retour.

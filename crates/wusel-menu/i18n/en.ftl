@@ -674,6 +674,7 @@ page-options-search = Find an option
 page-options-idle = What you change counts at once and is kept. The search finds every option.
 page-options-changed = Changed
 page-options-found = Found
+page-options-no-hits-text = Try another word or fewer letters. The search goes through everything, whatever part is open.
 page-options-category = Part
 page-options-unchanged = Nothing is changed
 page-options-unchanged-text = What this preset does differently from the one it was made from appears here, with a way back.

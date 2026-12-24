@@ -300,7 +300,7 @@ impl Build<'_> {
             let foot = if low && self.page.part("act").is_some() { BLOCK.max(self.finger) + 8.0 } else { 0.0 };
             // (lower where there are many of them, if no name needs two lines)
             let most = BLOCK.max(self.finger);
-            let least = if k.names.iter().any(|n| self.text_w(n) > 320.0) { most } else { most.min(self.finger.max(64.0)) };
+            let least = if k.names.iter().any(|n| self.text_w(n) > 320.0) { most } else { most.min(self.finger.max(70.0)) };
             let each = ((self.h - foot - if low { 140.0 } else { 290.0 }) / k.names.len().max(1) as f32 - 4.0).min(most);
             if self.w >= 1500.0 && long && !two && blocks.is_none() && each >= least {
                 blocks = Some(self.tab_blocks(k, each));
@@ -628,7 +628,10 @@ impl Build<'_> {
     /// Parts of a page as blocks under each other.
     fn tab_blocks(&self, k: &Pick, high: f32) -> Node {
         let blocks = skin::pick_items(k, |_, name| row(vec![label(name).lines(2).wide()]));
-        let blocks: Vec<Node> = blocks.into_iter().map(|b| b.plate(Plate::Button).least(0.0, high)).collect();
+        // (a lower one is that high, whatever `held` says)
+        let whole = high >= BLOCK.max(self.finger);
+        let one = |b: Node| if whole { b.least(0.0, high) } else { b.height(Len::Units(high)) };
+        let blocks: Vec<Node> = blocks.into_iter().map(|b| one(b.plate(Plate::Button))).collect();
         column(blocks).gap(4.0).width(Len::Units(370.0)).id(k.id)
     }
 
