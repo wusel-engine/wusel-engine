@@ -175,6 +175,10 @@ mod tests {
             ("s3", "wusel-formats-s3/data/movables.txt"),
             ("wl", "wusel-wl/src/script/prelude.lua"),
             ("wl", "wusel-lua/src/prelude.lua"),
+            // (it plays on the maps of Settlers II, too, so whoever reads them otherwise plays otherwise)
+            ("wl", "wusel-wl/src/from_s2.rs"),
+            ("wl", "wusel-formats-s2/src/map.rs"),
+            ("wl", "wusel-formats-s2/src/terrain.rs"),
             ("mixed", "wusel-match/src/mixed/mod.rs"),
             ("script", "wusel-match/src/script/api.rs"),
             ("script", "wusel-match/src/words.rs"),

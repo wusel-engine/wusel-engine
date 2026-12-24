@@ -79,7 +79,7 @@ impl Game {
         }
         let k = self.dark.kopters.get_mut(&id).unwrap();
         k.dest = Some(to);
-        self.sched.register(id, 1);
+        self.heed(id);
     }
 
     /// Order units (and slaves) into a manakopter: those close enough board

@@ -298,9 +298,8 @@ impl Scene {
         if self.ui.window.choosing {
             self.choose_for_window(at);
         } else if let Some(id) = self.ui.work_area {
-            // (elsewhere the pointer stays as it is)
+            // (as in the original one click after the other moves it, until the right button)
             if let Some(at) = self.session.game().work_center(id, at) {
-                self.ui.work_area = None;
                 self.player_command(Command::SetWorkArea { id, at });
             }
         } else if let Some(id) = self.ui.trade_pick {

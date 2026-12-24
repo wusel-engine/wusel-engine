@@ -115,7 +115,7 @@ impl Game {
                     at,
                 };
                 v.path.clear();
-                self.sched.register(id, 1);
+                self.heed(id);
                 continue;
             }
             if !self.may_board(id) {

@@ -228,8 +228,8 @@ pub enum Why {
 
 /// The pictures of the ground that a map of Settlers II has chosen. Its rules
 /// only know what can be done there, so this lies next to them: fixed when the
-/// match begins, saved with it, never part of the hash. Empty for the other
-/// games, whose rules know it.
+/// match begins, saved with it, never part of the hash. Also where Widelands'
+/// tribes play on such a map. Empty for the other games, whose rules know it.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Scenery {
     landscape: u8,
@@ -237,6 +237,11 @@ pub struct Scenery {
     /// copied often.
     #[serde(serialize_with = "shared::write", deserialize_with = "shared::read")]
     triangles: Arc<Vec<[u8; 2]>>,
+    /// Since format 5. What stands on the map and the rules of Widelands do not know like that:
+    /// node, type and number as the map's file has them, in the order of the nodes. Empty for a
+    /// match of Settlers II.
+    #[serde(serialize_with = "shared::write", deserialize_with = "shared::read")]
+    objects: Arc<Vec<(u32, u8, u8)>>,
 }
 
 impl Scenery {
@@ -246,7 +251,29 @@ impl Scenery {
         let nodes = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
         let triangles = Arc::new(nodes.map(|(x, y)| map.terrains(x, y).into()).collect());
         let landscape = LANDSCAPES.iter().position(|&l| l == landscape).unwrap_or(0) as u8;
-        Ok(Scenery { landscape, triangles })
+        Ok(Scenery { landscape, triangles, objects: Arc::default() })
+    }
+
+    /// The same for a match of Widelands on the map.
+    fn beside_widelands(map: &wusel_formats_s2::Map) -> wusel_formats_s2::Result<Scenery> {
+        use wusel_formats_s2::map::{Layer, Object};
+        let (width, height) = (map.header.width, map.header.height);
+        let nodes = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        // (all other trees are known by their kind)
+        let unknown = |o: Object| match o {
+            Object::Granite { .. } | Object::Decoration { .. } => true,
+            Object::Tree { kind, .. } => kind == 5,
+            Object::Headquarters { .. } | Object::Unknown { .. } => false,
+        };
+        let stands = (0u32..).zip(nodes).filter(|(_, (x, y))| map.object(*x, *y).is_some_and(unknown));
+        let objects = stands.map(|(i, (x, y))| (i, map.at(Layer::ObjectType, x, y), map.at(Layer::ObjectIndex, x, y)));
+        Ok(Scenery { objects: Arc::new(objects.collect()), ..Scenery::of(map)? })
+    }
+
+    /// Rocks, plants, ruins and so on where they were at the beginning: number of the node, type
+    /// and index of [`wusel_formats_s2::map::Object::read`]. Only for a match of Widelands.
+    pub fn objects(&self) -> impl Iterator<Item = (usize, u8, u8)> {
+        self.objects.iter().map(|(i, kind, index)| (*i as usize, *kind, *index))
     }
 
     pub fn landscape(&self) -> Landscape {
@@ -266,11 +293,11 @@ mod shared {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::sync::Arc;
 
-    pub fn write<S: Serializer>(v: &Arc<Vec<[u8; 2]>>, s: S) -> Result<S::Ok, S::Error> {
+    pub fn write<T: Serialize, S: Serializer>(v: &Arc<Vec<T>>, s: S) -> Result<S::Ok, S::Error> {
         v.as_ref().serialize(s)
     }
 
-    pub fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<[u8; 2]>>, D::Error> {
+    pub fn read<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<T>>, D::Error> {
         Vec::deserialize(d).map(Arc::new)
     }
 }

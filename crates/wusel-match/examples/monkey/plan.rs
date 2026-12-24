@@ -155,7 +155,10 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
         "s3" => GameId::S3,
         "mixed" if rng.percent(25) && files::folder(GameId::S3).is_some() => GameId::S3,
         "s4" | "mixed" => GameId::S4,
+        // (its tribes play on the maps of Settlers II, too)
+        "wl" if rng.percent(35) && files::folder(GameId::S2).is_some() => GameId::S2,
         "wl" => GameId::Wl,
+        "wl-on-s2" => GameId::S2,
         _ => return Err(format!("no game {kind}")),
     };
     let mut book = Rulebook::default();
@@ -164,11 +167,12 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
         let rules = wusel_game::rules::Rules::load(&folder, rng.percent(50)).map_err(|e| e.to_string())?;
         book = std::sync::Arc::new(rules).into();
     }
+    let rules = if kind.starts_with("wl") { GameId::Wl } else { game };
     let mut mission = None;
     let path = match game {
         GameId::S1 if net || rng.percent(75) => world(rng),
         GameId::S2 | GameId::S3 | GameId::S4 if rng.percent(25) => generated(rng, game, folder)?,
-        _ if !net && kind != "mixed" && game != GameId::Wl && rng.percent(35) => {
+        _ if !net && kind != "mixed" && rules != GameId::Wl && rng.percent(35) => {
             let all = wusel_catalog::campaigns::of(game, files::folder(game).as_deref(), Default::default());
             let campaign = rng.pick(&all).ok_or("no campaigns")?;
             let m = rng.pick(&campaign.missions).ok_or("no missions")?;
@@ -181,6 +185,9 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
     };
     let map = MapData::open(game, &path)?;
     let mut s = Setup::for_map(&map, "Monkeys", "Host", files::installed())?;
+    if !s.set_rules(rules) {
+        return Err(format!("CHECK {rules:?} does not play on {}", path.display()));
+    }
     let mut text = format!("{kind} {}", path.display());
     s.set_shared(true);
     let mut people = Vec::new();
@@ -243,7 +250,7 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
             let games: &[GameId] = match kind {
                 "s1" => &[GameId::S1, GameId::S2],
                 "mixed" => &[GameId::S2, GameId::S3, GameId::S4],
-                _ => &[game],
+                _ => &[rules],
             };
             let all: Vec<(GameId, Changes)> = games.iter().map(|&g| (g, changes(rng, g, &book))).collect();
             preset_code(&s.options, &all)?;
