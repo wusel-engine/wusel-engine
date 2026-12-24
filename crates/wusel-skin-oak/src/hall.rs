@@ -95,8 +95,9 @@ const TITLE: f32 = 76.0;
 const RIM: (f32, f32) = (46.0, 50.0);
 /// The first one of a board in front of the page, as in the theme.
 const SHEET: f32 = 40.0;
-/// The second one where there is little height.
-const LOW_RIM: f32 = 32.0;
+/// The second one where there is little height, and the shadow of the frame has
+/// no place.
+const LOW_RIM: f32 = 34.0;
 
 impl Stand {
     pub fn of(room: &Room) -> Stand {
@@ -104,7 +105,7 @@ impl Stand {
         let side = room.h < 830.0 && room.w >= 1400.0;
         let small = room.w < 1100.0 || room.h < 600.0;
         let (left, right, top, bottom, beam) = if side {
-            (236.0, 14.0, 34.0, 8.0, (-70.0, 96.0))
+            (236.0, 14.0, 28.0, 8.0, (-70.0, 96.0))
         } else if small {
             (8.0, 8.0, t + 14.0, 8.0, (0.0, t + 6.0))
         } else {
@@ -144,7 +145,7 @@ pub fn hung(ground: Ground, inside: Node, rim: f32) -> Node {
         Ground::None => return column(vec![inside.fill()]).pad(0.0, 8.0).fill(),
     };
     let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, (rim - 28.0).max(16.0)).fill();
-    let mut frame = full("oak.frame");
+    let mut frame = full(if rim < RIM.1 { crate::life::LOW_FRAME } else { "oak.frame" });
     if let Kind::Picture { radius, .. } = &mut frame.kind {
         *radius = crate::life::UNITS;
     }

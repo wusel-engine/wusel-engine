@@ -28,6 +28,9 @@ const BOARDS: [&str; 9] = ["sign-1", "sign-2", "sign-3", "sign-1-left", "sign-2-
 /// gives them a radius of [`UNITS`], so that it is known how large a unit is.
 const FRAMES: [&str; 1] = ["frame"];
 pub const UNITS: f32 = 100.0;
+/// The name of a frame in a low window: a picture of nothing, `go_on` draws the
+/// real one there.
+pub const LOW_FRAME: &str = "oak.frame.low";
 
 enum Work {
     Frame(&'static Piece),
@@ -190,9 +193,24 @@ const TIMBER: f32 = 36.0;
 /// The lantern on a page, compared to the one on the start page.
 const SMALLER: f32 = 0.84;
 
+/// Where there is little height the shadow around a frame lies outside of its
+/// place: its timber begins where its place does.
+fn grown(list: &mut List) {
+    let (low, frame) = (id(LOW_FRAME), id("oak.frame"));
+    let Some(p) = piece("frame") else { return };
+    for c in &mut list.cmds {
+        if let Cmd::Picture { pic, at, radius, .. } = c && *pic == low {
+            *pic = frame;
+            let more = (p.room * *radius / UNITS).round();
+            (at.y, at.h) = (at.y - more, at.h + 2.0 * more);
+        }
+    }
+}
+
 /// The answer: seconds until something changes.
 pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
     let late = scene::dusk(list.hour);
+    grown(list);
     hang(list, late);
     if late > 0.0 {
         for c in &mut list.cmds {
@@ -368,6 +386,16 @@ mod tests {
         hang(&mut l, 0.0);
         let Cmd::Sprite { at, .. } = &l.cmds[1] else { panic!() };
         assert_eq!(at.center(), (900.0 - TIMBER, 360.0));
+    }
+
+    #[test]
+    fn a_frame_in_a_low_window_begins_with_its_timber() {
+        let at = Rect::new(100.0, 40.0, 900.0, 700.0);
+        let mut l = List { cmds: vec![Cmd::Picture { pic: id(LOW_FRAME).into(), at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius: 2.0 * UNITS, tint: WHITE }], ..List::default() };
+        go_on(&mut l, 0.0, true);
+        let room = 2.0 * piece("frame").unwrap().room;
+        let top = l.cmds.iter().filter_map(|c| if let Cmd::Picture { at, .. } = c { Some(at.y) } else { None }).fold(f32::MAX, f32::min);
+        assert_eq!(top, 40.0 - room);
     }
 
     #[test]

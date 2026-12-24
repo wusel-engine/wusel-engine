@@ -132,7 +132,9 @@ pub fn pictures() -> Vec<(String, Image)> {
         }
         work();
     });
-    done.into_inner().unwrap_or_default()
+    let mut all = done.into_inner().unwrap_or_default();
+    all.push((crate::life::LOW_FRAME.into(), Image { w: 1, h: 1, rgba: vec![0; 4] }));
+    all
 }
 
 #[cfg(test)]

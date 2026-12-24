@@ -240,9 +240,11 @@ pub fn board(i: &Item, w: f32) -> Node {
     n.help(if i.help.is_empty() && *name != *i.name { &i.name } else { &i.help })
 }
 
-/// Notes longer than this stand below the name.
-fn below(i: &Item) -> bool {
-    i.note.chars().count() > 16
+/// A long note stands below the name, and one that would cost the name its end.
+fn below(i: &Item, w: f32) -> bool {
+    let signs = if i.badge.is_empty() { 0.0 } else { 56.0 } + if sign_of(i).is_some() { 44.0 } else { 0.0 } + if i.pic.is_some() { 90.0 } else { 0.0 };
+    let beside = w - 98.0 - signs - Hand::Told.wide(&i.note, 28.0);
+    i.note.chars().count() > 16 || !i.note.is_empty() && wide(&i.name, 28.0) > beside
 }
 
 /// What a line of a list has for its words, of a list `w` wide.
@@ -250,7 +252,7 @@ fn words_room(i: &Item, w: f32) -> f32 {
     let mut room = w - 78.0;
     room -= if i.badge.is_empty() { 0.0 } else { 56.0 };
     room -= if sign_of(i).is_some() { 44.0 } else { 0.0 };
-    room -= if !below(i) && !i.note.is_empty() { Hand::Told.wide(&i.note, 28.0) + 20.0 } else { 0.0 };
+    room -= if !below(i, w) && !i.note.is_empty() { Hand::Told.wide(&i.note, 28.0) + 20.0 } else { 0.0 };
     // the bar goes before the words do, and before it the picture
     room -= if bar(i, w) { 124.0 } else { 0.0 };
     if pictured(i, w) { room - 90.0 } else { room }.max(80.0)
@@ -276,16 +278,16 @@ pub fn line(i: &Item, chosen: bool, w: f32) -> Node {
     if let Some(p) = i.pic.filter(|_| pictured(i, w)) {
         kids.push(picture(p, 72.0, 46.0).spare());
     }
-    let name = short(&i.name, 28.0, room, if below(i) { 1 } else { 2 });
+    let name = short(&i.name, 28.0, room, if below(i, w) { 1 } else { 2 });
     let mut names = vec![label(&name).lines(2)];
-    if below(i) {
+    if below(i, w) {
         names.push(note(&Hand::Told.short(&i.note, 27.0, room, 1)));
     }
     kids.push(column(names).gap(0.0).wide());
     if let Some(p) = i.progress.filter(|_| bar(i, w)) {
         kids.push(progress(p).width(Len::Units(110.0)).spare());
     }
-    if !below(i) && !i.note.is_empty() {
+    if !below(i, w) && !i.note.is_empty() {
         kids.push(note(&i.note).right());
     }
     if let Some(s) = sign_of(i) {
@@ -374,7 +376,7 @@ pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
     // two lines of text need more room
     let w = if l.sorted { w - finger.max(48.0) } else { w } - 28.0;
-    let high = l.items.iter().take(200).any(|i| below(i) || lines_of(&i.name, 28.0, words_room(i, w)) > 1);
+    let high = l.items.iter().take(200).any(|i| below(i, w) || lines_of(&i.name, 28.0, words_room(i, w)) > 1);
     with_letters(named(rows(l.id, items.len(), if high { 82.0 } else { 62.0 }, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
 }
 
