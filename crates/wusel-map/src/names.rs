@@ -391,6 +391,8 @@ const FOOTPRINTS: &[(&str, Footprint)] = &[
     ("s3:cactus_4", NO_FOOT), ("s3:cactus", foot(0, 0)),
     ("s3:dead_tree", foot(0, 0)), ("s3:tree_stump", NO_FOOT),
     ("s3:tree", foot(0, 0)),
+    ("s1:sandstone", foot(0, 0)), ("s1:cross", foot(0, 0)), ("s1:cactus", foot(0, 0)), ("s1:dead_tree", foot(0, 0)),
+    ("s1:palm", foot(0, 0)), ("s1:water_tree", foot(0, 0)), ("s1:water_stone", foot(0, 0)),
     // too rare in the shipped maps to be sure
     ("s4:runestone", foot(0, 1)), ("s4:gate", foot(1, 2)), ("s4:castle", foot(2, 4)),
     ("s4:pharos", foot(2, 4)), ("s4:colossus", foot(2, 4)), ("s4:moai", foot(0, 1)),
@@ -399,6 +401,9 @@ const FOOTPRINTS: &[(&str, Footprint)] = &[
 ];
 
 pub fn footprint(name: &str) -> Footprint {
+    if let Some(size) = name.strip_prefix("wl:").and_then(wl::size) {
+        return if size == 0 { NO_FOOT } else { foot(0, size - 1) };
+    }
     if let Some(f) = FOOTPRINTS.iter().find(|f| name.starts_with(f.0)) {
         return Footprint { open_beach: object_kind(name) == ObjectKind::Tree, ..f.1 };
     }

@@ -60,8 +60,10 @@ fn all_sheets(game: Game) {
                         let map = make(&r, &what);
                         assert!(map.troubles.iter().all(|t| !t.what.is_fatal()), "{what}: {:?}", map.troubles);
                         assert_eq!(map.report.goods.len(), *players as usize, "{what}");
-                        // small islands have no room for a mountain as large as it was drawn
-                        for (paint, least) in [(Paint::Land, 75), (Paint::Water, 75), (Paint::Mountain, 45), (Paint::River, 80)] {
+                        // small islands have no room for a mountain as large as it was drawn, even
+                        // less where headquarters need more of it
+                        let rock = if game == Game::Widelands { 40 } else { 45 };
+                        for (paint, least) in [(Paint::Land, 75), (Paint::Water, 75), (Paint::Mountain, rock), (Paint::River, 80)] {
                             let share = kept(&map, paint).unwrap_or(100);
                             assert!(share >= least, "{what}: {share} % of {}", paint.key());
                         }
@@ -79,9 +81,17 @@ fn all_sheets(game: Game) {
 }
 
 #[test]
+fn sketches_for_settlers_1() {
+    all_sheets(Game::S1);
+}
+
+#[test]
 fn sketches_for_settlers_2() {
     all_sheets(Game::S2);
-    all_sheets(Game::S1);
+}
+
+#[test]
+fn sketches_for_widelands() {
     all_sheets(Game::Widelands);
 }
 

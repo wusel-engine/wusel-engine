@@ -24,6 +24,7 @@ use wusel_map::brush::Brush;
 use wusel_map::doc::{Document, Game, Info, Layer, Player, Resource, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot};
 use wusel_map::edit::Editor;
 use wusel_map::names::{ObjectKind, object_kind};
+use wusel_map::sites::Rules as Sites;
 use wusel_map::terrain::{BEACH, DEEP, GRASS, MOUNTAIN, RIVER, Table, kinds};
 use wusel_map::tools::Tool;
 use wusel_map::{check, rings, s1, whole, wl};
@@ -406,23 +407,23 @@ pub fn document(plan: &Plan, set: &Values, recipe: &Recipe, seed: u64) -> Result
     }
     whole::refresh(&mut doc);
     if matches!(plan.game(), Game::S1 | Game::Widelands) {
-        doc = improved(doc);
+        doc = improved(doc, &plan.space);
     }
     Ok(doc)
 }
 
 /// Room for everybody's first house by the rules of the game itself, and only ports that ships
 /// can reach.
-fn improved(doc: Document) -> Document {
+fn improved(doc: Document, space: &Space) -> Document {
     let starts: Vec<usize> = doc.info().players.iter().filter_map(|p| p.start).filter_map(|(x, y)| doc.grid().index(x, y)).collect();
-    let ports = check::check(&doc).iter().any(|p| p.fault == check::Fault::Ports);
-    if !ports && starts.iter().all(|&s| check::start_fits(&doc, s) != Some(false)) {
+    let ports = better_ports(&doc, space);
+    if ports.is_empty() && starts.iter().all(|&s| check::start_fits(&doc, s) != Some(false)) {
         return doc;
     }
     let mut e = Editor::new(doc);
     e.set_undo_limit(0);
-    if ports {
-        e.repair(check::Fix::Ports);
+    for (i, on) in ports {
+        _ = e.stroke(&Tool::Harbour(on), &Brush::round(0), i, i, 1);
     }
     // levelling one can pull down another one next to it
     for _ in 0..3 {
@@ -433,6 +434,29 @@ fn improved(doc: Document) -> Document {
         }
     }
     e.into_doc()
+}
+
+/// Ports where ships cannot come move a few steps, with all their images; without a better
+/// place they go. Which points change to what.
+fn better_ports(doc: &Document, space: &Space) -> Vec<(usize, bool)> {
+    let Some(Sites::Widelands(rules)) = Sites::of(doc, &space.grid) else { return Vec::new() };
+    let is_port = |i: usize| doc.get(Layer::Harbour, i) != 0;
+    let mut out = Vec::new();
+    for i in (0..space.len()).filter(|&i| space.is_first(i) && is_port(i)) {
+        let group = space.orbit(i);
+        if group.iter().all(|&j| rules.is_port(j)) {
+            continue;
+        }
+        out.extend(group.iter().map(|&j| (j, false)));
+        let mut near = space.around(i, 5);
+        near.sort_by_key(|&j| (space.grid.distance(i, j), j));
+        let new = near.into_iter().map(|j| space.orbit(j)).find(|g| {
+            let free = |&j: &usize| !is_port(j) && rules.is_port(j) && !out.contains(&(j, true));
+            g.len() == group.len() && g.iter().all(free)
+        });
+        out.extend(new.into_iter().flatten().map(|j| (j, true)));
+    }
+    out
 }
 
 /// What the ground holds. In Settlers II there is drinking water under
@@ -612,6 +636,11 @@ pub fn change(e: &mut Editor, old: &Plan, new: &Plan, set: &Values, seed: u64) -
     for layer in [Layer::Light, Layer::Blocked, Layer::Site, Layer::Area, Layer::Object, Layer::Resource] {
         for i in 0..n {
             e.set(layer, i, fresh.get(layer, i));
+        }
+    }
+    if old.harbour != new.harbour {
+        for (i, on) in better_ports(e.doc(), &new.space) {
+            e.set(Layer::Harbour, i, on.into());
         }
     }
     Ok(())

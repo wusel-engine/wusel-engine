@@ -313,7 +313,8 @@ mod tests {
                 }
             };
             for w in [Wood::Broad, Wood::Firs, Wood::Palms] {
-                check(trees(game, w), Some(ObjectKind::Tree));
+                let is_plant = game == Game::S1 && w == Wood::Palms;
+                check(trees(game, w), Some(if is_plant { ObjectKind::DesertPlant } else { ObjectKind::Tree }));
             }
             for landscape in 0..4 {
                 check(stones(game, landscape), Some(ObjectKind::Stone));

@@ -329,7 +329,10 @@ pub fn about(game: Game) -> Vec<Setting> {
 
     add("forest", Nature, half((25, 75)), 50.into(), "Number of trees");
     add("forest_clump", Nature, half((35, 90)), 65.into(), "Single trees or dense forests");
-    add("trees", Nature, choice(&[("auto", "As the climate says"), ("mixed", "All kinds"), ("broad", "Broad-leaved trees"), ("firs", "Firs"), ("palms", "Palms")], &["auto"]),
+    let woods = [("auto", "As the climate says"), ("mixed", "All kinds"), ("broad", "Broad-leaved trees"), ("firs", "Firs"), ("palms", "Palms")];
+    // nobody fells the palms of Settlers I
+    let woods = if s1 { &woods[..4] } else { &woods };
+    add("trees", Nature, choice(woods, &["auto"]),
         "auto".into(), "Kinds of trees");
     add("stone", Nature, half((30, 70)), 50.into(), "Stone to cut");
     add("fish", Nature, half((25, 75)), 50.into(), "Fish");

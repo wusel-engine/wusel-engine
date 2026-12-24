@@ -78,10 +78,11 @@ pub const PRESETS: &[Preset] = &[
 ];
 
 /// Of the two values for large maps and for small ones. Themes have other names in Widelands,
-/// and Settlers I has none.
-fn game_value(game: Game, big: &'static str, small: &'static str) -> &'static str {
+/// and Settlers I has none, and no swamps, harbours or palms that give wood.
+fn game_value(game: Game, &(id, big, small): &(&str, &'static str, &'static str)) -> &'static str {
     match (game, small) {
-        (Game::S1, "greenland" | "wasteland" | "winter") => "",
+        (Game::S1, "greenland" | "wasteland" | "winter" | "palms") => "",
+        (Game::S1, _) if matches!(id, "swamp" | "harbours") => "",
         (Game::Widelands, "greenland") => "summer",
         (Game::Widelands, "wasteland") if big == "south" => "desert",
         _ if game.has_triangles() => small,
@@ -96,11 +97,11 @@ pub fn presets() -> &'static [Preset] {
 impl Preset {
     pub fn recipe(&self, game: Game, seed: &str) -> Recipe {
         let mut out = Recipe::new(game, seed);
-        for &(id, big, small) in self.changes {
-            let value = game_value(game, big, small);
+        for change in self.changes {
+            let value = game_value(game, change);
             if !value.is_empty() {
                 // a test makes sure that all of them exist
-                let _ = out.set_text(id, value);
+                let _ = out.set_text(change.0, value);
             }
         }
         out
@@ -122,12 +123,15 @@ mod tests {
     fn all_changes_are_possible() {
         for game in crate::settings::GAMES {
             for p in PRESETS {
-                for &(id, big, small) in p.changes {
-                    let value = game_value(game, big, small);
+                for change in p.changes {
+                    let (id, value) = (change.0, game_value(game, change));
                     if !value.is_empty() {
                         let s = setting(game, id).unwrap_or_else(|| panic!("{}: {id}", p.id));
                         let v = s.parse(value).unwrap_or_else(|| panic!("{}: {id} = {value}", p.id));
-                        assert_eq!(v.to_string(), value, "{}: {id}", p.id);
+                        // (sizes go in larger steps in Widelands)
+                        let near = |a: &str, b: &str| Some((a.parse::<i32>().ok()? - b.parse::<i32>().ok()?).abs() <= 8);
+                        let is_same = v.to_string() == value || id == "size" && near(&v.to_string(), value) == Some(true);
+                        assert!(is_same, "{game:?} {}: {id} = {value}, not {v}", p.id);
                     }
                 }
             }

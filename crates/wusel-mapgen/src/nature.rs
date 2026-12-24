@@ -103,14 +103,14 @@ fn wood(set: &Values, game: Game, zone: i32, high: bool, dry: bool) -> Wood {
         (_, "wasteland") => (4500, 4500),
         _ => (6500, 3500),
     };
-    // (palms of Settlers I stand in the desert only; the trees of Widelands ask the soil)
+    // (nobody fells the palms of Settlers I: they stand in deserts only; the trees of Widelands ask the soil)
     let green = matches!(theme, "north" | "winter") || matches!(game, Game::S1 | Game::Widelands);
     if set.word("trees") == "auto" && dry && !green {
         return Wood::Palms;
     }
     // firs climb the hills
     let zone = if high && game.has_rings() { zone + 2500 } else { zone };
-    if zone < broad {
+    if zone < broad || game == Game::S1 && zone >= broad + firs {
         Wood::Broad
     } else if firs > 0 && (zone < broad + firs || broad + firs >= 10_000) {
         Wood::Firs

@@ -41,7 +41,7 @@ fn one_step_is_one_undo_step() {
             // these have nothing to do in this map
             let idle = matches!(
                 (step.id, game),
-                ("animals", Game::S3 | Game::S4) | ("dark" | "treasures" | "beaches" | "harbours", _)
+                ("animals", Game::S1 | Game::S3 | Game::S4) | ("dark" | "treasures" | "beaches" | "harbours", _)
             );
             assert!(idle || after != doc, "{game:?} {} does nothing", step.id);
             if after != doc {

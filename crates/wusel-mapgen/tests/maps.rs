@@ -6,7 +6,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use wusel_map::check::{Severity, check};
+use wusel_map::check::{Severity, check, start_fits};
 use wusel_map::doc::{Document, Game, Layer};
 use wusel_map::land::Lands;
 use wusel_map::terrain::layer_of;
@@ -32,6 +32,12 @@ fn make(r: &Recipe) -> Map {
     let bad: Vec<String> =
         check(&map.doc).into_iter().filter(|p| p.severity == Severity::Error).map(|p| p.to_string()).collect();
     assert!(bad.is_empty(), "{bad:?}: {}", what());
+    // (in Widelands that is only a warning)
+    let grid = map.doc.grid();
+    for (x, y) in map.doc.info().players.iter().filter_map(|p| p.start) {
+        let fits = grid.index(x, y).and_then(|i| start_fits(&map.doc, i));
+        assert!(fits != Some(false), "no headquarters at {x}, {y}: {}", what());
+    }
     assert!(heights::too_steep(&map.doc).is_empty(), "too steep: {}", what());
     if let Some(table) = wusel_map::terrain::Table::of(map.doc.ground()) {
         assert!(rings::misfits(&map.doc.grid(), table, map.doc.layer(Layer::Ground)).is_empty(), "{}", what());
