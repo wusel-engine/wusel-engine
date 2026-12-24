@@ -2,12 +2,12 @@
 
 //! Goods, flags and stones that fly.
 
-use super::{Paint, S3Look, SCALE, lay, on_node, put_own};
+use super::{OURS, Paint, S3Look, SCALE, lay, on_node, put_own};
 use crate::equals::good_s3;
 use crate::look::*;
 use crate::picture;
 use crate::s3_for_s4::drink;
-use crate::s4::goods::{AT_FLAG_SCALE, own_drawing};
+use crate::s4::goods::{AT_FLAG_SCALE, boulder, own_drawing};
 use crate::s4::pictures;
 use crate::s4::place::Place;
 use wusel_formats_s2::content::Good;
@@ -88,10 +88,11 @@ impl S3Look {
 
     pub(super) fn draw_shot(&self, what: &ShotInfo, out: &mut Parts) -> Option<()> {
         match *what {
-            ShotInfo::Flying { shadow, .. } => {
-                let place = Place { scale: 0.5, origin: [0.0; 2] };
-                self.ask(&place, out, |l, o| l.stack(s3::Good::Stone, 1, o))?;
-                out.list.retain(|p| p.shadow == shadow);
+            // Our own stone, as for Settlers IV: its machines are as large.
+            ShotInfo::Flying { .. } => {
+                let from = out.list.len();
+                boulder(what, out)?;
+                out.list[from..].iter_mut().for_each(|p| p.picture.0 |= OURS);
             }
             ShotInfo::Bursting(progress) => {
                 let place = Place { scale: 0.3, ..on_node() };
