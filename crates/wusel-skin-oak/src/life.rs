@@ -246,9 +246,8 @@ fn hang(list: &mut List, late: f32) {
 }
 
 /// From the outer edge of a frame (with the room for its shadow) to where the
-/// lantern hangs: at the outer side of its timber, so that it covers nothing
-/// of what is on the board.
-const TIMBER: f32 = 19.0;
+/// lantern hangs: beside its timber, so that it covers nothing of the board.
+const TIMBER: f32 = 9.0;
 /// The lantern on a page, compared to the one on the start page.
 const SMALLER: f32 = 0.84;
 

@@ -21,6 +21,7 @@ TURNED = ("sign", "brace")
 BACK = "sign-1"  # the only sign that also points to the left
 SMALLER = {"sheet": .78}  # used so much smaller than it was made: its timber is thinner
 LONG = ("sign", "painted-blue", "painted-green", "painted-red", "old", "new", "chosen", "plank", "plank-chosen")  # as long as needed: any part of the wood may stand beside an end
+LIFT = {"sign": .74, "old": .8}  # grey wood that dark names stand on: lighter, most of all in its cracks
 READ = {"wall": 0, "sheet": 54}  # texts stand on these; so many units around it are the frame
 
 
@@ -39,6 +40,12 @@ def save(a, path, quality):
     if al.min() > .995:
         im = im.convert("RGB")
     im.save(path, "WEBP", quality=quality, method=6, alpha_quality=88)
+
+
+def lift(a, power):
+    """Lighter, the dark more than the light."""
+    al = np.maximum(a[..., 3:], 1e-3)
+    return np.concatenate([np.clip(a[..., :3] / al, 0, 1) ** power * a[..., 3:], a[..., 3:]], -1)
 
 
 def shadow(a, wall, s):
@@ -160,6 +167,8 @@ def cut(name, folder, out, quality):
         s *= COARSE[base]
         size = (round(raw.shape[1] * COARSE[base]), round(raw.shape[0] * COARSE[base]))
         raw = smaller(raw, size)
+    if base in LIFT:
+        raw = lift(raw, LIFT[base])
     if base in LONG:
         raw = straight(raw, s, q["room"], q["edges"])
     for turned in (False, True) if name == BACK or base in TURNED and base != "sign" else (False,):

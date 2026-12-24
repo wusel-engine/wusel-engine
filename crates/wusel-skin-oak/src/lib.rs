@@ -47,6 +47,8 @@ use wusel_ui::{
 
 /// The games on the page about them, and the sign each has.
 const GAMES: [(&str, &str); 5] = [("folder:s1", "free"), ("folder:s2", "campaigns"), ("folder:s3", "maps"), ("folder:s4", "ranked"), ("folder:wl", "online")];
+/// The frame of gold around what has the focus, compared to the one that was made.
+const GOLD: f32 = 1.3;
 
 pub struct Oak {
     theme: Theme,
@@ -87,8 +89,9 @@ impl Oak {
         if let Some(p) = pieces::of(&theme.ring_picture) {
             // its shadow lies outside
             theme.ring_edges = Some(p.sides());
-            theme.ring_scale = 1.0 / p.scale;
-            theme.ring_gap += p.room;
+            theme.ring_scale = GOLD / p.scale;
+            // (it grows outwards: words come close to its inside)
+            theme.ring_gap += p.room * GOLD + 3.0;
         }
         Oak { theme, seen: Cell::new(0.0), told: Cell::new(None) }
     }

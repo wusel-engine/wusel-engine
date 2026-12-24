@@ -410,10 +410,10 @@ impl<'a> Maker<'a> {
         let name_w = ((pr - pl - p) * 0.62).min(700.0 * z);
         let name_x = (pl + p + pr - name_w) / 2.0;
         self.name(&mut on, name_x, beam_y + 8.0 * z, name_w, beam_h - 14.0 * z);
-        // somebody still gilds the last letter
+        // somebody still gilds the last letter, and does not stand before it
         if t.going.is_some() {
             let gz = z * 1.05;
-            let gx = name_x + name_w - 44.0 * z;
+            let gx = name_x + name_w - 26.0 * z;
             on.piece("gild", gx, top + 2.0 - 114.0 * gz, gz);
             on.piece("pot", gx + 92.0 * z, top + 2.0 - 30.0 * z, z);
         }
