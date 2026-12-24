@@ -126,9 +126,10 @@ beekeeper, collector and recycling centre 1.7, smokery, dike builder and sewing 
 15 pictures and all 15 names, a judge put every name to the right picture.
 
 The things of `land2.py`, when ripe, each among eleven fields, bushes, rushes, cactuses and young trees of The Settlers II, three judges:
-pond 1.3, raspberries 1.7, dike and sea buckthorn 2.7, cocoa tree 3.7, blueberries and blackcurrants 4.7, redcurrants 5.7, hackberries, juniper
-and stink trees 7.3, strawberries, blackroot and cassava 7.7. Judges put flat plants behind trees: on the same sheets the game's own trees came
-to 2.9, its bushes and rushes to 7.8, its fields to 9.2. Shown 17 pictures and their names, a judge put every name to the right picture.
+pond 1.3, raspberries 1.7, dike 2.7, cocoa tree 3.7, blueberries and blackcurrants 4.7, redcurrants 5.7, juniper 6.0, sea buckthorn 6.3,
+hackberries 6.7, stink trees 7.0, strawberries and blackroot 7.7, cassava 9.3 (the colours of some were changed a little afterwards, those with a
+number of 6 or more judged anew except strawberries and blackroot). Judges put flat plants behind trees: on the same sheets the game's own trees
+came to 2.9, its bushes and rushes to 7.8, its fields to 9.2. Shown 17 pictures and their names, a judge put every name to the right picture.
 
 `iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
 
