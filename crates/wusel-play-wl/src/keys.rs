@@ -90,6 +90,7 @@ const TABLE: &[Line] = {
         (A(QuickSave), "Ctrl+'s'", "", None, "", ""),
         (A(Chat), "Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "", "Shift+Enter", None, "", ""),
+        (A(SwitchLook), "", "F7", None, "PadLeftTrigger+PadRight", ""),
         (A(NextOfKind), "", "'k'", None, "", ""),
         (A(PreviousOfKind), "", "Shift+'k'", None, "", ""),
         (A(StopWork), "", "'r'", None, "", ""),

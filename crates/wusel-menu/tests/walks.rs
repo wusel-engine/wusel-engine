@@ -72,6 +72,33 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// What is new is told after an update; what older versions brought can be read at any time.
+#[test]
+fn the_news_of_all_versions() {
+    let mut d = desk(sample::full());
+    d.show("news");
+    d.wait(0.5);
+    // two versions since the last time: both at once
+    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
+    assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
+    assert!(dots(&d).is_some());
+    d.click("news:0.2.9");
+    assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    d.menu.world.update = Update::None;
+    d.click("later");
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
+    // nothing is new any more, and all of it is still there
+    d.show("start");
+    d.wait(0.5);
+    assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
+    d.show("options");
+    d.wait(0.5);
+    d.click("news");
+    assert_eq!(d.menu.page(), "news");
+    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+}
+
 /// With a controller the button beside a list takes what is shown there; a mouse on its way to
 /// the button changes nothing.
 #[test]

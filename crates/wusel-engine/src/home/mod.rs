@@ -387,10 +387,7 @@ impl Home {
         world.online.account = gather::account();
         let name = crate::platform::get().player_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
-        if settings::changelog_on() {
-            let seen = settings::last_seen_version();
-            world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
-        }
+        world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
         world.last_map = world.setup.as_ref().and(kept.last_map);
@@ -894,6 +891,7 @@ impl Home {
         }
         let update = gather::update();
         if update != self.menu.world.update {
+            self.menu.world.news = gather::news(&update);
             self.menu.world.update = update;
             changed = true;
         }

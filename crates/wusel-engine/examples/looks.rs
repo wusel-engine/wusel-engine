@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The same moment of a match of Settlers I or II in the pictures of the other games, without a
+//! The same moment of a match of Settlers I, II or Widelands in the pictures of the other games, without a
 //! window, and how long changing them takes.
 //!
 //! ```text
@@ -8,7 +8,8 @@
 //! looks shot <savegame> <player> <folder> [WxH] [x,y] <picture:option=value,option=value…>…
 //! ```
 //!
-//! The map is one of Settlers II, or `<16 digits from 1 to 8>-<size>.s1world` for one of Settlers I.
+//! The map is one of Settlers II or Widelands (`.wmf`), or `<16 digits from 1 to 8>-<size>.s1world`
+//! for one of Settlers I.
 //! Computer players sit on the first places, one for each of the peoples (a number; without them one for
 //! each place). The options are those that begin with `look_`, their values `original`, `s4`, `s3`,
 //! `s2` or for a people `fits`, `s4-romans` …; `all=s3` is short for everything from one game, and
@@ -30,8 +31,11 @@ const GROUPS: [&str; 5] = ["look_buildings", "look_settlers", "look_goods", "loo
 
 fn make(map: &str, minutes: u32, to: &Path, peoples: &[u8]) -> Result<()> {
     let path = Path::new(map);
-    let first = path.extension().is_some_and(|e| e == "s1world");
-    let game = if first { GameId::S1 } else { GameId::S2 };
+    let game = match path.extension().and_then(|e| e.to_str()) {
+        Some("s1world") => GameId::S1,
+        Some("wmf") => GameId::Wl,
+        _ => GameId::S2,
+    };
     let data = MapData::open(game, path).map_err(anyhow::Error::msg)?;
     let mut setup = Setup::for_map(&data, map, "pictures", vec![game]).map_err(anyhow::Error::msg)?;
     for (n, place) in setup.places.iter_mut().enumerate() {
@@ -62,7 +66,7 @@ fn value(option: &Opt, word: &str) -> Result<i32> {
 }
 
 fn wear(text: &str) -> Result<()> {
-    for option in wusel_options::list(&[options::Game::S1, options::Game::S2], None) {
+    for option in wusel_options::list(&[options::Game::S1, options::Game::S2, options::Game::Widelands], None) {
         if option.key.starts_with("look_") && option.key != "look_switch" {
             options::set(option.key, 0)?;
         }

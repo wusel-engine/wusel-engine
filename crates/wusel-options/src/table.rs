@@ -58,8 +58,8 @@ const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off
 const LOOK: Kind =
     Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
 
-/// Who shows a people of Settlers I or II. The first: whoever fits it in the pictures that are
-/// chosen, which is itself in those of its own game.
+/// Who shows a people of Settlers I or II or a tribe of Widelands. The first: whoever fits it in
+/// the pictures that are chosen, which is itself in those of its own game.
 const PEOPLE: Kind = Kind::Choice(&[
     ("fits", "opt-look-fits"),
     ("s4-romans", "opt-look-s4-romans"),
@@ -157,20 +157,25 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
-    local("look_buildings", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
-    local("look_settlers", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
-    local("look_goods", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
-    local("look_nature", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
-    local("look_ground", C::Display, &[S1, S2, S3], LOOK, [0, 0, 0]),
+    local("look_buildings", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_settlers", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_goods", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_nature", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
+    local("look_ground", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_first", C::Display, &[S1], PEOPLE, [0, 0, 0]),
     local("look_romans", C::Display, &[S2], PEOPLE, [0, 0, 0]),
     local("look_vikings", C::Display, &[S2], PEOPLE, [0, 0, 0]),
     local("look_japanese", C::Display, &[S2], PEOPLE, [0, 0, 0]),
     local("look_nubians", C::Display, &[S2], PEOPLE, [0, 0, 0]),
+    local("look_barbarians", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_empire", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_atlanteans", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_frisians", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
+    local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
-    local("look_switch", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    local("smooth_pixels", C::Display, &[S1, S2, Widelands], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),

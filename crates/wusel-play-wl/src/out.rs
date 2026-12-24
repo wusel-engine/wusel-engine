@@ -23,6 +23,8 @@ pub enum Out {
     Load,
     /// Open the client's own settings.
     Settings,
+    /// Other pictures, or back to its own ones; the client changes the options.
+    SwitchLook,
     Fullscreen,
     Screenshot,
     /// To be there when a later scenario asks for it.

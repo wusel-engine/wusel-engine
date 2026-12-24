@@ -5,16 +5,17 @@
 
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
-use crate::options::{on, value};
-use crate::signals::{may_sound, of_action};
+use crate::options::{may_switch_pictures, on, value};
 use crate::savegame;
+use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::player_color;
 use wusel_gpu::WorldView;
+use wusel_looks::guise::Guise;
 use wusel_match::{GameId, Match, Order, files};
-use wusel_play_wl::options::{Drag, PadStyle, Places};
+use wusel_play_wl::options::{Drag, Folders, PadStyle, Places};
 use wusel_play_wl::table as play;
 use wusel_play_wl::{self as wl, Beside, Who};
 use wusel_players::marks::Mark;
@@ -45,7 +46,8 @@ pub(crate) fn open(
     let state = m.wl().context("no match of Widelands")?;
     let own = files::widelands_with(m.scenario()).map_err(|e| anyhow!(e))?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
-    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who };
+    let others = Folders { two: files::folder(GameId::S2), three: files::folder(GameId::S3), four: files::folder(GameId::S4) };
+    let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
     let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
     table.input.set_phone(crate::touch::is_phone());
@@ -123,6 +125,7 @@ impl Screen {
                 Out::Load(path)
             }
             wl::Out::Settings => Out::Settings,
+            wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Leave => Out::Leave,
@@ -278,12 +281,20 @@ impl Table for Screen {
         }
     }
 
-    fn refresh(&mut self, _gpu: &Gpu, _m: &Match) {
-        *self.table.options() = options();
+    fn refresh(&mut self, gpu: &Gpu, m: &Match) {
+        if let Some(state) = m.wl() {
+            self.table.set_options(gpu, state, options());
+        }
         // (this binds the keys anew as well; tests have the original ones)
         let changes = if self.speaker.is_some() { crate::home::controls::read() } else { Default::default() };
         self.table.set_controls(changes);
         self.levels_in = 0.0;
+    }
+
+    fn finish(&mut self, gpu: &Gpu, m: &Match) {
+        if let Some(state) = m.wl() {
+            self.table.finish_looks(gpu, state);
+        }
     }
 
     fn reset(&mut self, m: &Match) {
@@ -374,7 +385,13 @@ fn keep(name: String, text: String) -> Result<()> {
     Ok(std::fs::rename(new, path)?)
 }
 
-/// What the active preset says about the interface.
+/// Whose pictures a tribe has, by its name in the data.
+fn guises() -> Vec<(String, Guise)> {
+    let tribes = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
+    tribes.into_iter().filter_map(|t| Some((t.into(), super::s2::guise(&format!("look_{t}"))?))).collect()
+}
+
+/// What the active preset says about the picture and the interface.
 fn options() -> wl::Options {
     wl::Options {
         // (the original zooms freely, but not as far out)
@@ -394,6 +411,10 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        styles: super::s2::styles(),
+        guises: guises(),
+        look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
+        smooth: on("smooth_pixels"),
         ..wl::Options::vanilla()
     }
 }
