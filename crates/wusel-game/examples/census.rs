@@ -1,23 +1,52 @@
-//! Settler census of a map after N ticks: census <map> <ticks>
-use wusel_game::entity::Kind;
+//! What a side has: `census <map> <ticks>` counts the first one's people and buildings at the end,
+//! `census <map> <ticks> <every> [level]` tells what every side has, every so many ticks: people
+//! by type | buildings | goods | sites. `level` is that of the map's computer players.
 use std::collections::BTreeMap;
-fn main() -> anyhow::Result<()> {
-    let a: Vec<String> = std::env::args().collect();
-    let map = wusel_formats::map::MapFile::open(std::path::Path::new(&a[1]))?;
-    let data = wusel_formats::install::find().unwrap();
-    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, false)?);
-    let mut g = wusel_game::game::Game::from_map(&map, rules)?;
-    let n: u32 = a.get(2).map(|s| s.parse().unwrap()).unwrap_or(0);
-    for _ in 0..n { g.step(&[]); }
-    let mut c: BTreeMap<(u8, String), u32> = BTreeMap::new();
-    for e in g.entities.iter().filter(|e| e.alive && e.owner == 1) {
-        let k = match &e.kind {
-            Kind::Settler(s) => format!("settler {} {:?}", s.stype, std::mem::discriminant(&s.activity)),
-            Kind::Building(b) => format!("building {}", b.btype),
+use wusel_game::entity::Kind;
+use wusel_game::game::Game;
+
+type Counts = [BTreeMap<u16, u32>; 4];
+
+fn count(g: &Game, side: u8) -> Counts {
+    let mut all = Counts::default();
+    for e in g.entities.iter().filter(|e| e.alive && e.owner == side) {
+        let (list, what, n) = match &e.kind {
+            Kind::Settler(s) => (0, s.stype, 1),
+            Kind::Building(b) => (if b.site.is_none() { 1 } else { 3 }, b.btype, 1),
+            Kind::Pile(p) if p.amount > 0 => (2, p.good.into(), p.amount.into()),
             _ => continue,
         };
-        *c.entry((e.owner, k)).or_default() += 1;
+        *all[list].entry(what).or_default() += n;
     }
-    for (k, v) in c { println!("{:?} {v}", k); }
+    all
+}
+
+fn main() -> anyhow::Result<()> {
+    let a: Vec<String> = std::env::args().collect();
+    let number = |i: usize| a.get(i).map(|s| s.parse::<u32>()).transpose();
+    let map = wusel_game::randmap::open_map(std::path::Path::new(&a[1]))?;
+    let data = wusel_formats::install::find().expect("no files of Settlers IV");
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, false)?);
+    let mut g = Game::from_map(&map, rules)?;
+    let sides = 1..=g.players.len() as u8;
+    if let Some(level) = number(4)? {
+        sides.clone().filter(|&p| g.ai_level(p) > 0).collect::<Vec<_>>().into_iter().for_each(|p| g.set_ai(p, level as u8));
+    }
+    let (ticks, every) = (number(2)?.unwrap_or(0), number(3)?);
+    for t in 1..=ticks {
+        g.step(&[]);
+        if every.is_some_and(|n| t == 1 || t % n.max(1) == 0) {
+            for p in sides.clone() {
+                let lists = count(&g, p).map(|l| l.iter().map(|(k, n)| format!("{k}:{n}")).collect::<Vec<_>>().join(" "));
+                println!("t {t} p{p} {}", lists.join(" | "));
+            }
+        }
+    }
+    if every.is_none() {
+        let names = ["person", "building", "good", "site"];
+        for (name, list) in names.into_iter().zip(count(&g, 1)) {
+            list.into_iter().for_each(|(k, n)| println!("{name} {k}: {n}"));
+        }
+    }
     Ok(())
 }
