@@ -5,7 +5,7 @@ use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Id, Kind, PileRole};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
-use wusel_game::military::{TowerOp, bt};
+use wusel_game::military::{SQUAD_LEADER, TowerOp, bt};
 use std::sync::{Arc, OnceLock};
 
 const ISSOS: &str = "Map/Multiplayer/Issos Brawl.map";
@@ -904,4 +904,24 @@ fn after_a_defeat() {
     g.tweaks.beaten_command = true;
     let free = site(&g, house, at);
     assert!(build(&mut g, 1, house, free).is_some());
+}
+
+/// A squad leader in the middle of his group: those who came before him fight better, with the
+/// option everybody does, and nobody any more once he has left.
+#[test]
+fn a_leader_and_his_group() {
+    for all in [false, true] {
+        let Some(mut g) = game(ISSOS) else { return };
+        g.tweaks.leader_bonus = all;
+        let at = g.players[0].start;
+        let first = spawn(&mut g, 1, 29, at);
+        let leader = spawn(&mut g, 1, SQUAD_LEADER, at);
+        let last = spawn(&mut g, 1, 29, at);
+        let group = |ids: &[Id]| Command::SetGroup { player: 1, group: 1, ids: ids.to_vec() };
+        let better = |g: &Game| [first, leader, last].map(|id| g.unit(id).expect("a soldier").squad);
+        g.step(&[(1, group(&[first, leader, last]))]);
+        assert_eq!(better(&g), [true, false, all]);
+        g.step(&[(1, group(&[first, last]))]);
+        assert_eq!(better(&g), [false; 3], "without him");
+    }
 }
