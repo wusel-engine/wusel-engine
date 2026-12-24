@@ -9,7 +9,8 @@
 //! | [`table`] | every option: what it is, for which games, its values in the built-in presets |
 //! | [`preset`] | presets, built in or a player's own, and what differs between two |
 //! | [`text`] | presets as files and as a line of text for a chat, with a report of what could not be read |
-//! | [`store`] | the player's presets in a folder |
+//! | [`store`] | the player's presets in a folder, and those deleted lately |
+//! | [`mark`] | stars, groups, when it was used, and the few that arrows go through |
 //!
 //! This crate only describes. The rules of the games do not know it, and it does
 //! not know them: `wusel_match::options` turns values into the types of the
@@ -43,16 +44,21 @@
 //! assert!(theirs.has_rules_of(&Preset::builtin(1), &[Game::S4]));
 //! ```
 
+pub mod mark;
 pub mod preset;
 pub mod store;
 pub mod table;
 pub mod text;
 
-pub use preset::{BUILTIN, DEFAULT, Difference, Preset, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name};
+pub use preset::{BUILTIN, DEFAULT, Difference, Preset, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, working, working_id};
+pub use mark::{Mark, clean_group, short_list};
 pub use store::Store;
-pub use table::OPTIONS;
+pub use table::{EVERYDAY, OPTIONS};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// What an option or a changed number belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -244,6 +250,12 @@ pub fn find(key: &str) -> Option<&'static Opt> {
 }
 
 pub(crate) fn find_in(table: &'static [Opt], key: &str) -> Option<&'static Opt> {
+    if std::ptr::eq(table, OPTIONS) {
+        // (asked for every line of thousands of files, and in every frame)
+        static PLACES: OnceLock<HashMap<&str, &Opt>> = OnceLock::new();
+        let all = || OPTIONS.iter().flat_map(|o| o.old.iter().map(move |key| (*key, o))).chain(OPTIONS.iter().map(|o| (o.key, o)));
+        return PLACES.get_or_init(|| all().collect()).get(key).copied();
+    }
     table.iter().find(|o| o.key == key).or_else(|| table.iter().find(|o| o.old.contains(&key)))
 }
 

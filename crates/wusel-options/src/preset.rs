@@ -52,6 +52,21 @@ pub enum Difference<'a> {
     Number { game: &'a str, name: &'a str, here: Option<i32>, there: Option<i32> },
 }
 
+/// Before the name of the built-in one: `changed-vanilla`.
+const WORKING: &str = "changed-";
+
+/// The id of what people make of a built-in preset by changing something, until they give it a name:
+/// there is one for each of the three, used again and again.
+pub fn working_id(base: usize) -> String {
+    format!("{WORKING}{}", BUILTIN[base.min(RECOMMENDED)])
+}
+
+/// The built-in preset if the id is one of those.
+pub fn working(id: &str) -> Option<usize> {
+    let base = id.strip_prefix(WORKING)?;
+    BUILTIN.iter().position(|b| *b == base)
+}
+
 static NO_CHANGES: Changes = Changes(BTreeMap::new());
 
 impl Preset {
@@ -107,6 +122,15 @@ impl Preset {
         } else {
             self.numbers.insert(game.name().into(), changes);
         }
+    }
+
+    /// The changed numbers of all games by their names, also of games this version does not know.
+    pub fn all_numbers(&self) -> &BTreeMap<String, Changes> {
+        &self.numbers
+    }
+
+    pub fn set_all_numbers(&mut self, all: impl IntoIterator<Item = (String, Changes)>) {
+        self.numbers = all.into_iter().filter(|(_, c)| !c.is_empty()).collect();
     }
 
     /// The options every player of a match shares, for a match of these games:
