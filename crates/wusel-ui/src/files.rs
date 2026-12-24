@@ -173,13 +173,14 @@ impl Files {
             }
         }
         (self.reader, self.awaited) = (Reader::default(), 0);
-        let mut tiny = Vec::new();
-        for (name, bytes) in &files {
-            if let (true, Ok((w, h, rgba))) = (name.ends_with(".tiny"), decode(bytes)) {
-                tiny.push((Pic::from(&**name), wusel_input::draw::Image { w, h, rgba }));
-            }
-        }
-        for (name, bytes) in files.into_iter().filter(|f| !f.0.ends_with(".tiny")) {
+        // only these are read here and now: all others can take seconds
+        let (first, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| f.0.ends_with(".tiny"));
+        let read = |(name, bytes): (String, Bytes)| {
+            let (w, h, rgba) = decode(&bytes).ok()?;
+            Some((Pic::from(&*name), wusel_input::draw::Image { w, h, rgba }))
+        };
+        let tiny: Vec<_> = first.into_iter().filter_map(read).collect();
+        for (name, bytes) in files {
             let Some((w, h)) = size(&bytes) else { continue };
             let small = Pic::from(&*format!("{name}.tiny"));
             let tiny = tiny.iter().any(|t| t.0 == small).then_some(small);
