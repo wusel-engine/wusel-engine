@@ -183,6 +183,8 @@ fn twelve_people_on_one_button() {
             let name = ["options", "campaigns"].into_iter().find(|n| d.ui.rect(id(n)).is_some()).unwrap();
             for seat in 0..12 {
                 d.ui.focus(seat, name, 0);
+                // the first push only shows where somebody is
+                d.push(seat as u64 + 1, B::Down);
             }
             d.wait(1.0);
             let on = (0..12).filter(|s| d.ui.focused(*s).is_some_and(|f| f.id == id(name))).count();

@@ -278,7 +278,7 @@ struct Drawn {
 /// The hour of the day the skins show.
 fn hour() -> f32 {
     match options::value("menu_hour") {
-        1 => 12.0,
+        0 => 12.0,
         2 => 21.0,
         _ => {
             let now = jiff::ZonedDateTime::now();

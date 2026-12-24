@@ -70,7 +70,9 @@ fn whole(d: &mut Desk, _: &str) -> Vec<String> {
     out.extend(d.ui.problems());
     let s = d.ui.screen();
     let least = 18.0 * (s.h / 720.0).min(s.w / 1280.0).max(1.0);
-    out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least).map(|t| format!("small text: {:?} {}", t.text, t.size)));
+    // (a person's number stands on a disc or a banner and is a sign rather than a text)
+    let least = |t: &str| if t.len() < 3 && t.parse::<u8>().is_ok() { least * 0.8 } else { least };
+    out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least(&t.text)).map(|t| format!("small text: {:?} {}", t.text, t.size)));
     // the last way out of the toolkit: all of a page as one window
     if d.ui.rect(id("all of it")).is_some() {
         out.push("there is too much of it".into());

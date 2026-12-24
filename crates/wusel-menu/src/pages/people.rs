@@ -116,12 +116,13 @@ impl Menu {
             None => Cell::Sign(Sign::Person),
         };
         let mut rows = Vec::new();
+        let home = self.id(&format!("home:{number}"));
         if let [p] = all[..] {
             let [tribe, colour, team] = plays(p);
-            rows.push(Person { id: h.id.at(1), seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands] });
+            rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![sign(p), name, Cell::Sign(Sign::Globe), tribe, colour, team, stands] });
             return rows;
         }
-        rows.push(Person { id: h.id.at(1), seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands] });
+        rows.push(Person { id: home, seat: None, who: Who::House(h.stand), cells: vec![Cell::Sign(Sign::Globe), name, Cell::Empty, Cell::Empty, Cell::Empty, Cell::Empty, stands] });
         if self.at.folded.contains(&number) {
             return rows;
         }
