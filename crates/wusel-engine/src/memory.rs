@@ -40,6 +40,22 @@ pub fn give_back() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub fn give_back() {}
 
+/// Whether the machine has memory for what is only nice to have, such as a match behind the
+/// menu. Asked where small ones are common: phones and handhelds.
+pub fn is_plenty() -> bool {
+    static PLENTY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PLENTY.get_or_init(|| {
+        let all = std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| total(&t));
+        all.is_none_or(|mb| mb >= 5000)
+    })
+}
+
+/// Megabytes of the whole machine. (A phone sold with 6 GB says about 5500.)
+fn total(meminfo: &str) -> Option<u64> {
+    let kb: u64 = meminfo.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.split_whitespace().next()?.parse().ok()?;
+    Some(kb >> 10)
+}
+
 /// Megabytes of the program itself by kind, as far as the system says it.
 fn own() -> String {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
@@ -66,4 +82,13 @@ pub fn report(gpu: &Gpu) -> String {
         out += &format!("  {:7.1} MB  {n} x {name}\n", bytes as f64 / f64::from(1 << 20));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn how_much_a_machine_has() {
+        assert_eq!(super::total("MemTotal:        5767168 kB\nMemFree:          261120 kB\n"), Some(5632));
+        assert_eq!(super::total("nothing"), None);
+    }
 }

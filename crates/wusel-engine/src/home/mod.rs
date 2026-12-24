@@ -706,7 +706,7 @@ impl Home {
     /// The look leaves room for a match behind the pages, and the player wants
     /// one. (Not while another one begins: that needs all there is.)
     fn shows_match(&self) -> bool {
-        self.below.is_none() && options::on("menu_match") && self.ui.live() && self.starting.is_none()
+        self.below.is_none() && options::on("menu_match") && crate::memory::is_plenty() && self.ui.live() && self.starting.is_none()
     }
 
     /// What has come from the threads and the network.
