@@ -106,6 +106,7 @@ pub const TABLE: &[Function] = &[
     f("match.game_menu", "F10", "PadMenu", "PadMenu"),
     f("match.settings", "Shift+F12", "", "").named(&["match.s2_settings", "match.s3_settings", "match.s4_settings"]),
     f("match.help", "F1", "", "").named(&["match.s2_keyboard", "match.s4_manual", "match.wl_help"]),
+    f("match.chains", "Shift+F1", "", ""),
     f("match.quick_save", "F5, Ctrl+'s'", "", ""),
     f("match.quick_load", "Ctrl+'l'", "", ""),
     f("match.quit", "Ctrl+'q'", "", "").named(&["match.s2_quit", "match.wl_quit"]),
@@ -196,7 +197,7 @@ pub const TABLE: &[Function] = &[
     f("match.pointer_right", "", "PadLeftStickRight", "PadLeftStickRight").alone("KeyD"),
 
     // What only one game has, where the key it had is needed above.
-    f("match.s2_read_me", "Shift+F1", "", ""),
+    f("match.s2_read_me", "Ctrl+F1", "", ""),
     f("match.s2_music", "Ctrl+'m'", "", ""),
     f("match.s3_select_near", "Alt+MouseLeft", "PadRightTrigger+PadNorth", "").alone("Alt+Space"),
     f("match.s3_keep_group", "Ctrl+'g'", "PadRightTrigger+PadDown", ""),

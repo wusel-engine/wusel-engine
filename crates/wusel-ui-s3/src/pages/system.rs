@@ -126,6 +126,9 @@ pub fn system(cx: &Ctx) -> Sheet {
     if cx.options.all_settings || cx.touch && cx.options.touch_settings {
         all.push((cx.word(Word::AllSettings), Act::Game(Action::AllSettings), false));
     }
+    if cx.options.chains {
+        all.push((cx.word(Word::Chains), Act::Game(Action::Chains(None)), false));
+    }
     // (there is a key for it, too)
     if cx.touch && cx.options.touch_settings && status.alone {
         all.push((cx.word(Word::SkipMinute), Act::All(vec![Act::Game(Action::SkipMinute), Act::Close]), false));
@@ -136,9 +139,11 @@ pub fn system(cx: &Ctx) -> Sheet {
     all.push((cx.t(260), Act::Show(Page::Quit), false));
     // (closer together if they would not fit)
     let step = ((PAGE.1 - 4 - 32 - 30) / (all.len() as i32 - 1)).min(40);
+    // (on a small screen the groups find their places themselves)
+    let high = if cx.small { 32 } else { 32.min(step - 1) };
     for (i, (label, act, off)) in all.into_iter().enumerate() {
-        let g = s.group(6, 30 + step * i as i32, 144, 32);
-        g.add(words(rect(0, 0, 144, 32), label, act).off_if(off));
+        let g = s.group(6, 30 + step * i as i32, 144, high);
+        g.add(words(rect(0, 0, 144, high), label, act).off_if(off));
     }
     s
 }

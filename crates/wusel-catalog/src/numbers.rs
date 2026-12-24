@@ -52,7 +52,11 @@ impl Words {
 
 /// `building:Woodcutter`.
 pub fn title_key(s: &Stat) -> String {
-    format!("{}:{}", kind(s.subject), s.of)
+    key_of(s.subject, &s.of)
+}
+
+pub fn key_of(subject: Subject, of: &str) -> String {
+    format!("{}:{of}", kind(subject))
 }
 
 fn kind(s: Subject) -> &'static str {
@@ -105,6 +109,44 @@ pub fn words(game: GameId, stats: &[Stat], folders: &[PathBuf], language: Langua
     out
 }
 
+/// What buildings, units and goods are called that have no numbers to change, by [`key_of`]:
+/// the names are those of the rules, `MILL` in Settlers III, `Mill` in II and I. Those of
+/// Settlers IV and Widelands are elsewhere, see [`Words::titles`].
+pub fn names<'a>(game: GameId, things: impl Iterator<Item = (Subject, &'a str)>, folders: &[PathBuf], language: Language) -> HashMap<String, String> {
+    let mut names = Names::open(game, folders, language);
+    things.filter_map(|(subject, of)| Some((key_of(subject, of), names.look_up(subject, of, &word_of(game, subject, of))?))).collect()
+}
+
+/// Our own name for something of Settlers IV or Widelands that their files do not name:
+/// `SETTLER_BREWER`, `BUILDING_EYECATCHER03`, `barbarians_ship`.
+pub fn own_name(subject: Subject, of: &str, language: Language) -> Option<String> {
+    let word = match of.split_once('_') {
+        Some((_, word)) => word.to_lowercase().replace('_', ""),
+        None => of.to_lowercase(),
+    };
+    let kind_of = word.trim_end_matches(|c: char| c.is_ascii_digit());
+    let title = |word: &str| own(language, &format!("{}-{word}", kind(subject)));
+    // (many of a kind have numbers)
+    let number = || word[kind_of.len()..].parse::<u32>().ok();
+    title(&word).or_else(|| Some(format!("{} {}", title(kind_of)?, number()?)))
+}
+
+/// What the names of its numbers begin with ([`Stat::name`]), also if it has none.
+fn word_of(game: GameId, subject: Subject, of: &str) -> String {
+    let word = of.to_lowercase().replace('_', "");
+    let other = match (game, subject, word.as_str()) {
+        (GameId::S3, Subject::Good, "plank") => "boards",
+        (GameId::S3, Subject::Good, "trunk") => "wood",
+        (GameId::S3, Subject::Good, "crop") => "grain",
+        (GameId::S1 | GameId::S2, Subject::Good, "stones") => "stone",
+        (GameId::S1 | GameId::S2, Subject::Good, "waterempty") => "bucket",
+        // (each nation has its own)
+        (GameId::S1 | GameId::S2, Subject::Good, w) if w.starts_with("shield") => "shield",
+        _ => return word,
+    };
+    other.to_string()
+}
+
 /// Our words, without `stat-` in front of the key.
 fn own(language: Language, key: &str) -> Option<String> {
     own_in(language, key).or_else(|| own_in(Language::English, key))
@@ -123,24 +165,29 @@ struct Names {
 
 impl Names {
     fn open(game: GameId, folders: &[PathBuf], language: Language) -> Self {
-        let files = |g| folders.iter().filter(move |_| g == game).map(|f| Files::new(f));
+        let files = |is: bool| folders.iter().filter(move |_| is).map(|f| Files::new(f));
         Names {
             language,
-            s2: files(GameId::S2).map(|f| (f, S2Texts::new(language))).collect(),
-            s3: files(GameId::S3).map(|mut f| S3Texts::open(&mut f, language)).collect(),
+            // (the first Settlers has the same things)
+            s2: files(matches!(game, GameId::S1 | GameId::S2)).map(|f| (f, S2Texts::new(language))).collect(),
+            s3: files(game == GameId::S3).map(|mut f| S3Texts::open(&mut f, language)).collect(),
         }
     }
 
     fn of(&mut self, s: &Stat, word: &str) -> Option<String> {
-        let key = if s.subject == Subject::General { "general".to_string() } else { format!("{}-{word}", kind(s.subject)) };
-        let s2 = s2_entry(s).and_then(|n| self.s2.iter_mut().find_map(|(files, texts)| texts.get(files, "NAMES", n)));
-        let found = s2.or_else(|| s3_entry(s).and_then(|n| self.s3.iter().find_map(|t| t.names(n))));
+        self.look_up(s.subject, &s.of, word)
+    }
+
+    fn look_up(&mut self, subject: Subject, of: &str, word: &str) -> Option<String> {
+        let key = if subject == Subject::General { "general".to_string() } else { format!("{}-{word}", kind(subject)) };
+        let s2 = s2_entry(subject, of).and_then(|n| self.s2.iter_mut().find_map(|(files, texts)| texts.get(files, "NAMES", n)));
+        let found = s2.or_else(|| s3_entry(subject, word).and_then(|n| self.s3.iter().find_map(|t| t.names(n))));
         found.map(|t| t.replace('\n', " ")).or_else(|| own(self.language, &key))
     }
 }
 
 /// Settlers II, file `NAMES`: goods, buildings (from 50) and jobs (from 120).
-fn s2_entry(s: &Stat) -> Option<usize> {
+fn s2_entry(subject: Subject, of: &str) -> Option<usize> {
     const GOODS: [&str; 31] = [
         "Wood", "Boards", "Stones", "Ham", "Grain", "Flour", "Fish", "Meat", "Bread", "Water", "Beer", "Coal", "IronOre", "Gold", "Iron",
         "Coins", "Tongs", "Axe", "Saw", "PickAxe", "Hammer", "Shovel", "Crucible", "RodAndLine", "Scythe", "Cleaver", "RollingPin", "Bow",
@@ -156,18 +203,18 @@ fn s2_entry(s: &Stat) -> Option<usize> {
         "Brewer", "PigBreeder", "DonkeyBreeder", "IronFounder", "Minter", "Metalworker", "Armorer", "Builder", "Planner", "Geologist",
         "Private", "PrivateFirstClass", "Sergeant", "Officer", "General", "Scout", "Shipwright", "PackDonkey",
     ];
-    let (list, first): (&[&str], usize) = match s.subject {
+    let (list, first): (&[&str], usize) = match subject {
         Subject::Good => (&GOODS, 0),
         Subject::Building => (&BUILDINGS, 50),
         Subject::Unit => (&JOBS, 120),
         _ => return None,
     };
-    list.iter().position(|n| *n == s.of).map(|n| first + n)
+    list.iter().position(|n| *n == of).map(|n| first + n)
 }
 
 /// Settlers III, the texts of a match: it names buildings and spells, but
 /// neither goods nor settlers.
-fn s3_entry(s: &Stat) -> Option<usize> {
+fn s3_entry(subject: Subject, word: &str) -> Option<usize> {
     #[rustfmt::skip]
     const BUILDINGS: [(&str, usize); 45] = [
         ("stock", 1), ("lumberjack", 2), ("stonecutter", 3), ("sawmill", 4), ("forester", 5), ("lookouttower", 6), ("coalmine", 7),
@@ -186,9 +233,8 @@ fn s3_entry(s: &Stat) -> Option<usize> {
         ("shield", 71), ("motivateswordsman", 72), ("callhelp", 73), ("amazoneye", 365), ("summonforest", 364), ("sendgoods", 362),
         ("callgoods", 363), ("removegold", 361), ("freezefoes", 358), ("destroyarrows", 359),
     ];
-    let word = s.name.split('.').next();
-    let of = |list: &[(&str, usize)]| list.iter().find(|n| Some(n.0) == word).map(|n| n.1);
-    match s.subject {
+    let of = |list: &[(&str, usize)]| list.iter().find(|n| n.0 == word).map(|n| n.1);
+    match subject {
         Subject::Building => of(&BUILDINGS),
         Subject::Spell => of(&SPELLS),
         _ => None,
@@ -217,6 +263,19 @@ mod tests {
         assert_eq!(once.len(), english.len());
     }
 
+    /// The word for a good is that of the numbers it has.
+    #[test]
+    fn goods_have_the_words_of_their_numbers() {
+        for game in [GameId::S1, GameId::S2, GameId::S3] {
+            let stats = stats(game, &Rulebook::default());
+            let goods: Vec<&Stat> = stats.iter().filter(|s| s.subject == Subject::Good).collect();
+            assert!(!goods.is_empty(), "{game:?}");
+            for s in goods {
+                assert_eq!(Some(word_of(game, s.subject, &s.of).as_str()), s.name.split('.').next(), "{game:?} {}", s.of);
+            }
+        }
+    }
+
     /// Without the game's files, too: then a title is ours or the name from
     /// the rules.
     #[test]
@@ -227,10 +286,41 @@ mod tests {
             let missing: Vec<&str> = stats.iter().filter(|s| !words.fields.contains_key(&s.field)).map(|s| s.name.as_str()).collect();
             assert_eq!(missing, Vec::<&str>::new(), "{game:?} {language:?}");
             assert!(words.fields.values().chain(words.helps.values()).all(|t| !t.contains('$')));
-            let nameless = |s: &&Stat| words.title(s).is_none() && s2_entry(s).is_none() && s3_entry(s).is_none();
+            let word = |s: &Stat| s.name.split('.').next().unwrap_or_default().to_string();
+            let nameless = |s: &&Stat| words.title(s).is_none() && s2_entry(s.subject, &s.of).is_none() && s3_entry(s.subject, &word(s)).is_none();
             let nameless: Vec<&str> = stats.iter().filter(nameless).map(|s| s.name.as_str()).collect();
             assert_eq!(nameless, Vec::<&str>::new(), "{game:?} {language:?}");
         }
+    }
+
+    #[test]
+    fn our_own_names_for_the_others() {
+        let name = |subject, of| own_name(subject, of, Language::English);
+        assert_eq!(name(Subject::Building, "BUILDING_EYECATCHER03").as_deref(), Some("Ornament 3"));
+        assert_eq!(name(Subject::Unit, "SETTLER_BREWER").as_deref(), Some("Brewer"));
+        assert_eq!(name(Subject::Unit, "barbarians_ship").as_deref(), Some("Ship"));
+        assert_eq!(name(Subject::Unit, "SETTLER_NOBODY"), None);
+    }
+
+    /// No file names what a match adds.
+    #[test]
+    fn the_stone_mine_of_settlers_iii_has_a_name() {
+        let of = |language| names(GameId::S3, std::iter::once((Subject::Building, "STONEMINE")), &[], language);
+        assert_eq!(of(Language::German)["building:STONEMINE"], "Steinmine");
+    }
+
+    /// Whoever has only Settlers I has no file with names.
+    #[test]
+    fn the_first_settlers_have_names_without_the_second() {
+        use wusel_s2::data::{BuildingType, Good, Job};
+        let named = |subject, of: String| {
+            let all = names(GameId::S1, std::iter::once((subject, of.as_str())), &[], Language::English);
+            assert!(all.contains_key(&key_of(subject, &of)), "{subject:?} {of}");
+        };
+        // (nobody asks for an empty bucket, or for a building that is none)
+        Good::ALL.into_iter().filter(|g| *g != Good::WaterEmpty).for_each(|g| named(Subject::Good, format!("{g:?}")));
+        BuildingType::ALL.into_iter().filter(|b| *b != BuildingType::Unused).for_each(|b| named(Subject::Building, format!("{b:?}")));
+        Job::ALL.into_iter().for_each(|j| named(Subject::Unit, format!("{j:?}")));
     }
 
     /// The numbers of Settlers IV are known only with its files, their names

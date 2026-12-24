@@ -58,6 +58,7 @@ action-match-zoom-in = Acercar
 action-match-zoom-out = Alejar
 action-match-zoom-reset = Zoom normal
 action-match-switch-look = Otros gráficos y vuelta
+action-match-chains = Cadenas de producción
 
 # Match: orders
 action-match-select = Elegir, trazar un marco

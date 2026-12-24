@@ -929,6 +929,11 @@ impl Table {
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::Chains(house) => {
+                let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area });
+            }
             Action::KeepWatching => self.out.push(Out::KeepWatching),
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::Play(click) => {

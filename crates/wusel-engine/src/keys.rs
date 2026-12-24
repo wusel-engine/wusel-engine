@@ -140,6 +140,7 @@ const TABLE: &[Line] = {
         (A(ZoomOut), "WheelDown, PageDown, NumpadAdd", "", "PadLeftBumper", ""),
         (A(ZoomReset), "", "NumpadDivide", "", "PadRightStick"),
         (A(SwitchLook), "", "", "", ""),
+        (A(Chains), "", "", "", ""),
         (A(Select), "MouseLeft", "", "PadSouth, PadRightTrigger", ""),
         (A(SelectMore), "Ctrl+MouseLeft", "", "", ""),
         (O(Own::Alike), "Shift+MouseLeft", "", "", ""),
@@ -225,6 +226,7 @@ pub struct Rules {
     pub speed: bool,
     pub fullscreen: bool,
     pub look: bool,
+    pub chains: bool,
     pub settings: bool,
     pub debug: bool,
 }
@@ -241,6 +243,7 @@ impl Rules {
             speed: speed && options::on("game_speed"),
             fullscreen: options::on("fullscreen_key"),
             look: options::may_switch_pictures(),
+            chains: options::may_open_chains(),
             settings: options::may_open_settings(),
             debug: options::on("debug_build_key"),
         }
@@ -255,6 +258,7 @@ impl Rules {
             A(ZoomOut) if self.speed => "WheelDown, PageDown",
             A(Faster | Slower) if !self.speed => "",
             A(SwitchLook) if self.look => "Shift+F7",
+            A(Chains) if self.chains => "Shift+F1",
             O(Own::Settings) if self.settings => "Shift+F12",
             O(Own::DebugBuild) if self.debug => "KeyB",
             _ => return None,
@@ -268,6 +272,7 @@ impl Rules {
             "global.screenshot" => !self.more,
             "match.faster" | "match.slower" | "match.normal_speed" => !self.speed,
             "match.switch_look" => !self.look,
+            "match.chains" => !self.chains,
             "match.s4_settings" => !self.settings,
             "match.s4_debug_build" => !self.debug,
             _ => false,
@@ -518,8 +523,9 @@ mod tests {
             debug: on(n, 6),
             same: on(n, 7),
             strategy: on(n, 8),
+            chains: on(n, 9),
         };
-        (0..512).map(rules).collect()
+        (0..1024).map(rules).collect()
     }
 
     fn keys(rules: Rules) -> Keys {
@@ -620,12 +626,13 @@ mod tests {
         let vanilla = Rules::default();
         check(vanilla, plain);
         check(vanilla, &[(Key::NumpadAdd, NONE, a(A::ZoomOut)), (Key::NumpadSubtract, NONE, a(A::ZoomIn))]);
-        let more = Rules { speed: true, fullscreen: true, look: true, settings: true, ..vanilla };
+        let more = Rules { speed: true, fullscreen: true, look: true, chains: true, settings: true, ..vanilla };
         check(more, &[
             (Key::NumpadAdd, NONE, a(A::Faster)),
             (Key::NumpadSubtract, NONE, a(A::Slower)),
             (Key::F11, NONE, a(A::Fullscreen)),
             (Key::F7, SHIFT, a(A::SwitchLook)),
+            (Key::F1, SHIFT, a(A::Chains)),
             (Key::F7, NONE, o(Own::Clock)),
             (Key::F12, SHIFT, o(Own::Settings)),
             (Key::KeyW, NONE, page(0, 1)),
@@ -650,11 +657,12 @@ mod tests {
     #[test]
     fn the_same_as_everywhere() {
         use Action as A;
-        let rules = Rules { more: true, same: true, speed: true, fullscreen: true, look: true, settings: true, ..Rules::default() };
+        let rules = Rules { more: true, same: true, speed: true, fullscreen: true, look: true, chains: true, settings: true, ..Rules::default() };
         let k = keys(rules);
         let o = |own| k.action(own);
         for (key, mods, action) in [
             (Key::F7, NONE, A::SwitchLook),
+            (Key::F1, SHIFT, A::Chains),
             (Key::F7, SHIFT, o(Own::Clock)),
             (Key::F10, NONE, A::GameMenu),
             (Key::Escape, NONE, A::Cancel),

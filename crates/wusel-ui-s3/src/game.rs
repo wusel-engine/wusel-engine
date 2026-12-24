@@ -631,6 +631,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
+    /// What is made of what, from this building.
+    Chains(Option<Id>),
     SkipMinute,
     Play(Click),
 }
