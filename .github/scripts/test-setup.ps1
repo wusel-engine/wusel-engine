@@ -19,11 +19,12 @@ function Check([string]$what, [bool]$is) {
 }
 # (a program with a window: nobody waits for it unless told to)
 function Run([string]$file, [string]$line, [string]$pages = "") {
-  $env:WUSEL_PAGES = $pages
+  if ($pages) { $env:WUSEL_PAGES = $pages }
   $p = Start-Process $file $line -PassThru -RedirectStandardError "$Pictures\last.txt" -RedirectStandardOutput "$Pictures\out.txt"
   $null = $p.Handle
   if (-not $p.WaitForExit(180000)) { "        it does not end: $file $line"; $p.Kill() }
-  $env:WUSEL_PAGES = ""
+  # (set to nothing it would still be there)
+  Remove-Item Env:WUSEL_PAGES -ErrorAction SilentlyContinue
   Get-Content "$Pictures\out.txt", "$Pictures\last.txt" | Where-Object { $_ -match "error|warn|panick|installed|removed|Error" } | Select-Object -First 8 | ForEach-Object { "        $_" } | Out-Host
   return $p.ExitCode
 }
@@ -65,12 +66,13 @@ Check "starts and draws" ((Run $program "--size 1280x800" "open files; wait 1; s
 Check "its own things in the usual place" (Test-Path "$data\*")
 
 "== over a running one"
-$p = Start-Process $program "--windowed" -PassThru
-$null = Window $p
+$p = Start-Process $program "--windowed" -PassThru -RedirectStandardError "$Pictures\running.txt"
+$null = Window $p; Start-Sleep 3
+Check "runs" (-not $p.HasExited)
 Check "installs over it" ((Run $Setup "--silent") -eq 0)
 Check "it runs on" (-not $p.HasExited)
 Check "it is not removed" ((Run $program "--uninstall --silent") -ne 0 -and (Test-Path $program) -and (Test-Path $key))
-Stop-Process -Id $p.Id; $null = $p.WaitForExit(10000)
+Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; $null = $p.WaitForExit(10000)
 $null = Run $program "--size 1280x800" "open start; wait 1"
 Check "the old file is gone at the next start" ((Files $folder) -notmatch "\.old$" -join "" -ne "" -and -not (Get-ChildItem $folder -Filter *.old))
 

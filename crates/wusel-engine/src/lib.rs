@@ -2481,7 +2481,7 @@ fn run_all() -> Result<()> {
     home::beside::move_along();
     home::window::use_folders();
     home::minds::install();
-    if let Ok(script) = std::env::var("WUSEL_PAGES") {
+    if let Some(script) = std::env::var("WUSEL_PAGES").ok().filter(|s| !s.is_empty()) {
         return home::script::run(&script, args.size);
     }
     if let Some(path) = std::env::var_os("WUSEL_MENU_SHOT") {
