@@ -44,6 +44,7 @@ game from the player's own installation.
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
+| `crates/wusel-threads` | Several cores for one match: the same piece of work for many things at once, with the same result for any number of threads |
 | `crates/wusel-players` | Any number of players: a set of them that grows, a colour and a number for everybody |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport; `release.rs` says which releases can play together |
 | `crates/wusel-rules` | The number of each game's rules, made from the sources ("Who can play with whom") |
@@ -181,9 +182,17 @@ belong to the match: in its `Setup`, its state, savegames and replays
 Every machine of a network game runs the same simulation from the same
 commands. In `wusel-game`: integers only (no floats), the game's own random
 generator only, a fixed order of everything (no iteration over hash maps),
-no clocks, no threads. All player input goes through `Command`s. The game
+no clocks, no threads of its own. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
+
+Several cores work on a match through `wusel_threads::pool` alone, and only on parts that
+read the match and write nothing but what belongs to their own item: `pool::each` gives each
+item to some thread, and what comes out is put together in the order of the items. So one
+thread and thirty-two do the same to the last bit; `crates/wusel-match/tests/threads.rs`
+compares whole matches of all games. Everything random in such a part needs a generator of
+its own that follows from the state of the match (`crates/wusel-game/src/ai/desk.rs`: how the
+computer players of Settlers IV think at the same time).
 
 ## Who can play with whom
 
@@ -279,7 +288,9 @@ A computer player is a player: it looks at the match and gives the orders a
 person could give. It runs on the host's machine only and its orders travel
 like everybody's, so it may use floating point, threads, scripts or other
 programs without any risk for the lockstep, and nobody else needs to have it.
-Replays need nothing of it.
+Replays need nothing of it. All computer players of a match think at the same
+time on several threads (`wusel_match::crew`), so keep notes in your `Brain` and
+not in something that all of them share.
 
 1. Write a crate that depends on `wusel-match` and implement two traits from
    `wusel_match::ai`: `Ai` (its `About`: id, name, author, **the tribes it can
