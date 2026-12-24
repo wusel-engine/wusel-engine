@@ -16,6 +16,7 @@ use crate::mil_view::{SelKind, Sort, sel_kind, selectable, sort_of};
 use crate::minimap::{self, Minimap};
 use crate::ui::UiEvent;
 use crate::ui::keys::Jump;
+use crate::ui::zoom::Reach;
 
 /// Cells around a click with Shift, and with Alt, that are searched for others of the kind.
 const ALIKE: [i32; 2] = [31, 80];
@@ -23,8 +24,6 @@ const ALIKE: [i32; 2] = [31, 80];
 const TRADE_REACH: i32 = 5;
 /// The second press of a number is quicker than this.
 const TWICE: Duration = Duration::from_millis(430);
-/// One notch of the wheel, or one press of the key.
-const ZOOM: f32 = 1.15;
 
 /// The keys held down with a mouse button or another key.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -516,8 +515,8 @@ impl Scene {
 
     // ---- the keyboard ----
 
-    fn zoom_by(&mut self, f: f32) {
-        self.camera.zoom = (self.camera.zoom * f).clamp(0.05, 8.0);
+    fn zoom_by(&mut self, steps: f32) {
+        self.camera.zoom = Reach::now().stepped(self.camera.zoom, steps, false);
     }
 
     /// What a key or a button does on the map view.
@@ -527,8 +526,8 @@ impl Scene {
         match action {
             Action::Group(n) => self.group_key(n, Group::Select),
             Action::MakeGroup(n) => self.group_key(n, Group::Make),
-            Action::ZoomIn => self.zoom_by(ZOOM),
-            Action::ZoomOut => self.zoom_by(1.0 / ZOOM),
+            Action::ZoomIn => self.zoom_by(1.0),
+            Action::ZoomOut => self.zoom_by(-1.0),
             Action::ZoomReset => self.camera.zoom = 1.0,
             Action::Faster => return done(self.change_speed(true)),
             Action::Slower => return done(self.change_speed(false)),

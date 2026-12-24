@@ -715,10 +715,11 @@ impl Ui {
     /// new zoom, if the player moves the slider.
     pub fn share_zoom(&mut self, zoom: f32) -> Option<f32> {
         let held = matches!(self.held, Some(Held::Slider(0, ZOOM_TRACK))).then(|| self.value(0, ZOOM_TRACK));
-        match self.zoom_wish.take().or(held).filter(|v| *v != zoom::to_slider(zoom)) {
-            Some(v) => Some(zoom::of_slider(v)),
+        let reach = zoom::Reach::now();
+        match self.zoom_wish.take().or(held).filter(|v| *v != reach.to_slider(zoom)) {
+            Some(v) => Some(reach.of_slider(v)),
             None => {
-                self.set_value(0, ZOOM_TRACK, zoom::to_slider(zoom));
+                self.set_value(0, ZOOM_TRACK, reach.to_slider(zoom));
                 None
             }
         }

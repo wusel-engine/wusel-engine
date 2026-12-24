@@ -3,6 +3,7 @@
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
+use crate::ui::zoom::Reach;
 use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
 use winit::event_loop::ActiveEventLoop;
@@ -16,8 +17,6 @@ use wusel_input::window::{key_inputs, mouse_button};
 const SLOP: f64 = 6.0;
 /// The map moves so far with each press of a key (screen pixels).
 const STEP: f32 = 200.0;
-/// One step of the wheel.
-const ZOOM: f32 = 1.15;
 
 /// What a button, or a key in its place, began and goes on until it is let go.
 #[derive(Clone, Debug)]
@@ -288,7 +287,7 @@ pub(crate) fn zoom(r: &mut Running, steps: f32) {
     let Some(sc) = r.scene.as_mut() else { return };
     let cam = &mut sc.camera;
     let z0 = cam.zoom;
-    cam.zoom = (z0 * ZOOM.powf(steps)).clamp(0.05, 8.0);
+    cam.zoom = Reach::now().stepped(z0, steps, anchored);
     if anchored {
         cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
         cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
