@@ -4725,10 +4725,12 @@ dependencies = [
  "wusel-play-wl",
  "wusel-players",
  "wusel-portraits",
+ "wusel-rules",
  "wusel-s2",
  "wusel-s3",
  "wusel-skin-living",
  "wusel-skin-oak",
+ "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -4956,6 +4958,7 @@ dependencies = [
  "wusel-menu",
  "wusel-skin-living",
  "wusel-skin-oak",
+ "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -5026,6 +5029,7 @@ dependencies = [
  "wusel-share",
  "wusel-skin-living",
  "wusel-skin-oak",
+ "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
@@ -5074,9 +5078,11 @@ dependencies = [
  "log",
  "miniz_oxide 0.9.1",
  "serde",
+ "serde_json",
  "wusel-formats",
  "wusel-game",
  "wusel-match",
+ "wusel-rules",
  "wusel-s2",
  "wusel-s3",
 ]
@@ -5186,6 +5192,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-rules"
+version = "0.5.0"
+
+[[package]]
 name = "wusel-s2"
 version = "0.5.0"
 dependencies = [
@@ -5255,6 +5265,20 @@ dependencies = [
  "wusel-input",
  "wusel-menu",
  "wusel-skin-storybook",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-stone"
+version = "0.5.0"
+dependencies = [
+ "png",
+ "ttf-parser",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-match",
+ "wusel-menu",
  "wusel-ui",
 ]
 

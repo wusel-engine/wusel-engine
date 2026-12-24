@@ -58,6 +58,18 @@ and `Bitter-OFL.txt` next to it.
 Project Authors; see `crates/wusel-skin-toybox/assets/Rubik-OFL.txt` for the copyright line and
 the licence.
 
+## Alegreya, Cinzel — SIL Open Font License 1.1
+
+`crates/wusel-skin-stone/assets/*.ttf` (one look of the menus) are Alegreya SC, Copyright 2011
+The Alegreya Project Authors, Alegreya Sans, Copyright 2013 The Alegreya Sans Project Authors,
+and Cinzel, Copyright 2020 The Cinzel Project Authors; see `OFL.txt` there.
+
+## Pictures of the look "Carved in stone" — GPL-3.0-or-later or CC-BY-SA-4.0
+
+`crates/wusel-skin-stone/assets/*.webp` are the project's own, made with Blender by the programs
+in `art/menu/stone/`, with the settlers, ships and buildings of `art/people/` and
+`art/buildings/`.
+
 ## Vollkorn, Literata — SIL Open Font License 1.1
 
 `crates/wusel-skin-storybook/assets/` (one look of the menus) has Vollkorn, Copyright 2017 The

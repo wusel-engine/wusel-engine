@@ -14,7 +14,7 @@ use wusel_play_wl::options::{Guise, Style};
 use wusel_play_wl::{Beside, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
-use wusel_wl::bob::{Bob, Job};
+use wusel_wl::bob::{Bob, Job, Task};
 use wusel_wl::diary::{Diary, Look};
 
 const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <steps> [options]
@@ -34,6 +34,9 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     center X,Y      looks at a place, from the first warehouse on
     find NAME       looks at a building of this kind, whoever it belongs to, or at somebody of this
                     kind who is outside, a ferry, a ship, or anything else on the land, or a ware
+    await WHO DOES [PROGRAM]
+                    lets the match run until somebody of this kind works outside with this
+                    animation, and goes there; at most 15 minutes
     wares           names the wares that are at flags and in somebody's hands outside
     attack          all soldiers near an enemy's house go there: the house with the most of them
     script FILE     runs a Lua file as a map's script does, to set up what is to be looked at
@@ -82,6 +85,17 @@ fn memory() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let line = status.lines().find(|l| l.starts_with("VmRSS")).unwrap_or_default();
     line.split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1024
+}
+
+/// Somebody of this kind stands outside and shows this animation, in this program if one is named.
+fn works(state: &State, b: &Bob, kind: usize, animation: &str, program: Option<&str>) -> bool {
+    let Job::Worker(w) = &b.job else { return false };
+    let data = &state.data.workers[w.kind.index()];
+    let named = |p: u16| data.programs.get(usize::from(p)).is_some_and(|p| program.is_none_or(|name| p.name == name));
+    w.kind.index() == kind
+        && b.walking.is_none()
+        && data.object.animations.get(usize::from(b.animation)).is_some_and(|a| a.name == animation)
+        && b.tasks.iter().rev().find_map(|t| if let Task::Program { program, .. } = t { Some(*program) } else { None }).is_some_and(named)
 }
 
 /// The numbers and places of the wares that somebody sees: at flags first, then those in hands.
@@ -228,6 +242,30 @@ fn main() -> Result<()> {
                 };
                 table.act(&state, 0, Act::Toggle(switch));
             }
+            "await" => {
+                let mut words = value.split_whitespace();
+                let (who, does, program) = (words.next().context("who?")?, words.next().context("does what?")?, words.next());
+                let kind = state.data.worker(who).with_context(|| format!("no worker {who}"))?;
+                let begun = state.time;
+                let found = loop {
+                    let there = {
+                        let mut all = state.things().filter(|(_, t)| t.owner == player.max(1)).filter_map(|(id, _)| state.as_bob(id));
+                        all.find(|b| works(&state, b, kind.index(), does, program)).map(|b| b.at)
+                    };
+                    match there {
+                        Some(p) => break p,
+                        None if state.time - begun > 900_000 => bail!("nobody does {value}"),
+                        None => state.step(),
+                    }
+                };
+                println!("{value}: after {} s at {},{}", (state.time - begun) / 1000, found.x, found.y);
+                place = land.place(found.x.into(), found.y.into());
+                at = found;
+                table.show_place(at.x, at.y);
+                if bare {
+                    table.show_land(place, table.place(0).eye.zoom);
+                }
+            }
             "wares" => {
                 let mut seen = std::collections::BTreeMap::new();
                 for (ware, _) in outside_wares(&state) {
@@ -350,7 +388,7 @@ fn main() -> Result<()> {
                 table.act(&state, 0, Act::ZoomBy(by));
             }
             "run" => {
-                for _ in 0..value.parse::<u32>()? * 1000 / wusel_wl::STEP_MS {
+                for _ in 0..(value.parse::<f32>()? * 1000.0) as u32 / wusel_wl::STEP_MS {
                     state.step();
                     if state.time.is_multiple_of(5000) {
                         frame(&mut table, &mut state);

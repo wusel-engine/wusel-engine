@@ -11,6 +11,19 @@ use wusel_match::{
     setup::{Setup, Tribe, Wish},
 };
 
+/// What another release is needed for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Errand {
+    /// Id of a room.
+    Room(String),
+    /// A code or an address.
+    Code(String),
+    /// The room this machine is in.
+    Lobby,
+    /// Id of a replay.
+    Replay(String),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     // ---- matches ----
@@ -44,6 +57,9 @@ pub enum Out {
     /// A code or an address.
     JoinCode(String),
     Watch(String),
+    /// Bring this release here if it is not yet, beside ours, and do it there (`Needs`). Show the
+    /// page `loading` meanwhile.
+    OtherRelease { version: String, errand: Errand },
     /// A rated match; `None`: stop looking.
     Seek(Option<GameId>),
     /// A name or friend code.

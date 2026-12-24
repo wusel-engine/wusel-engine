@@ -87,8 +87,10 @@ page-welcome-ok = Los geht's
 page-manner = Welche Oberfläche möchtest du?
 page-manner-old = Die originalen
 page-manner-old-desc = Jedes Spiel sieht aus und spielt sich wie früher: eigene Leisten, Tasten und Regeln, nichts dazu. Nur dieses Menü ist neu.
+page-manner-old-note = Maus und Tastatur, wie früher
 page-manner-new = Unsere
 page-manner-new-desc = Besser für Touchscreen und Controller und um Spiele zu kombinieren: Völker, Karten und Grafik von allen. Mit behobenen Fehlern und Erleichterungen; die Regeln bleiben.
+page-manner-new-note = Touch, Controller, Mischen
 
 # Campaigns
 
@@ -173,6 +175,9 @@ page-map-reading = Die Karte wird gelesen
 page-problem-empty = Noch spielt niemand.
 page-problem-screens = Völker aus Siedler II und Siedler III passen nicht zusammen auf einen Bildschirm: { $name }.
 page-problem-files = Bei { $name } fehlen die Dateien von { $game }.
+page-problem-release = { $name } hat Version { $version }, und deren Regeln für { $game } sind andere.
+page-several-games = Partien mit mehreren Spielen
+page-other-release = andere Version
 page-problem-waiting = { $name } ist noch nicht bereit.
 page-free-map-help = Eine andere Karte wählen.
 page-host-decides = Das entscheidet der Gastgeber.
@@ -556,12 +561,21 @@ page-looking = Suche nach Partien
 page-room-lan = lokales Netz
 page-room-friends = von einem Freund
 page-room-running = läuft
-page-room-version = Diese Partie läuft mit Version { $theirs }, du hast { $ours }.
 page-room-full = Diese Partie ist voll.
 page-room-players = { $n } von { $most } Spielern
 page-room-modded = mit veränderten Dateien
 page-rooms-none = Keine offenen Partien
 page-rooms-none-text = Partien in deinem Netzwerk erscheinen hier von selbst. Oder mach selbst eine auf.
+page-release-needed = Version { $version }
+page-release-match = Diese Partie braucht Version { $theirs } des Spiels. Du hast { $ours }.
+page-release-replay = Nur Version { $theirs } des Spiels kann diese Aufzeichnung zeigen. Du hast { $ours }.
+page-release = Andere Version
+page-release-help = Sie kommt neben deine, die mit allen Einstellungen und Spielständen bleibt, wie sie ist. Schließt du sie, kommt deine zurück.
+page-release-other = Eine andere Version ist nötig
+page-release-fetch-join = { $version } holen und mitspielen
+page-release-here-join = Mit { $version } mitspielen
+page-release-fetch-watch = { $version } holen und ansehen
+page-release-here-watch = Mit { $version } ansehen
 page-join = Mitspielen
 page-join-code = Mitspielen
 page-join-this = Bei { $code } mitspielen
@@ -873,6 +887,8 @@ page-to-start = Zum Menü
 # Thanks
 
 page-credits-text = Diese Engine baut auf jahrelanger Arbeit von Menschen auf, die diese Spiele lieben.
+page-rules-of = Regeln von { $game }: { $number }
+page-rules-same = Alle, bei denen die Regeln dieselbe Nummer haben, können zusammen spielen und Aufzeichnungen voneinander ansehen, egal mit welcher Version.
 page-credit-rttr = Fast alles, was wir über Siedler II wissen und tun, kommt von ihnen. Ihr Code lebt in unserem weiter.
 page-credit-jsettlers = Fast alles, was wir über Siedler III wissen und tun, kommt von ihnen. Ihr Code lebt in unserem weiter.
 page-credit-jsettlers-fork = Die Fassung von JSettlers, mit der wir gearbeitet haben.

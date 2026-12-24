@@ -1134,6 +1134,10 @@ impl Menu {
                 self.status = tr!("mp-kicked", reason = why.as_str());
                 self.screen = Screen::Main;
             }
+            News::Other(o) => {
+                self.status = tr!("mp-other-version", version = o.release.version.as_str(), mine = env!("CARGO_PKG_VERSION"));
+                self.screen = Screen::Join;
+            }
         }
         None
     }

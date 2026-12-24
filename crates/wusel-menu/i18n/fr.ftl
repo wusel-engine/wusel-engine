@@ -88,8 +88,10 @@ page-welcome-ok = C’est parti
 page-manner = Quelle interface veux-tu ?
 page-manner-old = Celles d’origine
 page-manner-old-desc = Chaque jeu a l’aspect et le maniement d’autrefois : ses panneaux, ses touches et ses règles, rien de plus. Seul ce menu est nouveau.
+page-manner-old-note = souris et clavier, comme avant
 page-manner-new = La nôtre
 page-manner-new-desc = Mieux pour l’écran tactile et la manette, et pour combiner les jeux : peuples, cartes et graphismes de tous. Avec des corrections et du confort ; les règles restent.
+page-manner-new-note = tactile, manette, mélanges
 
 # Campaigns
 
@@ -174,6 +176,9 @@ page-map-reading = Lecture de la carte
 page-problem-empty = Personne ne joue encore.
 page-problem-screens = Les peuples de Settlers II et de Settlers III ne tiennent pas ensemble sur un même écran : { $name }.
 page-problem-files = Il manque à { $name } les fichiers de { $game }.
+page-problem-release = { $name } a la version { $version }, dont les règles pour { $game } sont différentes.
+page-several-games = les parties mêlant plusieurs jeux
+page-other-release = autre version
 page-problem-waiting = { $name } n’est pas encore prêt.
 page-free-map-help = Choisir une autre carte.
 page-host-decides = C’est l’hôte qui décide.
@@ -557,12 +562,21 @@ page-looking = Recherche de parties
 page-room-lan = réseau local
 page-room-friends = d’un ami
 page-room-running = en cours
-page-room-version = Cette partie utilise la version { $theirs }, tu as la { $ours }.
 page-room-full = Cette partie est complète.
 page-room-players = { $n } joueurs sur { $most }
 page-room-modded = avec des fichiers modifiés
 page-rooms-none = Aucune partie ouverte
 page-rooms-none-text = Les parties de ton réseau apparaissent ici toutes seules. Ou bien crées-en une.
+page-release-needed = version { $version }
+page-release-match = Cette partie demande la version { $theirs } du jeu. Tu as la { $ours }.
+page-release-replay = Seule la version { $theirs } du jeu peut montrer cet enregistrement. Tu as la { $ours }.
+page-release = Autre version
+page-release-help = Elle est placée à côté de la tienne, qui reste telle quelle avec ses réglages et ses sauvegardes. Quand tu la fermes, la tienne revient.
+page-release-other = Il faut une autre version
+page-release-fetch-join = Télécharger { $version } et rejoindre
+page-release-here-join = Rejoindre avec { $version }
+page-release-fetch-watch = Télécharger { $version } et regarder
+page-release-here-watch = Regarder avec { $version }
 page-join = Rejoindre
 page-join-code = Rejoindre
 page-join-this = Rejoindre { $code }
@@ -874,6 +888,8 @@ page-to-start = Au menu
 # Thanks
 
 page-credits-text = Ce moteur repose sur des années de travail de gens qui aiment ces jeux.
+page-rules-of = Règles de { $game } : { $number }
+page-rules-same = Tous ceux dont les règles portent le même numéro peuvent jouer ensemble et regarder leurs enregistrements, quelle que soit leur version.
 page-credit-rttr = Presque tout ce que nous savons et faisons pour Settlers II vient d’eux. Leur code continue de vivre dans le nôtre.
 page-credit-jsettlers = Presque tout ce que nous savons et faisons pour Settlers III vient d’eux. Leur code continue de vivre dans le nôtre.
 page-credit-jsettlers-fork = Le JSettlers avec lequel nous avons travaillé.

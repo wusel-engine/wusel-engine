@@ -124,6 +124,7 @@ pub const OPTIONS: &[Opt] = &[
             ("toybox", "opt-menu-toybox"),
             ("village", "opt-menu-village"),
             ("oak", "opt-menu-oak"),
+            ("stone", "opt-menu-stone"),
         ]),
         [0, 4, 4],
     ),

@@ -414,7 +414,8 @@ pub fn worker(name: &str) -> Equal<Who> {
     }
 }
 
-/// Whom Settlers II does not have and we have drawn; [`worker`] says as whom he works.
+/// Whom Settlers II does not have and we have drawn; [`worker`] says as whom other
+/// looks show him.
 pub fn clothes(name: &str) -> Option<Clothes> {
     let trade = folk::Trade::of_widelands(name).map(|trade| Clothes::Trade { trade, tool: true });
     trade.or_else(|| folk::Beast::of_widelands(name).map(Clothes::Beast))

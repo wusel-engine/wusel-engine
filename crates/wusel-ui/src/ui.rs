@@ -1331,7 +1331,12 @@ impl Ui {
         let rim = self.m.target * 0.75;
         if matches!(self.layers[l].tree.items[i].node.kind, Kind::Rows(_)) {
             r = self.row_rect(l, i, s.index);
-            self.scroll_to(l, i, r, rim);
+            // cards of which whole rows fill the window are not cut
+            let it = &self.layers[l].tree.items[i];
+            let gap = it.step.1 - r.h;
+            let rest = (it.view.h + gap) % it.step.1;
+            let whole = it.cols > 1 && it.view.h >= r.h && rest < 2.0 * gap + 1.0;
+            self.scroll_to(l, i, r, if whole { 0.0 } else { rim });
             r = self.layers[l].tree.items[i].rect;
         }
         while self.layers[l].tree.items[i].window != NONE {
