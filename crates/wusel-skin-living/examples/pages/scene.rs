@@ -150,6 +150,10 @@ fn go(d: &mut Desk, kind: &str) {
         "room" | "crowd" => d.show("free"),
         "crowd-all" => {
             d.show("free");
+            // (it may be behind another button)
+            if d.ui.rect(id("everybody")).is_none() {
+                press(d, "behind:*");
+            }
             press(d, "everybody");
         }
         "crowd-repeat" => d.show("repeat"),
@@ -189,13 +193,9 @@ fn go(d: &mut Desk, kind: &str) {
 }
 
 fn press(d: &mut Desk, name: &str) {
-    // (it may be behind another button)
-    let folded = (d.ui.rect(id(name)).is_none()).then_some("behind:*");
-    for name in folded.into_iter().chain([name]) {
-        if d.ui.rect(id(name)).is_some() {
-            d.click(name);
-            d.wait(0.6);
-        }
+    if d.ui.rect(id(name)).is_some() {
+        d.click(name);
+        d.wait(0.6);
     }
 }
 

@@ -454,7 +454,7 @@ impl Menu {
             column("col-who", Len::Fill(3.0), 190.0, 0),
             column("col-tribe", Len::Fill(2.2), 170.0, 0),
             column("col-team", Len::Fill(1.6), 140.0, 2),
-            column("col-state", Len::Units(140.0), 140.0, 3),
+            column("col-state", Len::Units(164.0), 164.0, 3),
         ];
         let mut rows: Vec<Person> = s.places.iter().enumerate().map(|(i, p)| self.free_row(s, i as u8 + 1, p)).collect();
         for p in s.people.iter().filter(|p| p.place.is_none()) {
