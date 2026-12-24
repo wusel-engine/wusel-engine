@@ -48,6 +48,10 @@ struct Parts<'a> {
     more: Option<&'a Part>,
 }
 
+fn mortar() -> Node {
+    column(Vec::new()).look("mortar").fill()
+}
+
 impl Build<'_> {
     pub(super) fn start(&self) -> Option<Node> {
         if self.small() || self.tiny() {
@@ -136,9 +140,11 @@ impl Build<'_> {
         let all = (w, h);
         let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "room"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
+        // what holds the stones together: the land does not shine through their joints
+        let top = g.y + BASE * s;
+        kids.push(at(mortar(), ((w - wide) / 2.0 + 10.0, top - 12.0, wide - 20.0, h - foot - top + 18.0), all));
         kids.extend(self.building(p, g, g, all, None));
         // the stones
-        let top = g.y + BASE * s;
         kids.push(at(courses, ((w - wide) / 2.0, top, wide, high), all));
         // grass where two of them meet, not before their names
         for (n, x) in joints.into_iter().enumerate() {
@@ -220,7 +226,7 @@ impl Build<'_> {
     /// where those of the lowest course meet. Nothing if that cannot be.
     fn courses(&self, p: &Parts, wide: f32, most: f32) -> Option<(Node, f32, Vec<f32>)> {
         let floor = 66.0f32.max(self.finger);
-        let mut few: Vec<Stone> = p.few.iter().map(|i| Stone::of(i, SMALL)).collect();
+        let few: Vec<Stone> = p.few.iter().map(|i| Stone::of(i, SMALL)).collect();
         let big: Vec<Stone> = p.big.iter().map(|i| Stone::of(i, LARGE)).collect();
         for rows in 1..=3usize {
             // all in as few courses as possible; the last ones behind one stone,
@@ -230,17 +236,18 @@ impl Build<'_> {
                     return None;
                 }
                 let more = p.more?;
-                while few.len() > 1 {
-                    few.pop();
+                let mut few = few.clone();
+                loop {
+                    // one less, and the stone for the others anew
                     if few.last().is_some_and(|s| s.more.is_some()) {
                         few.pop();
                     }
+                    few.pop()?;
                     few.push(Stone { item: None, more: Some(more), need: 130.0, two: 130.0 });
                     if let Some(c) = self.split(&big, &few, wide, rows) {
                         return Some(c);
                     }
                 }
-                None
             });
             let Some(found) = found else { continue };
             let two = |c: &[(Stone, f32)]| c.iter().any(|(s, w)| s.need > *w);
@@ -438,6 +445,7 @@ impl Build<'_> {
         let g = Plan { x: x - 52.0 * gate, y: h - foot + 8.0 - 784.0 * gate, s: gate };
         let mut kids = self.reads(&["gate", "hall", "painted", "things", "crew", "room"]);
         kids.push(at(piece("foot"), (0.0, h - foot, w, foot), all));
+        kids.push(at(mortar(), (hall_x + 8.0, stones_y - 10.0, row_w - 16.0, h - foot - stones_y + 16.0), all));
         kids.extend(self.building(p, g, hall, all, Some(plate)));
         let blocks = course.iter().map(|(s, w)| self.block(s, role).width(Len::Units(*w)).height(Len::Units(high))).collect();
         kids.push(at(row(blocks).gap(JOINT), (hall_x, stones_y, row_w, high), all));
