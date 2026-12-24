@@ -252,11 +252,16 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
 }
 
 fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
+    begin(r, args.zoom, watched(path, seats)?)
+}
+
+/// A replay that nobody else watches yet.
+pub(super) fn watched(path: &Path, seats: Vec<table::Seat>) -> Result<Begin> {
     let v = replay::Viewer::open(path)?;
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
+    Ok(Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {

@@ -26,6 +26,11 @@ pub struct Moment {
     pub what: What,
 }
 
+/// Whoever tears a house down keeps the land, but for a few points where borders meet.
+fn is_loss(before: u32, now: u32) -> bool {
+    now < before && before - now > before / 50
+}
+
 /// All that the numbers of this match tell, in the order it happened.
 fn all(m: &Match) -> Vec<Moment> {
     let curve = |p: u8, n: Number| m.chronicle().curve(p, n).collect::<Vec<(u32, u32)>>();
@@ -44,8 +49,7 @@ fn all(m: &Match) -> Vec<Moment> {
         }
         for (at, player) in players.iter().enumerate() {
             let ((had, has), (wide, now)) = (pair(&houses, at), pair(&land, at));
-            // (whoever tears a house down keeps the land)
-            if has < had && now < wide {
+            if has < had && is_loss(wide, now) {
                 found.push(Moment { second, player: *player, what: What::Loss });
             }
         }
@@ -103,6 +107,12 @@ impl Moments {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_few_points_are_no_loss() {
+        assert!(is_loss(3000, 2400) && is_loss(40, 30));
+        assert!(!is_loss(3000, 2990) && !is_loss(3000, 3000) && !is_loss(3000, 3100) && !is_loss(0, 0));
+    }
 
     #[test]
     fn nothing_happens_in_a_new_match() {

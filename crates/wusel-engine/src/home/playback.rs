@@ -139,7 +139,7 @@ fn sign_of(c: Control, stands: bool) -> Option<Sign> {
         Control::Forward => Sign::After,
         Control::View(_) => Sign::Eye,
         Control::Look(0) => Sign::Globe,
-        Control::PlayOn => Sign::Pad,
+        Control::PlayOn => Sign::Flag,
         _ => return None,
     })
 }
