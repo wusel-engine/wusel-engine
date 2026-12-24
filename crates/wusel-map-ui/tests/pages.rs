@@ -11,20 +11,40 @@ mod scenes;
 
 use person::{LANGUAGES, Person, island, screens, skin};
 use scenes::{SCENES, walk};
+use std::{collections::HashMap, rc::Rc, sync::Mutex};
 use wusel_input::key::Key;
 use wusel_map::doc::Game;
-use wusel_ui::node::id;
+use wusel_menu::usual::Usual;
+use wusel_ui::{draw::Pic, node::id, packed::Picture, screen::Screen, skin::Skin};
 
-fn look(name: &str, languages: std::ops::Range<usize>) {
+/// A look whose pictures nobody sees: only how large they are counts, and they are painted once.
+fn blind(name: &'static str, (size, screen): (&'static str, Screen)) -> Rc<dyn Skin> {
+    type Known = HashMap<(&'static str, &'static str), Vec<(Pic, u32, u32)>>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let real = skin(name, screen);
+    // (two of them paint for the size of the screen)
+    let key = (name, if ["storybook", "toybox"].contains(&name) { size } else { "" });
+    let known = KNOWN.lock().unwrap().get_or_insert_default().get(&key).cloned();
+    let known = known.unwrap_or_else(|| {
+        let made: Vec<_> = real.pictures().into_iter().map(|(name, i)| (id(&name), i.w, i.h)).collect();
+        KNOWN.lock().unwrap().get_or_insert_default().insert(key, made.clone());
+        made
+    });
+    let sizes = move || known.iter().map(|(pic, w, h)| (*pic, Picture::kept(*w, *h, Vec::new()).expect("a size"))).collect();
+    Rc::new(Usual(real, Some(Box::new(sizes))))
+}
+
+fn look(name: &'static str, languages: std::ops::Range<usize>) {
     let folder = std::env::temp_dir().join(format!("wusel-map-ui-{}-pages-{name}-{}", std::process::id(), languages.start));
     let mut bad = Vec::new();
-    // making one takes longer than looking at ten pages
-    let skins: Vec<_> = screens().iter().map(|s| skin(name, s.1)).collect();
+    let skins: Vec<_> = screens().into_iter().map(|s| blind(name, s)).collect();
     for language in &LANGUAGES[languages] {
         for ((size, screen), skin) in screens().into_iter().zip(&skins) {
             // a window of its own for every page would take most of the time
             let mut p = Person::with(skin.clone(), language, screen, island(Game::S4, 64), &folder);
             p.step = 0.05;
+            // (of the random maps only the pages are looked at)
+            p.sides = [64, 128];
             for scene in SCENES {
                 // each game has pages of its own; which one is tried where changes
                 let games = [Game::S4, Game::S4, Game::S2, Game::S3];

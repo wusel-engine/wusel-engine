@@ -103,6 +103,8 @@ pub struct Person {
     pub words: Words,
     /// Seconds from one picture to the next.
     pub step: f64,
+    /// The side of the random maps they have made: in Settlers II and in the others.
+    pub sides: [i32; 2],
     pub desk: Desk,
     pub now: f64,
     pub screen: Screen,
@@ -148,7 +150,7 @@ impl Person {
             ..With::new(skin, FORMAT, canvas)
         };
         let words = Words::new(language, Rc::new(|_| None));
-        let mut p = Person { words, step: 1.0 / 60.0, desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
+        let mut p = Person { words, step: 1.0 / 60.0, sides: [96, 256], desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
         p.wait(0.5);
         p
     }

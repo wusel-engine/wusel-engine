@@ -154,7 +154,7 @@ pub fn walk(p: &mut Person, scene: &str) {
             // small maps: five are made on the way to the last page
             let game = p.desk.doc().ground();
             let mut recipe = Recipe::new(game, "first");
-            recipe.set("size", if game.has_rings() { 256 } else { 96 }).unwrap();
+            recipe.set("size", p.sides[usize::from(game.has_rings())]).unwrap();
             p.desk.begin_sketch(recipe, false);
             p.wait(0.5);
             scribble(p, small);
