@@ -46,7 +46,7 @@ fn places(g: &Game, player: u8, btype: u16) -> BTreeMap<Pos, u16> {
 }
 
 fn marks(g: &Game) -> Vec<u8> {
-    g.world.flags.clone()
+    g.world.flags.to_vec()
 }
 
 /// Every direction of both buildings is there for the four peoples, with a berth in the strip
