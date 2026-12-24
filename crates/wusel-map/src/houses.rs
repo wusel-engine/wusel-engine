@@ -143,6 +143,12 @@ pub fn builder(name: &str) -> Option<&'static str> {
     BUILDERS.get(n + BUILDERS.len() - all.len()).copied()
 }
 
+/// The number this tribe has for the same building, if that depends on the tribe.
+fn of_builder(name: &str, tribe: &str) -> Option<String> {
+    builder(name)?;
+    turned(family(name)).into_iter().find(|n| builder(n) == Some(tribe))
+}
+
 /// A square of the map with its corner at a place, for rules that only look nearby: the ground,
 /// buildings, goods and players' tribes. Where the map has ended there is the open sea.
 pub fn piece(doc: &Document, corner: (i32, i32), side: u16, instead: Option<usize>) -> Document {
@@ -318,9 +324,13 @@ impl Editor {
     }
 
     /// Puts another thing in the place of one, which stands where it stood: the land follows.
-    pub fn settle(&mut self, houses: &dyn Houses, n: usize, new: Thing) {
+    pub fn settle(&mut self, houses: &dyn Houses, n: usize, mut new: Thing) {
         let grid = *self.grid();
         let Some(old) = self.doc().things().get(n).cloned() else { return };
+        let own = of_builder(self.doc().names().get(new.name), tribes(self.doc(), new.owner)[0]);
+        if let Some(Ok(name)) = own.filter(|_| old.owner != new.owner && new.kind == ThingKind::Building).map(|n| self.name(&n)) {
+            new.name = name;
+        }
         let before = holds(self.doc(), houses, &grid, &old);
         self.step("change", |e| {
             e.set_thing(n, new.clone());
@@ -497,5 +507,7 @@ mod tests {
         let of = ["s3:temple_1", "s3:big_temple_2", "s3:cannon_works", "s3:sulfurmine", "s3:sulfurmine_2", "s3:tower", "s4:porta"];
         let whose = [Some("s3:egyptian"), Some("s3:roman"), Some("s3:asian"), Some("s3:asian"), Some("s3:amazon"), None, None];
         assert_eq!(of.map(builder), whose);
+        assert_eq!(of_builder("s3:temple_1", "s3:asian").as_deref(), Some("s3:temple_3"));
+        assert_eq!((of_builder("s3:sulfurmine", "s3:roman"), of_builder("s3:tower", "s3:roman")), (None, None));
     }
 }

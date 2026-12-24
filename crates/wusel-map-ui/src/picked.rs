@@ -167,14 +167,15 @@ impl Desk {
     /// Other values for the chosen thing; land and all follow.
     fn put(&mut self, n: usize, new: Thing) {
         match self.rules() {
-            Some(h) if new.kind == ThingKind::Building => self.ed.settle(&*h, n, new.clone()),
+            Some(h) if new.kind == ThingKind::Building => self.ed.settle(&*h, n, new),
             _ => {
                 self.ed.begin("change");
-                self.ed.set_thing(n, new.clone());
+                self.ed.set_thing(n, new);
                 self.ed.commit();
             }
         }
-        self.picked = Some(Picked::Thing(n, new));
+        // (a temple of another tribe is another thing of the map)
+        self.picked = self.ed.doc().things().get(n).map(|t| Picked::Thing(n, t.clone()));
     }
 
     /// Changes one point as a tool would.
