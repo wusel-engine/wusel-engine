@@ -258,7 +258,7 @@ pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     let all = column(kids).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
-    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
+    column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
 }
 
 /// A page as a scene: every item that has a place there as a `board`, each part

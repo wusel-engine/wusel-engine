@@ -29,6 +29,16 @@ pub(super) enum Which {
     Original(GameId, &'static str, bool),
 }
 
+/// What the pages lie over.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) struct Under {
+    /// The game of the match that runs behind them.
+    pub game: Option<GameId>,
+    /// They belong to that match, such as its chains of goods: they are pages of its game, whatever
+    /// the menu looks like.
+    pub part: bool,
+}
+
 /// What the player has asked for; the look follows from it and the games that are here.
 #[derive(Clone, PartialEq)]
 pub(super) struct Asked {
@@ -38,6 +48,7 @@ pub(super) struct Asked {
     folk: &'static str,
     guests: bool,
     fine: bool,
+    under: Under,
 }
 
 /// The pictures of the HD patch are wanted, in matches and so in the menu, too.
@@ -68,22 +79,32 @@ fn original(over: Option<GameId>) -> Option<GameId> {
 /// The game the player is at home in, if the others are its guests: their matches look like it as
 /// far as they can.
 pub(super) fn host() -> Option<GameId> {
-    Which::now(None).only(None).filter(|_| options::on("guests"))
+    Which::now(Under::default()).only(Under::default()).filter(|_| options::on("guests"))
 }
 
 impl Asked {
     /// Cheap enough for every picture.
-    pub fn now() -> Asked {
-        match options::value("menu") {
-            0 => Asked { option: 0, game: settings::get().original, language: language_of(&crate::tr::language()), folk: "", guests: options::on("guests"), fine: fine() },
-            option => Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false, fine: false },
+    pub fn now(under: Under) -> Asked {
+        let option = options::value("menu");
+        let plain = Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false, fine: false, under };
+        if option != 0 && !under.part {
+            return plain;
         }
+        let game = if option == 0 { settings::get().original } else { None };
+        Asked { game, language: language_of(&crate::tr::language()), guests: options::on("guests"), fine: fine(), ..plain }
     }
 
-    /// Looks at the disk. `over`: the game of the match that runs behind the pages.
-    pub fn which(&self, over: Option<GameId>) -> Which {
+    /// Looks at the disk.
+    pub fn which(&self) -> Which {
+        let of = |g: GameId| Which::Original(g, self.language, self.fine && g == GameId::S4 && crate::hd::folder().is_some());
+        if self.option != 0
+            && self.under.part
+            && let Some(g) = self.under.game.filter(|g| lends(*g))
+        {
+            return of(g);
+        }
         match self.option {
-            0 => original(over).map_or(Which::Ours(0), |g| Which::Original(g, self.language, self.fine && g == GameId::S4 && crate::hd::folder().is_some())),
+            0 => original(self.under.game).map_or(Which::Ours(0), of),
             6 => Which::Stone(self.folk),
             n => Which::Ours(n),
         }
@@ -91,15 +112,17 @@ impl Asked {
 }
 
 impl Which {
-    pub fn now(over: Option<GameId>) -> Which {
-        Asked::now().which(over)
+    pub fn now(under: Under) -> Which {
+        Asked::now(under).which()
     }
 
     /// The pages show only this game.
-    pub fn only(self, over: Option<GameId>) -> Option<GameId> {
+    pub fn only(self, under: Under) -> Option<GameId> {
         match self {
+            // (the menu itself has another look)
+            Which::Original(..) if under.part && options::value("menu") != 0 => None,
             Which::Original(g, ..) => Some(g),
-            Which::Ours(0) => over,
+            Which::Ours(0) => under.game,
             Which::Ours(_) | Which::Stone(_) => None,
         }
     }
@@ -156,19 +179,19 @@ pub(super) struct Look {
 }
 
 impl Look {
-    pub fn new(unit: f32, over: Option<GameId>) -> Self {
-        Self::of(Which::now(over), unit)
+    pub fn new(unit: f32, under: Under) -> Self {
+        Self::of(Which::now(under), unit, under)
     }
 
-    pub fn of(which: Which, unit: f32) -> Self {
+    pub fn of(which: Which, unit: f32, under: Under) -> Self {
         let skin = Rc::new(Usual(which.skin(unit), Some(Box::new(move || drawn::all(which, unit)))));
-        Self { which, unit, skin, asked: Asked::now() }
+        Self { which, unit, skin, asked: Asked::now(under) }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
-    pub fn next(&mut self, unit: f32, over: Option<GameId>) -> Option<Which> {
-        let asked = Asked::now();
-        let which = if asked == self.asked { self.which } else { asked.which(over) };
+    pub fn next(&mut self, unit: f32, under: Under) -> Option<Which> {
+        let asked = Asked::now(under);
+        let which = if asked == self.asked { self.which } else { asked.which() };
         self.asked = asked;
         let other = which != self.which || !(0.8..1.25).contains(&(which.unit(unit) / which.unit(self.unit)));
         other.then_some(which)

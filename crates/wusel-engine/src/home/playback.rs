@@ -4,7 +4,7 @@
 //! in the look of the menu. Mouse and fingers use it where it is; keys and controllers have their
 //! own for the most of it ([`Context::Replay`]) and one to go there ([`Playback::has_focus`]).
 
-use super::{Look, fonts, screen};
+use super::{Look, Under, fonts, screen};
 use crate::gpu::Gpu;
 use crate::replay::{Control, Viewer};
 use wgpu::TextureView;
@@ -109,7 +109,7 @@ fn sign_of(c: Control) -> Option<Sign> {
 impl Playback {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         let size = screen((1280, 720));
-        let look = Look::new(size.unit(), None);
+        let look = Look::new(size.unit(), Under::default());
         let mut ui = Ui::new(look.skin.clone(), fonts(), size);
         ui.language = crate::tr::language();
         let bindings = super::controls::of_pages(&super::controls::Keys::new().changes);
@@ -289,8 +289,8 @@ impl Playback {
             self.ui.set_screen(screen(size));
         }
         let unit = self.ui.screen().unit();
-        if let Some(which) = self.look.next(unit, None) {
-            self.look = Look::of(which, unit);
+        if let Some(which) = self.look.next(unit, Under::default()) {
+            self.look = Look::of(which, unit, Under::default());
             self.ui.wear(self.look.skin.clone());
         }
         let mut start = false;

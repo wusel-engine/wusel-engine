@@ -46,11 +46,6 @@ impl Mini {
     }
 }
 
-/// Somebody sits near and wants to see much at once.
-fn is_fine(room: &Room) -> bool {
-    room.fine > 1.2
-}
-
 /// All of it, in the shape pictures of things have.
 fn whole(p: Pic, w: f32) -> Node {
     let mut n = picture(p, w, w / 1.5);
@@ -188,12 +183,12 @@ fn longest(name: &str) -> f32 {
 /// same whatever is chosen or pointed at.
 pub(crate) fn sections(id: Id, all: &[Section], room: &Room) -> Node {
     let high = match () {
-        _ if is_fine(room) => 66.0,
+        _ if room.is_fine() => 66.0,
         _ if room.h < 700.0 => 70.0,
         _ => 90.0,
     };
     // between two houses
-    let w = (if is_fine(room) { 50.0f32 } else { 62.0 }).max(room.finger);
+    let w = (if room.is_fine() { 50.0f32 } else { 62.0 }).max(room.finger);
     let cards = || all.iter().flat_map(|s| s.strands.iter().flatten().map(|c| &c.card).chain(&s.alone)).filter(|c| !c.icon);
     let least = (cards().map(|c| longest(&c.name)).fold(0.0, f32::max) + 34.0).clamp(140.0, 260.0);
     let cell = |c: &Cell| {
@@ -209,7 +204,7 @@ pub(crate) fn sections(id: Id, all: &[Section], room: &Room) -> Node {
             lines.push(even_grid(least, 12, alone.into_iter().map(|c| card(c, least, high)).collect()).gap(BESIDE));
         }
         if !icons.is_empty() {
-            let w = (if is_fine(room) { 64.0f32 } else { 76.0 }).max(room.finger);
+            let w = (if room.is_fine() { 64.0f32 } else { 76.0 }).max(room.finger);
             lines.push(even_grid(w, 60, icons.into_iter().map(|c| icon(c, w)).collect()).gap(4.0));
         }
         kids.push(column(vec![label(&s.title).lines(2).tone(Tone::Accent), column(lines).gap(8.0)]).gap(4.0));
@@ -217,7 +212,7 @@ pub(crate) fn sections(id: Id, all: &[Section], room: &Room) -> Node {
     // (most strands are three houses long: they are not to be broken for one more column)
     let long = all.iter().flat_map(|s| &s.strands).map(Vec::len).max().unwrap_or(3).clamp(1, 3) as f32;
     let least = long * (least + w + 4.0) + (long - 1.0) * BESIDE + 6.0;
-    scroll(id, flow(least, 6, kids).gap(if is_fine(room) { 20.0 } else { 26.0 }).pad(EDGE, 0.0))
+    scroll(id, flow(least, 6, kids).gap(if room.is_fine() { 20.0 } else { 26.0 }).pad(EDGE, 0.0))
 }
 
 /// Between two cards.
@@ -295,7 +290,7 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         names.push(note(&t.note).lines(4));
     }
     let names = column(names).gap(0.0);
-    let fine = is_fine(room);
+    let fine = room.is_fine();
     if fine || room.h < 700.0 {
         // every line counts: the picture beside the name, not above it
         let look = t.pic.map(|p| whole(p, 120.0).width(Len::Units(120.0)).height(Len::Units(80.0))).or(t.sign.map(|s| sign(s, 56.0)));

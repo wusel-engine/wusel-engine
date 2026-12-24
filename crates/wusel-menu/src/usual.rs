@@ -443,7 +443,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
     let (x, y) = margin(page, room);
-    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
+    column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
 }
 
 /// Around a page.
@@ -779,6 +779,9 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         out.push(column(vec![middle.fill()]).fill());
     } else {
         let (one, other) = match corner {
+            // (of a picture of everything as much as possible, and of a list no wider lines than needed)
+            _ if room.is_fine() && &*page.kind == "chains" => (Len::Fill(1.0), Len::Units(540.0)),
+            _ if room.is_fine() => (Len::Fill(1.0), Len::Fill(1.0)),
             Some(Len::Units(w)) if w > (room.w - 28.0) / 3.1 => (Len::Fill(1.0), Len::Units(w)),
             _ => (Len::Fill(2.1), Len::Fill(1.0)),
         };

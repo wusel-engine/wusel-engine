@@ -13,7 +13,7 @@ mod marks;
 mod stage;
 
 use super::act::SHOWN;
-use super::{Act, Home, Look, fonts, screen};
+use super::{Act, Home, Look, Under, fonts, screen};
 use crate::gpu::Gpu;
 use crate::online;
 use crate::rooms::Room;
@@ -282,7 +282,7 @@ impl Choosing {
             layout: Layout::new(spots.game, spots.width, spots.height),
             spots,
             seats: Vec::new(),
-            look: Look::new(screen((1280, 720)).unit(), None),
+            look: Look::new(screen((1280, 720)).unit(), Under::default()),
             paint: Renderer::new(&gpu.device, format),
             dots: Vec::new(),
             format,
@@ -321,8 +321,8 @@ impl Choosing {
         let people = if people.is_empty() { vec![&nobody] } else { people };
         let areas = views(people.len(), size);
         let unit = screen(areas[0].size()).unit();
-        if let Some(which) = self.look.next(unit, None) {
-            self.look = Look::of(which, unit);
+        if let Some(which) = self.look.next(unit, Under::default()) {
+            self.look = Look::of(which, unit, Under::default());
             self.seats.iter_mut().for_each(|s| s.ui.wear(self.look.skin.clone()));
         }
         if self.seats.iter().map(|s| s.local).ne(people.iter().map(|p| p.local)) {

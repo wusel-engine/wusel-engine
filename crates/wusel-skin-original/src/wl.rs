@@ -213,7 +213,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         let out = THICK - 8.0;
         (s.x - out, s.y - 2.0, s.w + 2.0 * out, s.h + out + 2.0)
     } else {
-        let w = (s.w * 0.94).min(theme.page_width);
+        let w = (s.w * 0.94).min(theme.page_width * room.fine);
         (s.x + (s.w - w) / 2.0, s.y + s.h * 0.03, w, s.h * 0.94)
     };
     b.ornament(space().look("window"), x, y, w, h);

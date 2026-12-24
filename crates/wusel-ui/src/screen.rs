@@ -108,6 +108,13 @@ pub struct Room {
     pub screen: Rect,
 }
 
+impl Room {
+    /// Somebody sits near and wants to see much at once ([`Screen::nearby`]).
+    pub fn is_fine(&self) -> bool {
+        self.fine > 1.2
+    }
+}
+
 /// All sizes in pixels.
 #[derive(Clone, Debug)]
 pub struct Measures {

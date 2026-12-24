@@ -19,7 +19,7 @@ use wusel_ui::{
     ui::What,
 };
 
-const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
+const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0, near: false };
 
 fn desk(world: World) -> Desk {
     let mut d = Desk::new("paper", "en", HD, world);
@@ -1992,6 +1992,29 @@ fn chains_with_a_controller() {
     d.wait(0.3);
     assert_eq!(d.ui.focused(0).unwrap().id, "house:LUMBERJACK".into());
     assert!(tool(&d), "{:?}", d.texts());
+}
+
+/// With a mouse everything on the page keeps its place, and what is said about a house stays until
+/// another one is chosen.
+#[test]
+fn nothing_moves_on_the_chains() {
+    for screen in [HD, HD.nearby()] {
+        let mut d = Desk::new("paper", "en", screen, sample::full());
+        d.show("chains");
+        d.click("house:FORESTER");
+        let all = ["house:FORESTER", "house:LUMBERJACK", "house:MILL"];
+        let places = |d: &mut Desk| all.map(|h| d.at(h));
+        let (before, words) = (places(&mut d), d.texts());
+        let (x, y) = before[1].expect("it is there");
+        d.cursor(x, y);
+        d.wait(1.0);
+        assert_eq!(places(&mut d), before, "pointed at");
+        let more: Vec<String> = d.texts().into_iter().filter(|t| !words.contains(t)).collect();
+        assert!(more.len() < 2, "only the name of what it is: {more:?}");
+        d.click_at((x, y), 0.0);
+        d.wait(1.0);
+        assert_eq!(places(&mut d), before, "chosen");
+    }
 }
 
 /// Where there is no room for the details, a house opens them.

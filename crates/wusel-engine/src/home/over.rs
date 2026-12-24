@@ -4,6 +4,7 @@
 //! setting sees it at once behind them, and on closing them is back where they were. A match alone waits
 //! meanwhile, one with others in the network goes on.
 
+use super::look::Under;
 use super::lookup::{self, Question};
 use super::{Act, Home, Prepared, window};
 use crate::table::Seat;
@@ -25,6 +26,18 @@ pub enum Goal {
     /// split screen, theirs who asked.
     Chains { all: Box<Chains>, house: Option<String>, part: Share },
     Help(Box<Help>),
+}
+
+impl Goal {
+    /// `game`: that of the match.
+    pub(super) fn under(&self, game: Option<GameId>) -> Under {
+        let all = match self {
+            Goal::Settings => return Under { game, part: false },
+            Goal::Chains { all, .. } => &**all,
+            Goal::Help(h) => &h.all,
+        };
+        Under { game: all.tribes.first().map(|t| t.game).or(game), part: true }
+    }
 }
 
 /// Everything one can look up.
@@ -190,11 +203,11 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     let question = if let Goal::Help(h) = &mut goal { h.question.take() } else { None };
     // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
-    let game = game_of(r);
+    let under = goal.under(game_of(r));
     std::thread::spawn(move || {
         let ready = std::thread::scope(|s| {
             let lookup = question.map(|q| s.spawn(move || q.read()));
-            let mut ready = Home::prepare_settings(size, game);
+            let mut ready = Home::prepare_settings(size, under);
             ready.world.lookup = lookup.and_then(|l| l.join().ok()).map(Box::new);
             ready
         });
