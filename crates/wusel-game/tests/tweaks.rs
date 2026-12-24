@@ -4,7 +4,7 @@
 use std::sync::{Arc, OnceLock};
 use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
-use wusel_game::game::{Command, Game, Tweaks};
+use wusel_game::game::{Command, Game, PriorityMove, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
@@ -129,6 +129,79 @@ fn transport_plus_is_deterministic() {
     };
     let Some(a) = run() else { return };
     assert_eq!(Some(a), run());
+}
+
+/// Boards and stones that ten sites have got (or that are on their way there) after two minutes,
+/// with few carriers and enough of both; `first` is moved to the top of the player's list.
+fn boards_and_stones(order: u8, first: Option<&str>) -> Option<(u32, u32)> {
+    let tweaks = Tweaks { transport_order: order, transport_plus: order == 0, ..Tweaks::default() };
+    let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    let start = g.players[0].start;
+    let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let sites = near.filter_map(|p| g.place_site(1, bt("RESIDENCEBIG"), p)).take(10).count();
+    assert_eq!(sites, 10);
+    let carriers: Vec<Id> = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == 1)).map(|e| e.id).collect();
+    carriers.into_iter().skip(6).for_each(|id| g.kill_entity(id, 0));
+    give(&mut g, gd("BOARD"), 60);
+    give(&mut g, gd("STONE"), 60);
+    if let Some(good) = first {
+        g.apply(1, &Command::MoveTransportPriority { player: 1, good: gd(good), to: PriorityMove::Top });
+    }
+    for _ in 0..1700 {
+        g.step(&[]);
+    }
+    let sent = |good: u8| {
+        let piles = g.entities.iter().filter_map(|e| match &e.kind {
+            Kind::Pile(p) if p.role == PileRole::Deliver && p.good == good => Some(u32::from(p.amount + p.coming)),
+            _ => None,
+        });
+        piles.sum()
+    };
+    Some((sent(gd("BOARD")), sent(gd("STONE"))))
+}
+
+/// The case behind the option: whoever is free takes the first good of the list, until nobody
+/// wants any more of it.
+#[test]
+fn boards_and_stones_come_side_by_side() {
+    let Some((boards, stones)) = boards_and_stones(0, None) else { return };
+    let (b, s) = boards_and_stones(1, None).unwrap();
+    println!("boards and stones after two minutes: {boards} and {stones} with Transport+, {b} and {s} balanced");
+    assert!(s > stones && s * 4 > b && b * 4 > s);
+}
+
+#[test]
+fn what_the_player_moves_up_is_carried_more() {
+    let Some((_, last)) = boards_and_stones(1, Some("BOARD")) else { return };
+    let (_, first) = boards_and_stones(1, Some("STONE")).unwrap();
+    println!("stones after two minutes: {first} as the first good, {last} after the boards");
+    assert!(first > last && last > 0);
+}
+
+#[test]
+fn balanced_transports_are_deterministic_and_saved() {
+    let new = || {
+        let mut g = game("Map/Campaign/roman01.map", Tweaks { transport_order: 1, ..Tweaks::default() })?;
+        for _ in 0..4 {
+            place(&mut g, "SMELTIRON");
+        }
+        give(&mut g, gd("COAL"), 32);
+        give(&mut g, gd("IRONORE"), 32);
+        Some(g)
+    };
+    let Some(mut a) = new() else { return };
+    let mut b = new().unwrap();
+    for t in 0..1500 {
+        a.step(&[]);
+        b.step(&[]);
+        // (while some still wait)
+        if t % 250 == 100 {
+            let bytes = bincode::serialize(&b).unwrap();
+            b = bincode::deserialize(&bytes).unwrap();
+            b.rebuild_derived(rules());
+        }
+    }
+    assert_eq!(a.state_hash(), b.state_hash());
 }
 
 /// Soldiers that got a destination from one move order of 150.

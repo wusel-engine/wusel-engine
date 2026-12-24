@@ -66,7 +66,8 @@ impl World<'_> {
         let Some(partition) = self.partition(home).filter(|p| !p.bearers.is_empty()) else { return };
         let ideas = ideas();
         let (mut jobs, mut whose, mut sources, mut offers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let mut waiting: Vec<Key> = Vec::new();
+        // who begins to wait, and who has all he wants
+        let (mut waiting, mut full): (Vec<Key>, Vec<Key>) = (Vec::new(), Vec::new());
         for (i, good) in partition.settings.priorities.iter().enumerate() {
             let slot = good.slot();
             let e = &self.s.economy;
@@ -92,6 +93,7 @@ impl World<'_> {
                 }
                 let count = (self.room(r) - i32::from(r.coming)).min(self.still_needed(r));
                 if count <= 0 {
+                    full.push(key);
                     continue;
                 }
                 waiting.push(key);
@@ -110,10 +112,11 @@ impl World<'_> {
                 }
             }
         }
-        let now = self.s.now;
-        for key in waiting {
-            if let Some(r) = self.s.economy.requests.get_mut(key).filter(|r| r.since == 0) {
-                r.since = now;
+        for (keys, since) in [(waiting, self.s.now), (full, 0)] {
+            for key in keys {
+                if let Some(r) = self.s.economy.requests.get_mut(key).filter(|r| since == 0 || r.since == 0) {
+                    r.since = since;
+                }
             }
         }
         if jobs.is_empty() {

@@ -178,6 +178,68 @@ impl Town {
     }
 }
 
+/// What the sites have got of a good.
+fn brought(s: &mut State, good: Good) -> u32 {
+    s.with(|w| {
+        let sites = w.s.economy.requests.iter().filter(|(_, r)| r.missing.is_some() && r.good == good);
+        sites.map(|(_, r)| u32::from(r.used) + u32::from(w.stack_size(r.at, good))).sum()
+    })
+    .unwrap()
+}
+
+/// Planks and stones at the sites after some minutes, with this good moved to a place of the list.
+fn planks_and_stones(order: u8, moved: Option<(Good, usize)>) -> (u32, u32) {
+    let mut s = town(order, People::Roman, 1, 10).s;
+    if let Some((good, to)) = moved {
+        let mut list = s.with(|w| w.partition(w.partition_at(at(30, 30))).unwrap().settings.priorities.clone()).unwrap();
+        list.retain(|&g| g != good);
+        list.insert(to.min(list.len()), good);
+        s.apply(0, &Command::SetGoodPriorities { at: at(30, 30), order: list }).unwrap();
+    }
+    run(&mut s, 240);
+    check(&mut s);
+    (brought(&mut s, Good::Plank), brought(&mut s, Good::Stone))
+}
+
+#[test]
+fn planks_and_stones_come_side_by_side() {
+    let (planks, stones) = planks_and_stones(0, None);
+    let (p, q) = planks_and_stones(1, None);
+    println!("planks and stones after four minutes: {planks} and {stones} in the original, {p} and {q} balanced");
+    assert!(q > stones && q * 4 > p && p * 4 > q);
+    assert!(p + q >= planks + stones);
+}
+
+#[test]
+fn what_the_player_moves_up_is_carried_more() {
+    let first = planks_and_stones(1, Some((Good::Stone, 0))).1;
+    let last = planks_and_stones(1, Some((Good::Stone, Good::COUNT))).1;
+    println!("stones after four minutes: {first} when they are first, {last} when they are last");
+    assert!(first > last && last > 0);
+}
+
+fn balanced() -> Options {
+    Options { players_lose: false, transport_order: 1, ..Default::default() }
+}
+
+#[test]
+fn saving_while_goods_wait() {
+    let mut s = town(1, People::Egyptian, 1, 8).s;
+    for part in 0..6 {
+        run(&mut s, 20);
+        let mut loaded = State::load(&s.save()).unwrap();
+        run(&mut s, 10);
+        run(&mut loaded, 10);
+        assert_eq!((loaded.hash(), loaded.quick_hash()), (s.hash(), s.quick_hash()), "part {part}");
+        s = loaded;
+    }
+}
+
+#[test]
+fn random_commands_with_the_balanced_order() {
+    std::thread::scope(|s| (0..4).for_each(|i| _ = s.spawn(move || chaos_with(300 + i, balanced()))));
+}
+
 #[test]
 #[ignore]
 fn haul_bench() {

@@ -961,7 +961,11 @@ fn recover(s: &mut State, seed: u64) {
 
 /// Ten minutes with random commands; then everything has to go on as usual.
 fn chaos(seed: u64) {
-    let mut s = varied_land(seed, &Changes::default());
+    chaos_with(seed, Options { players_lose: false, ..Default::default() });
+}
+
+fn chaos_with(seed: u64, options: Options) {
+    let mut s = varied_land_with(seed, &Changes::default(), options);
     if let Some(war) = turmoil(&mut s, seed, 600) {
         war.end(&mut s);
     }
