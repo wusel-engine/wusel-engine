@@ -277,6 +277,20 @@ pub fn campaigns(language: Language) -> Vec<Campaign> {
     all
 }
 
+/// What its files call buildings, people, goods and spells: they name them on the buttons of the
+/// interface, a soldier of any level with the same word.
+fn titles_of_s4(folder: &Path) -> HashMap<String, String> {
+    let mut titles = crate::ui::tables::titles(folder);
+    for (of, title) in titles.iter_mut().filter(|t| t.0.starts_with("SETTLER_")) {
+        if let Some(level) = of.rsplit_once("_0").and_then(|(_, n)| n.parse::<u32>().ok()) {
+            *title = tr!("own-soldier", name = title.as_str(), level = level);
+        }
+    }
+    titles.extend(crate::ui::dark_titles().filter(|t| t.0.starts_with("building:")));
+    titles.extend(crate::ui::own_titles());
+    titles
+}
+
 /// The numbers that can be changed, of all games that are here.
 pub fn numbers(language: Language) -> Vec<Numbers> {
     use wusel_match::{Rulebook, stats};
@@ -299,9 +313,17 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
         let words = wusel_catalog::numbers::words(game, &stats, &folders, language);
         let mut titles = words.titles;
         if game == GameId::S4 {
-            // (its files name them on the buttons of its interface)
-            titles.extend(crate::ui::tables::titles(folder));
-            titles.extend(crate::ui::own_titles());
+            titles.extend(titles_of_s4(folder));
+        }
+        // (what they never talk about, such as ornaments)
+        for s in &stats {
+            let key = wusel_catalog::numbers::title_key(s);
+            if titles.contains_key(&key) || titles.contains_key(&s.of) {
+                continue;
+            }
+            if let Some(name) = wusel_catalog::numbers::own_name(s.subject, &s.of, language) {
+                titles.insert(key, name);
+            }
         }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
         let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
@@ -515,6 +537,32 @@ mod tests {
 
     fn map(game: GameId, name: &str, path: &str) -> MapEntry {
         MapEntry { name: Text::Game(name.into()), what: What::File(path.into()), ..wusel_catalog::random_maps(game) }
+    }
+
+    /// The page of all numbers: nobody can tell two things with one name apart, and nobody knows
+    /// what "1" is. Of the games that are here.
+    #[test]
+    fn everything_with_a_number_has_a_name_of_its_own() {
+        for n in numbers(Language::English) {
+            let mut names = BTreeMap::<_, std::collections::BTreeSet<&str>>::new();
+            let mut nameless = std::collections::BTreeSet::new();
+            for s in &n.stats {
+                let key = wusel_catalog::numbers::title_key(s);
+                let own = s.tribe.and_then(|t| n.titles.get(&format!("{}@{t}", s.of)));
+                if s.of.starts_with("SPELL_") && own.is_none() {
+                    nameless.insert(format!("{key}@{:?}", s.tribe));
+                }
+                let Some(title) = n.titles.get(&key).or_else(|| n.titles.get(&s.of)) else {
+                    nameless.insert(key);
+                    continue;
+                };
+                assert!(title.chars().any(char::is_alphabetic) && !title.contains(['_', '\n']), "{} {key}: {title}", n.tag);
+                names.entry((s.subject, title)).or_default().insert(&s.of);
+            }
+            assert!(nameless.is_empty(), "{} has no name for {nameless:?}", n.tag);
+            let twice: Vec<_> = names.iter().filter(|n| n.1.len() > 1).collect();
+            assert!(twice.is_empty(), "{}: {twice:?}", n.tag);
+        }
     }
 
     /// Everything a preset means, whatever is written down and whatever is as usual.
