@@ -569,6 +569,11 @@ impl Desk {
         self.ui.wants_keyboard()
     }
 
+    /// How large the pointer is, times the usual.
+    pub fn set_pointer_size(&mut self, size: f32) {
+        self.ui.pointer_size = size;
+    }
+
     /// The editor draws the pointer itself, in the look of the menu.
     pub fn hides_pointer(&self) -> bool {
         !self.outside

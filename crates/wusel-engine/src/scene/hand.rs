@@ -60,6 +60,8 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// What a finger has put somewhere to look at it, and where.
+    pub(super) tried: Option<(u16, Pos)>,
 }
 
 /// What a number does with its group.
@@ -281,8 +283,10 @@ impl Scene {
             }
         } else if let Some(id) = self.ui.trade_pick {
             if let Some(target) = self.trade_target_at(id, at) {
-                self.ui.trade_pick = None;
+                self.ui.leave_modes();
                 self.player_command(Command::SetTradeTarget { id, target });
+            } else {
+                self.ui.trade_refused = self.building_at(at).and_then(|b| self.session.game().no_trade(id, b));
             }
         } else if self.ui.patrol_pending() {
             self.order_units(at, Mods { ctrl: true, ..Mods::default() });
@@ -292,7 +296,9 @@ impl Scene {
             self.cast(at);
             self.ui.leave_modes();
         } else if let Some(btype) = self.ui.selected_building.or(building) {
-            self.place(btype, at, held.shift);
+            if let Some(at) = self.tapped(btype, at) {
+                self.place(btype, at, held.shift);
+            }
         } else {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {

@@ -24,6 +24,8 @@ use std::collections::BTreeMap;
 const PACE: u32 = 14;
 /// Slots with one good for export at most.
 const EXPORT_SLOTS: usize = 3;
+/// Slots kept for what others send (`Tweaks::trade_both_ways`).
+const IMPORT_SLOTS: usize = 2;
 /// Goods ordered "continuously".
 pub const ALWAYS: u8 = 100;
 
@@ -42,6 +44,17 @@ pub struct TradeBuilding {
     pub wanted: BTreeMap<Id, u8>,
     /// Slots holding imported goods (offered to the eco-sector).
     pub imports: Vec<Id>,
+}
+
+/// Why no goods can go from one trade building to another ([`Game::no_trade`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoTrade {
+    /// One of them is no finished trade building of this player, or both are the same.
+    Building,
+    /// No way over land leads there.
+    Land,
+    /// Two ports, but no ship gets from one to the other.
+    Water,
 }
 
 /// Where a bearer is on his journey.
@@ -225,21 +238,28 @@ impl Game {
     /// May goods go from trade building `b` to `target`? Between ports over
     /// water, otherwise over land, so to the same land sector.
     pub fn trade_possible(&self, b: Id, target: Id) -> bool {
+        self.no_trade(b, target).is_none()
+    }
+
+    /// Why no goods can go from trade building `b` to `target`; `None` = they can.
+    pub fn no_trade(&self, b: Id, target: Id) -> Option<NoTrade> {
         let (Some(e), Some(te)) = (self.entities.get(b), self.entities.get(target)) else {
-            return false;
+            return Some(NoTrade::Building);
         };
         let (Some(x), Some(y)) = (self.entities.building(b), self.entities.building(target)) else {
-            return false;
+            return Some(NoTrade::Building);
         };
         let good = |b: &crate::entity::Building| b.site.is_none() && is_trade_building(b.btype);
         if b == target || !te.alive || te.owner != e.owner || !good(x) || !good(y) {
-            return false;
+            return Some(NoTrade::Building);
         }
         if is_port(x.btype) && is_port(y.btype) {
-            return true;
+            let sea = |id: Id| self.dock_of(id).map_or(0, |p| self.sea(p));
+            let known = self.veh.water.is_some();
+            return (known && (sea(b) == 0 || sea(b) != sea(target))).then_some(NoTrade::Water);
         }
         let sector = |id: Id| self.flag_of(id).map_or(0, |p| self.land_sector(p));
-        sector(b) != 0 && sector(b) == sector(target)
+        (sector(b) == 0 || sector(b) != sector(target)).then_some(NoTrade::Land)
     }
 
     fn land_sector(&self, p: Pos) -> u32 {
@@ -472,17 +492,23 @@ impl Game {
             }
             self.trade_upgrade(b);
             let target = self.trade_target(b);
-            let target_open = target != 0 && self.trade_open(target);
+            // (a way there may be gone: then the goods wait here, and so does the bearer)
+            let way = target != 0 && self.trade_possible(b, target);
+            let target_open = way && self.trade_open(target);
             for g in 1..good::COUNT as u8 {
                 self.trade_ask(b, g);
             }
             if target_open {
                 self.trade_call(b, target);
             }
-            if target != 0 {
+            if way {
                 self.trade_load(b, target);
             }
             self.trade_unload(b);
+            if target_open && self.tweaks.trade_both_ways {
+                // whoever brought something is the first to take something back
+                self.trade_call(b, target);
+            }
             self.trade_tidy(b);
         }
     }
@@ -507,15 +533,17 @@ impl Game {
             return;
         }
         let always = t.orders[i] == ALWAYS;
+        let mut spare = self.trade_spare(b);
         // imports of this good travel on
         for p in t.imports.clone() {
             let n = match self.entities.pile(p) {
                 Some(s) if s.good == g => s.amount,
                 _ => 0,
             };
-            if n == 0 {
+            if n == 0 || spare == 0 {
                 continue;
             }
+            spare -= 1;
             exports.push(p);
             let t = self.veh.trade.get_mut(&b).unwrap();
             t.imports.retain(|&x| x != p);
@@ -551,9 +579,10 @@ impl Game {
             return;
         }
         for p in free {
-            if exports.len() >= EXPORT_SLOTS || open == 0 {
+            if exports.len() >= EXPORT_SLOTS || open == 0 || spare == 0 {
                 return;
             }
+            spare -= 1;
             let k = pile.min(open);
             self.entities.pile_mut(p).unwrap().good = g;
             let t = self.veh.trade.get_mut(&b).unwrap();
@@ -564,6 +593,18 @@ impl Game {
                 open -= k;
             }
         }
+    }
+
+    /// How many more slots may take goods for export. While another trade building sends to
+    /// this one, [`IMPORT_SLOTS`] stay free for that (`Tweaks::trade_both_ways`): in the
+    /// original two that send to each other can fill up, and then nothing moves any more.
+    fn trade_spare(&self, b: Id) -> usize {
+        let sends = |(&from, t): (&Id, &TradeBuilding)| self.trade_target(from) == b && t.leave.iter().any(|&n| n > 0);
+        if !self.tweaks.trade_both_ways || !self.veh.trade.iter().any(sends) {
+            return usize::MAX;
+        }
+        let all = self.trade_slots(b).len();
+        all.saturating_sub(IMPORT_SLOTS + self.export_slots(b).len())
     }
 
     /// Units of `g` the economy around `b` offers.
@@ -621,10 +662,13 @@ impl Game {
         }
         let port = |id: Id| self.entities.building(id).is_some_and(|x| is_port(x.btype));
         let ships = port(b) && port(target);
+        // (the original's wait for those too who bring something: while they come, one
+        // direction stands still, and two full places wait for each other for ever)
+        let both = self.tweaks.trade_both_ways;
         let busy = self.trips().iter().any(|t| {
             (t.by == Bearer::Ship) == ships
                 && (t.from == b && matches!(t.leg, leg::TO_SOURCE | leg::LOADING)
-                    || t.to == b && matches!(t.leg, leg::TO_TARGET | leg::UNLOADING))
+                    || !both && t.to == b && matches!(t.leg, leg::TO_TARGET | leg::UNLOADING))
         });
         if busy {
             return;
@@ -649,6 +693,7 @@ impl Game {
         let sector = self.land_sector(at);
         let near = |id: &Id| (self.entities.get(*id).map_or(i32::MAX, |e| e.pos.dist(at)), *id);
         let here = |id: Id| self.entities.get(id).is_some_and(|e| self.land_sector(e.pos) == sector);
+        let sea = if by == Bearer::Ship { self.sea(at) } else { 0 };
         if by == Bearer::Donkey {
             return (self.entities.of(owner))
                 .filter(|e| e.alive && e.owner == owner)
@@ -678,7 +723,10 @@ impl Game {
                     v.vtype == vtype && !v.foundation && v.ready() && v.aboard == 0 && v.goods.is_empty() && free
                 })
             })
-            .filter(|&id| by == Bearer::Ship || here(id))
+            .filter(|&id| match by {
+                Bearer::Ship => self.entities.get(id).is_some_and(|e| self.sea(e.pos) == sea),
+                _ => here(id),
+            })
             .min_by_key(near)
     }
 
@@ -1085,8 +1133,18 @@ impl Game {
         self.veh.trade.get(&b).is_some_and(|t| self.trade_alive(b, t.uid))
     }
 
-    /// No way: the vehicle puts its goods down and is free.
+    /// No way: a ship with goods goes back to where it got them. Everything else, and a ship
+    /// that cannot get back either, puts its goods down and is free.
     pub(crate) fn vehicle_trade_failed(&mut self, id: Id) {
+        let trip = self.trips().into_iter().find(|t| t.id == id);
+        if let Some(t) = trip.filter(|t| t.by == Bearer::Ship && t.leg == leg::TO_TARGET && t.from != 0) {
+            let sea = |p: Option<Pos>| p.map_or(0, |p| self.sea(p));
+            let back = sea(self.dock_of(t.from)) == sea(self.entities.get(id).map(|e| e.pos));
+            if back && !self.trade_goods_of(id).is_empty() {
+                self.trade_turn_back(&t);
+                return;
+            }
+        }
         self.vehicle_trade_cancel(id);
         self.trade_drop(id);
     }

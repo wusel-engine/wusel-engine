@@ -341,6 +341,7 @@ impl Game {
             u.target = 0;
             u.chasing = false;
         }
+        self.break_blow(unit);
         if let Some(s) = self.entities.settler_mut(unit) {
             s.walker.stop();
         }

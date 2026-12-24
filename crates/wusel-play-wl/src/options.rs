@@ -77,6 +77,8 @@ pub struct Options {
     pub sharpen: i32,
     /// With the ground of another game the land fades out where nobody has been.
     pub soft_fog: bool,
+    /// How large the pointer is, times the original's.
+    pub pointer_size: f32,
 }
 
 impl Options {
@@ -105,6 +107,7 @@ impl Options {
             smooth: false,
             sharpen: 0,
             soft_fog: true,
+            pointer_size: 1.0,
         }
     }
 

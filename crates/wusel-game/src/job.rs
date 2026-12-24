@@ -7,7 +7,7 @@ use crate::grid::{Pos, direction_of};
 use crate::ids::{settler, task};
 use crate::path::WalkerKind;
 use crate::walk::{Ctx, WalkResult, wflag};
-use crate::world::{cost, flag, ground};
+use crate::world::{cost, flag};
 
 /// Outcome of a walk tick.
 pub(crate) enum Walked {
@@ -1273,9 +1273,7 @@ impl Game {
         };
         let h = self.world.height[i];
         self.world.height[i] = if h < target { h + 1 } else { h - 1 };
-        if ground::grass_family(self.world.ground[i]) || self.world.ground[i] >> 4 == 3 {
-            self.world.ground[i] = ground::DUSTY_PATH;
-        }
+        self.world.bare_earth(c);
         // recompute the brightness of this cell and the one above it
         self.world.relight(c);
         self.world.ground_changed(i);

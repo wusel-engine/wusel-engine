@@ -22,6 +22,7 @@ mod area;
 mod extra;
 pub mod hand;
 mod marks;
+mod preview;
 mod signals;
 pub mod window;
 
@@ -802,8 +803,6 @@ pub struct Scene {
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
     minimap_sprite: Option<SpriteRef>,
-    minimap_updated: std::time::Instant,
-    minimap_mask: u8,
     /// Sound effects and music (silent until `audio.start()`).
     pub audio: crate::audio::Audio,
     /// Fog of war, missiles, angels, unit selection.
@@ -836,6 +835,10 @@ pub struct Scene {
     pub speed: u8,
     /// Which button hints to draw (set by the window code each frame).
     pub hints: crate::input::Hints,
+    /// A finger was used last, not a mouse or a controller; the land is being dragged. (Set by
+    /// the window code, too.)
+    pub finger: bool,
+    pub scrolling: bool,
     /// The replay being recorded (replay.rs); started on the first tick,
     /// again after a resync replaced the game state.
     pub replay_rec: Option<crate::replay::Recorder>,
@@ -1111,8 +1114,6 @@ impl Scene {
             audio,
             minimap,
             minimap_sprite: None,
-            minimap_updated: std::time::Instant::now() - std::time::Duration::from_secs(10),
-            minimap_mask: 7,
             mil,
             hand: Default::default(),
             signs: Default::default(),
@@ -1129,6 +1130,8 @@ impl Scene {
             frozen: false,
             speed: 1,
             hints: crate::input::Hints::None,
+            finger: cfg!(target_os = "android"),
+            scrolling: false,
             replay_rec: None,
             rec_started: false,
             rec_resyncs: 0,
@@ -1257,6 +1260,9 @@ impl Scene {
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
+        if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
+            self.camera.zoom = zoom;
+        }
         for snd in std::mem::take(&mut self.ui.script.sounds) {
             self.audio.gui_sound(snd as usize);
         }
@@ -1303,7 +1309,6 @@ impl Scene {
         let tl = landscape::point_pos(p.x as u32, p.y as u32, 0);
         let z = self.camera.zoom;
         self.camera.center = [tl[0] + w as f32 / z / 2.0, tl[1] + h as f32 / z / 2.0];
-        self.minimap_updated -= std::time::Duration::from_secs(10);
         true
     }
 
@@ -1637,6 +1642,11 @@ impl Scene {
 
     fn dynamic(&mut self, gpu: &Gpu) -> Vec<Draw> {
         let whose = Whose::of(self.session.running(), &mut self.sprites);
+        let planned = self.preview();
+        let mut planned_house = Vec::new();
+        if let Some(p) = planned {
+            self.draw_preview(gpu, &whose, p, &mut planned_house);
+        }
         let g = self.session.game();
         let tick_f = self.tick_f();
         let w = &g.world;
@@ -2031,7 +2041,14 @@ impl Scene {
                 .selected_building
                 .is_some_and(|b| (14..=18).contains(&b));
             for (&p, &level) in &self.markers {
-                let img = if mine { 74 } else { 10 } + level as usize - 1;
+                // (the one below the pointer is another one)
+                let pointed = planned.is_some_and(|b| b.at == p);
+                let img = match (mine, pointed) {
+                    (true, true) => 75,
+                    (true, false) => 74 + level as usize - 1,
+                    (false, true) => 18 + level as usize - 1,
+                    (false, false) => 10 + level as usize - 1,
+                };
                 if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
                     let at = hpos(p);
                     out.push(Draw {
@@ -2061,6 +2078,7 @@ impl Scene {
                 }
             }
         }
+        out.extend(planned_house);
         out
     }
 
@@ -2965,34 +2983,24 @@ impl Scene {
         self.ui_frame();
         // interface in window pixels; the minimap goes under the frame
         self.ui_batch.clear();
-        if self.minimap_updated.elapsed() > std::time::Duration::from_millis(1000)
-            || self.ui.minimap_mask != self.minimap_mask
-        {
-            self.minimap_mask = self.ui.minimap_mask;
-            self.minimap_updated = std::time::Instant::now();
-            let view = self.minimap_view(w, h);
-            let others = self.session.running().mixed().map(|m| m.people(wusel_match::GameId::S4));
-            let img = self.minimap.render(
-                self.session.game(),
-                self.player,
-                self.mil.fog.as_ref(),
-                Some(view),
-                self.ui.minimap_mask,
-                &others.unwrap_or_default(),
-                self.numbered(),
-                &self.sprites.worn,
-            );
+        let shown = crate::minimap::Shown {
+            game: self.session.game(),
+            me: self.player,
+            fog: self.mil.fog.as_ref(),
+            mask: self.ui.minimap_mask,
+            numbered: self.numbered(),
+            worn: &self.sprites.worn,
+        };
+        let others = || self.session.running().mixed().map(|m| m.people(GameId::S4)).unwrap_or_default();
+        let begun = std::time::Instant::now();
+        let img = self.minimap.update(&shown, begun, others);
+        log::trace!("the small map took {:?}", begun.elapsed());
+        if let Some(img) = img {
             match &self.minimap_sprite {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
                 None => {
-                    self.minimap_sprite = Some(self.sprites.atlas.add(
-                        &gpu.device,
-                        &gpu.queue,
-                        crate::minimap::W,
-                        crate::minimap::H,
-                        &img,
-                        [0.0, 0.0],
-                    ));
+                    let (w, h) = (crate::minimap::W, crate::minimap::H);
+                    self.minimap_sprite = Some(self.sprites.atlas.add(&gpu.device, &gpu.queue, w, h, &img, [0.0, 0.0]));
                 }
             }
         }
@@ -3002,6 +3010,11 @@ impl Scene {
         self.draw_signals(gpu, (w, h));
         if let Some(sp) = &self.minimap_sprite {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
+        }
+        let white = self.white(gpu);
+        let size = (self.session.game().world.w, self.session.game().world.h);
+        for line in crate::minimap::Minimap::frame(size, self.minimap_view(w, h)) {
+            self.ui_batch.push_rect(&white, line, [255; 4]);
         }
         self.mark_signals();
         crate::fps::lap(4);

@@ -2,7 +2,7 @@
 
 //! Lists what stands for Widelands' buildings, people and wares in the pictures of Settlers II:
 //! `stand-ins <data folder>`. Whoever draws something new finds here what is missing. Where there is
-//! a drawing of ours, the rest is for looks without it, and for people at work outside.
+//! a drawing of ours, the rest is for looks without it.
 
 use anyhow::{Context, Result};
 use wusel_drawings::wares::Ware;
