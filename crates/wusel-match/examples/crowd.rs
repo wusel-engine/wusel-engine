@@ -3,7 +3,7 @@
 //! How fast matches with many computer players run:
 //! `crowd <s1|s2|s3|s4|wl> [players, e.g. 8,32,64] [ticks] [size of the land]`.
 //! Prints how many ticks one core of this machine does in a second (and how many the game needs), what the
-//! computer players take of it, how large the match is and how long saving takes.
+//! computer players take of it, how large the match is and how long saving and copying it take.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -78,6 +78,23 @@ fn main() {
         let saved = clock.elapsed();
         let t = Instant::now();
         let _ = m.quick_hash();
-        println!("  match {:.1} MB, saved in {} ms, sum in {} ms, memory {} MB", bytes.len() as f64 / 1e6, saved.as_millis(), t.elapsed().as_millis(), memory());
+        let summed = t.elapsed();
+        // (whoever can turn a match back keeps a copy every ten seconds)
+        let mut copied: Vec<Duration> = Vec::new();
+        for _ in 0..5 {
+            let t = Instant::now();
+            let copy = m.clone();
+            copied.push(t.elapsed());
+            drop(copy);
+        }
+        copied.sort();
+        println!(
+            "  match {:.1} MB, saved in {} ms, sum in {} ms, copied in {:.1} ms, memory {} MB",
+            bytes.len() as f64 / 1e6,
+            saved.as_millis(),
+            summed.as_millis(),
+            copied[2].as_secs_f64() * 1000.0,
+            memory()
+        );
     }
 }
