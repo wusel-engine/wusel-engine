@@ -124,7 +124,7 @@ pub const OPTIONS: &[Opt] = &[
             ("toybox", "opt-menu-toybox"),
             ("village", "opt-menu-village"),
         ]),
-        [0, 2, 2],
+        [0, 4, 4],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
