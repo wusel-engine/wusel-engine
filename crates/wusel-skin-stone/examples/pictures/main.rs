@@ -23,7 +23,8 @@ use desk::{Blind, Desk, screens};
 use std::{error::Error, fs, path::PathBuf, rc::Rc, time::Instant};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_input::device::PadButton;
-use wusel_menu::{KINDS, sample};
+use wusel_match::setup::Device;
+use wusel_menu::{KINDS, sample, world::Local};
 use wusel_skin_stone::Stone;
 use wusel_ui::{
     draw::List,
@@ -128,7 +129,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if page == "mind" || !wanted(&name) {
                         continue;
                     }
-                    let content = if world == "menu" { sample::full() } else { sample::room_world() };
+                    let mut content = if world == "menu" { sample::full() } else { sample::room_world() };
+                    if let Some(many) = std::env::var("PEOPLE").ok().and_then(|p| p.parse::<usize>().ok()) {
+                        const NAMES: [&str; 12] = ["Anna", "Paul", "Clara", "Jonas", "Mia", "Viktor", "Frieda", "Emil", "Nora", "Oskar", "Luise", "Tom"];
+                        let device = |n| if n == 0 { Device::Mouse } else { Device::Controller };
+                        content.people = (0..many.min(12)).map(|n| Local { seat: n, name: NAMES[n].into(), device: device(n) }).collect();
+                    }
                     let skin = s.skin();
                     let mut d = real::Desk::new(Some(skin), language, screen, content);
                     d.plug_pad(1);

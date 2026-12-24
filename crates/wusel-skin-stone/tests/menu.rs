@@ -20,7 +20,8 @@ use desk::screens;
 use real::Desk;
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
-use wusel_menu::{KINDS, sample, usual, world::World};
+use wusel_match::setup::Device;
+use wusel_menu::{KINDS, sample, usual, world::{Local, World}};
 use wusel_ui::{node::id, screen::Screen};
 
 const WORLDS: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
@@ -105,6 +106,45 @@ fn nothing_is_forgotten() {
         let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
     });
+}
+
+/// So many people at this screen, with names of one letter and of twenty: each
+/// of them has a place on the start page, and nothing else moves for that.
+#[test]
+fn everybody_has_a_place() {
+    const NAMES: [[&str; 3]; 2] = [["A", "Bo", "Eva"], ["Maximiliane Wasserma", "Bartholomaeus Schmid", "Wolkenschiebermeiste"]];
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let all: Vec<_> = screens()
+            .into_iter()
+            .map(|(size, screen)| {
+                s.spawn(move || {
+                    let mut out = Vec::new();
+                    for language in LANGUAGES {
+                        let mut stones = None;
+                        for (long, names) in NAMES.iter().enumerate() {
+                            for many in [1usize, 2, 4, 5, 8, 12] {
+                                let mut world = sample::full();
+                                let device = |n| if n == 0 { Device::Mouse } else { Device::Controller };
+                                world.people = (0..many).map(|n| Local { seat: n, name: names[n % 3].into(), device: device(n) }).collect();
+                                let mut d = Desk::new(None, language, screen, world);
+                                d.show("start");
+                                let at = format!("{size} {language}, {many} people{}", if long > 0 { " with long names" } else { "" });
+                                out.extend(whole(&mut d).into_iter().map(|p| format!("{at}: {p}")));
+                                // the stones stay where they are
+                                let now = ["continue", "options"].map(|n| d.at(n));
+                                if *stones.get_or_insert(now) != now {
+                                    out.push(format!("{at}: the page has moved"));
+                                }
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 /// Whatever is pressed, on pages and sheets.
