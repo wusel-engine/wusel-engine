@@ -109,7 +109,7 @@ pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
         ("twelve-people", "people", &[]),
         ("twelve-options", "options", &[]),
         ("crowd-free", "free", &[]),
-        ("crowd-all", "free", &["everybody"]),
+        ("crowd-all", "free", &["behind:*", "everybody"]),
         ("crowd-end", "result", &[]),
     ];
     all.extend(more.into_iter().map(|m| (m.0.to_string(), m.1, m.2)));

@@ -188,9 +188,13 @@ fn go(d: &mut Desk, kind: &str) {
 }
 
 fn press(d: &mut Desk, name: &str) {
-    if d.ui.rect(id(name)).is_some() {
-        d.click(name);
-        d.wait(0.6);
+    // (it may be behind another button)
+    let folded = (d.ui.rect(id(name)).is_none()).then_some("behind:*");
+    for name in folded.into_iter().chain([name]) {
+        if d.ui.rect(id(name)).is_some() {
+            d.click(name);
+            d.wait(0.6);
+        }
     }
 }
 
