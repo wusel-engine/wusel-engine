@@ -83,11 +83,15 @@ impl Build<'_> {
         let mut over = Vec::new();
         // few words leave more room for the settler
         let lines: usize = text.lines().map(|l| self.lines_of(l, 28.0, w).max(1)).sum();
-        let words_h = 38.0 * lines as f32 + 48.0 * self.lines_of(name, 41.0, w).min(2) as f32 + 38.0 + 34.0 + 40.0;
+        let above = 48.0 * self.lines_of(name, 41.0, w).min(2) as f32 + 38.0 + 34.0 + 40.0;
+        // (a window for words is never lower than that)
+        let words_h = (38.0 * lines as f32).max(150.0) + above;
         let few = !self.low() && words_h < h * 0.5 - 20.0;
+        // many of them move, in a window of some lines
+        let words_h = if few { words_h } else { words_h.min((h * 0.5).max(above + 150.0)) };
         match item {
             Some(i) => {
-                let d = if few { (h - words_h - 70.0).min(w - 40.0).min(344.0) } else { (self.h * 0.28).min(300.0) };
+                let d = if few { (h - words_h - 70.0).min(w - 40.0).min(344.0) } else { (self.h * 0.28).min(300.0).min(if self.low() { f32::MAX } else { h - words_h - 60.0 }) };
                 let head = self.skin.looks.of(i.id, &i.badge);
                 over.push(sized(&format!("face.{head}"), d, d).anchor(0.5, 0.5));
                 over.push(at_corner(row(coins(&i.badge, 60.0)).gap(2.0), 0.0));
@@ -110,7 +114,7 @@ impl Build<'_> {
         } else {
             words.push(scroll("teller", column(vec![rich(text)])));
             let words = column(words).gap(8.0).pad(10.0, 4.0).fill();
-            column(vec![stack(over).width(Len::Fill(1.0)).height(Len::Fill(1.0)), words.height(if few { Len::Units(words_h) } else { Len::Fill(1.0) })]).gap(10.0).fill()
+            column(vec![stack(over).width(Len::Fill(1.0)).height(Len::Fill(1.0)), words.height(Len::Units(words_h))]).gap(10.0).fill()
         };
         tray(vec![inside])
     }
