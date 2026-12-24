@@ -72,6 +72,13 @@ enum What {
     Still(Spot),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mood {
+    Bare,
+    Painted,
+    Chosen,
+}
+
 /// How the frame of a button is meant.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Held {
@@ -92,6 +99,8 @@ pub struct Chisel {
     level: (Pic, (Pic, Sides)),
     signs: Vec<Pic>,
     frames: [Pic; 4],
+    /// Frames and plates of what can be pressed: bare, painted or chosen.
+    states: HashMap<Pic, Mood>,
     scale: f32,
     room: Option<Spot>,
     hall: Option<Spot>,
@@ -155,6 +164,17 @@ impl Chisel {
             files.insert(id(&format!("{name}.tiny")), id(&name));
         }
         files.insert(id("stone.medals"), id("stone.medals"));
+        let mut states = HashMap::from([("cool", Mood::Bare), ("hot", Mood::Painted), ("kept", Mood::Chosen), ("down", Mood::Painted)].map(|(n, s)| (id(&format!("stone:{n}")), s)));
+        for name in table.spots.keys() {
+            if let Some(base) = name.strip_suffix(".hot") {
+                states.insert(id(&format!("stone:{base}")), Mood::Bare);
+                states.insert(id(&format!("stone:{name}")), Mood::Painted);
+                states.insert(id(&format!("stone:{base}.kept")), Mood::Chosen);
+            }
+        }
+        for n in 1..=3 {
+            states.insert(id(&format!("stone:stone.{n}")), Mood::Bare);
+        }
         let sheet = id(&file_name(folk, "sheet"));
         let plates = table.spots.iter().filter(|s| s.1.file == sheet).map(|(name, s)| (id(&plate_name(name)), (s.at.w, s.at.h))).collect();
         Chisel {
@@ -164,6 +184,7 @@ impl Chisel {
             level: (id("stone:level"), (id("stone:tab.hot"), Sides::all(18.0 * table.scale + spot("tab.hot").map_or(0.0, |s| s.out)))),
             signs: crate::sheet::marks().map(|m| id(&format!("mark:{}", m.0))).collect(),
             frames: ["stone:cool", "stone:hot", "stone:kept", "stone:down"].map(id),
+            states,
             scale: table.scale,
             room: spot("room"),
             hall: spot("hall"),
@@ -202,17 +223,20 @@ impl Chisel {
         let mut out = std::mem::take(list);
         let mut held = Held::default();
         let mut next = f64::INFINITY;
+        let mut first = true;
         for n in 0..cmds.len() {
-            match &cmds[n] {
-                Cmd::Nine { pic, at, tint, .. } if self.frames.contains(pic) => {
-                    let first = held.at.is_empty() && *pic == self.frames[0];
+            if let Cmd::Nine { pic, at, tint, .. } = &cmds[n]
+                && let Some(s) = self.states.get(pic)
+            {
+                held = match s {
                     // the paint lies over what was there before
-                    let painted = [self.frames[1], self.frames[3]].contains(pic);
-                    held = match painted {
-                        true => Held { at: *at, hot: tint[3] as f32 / 255.0, kept: held.at == *at && held.kept },
-                        false => Held { at: *at, hot: 0.0, kept: *pic == self.frames[2] },
-                    };
-                    if first {
+                    Mood::Painted => Held { at: *at, hot: tint[3] as f32 / 255.0, kept: held.at == *at && held.kept },
+                    s => Held { at: *at, hot: 0.0, kept: *s == Mood::Chosen },
+                };
+            }
+            match &cmds[n] {
+                Cmd::Nine { pic, at, .. } if self.frames.contains(pic) => {
+                    if std::mem::take(&mut first) && *pic == self.frames[0] {
                         self.wall(&mut out, &cmds[n..], *at, k, &loads);
                     }
                 }
