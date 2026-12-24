@@ -164,7 +164,7 @@ fn changes_by_hand() {
     run(&mut m, 20);
     m.step(&[(1, Order::Cheat(Trick::Switch(true)))]);
     let number = |typ: BuildingType| BuildingType::ALL.iter().position(|t| *t == typ).unwrap() as u16;
-    let mut near = |m: &mut Match, player: u8, kind: u16| {
+    let near = |m: &mut Match, player: u8, kind: u16| {
         let start = m.mixed().unwrap().s4.players[usize::from(player) - 1].start;
         let count = |m: &Match| m.samples()[usize::from(player) - 1][crate::chronicle::Number::Buildings as usize];
         let before = count(m);
@@ -188,7 +188,8 @@ fn changes_by_hand() {
     let tower = near(&mut m, 2, 46);
     run(&mut m, 60);
     let mixed = m.mixed().unwrap();
-    let node = |at: [u16; 2]| mixed.rest.grid.node(Pos::new(at[0].into(), at[1].into()));
+    let grid = mixed.rest.grid;
+    let node = |at: [u16; 2]| grid.node(Pos::new(at[0].into(), at[1].into()));
     let s2 = mixed.s2().unwrap();
     assert!(s2.building_at(node(hut)).is_some() && s2.building_at(node(guard)).is_some());
     let pairs = mixed.pairs().len();
