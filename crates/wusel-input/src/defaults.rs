@@ -269,8 +269,8 @@ const PAD: Table = &[
 
 /// Settlers III and IV have armies to lead, the others have not: these share buttons of
 /// a controller.
-const LEADS: [&str; 3] = ["match.next_group", "match.previous_group", "match.build_menu"];
-const LEADS_NOT: [&str; 2] = ["match.building_sites", "match.messages"];
+const LEADS: &[&str] = &["match.next_group", "match.previous_group", "match.build_menu"];
+const LEADS_NOT: &[&str] = &["match.building_sites", "match.messages"];
 
 /// All defaults of a profile. An action may appear more than once.
 pub fn table(p: Profile) -> Vec<(&'static str, Vec<Chord>)> {
