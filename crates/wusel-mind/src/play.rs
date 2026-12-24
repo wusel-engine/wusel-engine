@@ -208,4 +208,12 @@ impl Brain for Player {
         };
         bincode::serialize(&Memory { mind: self.mind.memory(), body }).unwrap_or_default()
     }
+
+    fn plans(&self, m: &Match) -> Vec<String> {
+        let mut lines = self.mind.plans(seconds(m));
+        if let Body::S2(b) = &self.body {
+            lines.extend(b.borrow().plans(m));
+        }
+        lines
+    }
 }

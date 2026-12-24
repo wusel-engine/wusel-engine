@@ -23,6 +23,8 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - run: .github/scripts/rules.sh check
+      # savegames and messages of the last release must stay readable
+      - run: .github/scripts/rules.sh kept
 
   linux:
     runs-on: ubuntu-latest

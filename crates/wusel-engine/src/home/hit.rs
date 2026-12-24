@@ -12,7 +12,7 @@ use wusel_match::Order;
 use wusel_match::signals::Signal;
 
 use crate::keys::{Keys, Rules};
-use crate::scene::Scene;
+use crate::scene::{self, Scene};
 use crate::scene::hand::Pressed;
 use crate::table::Play;
 
@@ -31,8 +31,12 @@ pub fn at_table(t: &mut Play, name: &str, (x, y): (f32, f32)) -> Result<()> {
     let held = || HELD.iter().filter(|h| c.mods.has(h.0)).map(|h| h.1);
     d.window(MOUSE, EventKind::Cursor { x, y, dx: 0.0, dy: 0.0 });
     held().for_each(|k| d.window(KEYBOARD, key(k, true)));
+    // (what a window gives the table first)
+    let ours = matches!(input, Input::Key(k) if t.cheat_key(k, k.us_char()));
+    let d = t.devices().context("nobody plays")?;
     for down in [true, false] {
         match input {
+            Input::Key(_) if ours => {}
             Input::Key(k) => d.window(KEYBOARD, key(k, down)),
             Input::Mouse(button) => d.window(MOUSE, EventKind::Button { button, down }),
             _ => bail!("neither a key nor a mouse button: {name}"),
@@ -51,8 +55,14 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
         click(sc, at, size);
         return Ok(());
     }
+    let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
+    if input == Input::Key(Key::F8) && sc.cheat_key(winit::keyboard::KeyCode::F8, held, false) {
+        return Ok(());
+    }
     let keys = Keys::new(Rules::now(true), &super::controls::read());
-    let actions = keys.pressed(&[input], c.mods, false);
+    // (a key also is what is written on it)
+    let written = if let Input::Key(k) = input { k.us_char().map(Input::Char) } else { None };
+    let actions = keys.pressed(&[Some(input), written].into_iter().flatten().collect::<Vec<_>>(), c.mods, false);
     println!("{name}: {actions:?}");
     for a in actions {
         if let Pressed::Event(e) = sc.act(&keys, a) {

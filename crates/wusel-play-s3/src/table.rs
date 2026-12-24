@@ -192,7 +192,8 @@ impl Table {
         let art = Art::open(folder).context("interface of Settlers III")?;
         let fonts = Fonts::built_in();
         let look = Arc::new(art.look(options.language, fonts.clone())?);
-        let shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
+        let mut shared = Shared::new(state, Setup { who, look3, tribes, format, options, look });
+        shared.keys.layout = shared.options.keys;
         let options = &shared.options;
         let bindings = shared.keys.bindings(options.pad, options.more_keys, false);
         let mut input = Input::new(Devices::simulated(), bindings, false);
@@ -247,8 +248,9 @@ impl Table {
         if old == *new {
             return;
         }
+        self.shared.keys.layout = new.keys;
         for (i, place) in self.places.iter_mut().enumerate() {
-            if (old.pad, old.more_keys) != (new.pad, new.more_keys) {
+            if (old.pad, old.more_keys, old.keys) != (new.pad, new.more_keys, new.keys) {
                 let bindings = self.shared.keys.bindings(new.pad, new.more_keys, place.alone);
                 self.input.player_mut(i).bindings = bindings;
             }
@@ -372,18 +374,25 @@ impl Table {
         std::mem::take(&mut self.input.devices)
     }
 
+    /// Everybody here sees the whole land without fog, whoever's pages they have. For the next
+    /// [`Self::set_seats`].
+    pub fn open_land(&mut self, on: bool) {
+        self.shared.open = on;
+    }
+
     /// Who sits here, up to 12. Those who stay keep their pages and views.
     pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) -> anyhow::Result<()> {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
-            let viewer = self.shared.viewer((&self.device, &self.queue), state, seat.player)?;
+            let sees = seat.player.filter(|_| !self.shared.open);
+            let viewer = self.shared.viewer((&self.device, &self.queue), state, sees)?;
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.me.seat.player == seat.player);
             let mut place = match same {
                 Some(place) => place,
                 None => Place::new(&self.shared, state, seat.clone(), viewer, i),
             };
-            place.me.seat = seat;
+            (place.me.seat, place.me.viewer) = (seat, viewer);
             self.places.push(place);
         }
         let seats = &mut self.input.seats;
@@ -588,6 +597,11 @@ impl Table {
     /// A text that stays until it is taken away: "Waiting for ...".
     pub fn banner(&mut self, text: Option<&str>) {
         self.banner = text.map(str::to_string);
+    }
+
+    /// Without the world: the match goes on, and only the interface is drawn.
+    pub fn blind(&mut self, on: bool) {
+        self.shared.blind = on;
     }
 
     /// No sounds while the window is in the background.
@@ -1186,7 +1200,7 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let mut pass = pass(&mut encoder, target, load);
-                for &i in &round {
+                for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
                 }
@@ -1220,7 +1234,9 @@ impl Table {
         // The signs of building sites are the scene's own.
         let own = (std::mem::take(&mut scene.marks.site_posts), std::mem::take(&mut scene.marks.site_signs));
         scene.marks = Marks { site_posts: own.0, site_signs: own.1, ..marks };
-        viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        if !self.shared.blind {
+            viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+        }
         viewer.shows = Some(i);
     }
 

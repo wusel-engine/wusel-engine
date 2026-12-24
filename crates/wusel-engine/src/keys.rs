@@ -1,16 +1,17 @@
 //! Which key, mouse button and controller button does what in a match of Settlers IV. The
-//! keys are those of the original, with some more for what it did not have; the player
-//! changes them on the page "Controls" (`home::controls`).
+//! keys are those of the original, with some more for what it did not have, or those that
+//! every game has ([`wusel_input::alike`]); the player changes them on the page "Controls"
+//! (`home::controls`).
 
 use crate::options;
 use crate::scene::hand::Mods;
 use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::alike::{self, Layout};
 use wusel_input::bindings::{Bindings, Slot};
 use wusel_input::chord::{Chord, Input};
 use wusel_input::controls::Controls;
 use wusel_input::defaults::{Game, PadStyle, Profile};
-use wusel_input::key::{self, Labels};
-use wusel_input::kind::PadKind;
+use wusel_input::key;
 
 /// Actions only this game has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +37,13 @@ pub enum Own {
     /// Back from there.
     NextPlace,
     Clock,
+    /// A minute of the match passes as fast as it can (alone).
+    SkipMinute,
     Players,
+    /// A page that lists players has room for eight: those before,
+    PlayersBack,
+    /// or the next ones.
+    PlayersNext,
     Settings,
     Manual,
     /// Building without materials, for whoever works on the engine.
@@ -45,7 +52,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 37] = [
+const OWN: [(Own, &str, &str, Use); 40] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -67,7 +74,10 @@ const OWN: [(Own, &str, &str, Use); 37] = [
     (Own::LastPlace, "s4_last_place", "Back to the last place", Use::Press),
     (Own::NextPlace, "s4_next_place", "Forward to the next place", Use::Press),
     (Own::Clock, "s4_clock", "Clock", Use::Press),
+    (Own::SkipMinute, "s4_skip_minute", "One minute ahead", Use::Press),
     (Own::Players, "s4_players", "Players", Use::Press),
+    (Own::PlayersBack, "s4_players_back", "Lists of players: back", Use::Press),
+    (Own::PlayersNext, "s4_players_next", "Lists of players: on", Use::Press),
     (Own::Settings, "s4_settings", "Settings", Use::Press),
     (Own::Manual, "s4_manual", "Manual", Use::Press),
     (Own::DebugBuild, "s4_debug_build", "Build without materials", Use::Press),
@@ -121,6 +131,11 @@ const TABLE: &[Line] = {
         (A(PointerLeft), "", "", "PadLeftStickLeft", ""),
         (A(PointerRight), "", "", "PadLeftStickRight", ""),
         (A(DragMap), "DragRight, DragMiddle", "", "", ""),
+        // (Escape opens the menu when there is nothing to step back from)
+        (A(Cancel), "", "", "", ""),
+        (A(BuildMenu), "", "", "", ""),
+        (A(NextGroup), "", "", "", ""),
+        (A(PreviousGroup), "", "", "", ""),
         (A(ZoomIn), "WheelUp, PageUp, NumpadSubtract", "", "PadRightBumper", ""),
         (A(ZoomOut), "WheelDown, PageDown, NumpadAdd", "", "PadLeftBumper", ""),
         (A(ZoomReset), "", "NumpadDivide", "", "PadRightStick"),
@@ -171,9 +186,12 @@ const TABLE: &[Line] = {
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
-        (A(QuickLoad), "F9", "", "", ""),
+        (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
+        (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
+        (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
+        (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
         (O(Own::Settings), "", "", "", ""),
         (O(Own::Manual), "F1", "", "", ""),
         (O(Own::DebugBuild), "", "", "", ""),
@@ -197,8 +215,12 @@ const TABLE: &[Line] = {
 pub struct Rules {
     /// Keys the original does not have.
     pub more: bool,
-    /// The letters W, A, S and D move the map instead of opening pages.
+    /// The keys that every game has.
+    pub same: bool,
+    /// The letters W, A, S and D move the map; with Shift they open their pages.
     pub wasd: bool,
+    /// The buttons of a controller are those for a strategy game, not those of a mouse.
+    pub strategy: bool,
     /// + and − are for the speed, not for the zoom.
     pub speed: bool,
     pub fullscreen: bool,
@@ -210,9 +232,12 @@ pub struct Rules {
 impl Rules {
     /// As the options say. `speed`: this match can go faster and slower.
     pub fn now(speed: bool) -> Self {
+        let Layout { same, wasd } = options::keys();
         Self {
             more: options::on("more_keys"),
-            wasd: options::on("wasd_scroll"),
+            same,
+            wasd,
+            strategy: options::on("pad_strategy"),
             speed: speed && options::on("game_speed"),
             fullscreen: options::on("fullscreen_key"),
             look: options::may_switch_pictures(),
@@ -226,11 +251,6 @@ impl Rules {
         use Action::*;
         use Row::{A, O};
         Some(match row {
-            A(ScrollUp) if self.wasd => "ArrowUp, KeyW",
-            A(ScrollDown) if self.wasd => "ArrowDown, KeyS",
-            A(ScrollLeft) if self.wasd => "ArrowLeft, KeyA",
-            A(ScrollRight) if self.wasd => "ArrowRight, KeyD",
-            O(Own::Page(0, 1) | Own::Page(1, 0..=2)) if self.wasd => "",
             A(ZoomIn) if self.speed => "WheelUp, PageUp",
             A(ZoomOut) if self.speed => "WheelDown, PageDown",
             A(Faster | Slower) if !self.speed => "",
@@ -239,6 +259,19 @@ impl Rules {
             O(Own::DebugBuild) if self.debug => "KeyB",
             _ => return None,
         })
+    }
+
+    /// It does nothing at the moment, so it needs no key.
+    fn off(self, id: &str) -> bool {
+        match id {
+            "global.fullscreen" => !self.fullscreen,
+            "global.screenshot" => !self.more,
+            "match.faster" | "match.slower" | "match.normal_speed" => !self.speed,
+            "match.switch_look" => !self.look,
+            "match.s4_settings" => !self.settings,
+            "match.s4_debug_build" => !self.debug,
+            _ => false,
+        }
     }
 }
 
@@ -295,21 +328,26 @@ impl Keys {
             let name = name.to_lowercase();
             actions.add(Context::Match, "s4-place", &format!("s4_place_{name}"), &format!("Build: {name}"), Use::Press)
         });
-        let profile = Profile { game: Game::S4, extras: rules.more, pad: PadStyle::Mouse, keyboard_alone: false };
-        let mut keys = Self { bindings: Bindings::new(profile, &actions), actions, rules, own, houses };
-        keys.bind();
-        let mut bindings = keys.bindings.as_defaults();
-        changes.apply(&mut bindings, &keys.actions);
+        let pad = if rules.strategy { PadStyle::Strategy } else { PadStyle::Mouse };
+        let profile = Profile { game: Game::S4, extras: rules.more, pad, keyboard_alone: false };
+        let keys = Self { bindings: Bindings::new(profile, &actions), actions, rules, own, houses };
+        let layout = Layout { same: rules.same, wasd: rules.wasd };
+        let bindings = alike::bindings(|more| keys.originals(more), rules.more, &keys.actions, layout, changes, &|i| {
+            rules.off(&i.id) || i.context == Context::Match && !keys.has(i.action)
+        });
         Self { bindings, ..keys }
     }
 
-    fn bind(&mut self) {
-        let all: Vec<Action> = self.actions.list().iter().filter(|i| i.context == Context::Match).map(|i| i.action).collect();
-        for action in all {
-            self.bindings.set(Context::Match, action, &[]);
+    /// The keys of the table above. `more`: also those the original does not have.
+    fn originals(&self, more: bool) -> Bindings {
+        let mut bindings = self.bindings.clone();
+        for i in self.actions.list().iter().filter(|i| i.context == Context::Match) {
+            // (controllers for strategy games have the same buttons in every game)
+            let buttons = alike::of(&i.id).filter(|_| self.rules.strategy && self.has(i.action));
+            bindings.set(Context::Match, i.action, &buttons.map_or_else(Vec::new, |f| f.buttons(PadStyle::Strategy)));
         }
         let read = |list: &str| if list.is_empty() { Vec::new() } else { Chord::parse_list(list).unwrap_or_default() };
-        let rules = self.rules;
+        let rules = Rules { more, ..self.rules };
         for &(row, keys, more, pad, more_pad) in TABLE {
             let action = match row {
                 Row::A(action) => action,
@@ -319,16 +357,23 @@ impl Keys {
             // (the key is taken)
             let more = if rules.debug && matches!(row, Row::O(Own::LastPlace)) { "" } else { more };
             let (more, more_pad) = if rules.more { (more, more_pad) } else { ("", "") };
-            let chords: Vec<Chord> = [keys, more, pad, more_pad].into_iter().flat_map(read).collect();
-            self.bindings.set(Context::Match, action, &chords);
+            let (pad, more_pad) = if rules.strategy { ("", "") } else { (pad, more_pad) };
+            let buttons = bindings.chords(Context::Match, action).to_vec();
+            let chords: Vec<Chord> = [keys, more, pad, more_pad].into_iter().flat_map(read).chain(buttons).collect();
+            bindings.set(Context::Match, action, &chords);
         }
         for n in 1..=9 {
-            self.bindings.set(Context::Match, Action::Group(n), &read(&format!("Digit{n}")));
-            self.bindings.set(Context::Match, Action::MakeGroup(n), &read(&format!("Ctrl+Digit{n}")));
+            bindings.set(Context::Match, Action::Group(n), &read(&format!("Digit{n}")));
+            bindings.set(Context::Match, Action::MakeGroup(n), &read(&format!("Ctrl+Digit{n}")));
         }
-        let full = if rules.fullscreen { "F11, PadView" } else { "" };
-        self.bindings.set(Context::Global, Action::Fullscreen, &read(full));
-        self.bindings.set(Context::Global, Action::Screenshot, &[]);
+        let full = match (rules.fullscreen, rules.strategy) {
+            (true, false) => "F11, PadView",
+            (true, true) => "F11",
+            (false, _) => "",
+        };
+        bindings.set(Context::Global, Action::Fullscreen, &read(full));
+        bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen" } else { "" }));
+        bindings
     }
 
     pub fn action(&self, own: Own) -> Action {
@@ -375,10 +420,10 @@ impl Keys {
 
     /// What a key does that is pressed (`again`: that is held).
     pub fn pressed(&self, inputs: &[Input], mods: key::Mods, again: bool) -> Vec<Action> {
-        let mut all = self.find(Context::Global, inputs, mods);
-        if all.is_empty() {
-            all = self.find(Context::Match, inputs, mods);
-        }
+        let (always, here) = (self.find(Context::Global, inputs, mods), self.find(Context::Match, inputs, mods));
+        // (Shift+F12 is not F12)
+        let held = |hits: &[(Action, Chord)]| hits.iter().map(|h| h.1.weight()).max().unwrap_or(0);
+        let mut all = if always.is_empty() || held(&here) > held(&always) { here } else { always };
         // (Ctrl+Q does not open the page of Q)
         let other = |c: Chord| [key::Mods::CTRL, key::Mods::ALT].iter().any(|m| mods.has(*m) && !c.mods.has(*m));
         all.retain(|&(a, c)| (self.loose(a) || !other(c)) && (!again || repeats(a)));
@@ -389,7 +434,7 @@ impl Keys {
     fn loose(&self, action: Action) -> bool {
         use Action::*;
         let own = |o| matches!(o, Own::Manual | Own::DebugBuild | Own::GroupZero | Own::MakeGroupZero | Own::AddGroup(_));
-        matches!(action, Group(_) | MakeGroup(_) | GameMenu | Fullscreen | QuickSave | QuickLoad | Chat | Pause)
+        matches!(action, Group(_) | MakeGroup(_) | GameMenu | Cancel | Fullscreen | QuickSave | QuickLoad | Chat | Pause)
             || repeats(action)
             || self.hand(action).is_some()
             || self.own(action).is_some_and(own)
@@ -449,17 +494,12 @@ impl Keys {
     pub fn wheel(&self, dir: wusel_input::chord::Dir, mods: key::Mods) -> Vec<Action> {
         self.find(Context::Match, &[Input::Wheel(dir)], mods).into_iter().map(|h| h.0).collect()
     }
-
-    /// The key for something, as it is written on a keyboard; nothing if it has none.
-    pub fn shown(&self, context: Context, action: Action) -> Option<String> {
-        Some(self.bindings.hint(context, action, Slot::KeysAndMouse)?.label(&Labels::default(), PadKind::Xbox))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_input::key::Key;
+    use wusel_input::key::{Key, Labels};
 
     const NONE: key::Mods = key::Mods::NONE;
     const SHIFT: key::Mods = key::Mods::SHIFT;
@@ -476,8 +516,10 @@ mod tests {
             look: on(n, 4),
             settings: on(n, 5),
             debug: on(n, 6),
+            same: on(n, 7),
+            strategy: on(n, 8),
         };
-        (0..128).map(rules).collect()
+        (0..512).map(rules).collect()
     }
 
     fn keys(rules: Rules) -> Keys {
@@ -531,7 +573,9 @@ mod tests {
             (Key::KeyQ, ALT, nothing),
             (Key::KeyS, CTRL, a(A::QuickSave)),
             (Key::F5, NONE, a(A::QuickSave)),
-            (Key::F9, NONE, a(A::QuickLoad)),
+            (Key::F9, NONE, o(Own::SkipMinute)),
+            (Key::KeyL, CTRL, a(A::QuickLoad)),
+            (Key::KeyL, NONE, nothing),
             (Key::F1, NONE, o(Own::Manual)),
             (Key::F6, NONE, o(Own::Players)),
             (Key::F7, NONE, o(Own::Clock)),
@@ -550,6 +594,7 @@ mod tests {
             (Key::Escape, NONE, a(A::GameMenu)),
             (Key::PageUp, NONE, a(A::ZoomIn)),
             (Key::PageDown, ALT, a(A::ZoomOut)),
+            (Key::PageDown, SHIFT, a(A::ZoomOut)),
             (Key::ArrowUp, NONE, a(A::ScrollUp)),
             (Key::Digit5, NONE, a(A::Group(5))),
             (Key::Digit5, ALT, a(A::Group(5))),
@@ -589,15 +634,65 @@ mod tests {
             (Key::KeyW, NONE, a(A::ScrollUp)),
             (Key::KeyA, NONE, a(A::ScrollLeft)),
             (Key::KeyS, CTRL, a(A::QuickSave)),
-            (Key::KeyD, SHIFT, a(A::ScrollRight)),
+            (Key::KeyD, SHIFT, page(1, 2)),
             (Key::KeyE, NONE, page(0, 2)),
         ]);
+        check(Rules { more: true, ..vanilla }, &[(Key::PageDown, SHIFT, o(Own::PlayersNext)), (Key::PageUp, NONE, a(A::ZoomIn))]);
         // the characters + and -, wherever they are
         assert_eq!(keys(more).pressed(&[Input::Key(Key::BracketRight), Input::Char('+')], NONE, true), [A::Faster]);
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::BracketRight), Input::Char('+')], NONE, false), []);
         // held keys go on where that makes sense
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::ArrowUp)], NONE, true), [A::ScrollUp]);
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::KeyG)], NONE, true), []);
+    }
+
+    /// With the keys that every game has.
+    #[test]
+    fn the_same_as_everywhere() {
+        use Action as A;
+        let rules = Rules { more: true, same: true, speed: true, fullscreen: true, look: true, settings: true, ..Rules::default() };
+        let k = keys(rules);
+        let o = |own| k.action(own);
+        for (key, mods, action) in [
+            (Key::F7, NONE, A::SwitchLook),
+            (Key::F7, SHIFT, o(Own::Clock)),
+            (Key::F10, NONE, A::GameMenu),
+            (Key::Escape, NONE, A::Cancel),
+            (Key::KeyP, NONE, A::Pause),
+            (Key::Tab, NONE, A::NextOfKind),
+            (Key::Tab, SHIFT, A::PreviousOfKind),
+            (Key::KeyL, NONE, A::LastMessage),
+            // the original's own keys go on working
+            (Key::Space, NONE, A::LastMessage),
+            (Key::KeyZ, NONE, o(Own::Page(2, 0))),
+            (Key::KeyI, NONE, o(Own::Page(2, 0))),
+            (Key::KeyW, NONE, o(Own::Page(0, 1))),
+            (Key::Enter, ALT, A::Fullscreen),
+            (Key::F12, NONE, A::Screenshot),
+            (Key::F12, SHIFT, o(Own::Settings)),
+        ] {
+            let labels = Labels::default();
+            let inputs = [Some(Input::Key(key)), labels.char_of(key).map(Input::Char)];
+            assert_eq!(k.pressed(&inputs.into_iter().flatten().collect::<Vec<_>>(), mods, false), [action], "{key:?} {mods:?}");
+        }
+        // without the original's many keys only what it has a key for
+        let few = keys(Rules { more: false, ..rules });
+        assert_eq!(few.pressed(&[Input::Key(Key::Tab)], NONE, false), []);
+        assert_eq!(few.pressed(&[Input::Key(Key::Escape)], NONE, false), [A::GameMenu]);
+        assert_eq!(few.pressed(&[Input::Key(Key::F10)], NONE, false), [A::GameMenu]);
+    }
+
+    /// Whatever the options say, nothing that has a key or a button loses all of them.
+    #[test]
+    fn everything_keeps_a_key() {
+        for rules in all_rules().into_iter().filter(|r| r.same || r.wasd || r.strategy) {
+            let (now, before) = (keys(rules), keys(Rules { same: false, wasd: false, ..rules }));
+            for i in now.actions.list().iter().filter(|i| i.context == Context::Match && now.has(i.action) && !rules.off(&i.id)) {
+                let a = i.action;
+                let n = |k: &Keys| k.bindings.chords(Context::Match, a).len();
+                assert!(n(&now) > 0 || n(&before) == 0, "{a:?} {rules:?}");
+            }
+        }
     }
 
     #[test]

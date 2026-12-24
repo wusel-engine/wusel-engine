@@ -31,11 +31,12 @@ fn outcome(look: &Look, end: &End) -> String {
 }
 
 /// Player, score and so on, for the columns `from..to` of the nine.
-fn table(look: &Look, end: &End, from: usize, to: usize) -> Table {
+/// The colours of the players are at least as light as `light`.
+fn table(look: &Look, end: &End, (from, to): (usize, usize), light: f32) -> Table {
     let numbers = (from..to).map(|n| 195 + n as u16);
     let rows = end.rows.iter().map(|r| {
         let values = r.values[from..to].iter().map(u32::to_string);
-        (super::system::readable(r.color), [r.name.clone()].into_iter().chain(values).collect())
+        (super::system::lighter(r.color, light), [r.name.clone()].into_iter().chain(values).collect())
     });
     Table {
         head: [193].into_iter().chain(numbers).map(|n| look.texts.menu(n).to_string()).collect(),
@@ -56,7 +57,8 @@ pub fn placed(look: &Look, end: &End, view: (i32, i32), first: usize) -> Option<
     let at = |r: Rect| r.moved(area.x, area.y);
     let (page, pages) = (first.min(end.rows.len().saturating_sub(1)) / LINES, end.rows.len().div_ceil(LINES));
     let part = End { outcome: end.outcome, rows: end.rows.iter().skip(page * LINES).take(LINES).cloned().collect() };
-    let mut t = table(look, &part, 0, 9);
+    // (the stone is lighter than the cloth of the windows)
+    let mut t = table(look, &part, (0, 9), 0.4);
     t.columns = COLUMNS.iter().map(|x| x - PLACE.x).collect();
     t.head_height = 20;
     t.row_height = 24;
@@ -89,7 +91,7 @@ pub fn sheet(cx: &Ctx) -> Sheet {
     for (from, to) in [(0, 5), (5, 9)] {
         for block in &blocks {
             let part = End { outcome: end.outcome, rows: block.clone() };
-            let mut t = table(cx.look, &part, from, to);
+            let mut t = table(cx.look, &part, (from, to), 0.22);
             let (first, each) = (SMALL.px(105), SMALL.px(51));
             t.columns = (0..=(to - from) as i32).map(|n| first + each * n).collect();
             t.head_height = SMALL.px(20);

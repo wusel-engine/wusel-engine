@@ -30,6 +30,7 @@ game from the player's own installation.
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Every rules crate and `wusel-match` has its own `save_layout.rs` |
 | `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |
 | `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
+| `crates/wusel-files` | Writes files so that everybody finds either the old or the new one, also with several threads and programs at once. Use it for all that is written more than once (settings, progress, savegames, caches) |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
@@ -72,6 +73,11 @@ with an installation they run too (`WUSEL_DATA=<game folder>`).
 without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
+`--no-world` leaves out the land and everybody on it, on the screen too: for
+computers with a weak graphics card and to try the interface. The option
+`debug_view` puts a page over a match (ticks, times, pictures, memory, seed and
+checksum, what is under the pointer; Ctrl+F3 hides it; its first line or Shift+F3
+shows the other players without fog, with what a computer player plans: `Brain::plans`).
 `--repeat 2x3` plays the map that often side by side with somebody on every
 place (`2x3m`: every other copy mirrored); `wusel_match::repeat` makes such
 land for all games, and `wusel_map::memory` says how much memory it takes: a
@@ -154,6 +160,23 @@ presets. A key that has to change moves into `Opt::old`, a former word into
 A number of a building or unit (costs, health, times) is not an option:
 those are `wusel-stats`, and a preset holds the changed ones too.
 
+## Keys and buttons
+
+What more than one game can do has one key, one mouse button and one controller
+button for all of them. `crates/wusel-input/src/alike.rs` has the table; the option
+`keys` decides whether it counts (Vanilla: every game has the keys of its original).
+
+- A new action that several games have, or that needs a key which the table uses
+  already: a line there. A key only one game has stays in that game's own table
+  (`keys.rs` of `wusel-play-s2`, `-s3`, `-wl` and of the client for Settlers IV).
+- Its name in every language: `crates/wusel-input/i18n/*.ftl`.
+- Texts never name a fixed key. The menu fills in the one that is set
+  (`home/controls.rs`, `labels`).
+- What somebody has set themselves always wins, and a key for a single game wins
+  over the one for all games.
+
+The tests of these crates find two things on one key and actions that lost theirs.
+
 ## Numbers people can change
 
 A preset can change the numbers of buildings, units and spells. Each game's
@@ -223,6 +246,17 @@ Messages may grow without a new protocol:
 (`tests/messages.txt`) and says what is allowed; `WUSEL_WRITE_LAYOUT=1` adds the
 new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
 are still understood. Keep that as old as you can.
+
+What the newest release has written stays readable: `rules.sh kept` fails, in
+every branch and before every release, if a file in a `layouts/` folder is not
+what it is in that release, or if a line of `tests/messages.txt` is gone. So as
+soon as a release is out, a change to a stored state needs the next format
+number, also in branches that began before it.
+
+A service that brings strangers together compares one word for what a match is
+played by, a *stamp* (`wusel_net::release::stamp`: rules and `OLDEST`), and knows
+all those of a release (`stamps`, or `rules.sh stamps` when it is published).
+`Link::plays` tells it which games are in the match a host arranges.
 
 ## Any number of players
 
@@ -386,7 +420,8 @@ patch or a distribution package:
   whom"). The engine fetches it from the project's releases, puts it beside
   itself with a folder of its own (`releases.rs`) and starts it. Where a launcher
   installs the game it only says in words which release is needed, unless the
-  platform can do it: `Platform::release_way` and `start_release`. The other
+  platform can do it: `Platform::release_way` and `start_release`, or knows
+  better words (`release_advice`). The other
   release is started with `--invite <address or code>` or `--replay <file>`, and
   `WUSEL_HOME` is the folder it may write to;
 - a service that lists rooms fills `RoomEntry::release`
@@ -407,7 +442,8 @@ spectators, and crash reports to Warpzone's feedback API. The Warpzone SDK
 crates come from github.com/warpzone-gg/warpzone at the tag pinned in
 `warpzone/Cargo.toml`; libwarpzone and `wz` of the same release are fetched
 by the release workflow. Its game id is `wusel-engine`, the descriptor
-`packaging/warpzone/wusel-engine.toml`; its texts are in `warpzone/i18n/`.
+`packaging/warpzone/wusel-engine.toml`; Warpzone's *rules numbers* are the
+stamps ("Who can play with whom"), all in `warpzone/src/release.rs`; its texts are in `warpzone/i18n/`.
 Keep engine features out of it: the layer only connects the engine to
 Warpzone, through the same seams any other launcher would use.
 

@@ -157,8 +157,6 @@ pub struct Beside {
     pub pointed: bool,
     /// Mouse buttons held: the pointer stays where it is.
     held: u32,
-    /// Milliseconds of the match that are to pass as fast as possible.
-    pub skip: f32,
 }
 
 impl Beside {
@@ -166,7 +164,7 @@ impl Beside {
     fn of(gpu: &crate::gpu::Gpu, format: wgpu::TextureFormat, scene: &mut Scene, seats: Vec<Seat>, first: bool, owned: Option<bool>) -> Result<Self> {
         let memory = scene.session.take_desk().memory;
         let play = Play::beside(gpu, format, &scene.session, scene.texture_set, &scene.flow.info.title, seats)?;
-        let mut beside = Self { play, first, primary: scene.uid, owned, pointed: owned == Some(true), held: 0, skip: 0.0 };
+        let mut beside = Self { play, first, primary: scene.uid, owned, pointed: owned == Some(true), held: 0 };
         beside.with(scene, |play, _| play.recall(&memory));
         Ok(beside)
     }
@@ -327,7 +325,7 @@ impl Screen {
     }
 
     pub fn advance(&mut self, ms: f32) {
-        advance(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
+        pass(&mut self.scene, &mut self.views, self.beside.as_mut(), ms);
     }
 
     /// The table's part of a frame, see [`Beside::frame`].
@@ -363,6 +361,20 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
         desk.memory = b.play.memory();
     }
     desk
+}
+
+/// The time of a frame passes, and of what somebody skips (alone) as much as fits into the frame.
+pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
+    advance(primary, views, beside.as_deref_mut(), ms);
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
+    let tick = primary.session.running().tick_ms() as f32;
+    if primary.paused() || primary.frozen {
+        primary.skip = 0.0;
+    }
+    while primary.skip > 0.0 && !primary.hold && std::time::Instant::now() < until {
+        primary.skip -= tick * f32::from(primary.game_speed());
+        advance(primary, views, beside.as_deref_mut(), tick);
+    }
 }
 
 /// Advance the game, following it tick by tick in every view.

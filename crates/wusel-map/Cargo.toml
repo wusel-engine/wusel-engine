@@ -6,6 +6,7 @@ license.workspace = true
 description = "The map editor's document, tools, checks and files, without a window"
 
 [dependencies]
+wusel-files = { path = "../wusel-files" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-lzhl = { path = "../wusel-lzhl" }
 wusel-players = { path = "../wusel-players" }

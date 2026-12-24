@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Our own figures among the people of Settlers IV.
+//! Our own figures among the people of Settlers IV, and of Settlers III.
 
 use super::pictures::{Picture, own_figure};
 use crate::equals::{Tribe, people_s4};
@@ -33,7 +33,11 @@ pub struct Figure {
 
 impl Figure {
     pub fn of(job: Job, tribe: Tribe) -> Option<Self> {
-        let is_it = |p: &&Person| p.job == job && p.tribe == people_s4(tribe);
+        Self::among(people_s4(tribe), job)
+    }
+
+    pub fn among(people: people::Tribe, job: Job) -> Option<Self> {
+        let is_it = |p: &&Person| p.job == job && p.tribe == people;
         let (number, person) = (0..).zip(people::all()).find(|(_, p)| is_it(p))?;
         Some(Self { number, person })
     }

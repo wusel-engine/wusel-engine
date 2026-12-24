@@ -27,6 +27,8 @@ pub struct Screen {
     people: Vec<Seat>,
     /// The tick whose news were shown last.
     seen: u32,
+    /// Somebody looks at another player ([`Table::watch`]).
+    open: bool,
     /// Only when there is a window.
     speaker: Option<Speaker>,
     /// Seconds until the volumes of the settings are looked at again.
@@ -82,7 +84,7 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), speaker: None, levels_in: 0.0, left: false })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), open: false, speaker: None, levels_in: 0.0, left: false })
     }
 
     /// The volumes of the settings, for the speaker.
@@ -115,6 +117,7 @@ impl Screen {
             }
             wl::Out::Pause(on) => Out::Pause(on),
             wl::Out::Speed(speed) => Out::Speed(speed),
+            wl::Out::SkipMinute => Out::Skip(60_000.0),
             wl::Out::Save => Out::Save(String::new()),
             wl::Out::Load => {
                 let newest = savegame::list_matches().into_iter().find(|(_, head, _)| head.has(GameId::Wl));
@@ -239,9 +242,11 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>) {
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
         let (Some(state), Some(one)) = (m.wl(), self.people.first_mut()) else { return };
         one.player = player;
+        self.open = open;
+        self.table.open_land(open);
         self.table.set_seats(state, vec![wl::Seat { player, name: one.name.clone() }]);
     }
 
@@ -255,7 +260,8 @@ impl Table for Screen {
 
     fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out> {
         let Some(state) = m.wl() else { return Vec::new() };
-        for r in m.refused(self.seen) {
+        // (whoever looks at another player gave none of these orders)
+        for r in m.refused(self.seen).filter(|_| !self.open) {
             self.table.refused(r.player, &tr!("order-refused"));
         }
         self.table.client().diary = m.diary().clone();
@@ -320,6 +326,10 @@ impl Table for Screen {
         self.table.banner(text);
     }
 
+    fn blind(&mut self, on: bool) {
+        self.table.blind(on);
+    }
+
     fn mute(&mut self, on: bool) {
         if let Some(speaker) = &mut self.speaker {
             speaker.mute(on);
@@ -378,11 +388,8 @@ pub(crate) fn kept() -> BTreeMap<String, String> {
 fn keep(name: String, text: String) -> Result<()> {
     let mut all = kept();
     all.insert(name, text);
-    let folder = crate::platform::get().save_dir();
-    std::fs::create_dir_all(&folder)?;
-    let (new, path) = (folder.join(format!("{KEPT}.new")), folder.join(KEPT));
-    std::fs::write(&new, serde_json::to_string_pretty(&all)?)?;
-    Ok(std::fs::rename(new, path)?)
+    let path = crate::platform::get().save_dir().join(KEPT);
+    Ok(wusel_files::replace(&path, serde_json::to_string_pretty(&all)?.as_bytes())?)
 }
 
 /// Whose pictures a tribe has, by its name in the data.
@@ -411,6 +418,7 @@ fn options() -> wl::Options {
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },

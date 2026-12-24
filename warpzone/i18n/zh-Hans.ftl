@@ -3,6 +3,7 @@ menu-warp = Warp
 menu-warp-tip = Warp：从上次中断的地方继续
 menu-downloading-save = 正在下载存档…
 menu-sync-off = Warpzone 同步已关闭
+release-launcher = 请在 Warpzone 启动器中加入：它会下载并启动这个版本。
 friends-now = 你和 { $name } 现在是好友了
 friends-request-sent = 已向 { $name } 发送好友请求
 friends-accepted = 已接受请求

@@ -16,7 +16,7 @@
 //! - the key that shows other pictures for now ([`switch_pictures`]).
 
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
 use wusel_options::{Amount, Difference, Unit};
 pub use wusel_options::{
@@ -219,6 +219,18 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+static NO_WORLD: AtomicBool = AtomicBool::new(false);
+
+/// The program was started with `--no-world`.
+pub fn start_without_world() {
+    NO_WORLD.store(true, Ordering::Relaxed);
+}
+
+/// In a match only the interface is drawn, not the land and what is on it.
+pub fn hides_world() -> bool {
+    NO_WORLD.load(Ordering::Relaxed) || on("no_world")
+}
+
 /// Choose the active preset (kept in settings.cfg).
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
@@ -383,6 +395,12 @@ pub fn may_switch_pictures() -> bool {
 /// The settings can be opened during a match, with a key and a button.
 pub fn may_open_settings() -> bool {
     players_own("match_settings")
+}
+
+/// Which keys a match begins with: those of each original, or the same in every game.
+/// (They stay in a campaign, whose missions may have a preset of their own.)
+pub fn keys() -> wusel_input::alike::Layout {
+    wusel_input::alike::Layout { same: players_own("keys"), wasd: players_own("wasd_scroll") }
 }
 
 /// Whoever plays with fingers has buttons for what is a key elsewhere.

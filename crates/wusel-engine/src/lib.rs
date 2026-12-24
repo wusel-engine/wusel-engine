@@ -14,10 +14,13 @@ mod worn;
 mod guise;
 pub mod audio;
 pub mod campaign;
+pub mod cheats;
 pub mod computers;
 pub mod crash;
 pub mod critters;
 pub mod cursor;
+mod debug_view;
+pub mod look;
 pub mod game_flow;
 pub mod hd;
 pub mod end_table;
@@ -176,6 +179,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--load" => load = Some(PathBuf::from(it.next().context("--load FILE")?)),
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
+            "--no-world" => options::start_without_world(),
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
@@ -723,7 +727,9 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     };
     let me = setup.players().first().copied().unwrap_or(1);
     setup.options = options::rules(&[game]);
-    let game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
+    invite_computers(&mut setup);
+    let mut game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
+    seat_computers(&mut game);
     Ok(Some((session::Session::local(game, me), 0)))
 }
 
@@ -827,6 +833,25 @@ pub fn seat_computers(m: &mut wusel_match::Match) {
     }
 }
 
+/// The same on the free places of a match that has not begun: nobody begins on a place that stays
+/// free.
+fn invite_computers(setup: &mut wusel_match::setup::Setup) {
+    use wusel_match::ai::Computer;
+    for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
+        let parts: Vec<&str> = seat.trim().split(':').collect();
+        let number = |at: usize| parts.get(at).and_then(|n| n.parse::<u8>().ok());
+        let (Some(player), Some(level)) = (number(0), number(parts.len() - 1)) else { continue };
+        let ai = match parts.len() {
+            2 => setup.usual_computer(player).map(|c| c.ai),
+            3 => Some(parts[1].to_owned()),
+            _ => None,
+        };
+        if let Some(ai) = ai.filter(|_| !setup.taken(player)) {
+            setup.set_computer(player, Some(Computer::new(&ai, level)));
+        }
+    }
+}
+
 /// Buildings offered by the debug build key.
 const DEBUG_BUILDINGS: &[&str] = &[
     "BUILDING_WOODCUTTERHUT",
@@ -892,6 +917,7 @@ pub struct Running {
     pub(crate) known: hands::Known,
     /// The part of a wheel's step that is left over.
     pub(crate) turned: f32,
+    pub(crate) debug: debug_view::DebugView,
     /// In-game cursors.
     pub cursors: cursor::Cursors,
     /// Shown instead of the menu when the game data is missing.
@@ -1094,6 +1120,7 @@ impl App {
             begun: Vec::new(),
             known: Default::default(),
             turned: 0.0,
+            debug: Default::default(),
             cursors: Default::default(),
             notice,
             touch,
@@ -1542,16 +1569,7 @@ impl Running {
 fn advance_scene(r: &mut Running, ms: f32) {
     check_views(r);
     let Some(sc) = r.scene.as_mut() else { return };
-    split::advance(sc, &mut r.views, r.beside.as_mut(), ms);
-    // time that somebody skips (alone): as much as fits into a frame
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
-    let tick = sc.session.running().tick_ms() as f32;
-    while let Some(b) = r.beside.as_mut().filter(|b| b.skip > 0.0 && !sc.paused())
-        && std::time::Instant::now() < until
-    {
-        b.skip -= tick;
-        split::advance(sc, &mut r.views, Some(b), tick);
-    }
+    split::pass(sc, &mut r.views, r.beside.as_mut(), ms);
 }
 
 impl ApplicationHandler for App {
@@ -1779,6 +1797,17 @@ impl ApplicationHandler for App {
                 _ => {}
             }
         }
+        if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r)
+            && let Some(press) = r.debug.event(&event)
+        {
+            match press {
+                debug_view::Press::Look { back } => look_further(r, back),
+                debug_view::Press::Own => look_at(r, None),
+                debug_view::Press::Done => {}
+            }
+            r.window.request_redraw();
+            return;
+        }
         if r.video.is_some() {
             video_event(r, el, event);
             return;
@@ -1934,6 +1963,10 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 // the save page's name field has the keyboard
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    if !sc.wants_text() && sc.cheat_key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
+                        r.window.request_redraw();
+                        return;
+                    }
                     if let Some(ev) = sc.ui.edit_key(code) {
                         ui_event(r, ev);
                         return;
@@ -2024,9 +2057,12 @@ impl ApplicationHandler for App {
                 if r.scene.is_none() {
                     return;
                 }
-                draw_match(r, &frame.texture.create_view(&Default::default()));
+                let view = frame.texture.create_view(&Default::default());
+                draw_match(r, &view);
+                draw_debug(r, &view);
                 show(r, frame);
                 r.fps.frame(interval, now.elapsed(), sim);
+                r.debug.frame(interval, now.elapsed());
                 r.window.request_redraw();
             }
             _ => {}
@@ -2053,6 +2089,56 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     } else {
         sc.render(&r.gpu, view, w, h);
     }
+}
+
+/// For pictures without a window: whom the debug view looks at.
+fn looked_at() -> Option<u8> {
+    std::env::var("WUSEL_LOOK").ok()?.parse().ok()
+}
+
+/// Whom the people at this screen look at with the debug view.
+fn looks(r: &Running) -> debug_view::Looks {
+    match (&r.table, &r.scene) {
+        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay() },
+        (_, Some(sc)) => debug_view::Looks { may: sc.may_look() && !r.is_split(), at: sc.looks_at(), plays: !sc.session.is_replay() },
+        _ => debug_view::Looks::default(),
+    }
+}
+
+fn look_at(r: &mut Running, player: Option<u8>) {
+    if let Some(t) = &mut r.table {
+        t.look_at(player);
+    } else if let Some(sc) = &mut r.scene {
+        r.building = None;
+        sc.look_at(player);
+    }
+}
+
+/// At the next player, or the one before; after the last one it is the own view again.
+fn look_further(r: &mut Running, back: bool) {
+    let looks = looks(r);
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    if let Some(next) = session.filter(|_| looks.may).map(|s| look::next(s, looks.at, back)) {
+        look_at(r, next);
+    }
+}
+
+/// The page for whoever looks for a fault, over the match.
+fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
+    let (size, looks) = ((r.config.width, r.config.height), looks(r));
+    if looks.plays && looks.at.is_some() && !options::on("debug_view") {
+        look_at(r, None);
+    }
+    let (session, under) = if let Some(t) = &r.table {
+        let games = t.session.running().games();
+        let at = t.node_at(0, r.mouse.0 as f32, r.mouse.1 as f32);
+        (&t.session, games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at }))
+    } else if let Some(sc) = &r.scene {
+        (&sc.session, debug_view::Under::of_scene(sc, r.cursor))
+    } else {
+        return;
+    };
+    r.debug.draw(&r.gpu, r.format, view, size, session, under, looks);
 }
 
 /// A match could not begin: the menu says why.
@@ -2135,9 +2221,12 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             }
             home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
-            t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
+            let view = frame.texture.create_view(&Default::default());
+            t.render(&r.gpu, &view, size);
+            draw_debug(r, &view);
             show(r, frame);
             r.fps.frame(interval, now.elapsed(), sim);
+            r.debug.frame(interval, now.elapsed());
             r.window.request_redraw();
         }
         _ => r.window.request_redraw(),
@@ -2246,8 +2335,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Skip(ms) => {
             if alone {
-                sc.net.local_paused = false;
-                b.skip += ms;
+                sc.skip_ahead(ms);
             }
             return;
         }
@@ -2257,15 +2345,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Save(name) => save_as(r, &name),
         table::Out::Load(path) => return load_into(r, &path),
-        table::Out::Screenshot => {
-            let size = (r.config.width, r.config.height);
-            let path = paths::screenshot();
-            let views = &mut r.views;
-            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| split::render(&r.gpu, view, w, h, sc, views, Some(b))).map_or_else(
-                |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
-                |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
-            )
-        }
+        table::Out::Screenshot => screenshot(r),
         table::Out::Fullscreen => return toggle_fullscreen(r),
         table::Out::Pointer { x, y } => {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
@@ -2287,6 +2367,18 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
     }
+}
+
+/// Keeps what the window shows of a match with a scene as a file, and says where.
+fn screenshot(r: &mut Running) -> String {
+    let Some(sc) = r.scene.as_mut() else { return String::new() };
+    let size = (r.config.width, r.config.height);
+    let path = paths::screenshot();
+    let (gpu, views, beside) = (&r.gpu, &mut r.views, &mut r.beside);
+    shot::render_to_png(gpu, r.format, size, &path, |view, w, h| split::render(gpu, view, w, h, sc, views, beside.as_mut())).map_or_else(
+        |e| tr!("screenshot-failed", error = format!("{e:#}").as_str()),
+        |()| tr!("screenshot-saved", file = path.display().to_string().as_str()),
+    )
 }
 
 /// Draw a picture again until all HD graphics in it are there; after 20 seconds, or
@@ -2507,13 +2599,25 @@ pub fn run() -> Result<()> {
         if table::wanted(&session, &seats) {
             let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), seats)?;
             t.patient();
+            let mut debug = debug_view::DebugView::for_picture();
             t.run_ticks(args.ticks);
+            if let Some(player) = looked_at() {
+                t.look_at(Some(player));
+                t.follow_view(&gpu);
+            }
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
             t.frame(0.0, args.size);
-            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
+                t.render(&gpu, view, (w, h));
+                let games = t.session.running().games();
+                let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
+                let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
+                debug.draw(&gpu, format, view, (w, h), &t.session, under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true });
+            });
         }
+        let mut debug = debug_view::DebugView::for_picture();
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
         scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
         if args.wander {
@@ -2562,6 +2666,9 @@ pub fn run() -> Result<()> {
         // messages that come on the way open their window at the right place
         scene.ui.screen = args.size;
         scene.run_ticks(args.ticks);
+        if let Some(player) = looked_at() {
+            scene.look_at(Some(player));
+        }
         if let Ok(spec) = std::env::var("WUSEL_DEBUG_FOLLOW") {
             // "<good id>,<frames>": wait for a carrier carrying that good to
             // walk, then write <shot>_NNN.png at 60 fps around him (checks
@@ -2856,6 +2963,9 @@ pub fn run() -> Result<()> {
                 scene.render(&gpu, view, w, h);
                 scene.loading()
             });
+            let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true };
+            debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
             if options::on("own_pointer") {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
@@ -3120,6 +3230,14 @@ fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
         sc.session.leave_ranked();
+    }
+    // (won with cheats: the mission is done, but its time counts for nothing)
+    if let (Some((mission, written @ false)), Some(sc), Some(res)) = (&mut r.mission, &r.scene, &result)
+        && res.won
+        && sc.session.running().cheats().used()
+    {
+        *written = true;
+        home::won(mission, None);
     }
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
     let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
