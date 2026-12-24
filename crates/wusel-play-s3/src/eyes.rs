@@ -469,6 +469,7 @@ impl Eyes {
             let at = names::point(e.at);
             let what = match e.what {
                 Effect::Dust => EffectInfo::Collapse,
+                Effect::Puff => EffectInfo::Smoke { fire: false },
                 Effect::Ghost => EffectInfo::Ghost,
                 // It belongs to the pictures of the building.
                 Effect::Smoke | Effect::SmokeWithFire => continue,
@@ -562,7 +563,7 @@ impl Eyes {
                     x: p.x,
                     y: p.y,
                     kind: names::settler(site.kind),
-                    people: names::people(b.people),
+                    people: names::whose_settler(site.kind, b.people),
                     player: b.player,
                     direction: names::direction(site.dir),
                     progress: site.progress as f32 / 1000.0,
@@ -652,7 +653,8 @@ impl Eyes {
             if self.among && state.is_guest(m.player) {
                 continue;
             }
-            let people = state.players.get(m.player as usize).map_or(shown::People::Roman, |p| names::people(p.people));
+            let people = state.players.get(m.player as usize);
+            let people = people.map_or(shown::People::Roman, |p| names::whose_settler(m.kind, p.people));
             let selected = selection.has_movable(m.id);
             if m.kind.is_ship() {
                 scene.ships.push(ship(state, m, people, selected, now));
@@ -730,7 +732,7 @@ fn covers(outer: &Visible, inner: &Visible) -> bool {
 /// A building as far as it does not move.
 fn still(state: &State, b: &Building) -> BuildingView {
     let at = names::point(b.pos);
-    let mut view = BuildingView::new(b.id.0, at.x, at.y, names::building(b.kind), names::people(b.people), b.player);
+    let mut view = BuildingView::new(b.id.0, at.x, at.y, names::building(b.kind), names::whose(b.kind, b.people), b.player);
     view.progress = b.progress(state.numbers()) as f32 / 1000.0;
     view.working = b.busy;
     view.flag = b.is_occupied();
@@ -808,7 +810,8 @@ fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
         NatureKind::StoneRest => NatureInfo::Stone { left: 0 },
         NatureKind::Corn => crop(Crop::Corn),
         NatureKind::Wine => crop(Crop::Wine),
-        NatureKind::Rice => crop(Crop::Rice),
+        // On the fields of a guest they are what it grows.
+        NatureKind::Rice | NatureKind::Agave | NatureKind::Sunflower => crop(Crop::Rice),
         NatureKind::Hive => {
             let fill = match n.stage {
                 Stage::Empty | Stage::Dead => 0,

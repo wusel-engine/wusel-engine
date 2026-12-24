@@ -272,8 +272,18 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     if o.light.y < 0.0 {
         return nothing();
     }
-    // Where the original's rounding puts them; `back` ones grow upwards.
-    o.position = clip(at + select(vec2(-0.5, 0.0), vec2(-1.0, 0.5), back));
+    if frame.zoom < 0.999 || frame.zoom > 1.001 {
+        // Right at the seam, and a hair over the terrain it belongs to: whatever is beneath both
+        // would show through the smallest gap. Away from the tip, so that two strips in one
+        // triangle still meet in the same line.
+        if vertex % 3u < 2u {
+            at += (at - (ca.at + cb.at + corner(third[1u - over]).at) / 3.0) * 0.02;
+        }
+        o.position = clip(at);
+    } else {
+        // Where the original's rounding puts them; `back` ones grow upwards.
+        o.position = clip(at + select(vec2(-0.5, 0.0), vec2(-1.0, 0.5), back));
+    }
     return o;
 }
 

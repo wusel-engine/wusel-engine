@@ -8,7 +8,7 @@
 //!
 //! [`Options`] holds every add-on of Return to the Roots that changes the rules, each under
 //! its own name. `Options::default()` is **Vanilla**: the behaviour of the original game.
-//! Return to the Roots starts with the same values, so runs can be compared directly.
+//! Return to the Roots starts with the same values except for the [`Pace`].
 
 use crate::data::{BuildingType, Good, Job, Nation, RANKS};
 use crate::first::Level;
@@ -200,9 +200,24 @@ pub enum MilitaryControl {
     Full,
 }
 
+/// How fast everything goes, and the rules that belong to it: work, growth, fights, new
+/// people, the shown productivity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Pace {
+    /// As in Return to the Roots. (The first one: matches saved before there was a choice
+    /// go on like this.)
+    Roots,
+    /// As in the original game.
+    #[default]
+    Original,
+}
+
 /// All optional rules. The comment names the add-on of Return to the Roots.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
+    /// (not in Return to the Roots, which has only its own.) Players of the first game have
+    /// the pace of the first game.
+    pub pace: Pace,
     // Economy
     /// `REFUND_MATERIALS`: share of the materials that comes back when a building is
     /// destroyed, in quarters (0 to 4).
@@ -319,6 +334,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            pace: Pace::Original,
             refund_quarters: 0,
             refund_in_emergency: false,
             water: Water::Inexhaustible,

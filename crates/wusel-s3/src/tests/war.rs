@@ -63,7 +63,7 @@ pub(super) fn check_garrisons(s: &State) {
     }
     let bound = |m: &&crate::movable::Movable| matches!(&m.job, Job::Unit(u) if u.soldier.duty != Duty::Free);
     assert_eq!(s.movables.iter().filter(bound).count(), inside);
-    let bowmen = s.movables.iter().filter(|m| m.kind.arm() == Some(Arm::Bowman));
+    let bowmen = s.movables.iter().filter(|m| m.kind.shoots());
     assert_eq!(s.war.lookouts.len(), bowmen.filter(|m| matches!(duty(s, m.id), Duty::Inside(_))).count());
     let towers = s.buildings.iter().filter(|b| b.is_finished() && b.kind.is_military()).count();
     assert_eq!(s.war.towers.len(), towers);
@@ -193,7 +193,7 @@ fn arrows_fly_and_hit_a_place() {
     assert_eq!(hurt, expected);
     assert!(run_until(&mut s, 60, |s| s.movables.get(target).is_none()));
     // an arrow at an empty place sticks in the ground for a while
-    s.with(|w| w.shoot(at(66, 66), Hit { strength: 1, player: 0, from: at(60, 60), by: None }));
+    s.with(|w| w.shoot(at(66, 66), Hit { strength: 1, player: 0, from: at(60, 60), by: None }, Bowman1));
     run(&mut s, 1);
     let sticks = |s: &mut State| {
         let is_arrow = |o: &Object| matches!(o, Object::Effect { effect: Effect::Arrow(_), .. });
@@ -508,14 +508,15 @@ pub(super) fn arm(s: &mut State) -> Report {
             // with other numbers there may be too little land
             assert!(place.is_some() || !w.s.numbers.changes().is_empty(), "room for a barrack");
             place.map(|p| w.add_building(player, BuildingKind::Barrack, p, true).unwrap());
-            for good in Good::WEAPONS.into_iter().flat_map(|g| [g; 8]) {
+            let people = w.s.players[player as usize].people;
+            for good in people.weapons().into_iter().flat_map(|g| [g; 8]) {
                 w.drop_good_near(start.plus((0, 14)), good);
             }
             let kinds = [MovableKind::Mage, Bowman1, Pikeman1, MovableKind::Bowman3, Swordsman3, MovableKind::Thief];
             for kind in [Bearer; 30].into_iter().chain(kinds.into_iter().cycle().take(18)) {
                 let free = |q: &Pos| w.g.standing(*q) == Standing::Nobody && !w.g.is_blocked(*q);
                 let p = crate::geo::rings(start.plus((3, 12)), 0, 30).find(free).unwrap();
-                w.add_movable(kind, player, p);
+                w.add_movable(people.own(kind), player, p);
             }
         }
     });

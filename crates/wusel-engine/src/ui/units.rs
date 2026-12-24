@@ -160,7 +160,7 @@ impl Ui {
             x.0 += 1;
             x.1 += hp;
             x.2 += max;
-            if hp < max {
+            if hp < max / 2 {
                 self.snap.wounded.push(id);
             }
             lines.push(self.specialist_state(g, id, s.stype, s.carrying));

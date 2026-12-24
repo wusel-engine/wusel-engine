@@ -34,6 +34,8 @@ pub(super) struct Stats {
     pub(super) local: HashMap<u16, u32>,
     /// Per player index: idle carriers, striking carriers.
     idle: Vec<u32>,
+    /// The local player's idle carriers in each of their economy sectors.
+    idle_here: HashMap<u32, u32>,
     strike: Vec<u32>,
     /// Per player index: goods in piles by good id.
     pub(super) goods: Vec<Vec<u32>>,
@@ -205,7 +207,7 @@ impl Ui {
     pub(super) fn compute_bindings(&self) -> Vec<(usize, u16, Bind)> {
         let mut out = Vec::new();
         for c in self.dat.containers.iter().flatten() {
-            if !matches!(c.index, 1 | 27 | 30 | 31 | 32 | 48) {
+            if !matches!(c.index, 27 | 30 | 31 | 32 | 48) {
                 continue;
             }
             for k in c.controls.iter().filter(|k| k.kind == 6) {
@@ -280,6 +282,9 @@ impl Ui {
                             s.strike[pi] += 1;
                         } else if matches!(st.activity, Activity::Idle) && st.carrying == 0 {
                             s.idle[pi] += 1;
+                            if e.owner == self.player {
+                                *s.idle_here.entry(eco_at(e.pos)).or_default() += 1;
+                            }
                         }
                     }
                 }
@@ -406,6 +411,7 @@ impl Ui {
         }
         for c in open {
             match c {
+                tables::OVERVIEW => self.fill_overview(g, &stats, player),
                 30 => self.fill_specialists(g, &stats, player),
                 32 => self.fill_basic(g, player),
                 25 => self.fill_priority(g, &ps.transport),
@@ -441,6 +447,34 @@ impl Ui {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The overview below the side panel.
+    fn fill_overview(&mut self, g: &Game, s: &Stats, player: u8) {
+        use wusel_game::ids::good;
+        let pi = usize::from(player).saturating_sub(1);
+        let Some(ps) = g.players.get(pi) else { return };
+        let goods = |of: &[u8]| of.iter().map(|&x| s.goods[pi][usize::from(x)]).sum::<u32>();
+        // those that may still learn a trade
+        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
+        let soldiers: Vec<u16> = (29..=44).chain(61..=63).collect();
+        let percent = |strength: i32| format!("{}%", strength * 100 / 256);
+        let lines = [
+            (622, goods(&[good::BOARD]).to_string()),
+            (623, goods(&[good::STONE]).to_string()),
+            (625, goods(&[good::GOLDBAR]).to_string()),
+            (624, goods(&[good::SWORD, good::BOW, good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT]).to_string()),
+            (630, goods(&[good::BREAD, good::MEAT, good::FISH]).to_string()),
+            (631, s.idle_here.iter().map(spare).sum::<u32>().to_string()),
+            (632, ps.beds.to_string()),
+            (633, self.count(s, player, &soldiers).to_string()),
+            (637, percent(g.offence(player))),
+            (638, percent(g.defence(player))),
+            (639, ps.mana.to_string()),
+        ];
+        for (id, line) in lines {
+            self.set_text(tables::OVERVIEW, id, line);
         }
     }
 
@@ -515,21 +549,21 @@ impl Ui {
             if !e.alive || e.owner != player {
                 continue;
             }
-            if local && (sector == 0 || eco_at(e.pos) != sector) {
-                continue;
-            }
             if let Kind::Building(b) = &e.kind {
+                let btype = building::plain(b.btype);
+                // (the bar with the ornamental buildings always counts the whole realm)
+                let everywhere = !local || super::tables::is_ornament(btype);
+                if !everywhere && (sector == 0 || eco_at(e.pos) != sector) {
+                    continue;
+                }
                 let m = if b.site.is_some() { &mut sites } else { &mut done };
-                *m.entry(building::plain(b.btype)).or_default() += 1;
+                *m.entry(btype).or_default() += 1;
             }
         }
-        let hovered = self
-            .hover
-            .and_then(|(c, id)| pages.iter().any(|p| p.0 == c).then_some(id))
-            .and_then(|id| self.build_buttons.get(&id).copied());
+        let hovered = self.hover.and_then(|(c, id)| Some((c, *self.build_buttons.get(&id)?)));
         let tribe = self.tribe;
         let cost = hovered
-            .and_then(|b| {
+            .and_then(|(_, b)| {
                 // shipyard and port show the cost of their first oriented variant
                 let b = match b {
                     31 => 58,
@@ -554,8 +588,9 @@ impl Ui {
                 self.set_text(*c, plus_id, format!("+{n}"));
                 self.set_hidden(*c, plus_id, n == 0);
             }
+            let here = hovered.is_some_and(|h| h.0 == *c);
             for (id, v) in cost_ids.iter().zip(cost) {
-                self.set_text(*c, *id, v.to_string());
+                self.set_text(*c, *id, if here { v } else { 0 }.to_string());
             }
         }
     }
@@ -717,7 +752,7 @@ impl Ui {
                 let mask = if len == 0 { 0 } else { (1u32 << len) - 1 };
                 let ok = (b.history as u32 & mask).count_ones();
                 self.set_value(c, k.id, (ok * 100 / 15) as i32);
-            } else if n == "AO_GUI_CTB_SETTLERS_LEFT" {
+            } else if n == "GUI_CTB_SETTLERS_LEFT" {
                 let l = labels_below(&cont, k).into_iter().next();
                 if let Some(l) = l {
                     self.set_text(c, l.id, b.to_release.to_string());
@@ -932,7 +967,7 @@ impl Ui {
             self.update_workshop(g, id);
         }
         if c == 17 {
-            self.update_trade(g, id);
+            self.update_trade(id);
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
             self.update_dark_temple(g);
@@ -979,11 +1014,9 @@ impl Ui {
                 self.show_building(next);
             }
         } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-            self.work_area = if self.work_area == Some(ctx.id) {
-                None
-            } else {
-                Some(ctx.id)
-            };
+            let on = self.work_area != Some(ctx.id);
+            self.leave_modes();
+            self.work_area = on.then_some(ctx.id);
         } else if let Some(side) = ctx.sidebar.filter(|_| k.kind == 3) {
             if self.is_open(side) {
                 self.close_slot(3);
@@ -2314,6 +2347,17 @@ impl Ui {
             }
             return None;
         }
+        if c == tables::WINDOW {
+            if let Some(&(_, zoom)) = tables::WINDOW_ZOOMS.iter().find(|z| z.0 == k.id) {
+                self.window.zoom = zoom;
+            } else if k.id == tables::CROSSHAIR {
+                self.cancel_selection();
+                self.leave_modes();
+                self.window.choosing = true;
+                return Some(UiEvent::PlaceBuilding(None));
+            }
+            return Some(UiEvent::Clicked);
+        }
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
             // an economic contest shows its goods there
             let page = if page == 35 && self.economy { 77 } else { page };
@@ -2325,11 +2369,25 @@ impl Ui {
             }
             return Some(UiEvent::Clicked);
         }
+        if name == "GUI_BB_EYECATCHERGENERAL_TT" {
+            // opens and closes the bar with the ornamental buildings
+            let open = self.is_open(tables::ORNAMENTS);
+            self.cancel_selection();
+            if !open {
+                self.press_radio(c, k.id);
+                self.open_container(tables::ORNAMENTS);
+            }
+            return Some(UiEvent::PlaceBuilding(None));
+        }
         if let Some(&b) = self.build_buttons.get(&k.id) {
+            if c != tables::ORNAMENTS && self.is_open(tables::ORNAMENTS) {
+                self.close_slot(3);
+            }
             if self.pressed(c, k.id) {
                 self.set_pressed(c, k.id, false);
                 self.selected_building = None;
             } else {
+                self.leave_modes();
                 self.press_radio(c, k.id);
                 self.selected_building = Some(b);
             }

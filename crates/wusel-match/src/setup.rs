@@ -367,7 +367,7 @@ impl Setup {
                 let info = m.info().map_err(|e| e.to_string())?;
                 let mission = info.single_player;
                 let people = |p: &wusel_formats_s3::map::Player| {
-                    let number = p.people.and_then(|p| s3_people(p.name()))?;
+                    let number = s3_number(p)?;
                     mission.then_some(Tribe { game: GameId::S3, number })
                 };
                 let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
@@ -429,7 +429,7 @@ impl Setup {
             }
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
-                let number = |p: &wusel_formats_s3::map::Player| p.people.and_then(|p| s3_people(p.name())).unwrap_or(0);
+                let number = |p: &wusel_formats_s3::map::Player| s3_number(p).unwrap_or(0);
                 players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
             }
             MapData::S1(_) => {
@@ -729,12 +729,12 @@ impl Setup {
                 }
             }
             Wish::Guise { local, tribe, guise } => {
-                let all = self.offered();
-                let offered = |p: &Place| match p.fixed {
+                let offered = self.offered();
+                let can = |p: &Place| match p.fixed {
                     true => tribe == p.tribe,
-                    false => tribe.is_none_or(|t| all.contains(&t)),
+                    false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
-                if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
+                if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
                     (p.tribe, p.guise) = (tribe, guise);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
@@ -1166,6 +1166,8 @@ impl Setup {
         self.numbers(GameId::S1)?;
         let (mut players, mut settings) = (self.s2_players(), self.s2_settings(seed));
         settings.options.influence = true;
+        // trees and fields have the first game's own times, which are made for this pace
+        settings.options.pace = s2::Pace::Roots;
         // there is no fog in the first game
         if wusel_options::value_in(&self.options, "first_fog") == 0 {
             settings.exploration = s2::Exploration::Disabled;
@@ -1387,7 +1389,10 @@ pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
     use wusel_s2::data::Nation::*;
     [Romans, Vikings, Japanese, Africans]
 };
-pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
+pub const S3_PEOPLES: [S3People; 8] = {
+    use S3People::*;
+    [Roman, Egyptian, Asian, Amazon, Viking, Mayan, Trojan, RomanFour]
+};
 
 /// The tribes of Widelands in the same way, by their names in its files.
 pub const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
@@ -1401,7 +1406,8 @@ fn share_a_screen(a: GameId, b: GameId) -> bool {
 /// How the buildings of a tribe look in Settlers III: its own people, or the one most like it.
 fn people_of(tribe: Tribe) -> S3People {
     use S3People::*;
-    let tribe = tribe.home();
+    // (who lives by the rules of Settlers III has a number there, wherever they are at home)
+    let tribe = if tribe.game == GameId::S3 { tribe } else { tribe.home() };
     match (tribe.game, tribe.number) {
         (GameId::S3, n) => S3_PEOPLES[usize::from(n) % S3_PEOPLES.len()],
         // Vikings
@@ -1440,6 +1446,8 @@ fn as_strong(old: &Computer, new: &Computer) -> Computer {
 
 /// The tribe of Settlers IV that is most like another game's.
 fn tribe_like(tribe: Tribe) -> u8 {
+    // (who lives by the rules of Settlers IV has a number there, wherever they are at home)
+    let tribe = if tribe.game == GameId::S4 { tribe } else { tribe.home() };
     match (tribe.game, tribe.number) {
         (GameId::S4, n) => n,
         // Vikings
@@ -1485,6 +1493,11 @@ fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission
 
 fn s3_people(name: &str) -> Option<u8> {
     S3_PEOPLES.iter().position(|p| p.name() == name).map(|i| i as u8)
+}
+
+/// The people a map gives a player.
+fn s3_number(p: &wusel_formats_s3::map::Player) -> Option<u8> {
+    p.people.and_then(|p| s3_people(p.name())).or(p.guest.filter(|g| usize::from(*g) < S3_PEOPLES.len()))
 }
 
 /// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).

@@ -57,6 +57,11 @@ pub fn ship_cost(people: People, ship: MovableKind) -> [(Good, u8); 2] {
         (People::Roman | People::Amazon, _) => (6, 1),
         (People::Egyptian, _) => (8, 2),
         (People::Asian, _) => (4, 0),
+        (People::Viking | People::Trojan, _) if ship == MovableKind::Ferry => (5, 0),
+        (People::Mayan | People::RomanFour, _) if ship == MovableKind::Ferry => (4, 1),
+        (People::Viking, _) => (5, 1),
+        (People::Mayan | People::Trojan, _) => (7, 1),
+        (People::RomanFour, _) => (6, 1),
     };
     [(Good::Plank, planks), (Good::Iron, iron)]
 }

@@ -6,7 +6,9 @@
 //! them: which people has them, in which order, with which name (a number in
 //! the game's text file 08) and picture.
 
+use crate::guest::{self, Guest};
 use wusel_formats_s3::contents::{self, Building, Good, People, PictureRef, Settler, ui};
+use wusel_formats_s3::gfx::Language;
 
 /// A kind of building.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,6 +22,14 @@ impl House {
     /// Whether the people has it.
     pub fn is_of(self, people: People) -> bool {
         contents::building(people, self.0).is_some()
+    }
+
+    /// Whose pictures show the building of a player; `None`: their people has none.
+    pub fn whose(self, people: People, guest: Option<Guest>) -> Option<People> {
+        match guest {
+            Some(guest) => guest.whose(self.0),
+            None => self.is_of(people).then_some(people),
+        }
     }
 
     /// The button in the building menus.
@@ -92,9 +102,9 @@ impl House {
     }
 
     /// Every kind the people can build, by building menu.
-    pub fn menu(tab: usize, people: People) -> Vec<House> {
+    pub fn menu(tab: usize, people: People, guest: Option<Guest>) -> Vec<House> {
         let all = MENUS.get(tab).copied().unwrap_or(&[]);
-        all.iter().copied().filter(|h| h.is_of(people)).collect()
+        all.iter().copied().filter(|h| h.whose(people, guest).is_some()).collect()
     }
 }
 
@@ -247,8 +257,14 @@ pub fn select_text(good: Good) -> Option<u16> {
 }
 
 /// Whether the people makes or gathers the good.
-pub fn is_made_by(good: Good, people: People) -> bool {
+pub fn is_made_by(good: Good, people: People, guest: Option<Guest>) -> bool {
     use People::*;
+    const SPECIAL: [Good; 9] = [
+        Good::Wine, Good::Keg, Good::Liquor, Good::Rice, Good::GunPowder, Good::Mead, Good::Honey, Good::Gems, Good::Sulfur,
+    ];
+    if let Some(guest) = guest.filter(|_| SPECIAL.contains(&good)) {
+        return guest.makes(good);
+    }
     match good {
         Good::Wine => people == Roman,
         Good::Keg => people == Egyptian,
@@ -294,6 +310,7 @@ impl Arm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Miracle {
     pub people: People,
+    pub guest: Option<Guest>,
     pub number: u8,
 }
 
@@ -307,25 +324,41 @@ const MIRACLES: [[(u16, u16); 8]; 4] = [
 
 impl Miracle {
     /// From the top of the page to its bottom: the dearest first.
-    pub fn all(people: People) -> impl Iterator<Item = Self> {
-        (0..8).rev().map(move |number| Self { people, number })
+    pub fn all(people: People, guest: Option<Guest>) -> impl Iterator<Item = Self> {
+        (0..8).rev().map(move |number| Self { people, guest, number })
     }
 
-    fn entry(self) -> (u16, u16) {
-        MIRACLES[self.people as usize][self.number.min(7) as usize]
+    /// Number of the text and the button.
+    fn entry(self) -> (u16, PictureRef) {
+        let of = |people: People| MIRACLES[people as usize].map(|(text, icon)| (text, pic(people.file(4), icon)));
+        let Some(guest) = self.guest else { return of(self.people)[self.number.min(7) as usize] };
+        let name = guest.miracle(self.number);
+        let like = guest::miracle(name).map_or(name, |m| m.1);
+        let icon = ui::SPELLS.iter().find(|s| s.name == like).map(|s| s.icon);
+        let mut all = People::ALL.iter().flat_map(|&p| of(p));
+        all.find(|e| Some(e.1) == icon).unwrap_or(of(self.people)[0])
     }
 
-    /// Number of the name in the texts.
+    /// Number of the name in the texts, for all without an [`Miracle::own_name`].
     pub fn text(self) -> u16 {
         self.entry().0
     }
 
+    /// The name of one that The Settlers III does not have.
+    pub fn own_name(self, language: Language) -> Option<&'static str> {
+        guest::miracle_name(self.guest?.miracle(self.number), language)
+    }
+
     pub fn icon(self) -> PictureRef {
-        pic(self.people.file(4), self.entry().1)
+        self.entry().1
     }
 
     /// JSettlers' name and price in manna.
     pub fn spell(self) -> (&'static str, u16) {
+        let own = self.guest.map(|g| g.miracle(self.number));
+        if let Some((name, (manna, _))) = own.and_then(|name| Some((name, guest::miracle(name)?))) {
+            return (name, manna);
+        }
         let found = ui::SPELLS.iter().find(|s| s.icon == self.icon());
         found.map_or(("GIFTS", 20), |s| (s.name, s.manna))
     }
@@ -364,7 +397,7 @@ mod tests {
         for &people in People::ALL {
             let mut seen = HashSet::new();
             for tab in 0..4 {
-                let menu = House::menu(tab, people);
+                let menu = House::menu(tab, people, None);
                 assert!(menu.len() <= 12, "{people:?} {tab}: {}", menu.len());
                 seen.extend(menu);
             }
@@ -376,17 +409,26 @@ mod tests {
             let names: HashSet<_> = seen.iter().map(|h| h.name(people)).collect();
             assert_eq!(names.len(), seen.len());
         }
-        assert_eq!(House::menu(9, People::Roman), []);
+        assert_eq!(House::menu(9, People::Roman, None), []);
     }
 
     #[test]
     fn goods_and_miracles() {
         assert_eq!(GOODS.iter().collect::<HashSet<_>>().len(), 34);
         for &people in People::ALL {
-            let prices: Vec<u16> = Miracle::all(people).map(|m| m.spell().1).collect();
+            let prices: Vec<u16> = Miracle::all(people, None).map(|m| m.spell().1).collect();
             assert!(prices[0] == 40 && prices[7] == 10, "{prices:?}");
-            let texts: HashSet<_> = Miracle::all(people).map(Miracle::text).collect();
+            let texts: HashSet<_> = Miracle::all(people, None).map(Miracle::text).collect();
             assert_eq!(texts.len(), 8);
+        }
+        for guest in Guest::ALL {
+            let all: Vec<_> = Miracle::all(guest.like(), Some(guest)).collect();
+            assert!(all.windows(2).all(|m| m[0].spell().1 >= m[1].spell().1), "{guest:?}: the dearest first");
+            let names: HashSet<_> = all.iter().map(|m| (m.own_name(Language::English), m.spell().0)).collect();
+            let icons: HashSet<_> = all.iter().map(|m| m.icon()).collect();
+            assert_eq!((names.len(), icons.len()), (8, 8), "{guest:?}");
+            let known = |m: &Miracle| m.own_name(Language::English).is_some() || ui::SPELLS.iter().any(|s| s.name == m.spell().0);
+            assert!(all.iter().all(known), "{guest:?}");
         }
         assert_eq!(Arm::of(Settler::BowmanL3), Some((Arm::Bow, 2)));
         assert_eq!(Arm::of(Settler::Thief), None);

@@ -388,6 +388,8 @@ pub struct Tweaks {
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
 pub const MAX_GROUP: usize = 100;
+/// The middle of a working area is nearer to its building than this.
+pub const WORK_AREA_REACH: i32 = 60;
 pub const MAX_GROUP_BIG: usize = 2500;
 
 /// Phases timed by `Game::prof`.
@@ -747,6 +749,15 @@ impl Game {
         self.eco_of(e.pos)
     }
 
+    /// Where the middle of a building's working area comes to lie for a click at `at`:
+    /// on the nearest land of an economy, which must be the building's own.
+    pub fn work_center(&self, id: Id, at: Pos) -> Option<Pos> {
+        let home = self.entities.building(id).and(self.entities.get(id))?.pos;
+        let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
+        let c = near.into_iter().find(|&c| self.eco_of(c) != 0)?;
+        (home.dist(c) < WORK_AREA_REACH && self.eco_of(c) == self.entity_eco(id)).then_some(c)
+    }
+
     /// First free cell in spiral order around `p` (radius 15).
     pub fn free_cell_near(&self, p: Pos) -> Option<Pos> {
         crate::grid::Spiral::get()
@@ -988,7 +999,7 @@ impl Game {
             Command::SetWorkArea { id, at } => {
                 let pos = self.entities.get(id).map(|e| e.pos);
                 if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {
-                    if pos.dist(at) <= 40 {
+                    if pos.dist(at) < WORK_AREA_REACH {
                         b.work_center = (at.x - pos.x, at.y - pos.y);
                         b.search = [(0, 0); 2];
                     }
@@ -998,7 +1009,7 @@ impl Game {
                 player,
                 ref ids,
                 to,
-                ..
+                flags,
             } => {
                 // specialists in the selection get a specialist order
                 let spec: Vec<Id> = ids
@@ -1012,6 +1023,9 @@ impl Game {
                     .collect();
                 if !spec.is_empty() {
                     self.order_specialists(player, &spec, to);
+                    if flags & crate::orders::mv::FORCED != 0 {
+                        self.only_walk(&spec);
+                    }
                 }
                 self.apply_military(cmd);
             }
@@ -1087,6 +1101,8 @@ impl Game {
             self.update_entity(id);
         }
         for id in self.sched.finish_tick() {
+            // (somebody else may get the number)
+            self.leave_groups(id);
             self.entities.destroy(id);
         }
         mark(self, 5);

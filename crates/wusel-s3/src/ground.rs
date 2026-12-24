@@ -19,6 +19,9 @@ pub enum Crop {
     Wine,
     Rice,
     Hive,
+    /// Two of the peoples from The Settlers IV.
+    Agave,
+    Sunflower,
 }
 
 /// Who stands on a place.

@@ -13,6 +13,7 @@ use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
 use crate::ground::{Ground as _, Resource, ResourceKind};
 use crate::object::{Blocking, Kind};
+use crate::settings::Pace;
 use serde::{Deserialize, Serialize};
 use wusel_formats_s2::content::MapPicture;
 
@@ -39,7 +40,7 @@ pub struct Tree {
     pub(crate) animals: Option<Timer>,
 }
 
-const TREE_GROW: u32 = 15;
+pub(crate) const TREE_GROW: u32 = 15;
 /// Frames a tree needs to fall, and then lies there.
 pub(crate) const FALLING: u32 = 15;
 pub(crate) const FALLEN: u32 = 28;
@@ -77,7 +78,7 @@ pub struct Field {
     pub timer: Option<Timer>,
 }
 
-const FIELD_GROW: u32 = 16;
+pub(crate) const FIELD_GROW: u32 = 16;
 
 /// How a decoration of the map looks, as numbered by the map file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,7 +192,8 @@ impl State {
         let id = self.place(p, Kind::Tree(Tree { kind, size, state: TreeState::Grown, timer: None, animals: None }));
         let mut timer = None;
         if size == 0 {
-            timer = Some(self.events.add(id, self.numbers.tree_growth, 0));
+            let wait = self.first_growth(self.numbers.tree_growth);
+            timer = Some(self.events.add(id, wait, 0));
         }
         let chance = u32::from(self.settings.options.trees_per_animal);
         let mut animals = None;
@@ -309,8 +311,18 @@ impl State {
     pub fn sow_field(&mut self, p: Pt, crop: Crop) -> ObjId {
         let kind = self.rng.rand(2) as u8;
         let id = self.place(p, Kind::Field(Field { crop, kind, size: 0, state: FieldState::Waiting, timer: None }));
-        self.set_field(id, FieldState::Waiting, self.numbers.crop_growth);
+        let wait = self.first_growth(self.numbers.crop_growth);
+        self.set_field(id, FieldState::Waiting, wait);
         id
+    }
+
+    /// Frames until something that was just planted grows for the first time. In the original
+    /// all plants of a row of the map grow at the same moment.
+    fn first_growth(&mut self, pause: u32) -> u32 {
+        match self.world_pace() {
+            Pace::Roots => pause,
+            Pace::Original => 1 + self.rng.rand(pause),
+        }
     }
 
     fn field_mut(&mut self, id: ObjId) -> Option<&mut Field> {
@@ -330,6 +342,13 @@ impl State {
 
     fn field_is_ripe(&mut self, id: ObjId) {
         let least = self.numbers.ripe_time;
+        if least == 0 {
+            // It stays ripe.
+            if let Some(field) = self.field_mut(id) {
+                (field.state, field.timer) = (FieldState::Ripe, None);
+            }
+            return;
+        }
         let wait = least + self.rng.rand(least / 3);
         self.set_field(id, FieldState::Ripe, wait);
     }

@@ -2,7 +2,7 @@
 //! forced move, guard, garrisoning by move click, control groups and the
 //! squad-leader bonus; the military command dispatcher.
 
-use crate::entity::Id;
+use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{Pos, Spiral};
 use crate::military::{Mode, SQUAD_LEADER, bt, warrior_type, wt};
@@ -213,9 +213,20 @@ impl Game {
             if added >= self.max_group() {
                 break;
             }
-            if !self.entities.get(id).is_some_and(|e| e.owner == player)
-                || !self.unit(id).is_some_and(|u| !u.inside)
-            {
+            // soldiers, specialists and vehicles
+            let fits = self.entities.get(id).is_some_and(|e| {
+                e.owner == player
+                    && e.alive
+                    && match &e.kind {
+                        Kind::Settler(s) => match self.unit(id) {
+                            Some(u) => !u.inside,
+                            None => crate::specialists::is_specialist(s.stype),
+                        },
+                        Kind::Vehicle(_) => true,
+                        _ => false,
+                    }
+            });
+            if !fits {
                 continue;
             }
             let is_leader = self

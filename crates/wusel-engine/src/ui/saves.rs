@@ -83,7 +83,7 @@ impl Ui {
                 }
             }
         }
-        if self.saves.name.trim().is_empty() && !self.saves.editing {
+        if crate::options::on("save_name") && self.saves.name.trim().is_empty() && !self.saves.editing {
             // a ready name for a new save (a phone has no keyboard at hand):
             // tap the field to change it
             self.saves.name = crate::savegame::suggest(&self.map_title);

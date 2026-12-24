@@ -111,7 +111,7 @@ impl State {
                 let from = self.pos(building);
                 if !self.building(building).typ.is_military()
                     || self.node(building).player != player
-                    || size.distance(from, pos) > self.numbers.attack_distance
+                    || size.distance(from, pos) > self.attack_range(player)
                     || finder.free.on_foot(self, from, pos, self.numbers.attack_way, false).is_none()
                 {
                     continue;

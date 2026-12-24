@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Every tribe that can be chosen with the option "More tribes" can really be played: on maps of its
-//! own game and, as a guest, on those of the other one. Skipped without the games' files.
+//! own game and, as a guest, on those of the other one, also beside somebody of the other game.
+//! Skipped without the games' files.
 
 use std::path::PathBuf;
 use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish};
-use wusel_match::{GameId, Match, Rulebook, files};
+use wusel_match::{GameId, Match, Rulebook, ai, files};
 
 fn some_map(game: GameId) -> Option<PathBuf> {
     let place = if game == GameId::S3 { "Map/MULTI" } else { "Map/Multiplayer" };
@@ -29,17 +30,27 @@ fn every_tribe_offered_can_be_played() {
         lobby.set_options(vec![("more_tribes".into(), 1)]);
         assert!(lobby.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse }));
         let adopted: Vec<Tribe> = lobby.offered().into_iter().filter(|t| t.is_adopted()).collect();
-        assert!(adopted.iter().any(|t| t.game == GameId::S4), "{game:?}");
+        let of = |game: GameId| adopted.iter().filter(|t| t.game == game).count();
+        assert_eq!((of(GameId::S3), of(GameId::S4)), (4, 4), "on a map of {game:?}");
         for tribe in adopted {
-            let mut s = lobby.clone();
-            assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(tribe) }), "{tribe:?} on a map of {game:?}");
-            let mut m = s.begin(&map, Some(&path), &book, 7).unwrap_or_else(|e| panic!("{tribe:?} on a map of {game:?}: {e}"));
-            assert_eq!(m.tribe(1), tribe, "on a map of {game:?}");
-            for _ in 0..300 {
-                m.step(&[]);
+            // alone, and beside somebody who plays the other game
+            let other = Tribe { game: if tribe.game == GameId::S3 { GameId::S4 } else { GameId::S3 }, number: 1 };
+            for neighbour in [None, Some(other)] {
+                let name = format!("{tribe:?} on a map of {game:?} beside {neighbour:?}");
+                let mut s = lobby.clone();
+                assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(tribe) }), "{name}");
+                if neighbour.is_some() {
+                    (s.places[1].tribe, s.places[1].computer) = (neighbour, neighbour.and_then(ai::stand_in));
+                }
+                let mut m = s.begin(&map, Some(&path), &book, 7).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let tribes = |m: &Match| (m.tribe(1), neighbour.map(|_| m.tribe(2)));
+                assert_eq!(tribes(&m), (tribe, neighbour), "{name}");
+                for _ in 0..300 {
+                    m.step(&[]);
+                }
+                let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+                assert_eq!((tribes(&again), again.state_hash()), (tribes(&m), m.state_hash()), "a savegame of {name}");
             }
-            let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
-            assert_eq!((again.tribe(1), again.state_hash()), (tribe, m.state_hash()), "a savegame of {tribe:?} on a map of {game:?}");
         }
     }
 }

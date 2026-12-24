@@ -21,6 +21,7 @@ use crate::geometry::{Dir, Pt, Size};
 use crate::ground::{Foreign, Ground};
 use crate::notes::{Message, Note};
 use crate::object::Kind;
+use crate::settings::Pace;
 use crate::statistics::Stat;
 
 /// Why the land has to be shared out again.
@@ -39,7 +40,8 @@ struct Region {
     y: i32,
     size: Size,
     owner: Vec<u8>,
-    distance: Vec<u32>,
+    /// Distance of the owner's building, and since when he has it (see [`Region::claim`]).
+    distance: Vec<(u32, u32)>,
 }
 
 impl Region {
@@ -53,7 +55,7 @@ impl Region {
             y: i32::from(center.y) - ry,
             size,
             owner: vec![0; size.count()],
-            distance: vec![0; size.count()],
+            distance: vec![(0, 0); size.count()],
         }
     }
 
@@ -73,11 +75,12 @@ impl Region {
         size.points().enumerate().map(move |(i, p)| (i, map.wrap(x0 + i32::from(p.x), y0 + i32::from(p.y))))
     }
 
-    /// The nearest building has a node. Of two at the same distance it is the one of the owner
-    /// so far (`now`), else of the lower number: the later one takes nothing away.
-    fn claim(&mut self, p: Pt, owner: u8, distance: u32, now: u8) {
+    /// The nearest building has a node. Of two at the same distance it is the one that was
+    /// manned first (the second number, if the rules ask for it), then that of the owner so far
+    /// (`now`), else of the lower number: the later one takes nothing away.
+    fn claim(&mut self, p: Pt, owner: u8, distance: (u32, u32), now: u8) {
         let Some(i) = self.index(p) else { return };
-        let order = |distance: u32, owner: u8| (distance, owner != now, owner);
+        let order = |distance: (u32, u32), owner: u8| (distance, owner != now, owner);
         if self.owner[i] == 0 || order(distance, owner) < order(self.distance[i], self.owner[i]) {
             self.owner[i] = owner;
             self.distance[i] = distance;
@@ -137,9 +140,17 @@ impl State {
                 continue;
             }
             let (pos, owner) = (self.pos(id), self.node(id).player + 1);
-            region.claim(pos, owner, 0, self.world.owner(pos));
+            // In the original game land ends at the edge of the map.
+            let original = self.world_pace() == Pace::Original;
+            let since = match &self.get(id).kind {
+                Kind::Building(building) if original => building.holds_since,
+                _ => 0,
+            };
+            region.claim(pos, owner, (0, since), self.world.owner(pos));
             for (p, distance) in map.rings(pos, radius) {
-                region.claim(p, owner, distance, self.world.owner(p));
+                if !original || map.on_one_sheet(pos, p, distance) {
+                    region.claim(p, owner, (distance, since), self.world.owner(p));
+                }
             }
         }
         for (i, p) in region.points() {
@@ -349,7 +360,7 @@ impl State {
             y: i32::from(low.y) - MARGIN,
             size,
             owner: vec![0; size.count()],
-            distance: vec![0; size.count()],
+            distance: vec![(0, 0); size.count()],
         };
         let mut holders: Vec<ObjId> =
             self.players.iter().flat_map(|p| p.military.iter().chain(&p.warehouses).copied()).collect();

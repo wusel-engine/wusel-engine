@@ -10,9 +10,9 @@ use wusel_s3::building::trade;
 use wusel_s3::building::{Part, stock};
 use wusel_s3::command::Command;
 use wusel_s3::geo::Pos;
-use wusel_s3::kinds::{Good, MovableKind, Priority};
+use wusel_s3::kinds::{Good, MovableKind, People, Priority};
 use wusel_s3::movable::units::Mode;
-use wusel_ui_s3::game::{Action, Go, Id, Product, Setting, Task, UNLIMITED, Work};
+use wusel_ui_s3::game::{Action, Good as Shown, Settler, Go, Id, Product, Setting, Task, UNLIMITED, Work};
 
 /// Whose order it is and what it is about.
 pub struct Desk<'a> {
@@ -46,6 +46,18 @@ pub fn work(priority: Priority) -> Work {
 }
 
 impl Desk<'_> {
+    fn people(&self) -> People {
+        self.state.players.get(self.player as usize).map_or(People::Roman, |p| p.people)
+    }
+
+    fn settler(&self, kind: Settler) -> Option<MovableKind> {
+        names::own_settler(kind, self.people())
+    }
+
+    fn good(&self, kind: Shown) -> Option<Good> {
+        names::own_good(kind, self.people())
+    }
+
     /// The commands for an action, in this order. `at`: the place on the map it
     /// is about, if it has one. Empty if there is nothing to do, or if the rules
     /// cannot do it.
@@ -53,7 +65,7 @@ impl Desk<'_> {
         let home = self.home;
         let one = |command| vec![command];
         match action {
-            Action::Build { house, .. } => match (names::rules_house(*house), at) {
+            Action::Build { house, .. } => match (names::own_house(*house, self.people()), at) {
                 (Some(kind), Some(at)) => one(Command::Build { kind, at }),
                 _ => Vec::new(),
             },
@@ -68,7 +80,7 @@ impl Desk<'_> {
                 let building = building_id(*building);
                 one(if *full { Command::FillTower { building } } else { Command::EmptyTower { building } })
             }
-            Action::SetStored { store, good, on } => match names::rules_good(*good) {
+            Action::SetStored { store, good, on } => match self.good(*good) {
                 Some(good) => {
                     let building = store.map(building_id);
                     one(Command::SetStock { at: home, building, good, accept: *on })
@@ -77,10 +89,10 @@ impl Desk<'_> {
             },
             Action::ShareStoreSettings(id) => self.share_store(building_id(*id)),
             Action::SetTransport(goods) => {
-                let first: Vec<Good> = goods.iter().filter_map(|&g| names::rules_good(g)).collect();
+                let first: Vec<Good> = goods.iter().filter_map(|&g| self.good(g)).collect();
                 one(Command::SetGoodPriorities { at: home, order: self.complete(first) })
             }
-            Action::Convert { from, to, count } => match (names::rules_settler(*from), names::rules_settler(*to)) {
+            Action::Convert { from, to, count } => match (self.settler(*from), self.settler(*to)) {
                 (Some(from), Some(to)) => {
                     let at = if from == MovableKind::Bearer { self.recruits_at() } else { self.middle };
                     one(Command::Convert { from, to, count: *count, at })
@@ -231,15 +243,15 @@ impl Desk<'_> {
         let at = self.home;
         let limit = |kind| Command::SetProfessionLimit { at, kind, relative: true, target: value as i32 };
         let command = match setting {
-            Setting::Share(good, house) => match (names::rules_good(good), names::rules_house(house)) {
+            Setting::Share(good, house) => match (self.good(good), names::own_house(house, self.people())) {
                 (Some(good), Some(building)) => Command::SetShare { at, good, building, share: value as u32 },
                 _ => return Vec::new(),
             },
-            Setting::Production(good) => match names::rules_good(good) {
+            Setting::Production(good) => match self.good(good) {
                 Some(good) => Command::SetProductionShare { at, good, share: value as u32 },
                 None => return Vec::new(),
             },
-            Setting::Ordered(good) => match names::rules_good(good) {
+            Setting::Ordered(good) => match self.good(good) {
                 Some(good) => Command::OrderGoods { at, good, amount: value as u32 },
                 None => return Vec::new(),
             },
@@ -247,7 +259,7 @@ impl Desk<'_> {
             Setting::Carriers => limit(MovableKind::Bearer),
             Setting::Diggers => limit(MovableKind::Digger),
             Setting::Builders => limit(MovableKind::Bricklayer),
-            Setting::Trade(id, good) => match names::rules_good(good) {
+            Setting::Trade(id, good) => match self.good(good) {
                 Some(good) => {
                     let amount =
                         if value == UNLIMITED { trade::Amount::Unlimited } else { trade::Amount::Set(value as u32) };

@@ -9,6 +9,9 @@
 //! the same order: [`stats`] uses it to list them, [`Numbers::new`] to change them, so a
 //! number cannot be in the list without taking effect.
 //!
+//! What is usual depends on the [`Pace`] of the match: that of the original game, or that of
+//! Return to the Roots. A match keeps the one it began with.
+//!
 //! The four nations of the game have the same numbers, so no [`Stat`] has a tribe. What the
 //! rules offer as an option ([`crate::settings::Options`]), such as the radius of the
 //! foresters or the speed of ships, is not repeated here.
@@ -20,7 +23,7 @@ use crate::data::{
 };
 use crate::figures::STEP_FRAMES;
 use crate::nature::{FALLEN, FALLING};
-use crate::settings::StartWares;
+use crate::settings::{Pace, StartWares};
 use crate::table::Table;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use wusel_stats::{Changes, Stat, Subject, Unit};
@@ -37,7 +40,8 @@ pub struct House {
     pub input: [u8; 3],
     /// Pieces a worker brings out after one step of work.
     pub output: u8,
-    /// Frames of the pause before the work, and of the work.
+    /// Frames of the pause before the work, and of the work. With [`Pace::Original`] the pause
+    /// of those who work outside begins as they leave the house, not when they are back.
     pub pause: u32,
     pub time: u32,
     /// How far around the house somebody works or digs.
@@ -71,6 +75,7 @@ pub struct Start {
 pub struct Numbers {
     /// Those of the [first game](crate::first), with its own usual values.
     first: bool,
+    pace: Pace,
     changes: Changes,
     houses: [House; BUILDINGS],
     ranks: [Rank; RANKS],
@@ -83,6 +88,7 @@ pub struct Numbers {
     pub recruit: [u32; 3],
     pub recruit_pause: u32,
     pub promotion_pause: u32,
+    /// 0: at once.
     pub healing_pause: u32,
     /// Soldiers on a mission.
     pub soldier_sight: u32,
@@ -129,17 +135,19 @@ pub struct Numbers {
 
     pub tree_growth: u32,
     pub crop_growth: u32,
+    /// How long corn stays ripe; 0 for ever.
     pub ripe_time: u32,
     pub animal_pause: u32,
 }
 
 impl Default for Numbers {
     fn default() -> Self {
-        Self::usual()
+        Self::usual(Pace::default())
     }
 }
 
-/// Only the changes are kept; a later version knows the rest itself.
+/// Only the changes are kept; a later version knows the rest itself. The pace is in the
+/// settings of the match, see [`Numbers::at_pace`].
 impl Serialize for Numbers {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         (self.first, &self.changes).serialize(s)
@@ -149,14 +157,20 @@ impl Serialize for Numbers {
 impl<'de> Deserialize<'de> for Numbers {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (first, changes) = Deserialize::deserialize(d)?;
-        Ok(if first { Self::first(changes) } else { Self::new(changes) })
+        Ok(if first { Self::first(changes) } else { Self::new(Pace::default(), changes) })
     }
 }
 
 impl Numbers {
     /// The usual numbers with these changes.
-    pub fn new(changes: Changes) -> Self {
-        Self::usual().changed(changes)
+    pub fn new(pace: Pace, changes: Changes) -> Self {
+        Self::usual(pace).changed(changes)
+    }
+
+    /// The same changes on top of the usual numbers of another pace. Those of the first game
+    /// stay as they are.
+    pub(crate) fn at_pace(self, pace: Pace) -> Self {
+        if self.first || self.pace == pace { self } else { Self::new(pace, self.changes) }
     }
 
     /// The usual numbers of the first game with these changes.
@@ -174,7 +188,7 @@ impl Numbers {
     }
 
     fn usual_first() -> Self {
-        let mut numbers = Self { first: true, ..Self::usual() };
+        let mut numbers = Self { first: true, ..Self::usual(Pace::Roots) };
         crate::first::numbers(&mut numbers);
         numbers
     }
@@ -191,6 +205,12 @@ impl Numbers {
     /// Every rank endures the same.
     pub(crate) fn set_ranks(&mut self, health: u8) {
         self.ranks = [Rank { health, strength: 100, damage: 1 }; RANKS];
+    }
+
+    /// Whose rules go with these numbers.
+    #[inline]
+    pub fn pace(&self) -> Pace {
+        self.pace
     }
 
     /// What was changed, unknown names included.
@@ -219,7 +239,16 @@ impl Numbers {
         &self.start[wares as usize]
     }
 
-    fn usual() -> Self {
+    fn usual(pace: Pace) -> Self {
+        let mut numbers = Self::usual_of_the_roots();
+        if pace == Pace::Original {
+            numbers.pace = pace;
+            crate::pace::numbers(&mut numbers);
+        }
+        numbers
+    }
+
+    fn usual_of_the_roots() -> Self {
         let mut houses = [House::default(); BUILDINGS];
         for typ in BuildingType::ALL {
             let (info, house) = (typ.info(), &mut houses[typ as usize]);
@@ -274,6 +303,7 @@ impl Numbers {
 
         Self {
             first: false,
+            pace: Pace::Roots,
             changes: Changes::default(),
             houses,
             ranks: HIT_POINTS.map(|health| Rank { health, strength: 100, damage: 1 }),
@@ -329,9 +359,9 @@ impl Numbers {
     }
 }
 
-/// The list of all numbers with their usual values.
-pub fn stats() -> Vec<Stat> {
-    list(Numbers::usual(), |_| true)
+/// The list of all numbers with their usual values at this pace.
+pub fn stats(pace: Pace) -> Vec<Stat> {
+    list(Numbers::usual(pace), |_| true)
 }
 
 /// The same for the [first game](crate::first): what it has.
@@ -738,13 +768,13 @@ fn general(w: &mut Walk, n: &mut Numbers) {
     w.pieces(&whose, "helpers.limit", &mut n.helpers_limit, (0, 1000));
     w.frames(&whose, "helpers.pause", &mut n.helpers_pause, (1, LONG));
     w.frames(&whose, "promotion.pause", &mut n.promotion_pause, (1, LONG));
-    w.frames(&whose, "healing.pause", &mut n.healing_pause, (1, LONG));
+    w.frames(&whose, "healing.pause", &mut n.healing_pause, (0, LONG));
     w.fields(&whose, "soldiers.sight", &mut n.soldier_sight, (1, 15));
     w.fields(&whose, "attack.distance", &mut n.attack_distance, (1, 40));
     w.fields(&whose, "border.sight", &mut n.border_sight, (0, 10));
     w.fields(&whose, "military.distance", &mut n.military_distance, (0, 20));
     w.frames(&whose, "growth.trees", &mut n.tree_growth, (1, LONG));
     w.frames(&whose, "growth.crops", &mut n.crop_growth, (1, LONG));
-    w.frames(&whose, "crops.time", &mut n.ripe_time, (1, LONG));
+    w.frames(&whose, "crops.time", &mut n.ripe_time, (0, LONG));
     w.frames(&whose, "animals.pause", &mut n.animal_pause, (100, LONG));
 }

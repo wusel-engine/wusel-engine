@@ -1,7 +1,8 @@
 //! Wild animals and hunting (`Animals.cfg`).
 //!
-//! A small, deterministic model of the original's behaviour. Animals are
-//! not entities: they live in [`Animals`] (one field of `Game`), do not occupy
+//! They come all game long: in every square of 16×16 cells without one an animal appears
+//! after a while, if its trees suit some species. So thin woods feed hunters for ever.
+//! Animals are not entities: they live in [`Animals`] (one field of `Game`), do not occupy
 //! `map_obj` (settlers walk through them) and draw from the animal manager's
 //! own generator (seed 688265585), so they do not shift the game RNG.
 
@@ -18,17 +19,27 @@ pub const HUNTER: u16 = 11;
 /// Search type `SEARCH_VENISON`.
 pub const SEARCH_VENISON: i32 = 16;
 
+const RABBIT: u8 = 9;
+const RABBIT_2: u8 = 16;
+/// Kind of a cell's resource: a grown tree.
+const TREE: u8 = 7;
+
 /// Ticks per step, wandering and fleeing alike (land animals 10 ticks
 /// per cell, fixed).
-const WALK_TICKS: u8 = 10;
-const FLEE_TICKS: u8 = 10;
-/// A runaway animal flees from settlers within this distance.
-const FLEE_DIST: usize = 3;
-/// Wandering animals stay within this distance of their home cell.
-const HOME_RANGE: i32 = 10;
+const STEP_TICKS: u8 = 10;
+/// Steps for which a fleeing animal keeps its direction.
+const FLEE_STEPS: u8 = 5;
 /// A carcass that nobody collects disappears after this many ticks.
-const CARCASS_TICKS: u32 = 2000;
-/// Square size of the population pass (AI resource map squares).
+const CARCASS_TICKS: u32 = 450;
+/// The hunter shoots from less than this many cells away.
+const SHOT: i32 = 12;
+/// So many cells of a square have to be of a habitat's ground for an animal to come,
+/// and more of them for it to stay there.
+const GROUND: i32 = 100;
+const GROUND_TO_STAY: i32 = 120;
+/// Trees in the forests' squares end here.
+const MANY_TREES: i32 = 255;
+/// Side of a square: one animal lives in each (AI resource map squares).
 const SQUARE: i32 = 16;
 
 /// Animal habitats (`ANIMAL_LAND_*`).
@@ -38,6 +49,18 @@ pub mod land {
     pub const LIGHTFOREST: i32 = 3;
     pub const DEEPFOREST: i32 = 4;
     pub const DARK: i32 = 8;
+    pub const TOWN: i32 = 9;
+}
+
+/// Frames of the idle animation per species: so long they graze.
+const IDLE_TICKS: [u32; 18] = [1, 14, 9, 9, 14, 14, 12, 8, 14, 12, 1, 1, 1, 14, 14, 1, 12, 14];
+
+/// What a square of the map offers animals.
+struct Square {
+    dark: i32,
+    grass: i32,
+    trees: i32,
+    town: bool,
 }
 
 /// Animal gfx jobs (set 8) per species: (walk, idle, die). Species
@@ -117,7 +140,7 @@ pub struct Animals {
     /// Animal slots; `None` = free.
     pub list: Vec<Option<Animal>>,
     pub next_uid: u32,
-    /// Population pass done.
+    /// (Animals used to be placed once, at the first tick; now they come all game long.)
     pub populated: bool,
     /// Cell → slot + 1 (derived, rebuilt after loading).
     #[serde(skip)]
@@ -206,19 +229,32 @@ impl Game {
         }
     }
 
-    /// A land animal may stand on `c`.
-    fn animal_cell_ok(&self, c: Pos, dark: bool) -> bool {
+    /// Free for an animal: nothing and nobody on it.
+    fn animal_cell_free(&self, c: Pos) -> bool {
         if !self.world.inside(c) {
             return false;
         }
         let i = self.world.idx(c);
         let w = &self.world;
-        w.flags[i] & (flag::BLOCKED | flag::BUILDING | flag::REPELLING) == 0
+        w.flags[i] & (flag::BLOCKED | flag::BUILDING) == 0
             && w.map_obj[i] == 0
             && w.pile[i] == 0
-            && ground::props(w.ground[i]) & ground::LAND != 0
-            && (w.flags[i] & flag::DARK != 0) == dark
+            && w.deco[i] == 0
             && self.animals.at.get(i).is_none_or(|&v| v == 0)
+    }
+
+    /// Ground on which animals of a habitat live.
+    fn animal_ground(&self, c: Pos, land: i32) -> bool {
+        if !self.world.inside(c) {
+            return false;
+        }
+        let i = self.world.idx(c);
+        let dark = self.world.flags[i] & flag::DARK != 0;
+        match land {
+            land::DARK => dark,
+            land::TOWN => !dark && ground::props(self.world.ground[i]) & ground::LAND != 0,
+            _ => !dark && self.world.ground[i] >> 4 == 1,
+        }
     }
 
     /// Put a new animal on the map.
@@ -228,8 +264,7 @@ impl Game {
         if self.animals.count() >= max {
             return None;
         }
-        let dark = self.species(species).land == land::DARK;
-        if !self.animal_cell_ok(pos, dark) {
+        if !self.animal_cell_free(pos) || !self.animal_ground(pos, self.species(species).land) {
             return None;
         }
         let tick = self.tick;
@@ -279,104 +314,162 @@ impl Game {
         }
     }
 
-    /// Initial population: per 16×16 square of mostly land, with chance
-    /// `LAND_POP` %, one animal of a species whose habitat matches the
-    /// square (classified by its tree count); huntable with chance
-    /// `HUNT_PERCENT` %. Mystic animals only for tribes in the game, at most
-    /// `MAX_MYSTIC` of each.
-    pub fn populate_animals(&mut self) {
-        self.animals.populated = true;
-        self.ensure_animal_index();
-        let pop = self.animal_data("LAND_POP", 8).clamp(0, 100) as u32;
-        let hunt = self.animal_data("HUNT_PERCENT", 50).clamp(0, 100) as u32;
-        let plain = self.animal_data("PLAIN_TREES", 1);
-        let light = self.animal_data("LIGHT_TREES", 4);
-        let deep = self.animal_data("DEEP_TREES", 8);
-        let max_mystic = self.animal_data("MAX_MYSTIC", 4).max(0) as usize;
-        let species: Vec<(u8, Species)> = (1..18u8).map(|s| (s, self.species(s))).collect();
-        let tribes: Vec<u8> = self.players.iter().map(|p| p.tribe).collect();
-        let mut mystic = [0usize; 18];
+    /// Cells of a square of the map.
+    fn square_cells(&self, sx: i32, sy: i32) -> impl Iterator<Item = Pos> + use<> {
         let (w, h) = (self.world.w, self.world.h);
+        let (x0, y0) = (sx * SQUARE, sy * SQUARE);
+        let row = move |y| (x0.max(0)..(x0 + SQUARE).min(w)).map(move |x| Pos::new(x, y));
+        (y0.max(0)..(y0 + SQUARE).min(h)).flat_map(row)
+    }
+
+    fn animal_square(&self, sx: i32, sy: i32) -> Square {
+        let mut s = Square { dark: 0, grass: 0, trees: 0, town: false };
+        for c in self.square_cells(sx, sy) {
+            let i = self.world.idx(c);
+            if self.world.flags[i] & flag::DARK != 0 {
+                s.dark += 1;
+            } else if self.world.ground[i] >> 4 == 1 {
+                s.grass += 1;
+            }
+            s.trees += (self.world.resource[i] >> 4 == TREE) as i32;
+            s.town |= self.building_on(c).is_some();
+        }
+        s
+    }
+
+    /// The building whose place is `c`.
+    fn building_on(&self, c: Pos) -> Option<Pos> {
+        let id = self.world.map_obj[self.world.idx(c)];
+        (id != 0 && self.entities.building(id).is_some()).then_some(c)
+    }
+
+    /// Share of the land in the map, in percent (of every fourth row and column).
+    fn land_share(&self) -> usize {
+        let w = &self.world;
+        let of = |y: i32| (0..w.w).step_by(4).map(move |x| Pos::new(x, y));
+        let (mut land, mut all) = (0, 0);
+        for c in (0..w.h).step_by(4).flat_map(of) {
+            all += 1;
+            land += !ground::is_water(w.ground[w.idx(c)]) as usize;
+        }
+        (100 * land / all.max(1)).max(1)
+    }
+
+    /// Animals come all game long: every tick one square of the map is drawn, and if none
+    /// lives there, one may appear, as the trees suit it (none on a meadow without trees).
+    /// So what hunters shoot comes back.
+    fn animals_appear(&mut self) {
         let (across, down) = self.world.squares(SQUARE);
-        for sy in 0..down {
-            for sx in 0..across {
-                let (x0, y0) = (sx * SQUARE, sy * SQUARE);
-                let (mut land_cells, mut trees, mut dark) = (0, 0, 0);
-                for y in y0..(y0 + SQUARE).min(h) {
-                    for x in x0..(x0 + SQUARE).min(w) {
-                        let i = self.world.idx(Pos::new(x, y));
-                        if ground::props(self.world.ground[i]) & ground::LAND != 0
-                            && self.world.flags[i] & flag::BLOCKED == 0
-                        {
-                            land_cells += 1;
-                        }
-                        if crate::nature::is_tree(self.world.deco[i]) {
-                            trees += 1;
-                        }
-                        if self.world.flags[i] & flag::DARK != 0 {
-                            dark += 1;
-                        }
-                    }
-                }
-                if land_cells < SQUARE * SQUARE / 2 {
-                    continue;
-                }
-                let habitat = if dark * 2 > land_cells {
-                    land::DARK
-                } else if trees >= deep {
-                    land::DEEPFOREST
-                } else if trees >= light {
-                    land::LIGHTFOREST
-                } else if trees >= plain {
-                    land::PLAIN
-                } else {
-                    land::GRASS
-                };
-                if !self.animals.rng.percent(pop) {
-                    continue;
-                }
-                let fits: Vec<(u8, Species)> = species
-                    .iter()
-                    .copied()
-                    .filter(|(s, sp)| {
-                        sp.land == habitat
-                            && (sp.race < 0
-                                || (tribes.contains(&(sp.race as u8))
-                                    && mystic[*s as usize] < max_mystic))
-                    })
-                    .collect();
-                if fits.is_empty() {
-                    continue;
-                }
-                let (h, o): (Vec<_>, Vec<_>) = fits.iter().partition(|f| f.1.huntable);
-                let group = if h.is_empty() {
-                    o
-                } else if o.is_empty() || self.animals.rng.percent(hunt) {
-                    h
-                } else {
-                    o
-                };
-                let (s, sp) = group[self.animals.rng.modulo(group.len() as u32) as usize];
-                for _ in 0..16 {
-                    let x = x0 + self.animals.rng.modulo(SQUARE as u32) as i32;
-                    let y = y0 + self.animals.rng.modulo(SQUARE as u32) as i32;
-                    if self.add_animal(s, Pos::new(x, y)).is_some() {
-                        if sp.race >= 0 {
-                            mystic[s as usize] += 1;
-                        }
-                        break;
-                    }
-                }
+        let sx = self.animals.rng.modulo(across as u32) as i32;
+        let sy = self.animals.rng.modulo(down as u32) as i32;
+        let pop = self.animal_data("LAND_POP", 8).clamp(0, 100) as usize;
+        let here = |a: &Animal| (a.pos.x / SQUARE, a.pos.y / SQUARE) == (sx, sy);
+        if 100 * self.animals.iter().filter(|(_, a)| here(a)).count() > pop {
+            return;
+        }
+        let square = self.animal_square(sx, sy);
+        let habitat = if square.town {
+            land::TOWN
+        } else if square.dark > GROUND {
+            land::DARK
+        } else if square.grass <= GROUND || square.trees < self.animal_data("PLAIN_TREES", 1) {
+            return;
+        } else if square.trees < self.animal_data("LIGHT_TREES", 4) {
+            land::PLAIN
+        } else if square.trees < self.animal_data("DEEP_TREES", 8) {
+            land::LIGHTFOREST
+        } else {
+            land::DEEPFOREST
+        };
+        let species: Vec<Species> = (0..18).map(|s| self.species(s)).collect();
+        let fits: Vec<u8> = (1..18u8)
+            .filter(|&s| {
+                let sp = species[s as usize];
+                sp.land == habitat && (sp.race < 0 || self.players.iter().any(|p| p.tribe as i32 == sp.race))
+            })
+            .collect();
+        if fits.is_empty() {
+            return;
+        }
+        let mut kind = fits[self.animals.rng.modulo(fits.len() as u32) as usize];
+        if kind == RABBIT && self.animals.rng.modulo(10) < 5 {
+            kind = RABBIT_2;
+        }
+        let max = self.animal_data("MAX_ANIMALS", 1000).max(0) as usize;
+        let limit = (pop * self.land_share() * (across * down) as usize / 10_000).min(max);
+        if self.animals.iter().count() >= limit {
+            return;
+        }
+        let sp = species[kind as usize];
+        if !sp.huntable {
+            let hunt = self.animal_data("HUNT_PERCENT", 50).clamp(0, 100) as usize;
+            let others = self.animals.iter().filter(|(_, a)| !species[a.species as usize % 18].huntable).count();
+            let same = self.animals.iter().filter(|(_, a)| a.species == kind).count();
+            let tribes = self.animal_data("MAX_MYSTIC", 4).max(0) as usize;
+            if others >= (100 - hunt) * limit / 100 || (sp.race >= 0 && same >= tribes) {
+                return;
             }
         }
+        let at = match habitat {
+            land::TOWN => self.between_houses(sx, sy),
+            land::DARK => self.square_cells(sx, sy).find(|&c| {
+                let inner = |v: i32| (1..SQUARE - 1).contains(&(v % SQUARE));
+                inner(c.x) && inner(c.y) && self.animal_ground(c, land::DARK) && self.animal_cell_free(c)
+            }),
+            _ => self.behind_a_tree(sx, sy),
+        };
+        if let Some(at) = at {
+            self.add_animal(kind, at);
+        }
+    }
+
+    /// Behind the first grown tree from a random cell of a square on that hides a free one.
+    fn behind_a_tree(&mut self, sx: i32, sy: i32) -> Option<Pos> {
+        let mut x = self.animals.rng.modulo(SQUARE as u32) as i32;
+        let mut y = self.animals.rng.modulo(SQUARE as u32) as i32;
+        for _ in 2..SQUARE {
+            y = if y < SQUARE { y.max(2) } else { 2 };
+            for _ in 1..SQUARE {
+                x = if x < SQUARE { x.max(1) } else { 1 };
+                let tree = Pos::new(sx * SQUARE + x, sy * SQUARE + y);
+                let behind = tree.offset(-1, -2);
+                if self.world.inside(tree)
+                    && self.world.resource[self.world.idx(tree)] >> 4 == TREE
+                    && self.animal_cell_free(behind)
+                {
+                    return Some(behind);
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        None
+    }
+
+    fn houses(&self, sx: i32, sy: i32) -> impl Iterator<Item = Pos> + '_ {
+        self.square_cells(sx, sy).filter_map(|c| self.building_on(c))
+    }
+
+    /// The middle between a house of a square and the next one, if there are houses all
+    /// around: chickens.
+    fn between_houses(&self, sx: i32, sy: i32) -> Option<Pos> {
+        let around = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)));
+        if around.filter(|&(dx, dy)| self.houses(sx + dx, sy + dy).next().is_some()).count() < 3 {
+            return None;
+        }
+        let first = self.houses(sx, sy).next()?;
+        let beside = || DIRS.iter().find_map(|d| self.houses(sx + d.0, sy + d.1).next());
+        let next = self.houses(sx, sy).nth(1).or_else(beside)?;
+        let c = Pos::new(first.x + (next.x - first.x) / 2, first.y + (next.y - first.y) / 2);
+        let grass = self.animal_ground(c, land::GRASS);
+        (grass && self.animal_cell_free(c)).then_some(c)
     }
 
     /// Animal update, once per tick after the script update.
     pub fn animals_tick(&mut self) {
-        if !self.animals.populated {
-            self.populate_animals();
-        }
         self.ensure_animal_index();
+        self.animals.populated = true;
+        self.animals_appear();
         let tick = self.tick;
         for slot in 0..self.animals.list.len() {
             let due = self.animals.get(slot).is_some_and(|a| a.next <= tick);
@@ -422,80 +515,166 @@ impl Game {
             an.hunter_uid = 0;
         }
         let sp = self.species(a.species);
-        let dark = sp.land == land::DARK;
-        // a building or object was put on the animal's cell: it runs off
-        let i = self.world.idx(a.pos);
-        if self.world.flags[i] & (flag::BLOCKED | flag::BUILDING) != 0 {
-            let out = (0..6u8)
-                .map(|d| (d, a.pos.step(d)))
-                .find(|&(_, c)| self.animal_cell_ok(c, dark));
-            match out {
-                Some((d, c)) => self.animal_step(slot, d, c, FLEE_TICKS, jobs.0),
-                None => self.remove_animal(slot),
-            }
+        // its land has turned dark, or is dark no longer
+        if (sp.land == land::DARK) != self.world.flag(a.pos, flag::DARK) {
+            self.remove_animal(slot);
             return;
         }
-        // runaway animals flee from settlers nearby
-        if sp.runaway {
-            if let Some(threat) = self.settler_near(a.pos, FLEE_DIST) {
-                let left = match a.state {
-                    AState::Flee { left } if left > 0 => left,
-                    _ => 3,
+        // Somebody armed is near (the original looks at every second update only).
+        let fleeing = matches!(a.state, AState::Flee { .. });
+        if sp.runaway && (fleeing || self.animals.rng.modulo(2) == 0) {
+            if let Some(threat) = self.armed_near(a.pos, self.animal_data("SEARCH_RAD", 10).clamp(1, 30) as usize) {
+                let (want, left) = match a.state {
+                    AState::Flee { left } if left > 0 => (a.dir, left),
+                    _ => (self.way_from(a.pos, threat), FLEE_STEPS),
                 };
-                let best = (0..6u8)
-                    .map(|d| (d, a.pos.step(d)))
-                    .filter(|&(_, c)| self.animal_cell_ok(c, dark))
-                    .max_by_key(|&(d, c)| (c.dist(threat), std::cmp::Reverse(d)));
-                if let Some((d, c)) = best {
-                    self.animal_step(slot, d, c, FLEE_TICKS, jobs.0);
-                    self.animals.list[slot].as_mut().unwrap().state =
-                        AState::Flee { left: left - 1 };
+                if let Some(d) = self.animal_way(slot, want, sp.land) {
+                    self.animal_step(slot, d, a.pos.step(d), STEP_TICKS, jobs.0);
+                    self.animals.list[slot].as_mut().unwrap().state = AState::Flee { left: left - 1 };
                     return;
                 }
             }
         }
-        let state = match a.state {
-            AState::Flee { .. } => AState::Idle,
-            s => s,
-        };
-        match state {
-            AState::Walk { dir, left } if left > 0 => {
-                let c = a.pos.step(dir);
-                if self.animal_cell_ok(c, dark) {
-                    self.animal_step(slot, dir, c, WALK_TICKS, jobs.0);
-                    self.animals.list[slot].as_mut().unwrap().state = AState::Walk {
-                        dir,
-                        left: left - 1,
-                    };
-                    return;
-                }
-                self.animal_idle(slot, jobs.1);
-            }
+        let lost = !self.animal_ground(a.pos, sp.land);
+        match self.animals.rng.modulo(100) {
+            0..30 if !lost => self.animal_idle(slot, jobs.1),
+            30..70 if !lost => self.animal_stand(slot, jobs.0, 10),
             _ => {
-                if self.animals.rng.modulo(100) < 40 {
-                    let dir = if a.pos.dist(a.home) > HOME_RANGE {
-                        crate::grid::direction_of(a.home.x - a.pos.x, a.home.y - a.pos.y)
-                    } else {
-                        self.animals.rng.modulo(6) as u8
-                    };
-                    let left = 1 + self.animals.rng.modulo(4) as u8;
-                    let an = self.animals.list[slot].as_mut().unwrap();
-                    an.state = AState::Walk { dir, left };
-                    an.next = tick + 1;
+                // now and then it looks whether it still belongs here
+                let want = match self.animals.rng.modulo(9) {
+                    0 => self.way_home(slot, sp.land),
+                    _ => None,
+                };
+                if let Some(d) = self.animal_way(slot, want.unwrap_or(a.dir), sp.land) {
+                    self.animal_step(slot, d, a.pos.step(d), STEP_TICKS, jobs.0);
+                    self.animals.list[slot].as_mut().unwrap().state = AState::Walk { dir: d, left: 0 };
+                } else if self.animals.rng.modulo(45) == 0 {
+                    // nowhere to go for long
+                    self.remove_animal(slot);
                 } else {
-                    self.animal_idle(slot, jobs.1);
+                    self.animal_stand(slot, jobs.0, 5);
                 }
             }
         }
     }
 
+    /// It grazes for one round of its animation.
     fn animal_idle(&mut self, slot: usize, job: u16) {
-        let wait = 20 + self.animals.rng.modulo(60);
         self.set_animal_anim(slot, job);
         let tick = self.tick;
         let an = self.animals.list[slot].as_mut().unwrap();
+        an.anim_start = tick;
         an.state = AState::Idle;
-        an.next = tick + wait;
+        an.next = tick + IDLE_TICKS[an.species as usize % 18].max(1);
+    }
+
+    /// It stands there for `ticks` and a bit.
+    fn animal_stand(&mut self, slot: usize, job: u16, ticks: u32) {
+        let more = if ticks > 5 { self.animals.rng.modulo(4) } else { 0 };
+        self.set_animal_anim(slot, job);
+        let tick = self.tick;
+        let an = self.animals.list[slot].as_mut().unwrap();
+        an.state = AState::Walk { dir: an.dir, left: 0 };
+        an.next = tick + ticks + more;
+    }
+
+    /// Where an animal goes that wants to go to `want`: seven times out of ten there, if the
+    /// ground is easy, else half left, half right or there; if it cannot, back or anywhere.
+    /// Never beside anybody.
+    fn animal_way(&mut self, slot: usize, want: u8, land: i32) -> Option<u8> {
+        let at = self.animals.get(slot)?.pos;
+        let straight = self.animals.rng.modulo(100) < 70;
+        let alone = |c: Pos| {
+            (0..6u8).map(|d| c.step(d)).all(|n| {
+                n == at || !self.world.inside(n) || {
+                    let i = self.world.idx(n);
+                    self.world.map_obj[i] == 0 && self.animals.at[i] == 0
+                }
+            })
+        };
+        let good = |d: u8| {
+            let c = at.step(d);
+            self.animal_cell_free(c) && self.animal_ground(c, land)
+        };
+        let turned = |by: u8| (want + by) % 6;
+        let ahead = good(want) && alone(at.step(want));
+        if ahead && straight && !self.world.flag(at.step(want), flag::REPELLING) {
+            return Some(want);
+        }
+        let mut ways: Vec<u8> = [5, 0, 1]
+            .into_iter()
+            .map(turned)
+            .filter(|&d| good(d) && alone(at.step(d)) && (d != want || straight))
+            .collect();
+        if ways.is_empty() {
+            ways = [2, 3, 4].into_iter().map(turned).filter(|&d| good(d)).collect();
+        }
+        if ways.is_empty() {
+            ways = (0..6).filter(|&d| self.animal_cell_free(at.step(d))).collect();
+        }
+        let way = if straight && ways.contains(&want) {
+            want
+        } else {
+            *ways.get(self.animals.rng.modulo(ways.len().max(1) as u32) as usize)?
+        };
+        let alone = (0..6u8).map(|d| at.step(way).step(d)).all(|n| {
+            n == at || !self.world.inside(n) || self.world.map_obj[self.world.idx(n)] == 0
+        });
+        alone.then_some(way)
+    }
+
+    /// Away from `threat`, or one beside that, whichever is free.
+    fn way_from(&mut self, at: Pos, threat: Pos) -> u8 {
+        let away = (crate::grid::direction_of(threat.x - at.x, threat.y - at.y) + 3) % 6;
+        let free: Vec<u8> = [0, 5, 1]
+            .into_iter()
+            .map(|by| (away + by) % 6)
+            .filter(|&d| self.animal_cell_free(at.step(d)))
+            .collect();
+        match free.len() {
+            0 => away,
+            n => free[self.animals.rng.modulo(n as u32) as usize],
+        }
+    }
+
+    /// Does the square of the animal still suit it? Then this is its home now; else the way
+    /// to one beside it that does, or to where it was at home.
+    fn way_home(&mut self, slot: usize, land: i32) -> Option<u8> {
+        let a = self.animals.get(slot)?;
+        let (at, home) = (a.pos, a.home);
+        let (sx, sy) = (at.x / SQUARE, at.y / SQUARE);
+        if self.suits(sx, sy, land) {
+            self.animals.list[slot].as_mut()?.home = at;
+            return None;
+        }
+        let ways: Vec<u8> =
+            (0..6).filter(|&d| self.suits(sx + DIRS[d as usize].0, sy + DIRS[d as usize].1, land)).collect();
+        match ways.len() {
+            0 if home == at => None,
+            0 => Some(crate::grid::direction_of(home.x - at.x, home.y - at.y)),
+            n => Some(ways[self.animals.rng.modulo(n as u32) as usize]),
+        }
+    }
+
+    fn suits(&self, sx: i32, sy: i32, land: i32) -> bool {
+        let (across, down) = self.world.squares(SQUARE);
+        if sx < 0 || sy < 0 || sx >= across || sy >= down {
+            return false;
+        }
+        let s = self.animal_square(sx, sy);
+        let (plain, light, deep) =
+            (self.animal_data("PLAIN_TREES", 1), self.animal_data("LIGHT_TREES", 4), self.animal_data("DEEP_TREES", 8));
+        let trees = match land {
+            land::PLAIN => plain..light - 1,
+            land::LIGHTFOREST => light - 1..deep - 1,
+            land::DEEPFOREST => deep..MANY_TREES,
+            _ => 0..i32::MAX,
+        };
+        match land {
+            land::TOWN => s.town && s.dark == 0,
+            land::DARK => s.dark > GROUND_TO_STAY,
+            _ => trees.contains(&s.trees) && s.grass > GROUND_TO_STAY,
+        }
     }
 
     fn animal_step(&mut self, slot: usize, dir: u8, to: Pos, ticks: u8, job: u16) {
@@ -516,8 +695,9 @@ impl Game {
         an.next = tick + ticks as u32;
     }
 
-    /// Position of a visible settler within `r` cells of `p`.
-    fn settler_near(&self, p: Pos, r: usize) -> Option<Pos> {
+    /// Where the nearest soldier, specialist or hunter within `r` cells of `p` is. Nobody
+    /// else frightens animals.
+    fn armed_near(&self, p: Pos, r: usize) -> Option<Pos> {
         Spiral::get().up_to(r).iter().skip(1).find_map(|e| {
             let c = p.offset(e.dx as i32, e.dy as i32);
             if !self.world.inside(c) {
@@ -525,8 +705,9 @@ impl Game {
             }
             let o = self.world.map_obj[self.world.idx(c)];
             match self.entities.get(o).map(|e| &e.kind) {
-                Some(Kind::Settler(s)) if s.visible && s.stype != crate::military::DOOR_TYPE => {
-                    Some(c)
+                Some(Kind::Settler(s)) if s.visible => {
+                    let armed = matches!(crate::military::warrior_type(s.stype), 1..=7);
+                    (armed || s.stype == HUNTER).then_some(c)
                 }
                 _ => None,
             }
@@ -544,9 +725,8 @@ impl Game {
 
     // ------------------------------------------------------------ hunter
 
-    /// Hunter hut work check (search `VENISON`): the first free huntable
-    /// animal in spiral order of the working area that stands in the hut's
-    /// eco-sector is reserved and hunted.
+    /// Hunter hut work check (search `VENISON`): the nearest free huntable animal within the
+    /// radius of the working area that stands in the hut's eco-sector is reserved and hunted.
     pub(crate) fn hunter_next(&mut self, b: Id, lists: &[i32]) -> Next {
         self.ensure_animal_index();
         let Some(&hunt) = lists.get(1) else {
@@ -564,18 +744,20 @@ impl Game {
         let center = at.offset(bld.work_center.0, bld.work_center.1);
         let radius = info
             .working_area_radius
-            .clamp(1, crate::grid::SPIRAL_MAX_RING) as usize;
+            .max(1);
         let eco = self.entity_eco(b);
-        let found = Spiral::get().up_to(radius).iter().find_map(|e| {
-            let c = center.offset(e.dx as i32, e.dy as i32);
-            let slot = self.animal_at(c)?;
-            let a = self.animals.get(slot)?;
-            (a.hunter == 0
-                && !matches!(a.state, AState::Dead { .. })
-                && self.species(a.species).huntable
-                && self.eco_of(c) == eco)
-                .then_some((slot, c))
-        });
+        let found = self
+            .animals
+            .iter()
+            .filter(|(_, a)| {
+                a.hunter == 0
+                    && !matches!(a.state, AState::Dead { .. })
+                    && a.pos.dist(center) <= radius
+                    && self.species(a.species).huntable
+                    && self.eco_of(a.pos) == eco
+            })
+            .min_by_key(|(_, a)| a.pos.dist(center))
+            .map(|(slot, a)| (slot, a.pos));
         let Some((slot, c)) = found else {
             return Next::Wait(31);
         };
@@ -588,6 +770,16 @@ impl Game {
         a.state = AState::Idle;
         a.next = tick + 31;
         Next::Job(hunt, Some(c))
+    }
+
+    /// Is the hunter near enough to shoot at what he is after?
+    pub(crate) fn in_shot(&self, id: Id, run: &JobRun, at: Pos) -> Option<Pos> {
+        let e = self.entities.get(id)?;
+        let Kind::Settler(s) = &e.kind else { return None };
+        if s.stype != HUNTER || self.settler_values(e.tribe, HUNTER)?.anim_lists.get(1) != Some(&run.list) {
+            return None;
+        }
+        run.target.filter(|t| t.dist(at) < SHOT)
     }
 
     /// The hunter's shot (`WORK_ON_ENTITY` at the end of the hunt list):

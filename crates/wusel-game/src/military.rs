@@ -562,7 +562,7 @@ impl Game {
                         let who = 29 + k as u16;
                         let dark = self.dark_playable(b.player);
                         let who = if dark { Self::dark_people_of_map(who).unwrap_or(who) } else { who };
-                        self.add_soldier_to_start_tower(bid, who);
+                        self.add_soldier_inside(bid, who, true);
                     }
                 }
             }

@@ -78,12 +78,10 @@ impl Ui {
 
     pub(super) fn magic_action(&mut self, k: &Control) -> Option<UiEvent> {
         let spell = spell_of(self.tname(k.tooltip))?;
-        // choose the spell; the next map click casts it
-        self.spell = if self.spell == Some(spell) {
-            None
-        } else {
-            Some(spell)
-        };
+        // choose the spell; clicks on the map with the right button cast it
+        let on = self.spell != Some(spell);
+        self.leave_modes();
+        self.spell = on.then_some(spell);
         Some(UiEvent::Clicked)
     }
 

@@ -218,7 +218,8 @@ pub fn thing_number(game: Game, kind: ThingKind, name: &str) -> Option<u16> {
 
 /// Those of Settlers III by the rules of Settlers IV come last ([`S4_OWN_TRIBES`]).
 const S4_TRIBES: [&str; 9] = ["roman", "viking", "maya", "dark", "trojan", "egyptian", "asian", "amazon", "roman_3"];
-const S3_TRIBES: [&str; 4] = ["roman", "egyptian", "asian", "amazon"];
+// (the last four are those of Settlers IV who live by the rules of III)
+const S3_TRIBES: [&str; 8] = ["roman", "egyptian", "asian", "amazon", "viking", "maya", "trojan", "roman_4"];
 
 fn tribes(game: Game) -> &'static [&'static str] {
     match game {

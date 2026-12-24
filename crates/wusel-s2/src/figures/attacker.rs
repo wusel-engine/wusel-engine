@@ -17,6 +17,7 @@ use crate::data::BuildingType;
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
 use crate::notes::Message;
+use crate::settings::Pace;
 use serde::{Deserialize, Serialize};
 
 /// An attacker at the flag stops the traffic after this time.
@@ -244,7 +245,10 @@ impl State {
             self.attacker_goes_on(id);
         } else if self.call_defender(goal, id) {
             self.waits_for_defender(id);
-        } else if !self.fight_nearby_enemy(id, Some(self.node(goal).player)) {
+        } else if self.world_pace() == Pace::Original
+            || !self.fight_nearby_enemy(id, Some(self.node(goal).player))
+        {
+            // (In the original game nobody stops him now.)
             self.first_goes_in(id, goal);
         }
     }
