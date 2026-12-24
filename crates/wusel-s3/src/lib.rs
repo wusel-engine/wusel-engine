@@ -152,7 +152,7 @@
 //! | what happened | [`notify::Notice`] |
 //! |---|---|
 //! | something is finished | `BuildingFinished`, `ShipFinished`, `MachineFinished`, `NewPriest` |
-//! | nothing is left to cut, catch or dig | `NoWork` |
+//! | nothing is left to cut, catch or dig; from workers again and again | `NoWork` |
 //! | a building is gone; `by` tells who took the land | `BuildingGone`, `DockLost` |
 //! | a tower has a new owner | `TowerConquered` |
 //! | land has a new owner | `LandLost` |
