@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 pub const HASH_INTERVAL: u32 = 32;
 /// After so many ticks a hash is waited for: until then it is worked out in the background.
 const HASH_WAIT: u32 = 8;
+/// If all threads have so much to do that none begins to pack a state for a guest, it is done
+/// without them after this time.
+const PACK_WAIT: Duration = Duration::from_secs(5);
 /// The host never runs more than this many ticks ahead of the slowest guest.
 pub const MAX_LEAD: u32 = 42;
 /// More bytes than any compressed game state has.
@@ -76,6 +79,9 @@ struct Guest {
     last_advance: Instant,
     /// Not waited for (it stalled); re-attached when it has caught up.
     detached: bool,
+    /// The state it was sent last gives a hash at this tick first. All that come before that one
+    /// are of the state it had until then.
+    first_hash: Option<u32>,
 }
 
 impl Guest {
@@ -88,7 +94,16 @@ impl Guest {
             resyncs: 0,
             last_advance: Instant::now(),
             detached: false,
+            first_hash: None,
         }
+    }
+
+    /// Whether a hash of this tick, which has just come, is of the state that the guest should have.
+    fn counts(&mut self, tick: u32) -> bool {
+        if self.first_hash == Some(tick) {
+            self.first_hash = None;
+        }
+        self.first_hash.is_none()
     }
 
     /// The first player (0: everybody there watches).
@@ -182,12 +197,23 @@ pub struct Host<T: Transport> {
     next_member: u32,
     /// Messages from guests that came in parts.
     joiner: Joiner,
-    /// The state of this tick as guests get it: with many who come at the
-    /// same time, making it once for each would take longer than sending it.
-    packed: Option<(u32, Vec<Vec<u8>>)>,
+    /// States on their way to guests.
+    packing: Vec<Packing>,
     /// Somebody came or went since everybody was told, and when that was.
     news: bool,
     told: Option<Instant>,
+}
+
+/// The match as guests get it. To pack a big one takes seconds: that happens on another thread, and
+/// the match goes on meanwhile.
+struct Packing {
+    state: Arc<Match>,
+    since: Instant,
+    /// The messages.
+    made: Later<Vec<Vec<u8>>>,
+    /// All who wait for it. (With many who come at the same time, making it once for each would
+    /// take longer than sending it.)
+    peers: Vec<PeerId>,
 }
 
 /// Who has which seats, the old host included.
@@ -259,7 +285,7 @@ impl<T: Transport> Host<T> {
             options: None,
             next_member: 1,
             joiner: Joiner::default(),
-            packed: None,
+            packing: Vec::new(),
             news: false,
             told: None,
         }
@@ -511,29 +537,24 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// The guest gets the state of this tick as soon as it is packed, see [`Host::send_packed`].
     fn send_snapshot(&mut self, peer: PeerId) {
-        let tick = self.game.tick();
-        let made = self.packed.take().filter(|p| p.0 == tick).map(|p| p.1);
-        let made = made.unwrap_or_else(|| {
-            let data = compress(&self.game.to_bytes());
-            self.snapshot_id += 1;
-            let id = self.snapshot_id;
-            let begin = Msg::SnapshotBegin { tick, id, parts: data.len().div_ceil(PART) as u32, size: data.len() as u32 };
-            let part = |(i, chunk): (usize, &[u8])| encode(&Msg::SnapshotPart { id, index: i as u32, data: chunk.to_vec() });
-            std::iter::once(encode(&begin)).chain(data.chunks(PART).enumerate().map(part)).collect()
-        });
-        for f in &made {
-            self.transport.send(peer, true, f);
-        }
-        self.packed = Some((tick, made));
-        // bundles already created after the snapshot tick must reach the guest again
-        let resend: Vec<(u32, Bundle)> = self
-            .bundles
-            .range(self.game.tick() + 1..)
-            .map(|(t, b)| (*t, b.clone()))
-            .collect();
-        for (tick, cmds) in resend {
-            self.send(peer, &Msg::Bundle { tick, cmds });
+        self.packing.iter_mut().for_each(|p| p.peers.retain(|p| *p != peer));
+        let state = self.game.shared();
+        match self.packing.iter_mut().find(|p| Arc::ptr_eq(&p.state, &state)) {
+            Some(same) => same.peers.push(peer),
+            None => {
+                self.snapshot_id += 1;
+                let (id, of) = (self.snapshot_id, state.clone());
+                let made = pool::later(move || {
+                    let data = compress(&of.to_bytes());
+                    let (tick, parts, size) = (of.tick(), data.len().div_ceil(PART) as u32, data.len() as u32);
+                    let begin = encode(&Msg::SnapshotBegin { tick, id, parts, size });
+                    let part = |(chunk, index): (&[u8], u32)| encode(&Msg::SnapshotPart { id, index, data: chunk.to_vec() });
+                    std::iter::once(begin).chain(data.chunks(PART).zip(0..).map(part)).collect()
+                });
+                self.packing.push(Packing { state, since: Instant::now(), made, peers: vec![peer] });
+            }
         }
         if let Some(g) = self.guests.get_mut(&peer) {
             g.resyncs += 1;
@@ -541,6 +562,44 @@ impl<T: Transport> Host<T> {
             g.last_advance = Instant::now();
         }
         self.resyncs += 1;
+    }
+
+    /// Sends the states that are packed.
+    fn send_packed(&mut self) {
+        let here = !self.transport.real_time() || pool::count() == 1;
+        let due = |p: &Packing| here || p.made.is_ready() || (!p.made.is_running() && p.since.elapsed() >= PACK_WAIT);
+        while let Some(i) = self.packing.iter().position(due) {
+            let Packing { state, made, peers, .. } = self.packing.remove(i);
+            let tick = state.tick();
+            let peers: Vec<PeerId> = peers.into_iter().filter(|p| self.guests.contains_key(p)).collect();
+            if peers.is_empty() {
+                // (nobody waits any more: if no thread has begun, none has to)
+                drop(made.if_begun());
+                continue;
+            }
+            let made = made.get();
+            for peer in peers {
+                for f in &made {
+                    self.transport.send(peer, true, f);
+                }
+                // bundles already created after the snapshot tick must reach the guest again
+                let resend: Vec<(u32, Bundle)> = self.bundles.range(tick + 1..).map(|(t, b)| (*t, b.clone())).collect();
+                for (tick, cmds) in resend {
+                    self.send(peer, &Msg::Bundle { tick, cmds });
+                }
+                if let Some(g) = self.guests.get_mut(&peer) {
+                    // (whatever it has played since then does not count any more)
+                    g.progress = tick;
+                    g.first_hash = Some((tick / HASH_INTERVAL + 1) * HASH_INTERVAL);
+                    g.last_advance = Instant::now();
+                }
+            }
+        }
+    }
+
+    /// The guest will get another state than the one it has.
+    fn waits_for_state(&self, peer: PeerId) -> bool {
+        self.packing.iter().any(|p| p.peers.contains(&peer))
     }
 
     /// Register a guest that joined in the lobby, with the player number of
@@ -686,8 +745,7 @@ impl<T: Transport> Host<T> {
 
     /// Handle network traffic; call every frame.
     pub fn poll(&mut self) {
-        // (somebody may have changed the state without a tick)
-        self.packed = None;
+        self.send_packed();
         for ev in self.transport.poll() {
             match ev {
                 NetEvent::PeerJoined(peer) => {
@@ -737,11 +795,14 @@ impl<T: Transport> Host<T> {
                             }
                         }
                         Msg::Hash { tick, hash, parts } => {
-                            if let Some(g) = self.guests.get_mut(&peer) {
-                                g.advanced(tick);
+                            // (whoever is about to get another state still plays on with the old one)
+                            let waits = self.waits_for_state(peer);
+                            let Some(g) = self.guests.get_mut(&peer) else { continue };
+                            g.advanced(tick);
+                            if !waits && g.counts(tick) {
+                                self.pending_hashes.push((peer, tick, hash, parts));
+                                self.check_hashes();
                             }
-                            self.pending_hashes.push((peer, tick, hash, parts));
-                            self.check_hashes();
                         }
                         _ => {}
                     }
@@ -750,7 +811,6 @@ impl<T: Transport> Host<T> {
         }
         self.update_detached();
         self.tell_roster();
-        self.packed = None;
     }
 
     /// Stop waiting for a guest that stalls; wait for it again once it is
@@ -847,7 +907,6 @@ impl<T: Transport> Host<T> {
 
     /// Run one tick (call every 71 ms when `can_tick`).
     pub fn tick(&mut self) {
-        self.packed = None;
         // what the computer players have thought of since the last tick; it goes to everybody
         let thought = self.game.orders();
         self.pending.splice(self.thinking..self.thinking, thought);
@@ -889,7 +948,9 @@ impl<T: Transport> Host<T> {
         {
             self.game.begin(next);
         }
-        let keep_from = t.saturating_sub(MAX_LEAD * 4);
+        // (and all that belongs to a state still being packed)
+        let packed = self.packing.iter().map(|p| p.state.tick() + 1).min().unwrap_or(t);
+        let keep_from = t.saturating_sub(MAX_LEAD * 4).min(packed);
         self.bundles.retain(|&k, _| k >= keep_from);
     }
 }

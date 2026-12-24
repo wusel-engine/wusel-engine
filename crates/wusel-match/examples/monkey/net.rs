@@ -101,6 +101,10 @@ impl Transport for End {
     fn chat_allowed(&self) -> bool {
         true
     }
+
+    fn real_time(&self) -> bool {
+        false
+    }
 }
 
 /// A machine: whose it is, and since when it has been away.
