@@ -66,6 +66,10 @@ with an installation they run too (`WUSEL_DATA=<game folder>`).
 without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
+`--repeat 2x3` plays the map that often side by side with somebody on every
+place (`2x3m`: every other copy mirrored); `wusel_match::repeat` makes such
+land for all games, and `wusel_map::memory` says how much memory it takes: a
+machine that cannot give so much refuses it (`WUSEL_MEMORY=<MB>` tries that).
 
 After changes to the rules, orders, savegames, the network or the readers of
 files let the monkey loose for a minute: `cargo run --release -p wusel-match

@@ -340,14 +340,18 @@ pub struct Cost {
 
 impl Setup {
     /// With everybody who plays now, once they have towns.
+    ///
+    /// Measured with 64 computer players after 15 to 20 minutes, on 1024 nodes a side (III, IV)
+    /// and 512 (others), for each player: 2.9 thousandths of a core in III and IV, 1.0 in II,
+    /// 0.3 in I. Towns go on growing, so about twice as much is reckoned with.
     pub fn cost(&self) -> Cost {
         let players = self.players().len() as u64;
         // for a million nodes and for each player: thousandths of a core
         let (land, player) = match self.map.game {
-            GameId::S1 | GameId::S2 => (20, 8),
-            GameId::Wl => (20, 8),
-            GameId::S3 => (20, 10),
-            GameId::S4 => (20, 10),
+            GameId::S1 => (4, 1),
+            GameId::S2 => (4, 3),
+            GameId::Wl => (4, 4),
+            GameId::S3 | GameId::S4 => (4, 6),
         };
         let load = (self.repeat.nodes() * land / 1_000_000 + players * player) / 10;
         Cost { memory: self.memory_for(&self.repeat), load: load.min(u32::MAX.into()) as u32 }
@@ -517,10 +521,20 @@ impl Setup {
         let last = self.players().last().map_or(0, |n| usize::from(*n));
         let free = self.places.iter().take(last.max(of_map)).enumerate().filter(|(i, p)| !p.closed && !self.taken(*i as u8 + 1)).count();
         let copies = last.div_ceil(of_map).max(1) + more.saturating_sub(free).div_ceil(open);
+        let new = self.for_copies(copies.min((most_players(self.map.game) / of_map).max(1)));
+        self.set_repeat(new.across, new.down, new.mirrored)
+    }
+
+    fn for_copies(&self, copies: usize) -> Repeat {
         let (w, h) = self.repeat.size;
-        let times = Times::for_copies(copies.min((most_players(self.map.game) / of_map).max(1)), w, h);
-        let mirrored = self.repeat.mirrored;
-        self.set_repeat(times.across, times.down, mirrored)
+        let times = Times::for_copies(copies, w, h);
+        Repeat { across: times.across, down: times.down, ..self.repeat.clone() }
+    }
+
+    /// With [`Repeat::as_needed`] and no free place: the machine whose memory is why the land
+    /// does not grow any more.
+    pub fn cannot_grow(&self) -> Option<Problem> {
+        self.too_large(&self.for_copies(self.repeat.copies() + 1)).filter(|_| self.repeat.as_needed)
     }
 
     /// Host: one computer player more, on the first free place. With
@@ -645,6 +659,10 @@ mod tests {
         s.apply(1, Wish::Memory { mb: once + 100 });
         let need = s.memory_for(&s.repeat);
         assert_eq!(s.problems(), [Problem::Files { machine: 1, game: GameId::S4 }, Problem::Memory { machine: 1, need, have: once + 100 }]);
+        s.repeat.as_needed = true;
+        assert!(matches!(s.cannot_grow(), Some(Problem::Memory { machine: 1, .. })));
+        s.repeat.as_needed = false;
+        assert!(s.cannot_grow().is_none());
         // no larger, but smaller
         assert!(!s.set_repeat(6, 7, false));
         assert!(s.set_repeat(5, 6, false));

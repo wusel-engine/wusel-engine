@@ -389,7 +389,11 @@ impl HostMap {
         if setup.options.is_empty() || setup.campaign {
             setup.options = crate::options::rules(&[self.game()]);
         }
-        setup.begin(&*self.land(&setup.repeat)?, Some(&self.path), &rulebook(!setup.campaign)?, seed()).map_err(anyhow::Error::msg)
+        let land = self.land(&setup.repeat)?;
+        let begun = setup.begin(&*land, Some(&self.path), &rulebook(!setup.campaign)?, seed());
+        // (a large one is not kept beside the match, which has it, too)
+        self.large.lock().unwrap_or_else(|e| e.into_inner()).take();
+        begun.map_err(anyhow::Error::msg)
     }
 
     /// Begin without a lobby: every start position waits for somebody.
