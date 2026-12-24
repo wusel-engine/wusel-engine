@@ -181,7 +181,9 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
         B::DonkeyBreeding => Same("BUILDING_DONKEYRANCH"),
         B::Harbor => Same("BUILDING_PORTD"),
         B::Temple => Same("BUILDING_SMALLTEMPLE"),
-        B::Charburner => Same("BUILDING_CHARCOALMAKER"),
+        // only the Vikings burn charcoal in their game
+        B::Charburner if tribe == Tribe::Viking => Same("BUILDING_CHARCOALMAKER"),
+        B::Charburner => Drawn(Kind::Charburner, OURS),
         // the Romans' vine grower is drawn already, for the economy of Settlers IV
         B::Vineyard if tribe == Tribe::Roman => Drawn(Kind::DrinkFarm, OURS),
         B::Vineyard => Drawn(Kind::Vineyard, OURS),
@@ -278,6 +280,20 @@ pub fn building_s3(kind: Building, people: s3::People) -> Equal<s3::Building> {
     }
 }
 
+/// What our own figures carry, where there are pictures of it.
+pub fn load(good: Good) -> Option<people::Good> {
+    use people::Good as G;
+    Some(match good {
+        Good::Meat | Good::Ham => G::Meat,
+        Good::Wood => G::Log,
+        Good::Boards => G::Board,
+        Good::Coal => G::Coal,
+        Good::Stones => G::Stone,
+        Good::Grain => G::Crop,
+        _ => return None,
+    })
+}
+
 /// The walking animation of a job; other animations have the same beginning.
 pub fn job_s4(job: Job, tribe: Tribe) -> Equal<&'static str> {
     use Job as J;
@@ -329,7 +345,8 @@ pub fn job_s4(job: Job, tribe: Tribe) -> Equal<&'static str> {
         J::Geologist => Same("G_WALK"),
         J::Shipwright => Same("SYW_WALK"),
         J::Scout => Figure(people::Job::Scout, OURS),
-        J::CharBurner => Same("CO_WALK"),
+        J::CharBurner if tribe == Tribe::Viking => Same("CO_WALK"),
+        J::CharBurner => Figure(people::Job::Charburner, OURS),
         J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
             job_s4(job.like(), tribe)
         }
@@ -942,6 +959,11 @@ mod tests {
             }
             assert!(people::person(people::Job::Rower, people).is_some());
             assert!(people::person(people::Job::Catapult, people).is_some());
+            // Only the Vikings have a charcoal burner and his house in the game's own files.
+            let own = building_s4(Building::Charburner, tribe).thing().is_some();
+            assert_eq!(own, tribe == Tribe::Viking);
+            let own = job_s4(Job::CharBurner, tribe).thing().is_some();
+            assert_eq!(own, tribe == Tribe::Viking);
         }
         // Military buildings must not be mistaken for each other.
         let military = [

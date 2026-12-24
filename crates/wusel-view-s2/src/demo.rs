@@ -149,6 +149,7 @@ pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
 }
 
 /// A town of each nation with the buildings of the addons, over and over, the last row of the fourth half built.
+/// The charcoal burners bring coal.
 pub fn addons(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     use Building as B;
     let y = y & !1;
@@ -157,7 +158,20 @@ pub fn addons(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let row = |other| B::EXTRA.into_iter().chain([other]).map(|kind| (kind, None));
     let kinds: Vec<_> = [B::Sawmill, B::Slaughterhouse, B::Armory, B::Brewery].into_iter().flat_map(row).collect();
     for player in 0..4 {
-        town(&mut b, player, Nation::ALL[player as usize], &kinds);
+        let nation = Nation::ALL[player as usize];
+        town(&mut b, player, nation, &kinds);
+        let burner = SettlerInfo {
+            person: Person::Worker(Job::CharBurner),
+            nation,
+            carrying: Some(Good::Coal),
+            direction: Direction::SouthEast,
+            pose: Pose::Walk { cycle: 0.0 },
+            armored: false,
+            clothes: None,
+            load: None,
+        };
+        let (at, walking) = (B::EXTRA.iter().position(|&k| k == B::Charburner).unwrap() as i32, b.walking());
+        b.settler(player as i32 % 2 * 34 + 2 + at * 4, player as i32 / 2 * TOWN + 5, player, burner, walking);
     }
     owners(&mut b);
 }
