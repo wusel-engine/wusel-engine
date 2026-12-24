@@ -15,7 +15,7 @@ use wusel_match::Rulebook;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::DynLink;
-use wusel_net::udp::{Advert, DEFAULT_PORT, UdpGuest, UdpHost, UdpTransport};
+use wusel_net::udp::{Advert, ConnectError, DEFAULT_PORT, UdpGuest, UdpHost, UdpTransport};
 
 /// How long joining waits for the host's answer.
 const CONNECT: Duration = Duration::from_secs(10);
@@ -84,7 +84,11 @@ fn connect(target: &Target) -> Result<UdpTransport> {
         Target::Room { id, .. } => resolve(id)?,
     };
     log::info!("joining {addr}");
-    UdpGuest::connect(addr, &name(), &identity(), CONNECT).map_err(|e| anyhow::anyhow!("{e}"))
+    UdpGuest::connect(addr, &name(), &identity(), CONNECT).map_err(|e| match e {
+        // (as it is: there is a way out)
+        ConnectError::Other(other) => anyhow::Error::new(other),
+        e => anyhow::anyhow!("{e}"),
+    })
 }
 
 impl Online for Lan {
@@ -127,6 +131,9 @@ impl Online for Lan {
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
             g.poll();
+            if let Some(other) = &g.other {
+                return Err(anyhow::Error::new(other.clone()));
+            }
             if let Some(r) = &g.kicked {
                 bail!("kicked: {r}");
             }
@@ -185,7 +192,8 @@ impl Online for Lan {
                             game: g.advert.game,
                             players: g.advert.players as u32,
                             max_players: g.advert.max_players as u32,
-                            version: if g.compatible() { VERSION.to_string() } else { g.version.clone() },
+                            version: g.release.version.clone(),
+                            release: Some(g.release.clone()),
                             modded: false,
                             language: None,
                             friends: false,

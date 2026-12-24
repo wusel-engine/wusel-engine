@@ -22,6 +22,7 @@ mod places;
 mod platform;
 pub mod playback;
 mod hit;
+mod release;
 mod monkey;
 pub mod script;
 pub mod minds;
@@ -202,6 +203,8 @@ pub struct Home {
     shown: Option<(Setup, usize)>,
     /// In a room of somebody else whose set-up has not come yet.
     arriving: bool,
+    /// Another release that comes, or starts.
+    release: release::Coming,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
     /// The games are searched for again.
@@ -365,6 +368,7 @@ impl Home {
         let (presets, preset) = gather::presets();
         World {
             version: online::VERSION.into(),
+            rules: gather::rules(),
             language: gather::language(),
             can: gather::can(),
             games: gather::games(),
@@ -477,6 +481,7 @@ impl Home {
             signing: None,
             shown: None,
             arriving: false,
+            release: Default::default(),
             asked: folders::left_open(),
             searching: None,
             awake: false,
@@ -500,6 +505,7 @@ impl Home {
         };
         home.menu.open(&mut home.ui, first);
         home.fit();
+        home.release_came_back();
         if window {
             home.wake();
         }
@@ -866,6 +872,7 @@ impl Home {
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
+        self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();
@@ -936,6 +943,7 @@ impl Home {
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
@@ -951,6 +959,7 @@ impl Home {
     }
 
     fn news(&mut self, news: News) {
+        let machine = self.menu.world.machine;
         let lobby = &mut self.menu.world.lobby;
         match news {
             News::Opened => {
@@ -988,6 +997,18 @@ impl Home {
                 self.shown = None;
                 self.menu.home(&mut self.ui);
                 self.error(&if why.contains("is full") { tr!("mp-full") } else { tr!("mp-kicked", reason = why.as_str()) });
+            }
+            News::Other(other) => {
+                self.arriving = false;
+                if machine > 0 {
+                    // (let in, and then the host chose something else)
+                    (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                    self.menu.home(&mut self.ui);
+                }
+                self.menu.world.lobby = Default::default();
+                self.shown = None;
+                self.loaded();
+                self.other_release(&other);
             }
         }
     }
