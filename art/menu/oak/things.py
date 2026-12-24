@@ -472,5 +472,5 @@ def raise_house(where, stage, yaw=27):
     for i in range(6):
         for u in (0, 1):
             o = slab(rect(17, 11, 0, 5.5), 30, grey[(i + u) % 3], (-70 + (u * 18 - 9), 30, foot + 26 + i * 12), parent=g, jit=.2, bevel=1.6)
-    flag((X - 20, -6, top + 4), 84, parent=g, w=46)
+    flag((X - 20, -6, top + 4), 50, parent=g, w=34)
     return g

@@ -742,10 +742,11 @@ impl<'a> Maker<'a> {
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
                     // (boards on a map must not hide the whole land)
                     let boards: f32 = l.items.iter().map(|i| (wide(&i.name, 28.0) + 110.0) * (s.t + 8.0)).sum();
-                    let n = if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
+                    let finger = self.room.finger;
+                    let n = move |h: f32| if shelved { shelf(l, (w, h), told, finger) } else { lines(l, (w, h), finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
-                    let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or(n) } else { n });
+                    let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or_else(|| n(h)) } else { n(h) });
                     let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank };
                     if list_left || single { left.push(n) } else { right.push(n) }
                 }
@@ -774,7 +775,7 @@ impl<'a> Maker<'a> {
             let w = wide(word, 27.0) * 1.05 + 124.0;
             if hints.is_empty() || w > free {
                 hints.push(Vec::new());
-                free = s.inner(if single { s.w } else { wl }) - 2.0 * INSET;
+                free = s.inner(if single { s.w } else if ladder { wr } else { wl }) - 2.0 * INSET;
             }
             free -= w;
             hints.last_mut().into_iter().for_each(|l| l.push(hint(*a, word)));
@@ -782,11 +783,12 @@ impl<'a> Maker<'a> {
         if !hints.is_empty() {
             let least = hints.len() as f32 * 50.0 - 6.0;
             let make = |_| column(hints.into_iter().map(|l| row(l).gap(24.0).pad(INSET, 0.0).height(Len::Units(44.0))).collect()).gap(6.0);
-            left.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9 });
+            // (what hangs on ropes has no board behind it)
+            if ladder { &mut right } else { &mut left }.push(Piece { slot: "hints", body: None, make: Box::new(make), least, grows: 0.0, rank: 9 });
         }
         // what hangs on ropes has no board behind it: words get one of their own
         if ladder {
-            for p in left.iter_mut().filter(|p| matches!(p.slot, "" | "hints") || matches!(p.body, Some(Body::Story { .. }))) {
+            for p in left.iter_mut().filter(|p| p.slot.is_empty() || matches!(p.body, Some(Body::Story { .. }))) {
                 let make = std::mem::replace(&mut p.make, Box::new(|_| space()));
                 p.make = Box::new(move |h| column(vec![make(h - 12.0)]).align(Align::Stretch, Align::Center).plate(Plate::Bubble).pad(-18.0, -4.0));
                 p.least += 12.0;
@@ -826,7 +828,7 @@ impl<'a> Maker<'a> {
         let empty = right.is_empty() && act.is_none();
         let of = |all: &[Piece]| if all.iter().any(Piece::lines) { Ground::Dark } else { Ground::Light };
         let (gl, gr) = (if ladder { Ground::None } else { of(&left) }, of(&right));
-        let l = hung(gl, self.fill(left, h, s.inner(wl), None, empty), s.rim).width(Len::Units(wl)).tall();
+        let l = hung(gl, self.fill(left, if ladder { s.h - 16.0 } else { h }, s.inner(wl), None, empty), s.rim).width(Len::Units(wl)).tall();
         let r = hung(gr, self.fill(right, h, s.inner(wr), act, false), s.rim).width(Len::Units(wr)).tall();
         let mut hangs = self.chains(wl + GAP, wr).to_vec();
         if ladder {
@@ -1002,7 +1004,8 @@ pub fn sheet(page: &Page, room: &Room, theme: &Theme) -> Node {
         match &p.body {
             Body::Items(l) if long(p) => {
                 let line = if l.items.iter().take(40).any(|i| i.note.chars().count() > 16) { 82.0f32 } else { 62.0 }.max(t) + 6.0;
-                lists.push(lines(l, part, room.finger).height(Len::Units((l.items.len() as f32 * line).min(share).max(line))));
+                let h = (l.items.len() as f32 * line).min(share).max(line);
+                lists.push(lines(l, (part, h), room.finger).height(Len::Units(h)));
             }
             Body::People(x) => lists.push(people(x, part).height(Len::Units(share.min(x.rows.len() as f32 * (t + 6.0) + 60.0)))),
             Body::Party(party) => rest.push(Crowd { party, theme }.board(part - 20.0, t.max(76.0))),

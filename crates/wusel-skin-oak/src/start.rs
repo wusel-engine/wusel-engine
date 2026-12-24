@@ -121,9 +121,10 @@ fn tip(i: &Item) -> Option<Tone> {
 
 /// The picture on a sign of the post.
 fn icon(i: &Item) -> Option<&'static str> {
-    const ALL: [(&str, &str); 14] = [
+    const ALL: [(&str, &str); 15] = [
         ("online", "join"), ("saves", "load"), ("replays", "replays"), ("editor", "editor"), ("library", "maps"), ("minds", "minds"), ("options", "options"),
         ("honours", "honours"), ("files", "library"), ("credits", "thanks"), ("quit", "quit"), ("news", "news"), ("generator", "generator"), ("ranked", "ranked"),
+        ("extra", "library"),
     ];
     ALL.iter().find(|a| id(a.0) == i.id).map(|a| a.1)
 }
@@ -202,11 +203,12 @@ impl<'a> Maker<'a> {
         for (n, i) in all.iter().enumerate() {
             let left = [false, true, false, true, false, true][n % 6];
             let icon = icon(i).is_some() || i.sign.is_some();
-            let need = wide(&i.name, 30.0) * 1.05 + if icon { 118.0 } else { 80.0 };
-            let w = need.clamp(most * 0.72, most);
-            // the short end is always at the same side of the post
-            let x = if left { pole + most * 0.44 - w } else { pole - most * 0.44 };
             let (ty, z) = (y + n as f32 * step, h / 60.0);
+            // the words begin in one line below each other, wherever the signs point to
+            let over = if left { 50.0 * z - 22.0 } else { 0.0 };
+            let need = wide(&i.name, 30.0) * 1.05 + if icon { 118.0 } else { 80.0 };
+            let w = need.clamp(most * 0.72, most - 28.0 * z) + if left { 0.0 } else { 28.0 * z };
+            let x = pole - most * 0.44 - over;
             on.board(&format!("sign-{}{}", 1 + n * 2 % 3, if left { "-left" } else { "" }), x, ty, w, h);
             if let (Some(tone), Some(p)) = (tip(i), piece("tip")) {
                 let (tw, th) = p.outer();
@@ -337,8 +339,8 @@ impl<'a> Maker<'a> {
         let shelf_y = way_y - 14.0 * z - 70.0 * z;
         let beam_y = 72.0 * z;
         let beam_h = 118.0 * z;
-        // the sawyers have room as long as there are few people
-        if t.party.as_ref().is_none_or(|c| c.party.here.len() < 4) {
+        // the sawyers have room as long as somebody is alone
+        if t.party.as_ref().is_none_or(|c| c.party.here.len() < 2) {
             on.piece("saw", right - 330.0 * z - p, h - 190.0 * z, z);
         }
         // people cross the yard behind everything

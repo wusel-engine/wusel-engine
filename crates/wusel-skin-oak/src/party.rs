@@ -84,7 +84,7 @@ impl Crowd<'_> {
             kids.push(stack(vec![board_of(words, one, board_h, size), shield(p.seat, p.color(self.theme), size).anchor(0.0, 0.5)]).width(Len::Units(one)).height(Len::Units(h)));
             left -= one + gap;
         }
-        let need = Hand::Told.wide(&self.party.press, 26.0) * 1.05 + 74.0;
+        let need = Hand::Told.wide(&self.party.press, 26.0) * 1.05 + 92.0;
         if !self.party.press.is_empty() && self.party.here.len() < self.party.places && need <= left {
             let words = row(vec![sign(Sign::Plus, 24.0), note(&self.party.press).tone(BURNT).lines(1).wide()]).gap(10.0).plate(Plate::Button).pad(-4.0, -6.0);
             kids.push(words.width(Len::Units(need)).height(Len::Units(board_h)));

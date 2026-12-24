@@ -364,24 +364,34 @@ fn with_letters(n: Node, l: &Items, finger: f32) -> Node {
     stack(vec![strip, n]).fill()
 }
 
-/// Cards beside each other on a board `w` wide.
-pub fn shelf(l: &Items, w: f32, told: bool, finger: f32) -> Node {
+/// So high that nothing is cut in two at the lower end of `h`, about as high as
+/// they want to be; `all` of them, if that is not too many.
+fn whole_rows(h: f32, want: f32, gap: f32, all: usize, less: f32) -> f32 {
+    let n = ((h + gap) / (want + gap) + less).floor().max(1.0);
+    let most = if all as f32 <= n { want * 1.12 } else { f32::MAX };
+    (((h - 2.0 + gap) / n) - gap).clamp(want * (1.0 - less), most.max(want))
+}
+
+/// Cards beside each other on a board `w` wide, in a place `h` high.
+pub fn shelf(l: &Items, (w, h): (f32, f32), told: bool, finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
     // beside the bar and the letters
     let w = w + 12.0 - 20.0 - if l.sorted { finger.max(48.0) } else { 0.0 };
-    let one = w / (w / 212.0).floor().max(1.0) - 12.0;
-    let least = one - 1.0;
-    let n = cards(l.id, items.len(), least, least * 0.92, move |i| card(&items[i], chosen == Some(i), told, one));
+    let across = (w / 212.0).floor().max(1.0);
+    let one = w / across - 12.0;
+    let high = whole_rows(h, one * 0.92, 12.0, items.len().div_ceil(across as usize), 0.2);
+    let n = cards(l.id, items.len(), one - 1.0, high, move |i| card(&items[i], chosen == Some(i), told, one));
     with_letters(named(n.gap(12.0), l), l, finger)
 }
 
-/// A list `w` wide.
-pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
+/// A list `w` wide, in a place `h` high.
+pub fn lines(l: &Items, (w, h): (f32, f32), finger: f32) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
     // two lines of text need more room
     let w = if l.sorted { w - finger.max(48.0) } else { w } - 28.0;
     let high = l.items.iter().take(200).any(|i| below(i, w) || lines_of(&i.name, 28.0, words_room(i, w)) > 1);
-    with_letters(named(rows(l.id, items.len(), if high { 82.0 } else { 62.0 }, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
+    let want = if high { 82.0f32 } else { 62.0 }.max(finger);
+    with_letters(named(rows(l.id, items.len(), whole_rows(h, want, 6.0, items.len(), 0.0), move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
 }
 
 /// One of a few, with its name before it, or `above` it. The gold rim goes
@@ -459,7 +469,12 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Node, bool)
             return skin::entry(e);
         }
         let name = label(&e.name).lines(2);
-        let help = note(&Hand::Told.short(&e.help, 26.0, words, 2)).lines(2);
+        // (what is in brackets at the end is told below, rather than half of it here)
+        let help = match e.help.rsplit_once(" (") {
+            Some((says, _)) if !fits(e) && Hand::Told.lines_of(says, 26.0, words) <= 2 => says.to_string(),
+            _ => Hand::Told.short(&e.help, 26.0, words, 2),
+        };
+        let help = note(&help).lines(2);
         let mut kids = vec![column(vec![name, help]).gap(0.0).wide()];
         if e.changed {
             kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
