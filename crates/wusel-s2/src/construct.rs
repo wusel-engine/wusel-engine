@@ -43,6 +43,9 @@ impl State {
         {
             return Err(Refused::Demolition);
         }
+        if self.as_first_original(player) {
+            self.join_roads_at(flag);
+        }
         self.destroy_attached_building(flag);
         self.destroy_at(p);
         self.update_quality_around(p);
@@ -86,8 +89,42 @@ impl State {
         })
     }
 
+    /// The room there is for another building instead of the one a player of the first game has here. Those that hold
+    /// land stay.
+    pub fn room_for_another(&self, p: Pt, player: u8) -> Option<Quality> {
+        let id = self.object_at(p).filter(|_| self.is_first(player))?;
+        let typ = match &self.get(id).kind {
+            Kind::Building(b) if !b.typ.is_military() && b.typ != BuildingType::Headquarters => b.typ,
+            Kind::Site(s) => s.typ,
+            _ => return None,
+        };
+        (self.node(id).player == player).then(|| self.needs(player, typ))
+    }
+
+    /// May the player put up this building instead of the one he has here?
+    fn may_replace(&self, player: u8, typ: BuildingType, p: Pt) -> Result<(), Refused> {
+        let room = self.room_for_another(p, player).ok_or(Refused::Place)?;
+        if !self.knows_building(player, typ) {
+            return Err(Refused::Forbidden);
+        }
+        if !room.fits(self.needs(player, typ)) {
+            return Err(Refused::Place);
+        }
+        // (The site of a military building may be there itself.)
+        let same = |id| matches!(&self.get(id).kind, Kind::Site(s) if s.typ.is_military());
+        if typ.is_military() && !self.object_at(p).is_some_and(same) && self.military_building_near(p, player) {
+            return Err(Refused::MilitaryNear);
+        }
+        Ok(())
+    }
+
     pub fn build(&mut self, player: u8, typ: BuildingType, p: Pt) -> Result<(), Refused> {
-        self.may_build(player, typ, p)?;
+        if self.room_for_another(p, player).is_some() {
+            self.may_replace(player, typ, p)?;
+            self.destroy_at(p);
+        } else {
+            self.may_build(player, typ, p)?;
+        }
         self.destroy_at(p);
         self.new_site(typ, p, player);
         self.update_quality_around(p);

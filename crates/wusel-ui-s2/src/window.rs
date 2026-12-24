@@ -2,7 +2,7 @@
 
 use crate::{
     first,
-    game::{Action, BuildOrder, Building, Cargo, Game, Good, Nation, Point, Road, Setting},
+    game::{Action, BuildOrder, Building, Cargo, Game, Good, Nation, Point, Road, Setting, Sought},
     geom::rect,
     item::{Act, Item, State, icon},
     layout::Layout,
@@ -81,6 +81,8 @@ pub enum Leaf {
     Evacuation,
     /// The players' faces and colours.
     Faces,
+    /// Which buildings the map shows.
+    Seek,
     /// What the ground around a place holds, before the castle stands.
     Ground(Point),
 }
@@ -188,6 +190,8 @@ pub struct Ctx<'a> {
     pub pending: &'a [(Setting, u8, u64)],
     pub pending_order: Option<&'a [Cargo]>,
     pub pending_sites: Option<&'a BuildOrder>,
+    /// The first game's map shows only this.
+    pub sought: Option<Sought>,
 }
 
 impl<'a> Ctx<'a> {

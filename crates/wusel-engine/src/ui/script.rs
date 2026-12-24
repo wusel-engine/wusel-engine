@@ -40,6 +40,8 @@ pub struct ScriptUi {
     pub tutorial: [String; 2],
     /// Clock: `Some(0)` elapsed time, `Some(s)` countdown to game second s.
     pub clock: Option<i32>,
+    /// The goal of the match and how far everybody is.
+    pub goal: Vec<String>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -390,6 +392,16 @@ impl Ui {
         [209.0, self.screen.1 as f32 - 98.0, w, 98.0]
     }
 
+    /// As much of a line as there is room for.
+    fn shortened(&mut self, line: &str, font: u8, room: f32) -> String {
+        let mut text = line.to_owned();
+        let mut cut = text.clone();
+        while self.text.line_width(&text, font) > room && cut.pop().is_some() {
+            text = format!("{}…", cut.trim_end());
+        }
+        text
+    }
+
     fn tutorial_shown(&self) -> bool {
         self.script.tutorial.iter().any(|t| !t.is_empty())
     }
@@ -581,6 +593,17 @@ impl Ui {
                 true,
                 false,
             );
+        }
+        // the goal of a match, in the same corner
+        let mut y = if self.script.clock.is_some() { self.clock_rect()[3] } else { 0.0 };
+        for (n, line) in self.script.goal.clone().into_iter().enumerate() {
+            let font = if n == 0 { 6 } else { 9 };
+            let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));
+            let w = self.text.line_width(&text, font) + 12.0;
+            let r = [self.screen.0 as f32 - w, y, w, 18.0];
+            y += r[3];
+            batch.push_rect(white, r, [0, 0, 0, 128]);
+            self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {

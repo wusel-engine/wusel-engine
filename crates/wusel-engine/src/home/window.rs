@@ -6,7 +6,7 @@
 use super::{Act, Begin, Home, Mission, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
-use crate::{Args, Running, computers, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
+use crate::{Args, Running, computers, goal, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use wusel_match::{GameId, Match, chronicle::Number, files};
+use wusel_match::{GameId, Match, chronicle::Number, files, race::Team};
 use wusel_menu::world::{Course, Line, Outcome, Score};
 
 /// These pages, not the menu of Settlers IV.
@@ -362,7 +362,20 @@ fn numbers(m: &Match, names: &BTreeMap<u8, String>) -> (Vec<Score>, Vec<Course>)
     };
     // (where nobody has any there is nothing to see)
     let some = |c: &Course| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0);
-    (vec![table], Number::ALL.map(course).into_iter().filter(some).collect())
+    (of_goal(m, &who).into_iter().chain([table]).collect(), Number::ALL.map(course).into_iter().filter(some).collect())
+}
+
+/// How far everybody was with the goal of the match, the best first, if it had one of its own.
+fn of_goal(m: &Match, who: &[(u8, String, u8)]) -> Option<Score> {
+    let race = m.race().filter(|r| !r.teams.is_empty())?;
+    let of_team = |t: &Team| {
+        let number = goal::number(race, t);
+        let row = move |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, vec![number.clone()]);
+        let own = t.players.iter().filter_map(|p| who.iter().find(|w| w.0 == *p));
+        own.map(row).collect::<Vec<_>>()
+    };
+    let rows = race.teams.iter().flat_map(of_team).collect();
+    Some(Score { name: goal::title(race.goal), columns: vec![goal::counted(race.goal)], rows })
 }
 
 /// While a match of another game runs: a won mission is written down at once.

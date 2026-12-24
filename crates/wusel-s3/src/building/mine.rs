@@ -17,7 +17,7 @@ use crate::state::World;
 use serde::{Deserialize, Serialize};
 
 /// The productivity is counted over so many pieces of work.
-const COUNTED: usize = 12;
+const COUNTED: usize = super::status::RUNS;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mine {
@@ -31,6 +31,11 @@ impl Mine {
     /// The miner brings some food along, usually his favourite one.
     pub(super) fn new(numbers: &Numbers) -> Self {
         Mine { meals: numbers.free_work, found: Vec::new() }
+    }
+
+    /// Whether something was found, the last one first.
+    pub(super) fn found(&self) -> &[bool] {
+        &self.found
     }
 
     /// How often something was found lately, in percent.
