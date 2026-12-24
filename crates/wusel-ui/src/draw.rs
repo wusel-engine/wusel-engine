@@ -127,6 +127,12 @@ pub enum Cmd {
 pub struct List {
     pub cmds: Vec<Cmd>,
     pub glyphs: Vec<Glyph>,
+    /// For [`Skin::alive`](crate::skin::Skin::alive), when no page is on its way: where everything
+    /// with an id lies on the uppermost page, the last over the others, what whoever moved last
+    /// is at, and the hour of the day.
+    pub places: Vec<(Id, Rect)>,
+    pub focus: Option<(Id, Rect)>,
+    pub hour: f32,
 }
 
 /// Everything that counts for one command.
@@ -152,6 +158,12 @@ impl List {
     pub fn clear(&mut self) {
         self.cmds.clear();
         self.glyphs.clear();
+        self.places.clear();
+        self.focus = None;
+    }
+
+    pub fn place(&self, of: Id) -> Option<Rect> {
+        self.places.iter().rev().find(|p| p.0 == of).map(|p| p.1)
     }
 
     pub fn shape(&mut self, s: Shape) {

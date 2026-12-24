@@ -9,7 +9,7 @@ use crate::{
     node::{Align, Id, Kind, Len, Node, Rows},
     scene::{Board, part_boards},
     screen::Measures,
-    text::{Fonts, Laid},
+    text::{Fonts, Laid, Style},
     theme::{Plate, Role, Theme},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -265,6 +265,8 @@ pub struct Lay<'a> {
 
 /// A paragraph is not wider than this if nobody asks for it.
 const PARAGRAPH: f32 = 720.0;
+/// How high a line has to be at least, by the size of its letters.
+const TIGHT: f32 = 1.1;
 
 impl Lay<'_> {
     fn kids(&self, i: usize) -> Vec<usize> {
@@ -808,6 +810,11 @@ impl Lay<'_> {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let mut laid = self.fonts.lay(&x.text, x.rich, &s, inner.w, x.lines);
+                if x.lines == 1 && laid.size * TIGHT > inner.h && laid.size > s.min {
+                    // a line lower than the letters are high: smaller letters
+                    let size = (inner.h / TIGHT).floor().clamp(s.min, laid.size);
+                    laid = self.fonts.lay(&x.text, x.rich, &Style { size, ..s }, inner.w, 1);
+                }
                 if x.lines != 1 && laid.h > inner.h + 1.0 {
                     // smaller, until the height is enough as well
                     let mut s = s;

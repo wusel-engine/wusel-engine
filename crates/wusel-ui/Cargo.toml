@@ -26,3 +26,11 @@ image-webp = { version = "0.2.5", default-features = false }
 [[example]]
 name = "pages"
 required-features = ["gpu"]
+
+[[example]]
+name = "looks"
+required-features = ["gpu"]
+
+[[example]]
+name = "scene"
+required-features = ["gpu"]

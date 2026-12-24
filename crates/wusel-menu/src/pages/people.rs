@@ -42,8 +42,13 @@ impl Menu {
             press: self.t("press-to-join").into(),
             count: self.afar_count(&afar).into(),
             more: Rc::new(move |n| more.replace('\u{1}', &n.to_string()).into()),
-            says: self.host_chooses().or_else(|| (w.host() && self.others()).then(|| self.t("party-open"))).unwrap_or_default().into(),
-            help: self.t(if w.can.people > 1 { "people-add-help" } else { "person-help" }).into(),
+            says: self.host_chooses().unwrap_or_default().into(),
+            help: match () {
+                _ if w.host() && self.others() => self.t("party-open"),
+                _ if w.can.people > 1 => self.t("people-add-help"),
+                _ => self.t("person-help"),
+            }
+            .into(),
             afar,
         }
     }
@@ -191,7 +196,7 @@ impl Menu {
         } else {
             self.tw("people-count", &[("n", &here.to_string())])
         };
-        let more = [self.afar_count(&houses), self.host_chooses().unwrap_or_default()];
+        let more = [self.host_chooses().unwrap_or_else(|| self.afar_count(&houses))];
         let note = std::iter::once(note).chain(more).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         let mut act = vec![Item { hold: 0.6, ..self.main("begin", "people-done", Some(Sign::Right)) }];
         if here > 1 {

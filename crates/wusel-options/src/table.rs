@@ -81,6 +81,14 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // of the menus that are a painted scene
+    local(
+        "menu_hour",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("clock", "opt-menu-hour-clock"), ("day", "opt-menu-hour-day"), ("evening", "opt-menu-hour-evening")]),
+        [1, 0, 0],
+    ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local(
