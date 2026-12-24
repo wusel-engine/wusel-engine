@@ -262,7 +262,7 @@ HOUSES = dict(burner=(burner, 13, (2, None)), residence=(residence, 13, None), h
 
 def door_open(c, rgb):
     """The house with its door open, cut out around the door: (picture, left, top, threshold)."""
-    wood = np.isin(c.what.astype(str), ("door", "door2", "shaft", "grate"))
+    wood = np.isin(c.what.astype(str), ("door", "door2", "greydoor", "shaft", "grate", "webgate"))
     ys, xs = np.nonzero(wood)
     x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
     pic = rgb.copy()

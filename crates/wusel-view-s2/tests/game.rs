@@ -440,7 +440,7 @@ fn render(gpu: &Gpu, view: &mut View, size: (u32, u32), scene: &Scene, camera: &
     buffer.slice(..).get_mapped_range().unwrap().to_vec()
 }
 
-/// A building of our own among the Romans' or the Vikings' has pictures for every stage and season;
+/// A building of our own among the Romans', the Vikings' or the Nubians' has pictures for every stage and season;
 /// where nobody has drawn it, what stands in for it is shown.
 #[test]
 fn our_own_buildings_are_drawn() {
@@ -456,10 +456,11 @@ fn our_own_buildings_are_drawn() {
             let nation = |a: &Art| match a.manner {
                 Manner::S2Romans => Some(Nation::Romans),
                 Manner::S2Vikings => Some(Nation::Vikings),
+                Manner::S2Nubians => Some(Nation::Africans),
                 _ => None,
             };
             let ours = wusel_drawings::all().iter().filter_map(|a| Some((a.kind, nation(a)?)));
-            assert_eq!(ours.clone().count(), 4 + 19 + 19);
+            assert_eq!(ours.clone().count(), 4 + 19 + 19 + 18);
             for (own, nation) in ours {
                 let plain = BuildingInfo::new(Building::Woodcutter, nation);
                 let info = BuildingInfo { own: Some(own), ..plain };

@@ -148,8 +148,8 @@ pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     owners(&mut b);
 }
 
-/// Two towns of the Romans and one of the Vikings in which our own buildings stand among the original ones, the
-/// last of them half built.
+/// Two towns of the Romans, one of the Vikings and one of the Nubians in which our own buildings stand among the
+/// original ones, the last of them half built.
 pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let y = y & !1;
     meadow(scene, players, x, y);
@@ -168,6 +168,7 @@ pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     town(&mut b, 0, Nation::Romans, &(0..3).flat_map(row).collect::<Vec<_>>());
     town(&mut b, 1, Nation::Vikings, &drawn(Manner::S2Vikings, &[]));
     town(&mut b, 2, Nation::Romans, &drawn(Manner::S2Romans, &ours));
+    town(&mut b, 3, Nation::Africans, &drawn(Manner::S2Nubians, &[]));
     owners(&mut b);
 }
 
