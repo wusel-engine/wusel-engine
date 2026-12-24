@@ -486,7 +486,14 @@ fn group_move_spreads_on_every_other_cell() {
         .iter()
         .filter(|p| slots.iter().any(|s| s.dist(**p) <= 1))
         .count();
-    assert!(arrived >= 6, "units at their slots: {at:?} vs {slots:?}");
+    // Whoever is there steps aside for those who come after him and does not go back. In the
+    // original (13 groups of 5 to 9 soldiers) one or two of them end further off, and nobody
+    // stands next to another.
+    assert!(arrived >= 5, "units at their slots: {at:?} vs {slots:?}");
+    for (i, a) in at.iter().enumerate() {
+        assert!(at[..i].iter().all(|b| a.dist(*b) >= 2), "somebody stands next to another: {at:?}");
+        assert!(slots.iter().any(|s| s.dist(*a) <= 4), "{a:?} is far from {slots:?}");
+    }
 }
 
 /// Where somebody is drawn at the end of a tick, in fields.

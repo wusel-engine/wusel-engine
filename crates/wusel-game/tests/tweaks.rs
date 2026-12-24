@@ -91,10 +91,13 @@ fn coal_after(tweaks: Tweaks) -> Option<u32> {
         let p = g.free_cell_near(start).unwrap();
         g.spawn_settler(1, 1, p);
     }
-    // the smelters get their workers first
-    for _ in 0..500 {
+    // the smelters get their workers first, however long these need through the crowd
+    let staffed = |g: &Game| smelters.iter().filter(|&&s| g.entities.building(s).is_some_and(|b| b.worker_inside)).count();
+    let ready = (0..3000).find(|_| {
         g.step(&[]);
-    }
+        staffed(&g) == smelters.len()
+    });
+    eprintln!("{} of {} smelters have a worker after {ready:?} ticks", staffed(&g), smelters.len());
     give(&mut g, gd("COAL"), 96);
     for _ in 0..300 {
         g.step(&[]);
@@ -239,6 +242,40 @@ fn people_make_way() {
     eprintln!("steps in a full ring: original {vanilla}, making way {steps}");
     assert_eq!(vanilla, 0, "in the original they stand there for ever");
     assert!(steps > 0);
+}
+
+/// People without work who stand close together go apart, one step after the length of their
+/// animation at the earliest, and nobody goes back to where he stood.
+#[test]
+fn who_steps_aside_looks_about_again_after_his_animation() {
+    let Some(mut g) = game("Map/Multiplayer/Issos Brawl.map", Tweaks::default()) else {
+        return;
+    };
+    let start = g.players[0].start;
+    let cells = |middle: Pos, radius: usize| Spiral::get().up_to(radius).iter().map(move |e| middle.offset(e.dx as i32, e.dy as i32)).collect::<Vec<_>>();
+    let middle = cells(start, 40).into_iter().find(|&p| cells(p, 8).into_iter().all(|q| g.world.free(q) && g.world.owner_at(q) == 1)).unwrap();
+    let people: Vec<Id> = cells(middle, 2).into_iter().filter_map(|p| g.spawn_settler(1, 1, p)).collect();
+    let idle = |g: &Game, id: Id| matches!(g.entities.settler(id), Some(s) if matches!(s.activity, Activity::Idle));
+    let part = g.rules().names().g("C_WALK");
+    let pause = (0..6).map(|d| g.rules().frames(g.entities.get(people[0]).unwrap().tribe, part, d) - 1).min().unwrap();
+    let mut last: Vec<(Pos, Option<u32>)> = people.iter().map(|&id| (g.entities.get(id).unwrap().pos, None)).collect();
+    let mut gaps = Vec::new();
+    for t in 0..400u32 {
+        g.step(&[]);
+        for (&id, l) in people.iter().zip(&mut last) {
+            let pos = g.entities.get(id).unwrap().pos;
+            if !idle(&g, id) {
+                l.1 = None;
+            } else if pos != l.0 {
+                gaps.extend(l.1.map(|b| t - b));
+                l.1 = Some(t);
+            }
+            l.0 = pos;
+        }
+    }
+    eprintln!("{} people, pauses {gaps:?}, at least {pause}", people.len());
+    assert!(gaps.len() > 5 && pause > 8);
+    assert!(gaps.iter().all(|&g| g >= pause));
 }
 
 /// `each` carriers come from either side of a lane one cell wide and want to get to its other
