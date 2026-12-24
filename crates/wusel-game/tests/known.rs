@@ -5,7 +5,7 @@
 use std::sync::{Arc, OnceLock};
 use wusel_formats::install;
 use wusel_game::entity::{Id, PileRole};
-use wusel_game::game::Game;
+use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::{bt, fight_part};
 use wusel_game::production;
@@ -16,6 +16,7 @@ use wusel_game::script::{GameSetup, Slot};
 const TRIBES: [(u8, &str); 4] = [(0, "Romans"), (1, "Vikings"), (2, "Mayas"), (4, "Trojans")];
 const CARRIER: u16 = 1;
 const SWORD: u16 = 29;
+const GEOLOGIST: u16 = 49;
 const BOW: u16 = 32;
 
 /// None: the game is not here.
@@ -384,6 +385,64 @@ fn soldiers() {
             good &= row(&format!("reach in fields, {what}"), &lists.to_string(), &reach(stype).to_string(), &right.to_string());
         }
     }
+    assert!(good, "see the table");
+}
+
+/// An axe warrior beside somebody whom one blow kills gets an order ten ticks before the end of
+/// that blow. The answer: ticks from its end until he leaves his cell, and until the other falls
+/// (none: he does not).
+fn order_in_a_blow(forced: bool) -> Option<(Option<u32>, Option<u32>)> {
+    let mut g = match_of(&[1, 0])?;
+    let start = g.players[0].start;
+    // (nobody else is about: far from the towers of both)
+    let from = Pos::new(g.world.w as i32 / 2, g.world.h as i32 / 2);
+    let near = Spiral::get().up_to(60).iter().map(|e| from.offset(e.dx as i32, e.dy as i32));
+    let free = |g: &Game, c: Pos| g.world.inside(c) && g.world.free(c);
+    let at = near.into_iter().find(|&c| (-1..=9).all(|n| free(&g, c.offset(n, 0))) && c.dist(start) > 40)?;
+    let foe = g.spawn_settler(2, GEOLOGIST, at.offset(1, 0))?;
+    let me = g.spawn_settler(1, 40, at)?;
+    g.make_unit(me);
+    g.mil.players[0].strength_override = 100;
+    g.recompute_strength();
+    while g.unit(me)?.attack_until <= g.tick {
+        g.step(&[]);
+        assert!(g.tick < 200, "he strikes");
+    }
+    let end = g.unit(me)?.attack_until;
+    while g.tick + 10 < end {
+        g.step(&[]);
+    }
+    let here = g.entities.get(me)?.pos;
+    let go = Command::MoveUnits { player: 1, ids: vec![me], to: at.offset(9, 0), flags: if forced { 4 } else { 0 } };
+    g.step(&[(1, go)]);
+    let (mut gone, mut fell) = (None, None);
+    while g.tick < end + 60 {
+        if gone.is_none() && g.entities.get(me)?.pos != here {
+            gone = Some(g.tick - end);
+        }
+        if fell.is_none() && g.entities.get(foe).is_none_or(|e| !e.alive || e.health <= 0) {
+            fell = Some(g.tick - end);
+        }
+        g.step(&[]);
+    }
+    Some((gone, fell))
+}
+
+#[test]
+fn orders_in_the_middle_of_a_blow() {
+    if rules().is_none() {
+        return;
+    }
+    let word = |(gone, fell): (Option<u32>, Option<u32>)| {
+        let fell = fell.map_or("the enemy lives".into(), |t| format!("the enemy falls {t} ticks later"));
+        format!("goes {} ticks after its end, {fell}", gone.map_or("no".into(), |t| t.to_string()))
+    };
+    // (players say that Alt breaks it off. It does not in the original either; but without Alt he
+    // strikes once more before he goes)
+    let alt = word(order_in_a_blow(true).expect("a place"));
+    let plain = order_in_a_blow(false).expect("a place");
+    let mut good = row("axe warrior, order with Alt in the middle of a blow", "goes at once, no damage", &alt, "goes 0 ticks after its end, the enemy lives");
+    good &= row("the same without Alt", "goes at the end of the blow, no damage", &word(plain), "goes 25 ticks after its end, the enemy falls 25 ticks later");
     assert!(good, "see the table");
 }
 
