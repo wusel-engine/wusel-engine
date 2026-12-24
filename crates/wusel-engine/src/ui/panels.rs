@@ -109,6 +109,11 @@ pub(super) struct Snap {
     pub trade_orders: Vec<u8>,
     /// Recruitment orders.
     pub recruit: [u8; 10],
+    /// In the part of the realm at the screen's centre: how many people of a trade, and how many
+    /// carriers may still learn one; and those of the whole realm.
+    pub people: HashMap<u16, u32>,
+    pub free: u32,
+    pub spare: u32,
 }
 
 /// A player setting changed by a command in flight.
@@ -361,6 +366,7 @@ impl Ui {
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
+        self.go_on();
         let pi = player.saturating_sub(1) as usize;
         let Some(ps) = g.players.get(pi) else { return };
         // snapshot for the click handlers
@@ -499,6 +505,9 @@ impl Ui {
                 _ => {}
             }
         }
+        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
+        self.snap.spare = stats.idle_here.iter().map(spare).sum();
+        self.add_fifty();
     }
 
     /// The way to all settings, at the top of a page that is free there.
@@ -1208,6 +1217,7 @@ impl Ui {
         } else {
             0
         };
+        (self.snap.free, self.snap.people) = (free, settlers.clone());
         // the original always hides the extra tool icon and its count
         // under the bottom row (controls 1267/1281, the same in every DAT)
         self.set_hidden(30, 1267, true);
@@ -1314,6 +1324,7 @@ impl Ui {
         let n_of = |t: u16| settlers.get(&t).copied().unwrap_or(0);
         let carriers = n_of(settler::CARRIER);
         let min = if looks { self.snap.min_carriers as u32 } else { 0 };
+        (self.snap.free, self.snap.people) = (carriers.saturating_sub(min), settlers.clone());
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             // the original hides "Zero" when the page opens and never
@@ -1458,6 +1469,11 @@ impl Ui {
             }
         }
         let (delta, abs) = Self::step_of(&n)?;
+        self.settlers_step(c, delta, abs)
+    }
+
+    /// More or fewer of the trade chosen on one of these pages.
+    pub(super) fn settlers_step(&mut self, c: usize, delta: i32, abs: Option<i32>) -> Option<UiEvent> {
         let player = self.player;
         let stype = if c == 30 {
             if self.sel.spec == 0 {

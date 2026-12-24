@@ -8,6 +8,7 @@
 
 mod crush;
 mod dark;
+mod fifty;
 #[cfg(test)]
 mod fits;
 pub mod glance;
@@ -133,6 +134,8 @@ pub(super) enum Local {
     GiveUp,
     /// How often the match is saved by itself: the next of the choices.
     Autosave,
+    /// So many people more or fewer (`fifty.rs`).
+    Many { page: usize, by: i32 },
 }
 
 impl Extra {
@@ -343,6 +346,7 @@ pub struct Ui {
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
+    hold: Option<fifty::Hold>,
     /// The numbers at the small map (`crate::pulse`), and whether the player hides them.
     pub pulse: Vec<String>,
     pub pulse_hidden: bool,
@@ -580,6 +584,7 @@ impl Ui {
             snap: panels::Snap::default(),
             hover: None,
             held: None,
+            hold: None,
             tip: None,
             ext_tips: crate::settings::get().ext_tips,
             map_title: String::new(),
@@ -1083,6 +1088,10 @@ impl Ui {
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
                 Some(Local::Autosave) => self.autosave_click(),
+                Some(Local::Many { page, by }) => {
+                    self.hold(Some((page, by)));
+                    self.many(page, by);
+                }
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
@@ -1108,6 +1117,9 @@ impl Ui {
             0 | 13 | 19 => {
                 self.held = Some(Held::Button(c, k.id));
                 self.set_pressed(c, k.id, true);
+                if matches!(Self::step_of(self.tname(k.tooltip)), Some((_, None))) {
+                    self.hold(None);
+                }
                 Some(UiEvent::Clicked)
             }
             17 | 18 => {
@@ -1142,11 +1154,12 @@ impl Ui {
 
     /// Mouse button released.
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
+        let went = self.let_go();
         match self.held.take()? {
             Held::Button(c, id) => {
                 self.set_pressed(c, id, false);
                 let (hc, k) = self.control_at(x, y)?;
-                (hc == c && k.id == id)
+                (hc == c && k.id == id && !went)
                     .then(|| self.action(c, &k))
                     .flatten()
             }

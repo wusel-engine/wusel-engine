@@ -59,6 +59,32 @@ pub fn percent() -> u32 {
     }
 }
 
+/// Whether we paint the pointer. If the option leaves that to us: through a remote desktop, which
+/// often shows nothing but the system's arrow.
+pub fn painted() -> bool {
+    match crate::options::value("own_pointer") {
+        0 => from_afar(),
+        v => v == 1,
+    }
+}
+
+/// Somebody sees this screen through a remote desktop (as far as the system tells).
+#[cfg(windows)]
+fn from_afar() -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetSystemMetrics(index: i32) -> i32;
+    }
+    const REMOTE_SESSION: i32 = 0x1000;
+    // SAFETY: it only reads a number.
+    unsafe { GetSystemMetrics(REMOTE_SESSION) != 0 }
+}
+
+#[cfg(not(windows))]
+fn from_afar() -> bool {
+    false
+}
+
 /// What is to be seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {

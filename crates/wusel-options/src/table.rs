@@ -277,7 +277,13 @@ pub const OPTIONS: &[Opt] = &[
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)
-    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local(
+        "own_pointer",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("remote", "opt-own-pointer-remote"), ("on", "opt-ask-always"), ("off", "opt-ask-never")]),
+        [0, 0, 0],
+    ),
     local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
@@ -300,6 +306,7 @@ pub const OPTIONS: &[Opt] = &[
     local("large_map", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),

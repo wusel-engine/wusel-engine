@@ -3070,7 +3070,7 @@ pub fn run() -> Result<()> {
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
             let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true };
             debug.draw(&gpu, format, view, (w, h), &scene.session, debug_view::Under::of_scene(&scene, middle), looks);
-            if options::on("own_pointer") {
+            if cursor::painted() {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
                 pointer.choose(cursor::Look { id, percent: cursor::percent(), painted: true });
@@ -3262,7 +3262,7 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
-    let painted = !elsewhere && options::on("own_pointer");
+    let painted = !elsewhere && cursor::painted();
     let hidden = elsewhere || painted;
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;

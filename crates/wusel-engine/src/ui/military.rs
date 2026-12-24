@@ -325,11 +325,16 @@ impl Ui {
             self.press_radio(48, k.id);
             return Some(UiEvent::Clicked);
         }
+        let (delta, abs) = Self::step_of(&n)?;
+        self.recruit_step(delta, abs)
+    }
+
+    /// More or fewer of the soldiers chosen in the bar.
+    pub(super) fn recruit_step(&mut self, delta: i32, abs: Option<i32>) -> Option<UiEvent> {
         let id = self.snap.ctx.id;
         if self.snap.ctx.container != 22 || id == 0 {
             return None;
         }
-        let (delta, abs) = Self::step_of(&n)?;
         let slot = self.sel.recruit;
         let cur = self.snap.recruit[slot as usize] as i32;
         let target = match abs {

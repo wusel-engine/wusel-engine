@@ -9,7 +9,7 @@ use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
 
 /// How a line of ours is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Look {
     /// Words on a plate, which is sunk while it is held or chosen. Only the words if there is
     /// nothing to click.
@@ -20,6 +20,8 @@ pub(crate) enum Look {
     Choice,
     /// A button of the game, as it is and pressed.
     Picture(u16, u16),
+    /// One of them three times below each other, the first moved so far down.
+    Thrice(u16, u16, f32),
 }
 
 /// The page in whose ground it lies, and where (x, y, width, height).
@@ -113,15 +115,18 @@ impl Ui {
                     let (off, on, wide) = if e.look == Look::Switch { SWITCH } else { CHOICE };
                     Some((if e.on { on } else { off }, [x, y + ((h - wide) / 2.0).round()]))
                 }
-                Look::Picture(up, down) => Some((if held { down } else { up }, [x, y])),
+                Look::Picture(up, down) | Look::Thrice(up, down, _) => Some((if held { down } else { up }, [x, y])),
             };
             let Some(gfx) = sets.get(self.set) else { continue };
             if let Some((image, mut at)) = mark {
                 if let Some(s) = self.image(device, queue, cache, gfx, image, over as u8) {
-                    if matches!(e.look, Look::Picture(..)) {
+                    if matches!(e.look, Look::Picture(..) | Look::Thrice(..)) {
                         at = [x + ((w - s.size[0]) / 2.0).round(), y + ((h - s.size[1]) / 2.0).round()];
                     }
-                    batch.push(&s, at, [255; 4]);
+                    match e.look {
+                        Look::Thrice(.., first) => (0..3).for_each(|i| batch.push(&s, [at[0], at[1] + first + i as f32 * 7.0], [255; 4])),
+                        _ => batch.push(&s, at, [255; 4]),
+                    }
                 }
             } else if e.clickable() || e.on {
                 let (page, cut) = if e.on || held { SUNK } else { RAISED };
