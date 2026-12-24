@@ -114,7 +114,9 @@ fn signs_and_fires_last_longer() {
 
 #[test]
 fn where_foresters_plant() {
-    let (mut state, hq) = one_player(60, 60);
+    let mut state = meadow(60, 60, 2);
+    let hq = Pt::new(30, 30);
+    empty_headquarters(&mut state, 0, hq);
     put(&mut state, 0, BuildingType::Farm, right(hq, 8));
     let stone = right(hq, 20);
     state.place_granite(stone, 0, 5);
@@ -170,7 +172,7 @@ fn how_far_people_go_to_work() {
         (BuildingType::Temple, 0),
     ];
     for (typ, far) in expected {
-        assert_eq!(state.reach(typ), far, "{typ:?}");
+        assert_eq!(state.reach(0, typ), far, "{typ:?}");
     }
 }
 
@@ -401,15 +403,18 @@ fn the_end_of_a_contest() {
 fn matches_of_older_layouts_load() {
     use crate::save_layout::HISTORY;
     let mut state = islands(2);
+    // (older matches keep the times they began with)
+    state.settings.options.first_pace = crate::settings::FirstPace::Quick;
     run(&mut state, 500);
-    // what the players know was a list of all nodes
+    // what the players know was a list of all nodes before layout 3
     let mut then = state.clone();
     let nodes = state.world.size().points().count();
     then.world.fog = (0..2).map(|p| (0..nodes).map(|n| state.world.fog(n, p).clone()).collect()).collect();
-    let saved = then.save().unwrap();
-    let body = &saved[4..saved.len() - crate::CHECKSUM];
+    let (then, now) = (then.save().unwrap(), state.save().unwrap());
     let current = HISTORY.current().registry();
     for old in HISTORY.layouts.iter().filter(|l| l.format < HISTORY.current) {
+        let saved = if old.format < 3 { &then } else { &now };
+        let body = &saved[4..saved.len() - crate::CHECKSUM];
         let mut data = old.format.to_le_bytes().to_vec();
         data.extend(HISTORY.convert(body, &current, &old.registry()).unwrap());
         data.extend(crate::Hasher::of(&data).to_le_bytes());

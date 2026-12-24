@@ -109,6 +109,11 @@ impl State {
         self.site_wants_worker(id);
         self.order_material(id);
         self.register_site(id);
+        if self.as_first_original(player) && self.player(player).emergency {
+            // (whether it is one that helps shows only now)
+            self.find_people_for_jobs(player, None);
+            self.order_material(id);
+        }
         id
     }
 

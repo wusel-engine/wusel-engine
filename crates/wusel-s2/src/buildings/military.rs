@@ -530,6 +530,9 @@ impl State {
         let pos = self.pos(id);
         let reach = self.book(player).attack_distance;
         let count = match self.pace(player) {
+            _ if self.as_first_original(player) => {
+                if self.world.size().distance(pos, at) <= reach { count } else { 0 }
+            }
             // One fewer per node beyond the distance.
             Pace::Roots => count.saturating_sub(self.world.size().distance(pos, at).saturating_sub(reach)),
             Pace::Original => count * share_that_comes(self.world.size().straight(pos, at), reach) / FADES,
@@ -554,6 +557,18 @@ impl State {
         self.attacking_buildings(player, goal).into_iter().map(|b| self.soldiers_for_attack(finder, b, at)).sum()
     }
 
+    /// The same by the distance of their houses, in steps of eight nodes; the last number has all from there on.
+    pub fn attackers_by_distance(&self, finder: &mut Finder, player: u8, at: Pt) -> [u32; 4] {
+        let mut groups = [0; 4];
+        if let Some(goal) = self.building_at(at).filter(|&b| self.is_attackable(b, player)) {
+            for house in self.attacking_buildings(player, goal) {
+                let distance = self.world.size().distance(self.pos(house), at);
+                groups[(distance.saturating_sub(1) / 8).min(3) as usize] += self.soldiers_for_attack(finder, house, at);
+            }
+        }
+        groups
+    }
+
     pub(crate) fn attacking_buildings(&self, player: u8, goal: ObjId) -> Vec<ObjId> {
         let mut near = self.world.military_near(self.pos(goal), 3);
         near.retain(|&b| self.node(b).player == player && self.is_military(b));
@@ -568,7 +583,13 @@ impl State {
         // Soldier, rank and distance, in the order in which they are taken.
         let mut candidates: Vec<(ObjId, usize, u32)> = Vec::new();
         let mut finder = std::mem::take(&mut self.finder);
-        for building in self.attacking_buildings(player, goal) {
+        let mut houses = self.attacking_buildings(player, goal);
+        // There the nearest house sends everybody it can spare, then the next one.
+        let by_house = self.as_first_original(player);
+        if by_house {
+            houses.sort_by_key(|&b| self.world.size().distance(self.pos(b), at));
+        }
+        for building in houses {
             let available = self.soldiers_for_attack(&mut finder, building, at) as usize;
             let distance = self.world.size().distance(self.pos(building), at);
             let mut troops = self.military(building).troops.clone();
@@ -580,7 +601,7 @@ impl State {
                 let after = |&(_, r, d): &(ObjId, usize, u32)| {
                     (if strong { r < rank } else { r > rank }) || (r == rank && d > distance)
                 };
-                let place = candidates.iter().position(after).unwrap_or(candidates.len());
+                let place = candidates.iter().position(after).filter(|_| !by_house).unwrap_or(candidates.len());
                 candidates.insert(place, (soldier, rank, distance));
             }
         }
@@ -603,9 +624,14 @@ impl State {
         self.look_for_enemies_except(id, None);
     }
 
-    /// `except` is being destroyed.
+    /// `except` is being destroyed. (Houses of the first game look round by themselves now and then, all but a new one
+    /// can wait for that.)
     pub(crate) fn look_for_enemies_except(&mut self, id: ObjId, except: Option<ObjId>) {
         let (pos, player) = (self.pos(id), self.node(id).player);
+        let looks_round = self.as_first_original(player);
+        if looks_round && except.is_some() {
+            return;
+        }
         let territory = |s: &Self, b: ObjId| s.house(b).territory;
         let (radius, attack_distance) = (territory(self, id), self.book(player).attack_distance);
         let reach = |troops: u32| attack_distance + troops - 1;
@@ -615,6 +641,9 @@ impl State {
         for other in self.world.military_near(pos, 3) {
             let owner = self.node(other).player;
             if Some(other) == except || owner == player || !self.can_attack(owner, player) {
+                continue;
+            }
+            if looks_round && self.as_first_original(owner) {
                 continue;
             }
             let place = self.pos(other);
@@ -651,12 +680,27 @@ impl State {
         {
             self.military_mut(id).border = Border::Harbor;
         }
+        if looks_round {
+            self.military_mut(id).border = self.nearest_enemy(id);
+        }
         self.border_was(id, before);
         self.regulate_troops(id);
     }
 
+    /// How near the enemy is, for a house of the first game that has looked round.
+    pub(crate) fn threat_is(&mut self, id: ObjId, border: Border) {
+        let before = std::mem::replace(&mut self.military_mut(id).border, border);
+        if before != border {
+            self.border_was(id, before);
+            self.regulate_troops(id);
+        }
+    }
+
     /// Somebody has built nearby.
     fn enemy_near(&mut self, id: ObjId, border: Border) {
+        if self.as_first_original(self.node(id).player) {
+            return;
+        }
         let first = self.is_first(self.node(id).player);
         let own = &mut self.military_mut(id).border;
         let before = *own;
@@ -714,7 +758,8 @@ impl State {
         self.recalc_visibility_around(pos, sight, old, None);
         self.look_for_enemies(id);
         for other in self.world.military_near(pos, 4) {
-            if self.can_attack(self.node(other).player, old) && self.is_military(other) {
+            let owner = self.node(other).player;
+            if self.can_attack(owner, old) && self.is_military(other) && !self.as_first_original(owner) {
                 self.look_for_enemies(other);
             }
         }

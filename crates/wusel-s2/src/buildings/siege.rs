@@ -11,6 +11,7 @@
 //! place, one from farther out follows.
 
 use super::What;
+use super::military::Border;
 use super::warehouse::count_figure;
 use crate::State;
 use crate::arena::ObjId;
@@ -37,6 +38,16 @@ impl State {
             && *self.fog_with_allies(self.pos(id), player) == Fog::Visible
             && self.can_attack(owner, player)
             && !empty
+            && self.is_close_enough(id, player)
+    }
+
+    /// In the first game only houses can be attacked whose own surroundings are the enemy's land.
+    fn is_close_enough(&self, id: ObjId, player: u8) -> bool {
+        let border = |id| match &self.building(id).what {
+            What::Military(military) => military.border,
+            _ => self.nearest_enemy(id),
+        };
+        !self.as_first_original(player) || !self.as_first_original(self.node(id).player) || border(id) == Border::Near
     }
 
     /// Is there anybody inside who can fight?
