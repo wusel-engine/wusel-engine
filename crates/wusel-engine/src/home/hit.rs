@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail};
 use winit::event::{DeviceId, Touch, TouchPhase, WindowEvent};
 use wusel_input::chord::{Chord, Input};
-use wusel_input::device::{EventKind, KEYBOARD, MOUSE};
+use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton};
 use wusel_input::key::{Key, Mods};
 use wusel_match::Order;
 use wusel_match::signals::Signal;
@@ -51,11 +51,11 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     let (c, input) = chord(name)?;
     sc.cursor = at;
     sc.ui.mouse_move(at.0, at.1);
-    if let Input::Mouse(_) = input {
-        click(sc, at, size);
+    let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
+    if let Input::Mouse(button) = input {
+        if button == MouseButton::Right { sc.right_click(at.0, at.1, size, held) } else { click(sc, at, size) }
         return Ok(());
     }
-    let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
     if input == Input::Key(Key::F8) && sc.cheat_key(winit::keyboard::KeyCode::F8, held, false) {
         return Ok(());
     }

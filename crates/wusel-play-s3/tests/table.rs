@@ -467,13 +467,15 @@ fn told_over_the_land() {
     let without = desk.draw("land-plain");
     desk.table.set_options(&begin, all.clone());
     desk.wait(0.5);
+    // (every picture asks a few houses)
+    desk.draw("land-signs");
+    let signs = desk.draw("land-signs");
     let seen: Vec<_> = desk.table.place(0).signs.iter().collect();
     println!("{seen:?}");
     assert!(seen.iter().any(|s| s.1 == signs::Sign::Stopped) && seen.len() >= 2);
-    assert!(different(&without, &desk.draw("land-signs")) > 500);
+    assert!(different(&without, &signs) > 500);
 
     // All towers in view, with the key for it.
-    let signs = desk.draw("land-signs");
     desk.table.place_mut(0).all_signs = true;
     desk.wait(0.2);
     assert!(different(&signs, &desk.draw("land-all-towers")) > 300);
