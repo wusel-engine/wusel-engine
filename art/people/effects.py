@@ -180,21 +180,46 @@ def promoted(seed=5):
 
 
 def soldier():
-    """Where the body of a man is that stands there, seen from the front: rows from the feet to the crest of his helmet."""
-    wide = {0: (-4, -2, 1, 4), 1: (-4, -2, 1, 4), 2: (-3, -2, 1, 3), 3: (-3, -1, 1, 3), 4: (-3, -1, 1, 3), 5: (-4, 4), 6: (-4, 4), 7: (-4, 4), 8: (-4, 4), 9: (-4, 4), 10: (-6, 6), 11: (-7, 6), 12: (-7, 7), 13: (-7, 7),
-            14: (-7, 7), 15: (-6, 6), 16: (-5, 5), 17: (-2, 2), 18: (-3, 3), 19: (-3, 3), 20: (-3, 3), 21: (-3, 3), 22: (-3, 3), 23: (-2, 2), 24: (-1, 1), 25: (-2, 2), 26: (-1, 2)}
-    return {(x, z): x in row or z in (0, 26) for z, row in wide.items() for a, b in zip(row[::2], row[1::2]) for x in range(a, b + 1)}
+    """A man with helmet, shield and sword: {(x, height): (his colour, whether it is his outline)}."""
+    c = Canvas(40, 48, 20, 44)
+    ink, steel, skin, red, gold, wood = (30, 30, 44, 255), (196, 208, 226, 255), (240, 182, 130, 255), (206, 40, 34, 255), (246, 196, 66, 255), (120, 72, 34, 255)
+    limbs = [((-3, -10), (-4, 0), 4.0, skin), ((3, -10), (4, 0), 4.0, skin), ((-4.4, 0), (-3, 0), 3.4, wood), ((3.6, 0), (5, 0), 3.4, wood), ((-6, -21), (-10, -13), 3.8, skin), ((6, -21), (9, -14), 3.8, skin)]
+    for p, q, w, color in limbs:
+        c.line([p, q], w + 2.2, ink)
+    for p, q, w, color in limbs:
+        c.line([p, q], w, color)
+    c.shape([(-7.6, -24.4), (7.6, -24.4), (8, -7.2), (-8, -7.2)], ink)
+    c.shape([(-6.4, -23.4), (6.4, -23.4), (6.8, -13), (-6.8, -13)], steel)
+    c.shape([(-6.8, -12.4), (6.8, -12.4), (7, -8.2), (-7, -8.2)], red)
+    c.line([(-6.4, -12.8), (6.4, -12.8)], 1.6, gold)
+    c.blob(0, -29, 6.2, ink)
+    c.blob(0, -28.4, 5.0, skin)
+    c.shape([(-5.4, -29.6), (-4.4, -33.6), (0, -35.4), (4.4, -33.6), (5.4, -29.6)], steel)
+    c.line([(-3.4, -36.4), (3.4, -36.4)], 4.6, ink)
+    c.line([(-3.4, -36.6), (3.4, -36.6)], 2.8, red)
+    for x in (-2, 2):
+        c.blob(x, -27.8, .8, ink)
+    c.line([(-11, -12), (-14, -28)], 3.6, ink)  # sword
+    c.line([(-11.4, -14), (-13.8, -27)], 1.8, (244, 250, 255, 255))
+    c.line([(-13.2, -13.2), (-9, -14)], 1.8, gold)
+    c.blob(9.4, -15.4, 7.2, ink)  # shield
+    c.blob(9.4, -15.4, 6.0, red)
+    c.blob(9.4, -15.4, 2.2, gold)
+    a = c.done()
+    solid = np.pad(a[..., 3] > 0, 1)
+    rim = solid & ~(np.roll(solid, 1, 0) & np.roll(solid, -1, 0) & np.roll(solid, 1, 1) & np.roll(solid, -1, 1))
+    return {(int(x) - 21, 45 - int(y)): (tuple(int(v) for v in a[y - 1, x - 1, :3]), bool(rim[y, x])) for y, x in zip(*np.where(solid))}
 
 
 def vanish(seed=9):
-    """A pale ring goes up around a man, and what it has passed is only an outline that goes out."""
+    """A pale ring goes up around a soldier. What it has passed is seen no more: only his outline is left, and goes out."""
     r = np.random.RandomState(seed)
     dots = r.rand(420, 4)
-    man = [(x, z, rim, r.rand()) for (x, z), rim in soldier().items()]
+    man = [(x, z, color, rim, r.rand()) for (x, z), (color, rim) in soldier().items()]
 
     def frame(t):
         c = Canvas(76, 76, 38, 58)
-        up = 34 * smooth(.08, .8, t)
+        up = 41 * smooth(.14, .7, t)
         fade = smooth(.72, 1, t)
         ring = []
         for p, q, w, v in dots:
@@ -212,12 +237,11 @@ def vanish(seed=9):
         for front, *dot in ring:
             if not front:
                 c.spark(*dot)
-        for x, z, rim, v in man:
+        for x, z, color, rim, v in man:
             if z > up:
-                light = .25 + .5 * (x + 7) / 14 + (.18 if rim else 0) - .12 * v
-                c.spark(x, -z, ramp([(236, 246, 255), (132, 176, 226), (44, 74, 140)], min(1, light)))
-            elif rim and (x + z) % 2 == 0 and v > smooth(.55, 1, t):
-                c.spark(x, -z, (150, 214, 255))
+                c.spark(x, -z, color)
+            elif rim and v > smooth(.8, 1.05, t):
+                c.spark(x, -z, (196, 234, 255) if (x + z) % 3 else (120, 190, 250))
         for front, *dot in ring:
             if front:
                 c.spark(*dot)
@@ -479,45 +503,69 @@ def supplies(seed=8):
     return frame
 
 
-def doves(seed=13):
-    """White doves rise from the ground and fly apart; petals sink behind them."""
-    r = np.random.RandomState(seed)
-    p = r.rand(46, 4)
-    ways = [(-7, 2, -1, -21, -40, .00), (6, -3, 1, 22, -34, .10), (0, 5, 1, 9, -50, .20), (-3, -2, -1, -8, -28, .30)]
+def dove(c, x, y, side, beat, k=1.0, twig=False):
+    """`side`: where it looks; `beat`: 0 to 1, a stroke of its wings."""
+    q = lambda a, b: (x + side * a * k, y + b * k)
+    lift = math.cos(beat * TAU)
+    lift = math.copysign(max(abs(lift), .5), lift)
+    ink, white, grey = (92, 112, 140, 255), (255, 255, 255, 255), (196, 210, 230, 255)
+    far = [q(2, -.6), q(.5, -6.5 * lift - 1), q(-3.4, -8.5 * lift - .5), q(-2.4, -.4)]
+    near = [q(2.4, 0), q(.2, -7.6 * lift), q(-4.8, -10.0 * lift), q(-3.0, .6)]
+    for pts, color, rim in ((far, grey, .9), (near, white, 1.1)):
+        if pts is near:
+            c.line([q(-4.6, .6), q(2.4, .2)], 4.8 * k, ink)
+            c.line([q(3.6, -1.6), q(3.7, -1.6)], 4.4 * k, ink)
+            c.shape([q(-4, -.8), q(-9.4, -1.8), q(-9.4, 2.4), q(-4, 1.8)], ink)
+            c.line([q(-4.0, .5), q(2.4, .2)], 3.0 * k, white)
+            c.shape([q(-4, -.2), q(-8.4, -1.0), q(-8.4, 1.6), q(-4, 1.2)], grey)
+            c.blob(*q(3.7, -1.6), 1.5 * k, white)
+            c.line([q(5.4, -1.4), q(6.6, -1.0)], 1.2 * k, (255, 150, 40, 255))
+            if twig:
+                c.line([q(6.4, -1.6), q(7.4, 2.8)], .8 * k, (96, 70, 30, 255))
+                for u, v in ((8.6, -.2), (5.8, 1.0), (8.9, 2.0), (6.6, 3.6)):
+                    c.blob(*q(u, v), 1.15 * k, (52, 176, 44, 255))
+        c.line(pts + pts[:1], 2 * rim * k, ink)
+        c.shape(pts, color)
 
-    def dove(c, x, y, side, beat, k=1.0):
-        """`side`: where it looks; `beat`: 0 to 1, a stroke of its wings."""
-        q = lambda a, b: (x + side * a * k, y + b * k)
-        lift = math.cos(beat * TAU)
-        ink, white, grey = (92, 112, 140, 255), (255, 255, 255, 255), (196, 210, 230, 255)
-        far = [q(2, -.6), q(.5, -6.5 * lift - 1), q(-3.4, -8.5 * lift - .5), q(-2.4, -.4)]
-        near = [q(2.4, 0), q(.2, -7.6 * lift), q(-4.8, -10.0 * lift), q(-3.0, .6)]
-        for pts, color, rim in ((far, grey, .9), (near, white, 1.1)):
-            if pts is near:
-                c.line([q(-4.6, .6), q(2.4, .2)], 4.8 * k, ink)
-                c.line([q(3.6, -1.6), q(3.7, -1.6)], 4.4 * k, ink)
-                c.shape([q(-4, -.8), q(-9.4, -1.8), q(-9.4, 2.4), q(-4, 1.8)], ink)
-                c.line([q(-4.0, .5), q(2.4, .2)], 3.0 * k, white)
-                c.shape([q(-4, -.2), q(-8.4, -1.0), q(-8.4, 1.6), q(-4, 1.2)], grey)
-                c.blob(*q(3.7, -1.6), 1.5 * k, white)
-                c.line([q(5.4, -1.4), q(6.6, -1.0)], 1.2 * k, (255, 150, 40, 255))
-            c.line(pts + pts[:1], 2 * rim * k, ink)
-            c.shape(pts, color)
+
+def sword(c, x, y, angle, k=1.0):
+    """Its grip is at x, y; `angle` as on a clock's face, from the right over the top to the left."""
+    a, b = math.cos(angle), -math.sin(angle)
+    q = lambda u, v: (x + (a * u - b * v) * k, y + (b * u + a * v) * k)
+    ink = (40, 48, 66, 255)
+    c.line([q(-6, 0), q(24, 0)], 5.0 * k, ink)
+    c.line([q(0, -5), q(0, 5)], 4.2 * k, ink)
+    c.line([q(1, 0), q(21, 0)], 3.2 * k, (176, 192, 214, 255))
+    c.shape([q(20, -1.6), q(25, 0), q(20, 1.6)], (176, 192, 214, 255))
+    c.line([q(1, -.7), q(21, -.7)], 1.3 * k, (250, 253, 255, 255))
+    c.line([q(-5, 0), q(-1, 0)], 2.2 * k, (134, 78, 34, 255))
+    c.line([q(0, -4.4), q(0, 4.4)], 2.2 * k, (246, 194, 60, 255))
+    c.blob(*q(-6, 0), 1.7 * k, (246, 194, 60, 255))
+
+
+def doves(seed=13):
+    """Two crossed swords fall apart and lie down, and a white dove with a green twig rises between them."""
+    r = np.random.RandomState(seed)
+    p = r.rand(40, 4)
 
     def frame(t):
         c = Canvas(76, 80, 38, 66)
-        for a, q, w, v in p:  # petals
-            u = (t - .12 - .35 * v) / .52
+        for a, q, w, v in p:  # light where they part, then petals
+            u = (t - .26 - .3 * v) / .5
             if 0 < u < 1:
-                x = math.cos(a * TAU) * (6 + 17 * q) + 2 * math.sin(u * 8 + w * 6)
-                y = math.sin(a * TAU) * (4 + 9 * q) - (10 + 24 * w) * (1 - u) - 2
+                x = math.cos(a * TAU) * (5 + 20 * q) * (.5 + .5 * min(1, u * 2)) + 2 * math.sin(u * 8 + w * 6)
+                y = math.sin(a * TAU) * (4 + 7 * q) - (8 + 26 * w) * (1 - u) - 2
                 c.spark(x, y, ramp([(255, 255, 255), (220, 246, 214), (150, 214, 150)], w), 1 + 2 * (u < .75 and w > .5))
-        for n, (x0, y0, side, x1, y1, late) in enumerate(ways):
-            u = (t - late) / .68
-            if 0 < u < 1:
-                e = u ** 1.25
-                x = x0 + (x1 - x0) * e + 3 * math.sin(u * 5 + n)
-                dove(c, x, y0 + (y1 - y0) * e, side, u * 5.5 + n * .3, .62 + .3 * min(1, u * 4) - .3 * smooth(.75, 1, u))
+        fall = smooth(.2, .52, t) ** 1.5
+        k = min(1, .5 + t * 6) * (1 - smooth(.72, .9, t))
+        if k > .1:
+            for side in (1, -1):
+                angle = math.radians(50 + (176 - 50) * fall)
+                sword(c, side * -12, -5 + 4 * fall, angle if side > 0 else math.pi - angle, .92 * k)
+        u = (t - .3) / .7
+        if u > 0:
+            e = u ** 1.3
+            dove(c, -1 + 5 * math.sin(u * 3.2), -10 - 38 * e, 1, u * 4.0 + .5, .5 + 1.0 * min(1, u * 3) - .75 * smooth(.82, 1, u), True)
         return c.done(.4)
     return frame
 
