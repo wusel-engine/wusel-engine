@@ -7,15 +7,16 @@ import os
 import sys
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, median_filter
 import icons
 import letters
 
 SEAM = 90  # units over which the end of a beam becomes its beginning
 QUALITY = {"wall": 74, "dark": 72, "plank": 78, "post-top": 80, "ground": 74, "tip": 80}
-ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "files", "star", "campaigns", "free", "ranked", "news", "generator")
-FIGURES = ("sit", "sleeper", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
+ICONS = ("join", "load", "replays", "editor", "maps", "minds", "options", "honours", "library", "thanks", "quit", "ranked", "news", "generator")
+FIGURES = ("sit", "dove", "pot", "toy-ship", "toy-house", "toy-arms", "pile", "logs", "raising")
 TURNED = ("sign", "tip", "brace")
+READ = {"wall": 0, "sheet": 54}  # texts stand on these; so many units around it are the frame
 
 
 def load(path):
@@ -50,6 +51,23 @@ def shadow(a, wall, s):
     out[..., 3] = al + dark * (1 - al)
     # not black: light comes from everywhere
     out[..., :3] += np.array((.055, .035, .02), np.float32) * (dark * (1 - al))[..., None]
+    return out
+
+
+def calm(a, s, rim):
+    """The gaps between light planks are only hinted at: lines of a text lie across them."""
+    lum = a[..., :3].mean(-1)
+    around = median_filter(lum[:, ::4], (round(26 * s) | 1, 1)).repeat(4, 1)[:, :lum.shape[1]]
+    part = np.clip((1 - lum / np.maximum(around, 1e-3) - .06) / .08, 0, 1)
+    if rim:
+        r = round(rim * s)
+        inside = np.zeros_like(lum)
+        inside[r:-r, r:-r] = 1
+        part *= inside
+    part = gaussian_filter(part, .8)[..., None] * .66
+    wood = median_filter(a[:, ::4, :3], (round(26 * s) | 1, 1, 1)).repeat(4, 1)[:, :lum.shape[1]]
+    out = a.copy()
+    out[..., :3] += (wood - a[..., :3]) * part
     return out
 
 
@@ -121,6 +139,8 @@ def cut(name, folder, out, quality):
         else:
             if base in FIGURES:
                 a = fall(a, s)
+            if base in READ:
+                a = calm(a, s, READ[base])
             # also of a turned piece the shadow falls to the right
             a = shadow(a, q.get("wall", 0), s)
             if room:
@@ -134,7 +154,7 @@ def cut(name, folder, out, quality):
 
 
 def soft(out):
-    """What needs no rendering: the light of a lantern (to be added), and a shade that gets darker to all sides."""
+    """What needs no rendering: the light of a lantern (to be added), the name and the small signs."""
     n = 256
     y, x = (np.mgrid[0:n, 0:n] + .5) / n * 2 - 1
     r = np.clip(np.hypot(x, y), 0, 1)
@@ -144,11 +164,6 @@ def soft(out):
     a[..., :3] = np.array((1, .74, .38)) * f[..., None]
     save(a, os.path.join(out, "glow.webp"), 90)
     yield f"glow {n} {n} 0 0 1 0 0 0 0 - 1"
-    a = np.zeros((n, n, 4), np.float32)
-    a[..., 3] = f = np.clip(1 - r ** 1.6, 0, 1)
-    a[..., :3] = np.array((.05, .025, .01)) * f[..., None]
-    save(a, os.path.join(out, "shade.webp"), 90)
-    yield f"shade {n} {n} 0 0 1 0 0 0 0 - 1"
     save(letters.name(700, 112, 2), os.path.join(out, "name.webp"), 88)
     yield "name 700 112 0 0 2 0 0 0 0 - 1"
     # the signs of the signpost, white: they take the colour of what is burnt into wood

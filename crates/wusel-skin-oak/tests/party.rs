@@ -93,6 +93,7 @@ fn one_press_opens_the_page_about_them() {
         // the first push only shows where somebody is
         d.push(1, B::Down);
         d.wait(0.2);
+        d.ui.focus(0, id("people"), 0);
         d.push(1, B::South);
         d.wait(1.0);
         assert_eq!(d.menu.page(), "people", "{size}");

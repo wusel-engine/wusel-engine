@@ -1,7 +1,6 @@
 # name, width and height in units, room around it, more room above, pixels per unit, edges left top right bottom, seamless along, steps of a movement
 bar 1200 120 12 0 1.25 34 34 34 34 - 1
 beam 1510 118 14 0 1.5 0 0 0 0 x 1
-block 46 46 6 0 1.5 12 12 12 12 - 1
 brace 200 200 14 0 1.5 0 0 0 0 - 1
 brace-left 200 200 14 0 1.5 0 0 0 0 - 1
 brass 400 30 2 0 1.5 6 6 6 6 - 1
@@ -41,17 +40,13 @@ fetch 76 96 12 0 1.5 0 0 0 0 - 12
 field 420 64 8 0 1.5 24 20 24 20 - 1
 frame 720 520 18 0 1.5 80 80 80 80 - 1
 gild 110 124 8 0 1.5 0 0 0 0 - 8
-gilt 320 110 8 0 1.5 26 26 26 26 - 1
 glow 256 256 0 0 1 0 0 0 0 - 1
 gold 320 110 12 0 1.5 26 26 26 26 - 1
 grip 26 120 6 0 1.5 8 24 8 24 - 1
 groove 420 50 8 0 1.5 16 14 16 14 - 1
 ground 1910.4 200 0 0 1.25 0 0 0 0 x 1
 hammer 80 92 8 0 1.5 0 0 0 0 - 12
-icon-campaigns 32 32 0 0 2 0 0 0 0 - 1
 icon-editor 32 32 0 0 2 0 0 0 0 - 1
-icon-files 32 32 0 0 2 0 0 0 0 - 1
-icon-free 32 32 0 0 2 0 0 0 0 - 1
 icon-generator 32 32 0 0 2 0 0 0 0 - 1
 icon-honours 32 32 0 0 2 0 0 0 0 - 1
 icon-join 32 32 0 0 2 0 0 0 0 - 1
@@ -64,11 +59,8 @@ icon-options 32 32 0 0 2 0 0 0 0 - 1
 icon-quit 32 32 0 0 2 0 0 0 0 - 1
 icon-ranked 32 32 0 0 2 0 0 0 0 - 1
 icon-replays 32 32 0 0 2 0 0 0 0 - 1
-icon-star 32 32 0 0 2 0 0 0 0 - 1
 icon-thanks 32 32 0 0 2 0 0 0 0 - 1
 knob-brass 42 42 8 0 1.5 0 0 0 0 - 1
-knob-iron 42 42 8 0 1.5 0 0 0 0 - 1
-knot 34 32 6 0 1.5 0 0 0 0 - 1
 lantern 110 132 16 0 1.5 0 0 0 0 - 9
 logs 200 110 14 0 1.5 0 0 0 0 - 1
 nail 12 12 3 0 1.5 0 0 0 0 - 1
@@ -92,7 +84,6 @@ plank-chosen 1500 104 10 0 1.25 30 12 30 12 - 1
 post 84 910 14 0 1.5 0 0 0 0 y 1
 post-top 100 46 8 0 1.5 0 0 0 0 - 1
 pot 36 36 5 0 1.5 0 0 0 0 - 1
-rail 910 40 10 0 1.5 0 0 0 0 x 1
 raising-1 460 380 12 0 1.25 0 0 0 0 - 1
 raising-2 460 380 12 0 1.25 0 0 0 0 - 1
 raising-3 460 380 12 0 1.25 0 0 0 0 - 1
@@ -100,10 +91,8 @@ raising-4 460 380 12 0 1.25 0 0 0 0 - 1
 raising-5 460 380 12 0 1.25 0 0 0 0 - 1
 raising-6 460 380 12 0 1.25 0 0 0 0 - 1
 raising-7 460 380 12 0 1.25 0 0 0 0 - 1
-ring 40 44 6 0 1.5 0 0 0 0 - 1
 rope 20 106 6 0 1.5 0 0 0 0 y 1
 saw 230 180 10 0 1.5 0 0 0 0 - 12
-shade 256 256 0 0 1 0 0 0 0 - 1
 sheet 960 640 18 0 1.25 80 80 80 80 - 1
 shelf 1110 70 14 0 1.5 0 0 0 0 x 1
 shield-iron 104 104 8 0 1.5 0 0 0 0 - 1
@@ -122,14 +111,10 @@ sit-5 116 110 8 0 1.5 0 0 0 0 - 1
 sit-6 116 110 8 0 1.5 0 0 0 0 - 1
 sit-7 116 110 8 0 1.5 0 0 0 0 - 1
 sit-8 116 110 8 0 1.5 0 0 0 0 - 1
-sleeper 170 60 10 0 1.5 0 0 0 0 - 1
 stones-1 150 46 8 0 1.5 0 0 0 0 - 1
 stones-2 150 46 8 0 1.5 0 0 0 0 - 1
 strap-bottom 34 84 5 0 1.5 0 0 0 0 - 1
 strap-top 34 84 5 0 1.5 0 0 0 0 - 1
-switch-off 118 54 8 0 1.5 0 0 0 0 - 1
-switch-on 118 54 8 0 1.5 0 0 0 0 - 1
-tag 150 40 6 0 1.5 16 12 16 12 - 1
 tip 60 60 16 0 1.5 0 0 0 0 - 1
 tip-left 60 60 16 0 1.5 0 0 0 0 - 1
 token-paint 40 40 5 0 1.5 0 0 0 0 - 1

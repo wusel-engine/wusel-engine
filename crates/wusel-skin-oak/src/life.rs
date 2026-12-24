@@ -33,6 +33,7 @@ enum Work {
     Frame(&'static Piece),
     Move(&'static Piece, &'static (&'static str, f32, f32, f32)),
     Cut(&'static Piece),
+    Long(&'static Piece),
 }
 
 /// Everything of ours, and what light there is on it in the evening.
@@ -50,8 +51,8 @@ fn evenings() -> &'static HashMap<Pic, Color> {
 pub fn evening(name: &str) -> Color {
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '-').trim_end_matches("-left").trim_end_matches(|c: char| c.is_ascii_digit() || c == '-');
     match base {
-        "sign" | "old" | "new" | "plank" | "card" | "sheet" | "wall" | "tip" | "tag" | "block" | "field" | "groove" | "picture" => [238, 190, 164, 255],
-        "painted" | "chosen" | "plank-chosen" | "card-chosen" | "shield-paint" | "shield-iron" | "token-paint" | "token-rim" | "coin" | "trunk" | "gold" | "gilt" | "brass" | "knob-brass" | "switch-on" => [232, 200, 180, 255],
+        "sign" | "old" | "new" | "plank" | "card" | "sheet" | "wall" | "tip" | "field" | "groove" | "picture" => [238, 190, 164, 255],
+        "painted" | "chosen" | "plank-chosen" | "card-chosen" | "shield-paint" | "shield-iron" | "token-paint" | "token-rim" | "coin" | "trunk" | "gold" | "brass" | "knob-brass" => [232, 200, 180, 255],
         "ground" => [112, 104, 116, 255],
         _ => [150, 122, 124, 255],
     }
@@ -136,7 +137,7 @@ fn long() -> &'static HashMap<Pic, (f32, f32)> {
 }
 
 /// Over the running match behind the boards: by day, and in the evening.
-const DAY: Color = [18, 20, 8, 74];
+const DAY: Color = [18, 20, 8, 96];
 const NIGHT: Color = [10, 10, 34, 124];
 
 fn works() -> &'static HashMap<Pic, Work> {
@@ -145,7 +146,8 @@ fn works() -> &'static HashMap<Pic, Work> {
         let name = |n: &str| id(&pieces::picture(n));
         let moves = MOVES.iter().filter_map(|m| Some((name(m.0), Work::Move(piece(m.0)?, m))));
         let frames = FRAMES.iter().filter_map(|b| Some((name(b), Work::Frame(piece(b)?))));
-        moves.chain(frames).chain(BOARDS.iter().filter_map(|b| Some((name(b), Work::Cut(piece(b)?))))).collect()
+        let long = pieces::all().iter().filter(|p| p.endless.is_some()).map(|p| (name(p.name), Work::Long(p)));
+        moves.chain(frames).chain(long).chain(BOARDS.iter().filter_map(|b| Some((name(b), Work::Cut(piece(b)?))))).collect()
     })
 }
 
@@ -175,7 +177,7 @@ fn hang(list: &mut List, late: f32) {
             if *pic == glow {
                 // by day it is hardly seen
                 k *= 0.8 + 0.5 * late;
-                tint[3] = (f32::from(tint[3]) * (0.62 + 0.38 * late)) as u8;
+                tint[3] = (f32::from(tint[3]) * (0.3 + 0.5 * late)) as u8;
             }
             let (w, h) = (at.w * k, at.h * k);
             *at = Rect::new(at_.0 - w / 2.0, at_.1 - h / 2.0, w, h);
@@ -244,6 +246,13 @@ pub fn go_on(list: &mut List, now: f64, calm: bool) -> f64 {
                 list.cmds.splice(n - 1..n, pieces);
                 n += more;
             }
+            Some(Work::Long(p)) => {
+                let (pic, at, own, radius, tint) = (*pic, *at, *part, *radius, *tint);
+                let pieces: Vec<Cmd> = repeated(p, at, own).into_iter().map(|(at, part)| Cmd::Picture { pic, at, part, radius, tint }).collect();
+                let more = pieces.len();
+                list.cmds.splice(n - 1..n, pieces);
+                n = n + more - 1;
+            }
         }
     }
     join(list);
@@ -266,6 +275,30 @@ fn corners(p: &Piece, at: Rect, k: f32) -> Vec<(Rect, Rect)> {
         }
     }
     out
+}
+
+/// An endless piece, side by side or under each other, until it is long
+/// enough. Of a shorter one its beginning is seen. (A part of the grass has
+/// been cut to its length already.)
+fn repeated(p: &Piece, at: Rect, part: Rect) -> Vec<(Rect, Rect)> {
+    let (w, h) = p.outer();
+    let along = p.endless == Some('x');
+    let (long, all) = if along { (w * at.h / h, at.w) } else { (h * at.w / w, at.h) };
+    if p.name == "ground" || long < 4.0 {
+        return vec![(at, part)];
+    }
+    (0..(all / long).ceil() as usize)
+        .map(|n| {
+            // whole pixels: no gap between them
+            let (from, to) = ((long * n as f32).round(), (long * (n + 1) as f32).round().min(all));
+            let seen = ((to - from) / long).min(1.0);
+            if along {
+                (Rect { x: at.x + from, w: to - from, ..at }, Rect::new(0.0, 0.0, seen, 1.0))
+            } else {
+                (Rect { y: at.y + from, h: to - from, ..at }, Rect::new(0.0, 0.0, 1.0, seen))
+            }
+        })
+        .collect()
 }
 
 /// Left end, middle and right end of a board, and what goes over from one into
@@ -315,6 +348,16 @@ mod tests {
                 assert!(k > 0.99, "{name} {w}: {k}");
             }
         }
+    }
+
+    #[test]
+    fn a_beam_goes_on_and_on() {
+        let beam = piece("beam").unwrap();
+        let all = repeated(beam, Rect::new(5.0, 0.0, 6000.0, beam.outer().1), Rect::new(0.0, 0.0, 1.0, 1.0));
+        assert_eq!(all.len(), 4);
+        assert!(all.windows(2).all(|p| p[0].0.right() == p[1].0.x));
+        assert_eq!((all[0].0.x, all[3].0.right()), (5.0, 6005.0));
+        assert_eq!(repeated(beam, Rect::new(0.0, 0.0, 400.0, beam.outer().1), Rect::default()).len(), 1);
     }
 
     #[test]

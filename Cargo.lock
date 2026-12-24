@@ -4989,6 +4989,7 @@ dependencies = [
  "wusel-match",
  "wusel-share",
  "wusel-skin-living",
+ "wusel-skin-oak",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-stats",

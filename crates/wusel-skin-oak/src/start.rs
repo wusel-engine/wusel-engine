@@ -49,7 +49,8 @@ impl Canvas {
     pub fn long(&mut self, name: &str, x: f32, y: f32, long: f32, z: f32) {
         let Some(p) = piece(name) else { return };
         let (w, h) = p.outer();
-        let n = full(&*picture(name));
+        // (over the rim of a phone where it begins or ends there)
+        let n = full(&*picture(name)).bleed();
         if p.endless == Some('y') {
             self.put(n, x - p.room * z, y, w * z, long);
         } else {
@@ -65,7 +66,7 @@ impl Canvas {
         while x < self.w {
             // (blades of the next one lie over the end)
             let seen = long.min(self.w - x);
-            self.put(full("oak.ground").part(0.0, 0.0, seen / long, 1.0), x, self.h - high, seen, high);
+            self.put(full("oak.ground").part(0.0, 0.0, seen / long, 1.0).bleed(), x, self.h - high, seen, high);
             x += long - 1.0;
         }
     }

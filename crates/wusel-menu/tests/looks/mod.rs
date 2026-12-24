@@ -8,6 +8,7 @@ use std::{borrow::Cow, rc::Rc, sync::OnceLock};
 use wusel_input::draw::Image;
 use wusel_menu::{sample, usual::Usual};
 use wusel_skin_living::Living;
+use wusel_skin_oak::Oak;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
 use wusel_ui::{
@@ -19,7 +20,7 @@ use wusel_ui::{
     theme::Theme,
 };
 
-pub const LOOKS: [&str; 5] = ["paper", "night", "living", "storybook", "toybox"];
+pub const LOOKS: [&str; 6] = ["paper", "night", "living", "storybook", "toybox", "oak"];
 pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
 
 type Sizes = Vec<(String, u32, u32)>;
@@ -55,15 +56,24 @@ impl Skin for Blind {
     fn pictures(&self) -> Vec<(String, Image)> {
         self.1.iter().map(|(name, w, h)| (name.clone(), Image { w: *w, h: *h, rgba: Vec::new() })).collect()
     }
+
+    fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
+        self.0.files()
+    }
+
+    fn alive(&self, list: &mut wusel_ui::draw::List, now: f64, calm: bool) -> f64 {
+        self.0.alive(list, now, calm)
+    }
 }
 
-static SIZES: [OnceLock<Sizes>; 3] = [const { OnceLock::new() }; 3];
+static SIZES: [OnceLock<Sizes>; 4] = [const { OnceLock::new() }; 4];
 
 thread_local! {
-    static OURS: [Rc<dyn Skin>; 3] = [
+    static OURS: [Rc<dyn Skin>; 4] = [
         Blind::new(Living::new(), &SIZES[0]),
         Blind::new(Storybook::new(1.0), &SIZES[1]),
         Blind::new(Toybox::new("Wusel Engine", 0.06), &SIZES[2]),
+        Blind::new(Oak::new(), &SIZES[3]),
     ];
 }
 

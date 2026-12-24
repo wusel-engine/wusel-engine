@@ -14,7 +14,7 @@ use wusel_ui::{node::*, page::*, screen::Room, skin, theme::{Plate, Role, Theme}
 #[derive(Clone, Copy)]
 pub struct Trade {
     pub emblem: &'static str,
-    toy: (&'static str, f32, f32),
+    pub toy: (&'static str, f32, f32),
 }
 
 const SHIP: (&str, f32, f32) = ("oak.toy-ship", 408.0, 308.0);
@@ -93,8 +93,10 @@ const LEAST: f32 = 104.0;
 const TITLE: f32 = 76.0;
 /// From the edge of a board to what is on it.
 const RIM: (f32, f32) = (46.0, 50.0);
+/// The first one of a board in front of the page, as in the theme.
+const SHEET: f32 = 40.0;
 /// The second one where there is little height.
-const LOW_RIM: f32 = 34.0;
+const LOW_RIM: f32 = 32.0;
 
 impl Stand {
     pub fn of(room: &Room) -> Stand {
@@ -107,9 +109,10 @@ impl Stand {
             (8.0, 8.0, t + 14.0, 8.0, (0.0, t + 6.0))
         } else {
             let x = 40.0 + (room.w - 1600.0).max(0.0) * 0.16;
+            // (the less there is, the more of the beam lies above the screen)
             let low = room.h < 900.0;
-            let beam = (if low { -4.0 } else { 44.0 }, t.max(72.0) + if low { 18.0 } else { 38.0 });
-            (x, x, beam.0 + beam.1 + if low { 10.0 } else { 34.0 }, if low { 6.0 } else { 30.0 }, beam)
+            let beam = (if room.h < 780.0 { -14.0 } else if low { -4.0 } else { 44.0 }, t.max(72.0) + if low { 18.0 } else { 38.0 });
+            (x, x, beam.0 + beam.1 + if low { 10.0 } else { 34.0 }, if low { 4.0 } else { 30.0 }, beam)
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
         let rim = if room.h < 830.0 { LOW_RIM } else { RIM.1 };
@@ -140,7 +143,7 @@ pub fn hung(ground: Ground, inside: Node, rim: f32) -> Node {
         Ground::Light => ("oak.wall", Plate::Strip),
         Ground::None => return column(vec![inside.fill()]).pad(0.0, 8.0).fill(),
     };
-    let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, rim - 28.0).fill();
+    let under = column(vec![full(wood)]).pad(RIM.0 - 28.0, (rim - 28.0).max(16.0)).fill();
     let mut frame = full("oak.frame");
     if let Kind::Picture { radius, .. } = &mut frame.kind {
         *radius = crate::life::UNITS;
@@ -400,8 +403,10 @@ impl<'a> Maker<'a> {
         }
         let free = (room - used(&out)).max(0.0);
         // what cannot go and still is too much: whatever can be moved in its
-        // place gets less of it
-        let soft: f32 = pieces.iter().zip(&out).filter(|(p, out)| !**out && p.grows > 0.0).map(|(p, _)| p.least).sum();
+        // place gets less of it, without such a thing the main one
+        let still = pieces.iter().zip(&out).all(|(p, out)| *out || p.grows == 0.0);
+        let bends = |p: &Piece| p.grows > 0.0 || still && p.slot == "main";
+        let soft: f32 = pieces.iter().zip(&out).filter(|(p, out)| !**out && bends(p)).map(|(p, _)| p.least).sum();
         let less = if soft > 0.0 { (1.0 - (used(&out) - room).max(0.0) / soft).max(0.2) } else { 1.0 };
         let grow: f32 = pieces.iter().zip(&out).filter(|(_, out)| !**out).map(|(p, _)| p.grows).sum();
         let mut gone: Vec<usize> = (0..pieces.len()).filter(|i| out[*i] && pieces[*i].body.is_some() && pieces[*i].slot != "help").collect();
@@ -432,7 +437,7 @@ impl<'a> Maker<'a> {
                 low = true;
                 foot = kids.len();
             }
-            let h = if p.grows > 0.0 { p.least * less + free * p.grows / grow } else { p.least };
+            let h = if bends(&p) { p.least * less + if grow > 0.0 { free * p.grows / grow } else { 0.0 } } else { p.least };
             kids.push((p.make)(h).height(Len::Units(h)));
         }
         if all {
@@ -462,7 +467,7 @@ impl<'a> Maker<'a> {
     fn need(i: &Item) -> f32 {
         let size = if i.rank == Rank::Main { 40.0 } else { 28.0 };
         let signs = if i.sign.is_some() || i.locked { size * 1.5 } else { 0.0 } + if i.key.is_some() { 62.0 } else { 0.0 };
-        (wide(&i.name, size) * 1.06).max((Hand::Told.wide(&i.note, 27.0) * 1.06).min(260.0)) + 74.0 + signs + if i.pic.is_some() { 110.0 } else { 0.0 }
+        (wide(&i.name, size) * 1.06).max((Hand::Told.wide(&i.note, 27.0) * 1.06).min(260.0)) + 90.0 + signs + if i.pic.is_some() { 110.0 } else { 0.0 }
     }
 
     /// The buttons of a page: the first is the one it is about.
@@ -532,14 +537,18 @@ impl<'a> Maker<'a> {
         if self.stand.inner(self.stand.w * 0.5) < 640.0 || self.stand.h < 560.0 || !l.items.iter().all(|i| i.place.is_some()) {
             return None;
         }
-        Some(skin::item_places(l, Some(*pic), None, |i| {
+        let mut n = skin::item_places(l, Some(*pic), None, |i| {
             let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 26.0)).into_iter().collect();
             kids.push(label(&i.name));
             let chosen = l.chosen.and_then(|n| l.items.get(n)).is_some_and(|c| c.id == i.id);
             let mut n = press(i.id, row(kids).gap(8.0)).plate(Plate::Button).chosen(chosen).help(&i.help);
             (n.first, n.off) = (i.first, i.locked);
             n
-        }))
+        });
+        if let Kind::Places(p) = &mut n.kind {
+            p.spread = true;
+        }
+        Some(n)
     }
 
     /// The map of a match, or anything else that is one thing with a picture.
@@ -611,14 +620,24 @@ impl<'a> Maker<'a> {
         });
         if s.side || !self.page.note.is_empty() {
             let mut names = Vec::new();
-            if s.side && !self.page.title.is_empty() {
+            let w = s.inner(if single { s.w } else { wl }) - 2.0 * INSET - 4.0;
+            let titled = s.side && !self.page.title.is_empty();
+            if titled {
                 names.push(head(&self.page.title).wide());
             }
-            if !self.page.note.is_empty() {
-                names.push(note(&self.page.note).width(if s.side { Len::Fit } else { Len::Fill(1.0) }).spare());
+            // beside a title there is only room for a short one
+            let mut high = 46.0;
+            if titled {
+                if wide(&self.page.title, 40.0) * 1.05 + 20.0 + Hand::Told.wide(&self.page.note, 27.0) * 1.04 < w && !self.page.note.is_empty() {
+                    names.push(note(&self.page.note));
+                }
+            } else if !self.page.note.is_empty() {
+                let lines = Hand::Told.lines_of(&self.page.note, 27.0, w).min(2);
+                high = 12.0 + 34.0 * f32::from(lines);
+                names.push(note(&Hand::Told.short(&self.page.note, 27.0, w, 2)).lines(2).wide());
             }
             if !names.is_empty() {
-                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0).pad(INSET, 0.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
+                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0).pad(INSET, 0.0)), least: high, grows: 0.0, rank: if tiny { 7 } else { 0 } });
             }
         }
         for p in parts {
@@ -714,12 +733,16 @@ impl<'a> Maker<'a> {
                 Body::Items(l) if !buttons(l) => {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
-                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
+                    // (a card would be alone on a phone)
+                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side;
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
-                    let n = if let Some(n) = placed { n } else if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
+                    // (boards on a map must not hide the whole land)
+                    let boards: f32 = l.items.iter().map(|i| (wide(&i.name, 28.0) + 110.0) * (s.t + 8.0)).sum();
+                    let n = if shelved { shelf(l, w, told, self.room.finger) } else { lines(l, w, self.room.finger) };
                     // a list and what belongs to the chosen one: the list can be opened
                     let rank = if tiny && p.slot == "list" && has(&|p| p.slot == "main") { 1 } else { 0 };
-                    let n = piece(n, least, 4.0, rank);
+                    let make = Box::new(move |h: f32| if boards < w * h * 0.42 { placed.unwrap_or(n) } else { n });
+                    let n = Piece { slot: p.slot, body: Some(&p.body), make, least, grows: 4.0, rank };
                     if list_left || single { left.push(n) } else { right.push(n) }
                 }
                 Body::Items(l) if l.items.is_empty() => {}
@@ -843,7 +866,7 @@ impl<'a> Maker<'a> {
         let iw = s.inner(bw);
         let mut kids = Vec::new();
         let (last, last_h) = act.map(|l| self.acts(l, iw)).map_or((None, 0.0), |(n, h)| (Some(n), h + 14.0));
-        let way = row(vec![progress(part).wide(), number(&format!("{:.0} %", part * 100.0)).right().width(Len::Units(110.0))]).gap(16.0).height(Len::Units(46.0)).id(bar.id);
+        let way = row(vec![progress(part).wide(), number(&format!("{:.0} %", part * 100.0)).right().width(Len::Units(110.0))]).gap(16.0).pad(INSET, 0.0).height(Len::Units(46.0)).id(bar.id);
         let room = bh - 2.0 * (s.rim - 2.0) - 60.0 - last_h;
         kids.push(story("story", title, text, pic.map(|p| mounted(p, true)), (iw, room)).height(Len::Units(room)));
         kids.push(way);
@@ -865,7 +888,12 @@ impl<'a> Maker<'a> {
     fn act_first(&self, l: &Items) -> Option<(Node, f32, f32)> {
         let i = l.items.first()?;
         let all = self.stand.inner(self.stand.w);
-        let w = if l.items.len() > 1 { all * 0.6 } else { all };
+        let w = match &l.items[..] {
+            [_] => all,
+            // (the other one on one line, if that leaves enough)
+            [_, one] => (all - 14.0 - Self::need(one)).clamp(all * 0.45, all * 0.6),
+            _ => all * 0.6,
+        };
         let h = board_h(i, w).max(self.stand.t);
         if h < 100.0 || self.stand.h >= 500.0 {
             return Some((board(i, w), w, h));
@@ -885,7 +913,9 @@ impl<'a> Maker<'a> {
         let rest = self.stand.inner(self.stand.w) - w - 14.0;
         let mut kids = vec![first.width(Len::Units(w)).height(Len::Units(h))];
         if let [_, one] = &l.items[..] {
-            kids.push(board(one, rest).wide().height(Len::Units(h)));
+            let name = short(&one.name, 28.0, rest - 90.0, if h < 80.0 { 1 } else { 2 });
+            let help = if one.help.is_empty() { one.name.clone() } else { one.help.clone() };
+            kids.push(board(&Item { name: name.into(), help, ..one.clone() }, rest).wide().height(Len::Units(h)));
         } else if l.items.len() > 2 {
             let more = Items::new("act-rest", l.items[1..].to_vec());
             kids.push(door(self.act().map_or("act", |a| a.0), &Body::Items(more), rest).height(Len::Units(h)));
@@ -995,5 +1025,5 @@ pub fn sheet(page: &Page, room: &Room, theme: &Theme) -> Node {
         kids.extend(rest);
     }
     kids.extend(last);
-    column(kids).gap(16.0).width(Len::Units(w + 2.0 * RIM.0))
+    column(kids).gap(16.0).width(Len::Units(w + 2.0 * SHEET))
 }

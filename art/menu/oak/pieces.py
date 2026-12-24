@@ -208,13 +208,6 @@ def around(w, h):
             peg(P(x + s * (w / 2 - 17), y + t * (h / 2 - 18), -18), 5.5)
 
 
-@piece(1000, 40, room=10, tile="x", wall=22)
-def rail():
-    """A thin beam."""
-    x, y = C(NOW)
-    beam(P(x - 700, y, 0), P(x + 700, y, 0), 34, 32, wob=1.4, cham=4)
-
-
 # --- iron, rope, gold
 
 @piece(320, 110, room=12, edges=(26, 26, 26, 26), wall=5)
@@ -222,13 +215,6 @@ def gold():
     """Around what is in focus."""
     g = empty(mid(0))
     edging(g, 320 - 14, 110 - 14, 7)
-
-
-@piece(320, 110, room=8, edges=(26, 26, 26, 26), wall=4)
-def gilt():
-    """The same for rows and small things."""
-    g = empty(mid(0))
-    edging(g, 320 - 9, 110 - 9, 4.6)
 
 
 @piece(300, 210, room=10, edges=(34, 34, 34, 34), wall=6)
@@ -252,17 +238,6 @@ def rope_():
     t = 5 * 5.5 / 3 * CT  # a third of a turn looks like the next
     n = round(105.739 / t)
     rope([P(x, y - t * n * 1.5, 0), P(x, y + t * n * 1.5, 0)], 5)
-
-
-@piece(34, 32, room=6, wall=12)
-def knot_():
-    knot(mid(0), 7.5)
-
-
-@piece(40, 44, room=6, wall=10)
-def ring_():
-    """Between a chain and a board."""
-    ring(at(20, 24, 0), 13, 3.6)
 
 
 @piece(34, 84, room=5, wall=4, names=("top", "bottom"))
@@ -310,20 +285,9 @@ def brass():
     slab(rect(400, 30 / CT), 3, M.brass(), mid(0), jit=0, bevel=1.6)
 
 
-@piece(118, 54, room=8, wall=4, names=("off", "on"))
-def switch(i):
-    sunk(118, 54, plain("swon", (52, 104, 48), .5) if i else plain("swoff", (58, 46, 40), .6), 6, 8)
-
-
-@piece(42, 42, room=8, wall=5, names=("brass", "iron"))
-def knob_(i):
-    knob(mid(0), 19.5, (M.brass, M.iron)[i]())
-
-
-@piece(46, 46, room=6, edges=(12, 12, 12, 12), wall=4)
-def block():
-    """The arrows of a choice."""
-    plank(M.honey(), 46, 46, thick=8, jit=.2)
+@piece(42, 42, room=8, wall=5, names=("brass",))
+def knob_(_):
+    knob(mid(0), 19.5, M.brass())
 
 
 @piece(26, 120, room=6, edges=(8, 24, 8, 24), wall=5)
@@ -336,12 +300,6 @@ def grip():
 def coin():
     """A turned disc for a number or a sign."""
     lathe([(22, 0), (22, 4), (20, 6), (18, 5), (17, 4.4), (.5, 4.6)], M.honey(), mid(0), 40, TOFRONT)
-
-
-@piece(150, 40, room=6, edges=(16, 12, 16, 12), wall=5)
-def tag():
-    """A small label."""
-    plank(M.honey(), 150, 40, thick=7, jit=.4)
 
 
 # --- players
@@ -500,13 +458,6 @@ def ledge(y):
     o = mesh("ledge", [a, a + b, a + b + Vector((0, 90, 0)), a + Vector((0, 90, 0)), a - Vector((0, 0, 100)), a + b - Vector((0, 0, 100))], [(0, 1, 2, 3), (4, 5, 1, 0)], plain("c", (128, 128, 128)))
     o.is_shadow_catcher = True
     return link(o)
-
-
-@piece(170, 60, room=10, wall=0, samples=1.6)
-def sleeper():
-    """On his back on a beam: it is late. Its upper edge is at 46."""
-    ledge(46)
-    settler("s3-roman-gardener", "walk", 0, at(34, 46, -14) + Vector((0, 0, 14)), 0, 2.4, lie=180, team=BLUE, pose=dict(footL=(.5, 3.4, 0, 30, 16), footR=(1.5, -3.6, 0, 34, -20), handL=(5.2, 1.5, -5.6), handR=(5.4, -1.2, -4.8), nod=14, lean=0, bend=0, look=0))
 
 
 @piece(44, 40, room=6, wall=0)

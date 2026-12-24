@@ -39,10 +39,6 @@ impl Piece {
     }
 }
 
-/// An endless piece is repeated until it has so many pixels: longer than any
-/// screen, and no more than every graphics card can hold.
-const LONG: u32 = 4096;
-
 /// All of them, by name.
 pub fn all() -> &'static [Piece] {
     static ALL: OnceLock<Vec<Piece>> = OnceLock::new();
@@ -82,33 +78,21 @@ pub fn of(picture: &str) -> Option<&'static Piece> {
     piece(&name).or_else(|| piece(&format!("{name}-1")))
 }
 
-/// Side by side, or under each other, until it is long enough.
-fn repeated(i: Image, p: &Piece) -> Image {
-    let (w, h) = (i.w as usize * 4, i.h as usize);
-    match p.endless {
-        Some('x') => {
-            let line = |l: &[u8]| l.iter().copied().cycle().take(LONG as usize * 4).collect::<Vec<u8>>();
-            Image { w: LONG, h: i.h, rgba: i.rgba.chunks_exact(w).flat_map(line).collect() }
-        }
-        Some(_) => Image { w: i.w, h: LONG, rgba: (0..LONG as usize).flat_map(|y| &i.rgba[y % h * w..][..w]).copied().collect() },
-        None => i,
-    }
-}
-
 /// One picture with the name it has for the toolkit.
 pub fn read(name: &str, file: &[u8]) -> Option<(String, Image)> {
     let (w, h, rgba) = decode(file).ok()?;
-    let i = Image { w, h, rgba };
-    let i = if let Some(p) = piece(name) { repeated(i, p) } else { i };
-    Some((picture(name), i))
+    Some((picture(name), Image { w, h, rgba }))
 }
 
-/// What only the first page and the one while a match is loaded show (toys
-/// also stand on empty boards): it needs memory only as long as it is seen.
-const NOW_AND_THEN: [&str; 13] = ["brace", "carry", "fetch", "gild", "ground", "hammer", "logs", "name", "pile", "pot", "raising", "saw", "toy"];
+/// What only some pages show: it needs memory only as long as it is seen.
+/// Frames, planks and buttons stay.
+const NOW_AND_THEN: [&str; 26] = [
+    "brace", "cap", "carry", "emblem", "fetch", "gild", "ground", "hammer", "logs", "name", "painted-blue", "painted-green", "pile", "post", "pot", "raising", "saw", "shelf",
+    "sign", "sit", "stones", "strap", "tip", "toy", "trunk", "dove",
+];
 
 fn now_and_then(name: &str) -> bool {
-    NOW_AND_THEN.contains(&name.split('-').next().unwrap_or(name))
+    NOW_AND_THEN.iter().any(|n| name.strip_prefix(n).is_some_and(|rest| rest.is_empty() || rest.starts_with('-')))
 }
 
 /// Those that are read when a page shows them.
@@ -116,12 +100,14 @@ pub fn files() -> Vec<(String, Bytes)> {
     FILES.iter().filter(|f| now_and_then(f.0)).map(|(name, file)| (picture(name), Bytes::Borrowed(*file))).collect()
 }
 
-/// Of these the ones the first page needs, or that while a match is loaded.
+/// Of these the ones the first page needs.
 pub fn first(page: &str) -> Vec<String> {
+    let trade = crate::hall::trade(page);
+    let begins = |name: &str, of: &[&str]| of.iter().any(|o| name.starts_with(o));
     let of = |name: &str| match page {
-        "start" => !name.starts_with("raising") && name != "hammer",
-        "loading" => ["ground", "hammer", "saw", "logs", "pile", "raising-1"].contains(&name),
-        _ => false,
+        "start" => !begins(name, &["raising", "hammer", "emblem", "sit"]) || ["sit-1", "sit-2"].contains(&name),
+        "loading" => begins(name, &["ground", "hammer", "saw", "logs", "pile", "post", "raising-1"]),
+        _ => name.strip_prefix("emblem-") == Some(trade.emblem) || begins(name, &["post", "sit"]) || picture(name) == trade.toy.0,
     };
     FILES.iter().map(|f| f.0).filter(|n| now_and_then(n) && of(n)).map(picture).collect()
 }

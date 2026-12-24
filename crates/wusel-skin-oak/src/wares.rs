@@ -212,8 +212,8 @@ fn board_room(i: &Item, w: f32) -> (f32, f32) {
 /// How high a board has to be for its words.
 pub fn board_h(i: &Item, w: f32) -> f32 {
     let (room, size) = board_room(i, w);
-    let name = lines_of(&i.name, size, room).min(2) as f32 * size * 1.14;
-    let note = if i.note.is_empty() { 0.0 } else { Hand::Told.lines_of(&i.note, 27.0, room).min(2) as f32 * 34.0 };
+    let name = lines_of(&i.name, size, room * 0.96).min(2) as f32 * size * 1.14;
+    let note = if i.note.is_empty() { 0.0 } else { Hand::Told.lines_of(&i.note, 27.0, room * 0.96).min(2) as f32 * 34.0 };
     let pic = if i.pic.is_some() { 64.0 } else { 0.0 };
     (name + note).max(pic) + 18.0
 }
@@ -327,7 +327,8 @@ pub fn card(i: &Item, chosen: bool, told: bool, w: f32) -> Node {
     n.help(match () {
         _ if !i.help.is_empty() => &i.help,
         _ if !told && !i.note.is_empty() => &i.note,
-        _ if *name != *i.name => &i.name,
+        // (where it is told the whole name stands as well)
+        _ if !told && *name != *i.name => &i.name,
         _ => "",
     })
 }
@@ -419,11 +420,13 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
         Value::Press(_) => return t,
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { .. } => control_w(e, room.finger),
-        Value::Slider { unit, .. } => if unit.is_empty() { 170.0 } else { 280.0 },
-        Value::Keys { .. } | Value::Text { .. } => 200.0,
+        // (with less than they like the name would take two lines)
+        Value::Slider { unit, .. } => if unit.is_empty() { 300.0 } else { 410.0 },
+        Value::Keys { .. } => 380.0,
+        Value::Text { .. } => 440.0,
     };
     let star = if e.changed { 84.0 } else { 0.0 };
-    if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 36.0 {
+    if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 60.0 {
         return t;
     }
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }

@@ -112,7 +112,12 @@ fn a_walk_by_chance() {
             d.push(1, b);
             if step % 12 == 11 {
                 d.wait(0.5);
-                out.extend(d.ui.problems().into_iter().map(|p| format!("then on {}: {p}", d.menu.page())));
+                let wrong = d.ui.problems();
+                if !wrong.is_empty() && std::env::var_os("ALL").is_some() {
+                    let texts: Vec<String> = d.ui.texts().iter().map(|t| format!("{:?} {}", t.text, t.at.y)).collect();
+                    out.push(format!("on {}: {}", d.menu.page(), texts.join(", ")));
+                }
+                out.extend(wrong.into_iter().map(|p| format!("then on {}: {p}", d.menu.page())));
             }
         }
         out.dedup();
