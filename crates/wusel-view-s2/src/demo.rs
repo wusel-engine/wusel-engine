@@ -56,7 +56,7 @@ pub fn from_map(map: &Map, time: u32) -> wusel_formats_s2::Result<Scene> {
             things.push(place(What::Nature(animal, Some(walking))));
         }
     }
-    Ok(Scene { land, players: Vec::new(), things, shots: Vec::new(), marks: Vec::new(), time })
+    Ok(Scene { things, time, ..Scene::new(land, Vec::new()) })
 }
 
 struct Builder<'a> {

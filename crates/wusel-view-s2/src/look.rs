@@ -237,9 +237,23 @@ impl Group {
     ];
 }
 
-/// The look that is asked first about the things of one nation, by [`Group`]: its number in
-/// [`Looks`]. `None`: as for everybody. So each nation can look like another tribe.
+/// A people of the match, which can have looks of its own ([`Looks::prefer_for`]). The nations of
+/// Settlers II have their numbers; matches of other games number their peoples as they like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Folk(pub u8);
+
+impl From<Nation> for Folk {
+    fn from(nation: Nation) -> Self {
+        Self(nation as u8)
+    }
+}
+
+/// The look that is asked first about the things of one people, by [`Group`]: its number in
+/// [`Looks`]. `None`: as for everybody. So each people can look like another one.
 pub type Lent = [Option<u8>; Group::ALL.len()];
+
+/// So many peoples can have looks of their own.
+pub const FOLKS: usize = 16;
 
 /// How far a building is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +310,11 @@ pub struct BuildingInfo {
     /// the manner of the nation, else `kind` stands in for it.
     pub own: Option<Own>,
     pub nation: Nation,
+    /// Who built it.
+    pub folk: Folk,
+    /// Lies before the door: it tells a house that stands in for another one from what it is
+    /// itself.
+    pub heap: Option<Good>,
     pub stage: Stage,
     /// Somebody goes in or out.
     pub door_open: bool,
@@ -326,6 +345,8 @@ impl BuildingInfo {
             kind,
             own: None,
             nation,
+            folk: nation.into(),
+            heap: None,
             stage: Stage::Finished,
             door_open: false,
             stopped: false,
@@ -828,6 +849,12 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Something as the match's own game shows it, if that is not Settlers II: only the look with
+    /// the pictures of that game knows what they mean, see [`crate::scene::Foreign`].
+    fn other(&self, _parts: &[Part], _out: &mut Parts) -> bool {
+        false
+    }
+
     /// Asked once. All terrains come from the same look, so a look without one
     /// of them should return a texture of a similar one.
     fn ground(&self) -> Option<Ground> {
@@ -842,8 +869,8 @@ pub struct Looks {
     /// For each the first one with the same pictures, see [`Look::files`].
     kin: Vec<usize>,
     order: [Vec<usize>; Group::ALL.len()],
-    /// What each nation has of its own.
-    lent: [Lent; Nation::ALL.len()],
+    /// What each people has of its own.
+    lent: [Lent; FOLKS],
 }
 
 impl Looks {
@@ -910,11 +937,13 @@ impl Looks {
         self.order == other.order && self.lent == other.lent
     }
 
-    /// The things of this nation: asks `look` first for this group, then the others as for
+    /// The things of this people: asks `look` first for this group, then the others as for
     /// everybody. `None`: as for everybody.
-    pub fn prefer_for(&mut self, nation: Nation, group: Group, look: Option<usize>) {
+    pub fn prefer_for(&mut self, folk: impl Into<Folk>, group: Group, look: Option<usize>) {
         let look = look.filter(|&l| l < self.looks.len()).and_then(|l| u8::try_from(l).ok());
-        self.lent[nation as usize][group as usize] = look;
+        if let Some(lent) = self.lent.get_mut(usize::from(folk.into().0)) {
+            lent[group as usize] = look;
+        }
     }
 
     /// Asks `look` first for things of this group, then the others as before.
@@ -937,15 +966,15 @@ impl Looks {
         self.ask_for(None, group, out, question)
     }
 
-    /// The same, but about something that belongs to a nation ([`Self::prefer_for`]).
+    /// The same, but about something that belongs to a people ([`Self::prefer_for`]).
     pub fn ask_for(
         &self,
-        nation: Option<Nation>,
+        folk: Option<Folk>,
         group: Group,
         out: &mut Parts,
         question: impl Fn(&dyn Look, &mut Parts) -> bool,
     ) -> Option<usize> {
-        let first = nation.and_then(|n| self.lent[n as usize][group as usize]).map(usize::from);
+        let first = folk.and_then(|f| self.lent.get(usize::from(f.0))?[group as usize]).map(usize::from);
         for i in first.into_iter().chain(self.order[group as usize].iter().copied()) {
             out.clear();
             if question(&*self.looks[i], out) {
@@ -1027,8 +1056,9 @@ mod tests {
         looks.prefer_for(Nation::Vikings, Group::Goods, Some(lent));
         assert!(!looks.is_like(&before));
         let mut out = Parts::default();
-        let mut of = |nation, good| {
-            looks.ask_for(nation, Group::Goods, &mut out, |l, o| l.good(good, GoodPlace::Icon, o))
+        let mut of = |nation: Option<Nation>, good| {
+            let folk = nation.map(Folk::from);
+            looks.ask_for(folk, Group::Goods, &mut out, |l, o| l.good(good, GoodPlace::Icon, o))
         };
         assert_eq!(of(Some(Nation::Vikings), Good::Iron), Some(lent));
         assert_eq!(of(Some(Nation::Vikings), Good::Beer), Some(2), "it has no beer");

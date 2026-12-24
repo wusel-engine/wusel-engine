@@ -181,7 +181,7 @@ impl S2Look {
     /// black, green, orange, white.
     pub fn player(&self, nation: Nation, color: usize) -> Player {
         let shades = self.palette.player_ramp(color);
-        Player { nation, color: shades[1], shades }
+        Player { shades, ..Player::new(nation, shades[1]) }
     }
 
     fn picture(&self, source: u32, number: usize) -> Option<&Picture> {

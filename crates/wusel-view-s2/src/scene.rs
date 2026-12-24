@@ -329,20 +329,23 @@ pub fn neighbour(x: i32, y: i32, to: Direction) -> (i32, i32) {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Player {
     pub nation: Nation,
+    pub folk: Folk,
     /// On the minimap.
     pub color: [u8; 3],
     /// Bright to dark, for the pictures. The game's own colours change their hue
     /// from shade to shade, see [`crate::s2look::S2Look::player`].
     pub shades: [[u8; 3]; 4],
+    /// Marks the border in a match of another game: as in [`Foreign`].
+    pub stone: Option<Part>,
 }
 
 impl Player {
     /// With any colour.
     pub fn new(nation: Nation, color: [u8; 3]) -> Self {
-        Self { nation, color, shades: shades_of(color) }
+        Self { nation, folk: nation.into(), color, shades: shades_of(color), stone: None }
     }
 }
 
@@ -370,6 +373,28 @@ pub enum What {
     /// just say `Pose::Walk { cycle: 0.0 }`.
     Settler(SettlerInfo, Option<Way>),
     Ship(ShipInfo, Option<Way>),
+    /// Settlers II has nothing like it: only [`Foreign::whole`] is drawn. `way`: for somebody who
+    /// walks to the neighbour in that direction.
+    Other { group: Group, way: Option<(Direction, Way)> },
+}
+
+/// What a match of another game knows about a thing beside what Settlers II would call it. The
+/// pictures of the parts are those of the look that has [`Look::other`], their places as in all
+/// parts: land pixels from the thing's point.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Foreign {
+    /// The thing as its own game shows it, for looks that have no other picture of it.
+    pub whole: Vec<Part>,
+    /// The same for each good at a flag as `whole` for the flag; for a building the good that
+    /// lies before a stand-in ([`BuildingInfo::heap`]).
+    pub goods: Vec<Part>,
+    /// Drawn over it wherever it does not look as in its own game: what others have no picture
+    /// of, such as a good that somebody carries.
+    pub beside: Vec<Part>,
+    /// Always drawn over it: the health of a soldier, a mark.
+    pub over: Vec<Part>,
+    /// The thing is so far from where it would be otherwise, land pixels: on a bridge.
+    pub shift: [f32; 2],
 }
 
 pub use wusel_formats_s2::content::Good;
@@ -402,11 +427,13 @@ pub struct Mark {
     /// Halfway to a neighbour instead of on the node.
     pub toward: Option<Direction>,
     pub what: MarkInfo,
+    /// The symbol of the match's own game, if that is not Settlers II, as in [`Foreign`].
+    pub other: Option<Part>,
 }
 
 impl Mark {
     pub fn new(x: u16, y: u16, what: MarkInfo) -> Self {
-        Self { x, y, toward: None, what }
+        Self { x, y, toward: None, what, other: None }
     }
 
     /// The first game's symbols while a road is planned: a sign at each neighbour that tells how
@@ -459,7 +486,7 @@ impl Mark {
             };
             let slope = MarkInfo::RoadNext(steep * up.signum() as i8);
             if flag {
-                marks.push(Self { x, y, toward: Some(d), what: slope });
+                marks.push(Self { toward: Some(d), ..Self::new(x, y, slope) });
                 marks.push(Self::new(nx, ny, MarkInfo::Selected));
             } else {
                 marks.push(Self::new(nx, ny, slope));
@@ -479,11 +506,21 @@ pub struct Scene {
     pub players: Vec<Player>,
     /// In any order. At one node the object comes before the figures.
     pub things: Vec<Thing>,
+    /// For each of the things, in a match of a game that is not Settlers II; else empty.
+    pub others: Vec<Foreign>,
     pub shots: Vec<Shot>,
     /// In the order in which they are drawn, above everything else.
     pub marks: Vec<Mark>,
     /// Game time in milliseconds; it moves trees, water and flags.
     pub time: u32,
+}
+
+impl Scene {
+    /// Nothing but land.
+    pub fn new(land: Land, players: Vec<Player>) -> Self {
+        let (things, others) = (Vec::new(), Vec::new());
+        Self { land, players, things, others, shots: Vec::new(), marks: Vec::new(), time: 0 }
+    }
 }
 
 #[cfg(test)]
