@@ -136,17 +136,25 @@ impl Menu {
         };
         // all versions, and above them everything since the last time if that is more than one
         let new = w.news.iter().filter(|n| n.new).count();
+        let new_ones = new.to_string();
         let l = &self.at.news;
         let items = self.kept("news-list", l, || {
-            let since = Item { sign: Some(Sign::Star), ..Item::new(self.id("news:new"), &self.t("news-since")) };
-            let one = |n: &News| Item {
-                sign: n.new.then_some(Sign::Star),
-                note: n.date.as_str().into(),
-                ..Item::new(self.id(&format!("news:{}", n.version)), &n.version)
+            let several = Item::new(self.id("news:new"), &self.tw("news-several", &[("n", &new_ones)]));
+            // (a word, not a sign: nobody has to guess what a star means, and the days stay below each other)
+            let mark = |n: &News| match &w.update {
+                _ if n.version == w.version => Some("news-here"),
+                Update::Ready(v) if n.version == *v => Some("news-ready"),
+                _ => n.new.then_some("news-fresh"),
             };
-            (new > 1).then_some(since).into_iter().chain(w.news.iter().map(one)).collect()
+            let one = |n: &News| {
+                let name = mark(n).map_or(n.version.clone(), |m| format!("{} · {}", n.version, self.t(m)));
+                Item { note: n.date.as_str().into(), ..Item::new(self.id(&format!("news:{}", n.version)), &name) }
+            };
+            (new > 1).then_some(several).into_iter().chain(w.news.iter().map(one)).collect()
         });
-        let mut p = Page::new("news", "news", &self.t("news")).note(&state);
+        // (once is enough: the list says which one this is)
+        let listed = items.items.len() > 1 && matches!(w.update, Update::None) && w.news.iter().any(|n| n.version == w.version);
+        let mut p = Page::new("news", "news", &self.t("news")).note(if listed { "" } else { &state });
         let seen = self.seen_row(&items, l);
         let seen = seen.as_deref().and_then(|n| n.strip_prefix("news:"));
         let lines = |n: &News| n.lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n");
@@ -154,7 +162,7 @@ impl Menu {
             (_, Some(n)) => (self.tw("news-version", &[("version", &n.version)]), lines(n)),
             (Some(_), None) => {
                 let all = w.news.iter().filter(|n| n.new).map(|n| format!("*{}*\n{}", plain(&n.version), lines(n)));
-                (self.t("news-since"), all.collect::<Vec<_>>().join("\n\n"))
+                (self.tw("news-since", &[("n", &new_ones)]), all.collect::<Vec<_>>().join("\n\n"))
             }
             (None, None) => (state, String::new()),
         };

@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let kinds = KINDS.iter().flat_map(|k| [("menu", *k), ("empty", *k)]);
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
-                    let kinds = kinds.chain(["options", "preset", "presets"].map(|k| ("many", k)));
+                    let kinds = kinds.chain(["options", "advanced", "preset", "presets"].map(|k| ("many", k)));
                     let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain([("menu", "single")]);
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));

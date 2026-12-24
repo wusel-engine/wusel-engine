@@ -295,6 +295,8 @@ const PARAGRAPH: f32 = 720.0;
 const MUCH: usize = 200;
 /// How high a line has to be at least, by the size of its letters.
 const TIGHT: f32 = 1.1;
+/// Beside the names of tabs that hardly fit side by side.
+const TIGHT_TAB: f32 = 9.0;
 
 impl Lay<'_> {
     fn kids(&self, i: usize) -> Rc<[usize]> {
@@ -379,6 +381,21 @@ impl Lay<'_> {
         names.iter().map(|n| (self.fonts.widths(n, false, &s).0 + 2.0 * pad).max(self.m.finger)).collect()
     }
 
+    /// The same in this much room: a little closer together if they do not fit otherwise. `None`: not
+    /// even then.
+    fn options_in(&mut self, i: usize, room: f32) -> Option<Vec<f32>> {
+        let ws = self.options(i);
+        let all: f32 = ws.iter().sum();
+        if ws.is_empty() || all <= room + 0.5 {
+            return (!ws.is_empty()).then_some(ws);
+        }
+        let spare = 2.0 * (self.m.px(self.th.look(Plate::Tab).pad_x) - self.m.px(TIGHT_TAB)).max(0.0);
+        let least: Vec<f32> = ws.iter().map(|w| (w - spare).max(self.m.finger).min(*w)).collect();
+        let needs: f32 = least.iter().sum();
+        let part = (room - needs) / (all - needs).max(0.1);
+        (needs <= room).then(|| least.iter().zip(&ws).map(|(l, w)| l + (w - l) * part).collect())
+    }
+
     /// What a choice needs around its options.
     fn choice_rim(&self, i: usize) -> f32 {
         let tabs = matches!(self.t.items[i].node.kind, Kind::Choice { tabs: true, .. });
@@ -447,6 +464,11 @@ impl Lay<'_> {
                 let text = text.clone();
                 hint_room(m) * 1.6 + self.fonts.widths(&text.text, false, &self.style(text.role)).0 + 1.0
             }
+            Kind::More { word, mouse, touch } => {
+                let (word, mouse, touch) = (word.clone(), mouse.clone(), touch.clone());
+                let mut w = |text: &Rc<str>| self.fonts.width(text, false, &m.styles[Role::Note as usize]) + 1.0;
+                (hint_room(m) * 1.6 + w(&word)).max(w(&mouse)).max(w(&touch))
+            }
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(200.0),
@@ -512,7 +534,7 @@ impl Lay<'_> {
                 // it moves past if there is less
                 if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
             }
-            Kind::Hint { .. } => self.natural_in(i),
+            Kind::Hint { .. } | Kind::More { .. } => self.natural_in(i),
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(60.0),
@@ -666,6 +688,11 @@ impl Lay<'_> {
             Kind::Hint { text, .. } => {
                 let s = self.style(text.role);
                 m.hint.max((s.size * s.line).ceil())
+            }
+            // (beside a text that is at least as high)
+            Kind::More { .. } => {
+                let s = self.style(Role::Note);
+                (s.size * s.line).ceil()
             }
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
@@ -879,12 +906,10 @@ impl Lay<'_> {
             }
             Kind::Choice { open, .. } => {
                 let open = *open;
-                let ws = if open { self.options(i) } else { Vec::new() };
-                let all: f32 = ws.iter().sum();
                 let room = inner.w - self.choice_rim(i);
                 let mut parts = Vec::new();
-                if open && all <= room + 0.5 && !ws.is_empty() {
-                    let more = ((room - all) / ws.len() as f32).max(0.0);
+                if let Some(ws) = if open { self.options_in(i, room) } else { None } {
+                    let more = ((room - ws.iter().sum::<f32>()) / ws.len() as f32).max(0.0);
                     let mut x = inner.x + self.choice_rim_left(i);
                     for w in ws {
                         parts.push(x.round());

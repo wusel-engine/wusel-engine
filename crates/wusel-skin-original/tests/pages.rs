@@ -37,7 +37,7 @@ fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {
         "room" => ["free", "people"].contains(k),
         "first" => ["files", "welcome"].contains(k),
-        "many" => ["options", "preset", "presets"].contains(k),
+        "many" => ["options", "advanced", "preset", "presets"].contains(k),
         "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
     };
@@ -163,7 +163,7 @@ fn there_is_only_this_game() {
     for game in GAMES {
         let Some(folder) = desk::folder(game) else { continue };
         let mut d = Desk::new(game, &folder, "en", desk::screens()[0].1, world("full", game));
-        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "free", "options"] {
+        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "free", "options", "advanced"] {
             d.show(kind);
             let page = d.menu.shown();
             assert!(page.part("game").is_none(), "{game:?}: {kind} asks for a game");
@@ -181,7 +181,7 @@ fn guests_have_room() {
             for language in ["de", "zh-Hans"] {
                 let mut d = Desk::new(game, &folder, language, screen, desk::with_guests(game));
                 d.plug_pad(1);
-                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "generator"] {
+                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "advanced", "generator"] {
                     d.show(kind);
                     let lost = d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect::<Vec<_>>();
                     out.extend(whole(&mut d).into_iter().chain(lost).map(|p| format!("{game:?} {kind} {size} {language}: {p}")));

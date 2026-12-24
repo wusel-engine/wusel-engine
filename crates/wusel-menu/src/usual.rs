@@ -37,7 +37,9 @@ impl Skin for Usual {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
-        if let Some(n) = self.0.arrange(page, room) {
+        // (with the largest letters a long help leaves so little that no look has room for its own frame)
+        let bare = page.told.is_some() && room.h < 400.0;
+        if !bare && let Some(n) = self.0.arrange(page, room) {
             let lost = forgotten(page, &n);
             if lost.is_empty() {
                 return Some(n);
@@ -55,6 +57,10 @@ impl Skin for Usual {
             return Backdrop::Clear;
         }
         self.0.backdrop(page)
+    }
+
+    fn ground(&self, room: &Room, high: f32) -> Option<Node> {
+        self.0.ground(room, high)
     }
 
     fn go(&self, from: &str, to: &str) -> Go {
@@ -875,7 +881,10 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
     let act = parts.take("act");
     let mut first = Vec::new();
     let mut rest: Vec<&Part> = parts.0.clone();
-    if let Some(p @ Part { body: Body::Items(l), .. }) = act {
+    if low && page.told.is_some() {
+        // (no row for them where help has a strip: the list is what matters)
+        rest.splice(0..0, act);
+    } else if let Some(p @ Part { body: Body::Items(l), .. }) = act {
         first.extend(l.items.first().map(|i| button(i, true).wide()));
         if l.items.len() > 1 {
             rest.insert(0, p);

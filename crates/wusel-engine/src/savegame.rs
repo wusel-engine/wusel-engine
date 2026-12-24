@@ -322,7 +322,7 @@ pub fn list_s4() -> Vec<SaveEntry> {
 
 /// "YYYY-MM-DD HH:MM", as the clock of the player shows it.
 fn format_time(t: std::time::SystemTime) -> String {
-    crate::replay::date(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64)
+    crate::dates::moment(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64)
 }
 
 /// The savegames of Settlers II and III matches: file, what it says about

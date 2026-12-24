@@ -180,6 +180,9 @@ impl Scene {
         let inside = |p: [f32; 2], dx: f32, dy: f32| p[0] >= x0 - dx && p[0] <= x1 + dx && p[1] >= y0 - dy && p[1] <= y1 + dy;
         let mut found = self.own_units();
         found.retain(|&(id, _)| self.unit_screen(id, w, h).is_some_and(|p| inside(p, 6.0, 15.0)));
+        // row by row as they are drawn: it says who is in a group before its leader, and who is
+        // left out if there are too many
+        found.sort_by_key(|&(id, _)| self.session.game().entities.get(id).map(|e| (e.pos.y, e.pos.x)));
         let present = self.selected_sort().filter(|_| more);
         let best = found.iter().map(|x| x.1).rev().max_by_key(|s| s.class);
         if let Some(sort) = present.or(best) {
@@ -450,7 +453,7 @@ impl Scene {
         let is_ship = |id: &Id| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
         if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
             let ferry = self.entity_near(to, 2, |e| {
-                e.owner == player && matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
+                matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready()) && g.takes_aboard(e.id, player)
             });
             if let Some(ferry) = ferry {
                 return vec![Command::BoardFerry { player, ferry, ids }];

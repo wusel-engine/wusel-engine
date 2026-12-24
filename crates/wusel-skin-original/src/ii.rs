@@ -273,7 +273,7 @@ pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
 fn place(kind: &str) -> &'static str {
     match kind {
         "campaigns" | "campaign" | "loading" | "result" => "wreck",
-        "options" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" => "hold",
+        "options" | "advanced" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" => "hold",
         _ => "beach",
     }
 }

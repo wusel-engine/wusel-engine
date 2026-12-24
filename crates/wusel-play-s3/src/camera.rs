@@ -73,6 +73,13 @@ impl Eye {
         Camera { center: [x - self.covered as f32 / 2.0 / zoom, y], zoom }
     }
 
+    /// The opposite of [`Self::camera`].
+    pub fn put(&mut self, camera: Camera) {
+        self.zoom = camera.zoom / self.scale as f32;
+        self.center = [camera.center[0] + self.covered as f32 / 2.0 / camera.zoom, camera.center[1]];
+        self.stay();
+    }
+
     /// The place on the land, in its pixels, below one of the view.
     pub fn to_land(&self, at: [f32; 2]) -> [f32; 2] {
         let Camera { center, zoom } = self.camera();

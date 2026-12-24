@@ -89,6 +89,12 @@ pub trait Skin {
         if b.is_empty() { Backdrop::Live } else { Backdrop::Picture(b.clone()) }
     }
 
+    /// What lies behind the help at the lower edge (see [`Page::told`]), `high` units high, for looks
+    /// whose pages stand on a ground. `room`: that of the page above it.
+    fn ground(&self, _room: &Room, _high: f32) -> Option<Node> {
+        None
+    }
+
     /// From one kind of page to another.
     fn go(&self, _from: &str, _to: &str) -> Go {
         Go::from_name(&self.theme().go)
