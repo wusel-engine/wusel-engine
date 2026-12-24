@@ -137,6 +137,11 @@ fn shared_or_personal() {
         "look_goods",
         "look_nature",
         "look_ground",
+        "look_first",
+        "look_romans",
+        "look_vikings",
+        "look_japanese",
+        "look_nubians",
         "look_tribes",
         "look_switch",
         "national_catapults",
@@ -280,4 +285,28 @@ fn rules_of_a_match() {
     assert!(s4.iter().all(|(k, _)| find(k).is_some_and(|o| o.scope == Scope::Rule && o.games.contains(&Game::S4))));
     let odd = [("settler_limit".to_owned(), 99), ("from_the_future".to_owned(), 3)];
     assert_eq!((value_in(&odd, "settler_limit"), value_in(&odd, "peaceful")), (2, 0));
+}
+
+/// A choice of a people names it, and nothing else does.
+#[test]
+fn peoples() {
+    let mut options = 0;
+    for o in OPTIONS {
+        let Kind::Choice(words) = o.kind else {
+            assert!(o.people(1).is_none(), "{}", o.key);
+            continue;
+        };
+        let named: Vec<_> = (0..words.len() as i32).filter_map(|v| o.people(v)).collect();
+        if named.is_empty() {
+            continue;
+        }
+        options += 1;
+        assert!(o.people(0).is_none() && o.people(-1).is_none() && o.people(99).is_none());
+        assert_eq!(named.len(), words.len() - 1, "{}", o.key);
+        for ((game, _), word) in named.iter().zip(&words[1..]) {
+            assert!(word.0.starts_with(game.name()), "{}", word.0);
+        }
+        assert_eq!(named.iter().collect::<BTreeSet<_>>().len(), named.len());
+    }
+    assert_eq!(options, 5);
 }

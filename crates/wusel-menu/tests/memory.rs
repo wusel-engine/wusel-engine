@@ -15,6 +15,7 @@ use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
 use wusel_skin_storybook::Storybook;
 use wusel_skin_toybox::Toybox;
+use wusel_skin_village::Village;
 use wusel_ui::{
     packed::{self, Picture},
     screen::Screen,
@@ -66,10 +67,11 @@ fn what_a_look_draws_itself() {
     let mut wrong = Vec::new();
     for (size, screen) in sizes() {
         let unit = screen.unit();
-        let looks: [(&str, Box<dyn Skin>); 4] = [
+        let looks: [(&str, Box<dyn Skin>); 5] = [
             ("living", Box::new(Living::new())),
             ("storybook", Box::new(Storybook::new(unit))),
             ("toybox", Box::new(Toybox::new("Wusel Engine", unit))),
+            ("village", Box::new(Village::new())),
             ("oak", Box::new(Oak::new())),
         ];
         for (look, skin) in looks {

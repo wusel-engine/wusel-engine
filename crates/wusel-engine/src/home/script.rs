@@ -260,7 +260,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let started = Instant::now();
                 let text = match played.as_mut().context("no match was played")? {
                     On::Table(t) => {
-                        let text = crate::pictures::switch_lands().unwrap_or_default();
+                        let text = crate::pictures::switch_lands(&t.session.running().games()).unwrap_or_default();
                         t.finish(&gpu);
                         t.message(&text);
                         t.frame(FRAME, size);

@@ -131,6 +131,21 @@ fn an_hour_of_mono_with_the_guests() {
     an_hour_of("448-4-Utopia.map", ["monosettlers"; 4], GUESTS);
 }
 
+/// The first stone pits of the Romans are empty after half an hour here, and there are more stones
+/// at the other end of their land: they cut those, and go on building.
+#[test]
+fn mono_goes_on_when_the_first_stones_are_gone() {
+    let seats = [(computer("standard", 3, false), 0), (computer("jsettlers", 3, false), 1)];
+    let Some(mut t) = on_map("448-2-Felsenland.map", &seats, 3) else { return };
+    let mut stones = Vec::new();
+    for _ in 0..4 {
+        t.play(15 * MINUTE);
+        stones.push(t.player(1).statistics.produced[Good::Stone.index()]);
+    }
+    eprintln!("stones after every quarter of an hour: {stones:?}");
+    assert!(t.m.defeated(1) || stones[3] >= stones[1] + 40, "nobody cuts stones any more: {stones:?}");
+}
+
 /// Each of the peoples of Settlers IV builds up and wins against a weaker player who does not see
 /// the whole map. (The second place is the better one here.)
 fn wins(people: u8) {

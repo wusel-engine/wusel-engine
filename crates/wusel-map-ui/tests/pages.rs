@@ -82,6 +82,16 @@ fn toybox_east() {
 }
 
 #[test]
+fn village_west() {
+    look("village", 0..3);
+}
+
+#[test]
+fn village_east() {
+    look("village", 3..6);
+}
+
+#[test]
 fn oak_west() {
     look("oak", 0..3);
 }

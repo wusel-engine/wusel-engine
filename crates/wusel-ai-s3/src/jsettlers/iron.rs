@@ -13,7 +13,6 @@ use wusel_s3::building::status::Idle;
 use wusel_s3::command::Command;
 use wusel_s3::data;
 use wusel_s3::geo::Pos;
-use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::{self, *};
 use wusel_s3::kinds::{Good, People};
 
