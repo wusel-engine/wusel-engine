@@ -426,7 +426,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
-        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room),
+        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart),
         _ => narrow(page, &mut parts, room, apart),
     };
     let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
@@ -635,7 +635,7 @@ fn alone(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     out
 }
 
-fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
+fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 820.0;
     let mut right = Vec::new();
     for slot in ["search", "code"] {
@@ -681,8 +681,13 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         let first = controls.last().filter(|p| p.slot == "act").or(act.as_ref());
         let first = first.and_then(|p| if let Body::Items(l) = &p.body { l.items.first() } else { None });
         let mut kids: Vec<Node> = first.map(|i| button(i, true).wide()).into_iter().collect();
-        kids.push(opens_all(&controls));
-        only = Some(row(kids));
+        match apart.filter(|_| kids.is_empty()) {
+            Some(a) => *a = Some(opens_all(&controls)),
+            None => {
+                kids.push(opens_all(&controls));
+                only = Some(row(kids));
+            }
+        }
         // (a corner that is taken stays so)
         act = act.filter(|p| matches!(p.body, Body::Own(_)));
         controls.clear();
