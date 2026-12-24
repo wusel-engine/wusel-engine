@@ -274,7 +274,7 @@ fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<V
     let games = m.games();
     let with = games[1..].to_vec();
     let (map, people) = (desk.map.clone(), desk.people.clone());
-    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission: desk.mission.clone() };
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission: desk.mission.clone(), again: desk.again };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
@@ -775,7 +775,7 @@ mod tests {
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, ..Default::default() };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, again: desk.again, ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic

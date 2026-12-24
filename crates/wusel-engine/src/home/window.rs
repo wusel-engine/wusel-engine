@@ -300,6 +300,10 @@ fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
 /// Which mission a saved match is.
 fn mission_of(h: &Home, saved: &savegame::Loaded) -> Option<Mission> {
     let m = &saved.game;
+    // (one that goes on from a replay cannot be won for the campaign)
+    if saved.desk.again {
+        return None;
+    }
     let all = || h.menu.world.campaigns.iter().flat_map(|c| c.missions.iter().map(move |m| (c, m)));
     let (c, m) = if let Some((campaign, id)) = &saved.desk.mission {
         all().find(|(c, m)| c.id == *campaign && m.id == *id)?
