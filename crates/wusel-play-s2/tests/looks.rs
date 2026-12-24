@@ -14,7 +14,7 @@ use wusel_input::key::Key;
 use wusel_looks::equals::Tribe;
 use wusel_looks::guise::Guise;
 use wusel_play_s2::options::Options;
-use wusel_play_s2::{Out, Style};
+use wusel_play_s2::{Files, Out, Style};
 use wusel_s2::State;
 use wusel_s2::data::BuildingType;
 use wusel_s2::opening::build_near_headquarters;
@@ -297,4 +297,53 @@ fn everything_else() {
     desk.table.set_options(&desk.gpu, options());
     desk.table.finish_looks(&desk.gpu);
     assert!(desk.draw("looks-again") != vanilla);
+}
+
+/// A settlement on the land of Settlers I.
+fn first_settlement() -> Option<(std::path::PathBuf, State)> {
+    use BuildingType::*;
+    let (folder, mut state) = new_land()?;
+    let place = state.best_castle().expect("room for a castle");
+    state.place_castle(0, place).expect("a good place");
+    (0..20).for_each(|_| state.step());
+    for typ in [Woodcutter, Forester, Quarry, Sawmill, Farm, Storehouse, Barracks, Fishery, Mill, Bakery, PigFarm, Guardhouse] {
+        build_near_headquarters(&mut state, 0, typ);
+    }
+    (0..6000).for_each(|_| state.step());
+    state.take_notes();
+    Some((folder, state))
+}
+
+/// Settlers I with the pictures of the three others, and somebody of each game among its own.
+#[test]
+fn the_first_game_in_other_clothes() {
+    let Some(((folder, state), gpu)) = first_settlement().zip(gpu()) else { return };
+    let files = Files { s2: folders().into_iter().next().unwrap_or_default(), s3: folder3(), s4: folder4(), s1: Some(folder) };
+    if files.s3.is_none() || files.s4.is_none() || !files.s2.is_dir() {
+        return;
+    }
+    let mut desk = Desk::of_files(gpu, files, state, &[Some(0)], options(), (1600, 900));
+    desk.wait(0.5);
+    let before = desk.draw("first-original");
+    let mut seen = vec![before.clone()];
+    for style in [Style::SettlersTwo, Style::SettlersThree, Style::SettlersFour] {
+        desk.table.set_options(&desk.gpu, all_from(style));
+        desk.table.finish_looks(&desk.gpu);
+        let now = desk.draw(&format!("first-{style:?}"));
+        for other in &seen {
+            assert!(change(other, &now) > 50, "{style:?}: only {} % is different", change(other, &now));
+        }
+        seen.push(now);
+    }
+    for guise in [Guise::Two(Nation::Vikings), Guise::Three(People::Asian), Guise::Four(Tribe::Mayan)] {
+        let options = Options { first: Some(guise), ..options() };
+        desk.table.set_options(&desk.gpu, options);
+        desk.table.finish_looks(&desk.gpu);
+        let now = desk.draw(&format!("first-{guise:?}").replace(['(', ')'], "-"));
+        let part = change(&before, &now);
+        assert!((1..60).contains(&part), "{guise:?}: {part} % is different");
+    }
+    desk.table.set_options(&desk.gpu, options());
+    desk.table.finish_looks(&desk.gpu);
+    assert!(desk.draw("first-again") == before);
 }

@@ -19,7 +19,6 @@ use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
 use wusel_looks::guise::{self as looks, Guise};
-use wusel_s2::ground::Ground as _;
 use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
 use wusel_play_s2::terrain::Terrain;

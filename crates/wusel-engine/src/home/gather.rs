@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
+use wusel_match::setup::Tribe;
 use wusel_match::{GameId, files};
 use wusel_menu::world::*;
 use wusel_options::{Game, Unit};

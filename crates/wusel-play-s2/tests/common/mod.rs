@@ -154,7 +154,7 @@ impl Desk {
         Self::of_files(gpu, Files { s2, s3: folder3(), s4, s1: None }, state, seats, options, size)
     }
 
-    fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
+    pub fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
         let terrain = Terrain::guess(&state, Landscape::Greenland);
         let colors = [[16, 96, 255], [230, 30, 30], [240, 220, 40], [40, 200, 100]];
         let who = |i: usize| Who { name: format!("P{i}"), color: colors[i % 4], ping: None };
@@ -374,4 +374,22 @@ pub fn free_place(state: &State, player: u8, typ: BuildingType, from: u32) -> Pt
     let size = state.world.size();
     let mut near = size.around(home, 9).filter(|&p| size.distance(home, p) >= from);
     near.find(|&p| state.may_build(player, typ, p).is_ok()).expect("no place for the building")
+}
+
+/// A new match of the first game, before the castle stands, if its files are there.
+pub fn new_land() -> Option<(std::path::PathBuf, State)> {
+    use wusel_formats_s1::map::World;
+    use wusel_s2::first::Level;
+    let folder = std::env::var_os("WUSEL_DATA_S1").map(std::path::PathBuf::from).filter(|p| p.is_dir());
+    let Some(folder) = folder else {
+        eprintln!("skipped: WUSEL_DATA_S1 names no folder of The Settlers");
+        return None;
+    };
+    let world = World::from_path("8667715887436237-3.s1world".as_ref()).unwrap();
+    let level = Some(Level { supplies: 20, growth: 20 });
+    let party = PlayerSetup { first: level, ..PlayerSetup::human(Nation::Romans) };
+    let options = wusel_s2::settings::Options { influence: true, ..Default::default() };
+    let settings = Settings { exploration: wusel_s2::settings::Exploration::Disabled, options, ..Default::default() };
+    let (none, usual) = Default::default();
+    Some((folder, State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap()))
 }
