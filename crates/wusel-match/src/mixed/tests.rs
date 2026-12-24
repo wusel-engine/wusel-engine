@@ -173,20 +173,26 @@ fn peace_holds_between_the_games() {
     }
     let march = [(2, Order::from(wusel_game::game::Command::MoveUnits { player: 2, ids: army, to: door.offset(1, 4), flags: 0 }))];
     let troops = |m: &mut Match| parts(m).s2.as_ref().unwrap().troops_by_rank(pair.s2).iter().sum::<u32>();
-    let before = troops(&mut m);
-    assert!(before > 0);
+    // (they get recruits, so there may be more of them, but nobody falls)
+    let mut last = troops(&mut m);
+    assert!(last > 0);
     m.step(&march);
     while parts(&mut m).s4.peace_left() > 1 {
         run(&mut m, 1);
-        assert_eq!(troops(&mut m), before, "somebody falls in tick {}", m.tick());
+        let now = troops(&mut m);
+        assert!(now >= last, "somebody falls in tick {}: {last} → {now}", m.tick());
+        last = now;
     }
     run(&mut m, 2);
     m.step(&march);
     for _ in 0..4000 {
         run(&mut m, 1);
-        if !parts(&mut m).pairs().iter().any(|p| p.s2 == pair.s2 && p.owner == 1) || troops(&mut m) < before {
+        let is_taken = !parts(&mut m).pairs().iter().any(|p| p.s2 == pair.s2 && p.owner == 1);
+        let now = troops(&mut m);
+        if is_taken || now < last {
             return;
         }
+        last = now;
     }
     panic!("they still do not fight");
 }
