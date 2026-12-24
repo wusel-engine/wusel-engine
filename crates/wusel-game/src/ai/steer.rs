@@ -577,7 +577,7 @@ impl EcoAi {
     /// A building somebody wants need not wait until the usual order of things
     /// allows it.
     pub(super) fn is_wanted(pa: &PlayerAi, btype: u16) -> bool {
-        pa.steer.as_ref().is_some_and(|s| s.wants.iter().any(|w| w.0 == btype && usize::from(w.1) >= pa.census.count(btype)))
+        pa.steer.as_ref().is_some_and(|s| s.wants.iter().any(|w| w.0 == btype && usize::from(w.1) > pa.census.built(btype)))
     }
 }
 
