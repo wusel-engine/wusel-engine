@@ -1224,6 +1224,30 @@ static S3_ROMANS_ORNAMENT12: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ROMANS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/headquarters-house.png"), [86, 120], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/headquarters-shadow.png"), [75, 59], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/headquarters-frame.png"), [86, 120], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/headquarters-frameshadow.png"), [75, 59], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/guardhut-house.png"), [41, 72], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/guardhut-shadow.png"), [33, 37], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/guardhut-frame.png"), [41, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/guardhut-frameshadow.png"), [26, 37], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/catapult-house.png"), [69, 73], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/catapult-shadow.png"), [65, 49], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/catapult-frame.png"), [67, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/catapult-frameshadow.png"), [65, 48], true),
+];
+
+#[rustfmt::skip]
 static S3_EGYPTIANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-house.png"), [56, 74], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-shadow.png"), [54, 40], true),
@@ -1376,6 +1400,30 @@ static S3_EGYPTIANS_ORNAMENT12: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_EGYPTIANS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/headquarters-house.png"), [83, 89], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/headquarters-shadow.png"), [78, 27], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/headquarters-frame.png"), [83, 61], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/headquarters-frameshadow.png"), [79, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/guardhut-house.png"), [53, 59], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/guardhut-shadow.png"), [49, 26], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/guardhut-frame.png"), [52, 42], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/guardhut-frameshadow.png"), [50, 18], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/catapult-house.png"), [66, 76], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/catapult-shadow.png"), [56, 44], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/catapult-frame.png"), [65, 45], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/catapult-frameshadow.png"), [62, 9], true),
+];
+
+#[rustfmt::skip]
 static S3_ASIANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-asians/charburner-house.png"), [59, 84], false),
     Picture::new(include_bytes!("../pictures/s3-asians/charburner-shadow.png"), [52, 46], true),
@@ -1512,6 +1560,30 @@ static S3_ASIANS_ORNAMENT12: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ASIANS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/headquarters-house.png"), [92, 114], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/headquarters-shadow.png"), [71, 51], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/headquarters-frame.png"), [92, 113], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/headquarters-frameshadow.png"), [74, 51], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/guardhut-house.png"), [47, 72], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/guardhut-shadow.png"), [43, 42], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/guardhut-frame.png"), [47, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/guardhut-frameshadow.png"), [34, 42], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/catapult-house.png"), [63, 86], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/catapult-shadow.png"), [61, 56], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/catapult-frame.png"), [59, 85], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/catapult-frameshadow.png"), [60, 56], true),
+];
+
+#[rustfmt::skip]
 static S3_AMAZONS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-amazons/charburner-house.png"), [60, 71], false),
     Picture::new(include_bytes!("../pictures/s3-amazons/charburner-shadow.png"), [53, 35], true),
@@ -1637,6 +1709,30 @@ static S3_AMAZONS_ORNAMENT12: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-shadow.png"), [22, 18], true),
     Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-frame.png"), [36, 44], false),
     Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-frameshadow.png"), [32, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_HEADQUARTERS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/headquarters-house.png"), [81, 87], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/headquarters-shadow.png"), [57, 36], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/headquarters-frame.png"), [81, 81], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/headquarters-frameshadow.png"), [63, 43], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_GUARDHUT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/guardhut-house.png"), [55, 58], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/guardhut-shadow.png"), [37, 23], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/guardhut-frame.png"), [55, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/guardhut-frameshadow.png"), [48, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_CATAPULT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/catapult-house.png"), [53, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/catapult-shadow.png"), [49, 38], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/catapult-frame.png"), [45, 70], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/catapult-frameshadow.png"), [33, 38], true),
 ];
 
 #[rustfmt::skip]
@@ -1871,7 +1967,7 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
 ];
 
-pub static ALL: [Art; 197] = [
+pub static ALL: [Art; 209] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -3149,6 +3245,39 @@ pub static ALL: [Art; 197] = [
         stand: None,
     },
     Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [43, -110], door: [47, 31], goods: [16, 55] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -67], door: [19, 13], goods: [18, 34] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -66], door: [23, 20], goods: [20, 43] }),
+        plan: None,
+        stand: Some([-1, -13]),
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Egyptians,
         pictures: &S3_EGYPTIANS_CHARBURNER,
@@ -3358,6 +3487,39 @@ pub static ALL: [Art; 197] = [
         stand: None,
     },
     Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-9, -86], door: [37, 24], goods: [23, 53] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -58], door: [23, 16], goods: [24, 37] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -57], door: [23, 26], goods: [21, 49] }),
+        plan: None,
+        stand: Some([0, -11]),
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Asians,
         pictures: &S3_ASIANS_CHARBURNER,
@@ -3545,6 +3707,39 @@ pub static ALL: [Art; 197] = [
         stand: None,
     },
     Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -97], door: [47, 31], goods: [30, 50] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -51], door: [29, 19], goods: [17, 33] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -67], door: [40, 29], goods: [23, 41] }),
+        plan: None,
+        stand: Some([-1, -15]),
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Amazons,
         pictures: &S3_AMAZONS_CHARBURNER,
@@ -3719,6 +3914,39 @@ pub static ALL: [Art; 197] = [
         yard: None,
         plan: None,
         stand: None,
+    },
+    Art {
+        kind: Kind::Headquarters,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_HEADQUARTERS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-2, -84], door: [45, 30], goods: [31, 52] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::GuardHut,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_GUARDHUT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [4, -51], door: [31, 19], goods: [27, 39] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Catapult,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_CATAPULT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -69], door: [28, 24], goods: [20, 46] }),
+        plan: None,
+        stand: Some([0, -17]),
     },
     Art {
         kind: Kind::Charburner,
