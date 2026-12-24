@@ -92,6 +92,7 @@ impl Person {
             counts: shared.census.of(number),
             tally: shared.desks.get(number as usize).map(|d| &d.tally),
             letters: shared.letters(player),
+            attacks: shared.options.attack_marks,
             chat: &self.chat,
             eyes: &viewer.eyes,
             crowd: &shared.crowd,
@@ -172,6 +173,8 @@ pub struct Place {
     pub listened: Listened,
     /// The houses in view that need the player.
     pub signs: wusel_players::signs::Watch<BuildingId>,
+    /// The tower that is about to be placed.
+    pub planned: Option<(Pos, wusel_s3::kinds::BuildingKind)>,
     /// A page was opened with the pointer; whoever has a controller goes on
     /// with its buttons.
     focus: bool,
@@ -245,6 +248,7 @@ impl Place {
             sites: SiteMarks::default(),
             listened: Listened::default(),
             signs: Default::default(),
+            planned: None,
             focus: false,
         }
     }
@@ -294,6 +298,13 @@ impl Place {
                 shared.viewers[self.me.viewer].eyes.pick(at)
             }
         }
+    }
+
+    /// The point of the map under the pointer. Nothing hovers over it while a finger is used.
+    pub fn pointed(&self, shared: &Shared) -> Option<(u16, u16)> {
+        let [x, y] = self.local().map(|v| v as i32);
+        let over = !self.touch && x >= self.ui.panel_width() as i32;
+        self.point(shared, Spot::View { x, y }).filter(|_| over)
     }
 
     /// The door of an enemy's tower of another game, which that one draws: it

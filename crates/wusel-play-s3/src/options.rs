@@ -63,6 +63,10 @@ pub struct Options {
     pub numbers: Numbers,
     /// Signs over the own houses that stand still or are served first.
     pub house_signs: Which,
+    /// Rings around a chosen spell and around towers.
+    pub ranges: bool,
+    /// Red rings on the small map where the player is attacked.
+    pub attack_marks: bool,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only beeps, or does nothing.
@@ -97,6 +101,8 @@ impl Options {
             placement_preview: false,
             numbers: Numbers::Never,
             house_signs: Which::None,
+            ranges: false,
+            attack_marks: false,
             button_hints: false,
             explain_refusals: false,
             rumble: false,
@@ -116,6 +122,7 @@ impl Options {
             numbers: Numbers::Alike,
             button_hints: true,
             explain_refusals: true,
+            attack_marks: true,
             rumble: true,
             pad: PadStyle::Strategy,
             keys: Layout { same: true, wasd: false },
@@ -124,7 +131,7 @@ impl Options {
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, house_signs: Which::Important, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, house_signs: Which::Important, ranges: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

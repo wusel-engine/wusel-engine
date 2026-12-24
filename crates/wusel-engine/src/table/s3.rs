@@ -540,6 +540,8 @@ fn options(treaties: bool) -> s3::Options {
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
         house_signs: super::house_signs(),
+        ranges: on("ranges"),
+        attack_marks: on("attack_marks"),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

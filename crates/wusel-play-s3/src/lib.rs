@@ -125,6 +125,7 @@ pub mod options;
 pub mod orders;
 pub mod out;
 mod overlay;
+mod rings;
 pub mod seat;
 pub mod selection;
 pub mod shared;

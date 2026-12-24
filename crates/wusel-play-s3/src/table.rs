@@ -15,6 +15,7 @@ use crate::options::{Options, Style};
 use crate::orders;
 use crate::out::Out;
 use crate::overlay;
+use crate::rings;
 use crate::seat::{Around, Place, SENT, Seat, speed};
 use crate::shared::{Costume, Mode, Setup, Shared, Tribes, Who};
 use crate::terrain::{Among, Terrain};
@@ -1238,6 +1239,8 @@ impl Table {
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
         let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
+        let ranges = self.shared.options.ranges;
+        self.places[i].planned = None;
         let place = &self.places[i];
         let age = |since: f64| ((clock - since) / SENT).clamp(0.0, 1.0) as f32;
         let mut marks = Marks {
@@ -1245,10 +1248,7 @@ impl Table {
             ..Marks::default()
         };
         let Some(player) = place.me.player(state) else { return marks };
-        // Nothing hovers over the map while a finger is used.
-        let [x, y] = place.local().map(|v| v as i32);
-        let over = !place.touch && x >= place.ui.panel_width() as i32;
-        let pointed = place.point(&self.shared, Spot::View { x, y }).filter(|_| over);
+        let pointed = place.pointed(&self.shared);
         let radius = |people, kind| state.numbers().house_of(people, kind).radius as f32;
         if place.areas {
             // (of the kind that is selected, if there is one)
@@ -1269,16 +1269,17 @@ impl Table {
                 if houses {
                     marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
                 }
-                if let Some(at) = pointed.filter(|_| preview || houses) {
+                if let Some(at) = pointed.filter(|_| preview || houses || ranges) {
                     let site = sites.nearest(state, player, kind, at);
                     let (x, y) = site.map(names::point).map_or(at, |p| (p.x, p.y));
-                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || p.fits);
+                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || houses && p.fits);
                     // those around it would hide it
                     let around = |p: &Placement| crate::marks::distance((p.x, p.y), (x, y)) < crate::marks::APART;
                     marks.suggested.retain(|p| site.is_none() || !around(p));
                     if preview && site.is_some() && radius > 0.0 && !kind.is_military() {
                         marks.work_area = Some((x, y, radius));
                     }
+                    self.places[i].planned = site.filter(|_| ranges && kind.is_military()).map(|p| (p, kind));
                 }
             }
             Some(Aim::WorkArea(id)) => {
@@ -1301,6 +1302,7 @@ impl Table {
         self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look, Size::Small);
+        rings::draw(place, a, &mut below);
         signs::draw(place, a, &mut below);
         overlay::numbers(place, a, &mut below);
         let mut draws = below.out;

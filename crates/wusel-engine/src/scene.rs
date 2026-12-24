@@ -3010,6 +3010,7 @@ impl Scene {
                 }
             }
         }
+        self.draw_ranges(gpu, (w, h));
         self.draw_house_signs(gpu, (w, h));
         self.tower_numbers(gpu, w, h);
         self.look_for_signals();
@@ -3023,7 +3024,7 @@ impl Scene {
         for line in crate::minimap::Minimap::frame(size, self.minimap_view(w, h)) {
             self.ui_batch.push_rect(&white, line, [255; 4]);
         }
-        self.mark_signals();
+        self.mark_signals(gpu);
         crate::fps::lap(4);
         self.ui.draw(
             &gpu.device,

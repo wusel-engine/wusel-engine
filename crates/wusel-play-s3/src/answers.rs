@@ -105,14 +105,14 @@ impl Minis {
         image
     }
 
-    /// The same with what allies show now.
-    fn marked(&self, image: Arc<Picture>, land: &wusel_view_s3::scene::Land) -> Arc<Picture> {
-        if self.marks.is_empty() {
+    /// The same with what allies show now, and with attacks.
+    fn marked(&self, image: Arc<Picture>, land: &wusel_view_s3::scene::Land, attacks: &[Mark]) -> Arc<Picture> {
+        if self.marks.is_empty() && attacks.is_empty() {
             return image;
         }
         let mut image = Picture::clone(&image);
         let size = (image.width, image.height);
-        for m in &self.marks {
+        for m in attacks.iter().chain(&self.marks) {
             let at = minimap::place(land, m.at.0.into(), m.at.1.into(), size.0, size.1);
             m.draw(&mut image.rgba, size, at, false, (size.1 as f32 / 160.0).clamp(1.0, 3.0));
         }
@@ -170,6 +170,8 @@ pub struct Answers<'a> {
     pub counts: Option<&'a Counts>,
     pub tally: Option<&'a Tally>,
     pub letters: &'a Letters,
+    /// Attacks are on the small map.
+    pub attacks: bool,
     pub chat: &'a [ui::ChatLine],
     pub eyes: &'a Eyes,
     pub crowd: &'a Crowd,
@@ -482,7 +484,8 @@ impl ui::Game for Answers<'_> {
             return None;
         }
         let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height), self.numbers);
-        let image = self.minis.marked(image, &self.eyes.scene.land);
+        let attacks: Vec<Mark> = if self.attacks { self.letters.attacks(self.state.now).collect() } else { Vec::new() };
+        let image = self.minis.marked(image, &self.eyes.scene.land, &attacks);
         let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);
         let part = |v: f32, all: u32| (v / all as f32).clamp(0.0, 1.0);
         let view = [part(x, width), part(y, height), part(x + w, width), part(y + h, height)];

@@ -3,8 +3,9 @@
 
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
-use wusel_game::grid::{Pos, Spiral};
+use wusel_game::grid::{Pos, Spiral, hex_dist};
 use wusel_game::ids::building;
+use wusel_players::ranges;
 
 use super::{Batch, Gpu, Scene, landscape, to_screen};
 use crate::ui::UiEvent;
@@ -151,17 +152,9 @@ impl Scene {
         }
         let g = self.session.game();
         let only = self.ui.building_shown().and_then(|id| Some(building::plain(g.entities.building(id)?.btype)));
-        let mut dots: Vec<([f32; 2], [u8; 3])> = Vec::new();
+        let mut rings: Vec<Ring> = Vec::new();
         let mut ring = |centre: Pos, radius: i32, btype: u16| {
-            let radius = radius.min(wusel_game::grid::SPIRAL_MAX_RING);
-            let colour = COLOURS[usize::from(building::plain(btype)) % COLOURS.len()];
-            for s in Spiral::get().up_to(radius as usize).iter().filter(|s| i32::from(s.ring) == radius) {
-                let at = centre.offset(s.dx.into(), s.dy.into());
-                if g.world.inside(at) {
-                    let p = landscape::point_pos(at.x as u32, at.y as u32, g.world.height[g.world.idx(at)]);
-                    dots.push((to_screen(&self.camera, w, h, p), colour));
-                }
-            }
+            rings.push((centre, round(radius), COLOURS[usize::from(building::plain(btype)) % COLOURS.len()]));
         };
         if let Some(p) = planned
             && let Some((centre, radius)) = super::preview::area(g, self.player, p)
@@ -179,15 +172,93 @@ impl Scene {
             }
             ring(e.pos.offset(b.work_center.0, b.work_center.1), radius, b.btype);
         }
-        let white = self.white(gpu);
         let size = (6.0 * self.camera.zoom).clamp(4.0, 12.0);
+        self.draw_rings(gpu, (w, h), &rings, size);
+    }
+
+    /// What the chosen spell reaches, and towers (option `ranges`), see [`ranges`].
+    pub(super) fn draw_ranges(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
+        if !crate::options::on("ranges") || self.viewer() != Some(self.player) {
+            return;
+        }
+        let g = self.session.game();
+        let mut rings: Vec<Ring> = Vec::new();
+        let bowmen = |at: Pos| (at, round(g.numbers().tower_range), ranges::BOWMEN);
+        if let Some(spell) = self.ui.spell {
+            let (x, y) = self.cursor;
+            let hovers = !self.finger && !self.scrolling && !self.ui.covers(x, y);
+            let target = if hovers { self.pick(x, y, self.view.0, self.view.1) } else { None };
+            let tribe = g.tribe_of(self.player);
+            let priests = self.mil.selected.iter().filter(|id| g.entities.settler(**id).is_some_and(|s| s.stype == wusel_game::military::PRIEST));
+            // (the one that is sent, see `cast`)
+            let priest = priests.filter_map(|id| g.entities.get(*id)).map(|e| e.pos).min_by_key(|p| target.map_or(0, |t| p.dist(t)));
+            if let (Some(at), Some(range)) = (priest, casts_from(g, tribe, spell)) {
+                rings.push((at, ranges::edge(range, |x, y| hex_dist(x, y) <= range), ranges::PRIEST));
+            }
+            let radius = works_on(g, tribe, spell);
+            if let Some(at) = target.filter(|_| radius > 0) {
+                rings.push((at, round(radius), ranges::SPELL));
+            }
+        } else if let Some(p) = self.preview() {
+            let fields = g.numbers().territory_entries(p.btype);
+            if fields > 0 {
+                rings.push((p.at, first(fields, g.numbers().territory_reach(p.btype)), ranges::LAND));
+                rings.push(bowmen(p.at));
+            }
+        } else if let Some(id) = self.ui.building_shown() {
+            let own = g.entities.get(id).filter(|e| e.owner == self.player && g.mil.towers.contains_key(&id));
+            rings.extend(own.map(|e| bowmen(e.pos)));
+        }
+        self.draw_rings(gpu, (w, h), &rings, ranges::dot(self.camera.zoom));
+    }
+
+    fn draw_rings(&mut self, gpu: &Gpu, (w, h): (u32, u32), rings: &[Ring], size: f32) {
+        let white = self.white(gpu);
+        let world = &self.session.game().world;
         let batch: &mut Batch = &mut self.ui_batch;
-        for ([x, y], [r, g, b]) in dots {
-            if x > -size && y > -size && x < w as f32 && y < h as f32 {
-                batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 170]);
-                batch.push_rect(&white, [x - size / 2.0, y - size / 2.0, size, size], [r, g, b, 255]);
+        for (centre, places, [r, g, b]) in rings {
+            for at in places.iter().map(|&(dx, dy)| centre.offset(dx, dy)).filter(|p| world.inside(*p)) {
+                let at = landscape::point_pos(at.x as u32, at.y as u32, world.height[world.idx(at)]);
+                let [x, y] = to_screen(&self.camera, w, h, at);
+                if x > -size && y > -size && x < w as f32 && y < h as f32 {
+                    batch.push_rect(&white, [x - size / 2.0 - 1.0, y - size / 2.0 - 1.0, size + 2.0, size + 2.0], [0, 0, 0, 170]);
+                    batch.push_rect(&white, [x - size / 2.0, y - size / 2.0, size, size], [*r, *g, *b, 255]);
+                }
             }
         }
+    }
+}
+
+/// Its middle, its fields relative to that, its colour.
+type Ring = (Pos, Vec<(i32, i32)>, [u8; 3]);
+
+/// The ring of the spiral at this distance: the rules count nearly everything in it.
+fn round(radius: i32) -> Vec<(i32, i32)> {
+    let radius = radius.min(wusel_game::grid::SPIRAL_MAX_RING);
+    let all = Spiral::get().up_to(radius.max(0) as usize).iter();
+    all.filter(|s| i32::from(s.ring) == radius).map(|s| (s.dx.into(), s.dy.into())).collect()
+}
+
+/// The edge of the first so many fields of the spiral. None of them is farther away than `reach`.
+fn first(fields: usize, reach: i32) -> Vec<(i32, i32)> {
+    let all: std::collections::HashSet<(i32, i32)> = Spiral::get().entries.iter().take(fields + 1).map(|s| (s.dx.into(), s.dy.into())).collect();
+    ranges::edge(reach, |x, y| all.contains(&(x, y)))
+}
+
+/// How near a priest goes for a spell; nothing: he can stay where he is.
+fn casts_from(g: &Game, tribe: u8, k: u8) -> Option<i32> {
+    use wusel_game::folk::{self, Effect};
+    use wusel_game::magic::spell;
+    let anywhere = matches!(folk::effect(tribe, k), Effect::Of(2, spell::DEFENCE) | Effect::Of(4, spell::SPECIAL) | Effect::CallHelp);
+    (!anywhere).then(|| g.rules().config.int("MAGIC", "DefaultSpellRange", 15).clamp(5, 50))
+}
+
+/// The radius around the target.
+fn works_on(g: &Game, tribe: u8, k: u8) -> i32 {
+    let name = format!("SpellRadii{}", wusel_game::folk::magic_name(tribe));
+    match g.rules().config.get("MAGIC", &name) {
+        Some(wusel_formats::cfg::Value::Array(all)) => all.get(usize::from(k)).copied().unwrap_or(8).clamp(0, 30),
+        _ => 8,
     }
 }
 
@@ -211,6 +282,15 @@ mod tests {
         assert_eq!(p.go(c, true), Some(b));
         p.leave(b);
         assert_eq!(p.go(a, false), None);
+    }
+
+    #[test]
+    fn rings_are_closed() {
+        assert_eq!(round(0), [(0, 0)]);
+        assert!(round(8).len() >= 48 && round(8).iter().all(|&(x, y)| hex_dist(x, y) <= 8 + 2));
+        let land = first(3499, 37);
+        assert!(land.iter().all(|&(x, y)| (25..=37).contains(&hex_dist(x, y))), "{land:?}");
+        assert!(land.len() > 150);
     }
 
     #[test]

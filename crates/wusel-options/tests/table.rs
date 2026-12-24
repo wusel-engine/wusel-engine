@@ -170,6 +170,10 @@ fn shared_or_personal() {
         "counters",
         // one could look into every house
         "house_signs",
+        // the circles are in the lists of numbers
+        "ranges",
+        // the message about it leads there
+        "attack_marks",
         // allies could tell each other in the chat
         "signals",
         "own_pointer",

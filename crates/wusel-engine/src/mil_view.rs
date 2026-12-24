@@ -54,6 +54,8 @@ impl Fallen {
 }
 
 /// Ticks in which somebody falls, in which he is gone, and from the first to the last.
+/// So many ticks a fight is known, then it is news again.
+const FIGHT: u32 = wusel_players::marks::ATTACK_LASTS as u32 * 14;
 const FALL_TICKS: f32 = 13.0;
 const FADE_TICKS: f32 = 12.0;
 const FALLEN_TICKS: u32 = 40;
@@ -452,15 +454,20 @@ impl MilView {
         self.selected.retain(|&id| selectable(g, player, id));
     }
 
-    /// A hit is news when nothing within 25 cells was hit in the last 420 ticks (up to 15 places
-    /// at a time).
+    /// A hit is news when nothing within 25 cells was hit in the last [`FIGHT`] ticks (up to 15
+    /// places at a time).
     fn new_attack(&mut self, at: Pos, tick: u32) -> bool {
         self.attacks.retain(|a| tick <= a.1);
         let new = self.attacks.len() < 15 && self.attacks.iter().all(|a| a.0.dist(at) > 25);
         if new {
-            self.attacks.push((at, tick + 420));
+            self.attacks.push((at, tick + FIGHT));
         }
         new
+    }
+
+    /// Where he is attacked now, and for how many seconds.
+    pub fn attacks(&self, tick: u32) -> impl Iterator<Item = (Pos, f32)> + '_ {
+        self.attacks.iter().filter(move |a| tick <= a.1).map(move |a| (a.0, (tick + FIGHT).saturating_sub(a.1) as f32 / 14.0))
     }
 
     /// Dark Tribe events (dark/mod.rs `DarkEvent`) as effects and sounds;
