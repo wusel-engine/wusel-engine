@@ -138,6 +138,8 @@ fn shared_or_personal() {
         "keys",
         "wasd_scroll",
         "game_speed",
+        // only for whoever plays alone; it is told to nobody as a match won
+        "turn_back",
         "split_screen",
         "frame_log",
         "debug_view",

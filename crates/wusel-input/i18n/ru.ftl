@@ -156,6 +156,18 @@ action-replay-bar = К кнопкам и к списку зрителей
 action-takeover-start = Играть дальше отсюда
 action-takeover-cancel = Отмена
 
+# Back and forth in time
+action-past-ten-back = На 10 секунд назад
+action-past-ten-forward = На 10 секунд вперёд
+action-past-minute-back = На минуту назад
+action-past-minute-forward = На минуту вперёд
+action-past-second-back = На секунду назад
+action-past-second-forward = На секунду вперёд
+action-past-step-back = На шаг назад
+action-past-step-forward = На шаг вперёд
+action-past-present = К настоящему
+action-past-bar = Показать шкалу времени
+
 # Map editor: pointer and view
 action-editor-pointer-up = Указатель вверх
 action-editor-pointer-down = Указатель вниз

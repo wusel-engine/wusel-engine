@@ -156,6 +156,18 @@ action-replay-bar = To the buttons, and who else watches
 action-takeover-start = Play on from here
 action-takeover-cancel = Cancel
 
+# Back and forth in time
+action-past-ten-back = 10 seconds back
+action-past-ten-forward = 10 seconds forward
+action-past-minute-back = 1 minute back
+action-past-minute-forward = 1 minute forward
+action-past-second-back = 1 second back
+action-past-second-forward = 1 second forward
+action-past-step-back = 1 step back
+action-past-step-forward = 1 step forward
+action-past-present = To the present
+action-past-bar = Show the time bar
+
 # Map editor: pointer and view
 action-editor-pointer-up = Pointer up
 action-editor-pointer-down = Pointer down
