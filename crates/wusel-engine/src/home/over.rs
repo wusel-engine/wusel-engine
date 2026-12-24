@@ -17,6 +17,8 @@ pub struct Over {
     /// Read in a thread: until it is there the match goes on.
     coming: Option<Receiver<Prepared>>,
     home: Option<Box<Home>>,
+    /// The last movement of the mouse over them.
+    mouse: Option<WindowEvent>,
 }
 
 /// Somebody at the table asked for them.
@@ -27,7 +29,7 @@ pub(crate) fn open(r: &mut Running) {
     let (to, from) = channel();
     let size = (r.config.width, r.config.height);
     std::thread::spawn(move || to.send(Home::prepare_settings(size)));
-    r.over = Some(Over { coming: Some(from), home: None });
+    r.over = Some(Over { coming: Some(from), home: None, mouse: None });
     if let Some(t) = r.table.as_mut() {
         t.message(&tr!("settings-coming"));
     }
@@ -78,13 +80,20 @@ pub(crate) fn look(r: &mut Running) {
 }
 
 fn close(r: &mut Running) {
-    r.over = None;
+    let mouse = r.over.take().and_then(|o| o.mouse);
     if let Some(t) = r.table.as_mut() {
         t.window_event(&WindowEvent::Focused(true));
+        // (the next click is where the mouse is now, not where it was before)
+        if let Some(moved) = mouse {
+            t.window_event(&moved);
+        }
     }
 }
 
 pub(crate) fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEvent) {
+    if let (WindowEvent::CursorMoved { .. }, Some(o)) = (&event, r.over.as_mut()) {
+        o.mouse = Some(event.clone());
+    }
     let Some(home) = pages_mut(r) else { return };
     home.window_event(&event);
     match event {
