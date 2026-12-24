@@ -299,7 +299,7 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc", "opt-building-places-desc"].contains(&key)
+    ["opt-fullscreen-key-desc", "opt-look-switch-desc", "opt-match-settings-desc", "opt-chains-button-desc", "opt-building-places-desc"].contains(&key)
 }
 
 /// The keys of these actions as they are set now, once if all games have the same.
@@ -336,6 +336,7 @@ fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
         ("full", "global.fullscreen", "F11"),
         ("look", "match.switch_look", "F7"),
         ("settings", "match.settings", "Shift+F12"),
+        ("chains", "match.chains", "Shift+F1"),
         ("places", "match.building_sites", "Space"),
     ]
     .map(|(name, id, usual)| {
@@ -742,7 +743,7 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Space"]);
+        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Shift + F1", "Space"]);
         assert_eq!(of(Layout::default())[1], "F7 (IV: Shift + F7)");
     }
 }

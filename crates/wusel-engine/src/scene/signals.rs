@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use wusel_game::grid::Pos;
 use wusel_match::signals::Signal;
+use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
 use crate::minimap::{self, Minimap};
@@ -24,7 +25,7 @@ pub struct Signs {
 
 impl Scene {
     /// Whose signals are to be seen; `None`: everybody's.
-    fn viewer(&self) -> Option<u8> {
+    pub(super) fn viewer(&self) -> Option<u8> {
         (!self.session.is_replay() || self.shown_view > 0).then_some(self.player)
     }
 
@@ -163,13 +164,22 @@ impl Scene {
         pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32), 0.0);
     }
 
-    /// On the small map, under its frame.
-    pub(super) fn mark_signals(&mut self) {
+    /// On the small map, under its frame: also where the player is attacked.
+    pub(super) fn mark_signals(&mut self, gpu: &Gpu) {
+        let g = self.session.game();
+        let (m, world) = (self.session.running(), &g.world);
+        let shows = crate::options::on("attack_marks") && self.viewer() == Some(self.player);
+        let attacks: Vec<(Pos, f32)> = if shows { self.mil.attacks(g.tick).collect() } else { Vec::new() };
+        if !attacks.is_empty() {
+            self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
+        }
         let Some(pictures) = &self.signs.pictures else { return };
-        let (m, world) = (self.session.running(), &self.session.game().world);
+        for (at, age) in attacks {
+            pictures.draw_mark(&mut self.ui_batch, ATTACK, age, Minimap::spot(world, at));
+        }
         for s in self.signs.all.of(m, self.viewer()) {
             let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
-            pictures.draw_mark(&mut self.ui_batch, s, at);
+            pictures.draw_mark(&mut self.ui_batch, s.color, s.age, at);
         }
     }
 
