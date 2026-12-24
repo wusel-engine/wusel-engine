@@ -675,6 +675,7 @@ page-needs-restart = Prend effet au prochain démarrage.
 page-hint-reset = Détails
 page-reset-options = Tout rétablir
 page-ask-reset-options = Toutes les options de ce profil reviennent à leur état de départ.
+page-this-match = Cette partie
 page-give-up = Abandonner
 page-ask-give-up = Abandonner cette partie ?
 page-ask-give-up-text = Tu perds aussitôt et tu ne peux plus que regarder. Les autres continuent.

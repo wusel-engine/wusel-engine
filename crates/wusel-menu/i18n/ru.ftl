@@ -679,6 +679,7 @@ page-needs-restart = Действует со следующего запуска
 page-hint-reset = Подробнее
 page-reset-options = Сбросить всё
 page-ask-reset-options = Все настройки этого профиля станут такими, как в начале.
+page-this-match = Эта партия
 page-give-up = Сдаться
 page-ask-give-up = Сдаться в этой партии?
 page-ask-give-up-text = Это сразу поражение, дальше можно только смотреть. Остальные играют дальше.

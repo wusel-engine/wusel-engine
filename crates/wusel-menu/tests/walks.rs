@@ -1765,3 +1765,25 @@ fn another_release_in_a_room() {
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
 }
+
+/// Whoever gives up is asked first; only over a match, and not among what a search finds.
+#[test]
+fn giving_up_asks_first() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert_eq!(d.at("give-up:1"), None);
+    d.menu.world.may_give_up = vec![(1, "Anna".into())];
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let gave_up = |d: &Desk| d.asked(|o| *o == Out::GiveUp(1));
+    d.click("give-up:1");
+    assert!(d.reads("Give up this match?"));
+    d.click("answer:0");
+    assert_eq!(gave_up(&d), 0);
+    d.click("give-up:1");
+    d.click("answer:1");
+    assert_eq!(gave_up(&d), 1);
+    d.say("search", What::Text("hints".into()));
+    d.wait(0.3);
+    assert_eq!(d.at("give-up:1"), None);
+}

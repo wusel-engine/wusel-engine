@@ -675,6 +675,7 @@ page-needs-restart = Se aplica desde el próximo inicio.
 page-hint-reset = Detalles
 page-reset-options = Restablecer todo
 page-ask-reset-options = Todas las opciones de este perfil vuelven a como estaban al principio.
+page-this-match = Esta partida
 page-give-up = Rendirse
 page-ask-give-up = ¿Rendirte en esta partida?
 page-ask-give-up-text = Pierdes al momento y después solo puedes mirar. Los demás siguen jugando.

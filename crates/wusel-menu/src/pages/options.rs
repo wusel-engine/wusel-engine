@@ -5,7 +5,6 @@
 use crate::{
     menu::{Menu, Over, Question, Then},
     out::Out,
-    pages::named,
     world::*,
 };
 use wusel_input::action::Action;
@@ -258,6 +257,17 @@ impl Menu {
         all
     }
 
+    /// Over a running match, before all options: the way out of it for each player at this screen.
+    /// (On small screens the buttons beside the list lie behind one with another name.)
+    fn giving_up(&self) -> Vec<Entry> {
+        let all = &self.world.may_give_up;
+        let row = |(player, name): &(u8, String)| {
+            let title = if all.len() > 1 { name.clone() } else { self.t("this-match") };
+            Entry::new(self.id(&format!("give-up:{player}")), &title, &self.t("ask-give-up-text"), Value::Press(self.t("give-up").into()))
+        };
+        all.iter().map(row).collect()
+    }
+
     pub(crate) fn options(&self) -> Page {
         let o = &self.at.options;
         let mut p = Page::new("options", "options", &self.t("options"));
@@ -265,7 +275,7 @@ impl Menu {
         let (views, view) = self.views();
         let categories = self.categories();
         let at = categories.iter().position(|c| *c == o.category).unwrap_or(0);
-        let entries = match view {
+        let mut entries = match view {
             _ if finding => self.found_options(),
             "everyday" => self.under_heads(self.world.options.iter().filter(|x| self.world.everyday.contains(&x.key)), |_, _| {}),
             "changed" => self.changed_options(),
@@ -274,6 +284,9 @@ impl Menu {
                 self.world.options.iter().filter(here).map(|x| self.option_entry(x, self.option_value(x))).collect()
             }
         };
+        if !finding && !entries.is_empty() {
+            entries.splice(0..0, self.giving_up());
+        }
         p = match entries.is_empty() {
             true if view == "changed" && !finding => p.with("story", self.empty("options-unchanged", "options-unchanged-text")),
             true => p.with("story", self.empty("no-hits", "no-hits-text")),
@@ -316,12 +329,6 @@ impl Menu {
             if wusel_options::working(&own.id).is_some() {
                 more.rotate_right(1);
             }
-        }
-        for (player, name) in &self.world.may_give_up {
-            let button = self.small(&format!("give-up:{player}"), "give-up", None);
-            // (several share the screen)
-            let text = format!("{}: {name}", button.name);
-            more.push(if self.world.may_give_up.len() > 1 { named(button, &text) } else { button });
         }
         p.with("more", self.small_items("options-more", more))
             .with("help", Body::Explain(3))

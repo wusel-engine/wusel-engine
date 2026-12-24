@@ -674,6 +674,7 @@ page-needs-restart = Gilt ab dem nächsten Start.
 page-hint-reset = Details
 page-reset-options = Alles zurücksetzen
 page-ask-reset-options = Alle Einstellungen dieses Profils gehen auf den Anfang zurück.
+page-this-match = Diese Partie
 page-give-up = Aufgeben
 page-ask-give-up = Diese Partie aufgeben?
 page-ask-give-up-text = Du hast dann sofort verloren und kannst nur noch zuschauen. Die anderen spielen weiter.

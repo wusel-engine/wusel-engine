@@ -675,6 +675,7 @@ page-needs-restart = Counts from the next start.
 page-hint-reset = Details
 page-reset-options = Reset all
 page-ask-reset-options = All options of this preset go back to where it began.
+page-this-match = This match
 page-give-up = Give up
 page-ask-give-up = Give up this match?
 page-ask-give-up-text = You lose at once and can only watch then. The others play on.

@@ -671,6 +671,7 @@ page-needs-restart = 下次启动时生效。
 page-hint-reset = 详情
 page-reset-options = 全部重置
 page-ask-reset-options = 这个预设的所有选项都会恢复到最初的样子。
+page-this-match = 本局
 page-give-up = 认输
 page-ask-give-up = 在这局中认输？
 page-ask-give-up-text = 你会立即落败，之后只能观看。其他人继续游戏。
