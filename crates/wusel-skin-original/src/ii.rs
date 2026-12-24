@@ -5,7 +5,7 @@
 
 use crate::{
     art::{self, Cut, Fade},
-    board::{self, Ground, Pieces, Start},
+    board::{self, Foot, Ground, Pieces, Start},
     letters::{self, Letter},
 };
 use std::collections::BTreeMap;
@@ -18,8 +18,7 @@ use wusel_formats_s2::{
     picture::NO_PLAYER,
     resolve,
 };
-use wusel_input::{action::Action, draw::Image};
-use wusel_menu::usual;
+use wusel_input::draw::Image;
 use wusel_ui::{
     node::*,
     page::*,
@@ -313,15 +312,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
     let below = room.h - bar - if b.low { 8.0 } else { 20.0 };
     let low = below - if b.low { 8.0 } else { 16.0 };
 
-    let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| board::button_width(name, 1.2, theme).clamp(200.0 * z.min(1.6), (room.w - 2.0 * edge) * 0.45);
-    if let Some(word) = &page.back {
-        b.stage.put(board::way_back(page, button(BACK, word).look("back").key(Action::Back)), edge, below, wide(word), bar);
-    }
-    if let Some(i) = board::main_act(page) {
-        let w = wide(&i.name);
-        b.stage.put(board::way_on(page, board::acts(i, button(i.id, &i.name).plate(Plate::Main))), room.w - edge - w, below, w, bar);
-    }
+    let foot = Foot { page, left: edge, right: room.w - edge, y: below, high: bar, least: 200.0 * z.min(1.6), letters: 1.2, back: Some("back") };
 
     let inner = Room { w: room.w - 2.0 * edge, h: low - top, ..*room };
     // somebody stands beside pages with little on them
@@ -333,7 +324,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
         b.stage.piece(name, edge, low - h * z, w * z, h * z);
         left = (w + 14.0) * z;
     }
-    let what = usual::inside(page, &Room { w: inner.w - left, ..inner }, theme, None);
+    let what = foot.with(&mut b.stage, &Room { w: inner.w - left, ..inner }, theme);
     b.stage.put(what, edge + left, top, inner.w - left, inner.h);
     Some(b.stage.done())
 }

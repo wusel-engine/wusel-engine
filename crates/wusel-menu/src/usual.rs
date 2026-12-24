@@ -368,6 +368,18 @@ impl<'a> Parts<'a> {
 /// own: everything else of a page, as large as `room`. `corner`: so much of the lower right corner
 /// is taken by that frame.
 pub fn inside(page: &Page, room: &Room, theme: &Theme, corner: Option<(f32, f32)>) -> Node {
+    arranged(&without_frame(page, corner), room, theme, None)
+}
+
+/// The same for a frame with room at its foot: the button for what has no room on the page
+/// ([`opens_all`]) comes back as the second, if there is one.
+pub fn inside_apart(page: &Page, room: &Room, theme: &Theme) -> (Node, Option<Node>) {
+    let mut more = None;
+    let all = arranged(&without_frame(page, None), room, theme, Some(&mut more));
+    (all, more)
+}
+
+fn without_frame(page: &Page, corner: Option<(f32, f32)>) -> Page {
     let mut p = Page { title: "".into(), back: None, ..page.clone() };
     if let Some(at) = p.parts.iter().position(|x| x.slot == "act")
         && let Body::Items(l) = &p.parts[at].body
@@ -385,7 +397,7 @@ pub fn inside(page: &Page, room: &Room, theme: &Theme, corner: Option<(f32, f32)
         let free = move |_: &Room| space().width(Len::Units(w)).height(Len::Units(h)).own(Align::End);
         p.parts.push(Part { slot: "act", body: Body::Own(Rc::new(free)) });
     }
-    arrange(&p, room, theme)
+    p
 }
 
 /// The skin itself says what page this is ([`inside`]).
@@ -395,6 +407,11 @@ fn is_inside(page: &Page) -> bool {
 
 /// Every page and sheet of this crate.
 pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
+    arranged(page, room, theme, None)
+}
+
+/// `apart`: where the button for what has no room goes, if it is not to stand on the page.
+fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>) -> Node {
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
         "start" => return start(page, room, theme),
@@ -410,7 +427,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
         _ if wide && &*page.kind != "free" => broad(page, &mut parts, room),
-        _ => narrow(page, &mut parts, room),
+        _ => narrow(page, &mut parts, room, apart),
     };
     let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
@@ -821,7 +838,7 @@ fn lobby(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     out
 }
 
-fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
+fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
     let low = room.h < 640.0;
     let help = parts.take("help");
     let middle = parts.take_if(|p| ["list", "main", "people"].contains(&p.slot));
@@ -858,10 +875,12 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
     let mut out = Vec::new();
     // next to the button if there is one, else in the corner
     if first.is_empty() && taken.is_none() && !rest.is_empty() {
-        kids.push(opens_all(&rest));
+        match apart {
+            Some(a) => *a = Some(opens_all(&rest)),
+            None => kids.push(opens_all(&rest)),
+        }
     } else if !rest.is_empty() {
-        let all = opens_all(&rest);
-        first.push(if taken.is_some() { all.wide() } else { all });
+        first.push(opens_all(&rest));
     }
     if !kids.is_empty() {
         out.push(row(kids).gap(16.0));
@@ -871,7 +890,7 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room) -> Vec<Node> {
         first.splice(0..0, l.items.iter().map(|i| button(i, true).wide()));
     }
     if let Some(p) = taken {
-        if first.is_empty() {
+        if map.is_none() {
             first.push(space().wide());
         }
         first.push(skin::part(&p.body, room));

@@ -7,12 +7,11 @@
 
 use crate::{
     art::{self, Cut},
-    board::{self, Pieces, Stage, Start},
+    board::{self, Foot, Pieces, Stage, Start},
 };
 use std::path::{Path, PathBuf};
 use wusel_formats_wl::sheet::Picture;
-use wusel_input::{action::Action, draw::Image};
-use wusel_menu::usual;
+use wusel_input::draw::Image;
 use wusel_ui::{
     node::*,
     page::*,
@@ -229,20 +228,11 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let top = y.max(0.0) + THICK + 10.0;
 
     // out of here on the left, on with it on the right
-    let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| board::button_width(name, 1.15, theme).clamp(230.0, (right - left) * 0.45);
-    let mut bottom = y + h - edge;
-    if let Some(word) = &page.back {
-        b.put(board::way_back(page, button(BACK, word).plate(Plate::Button).key(Action::Back)), left, below, wide(word), bar);
-        bottom = below - 12.0;
-    }
-    if let Some(i) = board::main_act(page) {
-        let w = wide(&i.name);
-        b.put(board::way_on(page, board::acts(i, button(i.id, &i.name).plate(Plate::Main))), right - w, below, w, bar);
-        bottom = below - 12.0;
-    }
+    let foot = Foot { page, left, right, y: below, high: bar, least: 230.0, letters: 1.15, back: None };
+    let empty = page.back.is_none() && board::main_act(page).is_none();
+    let bottom = if empty { y + h - edge } else { below - 12.0 };
     let inner = Room { w: right - left, h: bottom.min(room.h) - top, ..*room };
-    let what = usual::inside(page, &inner, theme, None);
+    let what = foot.with(&mut b, &inner, theme);
     b.put(what, left, top, inner.w, inner.h);
     Some(b.done())
 }

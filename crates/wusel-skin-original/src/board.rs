@@ -4,8 +4,9 @@
 //! everything has its place.
 
 use crate::art::{self, Cut};
-use wusel_input::draw::Image;
-use wusel_ui::{geom::Dir, node::*, page::*, screen::Room, theme::{Role, Theme}};
+use wusel_input::{action::Action, draw::Image};
+use wusel_menu::{behind, usual};
+use wusel_ui::{geom::Dir, node::*, page::*, screen::Room, theme::{Plate, Role, Theme}};
 
 /// Pictures by name, each made larger once.
 #[derive(Default)]
@@ -248,18 +249,65 @@ pub fn main_act(page: &Page) -> Option<&Item> {
     }
 }
 
-/// The way back at the foot of a page: a stick leads from there to the button at the other end,
-/// however far that is.
-pub fn way_back(page: &Page, n: Node) -> Node {
-    match main_act(page) {
-        Some(i) => n.way(Dir::Right, i.id),
-        None => n,
-    }
+/// What stands at the foot of a page, from left to right: the way back, the button for what has
+/// no room on the page, and the first thing that can be done.
+pub struct Foot<'a> {
+    pub page: &'a Page,
+    pub left: f32,
+    pub right: f32,
+    pub y: f32,
+    pub high: f32,
+    /// Buttons for words: at least so wide, and how much wider the letters of the game are.
+    pub least: f32,
+    pub letters: f32,
+    /// The way back does not look like other buttons.
+    pub back: Option<&'static str>,
 }
 
-/// … and from there to the way back.
-pub fn way_on(page: &Page, n: Node) -> Node {
-    if page.back.is_some() { n.way(Dir::Left, BACK) } else { n }
+impl Foot<'_> {
+    fn wide(&self, word: &str, theme: &Theme) -> f32 {
+        button_width(word, self.letters, theme).clamp(self.least, ((self.right - self.left) * 0.45).max(self.least))
+    }
+
+    /// Puts it there. The answer: everything else of the page, as large as `room`.
+    pub fn with(self, stage: &mut Stage, room: &Room, theme: &Theme) -> Node {
+        const GAP: f32 = 14.0;
+        const MORE: f32 = 96.0;
+        let act = main_act(self.page);
+        let back = self.page.back.as_ref().map(|word| (word, self.wide(word, theme)));
+        let from = self.left + back.map_or(0.0, |b| b.1 + GAP);
+        let to = self.right - act.map_or(0.0, |i| self.wide(&i.name, theme) + GAP);
+        let (what, more) = if to - from >= MORE { usual::inside_apart(self.page, room, theme) } else { (usual::inside(self.page, room, theme, None), None) };
+        // a stick leads from each to the next, however far that is
+        let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
+        let between = more.as_ref().map(|_| behind("*"));
+        if let Some((word, w)) = back {
+            let n = button(BACK, word).key(Action::Back);
+            let mut n = if let Some(look) = self.back { n.look(look) } else { n.plate(Plate::Button) };
+            if let Some(next) = between.or(act.map(|i| i.id)) {
+                n = n.way(Dir::Right, next);
+            }
+            stage.put(n, self.left, self.y, w, self.high);
+        }
+        if let Some(mut n) = more {
+            if back.is_some() {
+                n = n.way(Dir::Left, BACK);
+            }
+            if let Some(i) = act {
+                n = n.way(Dir::Right, i.id);
+            }
+            stage.put(n, from, self.y, MORE, self.high);
+        }
+        if let Some(i) = act {
+            let mut n = acts(i, button(i.id, &i.name).plate(Plate::Main));
+            if let Some(last) = between.or(back.map(|_| BACK)) {
+                n = n.way(Dir::Left, last);
+            }
+            let w = self.wide(&i.name, theme);
+            stage.put(n, self.right - w, self.y, w, self.high);
+        }
+        what
+    }
 }
 
 /// What an item is besides its looks.

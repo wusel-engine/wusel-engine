@@ -5,13 +5,12 @@
 
 use crate::{
     art::{self, Cut, Fade},
-    board::{self, Ground, Pieces, Start},
+    board::{self, Foot, Ground, Pieces, Start},
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wusel_formats_s3::{gfx::DatFile, graphics::Graphics, picture::Picture};
-use wusel_input::{action::Action, draw::Image};
-use wusel_menu::usual;
+use wusel_input::draw::Image;
 use wusel_ui::{
     node::*,
     page::*,
@@ -292,15 +291,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 
     // back on the left, on with it on the right, where the game has them
     let below = b.y + (line + 11.0) * z;
-    let button = |i: Id, name: &str| press(i, row(vec![label(name).lines(1).centered().wide()]));
-    let wide = |name: &str| board::button_width(name, 1.0, theme).clamp(230.0, (right - left) * 0.45);
-    if let Some(word) = &page.back {
-        b.stage.put(board::way_back(page, button(BACK, word).plate(Plate::Button).key(Action::Back)), left, below, wide(word), bar);
-    }
-    if let Some(i) = board::main_act(page) {
-        let w = wide(&i.name);
-        b.stage.put(board::way_on(page, board::acts(i, button(i.id, &i.name).plate(Plate::Main))), right - w, below, w, bar);
-    }
+    let foot = Foot { page, left, right, y: below, high: bar, least: 230.0, letters: 1.0, back: None };
 
     let inner = Room { w: right - left, h: low - top, ..*room };
     // somebody stands beside pages with little on them
@@ -312,7 +303,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         b.piece(name, 30.0 + b.w * 0.02, line - h + 3.0, w, h);
         room_left = (w + 30.0) * z;
     }
-    let what = usual::inside(page, &Room { w: inner.w - room_left, ..inner }, theme, None);
+    let what = foot.with(&mut b.stage, &Room { w: inner.w - room_left, ..inner }, theme);
     b.stage.put(what, left + room_left, top, inner.w - room_left, inner.h);
     Some(b.stage.done())
 }
