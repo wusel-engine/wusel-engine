@@ -93,10 +93,8 @@ fn our_copy(game: GameId) -> Option<PathBuf> {
 fn rows() -> Vec<OwnCopy> {
     let of = |tag: &str, copy: Option<PathBuf>| {
         let row = OwnCopy { tag: tag.into(), on: true, ..OwnCopy::default() };
-        if let Some((copy, from)) = copy.and_then(|c| carry::origin(&c).map(|o| (c, o))) {
-            // (the graphics are read with the game)
-            let used = files::folder(gather::game_of(tag).unwrap_or(GameId::S4)).is_some_and(|f| copy.starts_with(f));
-            return Some(OwnCopy { bytes: from.bytes, done: true, used, gone: !from.from.is_dir(), ..row });
+        if let Some(from) = copy.and_then(|c| carry::origin(&c)) {
+            return Some(OwnCopy { bytes: from.bytes, done: true, gone: !from.from.is_dir(), ..row });
         }
         let plan = plan(tag)?;
         Some(OwnCopy { bytes: plan.bytes(), begun: plan.begun(&home::copies(), title(tag)), ..row })
@@ -108,6 +106,12 @@ fn rows() -> Vec<OwnCopy> {
         hd.into_iter().for_each(|r| all.insert(at + 1, r));
     }
     all
+}
+
+/// Whether our copy is the one that is read. (The graphics are read with their game.)
+fn is_used(tag: &str) -> bool {
+    let game = gather::game_of(tag).unwrap_or(GameId::S4);
+    our_copy(game).is_some_and(|c| files::folder(game).is_some_and(|f| f == c))
 }
 
 /// A folder for it that is not there yet.
@@ -232,9 +236,11 @@ impl Home {
                 News::Rows(rows) => {
                     let Some(c) = &mut self.menu.world.own_copies else { continue };
                     let before = std::mem::replace(&mut c.rows, rows);
-                    // (what somebody has switched meanwhile)
                     for r in &mut c.rows {
+                        // (what somebody has switched meanwhile)
                         r.on = before.iter().find(|b| b.tag == r.tag).is_none_or(|b| b.on);
+                        // (only now: a new copy is taken here, before its row comes)
+                        r.used = r.done && is_used(&r.tag);
                     }
                     (c.looking, c.free) = (false, carry::room(&home::copies()));
                 }
