@@ -321,8 +321,9 @@ pub enum Kind {
     Column,
     /// On top of each other, each at its `anchor`.
     Stack,
-    /// As many columns as fit, none narrower than `least`, at most `most`.
-    Grid { least: f32, most: usize },
+    /// As many columns as fit, none narrower than `least`, at most `most`. `even`: also where
+    /// there is nothing to stand in them, so that grids below each other have the same.
+    Grid { least: f32, most: usize, even: bool },
     /// A window that moves over its only child.
     Scroll { across: bool },
     Text(Text),
@@ -693,7 +694,12 @@ pub fn stack(kids: Vec<Node>) -> Node {
 }
 
 pub fn grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
-    Node { kids, ..Node::new(Kind::Grid { least, most }) }
+    Node { kids, ..Node::new(Kind::Grid { least, most, even: false }) }
+}
+
+/// A grid whose columns do not become wider where it has only a few children.
+pub fn even_grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Grid { least, most, even: true }) }
 }
 
 pub fn scroll(id: impl Into<Id>, kid: Node) -> Node {

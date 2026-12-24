@@ -254,7 +254,7 @@ impl Build<'_> {
             return self.menu();
         }
         let mut rest = Rest::of(self.page);
-        let mut middle = rest.take(|p| ["list", "main", "people"].contains(&p.slot) || matches!(p.body, Body::Own(_)));
+        let mut middle = rest.take(|p| ["list", "main", "people"].contains(&p.slot) || matches!(p.body, Body::Own(_)) && p.slot != "story");
         if middle.is_empty() {
             // another application, or a page that only says something
             let large = |p: &Part| match &p.body {
@@ -402,8 +402,12 @@ impl Build<'_> {
             }
         }
         dropped.extend(rest.0);
+        dropped.retain(|p| !p.opens_itself());
         if let Some(Part { body: Body::Story { title, text, pic }, slot, .. }) = tale {
             side.push(self.story(slot, title, text, *pic, spare + self.story_least()).height(Len::Fill(1.0)));
+        } else if let Some(Part { body: Body::Own(f), .. }) = tale {
+            let inner = Room { w: side_w - 44.0, h: spare + self.story_least(), ..*self.room };
+            side.push(tray(vec![f(&inner).fill()]).height(Len::Fill(1.0)));
         }
         side.extend(below);
         let more = opens_all(&dropped);
@@ -484,6 +488,7 @@ impl Build<'_> {
 
     /// Little room: the middle, the button of the page, and one for the rest.
     fn tight(&self, middle: Vec<&Part>, mut rest: Rest) -> Node {
+        rest.0.retain(|p| !p.opens_itself());
         let mut kids = Vec::new();
         let mut foot = Vec::new();
         // with very large letters a row less, and no notes on buttons

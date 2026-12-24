@@ -391,7 +391,7 @@ impl Lay<'_> {
         match &self.t.items[i].node.kind {
             Kind::Row { .. } => kids.iter().map(|k| self.natural(*k)).sum::<f32>() + gaps,
             Kind::Column | Kind::Stack | Kind::Scroll { .. } => kids.iter().map(|k| self.natural(*k)).fold(0.0, f32::max),
-            Kind::Grid { least, most } => {
+            Kind::Grid { least, most, .. } => {
                 let n = kids.len().min(*most).max(1) as f32;
                 m.px(*least) * n + self.gap(i) * (n - 1.0)
             }
@@ -637,9 +637,9 @@ impl Lay<'_> {
 
     /// Columns and the gap of a grid.
     fn grid(&mut self, i: usize, w: f32) -> (usize, f32) {
-        let Kind::Grid { least, most } = self.t.items[i].node.kind else { return (1, 0.0) };
+        let Kind::Grid { least, most, even } = self.t.items[i].node.kind else { return (1, 0.0) };
         let (gap, kids) = (self.gap(i), self.kids(i));
-        let n = kids.len().max(1);
+        let n = if even { most } else { kids.len() };
         // no column narrower than what stands in it
         let least = kids.into_iter().fold(self.m.px(least), |w, k| w.max(self.least(k)));
         let cols = (((w + gap) / (least + gap)) as usize).clamp(1, most.min(n).max(1));

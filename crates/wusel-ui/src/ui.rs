@@ -684,6 +684,11 @@ impl Ui {
         (0..MAX_SEATS).filter(|s| self.seats[*s].used)
     }
 
+    /// They have a mouse or a finger, so that going somewhere is not yet meaning it.
+    pub fn points(&self, seat: usize) -> bool {
+        self.seats.get(seat).is_some_and(|s| matches!(s.mode, Mode::Mouse | Mode::Touch))
+    }
+
     /// Where a person is on the page they see.
     pub fn focused(&mut self, seat: usize) -> Option<Spot> {
         let l = self.layer_of(seat)?;
