@@ -15,6 +15,9 @@ use wusel_lua::{Error, Lua, Table, Value, Went};
 
 /// Steps of all scripts of a match in a tick. What is left goes on in the next one.
 pub const STEPS: u64 = 200_000;
+/// Steps more than those for what cannot be interrupted, such as sorting with a function of the
+/// script. They are missing in the next ticks.
+pub const IN_ONE_GO: u64 = 2_000_000;
 /// Steps of a line that never waits: longer than that is a mistake.
 pub const WITHOUT_WAITING: u64 = 5_000_000;
 /// Bytes of the map's script, and of a mode. All of it is in every savegame and in the sums that
@@ -218,6 +221,7 @@ impl One {
         used = 0;
         let went = loop {
             let mut desk = Desk { m: &mut *m, shared: &mut *shared, own: &mut self.own, common: &mut *common, natives: &self.natives, now, asked: None };
+            self.lua.patience = (most - used).saturating_add(IN_ONE_GO);
             let went = self.lua.go_on(&mut desk, thread, std::mem::take(&mut args), most - used);
             asked = desk.asked.take();
             used += self.lua.steps().max(1);

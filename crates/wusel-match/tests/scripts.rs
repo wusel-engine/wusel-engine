@@ -266,10 +266,12 @@ fn several_scripts_do_not_disturb_each_other() {
     let mut m = c.begin(3);
     let greedy = "x = 0\nwhile true do x = x + 1 end";
     let shy = "x = 5\nevery(1, function() x = x + 1 end)\nwait(10)\nprint(\"x\", x)";
-    m.begin_scripts(start(vec![mode("greedy", greedy), mode("shy", shy)])).unwrap();
+    let stubborn = "wait(1)\ntable.sort({ 3, 2, 1 }, function() while true do end end)";
+    m.begin_scripts(start(vec![mode("greedy", greedy), mode("stubborn", stubborn), mode("shy", shy)])).unwrap();
     run(&mut m, 12);
     let log = log(&m);
     assert!(log.iter().any(|l| l.contains("line 2: this runs for too long")), "{log:?}");
+    assert!(log.iter().any(|l| l.contains("line 2: this script does not come to an end")), "{log:?}");
     assert!(log.iter().any(|l| l.starts_with("10: x") && (l.ends_with("14") || l.ends_with("15"))), "{log:?}");
 }
 
