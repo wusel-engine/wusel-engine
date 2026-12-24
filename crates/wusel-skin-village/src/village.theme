@@ -238,3 +238,16 @@ sound.back = wood-back
 sound.key = wood-key
 sound.refused = wood-refused
 sound.note = wood-note
+
+# A settler walks to whatever is in focus on the start page; elsewhere the
+# boards themselves are enough. With more than four people there are only the
+# small flags (`token`).
+marker.picture = village.walker
+marker.frames = 12
+marker.rows = 8
+marker.w = 106
+marker.h = 106
+marker.people = 4
+marker.seconds = 0.6
+marker.speed = 1100
+marker.side = none

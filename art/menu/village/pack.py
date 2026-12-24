@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|party|guests|puff [names …]
+"""From the renders to the files of the skin: pack.py RENDERS OUT signs|rooms|start|party|guests|walker|puff [names …]
 Boards get the shadow they throw on what is behind them; everything becomes WebP. Prints what it all weighs."""
 import json
 import os
@@ -75,9 +75,33 @@ def guests(src, out):
         for i in range(11 if row == 0 else 10):
             x = 454.0 + i * 124.3 - 75
             to = os.path.join(out, "stool.webp" if i == 10 else f"back{row * 10 + i}.webp")
-            im.crop([round(q * k) for q in (x, 20, x + 150, 220)]).save(to, quality=86, alpha_quality=90, method=6)
+            im.crop([round(q * k) for q in (x, 20, x + 150, 270)]).save(to, quality=86, alpha_quality=90, method=6)
             total += os.path.getsize(to)
     print(f"21 pictures, {total / 1024:.0f} kB")
+
+
+def walker(src, out, cell=160, first=3):
+    """The sheet of walker.py: he rests with both feet on the ground (step `first`), and no shadow reaches into the next cell."""
+    for n, q in (("walker", 86), ("walker.seat", 84)):
+        im = Image.open(src[:-4] + n[6:] + ".png").convert("RGBA")
+        if n == "walker":
+            # a shadow is black and not quite there
+            r, g, b, a = im.split()
+            dark = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v < 14 else 0)
+            dark = ImageChops.multiply(dark, a.point(lambda v: 255 if v < 215 else 0))
+            keep = Image.new("L", (cell, 1))
+            keep.putdata([max(0, round(255 * (x / cell - .24) / .1)) if x < cell * .34 else 255 if x < cell * .7 else max(0, round(255 * (cell * .97 - x) / (cell * .27))) for x in range(cell)])
+            ramp = Image.new("L", im.size)
+            for x in range(0, im.width, cell):
+                ramp.paste(keep.resize((cell, im.height)), (x, 0))
+            im.putalpha(ImageChops.multiply(a, Image.composite(ramp, Image.new("L", im.size, 255), dark)))
+        turned = Image.new("RGBA", im.size)
+        turned.paste(im.crop((first * cell, 0, im.width, im.height)), (0, 0))
+        turned.paste(im.crop((0, 0, first * cell, im.height)), (im.width - first * cell, 0))
+        turned = turned.resize((im.width * 4 // 5, im.height * 4 // 5), Image.LANCZOS)
+        to = os.path.join(out, n + ".webp")
+        turned.save(to, quality=q, alpha_quality=90, method=6)
+        print(f"{n:12} {turned.width}x{turned.height} {os.path.getsize(to) / 1024:.0f} kB")
 
 
 def start(src, out, name, scale, crops, quality):
@@ -101,6 +125,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     if kind == "puff":
         return puff(out)
+    if kind == "walker":
+        return walker(src, out)
     if kind == "guests":
         return guests(src, out)
     if kind == "party":

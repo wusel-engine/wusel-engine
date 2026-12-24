@@ -21,6 +21,7 @@ fade = 0.12 0.25
 [place continue]
 at = 828 540
 pin = 0.5 0
+lit = village.desk-lit-easel 594 216 506 404 light
 area = 624,286 1000,286 1000,528 624,528
 shows = 643 302 338 201
 stand = 1074,706,143
@@ -29,6 +30,7 @@ ways = left:campaigns right:free up:honours down:options
 [place files]
 at = 828 540
 pin = 0.5 0
+lit = village.desk-lit-easel 594 216 506 404 light
 area = 624,286 1000,286 1000,528 624,528
 stand = 1074,706,143
 ways = left:campaigns right:free up:honours down:options
@@ -36,6 +38,7 @@ ways = left:campaigns right:free up:honours down:options
 [place campaigns]
 at = 256 676
 pin = 0.5 0
+lit = village.desk-lit-harbour 116 240 514 440 light
 line = 230 676 300 676
 area = 150,300 340,262 610,540 480,630 240,480 150,470
 stand = 556,650,132
@@ -44,14 +47,17 @@ ways = right:continue up:replays down:saves
 [place free]
 at = 1274 606
 pin = 0.5 0
+lit = village.desk-lit-hq 1068 72 498 602 light
+line = 1274 606 1340 606
 area = 1100,400 1240,170 1330,110 1420,170 1540,390 1480,560 1300,620 1100,520
 stand = 1330,730,148
 ways = left:continue right:ranked up:minds down:online
 
 [place ranked]
-at = 1672 690
+at = 1672 696
 pin = 0.5 0
-line = 1640 690 1700 690
+lit = village.desk-lit-arena 1478 384 388 348 light
+line = 1640 696 1700 696
 area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,704 1510,640
 stand = 1490,770,155
 ways = left:free up:editor down:people
@@ -59,6 +65,7 @@ ways = left:free up:editor down:people
 [place saves]
 at = 486 946
 pin = 0.5 0
+lit = village.desk-lit-store 312 664 342 342 light
 line = 440 946 500 946
 area = 340,830 470,690 630,840 560,940 400,940
 stand = 600,1010,203
@@ -67,6 +74,7 @@ ways = left:news right:options up:campaigns
 [place options]
 at = 690 964
 pin = 0.5 0
+lit = village.desk-lit-toolmaker 586 724 282 280 light
 line = 660 964 706 964
 area = 640,900 700,790 840,800 830,950 640,960
 stand = 800,1040,209
@@ -75,6 +83,7 @@ ways = left:saves right:online up:continue
 [place online]
 at = 906 964
 pin = 0.5 0
+lit = village.desk-lit-inn 792 736 286 280 light
 line = 890 964 950 964
 area = 860,880 900,770 1050,860 1010,960 850,960
 stand = 1030,1040,209
@@ -83,6 +92,7 @@ ways = left:options right:people up:free
 [place replays]
 at = 628 206
 pin = 0.5 0
+lit = village.desk-lit-lookout 550 4 146 238 light
 line = 560 206 640 206
 area = 575,30 670,30 665,200 585,200
 stand = 560,262,56
@@ -91,6 +101,7 @@ ways = right:honours down:campaigns
 [place honours]
 at = 812 214
 pin = 0.5 0
+lit = village.desk-lit-monument 716 60 180 184 light
 line = 760 214 840 214
 area = 740,170 800,24 870,170 806,210
 stand = 740,262,56
@@ -99,6 +110,7 @@ ways = left:replays right:minds down:continue
 [place minds]
 at = 1016 212
 pin = 0.5 0
+lit = village.desk-lit-lab 850 16 260 264 light
 line = 970 212 1110 212
 area = 890,110 1000,60 1080,130 1070,205 890,205
 stand = 1150,252,54
@@ -107,6 +119,7 @@ ways = left:honours right:editor down:free
 [place editor]
 at = 1524 196
 pin = 0.5 0
+lit = village.desk-lit-table_land 1448 84 184 182 light
 line = 1490 196 1540 196
 area = 1470,150 1540,108 1604,150 1540,196
 stand = 1440,250,53
@@ -115,6 +128,7 @@ ways = left:minds right:library down:ranked
 [place library]
 at = 1695 202
 pin = 0.5 0
+lit = village.desk-lit-map_stall 1588 52 200 184 light
 line = 1650 202 1730 202
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
 stand = 1620,270,57
@@ -206,32 +220,54 @@ pictures = 10
 [layout small]
 least = 1560 860
 
+[box people]
+at = 1060 776 844 304
+
 [place free]
-at = 1320 566
+at = 1330 566
 pin = 0.5 0
-line = 1290 566 1400 566
+line = 1290 566 1410 566
 
 [place ranked]
-at = 1690 672
+at = 1690 676
 pin = 0.5 0
-line = 1640 672 1700 672
+line = 1640 676 1700 676
+
+[place saves]
+at = 436 946
+pin = 0.5 0
+line = 400 946 500 946
+
+[place editor]
+at = 1480 196
+pin = 0.5 0
+line = 1400 196 1540 196
+
+[place library]
+at = 1716 202
+pin = 0.5 0
+line = 1650 202 1740 202
 
 [place options]
-at = 690 950
+at = 662 950
 pin = 0.5 0
-line = 660 950 706 950
+line = 630 950 706 950
 
 [place online]
-at = 920 950
+at = 926 950
 pin = 0.5 0
-line = 900 950 970 950
+line = 890 950 960 950
+
+[place extra]
+at = 1838 270
+pin = 0.5 0
 
 [place credits]
-at = 1838 312
+at = 1838 323
 pin = 0.5 0
 
 [place quit]
-at = 1838 366
+at = 1838 376
 pin = 0.5 0
 
 [place news]
@@ -242,15 +278,18 @@ line = 150 966 190 966
 [layout touch]
 least = 1560 860
 
+[box people]
+at = 1060 776 844 304
+
 [place free]
-at = 1320 556
+at = 1330 508
 pin = 0.5 0
-line = 1290 556 1400 556
+line = 1290 508 1410 508
 
 [place ranked]
-at = 1690 648
+at = 1690 640
 pin = 0.5 0
-line = 1640 648 1700 648
+line = 1640 640 1700 640
 
 [place replays]
 at = 628 160
@@ -278,19 +317,19 @@ pin = 0.5 0
 line = 1650 160 1760 160
 
 [place saves]
-at = 486 946
+at = 436 946
 pin = 0.5 0
 line = 400 946 500 946
 
 [place options]
-at = 690 946
+at = 662 946
 pin = 0.5 0
-line = 660 946 706 946
+line = 630 946 706 946
 
 [place online]
-at = 920 946
+at = 926 946
 pin = 0.5 0
-line = 900 946 970 946
+line = 890 946 960 946
 
 [place news]
 at = 150 946
@@ -320,6 +359,7 @@ fade = 0.12 0.25
 [place continue]
 at = 905 478
 pin = 0.5 0
+lit = village.phone-lit-easel 624 64 610 518 light
 area = 660,150 1150,150 1150,470 660,470
 shows = 681 170 448 267
 stand = 1246,722,136
@@ -328,6 +368,7 @@ ways = left:campaigns right:free down:saves
 [place files]
 at = 905 478
 pin = 0.5 0
+lit = village.phone-lit-easel 624 64 610 518 light
 area = 660,150 1150,150 1150,470 660,470
 stand = 1246,722,136
 ways = left:campaigns right:free down:saves
@@ -335,6 +376,7 @@ ways = left:campaigns right:free down:saves
 [place campaigns]
 at = 268 706
 pin = 0.5 0
+lit = village.phone-lit-harbour 72 206 652 560 light
 area = 100,340 320,240 560,560 500,700 180,520 100,560
 stand = 566,772,143
 ways = right:continue down:news
@@ -342,6 +384,7 @@ ways = right:continue down:news
 [place free]
 at = 1500 640
 pin = 0.5 0
+lit = village.phone-lit-hq 1194 0 642 752 light
 area = 1240,420 1420,60 1640,60 1810,400 1740,560 1500,640 1250,560
 stand = 1740,800,147
 ways = left:continue right:ranked down:options
@@ -349,6 +392,7 @@ ways = left:continue right:ranked down:options
 [place ranked]
 at = 2110 676
 pin = 0.5 0
+lit = village.phone-lit-arena 1870 278 480 430 light
 area = 1900,420 2030,340 2200,340 2320,420 2320,590 2120,690 1900,600
 stand = 1840,800,147
 ways = left:free up:people down:more
@@ -356,6 +400,7 @@ ways = left:free up:people down:more
 [place online]
 at = 800 960
 pin = 0.5 0
+lit = village.phone-lit-inn 618 640 446 434 light
 area = 690,860 780,690 1010,820 950,960 680,960
 stand = 990,1050,182
 ways = left:news right:saves
@@ -363,6 +408,7 @@ ways = left:news right:saves
 [place saves]
 at = 1240 960
 pin = 0.5 0
+lit = village.phone-lit-store 1008 634 480 446 light
 area = 1060,850 1230,670 1450,830 1330,960 1110,960
 stand = 1420,1054,182
 ways = left:online right:options up:continue
@@ -370,6 +416,7 @@ ways = left:online right:options up:continue
 [place options]
 at = 1650 960
 pin = 0.5 0
+lit = village.phone-lit-toolmaker 1476 628 436 432 light
 area = 1540,880 1640,740 1870,780 1820,950 1540,950
 stand = 1840,1050,182
 ways = left:saves right:more up:free
@@ -377,6 +424,7 @@ ways = left:saves right:more up:free
 [place more]
 at = 2070 960
 pin = 0.5 0
+lit = village.phone-lit-signpost 1934 758 260 278 light
 area = 1960,800 2170,790 2170,960 1960,960
 stand = 2240,1050,182
 ways = left:options up:ranked

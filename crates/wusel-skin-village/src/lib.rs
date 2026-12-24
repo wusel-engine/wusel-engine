@@ -116,6 +116,10 @@ fn but(desk: &Layout, other: &Layout) -> Layout {
             None => l.places.push(p.clone()),
         }
     }
+    for b in &other.boxes {
+        l.boxes.retain(|c| c.0 != b.0);
+        l.boxes.push(b.clone());
+    }
     l
 }
 
@@ -234,6 +238,7 @@ mod tests {
         for l in &v.theme.looks {
             named.extend([&l.picture, &l.picture_focus, &l.picture_chosen, &l.picture_down].into_iter().filter(|p| !p.is_empty()).cloned());
         }
+        named.extend([v.theme.marker.picture.clone(), format!("{}.seat", v.theme.marker.picture)]);
         for n in named {
             assert!(frames.iter().any(|f| f.0 == n) || large.iter().any(|f| f.0 == n), "{n}");
         }

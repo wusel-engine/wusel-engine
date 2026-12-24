@@ -418,7 +418,11 @@ impl<'a> Maker<'a> {
     /// allow.
     fn planks(&self, l: &[Item], chosen: Option<usize>, w: f32, least: f32) -> (Node, f32) {
         let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
-        let most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
+        let mut most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
+        // many under each other: rather long names on two lines
+        if most == 1 && l.len() > 3 && l.iter().all(|i| Self::need(i) - wide(&i.name, 28.0) * 1.06 + word(&i.name, 28.0) * 1.06 <= (w - 12.0) / 2.0) {
+            most = 2;
+        }
         let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;
         let h = l.iter().map(|i| plank_h(i, one)).fold(self.stand.t, f32::max);
         let all = l.iter().enumerate().map(|(n, i)| plank(i, one).chosen(chosen == Some(n)).height(Len::Units(h))).collect();

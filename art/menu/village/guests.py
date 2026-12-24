@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """Whoever plays together at the long table of the inn, seen from behind, one of each colour and an empty stool:
 blender -b --python guests.py -- OUT.png [percent] [samples] [only]
-The picture is two rows of the lower part of the room (2400 x 220 each, from line 860), with stools where rooms.py has places."""
+The picture is two rows of the lower part of the room (2400 x 270 each, from line 810), with stools where rooms.py has places."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shell import *
@@ -44,7 +44,7 @@ def picture_(row, path):
             posed(kind, f"sit{n}", sit(n), V((x, DEEP, Z0 + 1)), 270 - 45, COLORS[n], 2.0 if kind.startswith("s4") else 1.94 if "amazon" in kind else 2.15)
     daylight()
     camera()
-    render(path, W, H, times, part, True, (0, 860, W, H))
+    render(path, W, H, times, part, True, (0, 810, W, H))
 
 
 base = a[0].rsplit(".", 1)[0]

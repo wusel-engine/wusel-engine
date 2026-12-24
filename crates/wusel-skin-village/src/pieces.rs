@@ -65,7 +65,7 @@ fn plank_room(i: &Item, w: f32) -> (f32, f32) {
 /// How high a plank has to be for its words.
 pub fn plank_h(i: &Item, w: f32) -> f32 {
     let (room, size) = plank_room(i, w);
-    let name = lines_of(&i.name, size, room).min(2) as f32 * size * 1.14;
+    let name = lines_of(&i.name, size, room).min(2) as f32 * size * 1.2;
     let note = if i.note.is_empty() { 0.0 } else { lines_of(&i.note, 27.0, room).min(2) as f32 * 34.0 };
     let pic = if i.pic.is_some() { 64.0 } else { 0.0 };
     (name + note).max(pic) + 18.0

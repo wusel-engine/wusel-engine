@@ -12,6 +12,7 @@ Everything one sees in the look "village" of the menus (`crates/wusel-skin-villa
 | `guests.py` | whoever plays together, from behind at the long table of the inn |
 | `walker.py` | the settler who walks to what somebody points at: eight headings, his clothes apart |
 | `sprites.py`, `strips.py` | what moves (walkers, flags, ship), and from that sheet the strips and the `[moving …]` parts of `village.scene` |
+| `near.py` | from the depth of a render (`scene.py … depth`) how near each point is: behind what a walking settler disappears |
 | `glow.py` | from the outlines of the houses (`scene.py … mask=HOUSE`) the light round what somebody points at, and the `lit = …` lines |
 | `shell.py`, `rooms.py` | the rooms: a house whose front wall is gone, one function for each room |
 | `signs.py` | boards, planks, paper: pictures that are cut in nine by the program |
@@ -23,6 +24,8 @@ Everything one sees in the look "village" of the menus (`crates/wusel-skin-villa
     blender -b --python scene.py -- phone phone.png 130 12 evening
     python3 pack.py day.png ../../../crates/wusel-skin-village/assets start 'start-*' 150
     blender -b --python rooms.py -- inn inn.png 100 14        # `check` instead of a name builds all without a picture
+    blender -b --python guests.py -- guests.png 133 8          # then: pack.py guests ASSETS guests
+    blender -b --python walker.py -- walker.png 14             # then: pack.py walker.png ASSETS walker
     blender -b --python signs.py -- renders/ 24 [only=panel,slip]
     python3 pack.py renders ../../../crates/wusel-skin-village/assets signs
 

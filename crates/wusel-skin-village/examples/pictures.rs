@@ -57,6 +57,11 @@ impl Studio {
         render_to_png(&self.gpu, FORMAT, size, &self.out.join(format!("{name}.png")), |view, _, _| draw(&self.gpu, &self.r, view))?;
         println!("{name}: painted in {painted:.0?}, pictures read in {read:.0?}, {} MB on the card", d.ui.large().0 >> 20);
         d.ui.problems().iter().for_each(|p| println!("    {p}"));
+        if std::env::var_os("RECTS").is_some() {
+            for n in ["continue", "campaigns", "free", "ranked", "saves", "options", "online", "replays", "honours", "minds", "editor", "library", "extra", "credits", "quit", "news", "people"] {
+                println!("    {n}: {:?}", d.ui.rect(wusel_ui::node::id(n)));
+            }
+        }
         Ok(())
     }
 }
@@ -84,6 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 let crowd = CROWDS.iter().find(|c| c.0 == world);
                 let content = match crowd {
+                    Some(("long", here, houses)) => sample::party(*here, *houses, |n| format!("{}tta Wintersberger", name_of(n))),
                     Some((_, here, houses)) => sample::party(*here, *houses, name_of),
                     None if world == "menu" => sample::full(),
                     None => sample::room_world(),
@@ -101,7 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// So many people at this screen, so many other machines.
-const CROWDS: [(&str, usize, u32); 5] = [("four", 4, 0), ("seven", 7, 0), ("three-afar", 3, 1), ("nine-afar", 9, 3), ("all", 12, 30)];
+const CROWDS: [(&str, usize, u32); 6] = [("long", 2, 0), ("four", 4, 0), ("seven", 7, 0), ("three-afar", 3, 1), ("nine-afar", 9, 3), ("all", 12, 30)];
 
 fn name_of(n: usize) -> String {
     ["Anna", "Ben", "Clara", "David", "Emil", "Frieda", "Gustav", "Hannah", "Ida", "Jonas", "Klara", "Leo"].get(n % 12).copied().unwrap_or("Mia").into()
