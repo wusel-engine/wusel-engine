@@ -6,10 +6,10 @@
 use super::PlayerAi;
 use super::eco::{EXPAND_CODES, EcoAi, b, sq_amount};
 use super::steer::{begins, dial};
-use crate::entity::Id;
+use crate::entity::{Entity, Id, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
-use crate::ids::good;
+use crate::ids::{good, settler};
 use crate::production::mine_kind;
 
 /// Raw materials, as in `EXPAND_CODES`.
@@ -31,6 +31,13 @@ const FOOD_AT_MINE: u32 = 2;
 /// Fish in the count of what the buildings can make, for every mine whose people eat.
 const FISH_EACH: i32 = 42;
 const MOST_FISH: i32 = 160;
+/// Boards it shall be able to make at least, whatever its tribe builds with: with the fewer that
+/// some are content with they wait for them all the time.
+const BOARDS: i32 = 155;
+/// Ticks after which it wants to make ten more.
+const GROWS: u32 = 2000;
+/// With fewer carriers without work than this it wants another house for them.
+const IDLE: usize = 8;
 
 impl EcoAi {
     /// How much of a raw material lies in the own ground.
@@ -66,6 +73,30 @@ impl EcoAi {
         let left = self.in_ground(g, player, ROCKS) + pa.census.stock(good::STONE);
         let few = usize::from(left < 2 * enough) + usize::from(left < enough);
         few.max(usize::from(Self::working(pa, b::WEAPONSMITH) > 0))
+    }
+
+    /// What it shall be able to make of a good: `v` at first, and more and more as long as the
+    /// match goes on. The original's always stop at the same number.
+    pub(super) fn grown(pa: &PlayerAi, good_: u8, t: u32, v: i32) -> i32 {
+        let later = |from: u32, most: i32| ((t.saturating_sub(from) / GROWS).min(100) as i32 * 10).min(most);
+        let war = Self::working(pa, b::BARRACKS) > 0;
+        match good_ {
+            good::BOARD => v.max(BOARDS) + later(6000, 100),
+            good::STONE => v + later(6000, 60),
+            good::SWORD if war => v + later(10_000, 200),
+            good::GOLDBAR if war => v + later(16_000, 75),
+            _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
+            _ => v,
+        }
+    }
+
+    /// Goods lie about because nobody has time to carry them (whoever is about to leave a new
+    /// house counts, too).
+    pub(super) fn all_busy(g: &Game, player: u8, pa: &PlayerAi) -> bool {
+        let homes = pa.census.buildings.iter().filter(|x| matches!(x.btype, 40..=b::RES_BIG));
+        let coming: usize = homes.filter_map(|x| g.entities.building(x.id)).map(|h| usize::from(h.to_release)).sum();
+        let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle());
+        coming < IDLE && g.entities.iter().filter(|e| idle(e)).take(IDLE).count() + coming < IDLE
     }
 
     /// Food its mines want: how much more of one its buildings should be able to make.

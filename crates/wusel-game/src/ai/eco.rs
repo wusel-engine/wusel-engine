@@ -1146,8 +1146,8 @@ impl EcoAi {
             }
             _ => {}
         }
-        if t > 5000 && pa.sturdy(g) {
-            v = v.max(Self::food_for_mines(pa, good_));
+        if pa.sturdy(g) {
+            v = Self::grown(pa, good_, t, v);
         }
         match pa.dial(dial::WAR_GOODS) {
             Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,
@@ -1716,7 +1716,7 @@ impl EcoAi {
                 return true;
             }
         } else {
-            let few = pa.census.sites() < super::steer::most_sites(g, pa) || sturdy && Self::is_urgent(pa, s.btype);
+            let few = pa.census.sites() < super::steer::most_sites(g, pa) || sturdy && Self::is_urgent(g, player, pa, s.btype);
             // All parts of a chain are put down at once, and those whose turn has not come rest:
             // what they need themselves can be planned in the meantime. A sturdy computer player
             // has only a few sites and puts down what it can go on with.
@@ -1804,7 +1804,8 @@ impl EcoAi {
             || c.buildings
                 .iter()
                 .any(|x| !x.built && (40..=42).contains(&x.btype));
-        if carriers < need_c + missing.min(10) && !planning {
+        let busy = pa.sturdy(g) && Self::all_busy(g, player, pa);
+        if (busy || carriers < need_c + missing.min(10)) && !planning {
             let at = Self::mean_pos(pa, b::SAWMILL)
                 .or_else(|| Self::mean_pos(pa, b::SMALLTOWER))
                 .unwrap_or(pa.base);

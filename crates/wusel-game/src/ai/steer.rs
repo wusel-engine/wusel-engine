@@ -447,8 +447,12 @@ impl EcoAi {
     }
 
     /// It brings what all the other sites wait for: their number does not matter.
-    pub(super) fn is_urgent(pa: &PlayerAi, btype: u16) -> bool {
-        matches!(btype, b::STONECUTTER | b::STONEMINE) && pa.census.stock(good::STONE) < SCARCE && pa.census.count(btype) == 0
+    pub(super) fn is_urgent(g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> bool {
+        match btype {
+            b::STONECUTTER | b::STONEMINE => pa.census.stock(good::STONE) < SCARCE && pa.census.count(btype) == 0,
+            b::RES_MEDIUM | b::RES_BIG => Self::all_busy(g, player, pa),
+            _ => false,
+        }
     }
 
     /// All material of a site is there: whoever finishes it takes nothing from others, and its
