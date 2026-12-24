@@ -7,7 +7,7 @@
 //! guests. `LIVE=<file.png>` is shown behind the pages instead of a plain
 //! colour, `FOLK=viking` is who played last, `TWELVE=1` puts twelve people on
 //! the toolkit's pages, `PARTY=5,3` so many people and other machines on those
-//! of the menu.
+//! of the menu, `HOUR=21` is how late it is.
 
 #[path = "../../../wusel-ui/examples/pages/app.rs"]
 #[allow(dead_code)]
@@ -60,6 +60,7 @@ impl Studio {
     }
 
     fn take(&mut self, ui: &mut Ui, now: f64, name: &str, screen: Screen) -> Result<(), Box<dyn Error>> {
+        ui.hour = std::env::var("HOUR").ok().and_then(|h| h.parse().ok()).unwrap_or(12.0);
         // the large ones are read in another thread
         let start = Instant::now();
         ui.paint(now);
@@ -78,6 +79,7 @@ impl Studio {
         let start = Instant::now();
         ui.paint(now - 1.0);
         list.append(ui.paint(now).list);
+        list.hour = ui.hour;
         // as in the engine: the paint is there at once, whoever walks is on the way
         self.worn.alive(&mut list.clone(), now - 0.5, false);
         self.worn.alive(&mut list, now, false);

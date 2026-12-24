@@ -124,6 +124,9 @@ impl Stone {
             let out = picture.strip_prefix("stone:").and_then(|p| table.spots.get(if p == "stone" { "stone.a" } else { p })).map_or(0.0, |s| s.out);
             (l.edge, l.edge_scale, l.shadow) = (edge * table.scale + out, 1.0 / table.scale, out / table.scale);
         }
+        for l in theme.looks.iter_mut().filter(|l| !l.picture.is_empty() || !l.picture_focus.is_empty()) {
+            l.evening = Some(chisel::EVENING);
+        }
         let chisel = Chisel::new(folk, &table);
         Stone { folk, theme, looks: looks::Medals::new(), chisel, letters: advances(SMALL_CAPS), table }
     }

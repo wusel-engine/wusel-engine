@@ -11,9 +11,10 @@
 use crate::sheet::{Folk, Spot, Table, file_name, plate_name};
 use std::collections::HashMap;
 use wusel_ui::{
-    draw::{Cmd, Color, List, Pic, Shape, State, WHITE, faded},
+    draw::{Cmd, Color, List, Pic, Shape, State, WHITE, faded, mixed},
     geom::{Rect, Sides},
     node::id,
+    scene::dusk,
 };
 
 /// Pieces a page can ask for, and how much of their edges is not stretched,
@@ -271,6 +272,18 @@ impl Chisel {
                 // it is only there so that it is read
                 Cmd::Picture { pic, at, .. } if self.files.contains_key(pic) && at.w <= 4.0 * k => {}
                 c => self.plain(&mut out, c.clone()),
+            }
+        }
+        // (the plates have their evening from the theme)
+        let dusk = dusk(out.hour);
+        if dusk > 0.0 {
+            let sun = mixed(WHITE, EVENING, dusk);
+            for c in &mut out.cmds {
+                if let Cmd::Picture { pic, tint, .. } = c
+                    && self.files.contains_key(pic)
+                {
+                    *tint = std::array::from_fn(|i| (tint[i] as u32 * sun[i] as u32 / 255) as u8);
+                }
             }
         }
         *list = out;
@@ -555,6 +568,8 @@ fn written(rest: &[Cmd], list: &List, at: Rect) -> Option<(f32, f32)> {
     all
 }
 
+/// The light of the low sun on all stones.
+pub const EVENING: Color = [246, 208, 166, 255];
 /// The painted wall is a little darker than the marble in front of it.
 const PLASTER: Color = [226, 218, 214, 255];
 /// The widest a building gets, in units.
@@ -726,6 +741,64 @@ mod tests {
             assert!(whole.windows(2).all(|w| w[0].1 == w[1].0), "{whole:?}");
             assert!(all.iter().all(|c| c.of.0 >= -0.001 && c.of.1 <= 1.001), "{all:?}");
         }
+    }
+
+    #[test]
+    fn the_largest_free_part_of_a_wall() {
+        let wall = Rect::new(100.0, 200.0, 1700.0, 700.0);
+        let of = (340.0, 294.0);
+        assert_eq!(largest(wall, &[], of), Some(wall));
+        // a list over the left half: the right one stays
+        assert_eq!(largest(wall, &[Rect::new(100.0, 200.0, 900.0, 700.0)], of), Some(Rect::new(1000.0, 200.0, 800.0, 700.0)));
+        // a card above everything, buttons at the lower right
+        let all = [Rect::new(100.0, 200.0, 1700.0, 260.0), Rect::new(1300.0, 700.0, 500.0, 200.0)];
+        let free = largest(wall, &all, of).unwrap();
+        assert_eq!(free, Rect::new(100.0, 460.0, 1200.0, 440.0));
+        assert!(all.iter().all(|r| !r.overlaps(&free, 0.5)));
+        // nothing
+        assert_eq!(largest(wall, &[wall], of), None);
+    }
+
+    /// An open list and what a page has over it do not push the reliefs away, and what has
+    /// been scrolled out of its window does not, either.
+    #[test]
+    fn only_what_stays_covers_the_wall() {
+        let r = |x: f32, y: f32| Rect::new(x, y, 100.0, 50.0);
+        let window = Rect::new(0.0, 0.0, 400.0, 200.0);
+        let page = [
+            plate("stone:cool", Rect::new(0.0, 0.0, 900.0, 900.0)),
+            plate("stone:panel", r(10.0, 10.0)),
+            Cmd::Push(State { clip: Some(window), ..State::default() }),
+            Cmd::Push(State { dy: -100.0, ..State::default() }),
+            plate("stone:stone.2", r(20.0, 120.0)),
+            plate("stone:stone.2", r(20.0, 20.0)),
+            plate("stone:stone.2", r(20.0, 275.0)),
+            Cmd::Pop,
+            Cmd::Pop,
+            plate("stone:bubble", r(500.0, 500.0)),
+            plate("stone:leaf", r(600.0, 600.0)),
+            plate("stone:main", r(610.0, 610.0)),
+        ];
+        let c = Chisel::new(&FOLKS[0], &Table::read(&FOLKS[0]));
+        assert_eq!(covered(&page, &c.solid), [r(10.0, 10.0), r(20.0, 20.0), Rect::new(20.0, 175.0, 100.0, 25.0)]);
+    }
+
+    #[test]
+    fn the_help_has_a_plate_as_wide_as_its_words() {
+        let c = Chisel::new(&FOLKS[0], &Table::read(&FOLKS[0]));
+        let at = Rect::new(400.0, 900.0, 1100.0, 90.0);
+        let made = |sign: Option<Rect>| {
+            let mut l = List::default();
+            l.cmds.extend([plate("stone:cool", Rect::new(0.0, 0.0, 1920.0, 1080.0)), plate("stone:bubble", at)]);
+            l.cmds.extend(sign.map(|at| plate("stone:key", at)));
+            c.pass(&mut l, 0.0, false);
+            let bubble = id("stone:bubble");
+            let all = l.cmds.iter().filter_map(|c| if let Cmd::Picture { pic, at, .. } = c { (*pic == bubble).then_some((at.x, at.right())) } else { None });
+            all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        assert_eq!(made(None), None);
+        let (from, to) = made(Some(Rect::new(1300.0, 920.0, 40.0, 40.0))).unwrap();
+        assert!(from > 1200.0 && from < 1290.0 && to > 1350.0 && to < 1400.0, "{from} {to}");
     }
 
     /// Each mark on a page becomes a piece of its file as soon as that is read.
