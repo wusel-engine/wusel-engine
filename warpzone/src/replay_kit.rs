@@ -22,7 +22,6 @@ use warpzone_kit::replay::{
 use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
 use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
 use wusel_engine::session::Session;
-use wusel_game::game::MS_PER_TICK;
 use wusel_match::{Match, Order, Rulebook};
 use wusel_net::msg;
 use wusel_net::show::{Film, Shelf};
@@ -195,10 +194,10 @@ impl Store for KitStore {
                 let r = ReplayReader::open(&path).ok()?;
                 let h = r.header();
                 let players = h.participants.iter().filter_map(|p| p.name.clone()).collect();
-                let seconds = r.duration_ticks() * MS_PER_TICK as u64 / 1000;
                 let rules = crate::release::rules_of(&h.game_version, &h.build);
+                let seconds = wusel_engine::replay::seconds(r.duration_ticks(), &rules);
                 let needs = (!wusel_engine::replay::is_ours(&h.game_version, &rules)).then(|| h.game_version.clone());
-                let parent = h.parent.as_ref().map(|p| (began(&p.replay), p.tick * MS_PER_TICK as u64 / 1000));
+                let parent = h.parent.as_ref().map(|p| (began(&p.replay), wusel_engine::replay::seconds(p.tick, &rules)));
                 (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs, parent })
             })
             .collect()

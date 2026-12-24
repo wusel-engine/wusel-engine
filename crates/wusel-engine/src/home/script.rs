@@ -20,6 +20,7 @@
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
+//! | `until replay` | the list of replays has been read |
 //! | `look <x> <y> <zoom>` | on the land: at which part of it, from 0 to 1; the zoom 1 shows all of it |
 //! | `memory` | how much there is of it, and what for |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages or in a frame on this one |
@@ -163,6 +164,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let end = Instant::now() + Duration::from_secs_f32(rest.parse()?);
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
+            // (the lists of files are read beside the menu)
+            "until" if rest == "replay" => frames(&mut h, size, &mut begun, |h| !h.menu.world.replays.is_empty())?,
             "until" if rest == "land" => frames(&mut h, size, &mut begun, Home::is_choosing)?,
             "until" => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
             "door" => {
