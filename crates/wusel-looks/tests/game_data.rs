@@ -22,6 +22,9 @@ fn open(landscape: Landscape, tribe: Tribe) -> Option<S4Look> {
     Some(S4Look::open(&root, landscape, Some(tribe)).expect("the installation can be read"))
 }
 
+/// Empty in the game's own files: the offering in the Trojans' small temple is not there yet when it begins to rise.
+const EMPTY: PictureId = PictureId(14 << 32 | 733);
+
 /// Asks the look and checks that every picture it names exists.
 struct Check {
     look: S4Look,
@@ -40,7 +43,7 @@ impl Check {
         for p in &out.list {
             assert!(p.scale > 0.0 && p.scale <= 1.0 && p.at.iter().all(|v| v.abs() < 200.0), "{what}: {p:?}");
             // Not every thing has a shadow.
-            if self.seen.insert(p.picture) && !p.shadow {
+            if self.seen.insert(p.picture) && !p.shadow && p.picture != EMPTY {
                 let image = self.look.image(p.picture);
                 let image = image.unwrap_or_else(|| panic!("{what}: {:?} has no picture", p.picture));
                 assert_eq!(image.rgba.len() as u32, image.width * image.height * 4);
