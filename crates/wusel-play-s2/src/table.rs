@@ -293,6 +293,7 @@ impl Table {
                 self.input.player_mut(i).bindings = bindings;
             }
             place.ui.options = new.ui;
+            place.ui.key_help = new.key_help.clone();
             place.ui.border = new.border;
             if old.free_zoom && !new.free_zoom {
                 let land = &self.shared.viewers[place.viewer].eyes.scene.land;

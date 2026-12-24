@@ -8,7 +8,7 @@ use super::{Home, hotkeys};
 use crate::{options, tr};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use wusel_input::action::{Action, ActionInfo, Actions, Context};
 use wusel_input::alike::{self, Layout};
 use wusel_input::bindings::{Bindings, Clash, Heard, Listener, Slot, overlaps};
@@ -159,6 +159,25 @@ impl Set {
         new.len()
     }
 
+    /// All keys of Settlers II in words, if they are not those of the original.
+    fn in_words(&self) -> Option<String> {
+        let original = wusel_play_s2::keys::Keys::default().bindings(PadStyle::Mouse, false, false);
+        let keys = |b: &Bindings, i: &ActionInfo| {
+            b.chords(i.context, i.action).iter().copied().filter(|c| Slot::of(c) == Slot::KeysAndMouse).collect::<Vec<_>>()
+        };
+        if self.lines.iter().all(|i| keys(&self.bindings, i) == keys(&original, i)) {
+            return None;
+        }
+        let mut text = String::new();
+        for i in &self.lines {
+            let all: Vec<String> = keys(&self.bindings, i).iter().map(|c| c.label(&Labels::default(), PadKind::default())).collect();
+            if !all.is_empty() {
+                text += &format!("{}: {}\n", name(i, &Titles::new()), all.join(", "));
+            }
+        }
+        Some(text)
+    }
+
     /// The game in short, the same in every language.
     fn game(&self) -> &'static str {
         match self.tag {
@@ -276,6 +295,20 @@ pub(super) fn labels() -> Vec<(&'static str, String)> {
     let all = labels_of(&Set::of_games(&read(), options::keys(), if here.is_empty() { &GAMES } else { &here }));
     *known = Some((now, all.clone()));
     all
+}
+
+/// The keys of Settlers I and II for the game's own help window, one to a line; nothing as long
+/// as they are those of the original, which has a text for them.
+pub fn help_of_s2() -> Option<Arc<str>> {
+    static KNOWN: Mutex<Option<(u32, Option<Arc<str>>)>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let now = options::version();
+    if let Some((_, text)) = known.as_ref().filter(|k| k.0 == now) {
+        return text.clone();
+    }
+    let text = Set::s2(&read(), options::keys()).in_words().map(Arc::from);
+    *known = Some((now, text.clone()));
+    text
 }
 
 fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
@@ -673,6 +706,19 @@ mod tests {
         assert_eq!((now("match.s4_place_vinyard"), now("match.s4_place_beekeeperhut")), ("','".into(), "','".into()));
         // the other games have what they had
         assert_eq!(k.sets[0].label("match.pause").as_deref(), Some("P"));
+    }
+
+    /// The help window of Settlers II has the original's text as long as it is true.
+    #[test]
+    fn help_for_the_keyboard() {
+        let help = |changes: &str, layout| {
+            let keys = wusel_play_s2::keys::Keys::new(layout, Controls::parse(changes));
+            let b = keys.bindings(PadStyle::Strategy, false, false);
+            Set::new("s2", "keys-s2", keys.actions.clone(), b, |i| i.context == Context::Match && keys.has(i.action)).in_words()
+        };
+        assert_eq!(help("", Layout::default()), None);
+        assert!(help("s2.keys.match.pause = KeyV", Layout::default()).unwrap().lines().any(|l| l.ends_with(": V")));
+        assert!(help("", SAME).unwrap().lines().any(|l| l.ends_with(": M")));
     }
 
     #[test]

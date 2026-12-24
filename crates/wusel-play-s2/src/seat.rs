@@ -144,6 +144,7 @@ impl Place {
         let start = first.map_or((size.w / 2, size.h / 2), |p| (p.x, p.y));
         let mut ui = Ui::new(shared.look.clone(), shared.options.ui, 640, 480, Screen::Desk);
         ui.border = shared.options.border;
+        ui.key_help = shared.options.key_help.clone();
         Self {
             seat,
             viewer,
