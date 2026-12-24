@@ -13,6 +13,7 @@ use crate::grid::{Pos, Spiral};
 use crate::ids::{good, settler};
 use crate::production::mine_kind;
 
+const FOODS: [u8; 3] = [good::FISH, good::MEAT, good::BREAD];
 /// Raw materials, as in `EXPAND_CODES`.
 const COAL: i32 = 16;
 const IRON: i32 = 32;
@@ -55,6 +56,10 @@ const DUG: usize = 64;
 const REACHES: i32 = 4;
 /// Cells in which another mine is looked for that digs there, too.
 const MINES_NEAR: usize = 217;
+/// What does not limit how much of a good can be made.
+const PLENTY: i32 = 1000;
+/// So much of what a workshop works with lies about when it cannot keep up.
+const LIES_ABOUT: u32 = 4;
 /// When it is short of stones after so many ticks it digs for them (in two places).
 const DIGS: [u32; 2] = [7000, 20_000];
 
@@ -154,16 +159,37 @@ impl EcoAi {
     /// they have found lately.
     pub(super) fn makes(g: &Game, pa: &PlayerAi, btype: u16) -> i32 {
         let usual = prod(btype).map_or(0, |p| p.cap);
+        if Self::has_no_work(pa, btype) {
+            return PLENTY;
+        }
         if mine_kind(btype).is_none() || !pa.sturdy(g) || !Self::digs_like_people(pa) {
             return usual;
         }
-        // (with nothing to eat another one is of no use)
-        let foods = [good::FISH, good::MEAT, good::BREAD];
-        if Self::working(pa, btype) > 0 && foods.iter().all(|f| pa.census.stock(*f) == 0) {
-            return usual;
+        if Self::is_starving(g, pa, btype) {
+            return PLENTY;
         }
         let (sum, n) = Self::mines(pa, btype).fold((0, 0), |(sum, n), id| (sum + Self::finds(g, id).unwrap_or(USUALLY_FOUND), n + 1));
         usual * (if n > 0 { sum / n } else { USUALLY_FOUND }).max(10) / 100
+    }
+
+    /// What there is of a kind of workshop does not even have enough to work with: another one
+    /// would only cost stones, and fill its shelves with what the first one lacks.
+    pub(super) fn has_no_work(pa: &PlayerAi, btype: u16) -> bool {
+        let workshop = matches!(btype, b::SAWMILL | b::MILL | b::BAKERY | b::SMELTIRON | b::SMELTGOLD | b::TOOLSMITH | b::WEAPONSMITH);
+        let lacks = |k: &u8| !matches!(*k, 0 | good::WATER) && pa.census.stock(*k) < LIES_ABOUT;
+        workshop && pa.steer.is_some() && Self::digs_like_people(pa) && pa.census.count(btype) > 0 && prod(btype).is_some_and(|p| p.inputs.iter().any(lacks))
+    }
+
+    /// The people in its mines of a kind have nothing to eat: another one is of no use.
+    pub(super) fn is_starving(g: &Game, pa: &PlayerAi, btype: u16) -> bool {
+        if mine_kind(btype).is_none() || !Self::digs_like_people(pa) || Self::working(pa, btype) == 0 || FOODS.iter().any(|f| pa.census.stock(*f) > 0) {
+            return false;
+        }
+        let food = |id: Id| -> u32 {
+            let piles = g.entities.building(id).map_or(&[][..], |m| &m.piles);
+            piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| FOODS.contains(&p.good)).map(|p| u32::from(p.amount)).sum()
+        };
+        Self::mines(pa, btype).all(|id| food(id) < 2)
     }
 
     fn mines(pa: &PlayerAi, btype: u16) -> impl Iterator<Item = Id> {
@@ -240,12 +266,16 @@ impl EcoAi {
     /// nothing else. This is settled before the first mine stands, or whoever carries takes the
     /// few provisions of the start wherever somebody asks for them.
     pub(super) fn feed_mines(g: &mut Game, player: u8, pa: &PlayerAi) {
+        let digs_for_stones = Self::digs_like_people(pa) && pa.census.stock(good::STONE) < SCARCE && Self::working(pa, b::STONEMINE) > 0;
         for mine in [b::COALMINE, b::IRONMINE, b::STONEMINE, b::GOLDMINE, b::SULFURMINE] {
             let Some((_, foods)) = mine_kind(mine) else { continue };
+            // (without stones there will be no farm and no mine more)
+            let first = mine == b::STONEMINE && digs_for_stones;
             let hungry = pa.census.stock(foods[0]) == 0;
             for (i, food) in foods.into_iter().enumerate() {
                 let weight = match pa.census.stock(food) {
-                    _ if i == 0 => 100,
+                    _ if i == 0 || first => 100,
+                    _ if digs_for_stones && hungry => 20,
                     n if hungry && (food == good::FISH || n >= SPARE_FOOD) => 50,
                     _ => 0,
                 };
