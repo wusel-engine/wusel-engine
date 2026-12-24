@@ -198,14 +198,13 @@ fn the_settings() {
     desk.click(at);
     assert_eq!(asked(&mut desk), 1);
 
-    // the choice of a controller comes by there, too
+    // the choice of a controller comes by there, too (its window is wide: all in one row)
     desk.plug(1);
-    let reached = (0..25).any(|n| {
+    let reached = (0..16).any(|n| {
         (0..4).for_each(|_| desk.press(1, PadButton::East));
         desk.press(1, PadButton::North);
         desk.wait(0.1);
-        (0..n / 5).for_each(|_| desk.press(1, PadButton::Down));
-        (0..n % 5).for_each(|_| desk.press(1, PadButton::Right));
+        (0..n).for_each(|_| desk.press(1, PadButton::Right));
         desk.press(1, PadButton::South);
         desk.wait(0.1);
         asked(&mut desk) == 1
