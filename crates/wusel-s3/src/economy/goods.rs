@@ -65,8 +65,10 @@ pub struct Request {
     pub stock: Option<u8>,
     /// The partition in whose queue it waits.
     pub(super) home: Option<PartitionId>,
-    /// Since when it waits for a good, 0: it does not (only in the balanced order of transports).
+    /// Since when it waits for the next good, 0: it does not (only in the balanced order of
+    /// transports); and since when for the first one.
     pub(super) since: u32,
+    pub(super) asked: u32,
 }
 
 impl Request {
@@ -295,6 +297,7 @@ impl World<'_> {
             stock,
             home: Some(home),
             since: 0,
+            asked: 0,
         });
         if let Some(partition) = e.partitions.get_mut(home) {
             let list = partition.requests[good.slot()].list(priority, kind);

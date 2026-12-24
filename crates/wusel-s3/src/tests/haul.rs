@@ -247,7 +247,7 @@ fn haul_bench() {
     let (order, villages, carriers, minutes) = (number("ORDER", 0), number("VILLAGES", 1), number("CARRIERS", 40), number("MINUTES", 60) as u32);
     let people_kind = People::ALL[number("PEOPLE", 0) as usize];
     let mut t = town(order as u8, people_kind, villages, carriers);
-    let mut out = format!("s3 order={order} people={people_kind:?} villages={villages} carriers={carriers} seed={}", number("SEED", 1));
+    let mut out = format!("s3 order={order} people={people_kind:?} villages={villages} carriers={carriers} seed={} haul={}", number("SEED", 1), std::env::var("WUSEL_HAUL").ok().filter(|h| !h.is_empty()).unwrap_or_else(|| "-".into()).replace(',', ";"));
     let marks: Vec<usize> = [1, 10, 25, 50].iter().map(|n| n * villages as usize).chain([1]).collect();
     let mut when: BTreeMap<usize, u32> = BTreeMap::new();
     let mut under_way: BTreeMap<u32, (Key, Key)> = BTreeMap::new();

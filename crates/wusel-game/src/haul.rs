@@ -18,6 +18,10 @@ pub(crate) type Waits = BTreeMap<(Id, u8), (u32, u32)>;
 
 /// Whoever has not asked for so long does not wait any more (a pile asks every 31 ticks).
 const FORGOTTEN: u32 = 48;
+#[allow(non_snake_case)]
+fn CAP() -> u32 {
+    wusel_haul::tune("cap", 600)
+}
 /// So long nobody is sent where there was no way.
 const PAUSE: u32 = 30 * TICKS_PER_SECOND;
 
@@ -43,6 +47,11 @@ struct Pass<'a> {
 }
 
 impl Town for Pass<'_> {
+    fn need(&self, job: usize) -> u32 {
+        let (b, g) = (self.whose[job], self.jobs[job].good);
+        self.g.input_pile(b, g).and_then(|p| self.g.need_at(b, p, g)).map_or(1, |n| n.0)
+    }
+
     fn share(&mut self, good: u8, kinds: &[u16]) -> Share {
         self.g.share_of(self.owner, good, kinds)
     }
@@ -142,17 +151,25 @@ impl Game {
             if left_alone(waits, b, g, self.tick) {
                 continue;
             }
-            let wait = waits.entry((b, if x.site.is_some() { 0 } else { g })).or_insert((self.tick, self.tick));
-            wait.1 = self.tick;
-            let waited = (self.tick - wait.0) / TICKS_PER_SECOND;
-            jobs.push(Job { good: g, count, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited });
+            let mut wait = |good| {
+                let wait = waits.entry((b, good)).or_insert((self.tick, self.tick));
+                wait.1 = self.tick;
+                (self.tick - wait.0) / TICKS_PER_SECOND
+            };
+            let mut waited = wait(g);
+            let site = x.site.is_some().then_some(b);
+            if site.is_some() {
+                waited = waited.max(wait(0).min(CAP()));
+            }
+            let count = if wusel_haul::tune("whole", 1) > 0 { count } else { 1 };
+            jobs.push(Job { good: g, count, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited, site });
             whose.push(b);
         }
         for &k in &region.full {
             let source = &region.piles[k].0;
             let need = store_need(if source.fresh { source.left } else { 0 });
             let weight = weights[usize::from(source.good)].max(16);
-            jobs.push(Job { good: source.good, count: 1, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0 });
+            jobs.push(Job { good: source.good, count: 1, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0, site: None });
             whose.push(0);
         }
         if jobs.is_empty() || region.carriers.is_empty() {

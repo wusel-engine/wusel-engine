@@ -30,10 +30,15 @@ struct Pass<'a, 'w> {
     whose: Vec<Option<Key>>,
     jobs: &'a [Job],
     offers: &'a [Key],
+    digs: &'a BTreeMap<BuildingId, u32>,
     bearers: &'a mut Vec<Option<MovableId>>,
 }
 
 impl Town for Pass<'_, '_> {
+    fn need(&self, job: usize) -> u32 {
+        self.whose[job].and_then(|r| self.w.s.economy.requests.get(r)).map_or(1, |r| self.w.need_of(r, self.digs))
+    }
+
     fn share(&mut self, good: u8, kinds: &[u16]) -> Share {
         let good = Good::droppable()[usize::from(good)];
         let Some(shares) = self.w.s.economy.partitions.get(self.home).and_then(|p| p.settings.distribution(good)) else { return Share::Anyone };
@@ -50,8 +55,7 @@ impl Town for Pass<'_, '_> {
         let Some(request) = request.filter(|&r| self.w.s.economy.requests.get(r).is_some_and(|r| self.w.takes_more(r))) else { return false };
         let Some(id) = self.bearers[trip.carrier].take() else { return false };
         let now = self.w.s.now;
-        // (a site waits until it has got everything)
-        if let Some(r) = self.w.s.economy.requests.get_mut(request).filter(|r| r.missing.is_none()) {
+        if let Some(r) = self.w.s.economy.requests.get_mut(request) {
             r.since = now;
         }
         bearer::carry(self.w, id, offer, request);
@@ -95,23 +99,26 @@ impl World<'_> {
                 }
                 let count = (self.room(r) - i32::from(r.coming)).min(self.still_needed(r));
                 if count <= 0 {
-                    if r.missing.is_none() {
-                        full.push(key);
-                    }
+                    full.push(key);
                     continue;
                 }
                 waiting.push(key);
-                let waited = if r.since == 0 { 0 } else { (self.s.now - r.since) / 1000 };
+                let ago = |since: u32| if since == 0 { 0 } else { (self.s.now - since) / 1000 };
+                let mut waited = ago(r.since);
+                let site = r.missing.is_some().then_some(r.building.0);
+                if site.is_some() {
+                    waited = waited.max(ago(r.asked).min(wusel_haul::tune("cap", 600)));
+                }
                 // (a workshop asks for one after the other, a site for all it lacks)
-                let count = if r.missing.is_some() { count as u32 } else { 1 };
-                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(r, &digs), waited });
+                let count = if r.missing.is_some() && wusel_haul::tune("whole", 1) > 0 { count as u32 } else { 1 };
+                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(r, &digs), waited, site });
                 whose.push(Some(key));
             }
             // what nobody wants goes to a stock
             if jobs.len() == before && self.nearest_stock(home, *good, Pos::default()).is_some() {
                 for (k, s) in sources.iter().enumerate().skip(from).filter(|(_, s)| !s.stored) {
                     let (from, need) = (Some(k as u32), store_need(s.left));
-                    jobs.push(Job { good: s.good, count: 1, kind: NO_KIND, to: s.at, from, not_stored: true, weight: weight.max(16), need, waited: 0 });
+                    jobs.push(Job { good: s.good, count: 1, kind: NO_KIND, to: s.at, from, not_stored: true, weight: weight.max(16), need, waited: 0, site: None });
                     whose.push(None);
                 }
             }
@@ -120,6 +127,9 @@ impl World<'_> {
             for key in keys {
                 if let Some(r) = self.s.economy.requests.get_mut(key).filter(|r| since == 0 || r.since == 0) {
                     r.since = since;
+                    if r.asked == 0 {
+                        r.asked = since;
+                    }
                 }
             }
         }
@@ -136,7 +146,7 @@ impl World<'_> {
                 carriers.push(place(m.pos));
             }
         }
-        wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { w: self, home, whose, jobs: &jobs, offers: &offers, bearers: &mut bearers });
+        wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { w: self, home, whose, jobs: &jobs, offers: &offers, digs: &digs, bearers: &mut bearers });
         // those who were not needed wait on, before anybody who has just come
         if let Some(partition) = self.s.economy.partitions.get_mut(home) {
             let new = std::mem::take(&mut partition.bearers);
