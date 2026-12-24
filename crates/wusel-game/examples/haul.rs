@@ -108,6 +108,8 @@ impl Town {
         g.sched = Default::default();
         g.mil = Default::default();
         g.animals = Default::default();
+        // (nobody loses for having no tower)
+        g.tweaks.towers_decide_later = true;
         let edge = |w: &wusel_game::world::World, i: usize, n: i32| w.near_edge(w.pos(i), n);
         for i in 0..g.world.cells() {
             let w = &mut g.world;

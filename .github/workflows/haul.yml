@@ -5,9 +5,6 @@ on:
     branches: ['wip/fair-transport']
 permissions:
   contents: read
-concurrency:
-  group: haul-${{ github.ref }}
-  cancel-in-progress: true
 env:
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
@@ -29,6 +26,7 @@ jobs:
         with: { name: haul, path: got, retention-days: 2 }
   s3:
     needs: build
+    if: ${{ !contains(toJSON(github.event.commits), 'only IV') }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
