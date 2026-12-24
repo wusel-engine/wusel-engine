@@ -425,11 +425,7 @@ impl Game {
             self.world.flags[i] |= flag::DIG;
         }
         for c in cells(&info, &info.footprint, at) {
-            let i = self.world.idx(c);
-            if ground::grass_family(self.world.ground[i]) {
-                self.world.ground[i] = ground::DUSTY_PATH;
-                self.world.ground_changed(i);
-            }
+            self.world.bare_earth(c);
         }
         self.plant_stakes(&info, at);
         // material piles next to the flag: boards F+(1,0), stone F+(−1,0), gold F
