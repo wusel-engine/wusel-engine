@@ -48,6 +48,10 @@ impl SpriteCache {
 
     /// Before the first view of a frame is drawn (`crate::hd::Hd::update`).
     pub fn begin_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
+        // (settlers in the colours of many players need more and more room)
+        if let Some(gone) = self.atlas.make_room() {
+            self.map.retain(|_, s| s.page != gone);
+        }
         if let (Some(hd), Some(store)) = (&mut self.hd, self.atlas.fine()) {
             hd.update(store, device, queue, scale);
         }
@@ -126,14 +130,12 @@ impl SpriteCache {
                 p[3] = shadow;
             }
         }
-        let mut s = self.atlas.add(
-            device,
-            queue,
-            img.width,
-            img.height,
-            &rgba,
-            [-img.left as f32 * scale, -img.top as f32 * scale],
-        );
+        let offset = [-img.left as f32 * scale, -img.top as f32 * scale];
+        let mut s = if is_player_colored(gfx.number) {
+            self.atlas.add_loose(device, queue, (img.width, img.height), &rgba, offset)
+        } else {
+            self.atlas.add(device, queue, img.width, img.height, &rgba, offset)
+        };
         s.size = [img.width as f32 * scale, img.height as f32 * scale];
         self.map.insert(key, s);
         Some(s)
