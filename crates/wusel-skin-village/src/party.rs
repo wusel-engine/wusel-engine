@@ -271,9 +271,11 @@ pub struct Table {
     /// The middle of the first stool, from one to the next.
     first: f32,
     step: f32,
+    /// Where the table begins, for the first stool.
+    least: f32,
 }
 
-pub const TABLE: Table = Table { top: 880.0, first: 454.0, step: 124.3 };
+pub const TABLE: Table = Table { top: 880.0, first: 454.0, step: 124.3, least: 424.0 };
 
 /// Everybody at this screen (place and colour) at the table of the inn, which
 /// is drawn `k` as large as its picture: whoever is there sits with their back
@@ -281,14 +283,22 @@ pub const TABLE: Table = Table { top: 880.0, first: 454.0, step: 124.3 };
 pub fn table(here: &[(usize, Color)], room: &Room, k: f32) -> Node {
     let (w, h) = (SEATED.0 * k, SEATED.1 * k);
     let mut g = Ground { w: room.w, h: room.h, kids: Vec::new() };
+    // the picture begins at the edge of the screen, the page inside of it; a
+    // window of 16:10 does not show all of the table: they move together
+    let (left, top) = (room.screen.x, room.screen.y);
+    let end = (TABLE.first + 11.0 * TABLE.step).min((room.w - left) / k - SEATED.0 / 2.0);
+    let first = TABLE.first.min(end - 11.0 * TABLE.step).max(TABLE.least);
+    let step = (end - first) / 11.0;
     for s in 0..12 {
-        let x = (TABLE.first + s as f32 * TABLE.step) * k;
+        let x = left + (first + s as f32 * step) * k;
         let who = here.iter().find(|p| p.0 == s);
         let name = who.map_or("stool".to_string(), |p| format!("back{}", nearest(p.1)));
-        g.put(picture(&*format!("village.{name}"), w, h), x - w / 2.0, (TABLE.top - SEATED_OVER) * k, w, h);
+        // down to the edge of the screen, also where a page ends before it
+        let back = picture(&*format!("village.{name}"), w, h).width(Len::Units(w)).height(Len::Units(h));
+        g.kids.push(back.hangs((0.0, 0.0), (0.0, 0.0), (x - w / 2.0, top + (TABLE.top - SEATED_OVER) * k)));
         if let Some((_, c)) = who {
             // the same as before their name on the board
-            g.put(disc(*c, s + 1), x - 21.0, (TABLE.top + SEATED_BACK) * k - 21.0, 42.0, 42.0);
+            g.put(disc(*c, s + 1), x - 21.0, top + (TABLE.top + SEATED_BACK) * k - 21.0, 42.0, 42.0);
         }
     }
     stack(g.kids).fill()

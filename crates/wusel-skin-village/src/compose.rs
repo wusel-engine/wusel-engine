@@ -79,7 +79,7 @@ impl Stand {
 /// How large the picture of a room is drawn: from the upper left corner on it
 /// covers all of the window.
 fn scale(room: &Room) -> f32 {
-    (room.w / 2400.0).max(room.h / 1080.0)
+    (room.screen.w / 2400.0).max(room.screen.h / 1080.0)
 }
 
 /// The boards in the room, and what hangs from the beam in front of them.
@@ -129,7 +129,7 @@ impl<'a> Maker<'a> {
         let mut stand = Stand::of(room);
         if &*page.kind == "people" && stand.rack {
             // whoever is here is seen at the table below
-            let end = (crate::party::TABLE.top * scale(room) - 14.0).min(room.h - stand.bottom);
+            let end = (room.screen.y + crate::party::TABLE.top * scale(room) - 14.0).min(room.h - stand.bottom);
             (stand.h, stand.bottom) = (end - stand.top, room.h - end);
             stand.low = stand.low.min(stand.h);
         }
