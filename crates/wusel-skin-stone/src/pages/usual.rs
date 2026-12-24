@@ -6,6 +6,25 @@
 
 use super::*;
 
+/// The first sentence of a text: what an option does. What follows are
+/// details.
+fn in_short(help: &str) -> &str {
+    let mut from = 0;
+    while let Some(n) = help[from..].find(['.', '。', '!', '?', '！', '？']) {
+        let end = from + n;
+        let sign = help[end..].chars().next().map_or(1, char::len_utf8);
+        from = end + sign;
+        // (no sentence ends after "z. B." or "2.5")
+        let word = help[..end].rsplit([' ', '(']).next().map_or(0, |w| w.chars().count());
+        let mut next = help[from..].chars();
+        let begins = sign > 1 || next.next() == Some(' ') && next.next().is_some_and(|c| !c.is_lowercase());
+        if begins && word > 2 {
+            return &help[..from];
+        }
+    }
+    help
+}
+
 /// The id of a button that opens this slot of the page as a sheet, `*`: all
 /// that is not in the middle.
 fn behind(slot: &str) -> Id {
@@ -245,10 +264,12 @@ impl Build<'_> {
         let told = self.told(all);
         let line = |e: &Entry| {
             let mut n = skin::entry(e);
-            if told {
+            if let Some(more) = told {
+                n = n.pad(0.0, more - 2.0);
                 let name = n.kids.remove(0);
-                n.kids.insert(0, column(vec![name, note(&e.help).lines(6)]).gap(0.0).wide());
-                return n.help("");
+                n.kids.insert(0, column(vec![name, note(in_short(&e.help)).tone(Tone::Ink).lines(2)]).gap(1.0).wide());
+                // the plinth has the rest of it
+                return if in_short(&e.help) == &*e.help { n.help("") } else { n };
             }
             n
         };
@@ -392,7 +413,7 @@ impl Build<'_> {
             // nothing beside the middle: a row below it
             let mut room = self.inner() - act.map_or(0.0, |p| self.row_w(p)) - if self.explains() { 620.0 } else { 0.0 };
             for p in rest.take(|p| matches!(&p.body, Body::Items(l) if only_buttons(l))) {
-                let w = self.row_w(p);
+                let w = if let Body::Items(l) = &p.body { l.items.iter().map(|i| self.stands_w(i) + 10.0).sum() } else { 0.0 };
                 if !low && w < room
                     && let Body::Items(l) = &p.body
                 {
@@ -643,16 +664,20 @@ impl Build<'_> {
     }
 
     /// Whether so few options are there that each can say below its name what
-    /// it does.
-    fn told(&self, all: &[Entry]) -> bool {
+    /// it does; then: how many units each may have more above and below.
+    fn told(&self, all: &[Entry]) -> Option<f32> {
         // (elsewhere there is more on the page than the options)
         if &*self.page.kind != "options" || self.low() || self.small() || !self.explains() {
-            return false;
+            return None;
         }
         // without the tabs beside them and what is set
         let w = self.inner() - 860.0;
-        let high = |e: &Entry| 58.0 + self.lines_of(&e.help, 27.0, w) as f32 * 32.0;
-        w > 480.0 && all.iter().all(|e| !e.help.is_empty() && !matches!(e.value, Value::Head | Value::Keys { .. })) && all.iter().map(high).sum::<f32>() < self.h * 0.5
+        let high = |e: &Entry| 50.0 + self.lines_of(in_short(&e.help), 27.0, w).min(2) as f32 * 33.0;
+        if w < 480.0 || all.iter().any(|e| e.help.is_empty() || matches!(e.value, Value::Head | Value::Keys { .. })) {
+            return None;
+        }
+        let spare = self.body_h(0.0) - 46.0 - all.iter().map(high).sum::<f32>();
+        (spare >= 0.0).then(|| (spare / 2.0 / all.len() as f32).min(12.0))
     }
 
     /// Something large.
@@ -671,7 +696,7 @@ impl Build<'_> {
             }
             Body::Options(o) => {
                 let mut n = self.whole_entries(slot, o);
-                if self.told(o) || self.short(b) {
+                if self.told(o).is_some_and(|more| more > 11.0) || self.short(b) {
                     n.kids.iter_mut().for_each(|k| k.h = Len::Fit);
                 }
                 n
