@@ -127,6 +127,8 @@ pub struct Desk {
     pub sounds: Vec<Heard>,
     /// Everything else.
     pub outs: Vec<Out>,
+    /// The milliseconds of [`Desk::milliseconds`] in which this program was at work, not others.
+    pub worked: f32,
     pictures: u32,
 }
 
@@ -163,7 +165,7 @@ impl Desk {
         let seats = seats.iter().enumerate().map(seat).collect();
         let table = Table::new(&gpu, FORMAT, &files, &state, beside, seats, options).unwrap();
         let (notes, orders, sounds, outs) = Default::default();
-        let mut desk = Self { gpu, state, table, size, notes, orders, sounds, outs, pictures: 0 };
+        let mut desk = Self { gpu, state, table, size, notes, orders, sounds, outs, worked: 0.0, pictures: 0 };
         desk.frame();
         desk
     }
@@ -229,10 +231,12 @@ impl Desk {
             view_formats: &[],
         });
         let target = texture.create_view(&Default::default());
-        let begun = std::time::Instant::now();
+        let (begun, before) = (std::time::Instant::now(), worked());
         self.table.render(&self.gpu, &target, self.size, &self.state);
         self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        begun.elapsed().as_secs_f32() * 1000.0
+        let all = begun.elapsed();
+        self.worked = worked().zip(before).map_or(all, |(now, before)| now - before).as_secs_f32() * 1000.0;
+        all.as_secs_f32() * 1000.0
     }
 
     // --- What people aim at ---
@@ -392,4 +396,11 @@ pub fn new_land() -> Option<(std::path::PathBuf, State)> {
     let settings = Settings { exploration: wusel_s2::settings::Exploration::Disabled, options, ..Default::default() };
     let (none, usual) = Default::default();
     Some((folder, State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap()))
+}
+
+/// How long this thread has been at work, without the time in which other programs had its place
+/// (where the system tells).
+fn worked() -> Option<std::time::Duration> {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    Some(std::time::Duration::from_nanos(text.split(' ').next()?.parse().ok()?))
 }

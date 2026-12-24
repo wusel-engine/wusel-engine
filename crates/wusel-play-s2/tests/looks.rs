@@ -175,20 +175,38 @@ fn a_mixture() {
 #[test]
 fn nothing_stands_still() {
     let Some(mut desk) = desk(options()) else { return };
-    let quiet = (0..20).map(|_| desk.milliseconds()).fold(0.0, f32::max);
-    let before = desk.draw("smooth-before");
     let mut ways = vec![("there", all_four()), ("back", options()), ("there again", all_four())];
     if folder3().is_some() {
         ways.push(("on to the third", all_from(Style::SettlersThree)));
     }
+    changes_smoothly(&mut desk, "smooth", ways);
+}
+
+/// The same on the land of Settlers I.
+#[test]
+fn nothing_stands_still_in_the_first_game() {
+    let Some(mut desk) = first_desk() else { return };
+    let ways = vec![
+        ("to the second", all_from(Style::SettlersTwo)),
+        ("to the third", all_from(Style::SettlersThree)),
+        ("to the fourth", all_four()),
+        ("back", options()),
+    ];
+    changes_smoothly(&mut desk, "smooth-first", ways);
+}
+
+fn changes_smoothly(desk: &mut Desk, name: &str, ways: Vec<(&str, Options)>) {
+    let quiet = (0..20).map(|_| desk.milliseconds()).fold(0.0, f32::max);
+    let before = desk.draw(&format!("{name}-before"));
     for (way, options) in ways {
         desk.table.set_options(&desk.gpu, options);
         let begun = Instant::now();
-        let mut longest = (0.0, 0);
+        let (mut longest, mut work) = ((0.0, 0), 0.0_f32);
         let mut pictures = 0;
         while desk.table.is_changing_looks() {
             let took = desk.milliseconds();
             pictures += 1;
+            work = work.max(desk.worked);
             if took > longest.0 {
                 longest = (took, pictures);
             }
@@ -197,10 +215,10 @@ fn nothing_stands_still() {
         }
         let all = begun.elapsed();
         let first = (0..3).map(|_| desk.milliseconds()).collect::<Vec<_>>();
-        eprintln!("{way}: {all:.1?}, {pictures} pictures, the longest {:.1} ms (number {}), with the others {first:.1?} ms; before {quiet:.1} ms", longest.0, longest.1);
-        let now = desk.draw("smooth-now");
+        eprintln!("{way}: {all:.1?}, {pictures} pictures, the longest {:.1} ms (number {}; the most work {work:.1} ms), with the others {first:.1?} ms; before {quiet:.1} ms", longest.0, longest.1);
+        let now = desk.draw(&format!("{name}-now"));
         desk.table.finish_looks(&desk.gpu);
-        assert!(desk.draw("smooth-complete") == now, "something was missing");
+        assert!(desk.draw(&format!("{name}-complete")) == now, "something was missing");
         assert_eq!(change(&before, &now) > 50, way != "back");
     }
 }
@@ -314,16 +332,22 @@ fn first_settlement() -> Option<(std::path::PathBuf, State)> {
     Some((folder, state))
 }
 
-/// Settlers I with the pictures of the three others, and somebody of each game among its own.
-#[test]
-fn the_first_game_in_other_clothes() {
-    let Some(((folder, state), gpu)) = first_settlement().zip(gpu()) else { return };
-    let files = Files { s2: folders().into_iter().next().unwrap_or_default(), s3: folder3(), s4: folder4(), s1: Some(folder) };
-    if files.s3.is_none() || files.s4.is_none() || !files.s2.is_dir() {
-        return;
+/// All four games are here, and somebody plays the first.
+fn first_desk() -> Option<Desk> {
+    let ((folder, state), gpu) = first_settlement().zip(gpu())?;
+    let files = Files { s2: folders().into_iter().next()?, s3: folder3(), s4: folder4(), s1: Some(folder) };
+    if files.s3.is_none() || files.s4.is_none() {
+        return None;
     }
     let mut desk = Desk::of_files(gpu, files, state, &[Some(0)], options(), (1600, 900));
     desk.wait(0.5);
+    Some(desk)
+}
+
+/// Settlers I with the pictures of the three others, and somebody of each game among its own.
+#[test]
+fn the_first_game_in_other_clothes() {
+    let Some(mut desk) = first_desk() else { return };
     let before = desk.draw("first-original");
     let mut seen = vec![before.clone()];
     for style in [Style::SettlersTwo, Style::SettlersThree, Style::SettlersFour] {
