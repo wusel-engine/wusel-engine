@@ -654,6 +654,7 @@ impl Stage {
                         Clothes::Trade { trade, .. } => Clothes::Trade { trade, tool: w.ware.is_none() },
                         beast => beast,
                     }),
+                    load: None,
                 };
                 if let Some(ware) = w.ware.and_then(|w| state.as_ware(w)) {
                     info.carrying = self.tables.goods[ware.kind.index()];

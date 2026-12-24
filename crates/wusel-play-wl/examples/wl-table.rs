@@ -33,7 +33,8 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
     zoom Z  run SECONDS  close  shot NAME
     center X,Y      looks at a place, from the first warehouse on
     find NAME       looks at a building of this kind, whoever it belongs to, or at somebody of this
-                    kind who is outside, a ferry, a ship, or anything else on the land
+                    kind who is outside, a ferry, a ship, or anything else on the land, or a ware
+    wares           names the wares that are at flags and in somebody's hands outside
     attack          all soldiers near an enemy's house go there: the house with the most of them
     script FILE     runs a Lua file as a map's script does, to set up what is to be looked at
     save FILE       keeps the state as it is now
@@ -81,6 +82,19 @@ fn memory() -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let line = status.lines().find(|l| l.starts_with("VmRSS")).unwrap_or_default();
     line.split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1024
+}
+
+/// The numbers and places of the wares that somebody sees: at flags first, then those in hands.
+fn outside_wares(state: &State) -> impl Iterator<Item = (usize, Pt)> + '_ {
+    let kind = move |id| state.as_ware(id).map(|w| w.kind.index());
+    let flags = state.things().filter_map(move |(id, _)| state.as_flag(id));
+    let waiting = flags.flat_map(move |f| f.wares.iter().filter_map(move |w| Some((kind(w.ware)?, f.at))));
+    let carried = state.things().filter_map(move |(id, _)| {
+        let b = state.as_bob(id).filter(|b| b.walking.is_some() || state.ground[b.at].standing.is_none())?;
+        let Job::Worker(w) = &b.job else { return None };
+        Some((kind(w.ware?)?, b.at))
+    });
+    waiting.chain(carried)
 }
 
 fn main() -> Result<()> {
@@ -212,6 +226,13 @@ fn main() -> Result<()> {
                 };
                 table.act(&state, 0, Act::Toggle(switch));
             }
+            "wares" => {
+                let mut seen = std::collections::BTreeMap::new();
+                for (ware, _) in outside_wares(&state) {
+                    *seen.entry(state.data.wares[ware].object.name.as_str()).or_insert(0) += 1;
+                }
+                println!("{seen:?}");
+            }
             "center" | "find" => {
                 let p = match name {
                     "center" => near(value)?,
@@ -227,6 +248,8 @@ fn main() -> Result<()> {
                             };
                             state.things().filter_map(|(id, _)| state.as_bob(id)).find(is).map(|b| b.at).or_else(|| {
                                 state.things().filter_map(|(id, _)| state.as_immovable(id)).find(|i| state.data.immovables[i.kind.index()].object.name == value).map(|i| i.at)
+                            }).or_else(|| {
+                                outside_wares(&state).find(|(ware, _)| state.data.wares[*ware].object.name == value).map(|w| w.1)
                             }).context("nobody there")?
                         }
                     },
