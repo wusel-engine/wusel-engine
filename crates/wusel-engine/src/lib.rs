@@ -28,6 +28,7 @@ pub mod mil_view;
 pub mod minimap;
 pub mod lan;
 pub mod mapsearch;
+pub mod memory;
 pub mod online;
 pub mod platform;
 pub mod input;

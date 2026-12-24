@@ -187,6 +187,8 @@ pub struct Home {
     /// to it is done.
     below: Option<&'static str>,
     places: Option<places::Places>,
+    /// Then the memory that pictures needed on their way to the card is given back.
+    untidy: f64,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -203,9 +205,9 @@ fn say() -> Say {
 /// Everything that is drawn like this has the same fonts.
 fn fonts() -> Fonts {
     let mut f = Fonts::default();
-    f.add("regular", include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf").to_vec());
-    f.add("bold", include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf").to_vec());
-    f.add("chinese", include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf").to_vec());
+    f.add("regular", &include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf")[..]);
+    f.add("bold", &include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf")[..]);
+    f.add("chinese", &include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf")[..]);
     f
 }
 
@@ -440,6 +442,7 @@ impl Home {
             touched: 0.0,
             below: None,
             places: places::Places::wanted(),
+            untidy: f64::INFINITY,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -625,6 +628,12 @@ impl Home {
         self.fit();
         if self.shows_match() {
             self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
+        } else {
+            self.shell.rest(dt, self.starting.is_some());
+        }
+        if self.clock > self.untidy {
+            self.untidy = f64::INFINITY;
+            crate::memory::give_back();
         }
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
@@ -674,7 +683,7 @@ impl Home {
     fn look(&mut self) {
         let mut changed = false;
         for (pic, i) in self.pictures.take() {
-            self.ui.picture(pic, i.w as f32, i.h as f32);
+            self.ui.lend(pic, i.w as f32, i.h as f32);
             self.fresh.push_back((pic, i));
         }
         if self.maps.poll() {
@@ -900,7 +909,9 @@ impl Home {
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
         }
         let mut page = self.ui.paint(self.clock).list.clone();
-        self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui);
+        if self.paint.take_from(&gpu.device, &gpu.queue, &mut self.ui) {
+            self.untidy = self.clock + 2.0;
+        }
         let calm = self.ui.calm;
         self.lively = self.clock + self.look.skin.alive(&mut page, self.clock, calm);
         if !calm && page.is_windy() {
