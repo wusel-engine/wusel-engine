@@ -10,7 +10,7 @@ use wusel_game::entity::Kind;
 use wusel_gpu::gpu::Gpu;
 use wusel_gpu::pointer::{Picture, Pointer};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{CustomCursor, Window};
+use winit::window::{CursorIcon, CustomCursor, Window};
 
 use crate::scene::Scene;
 
@@ -19,6 +19,8 @@ pub mod res {
     pub const ARROW: u16 = 101;
     pub const SCROLL: u16 = 102;
     pub const BUILD: u16 = 110;
+    /// While the window waits for a save or a load.
+    pub const BUSY: u16 = 111;
     pub const TRADE_DEST: u16 = 113;
     pub const SPLIT: u16 = 114;
     pub const WORK_AREA: u16 = 120;
@@ -34,8 +36,8 @@ pub mod res {
     pub const PAUSED: u16 = 143;
     pub const CART: u16 = 144;
     pub const WINDOW: u16 = 146;
-    pub const ALL: [u16; 18] = [
-        ARROW, SCROLL, BUILD, TRADE_DEST, SPLIT, WORK_AREA, MOVE, GARDENER, GEOLOGIST, PRIEST,
+    pub const ALL: [u16; 19] = [
+        ARROW, SCROLL, BUILD, BUSY, TRADE_DEST, SPLIT, WORK_AREA, MOVE, GARDENER, GEOLOGIST, PRIEST,
         SWORD, PATROL, PIONEER, SABOTEUR, THIEF, PAUSED, CART, WINDOW,
     ];
 }
@@ -116,24 +118,36 @@ impl Cursors {
         if !self.choose(look) || look.painted {
             return;
         }
-        let (Some(id), Some(picture)) = (look.id, look.id.and_then(|i| self.pictures.get(&i))) else {
-            return window.set_cursor(winit::window::CursorIcon::Default);
-        };
-        let cursor = match self.system.entry((id, look.percent)) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => {
-                let Picture { size, hot, rgba } = picture.sized(look.percent);
-                let [w, h, x, y] = [size.0, size.1, hot.0, hot.1].map(|v| v as u16);
-                match CustomCursor::from_rgba(rgba, w, h, x, y) {
-                    Ok(source) => e.insert(el.create_custom_cursor(source)),
-                    Err(why) => {
-                        log::warn!("pointer {id}: {why}");
-                        return window.set_cursor(winit::window::CursorIcon::Default);
-                    }
-                }
-            }
-        };
-        window.set_cursor(cursor.clone());
+        let Some(id) = look.id else { return window.set_cursor(CursorIcon::Default) };
+        // (whoever saves or loads has no time left to make this one)
+        self.make(el, res::BUSY, look.percent);
+        self.make(el, id, look.percent);
+        self.set(window, id, look.percent);
+    }
+
+    fn make(&mut self, el: &ActiveEventLoop, id: u16, percent: u32) {
+        let (Entry::Vacant(e), Some(picture)) = (self.system.entry((id, percent)), self.pictures.get(&id)) else { return };
+        let Picture { size, hot, rgba } = picture.sized(percent);
+        let [w, h, x, y] = [size.0, size.1, hot.0, hot.1].map(|v| v as u16);
+        match CustomCursor::from_rgba(rgba, w, h, x, y) {
+            Ok(source) => drop(e.insert(el.create_custom_cursor(source))),
+            Err(why) => log::warn!("pointer {id}: {why}"),
+        }
+    }
+
+    fn set(&self, window: &Window, id: u16, percent: u32) {
+        match self.system.get(&(id, percent)) {
+            Some(cursor) => window.set_cursor(cursor.clone()),
+            None => window.set_cursor(CursorIcon::Default),
+        }
+    }
+
+    /// The hourglass, for work that lets the window wait. The next [`Self::show`] takes it away.
+    pub fn busy(&mut self, window: &Window) {
+        if let Some(look) = self.shown.filter(|l| !l.painted && self.system.contains_key(&(res::BUSY, l.percent))) {
+            self.set(window, res::BUSY, look.percent);
+            self.shown = Some(Look { id: Some(res::BUSY), ..look });
+        }
     }
 
     /// Over the finished picture of the window, if the pointer is painted by us.

@@ -3540,6 +3540,7 @@ pub fn quick_save(r: &mut Running) {
 /// and say how that went.
 pub fn save_as(r: &mut Running, name: &str) -> String {
     let Some(sc) = r.scene.as_mut() else { return String::new() };
+    r.cursors.busy(&r.window);
     let desk = split::desk(sc, &r.views, r.beside.as_mut());
     let path = savegame::path_of(name, sc.session.running());
     let result = match sc.session.roster() {
@@ -3571,6 +3572,7 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
 /// Replace the running local game by a savegame.
 fn load_into(r: &mut Running, path: &std::path::Path) {
     let Some(sc) = r.scene.as_mut() else { return };
+    r.cursors.busy(&r.window);
     #[cfg(target_os = "android")]
     let _busy = android::Busy::new();
     let Some(rules) = sc.session.game_mut().map(|g| g.rules()) else {
