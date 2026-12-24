@@ -76,6 +76,14 @@ impl Game {
             .cloned()
     }
 
+    /// Where the middle of a new building's working area is, seen from the building.
+    pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
+        let (x, y) = self.building_info(self.tribe_of(player), btype)?.working_pos;
+        // (the farms people play with have their mushrooms all around them)
+        let around = btype == crate::dark::set::FARM && self.dark_playable(player);
+        Some(if around { (0, 0) } else { (x as i32, y as i32) })
+    }
+
     /// Whether `btype` can be built at `at` for `player`.
     pub fn check_build(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
         let tribe = self.tribe_of(player);
@@ -278,9 +286,7 @@ impl Game {
     pub(crate) fn new_building(&mut self, player: u8, btype: u16, at: Pos, site: Option<Site>) -> Option<Id> {
         let tribe = self.tribe_of(player);
         let info = self.building_info(tribe, btype)?;
-        // (the farms people play with have their mushrooms all around them)
-        let around = btype == crate::dark::set::FARM && self.dark_playable(player);
-        let work_center = if around { (0, 0) } else { info.working_pos };
+        let work_center = self.first_work_center(player, btype).unwrap_or_default();
         let b = Building {
             btype,
             site,
@@ -290,7 +296,7 @@ impl Game {
             worker_inside: false,
             role: RoleState::NeedWorker,
             piles: Vec::new(),
-            work_center: (work_center.0 as i32, work_center.1 as i32),
+            work_center,
             search: [(0, 0); 2],
             warned: false,
             to_release: 0,
@@ -425,11 +431,7 @@ impl Game {
             self.world.flags[i] |= flag::DIG;
         }
         for c in cells(&info, &info.footprint, at) {
-            let i = self.world.idx(c);
-            if ground::grass_family(self.world.ground[i]) {
-                self.world.ground[i] = ground::DUSTY_PATH;
-                self.world.ground_changed(i);
-            }
+            self.world.bare_earth(c);
         }
         self.plant_stakes(&info, at);
         // material piles next to the flag: boards F+(1,0), stone F+(−1,0), gold F

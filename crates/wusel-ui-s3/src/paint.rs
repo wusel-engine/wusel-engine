@@ -97,6 +97,14 @@ impl<'a> Painter<'a> {
         self.part(pic, rect(0, 0, s.w, s.h), x, y, tint);
     }
 
+    /// The mouse's pointer in `percent` of its size, with the pixel `tip` of its picture at (x, y).
+    pub fn pointer(&mut self, pic: Pic, tip: (i32, i32), (x, y): (i32, i32), percent: i32) {
+        let s = self.look.size(pic);
+        let of = |v: i32| v * percent / 100;
+        let to = rect(x - of(tip.0), y - of(tip.1), of(s.w), of(s.h));
+        self.out.push(Draw::Quad { pic, part: rect(0, 0, s.w, s.h), to, tint: [255; 4] });
+    }
+
     /// The picture with its anchor at (x, y).
     pub fn anchored(&mut self, pic: Pic, x: i32, y: i32) {
         let s = self.look.size(pic);
