@@ -15,7 +15,7 @@
 //!
 //! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
 //! [`people`] figures that move: people, carts and ships.
-//! [`folk`] the trades and pack animals of Widelands for The Settlers II.
+//! [`folk`] the trades and pack animals of Widelands for The Settlers II, [`wares`] its wares.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -38,6 +38,8 @@ pub mod sheet;
 pub mod small;
 mod small_table;
 mod table;
+pub mod wares;
+mod wares_table;
 
 use std::sync::OnceLock;
 
