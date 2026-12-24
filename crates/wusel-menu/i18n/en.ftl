@@ -779,7 +779,6 @@ page-press-button = Press a button…
 page-key-help = Press it, then the new key. “Details” takes keys away.
 page-key-clash = The same key also does: { $with }
 page-hint-bind = New key
-page-hint-unbind = Details
 page-unbind = Take away
 page-reset-keys = Reset
 page-ask-reset-keys = All keys of “{ $name }” as they were at the beginning?

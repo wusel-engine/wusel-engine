@@ -778,7 +778,6 @@ page-press-button = Knopf drücken…
 page-key-help = Drück darauf, dann die neue Taste. „Details“ nimmt Tasten weg.
 page-key-clash = Dieselbe Taste tut auch: { $with }
 page-hint-bind = Neue Taste
-page-hint-unbind = Details
 page-unbind = Wegnehmen
 page-reset-keys = Zurücksetzen
 page-ask-reset-keys = Alle Tasten von „{ $name }“ wie am Anfang?

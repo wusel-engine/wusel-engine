@@ -771,7 +771,6 @@ page-press-button = 请按一个按钮…
 page-key-help = 先按这里，再按新的键。“详情”可去掉按键。
 page-key-clash = 这个键还用于：{ $with }
 page-hint-bind = 新按键
-page-hint-unbind = 详情
 page-unbind = 去掉
 page-reset-keys = 重置
 page-ask-reset-keys = 把“{ $name }”的所有按键恢复到最初的样子？

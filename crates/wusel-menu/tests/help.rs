@@ -69,7 +69,7 @@ fn everywhere(languages: &[&str], long: Option<&'static str>) {
                         let say = sample::say(language);
                         d.menu.speak(&mut d.ui, Rc::new(move |key, with| if key.ends_with("-desc") { Some(long.into()) } else { say(key, with) }));
                     }
-                    for kind in ["options", "advanced"] {
+                    for kind in ["options", "advanced", "controls"] {
                         d.show(kind);
                         let mut top = None;
                         let mut all = check(&mut d, &mut top);

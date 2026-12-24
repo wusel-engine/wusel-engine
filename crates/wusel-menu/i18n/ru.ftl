@@ -786,7 +786,6 @@ page-press-button = Нажми кнопку…
 page-key-help = Нажми сюда, потом новую клавишу. «Подробнее» убирает клавиши.
 page-key-clash = Та же клавиша делает ещё: { $with }
 page-hint-bind = Новая клавиша
-page-hint-unbind = Подробнее
 page-unbind = Убрать
 page-reset-keys = Сбросить
 page-ask-reset-keys = Вернуть все клавиши «{ $name }», как было в начале?

@@ -779,7 +779,6 @@ page-press-button = Appuie sur un bouton…
 page-key-help = Appuie dessus, puis sur la nouvelle touche. « Détails » enlève des touches.
 page-key-clash = La même touche sert aussi à : { $with }
 page-hint-bind = Nouvelle touche
-page-hint-unbind = Détails
 page-unbind = Enlever
 page-reset-keys = Rétablir
 page-ask-reset-keys = Remettre toutes les touches de « { $name } » comme au début ?

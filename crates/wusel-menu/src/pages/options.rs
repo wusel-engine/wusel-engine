@@ -9,10 +9,11 @@ use crate::{
     world::*,
 };
 use super::TAGS;
+use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::Tribe};
 use wusel_ui::{
-    node::Sign,
+    node::{Id, Sign},
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -357,16 +358,16 @@ impl Menu {
         Some(self.tw("reset-to", &[("name", &self.t(&format!("preset-{}", wusel_options::BUILTIN[base])))]))
     }
 
+    /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
+    fn told(&self, idle: &str, more: Rc<[Id]>) -> Told {
+        let word = |key: &str| self.t(key).into();
+        Told { idle: word(idle), more, word: word("details"), mouse: word("details-mouse"), touch: word("details-touch") }
+    }
+
     /// What both pages have: the options or why there are none, the search, and the help below.
     fn options_page(&self, kind: &'static str, title: &str, entries: Vec<Entry>, none: &str) -> Page {
-        let told = Told {
-            idle: self.t("options-idle").into(),
-            more: entries.iter().map(|e| e.id).filter(|id| self.name_of(*id).starts_with("opt:")).collect(),
-            word: self.t("details").into(),
-            mouse: self.t("details-mouse").into(),
-            touch: self.t("details-touch").into(),
-        };
-        let p = Page { told: Some(told), ..Page::new(kind, kind, &self.t(title)) };
+        let more = entries.iter().map(|e| e.id).filter(|id| self.name_of(*id).starts_with("opt:")).collect();
+        let p = Page { told: Some(self.told("options-idle", more)), ..Page::new(kind, kind, &self.t(title)) };
         let p = match entries.is_empty() {
             true => p.with("story", self.empty(none, &format!("{none}-text"))),
             false => p.with("main", Body::Options(entries.into())),
@@ -507,6 +508,8 @@ impl Menu {
             }
             entries.extend(of);
         }
+        let keys = entries.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.id).collect();
+        p.told = Some(self.told("key-help", keys));
         if entries.is_empty() {
             p = p.with("story", self.empty("no-hits", "no-hits-text"));
         } else {
@@ -521,9 +524,7 @@ impl Menu {
         p.with("device", Body::Pick(self.pick("device", "", names, c.pad as usize)))
             .with("search", self.search("search", &c.text, "search"))
             .with("act", Body::Items(Items::new("controls-act", act)))
-            .with("help", Body::Explain(2))
             .hint(Action::Confirm, &self.t("hint-bind"))
-            .hint(Action::Details, &self.t("hint-unbind"))
     }
 
     fn control_entry(&self, c: &Control) -> Entry {

@@ -779,7 +779,6 @@ page-press-button = Pulsa un botón…
 page-key-help = Púlsalo y luego la tecla nueva. «Detalles» quita teclas.
 page-key-clash = La misma tecla también hace: { $with }
 page-hint-bind = Tecla nueva
-page-hint-unbind = Detalles
 page-unbind = Quitar
 page-reset-keys = Restablecer
 page-ask-reset-keys = ¿Dejar todas las teclas de «{ $name }» como al principio?
