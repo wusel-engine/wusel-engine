@@ -66,6 +66,8 @@ const OWN_LAND: u32 = 20;
 const OWN_FOLK: u32 = 21;
 /// And of wares. The number is made by [`ware_id`].
 const OWN_WARE: u32 = 22;
+/// And of people at work outside. The number is made by [`people::busy_id`].
+const OWN_WORK: u32 = 23;
 
 /// Colours of the gateway that move.
 const GATEWAY_COLORS: PaletteAnim =
@@ -297,6 +299,7 @@ impl Look for S2Look {
             OWN_LAND => land_image(n),
             OWN_FOLK => people::clothes_image(n),
             OWN_WARE => ware_image(n),
+            OWN_WORK => people::busy_image(n, |n| Some(image(self.picture(WORK, n)?, &self.palette))),
             _ => self.picture(source, n).map(|p| image(p, &self.palette)),
         }
     }
