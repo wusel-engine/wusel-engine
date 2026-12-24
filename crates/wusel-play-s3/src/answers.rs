@@ -236,16 +236,20 @@ impl<'a> Answers<'a> {
         }
     }
 
+    /// Whether somebody can still learn the work of a building.
+    pub(crate) fn has_carrier(&self, b: &Building) -> bool {
+        let home = self.reader().and_then(|r| r.partition(r.partition_at(b.door())));
+        home.is_some_and(|p| p.idle_bearers() > 0)
+    }
+
     fn why_idle(&self, b: &Building) -> Option<ui::Why> {
         let reader = self.reader()?;
         let goods = |goods: Vec<Ware>| goods.into_iter().map(names::good).collect();
         Some(match reader.why_idle(b.id)? {
             Idle::Stopped => ui::Why::Stopped,
             Idle::NoWorker { tool: Some(tool), .. } => ui::Why::NoTool(names::good(tool)),
-            Idle::NoWorker { .. } => {
-                let home = reader.partition(reader.partition_at(b.door()));
-                if home.is_some_and(|p| p.idle_bearers() > 0) { ui::Why::NoWorker } else { ui::Why::NoCarrier }
-            }
+            Idle::NoWorker { .. } if self.has_carrier(b) => ui::Why::NoWorker,
+            Idle::NoWorker { .. } => ui::Why::NoCarrier,
             Idle::NoGoods(missing) => ui::Why::NoGoods(goods(missing)),
             Idle::Hungry(_) => ui::Why::Hungry,
             Idle::NoRoom(_) => ui::Why::NoRoom,

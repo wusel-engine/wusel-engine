@@ -7,7 +7,7 @@
 use super::panels::{Bind, Stats};
 use super::Ui;
 use crate::glance;
-use crate::guise::Shown;
+use super::guise::Shown;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
@@ -208,6 +208,11 @@ impl Ui {
         }
         let sprite = image.zip(sets.get(self.set)).and_then(|(i, gfx)| cache.get(device, queue, gfx, i as usize, 0));
         sprite.map(|s| (s, [0.0; 2])).into_iter().collect()
+    }
+
+    /// The parts of a good's picture, and where they are.
+    pub(crate) fn good_picture(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, good: u8) -> Vec<(SpriteRef, [f32; 2])> {
+        self.glance_picture(gpu, cache, sets, What::Good(good))
     }
 
     /// Draws the bar, and the list if it is open.

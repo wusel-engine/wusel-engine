@@ -7,6 +7,7 @@ pub use wusel_input::alike::Layout;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_players::Show as Numbers;
 pub use wusel_ui_s3::words::Language;
+use wusel_players::signs::Which;
 use wusel_view_s3::look::Group;
 
 /// Whose pictures are drawn.
@@ -60,6 +61,8 @@ pub struct Options {
     pub placement_preview: bool,
     /// Everybody's number on the small map and above military buildings.
     pub numbers: Numbers,
+    /// Signs over the own houses that stand still or are served first.
+    pub house_signs: Which,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only beeps, or does nothing.
@@ -93,6 +96,7 @@ impl Options {
             site_houses: true,
             placement_preview: false,
             numbers: Numbers::Never,
+            house_signs: Which::None,
             button_hints: false,
             explain_refusals: false,
             rumble: false,
@@ -120,7 +124,7 @@ impl Options {
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, house_signs: Which::Important, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

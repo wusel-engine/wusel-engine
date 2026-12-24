@@ -170,6 +170,8 @@ pub struct Place {
     pub sites: SiteMarks,
     /// What is to be heard in the view.
     pub listened: Listened,
+    /// The houses in view that need the player.
+    pub signs: wusel_players::signs::Watch<BuildingId>,
     /// A page was opened with the pointer; whoever has a controller goes on
     /// with its buttons.
     focus: bool,
@@ -242,6 +244,7 @@ impl Place {
             sent: Vec::new(),
             sites: SiteMarks::default(),
             listened: Listened::default(),
+            signs: Default::default(),
             focus: false,
         }
     }

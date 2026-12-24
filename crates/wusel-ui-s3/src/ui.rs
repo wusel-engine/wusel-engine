@@ -281,6 +281,11 @@ impl Ui {
         }
     }
 
+    /// The picture of a good, as the pages show it.
+    pub fn good_picture(&self, game: &dyn Game, good: crate::game::Good) -> Pic {
+        self.ctx(game).good_pic(good)
+    }
+
     /// The message a button at the bottom stands for.
     fn topic(&self, game: &dyn Game, topic: Option<Topic>) -> (Option<u32>, bool) {
         let all = game.messages();

@@ -539,6 +539,7 @@ fn options(treaties: bool) -> s3::Options {
         site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
+        house_signs: super::house_signs(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

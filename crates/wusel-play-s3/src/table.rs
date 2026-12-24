@@ -18,6 +18,7 @@ use crate::overlay;
 use crate::seat::{Around, Place, SENT, Seat, speed};
 use crate::shared::{Costume, Mode, Setup, Shared, Tribes, Who};
 use crate::terrain::{Among, Terrain};
+use crate::signs;
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
@@ -1296,8 +1297,11 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let known = std::mem::take(&mut self.places[i].signs);
+        self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look, Size::Small);
+        signs::draw(place, a, &mut below);
         overlay::numbers(place, a, &mut below);
         let mut draws = below.out;
         draws.extend(place.ui.paint(&place.me.answers(a.shared, state)));

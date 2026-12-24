@@ -37,6 +37,16 @@ pub(crate) fn numbers() -> wusel_players::Show {
     }
 }
 
+/// Which signs are over the player's own houses.
+pub(crate) fn house_signs() -> wusel_players::signs::Which {
+    use wusel_players::signs::Which;
+    match value("house_signs") {
+        0 => Which::None,
+        1 => Which::Important,
+        _ => Which::All,
+    }
+}
+
 /// How the match runs, for what the screen shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mode {

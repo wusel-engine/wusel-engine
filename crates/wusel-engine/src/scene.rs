@@ -20,6 +20,7 @@ use wusel_match::{GameId, Match};
 
 mod extra;
 pub mod hand;
+mod house_signs;
 mod preview;
 mod signals;
 pub mod window;
@@ -802,6 +803,7 @@ pub struct Scene {
     pub mil: crate::mil_view::MilView,
     hand: hand::Hand,
     signs: signals::Signs,
+    house_signs: house_signs::Signs,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -1109,6 +1111,7 @@ impl Scene {
             mil,
             hand: Default::default(),
             signs: Default::default(),
+            house_signs: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -3007,6 +3010,7 @@ impl Scene {
                 }
             }
         }
+        self.draw_house_signs(gpu, (w, h));
         self.tower_numbers(gpu, w, h);
         self.look_for_signals();
         self.draw_work_areas(gpu, (w, h));

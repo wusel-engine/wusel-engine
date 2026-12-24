@@ -167,8 +167,10 @@ fn shared_or_personal() {
         "player_numbers",
         // F7 shows it to anybody
         "clock",
-        // allies could tell each other in the chat
         "counters",
+        // one could look into every house
+        "house_signs",
+        // allies could tell each other in the chat
         "signals",
         "own_pointer",
         "pointer_size",

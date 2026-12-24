@@ -837,9 +837,10 @@ fn choosing_what_is_counted() {
     for view in VIEWS {
         let (mut demo, mut ui) = counting(view);
         let what = format!("{view:?}");
+        let choose = Word::WhatToCount.get(ui.look.language);
         assert_eq!(counted(&demo, &ui).len(), 2, "{what}");
         check(&what, &demo, &ui, false);
-        press(&mut demo, &mut ui, Word::WhatToCount.get(ui.look.language));
+        press(&mut demo, &mut ui, choose);
         check(&what, &demo, &ui, false);
         let coal = good_name(Good::Coal, ui.look.language);
         let done = press(&mut demo, &mut ui, coal);
@@ -851,7 +852,7 @@ fn choosing_what_is_counted() {
         assert_eq!(click(&mut demo, &mut ui, at, Button::Left), [], "{what}");
         assert!(!ui.counting);
         assert_eq!(click(&mut demo, &mut ui, at, Button::Left).len(), 1, "{what}: now it is");
-        press(&mut demo, &mut ui, Word::WhatToCount.get(ui.look.language));
+        press(&mut demo, &mut ui, choose);
         send(&mut demo, &mut ui, Event::Key(Key::Back));
         assert!(!ui.counting && ui.page() != Some(Page::Quit), "{what}");
     }

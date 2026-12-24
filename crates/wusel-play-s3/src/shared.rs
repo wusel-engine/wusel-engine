@@ -135,6 +135,8 @@ pub struct Shared {
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
     pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
+    /// Signs over houses.
+    pub signs: RefCell<HashMap<crate::signs::Key, Arc<Picture>>>,
 }
 
 pub struct Setup {
@@ -175,6 +177,7 @@ impl Shared {
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
+            signs: RefCell::default(),
         };
         shared.begin(state);
         shared

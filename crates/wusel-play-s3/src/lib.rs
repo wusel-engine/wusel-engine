@@ -128,6 +128,7 @@ mod overlay;
 pub mod seat;
 pub mod selection;
 pub mod shared;
+mod signs;
 pub mod sounds;
 pub mod table;
 pub mod terrain;

@@ -23,7 +23,7 @@ pub struct Signs {
 
 impl Scene {
     /// Whose signals are to be seen; `None`: everybody's.
-    fn viewer(&self) -> Option<u8> {
+    pub(super) fn viewer(&self) -> Option<u8> {
         (!self.session.is_replay() || self.shown_view > 0).then_some(self.player)
     }
 

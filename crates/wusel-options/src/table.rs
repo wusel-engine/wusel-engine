@@ -222,6 +222,17 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local(
+        "house_signs",
+        C::Interface,
+        &[S3, S4],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("important", "opt-house-signs-important"),
+            ("all", "opt-house-signs-all"),
+        ]),
+        [0, 0, 1],
+    ),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)
     local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
