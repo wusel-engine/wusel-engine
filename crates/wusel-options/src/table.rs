@@ -237,7 +237,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
-    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local(
         "house_signs",
         C::Interface,
@@ -407,7 +407,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // (nothing changes until somebody sets a number)
-    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only where somebody lives by the rules of Settlers III)
     rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
     // (only on maps of Settlers II)
