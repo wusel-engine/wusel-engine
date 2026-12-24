@@ -1301,11 +1301,15 @@ impl EcoAi {
     /// there is no more land and no iron, ever. A sturdy computer player makes soldiers of the coal
     /// and the ore it began with, without waiting for a mine.
     fn melts_stock(&self, g: &Game, pa: &PlayerAi) -> bool {
-        const WORTH_IT: u32 = 4;
         pa.sturdy(g)
+            && Self::has_ore(pa)
             && [b::COALMINE, b::IRONMINE, b::SMELTIRON, b::WEAPONSMITH].iter().all(|&t| self.count_all(pa, t) == 0)
-            && pa.census.stock(gd::IRONORE) >= WORTH_IT
-            && pa.census.stock(good::COAL) >= 2 * WORTH_IT
+    }
+
+    /// There is coal and ore in stock for some weapons.
+    fn has_ore(pa: &PlayerAi) -> bool {
+        const WORTH_IT: u32 = 4;
+        pa.census.stock(gd::IRONORE) >= WORTH_IT && pa.census.stock(good::COAL) >= 2 * WORTH_IT
     }
 
     /// A place for a tower is looked for (then no new expansion starts).
@@ -1457,7 +1461,7 @@ impl EcoAi {
     }
 
     /// Prerequisite rules.
-    fn prerequisite(pa: &PlayerAi, t: u16) -> bool {
+    fn prerequisite(pa: &PlayerAi, t: u16, sturdy: bool) -> bool {
         let w = |x: u16| Self::working(pa, x) > 0;
         let pg = |x: u16, p: u8| Self::progress_gt(pa, x, p);
         match t {
@@ -1467,7 +1471,7 @@ impl EcoAi {
             b::BAKERY => pg(b::MILL, 5) && w(b::WEAPONSMITH),
             b::GOLDMINE => w(b::BARRACKS),
             b::SMELTGOLD => pg(b::GOLDMINE, 15),
-            b::SMELTIRON => w(b::COALMINE) && w(b::IRONMINE),
+            b::SMELTIRON => w(b::COALMINE) && w(b::IRONMINE) || sturdy && Self::has_ore(pa),
             b::TOOLSMITH => pg(b::SMELTIRON, 15),
             b::WEAPONSMITH => w(b::SMELTIRON),
             b::BARRACKS => w(b::WEAPONSMITH),
@@ -1743,7 +1747,7 @@ impl EcoAi {
                 }
             }
         }
-        Self::is_wanted(pa, s.btype) || Self::prerequisite(pa, s.btype)
+        Self::is_wanted(pa, s.btype) || Self::prerequisite(pa, s.btype, sturdy)
     }
 
     /// People manager.
