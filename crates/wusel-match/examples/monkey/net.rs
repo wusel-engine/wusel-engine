@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use wusel_match::{Match, Rulebook};
 use wusel_net::lockstep::{GuestSession, Host};
-use wusel_net::msg::{Msg, encode};
+use wusel_net::msg::{Joiner, Msg, encode};
 use wusel_net::transport::{MAX_DATAGRAM, NetEvent, PeerId, Transport};
 
 /// What is on its way: when it arrives, from whom, to whom.
@@ -204,12 +204,13 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
                 }
                 if evil && rng.below(300) == 0 {
                     let h = Hints::default();
-                    if let Ok(msg) = random::<Msg>(rng, &h)
-                        && !matches!(msg, Msg::Pause { .. } | Msg::Hello { .. })
-                    {
+                    let b = random::<Msg>(rng, &h).map(|m| encode(&m)).unwrap_or_default();
+                    let b = &b[..b.len().min(MAX_DATAGRAM)];
+                    // (a part of nothing is a greeting, too: from a release that nobody can play with)
+                    let is_heard = matches!(Joiner::default().push(host_id, b), Some(Msg::Pause { .. } | Msg::Hello { .. }));
+                    if !b.is_empty() && !is_heard {
                         nonsense += 1;
-                        let b = encode(&msg);
-                        g.transport.send(host_id, true, &b[..b.len().min(MAX_DATAGRAM)]);
+                        g.transport.send(host_id, true, b);
                     }
                 }
             } else if m.back_at.is_some_and(|t| t <= now) {

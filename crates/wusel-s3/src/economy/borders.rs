@@ -229,6 +229,33 @@ impl World<'_> {
         }
     }
 
+    /// `player` has given up, and no tower holds the land any more. It is the ally's now, or free
+    /// for everybody whose towers reach it.
+    pub(crate) fn leave_land(&mut self, player: u8, heir: Option<u8>) {
+        let tiles = (self.s.size().0 * self.s.size().1) as usize;
+        let own: Vec<Pos> = (0..tiles).map(|t| self.place(t)).filter(|&p| self.g.owner(p) == Some(player)).collect();
+        if let Some(heir) = heir {
+            self.take_tiles(heir, &own);
+            self.count_guards(&own);
+            return;
+        }
+        let mut lost: BTreeMap<PartitionId, Vec<usize>> = BTreeMap::new();
+        for &p in &own {
+            let Some(t) = self.tile(p) else { continue };
+            lost.entry(self.partition_at(p)).or_default().push(t);
+            self.relabel(t, p, NOBODY);
+            self.g.set_owner(p, None);
+            self.s.economy.guards[t] = 0;
+        }
+        for (home, tiles) in lost {
+            self.sweep(home);
+            self.split(home, &tiles);
+        }
+        self.s.border_changes = self.s.border_changes.wrapping_add(1);
+        self.s.guard_changes = self.s.guard_changes.wrapping_add(1);
+        self.give_to_towers(own);
+    }
+
     // --- taking land ---
 
     /// A pioneer claims one place; false when a tower holds it or it is
@@ -274,6 +301,10 @@ impl World<'_> {
             }
             // (land of a player of another game is guarded, too, where a tower holds it)
             if owner != Some(player) && self.s.economy.is_guarded(t) {
+                continue;
+            }
+            // nobody loses land in peace
+            if owner != Some(player) && (self.spared(player, p) || self.beyond_axis(player, p)) {
                 continue;
             }
             lost.entry(home).or_default().push(t);

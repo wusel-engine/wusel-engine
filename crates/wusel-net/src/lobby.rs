@@ -10,14 +10,16 @@
 //! 3. When [`HostLobby::chosen`] says so, the host calls [`HostLobby::settle`], makes the match
 //!    with `Setup::begin` and starts it as usual.
 
-use crate::lockstep::Host;
+use crate::lockstep::{GuestSession, Host};
 use crate::msg::{Joiner, Msg, Stand, compress, decompress, frames, pack};
-use crate::release::{Other, Release};
+use crate::release::{Other, Release, Why};
+use crate::show::{self, Film, Shelf, To};
 use crate::transport::{NetEvent, PeerId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use wusel_match::setup::{Device, Setup, Wish};
+use wusel_match::setup::{Device, Setup, Show, Wish};
 use wusel_match::starts::{No, Spots};
 use wusel_match::{GameId, Match, Rulebook};
 
@@ -141,6 +143,8 @@ pub struct HostLobby<T: Transport> {
     /// and why not.
     pub refused: Vec<(u8, No)>,
     watch: Watch,
+    /// The replay that is watched here ([`HostLobby::show`]).
+    pub show: Option<Box<show::Host>>,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -169,6 +173,69 @@ impl<T: Transport> HostLobby<T> {
             told: None,
             refused: Vec::new(),
             watch: Watch::default(),
+            show: None,
+        }
+    }
+
+    /// From now on the people here watch this replay together. The set-up is that of its match,
+    /// as it is known; nobody has a place in it until they play on.
+    pub fn show(&mut self, film: Arc<Film>, shelf: Shelf, tick_ms: u32, games: Vec<GameId>) {
+        let host = show::Host::new(film, shelf, tick_ms);
+        let (size, checksum) = host.file();
+        let length = ((host.clock.end() - host.clock.start()) as u64 * u64::from(tick_ms) / 1000) as u32;
+        let token = crate::lockstep::new_token();
+        self.setup.show = Some(Show { games, length, size, checksum, token, ..Show::default() });
+        self.show = Some(Box::new(host));
+        self.nobody_sits();
+        let machines: Vec<u32> = self.guests.values().copied().collect();
+        self.publish();
+        if let Some(show) = &mut self.show {
+            machines.into_iter().for_each(|m| show.came(m));
+        }
+    }
+
+    fn nobody_sits(&mut self) {
+        for p in &mut self.setup.people {
+            (p.place, p.ready) = (None, false);
+        }
+    }
+
+    /// The host of a room where a replay is watched has gone, and it is on this guest to go on
+    /// as the host. (The link is told by whoever calls this.) The others come again as new guests.
+    pub fn from_guest(mut g: GuestSession<T>) -> Option<Self> {
+        let mut setup = g.lobby.take()?;
+        let own = g.machine;
+        setup.people.retain(|p| p.machine == own);
+        setup.machines.retain(|m| m.number == own);
+        setup.people.iter_mut().for_each(|p| p.machine = HOST);
+        setup.machines.iter_mut().for_each(|m| m.number = HOST);
+        let show = show::Host::from_guest(*g.show.take()?)?;
+        let mut lobby = HostLobby::new(g.transport, setup);
+        (lobby.release, lobby.chat, lobby.show) = (g.release, g.chat, Some(Box::new(show)));
+        Some(lobby)
+    }
+
+    /// So many milliseconds later, and the replay on this screen is at tick `mine` (`None`: it is
+    /// being calculated). Every frame, while one is watched.
+    pub fn run_show(&mut self, ms: f32, mine: Option<u32>) {
+        if let Some(show) = &mut self.show {
+            show.alone = self.setup.show.as_ref().is_some_and(|s| s.host_steers);
+            show.run(ms, mine);
+        }
+        self.tell_show();
+    }
+
+    fn tell_show(&mut self) {
+        let Some(show) = &mut self.show else { return };
+        for (to, word) in show.take() {
+            let m = Msg::Show(word);
+            match to {
+                To::All => self.broadcast(&m),
+                To::One(machine) => {
+                    let peer = self.guests.iter().find(|g| *g.1 == machine).map(|g| *g.0);
+                    peer.into_iter().for_each(|p| self.send(p, &m));
+                }
+            }
         }
     }
 
@@ -350,7 +417,7 @@ impl<T: Transport> HostLobby<T> {
                     let machine = self.next_machine;
                     self.setup.add_machine(machine, &name);
                     self.setup.apply(machine, Wish::Join { local: 0, name, device: Device::default() });
-                    if !self.watching && self.setup.players_of(machine) == [0] {
+                    if !self.watching && self.setup.show.is_none() && self.setup.players_of(machine) == [0] {
                         self.setup.remove_machine(machine);
                         self.send(peer, &Msg::Kicked { reason: "the game is full".into(), other: None });
                         continue;
@@ -367,6 +434,9 @@ impl<T: Transport> HostLobby<T> {
                     if let Some(land) = self.choosing.as_ref().map(|c| c.land.clone()) {
                         self.send(peer, &land);
                     }
+                    if let Some(show) = &mut self.show {
+                        show.came(machine);
+                    }
                 }
                 NetEvent::PeerLeft(peer) => {
                     self.joiner.forget(peer);
@@ -380,7 +450,9 @@ impl<T: Transport> HostLobby<T> {
                         Some(Msg::Hello { protocol, game_version, oldest, rules }) => {
                             let guest = Release { version: game_version, protocol, oldest, rules };
                             let games = self.setup.games();
-                            if let Some(why) = self.release.apart(&guest, &games) {
+                            let too_old = self.setup.show.is_some() && guest.protocol < show::PROTOCOL;
+                            let why = self.release.apart(&guest, &games).or(too_old.then_some(Why::Messages));
+                            if let Some(why) = why {
                                 log::info!("a guest with release {} cannot play this: {why:?}", guest.version);
                                 let other = Other { release: self.release.clone(), why, games };
                                 self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
@@ -396,6 +468,11 @@ impl<T: Transport> HostLobby<T> {
                             self.wished(machine, w);
                         }
                         Some(Msg::Stand(s)) => self.watch.hear(machine, s, Instant::now()),
+                        Some(Msg::Show(word)) => {
+                            if let Some(show) = &mut self.show {
+                                show.hear(machine, word);
+                            }
+                        }
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
                             let from = self.setup.person(machine, 0).map(|p| p.name.clone()).unwrap_or_default();
                             self.chat.push((from.clone(), text.clone()));
@@ -410,6 +487,7 @@ impl<T: Transport> HostLobby<T> {
             self.broadcast(&m);
         }
         self.tell_if_due();
+        self.tell_show();
     }
 
     /// Whether the match, as it is arranged, is played by the rules that are wanted. (Guests with
@@ -421,6 +499,9 @@ impl<T: Transport> HostLobby<T> {
     fn gone(&mut self, machine: u32) {
         self.watch.heard.remove(&machine);
         self.releases.remove(&machine);
+        if let Some(show) = &mut self.show {
+            show.left(machine);
+        }
         self.setup.remove_machine(machine);
         self.publish();
     }

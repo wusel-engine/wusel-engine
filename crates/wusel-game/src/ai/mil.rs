@@ -1191,6 +1191,12 @@ impl MilAi {
                 if now <= self.attack.next_check || now <= pa.var(var::ATTACK_DELAY) as u32 * 840 {
                     return (0, 0);
                 }
+                // in peace they gather their army and set out when it is nearly over (with an axis
+                // they may not go near the enemy before)
+                let early = if g.tweaks.agreed.axis { 0 } else { crate::agreed::SET_OUT };
+                if g.peace_left() > early {
+                    return (0, 0);
+                }
                 let r1 = g.rng.next();
                 if r1 < self.attack.chance {
                     let r2 = g.rng.next();
@@ -1234,6 +1240,9 @@ impl MilAi {
                 {
                     return (0, 0);
                 }
+                if g.peace() {
+                    return (0, 0);
+                }
                 self.attack.state = 2;
                 (0, 0)
             }
@@ -1271,7 +1280,7 @@ impl MilAi {
     /// Script `AI.AttackNow`: no strength check, no minimum army;
     /// ignored while an attack runs.
     pub fn attack_now(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, target: u8, n: u32) {
-        if self.attack.state != 0 {
+        if self.attack.state != 0 || g.peace() {
             return;
         }
         let mut goals: Vec<(&Id, &OffGoal)> = self
@@ -1642,7 +1651,7 @@ impl MilAi {
     /// Spell decision of one priest.
     fn choose_spell(&self, g: &mut Desk, player: u8, pa: &PlayerAi, at: Pos) -> Option<(u8, Pos)> {
         use crate::magic::spell;
-        if pa.var(var::MAGIC_MODE) != 0 {
+        if pa.var(var::MAGIC_MODE) != 0 || g.peace() {
             return None;
         }
         let mask = pa.var(var::SPELL_MASK) as u32;
