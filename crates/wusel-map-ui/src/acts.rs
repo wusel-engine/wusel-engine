@@ -132,6 +132,8 @@ pub(crate) enum Do {
     Paint(Paint),
     /// `size`, `mirror` or `close`.
     SketchSet(&'static str),
+    /// A word of the setting `symmetry`.
+    SketchMirror(&'static str),
     SketchPlayer(usize),
     SketchClear,
     SketchClose,
@@ -388,6 +390,15 @@ impl Desk {
                 let how = Repeat { mirrored: t.mirrored, ..Repeat::new(t.across, t.down) };
                 let done = repeat::document(self.ed.doc(), how).map(|r| r.doc);
                 self.replaced("repeat", done);
+            }
+            Do::SketchMirror(word) => {
+                if let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) {
+                    p.set_mirror(word);
+                    if let Err(e) = r.set("symmetry", word) {
+                        log::warn!("sketch: {e}");
+                    }
+                }
+                self.close_top();
             }
             Do::Mirrored(s) => match self.ed.set_symmetry(s) {
                 Ok(()) => {
@@ -714,10 +725,10 @@ impl Desk {
         let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) else { return };
         match key {
             "wide" => return p.wide = (n as i32).clamp(1, crate::paper::WIDEST),
-            "mirror" => {
-                let word = p.mirrors().get(n).copied().unwrap_or("none");
-                p.set_mirror(word);
-                if let Err(e) = r.set("symmetry", word) {
+            "across" | "down" | "mirrored" => {
+                let id = format!("tiles_{key}");
+                let done = if key == "mirrored" { r.set(&id, n > 0) } else { r.set(&id, n as i32 + 1) };
+                if let Err(e) = done {
                     log::warn!("sketch: {e}");
                 }
             }

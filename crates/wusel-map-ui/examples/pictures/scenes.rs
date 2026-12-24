@@ -10,10 +10,10 @@ use wusel_input::{
 use wusel_mapgen::Recipe;
 use wusel_ui::node::id;
 
-pub const SCENES: [&str; 32] = [
+pub const SCENES: [&str; 33] = [
     "ground", "height", "nature", "resources", "starts", "things", "areas", "select", "paste", "wheel", "pad", "layer", "more", "layers",
     "symmetry", "leave", "map", "players", "check", "fair", "whole", "file", "random", "tribe", "drawer", "mirrored",
-    "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "four",
+    "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "sketch-mirror", "four",
 ];
 
 /// Only for pictures: somebody is just drawing, and what comes of it.
@@ -179,6 +179,12 @@ pub fn walk(p: &mut Person, scene: &str) {
                     p.wait(0.3);
                     p.stick(PadAxis::LeftX, 0.8);
                     p.wait(0.3);
+                }
+                "sketch-mirror" => {
+                    if small {
+                        p.click(id("settings"));
+                    }
+                    p.click(id("sketch-mirror"));
                 }
                 "four" => {
                     p.click(id("sketch-make").at(1));
