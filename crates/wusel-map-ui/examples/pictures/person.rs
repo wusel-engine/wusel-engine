@@ -6,6 +6,7 @@
 use std::{
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
 };
 use wusel_input::{
     device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadAxis, PadButton, TouchPhase},
@@ -15,6 +16,7 @@ use wusel_input::{
 use wusel_map::{
     doc::{Document, Game, Text, TextKind},
     edit::Editor,
+    houses::Houses,
     rings::Grow,
     terrain::Table,
     tools::Tool,
@@ -139,7 +141,21 @@ impl Person {
         doc: Document,
         folder: &Path,
     ) -> Person {
+        Person::knowing(None, canvas, skin, language, screen, doc, folder)
+    }
+
+    /// And with the rules for buildings.
+    pub fn knowing(
+        houses: Option<Arc<dyn Houses>>,
+        canvas: impl FnMut(&Document) -> Box<dyn Canvas> + 'static,
+        skin: Rc<dyn Skin>,
+        language: &str,
+        screen: Screen,
+        doc: Document,
+        folder: &Path,
+    ) -> Person {
         let with = With {
+            houses,
             fonts: FONTS.with(|f| f.clone()),
             screen,
             language: language.into(),

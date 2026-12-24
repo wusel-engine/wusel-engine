@@ -29,6 +29,8 @@ wusel-view-wl = { path = "../wusel-view-wl" }
 
 [dev-dependencies]
 png.workspace = true
+wusel-match = { path = "../wusel-match" }
+wusel-game = { path = "../wusel-game" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-oak = { path = "../wusel-skin-oak" }

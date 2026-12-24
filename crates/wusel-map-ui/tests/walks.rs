@@ -32,6 +32,14 @@ fn mouse(name: &str, game: Game) -> Person {
     Person::new("living", "en", screens()[1].1, island(game, 64), &folder(name))
 }
 
+/// The opposite of the tool in the hand.
+fn against(p: &mut Person, from: (f32, f32), to: (f32, f32)) {
+    p.hold(Key::ControlLeft, true);
+    p.drag(MouseButton::Left, from, to);
+    p.hold(Key::ControlLeft, false);
+    p.wait(0.1);
+}
+
 fn count(p: &Person, layer: Layer, is: impl Fn(u16) -> bool) -> usize {
     p.desk.doc().layer(layer).iter().filter(|v| is(**v)).count()
 }
@@ -42,6 +50,7 @@ fn paint_and_undo() {
     let before = p.desk.doc().clone();
     let snow = terrain(Game::S4, "snow");
     assert_eq!(count(&p, Layer::Ground, |v| v == snow), 0);
+    p.key(Key::Digit1);
     p.click(id("kind:7"));
     let (a, b) = (p.land(-0.1, 0.0), p.land(0.1, 0.05));
     p.drag(MouseButton::Left, a, b);
@@ -72,14 +81,14 @@ fn hills_and_trees() {
         p.button(MouseButton::Left, false);
         let high = sum(&p);
         assert!(high > flat, "{game:?}");
-        p.press(MouseButton::Right, at);
-        assert!(sum(&p) < high, "{game:?}: the other button lowers");
+        against(&mut p, at, at);
+        assert!(sum(&p) < high, "{game:?}: the opposite lowers");
         p.key(Key::Digit3);
         let at = p.land(0.1, 0.1);
         p.drag(MouseButton::Left, at, (at.0 + 60.0, at.1));
         let trees = count(&p, Layer::Object, |v| v != 0);
         assert!(trees > 3, "{game:?}: {trees} trees");
-        p.drag(MouseButton::Right, at, (at.0 + 60.0, at.1));
+        against(&mut p, at, (at.0 + 60.0, at.1));
         assert!(count(&p, Layer::Object, |v| v != 0) < trees, "{game:?}");
     }
 }
@@ -116,9 +125,15 @@ fn walk(name: &str, game: Game, side: u16) -> Person {
     Person::new("storybook", "en", screens()[1].1, island(game, side), &folder(name))
 }
 
-/// The editor's menu, one of its tabs.
+/// The editor's menu, one of its tabs. (Escape first puts away what is in the hand.)
 fn tab(p: &mut Person, name: &str) {
-    p.key(Key::Escape);
+    for _ in 0..4 {
+        if !p.has("tool-ground") {
+            break;
+        }
+        p.key(Key::Escape);
+        p.wait(0.3);
+    }
     p.click_word(name);
 }
 
@@ -130,6 +145,7 @@ fn ground(p: &Person, at: (f32, f32)) -> u16 {
 fn mixes() {
     let mut p = walk("mixes", Game::S4, 64);
     let grass = terrain(Game::S4, "grass");
+    p.key(Key::Digit1);
     p.click(id("mixing"));
     p.click(id("kind:4"));
     let (a, b) = (p.land(-0.15, 0.0), p.land(0.15, 0.0));
@@ -240,6 +256,7 @@ fn equal_parts_and_larger_land() {
 fn pick_copy_turn_and_paste() {
     let mut p = walk("paste", Game::S4, 96);
     let (snow, grass) = (terrain(Game::S4, "snow"), terrain(Game::S4, "grass"));
+    p.key(Key::Digit1);
     p.click(id("kind:7"));
     let at = p.land(-0.2, 0.0);
     p.press(MouseButton::Left, at);
@@ -553,6 +570,19 @@ fn a_controller_alone() {
         p.push(PadButton::Right);
         p.wait(0.3);
         assert!(p.reads("Tools"), "{look}: {:?}", p.texts());
+        // the wheel of the tools: up is choosing what is there, then to the right the ground
+        let tool = |p: &mut Person, x: f32, y: f32| {
+            p.stick(PadAxis::RightTrigger, 1.0);
+            p.wait(0.2);
+            p.stick(PadAxis::LeftX, x);
+            p.stick(PadAxis::LeftY, y);
+            p.wait(0.3);
+            p.stick(PadAxis::RightTrigger, 0.0);
+            p.stick(PadAxis::LeftX, 0.0);
+            p.stick(PadAxis::LeftY, 0.0);
+            p.wait(0.3);
+        };
+        tool(&mut p, 0.7, -0.7);
         // the ground from its wheel
         p.stick(PadAxis::LeftTrigger, 1.0);
         p.stick(PadAxis::RightTrigger, 1.0);
@@ -572,16 +602,7 @@ fn a_controller_alone() {
         p.pad(PadButton::South, false);
         p.wait(0.2);
         assert_ne!(before.layer(Layer::Ground), p.desk.doc().layer(Layer::Ground), "{look}");
-        // the wheel of the tools: up is the first, the next to the right
-        p.stick(PadAxis::RightTrigger, 1.0);
-        p.wait(0.2);
-        p.stick(PadAxis::LeftX, 0.7);
-        p.stick(PadAxis::LeftY, -0.7);
-        p.wait(0.3);
-        p.stick(PadAxis::RightTrigger, 0.0);
-        p.stick(PadAxis::LeftX, 0.0);
-        p.stick(PadAxis::LeftY, 0.0);
-        p.wait(0.3);
+        tool(&mut p, 0.9, 0.0);
         assert!(p.reads("Hills"), "{look}: {:?}", p.texts());
         // away from what was painted, that may be water
         p.stick(PadAxis::LeftY, 0.8);
@@ -602,6 +623,37 @@ fn a_controller_alone() {
         p.point(910.0, 510.0);
         p.wait(0.3);
         assert!(!p.reads("Tools"), "{look}: {:?}", p.texts());
+    }
+}
+
+/// Without a tool nobody changes anything by pressing somewhere.
+#[test]
+fn looking_changes_nothing() {
+    for game in Game::ALL {
+        let mut p = walk(&format!("looking-{}", game.prefix()), game, 96);
+        let (a, b) = (p.land(-0.1, 0.0), p.land(0.1, 0.1));
+        p.press(MouseButton::Left, a);
+        assert!(p.has("its-ground") && p.has("its-height"), "{game:?}: {:?}", p.texts());
+        p.drag(MouseButton::Left, a, b);
+        assert!(p.has("copy") && !p.has("its-ground"), "{game:?}: a box: {:?}", p.texts());
+        // the right button takes the land along
+        let there = p.desk.point(a);
+        p.drag(MouseButton::Right, a, b);
+        assert_eq!(p.desk.point(b), there, "{game:?}");
+        assert!(p.desk.is_saved(), "{game:?}");
+        // and ends whatever is in the hand
+        for key in [Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4, Key::Digit5] {
+            p.key(key);
+            p.wait(0.3);
+            assert!(!p.has("copy"), "{game:?} {key:?}: {:?}", p.texts());
+            let away = p.land(0.2, -0.1);
+            if key == Key::Digit3 { p.key(Key::Escape) } else { p.press(MouseButton::Right, away) }
+            p.press(MouseButton::Left, away);
+            assert!(p.has("its-ground"), "{game:?} {key:?}: {:?}", p.texts());
+        }
+        assert!(p.desk.is_saved(), "{game:?}");
+        // the keys of a tool are said, too
+        assert!(p.reads("Move the map") || p.reads("Move map"), "{game:?}: {:?}", p.texts());
     }
 }
 

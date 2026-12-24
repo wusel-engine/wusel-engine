@@ -1,0 +1,633 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Every tool of the editor in every game, used with real clicks: something has to happen, it has
+//! to be what the tool says, one step back brings everything back, and the next one does it again.
+//! `cargo test -p wusel-map-ui --test tour -- --nocapture` prints the table.
+//!
+//! The buildings of Settlers III follow the rules of a match. Those of Settlers IV need its files
+//! for that; without them everybody can build anywhere.
+
+#[path = "../examples/pictures/person.rs"]
+#[allow(dead_code)]
+mod person;
+
+use person::{Person, screens, skin, terrain};
+use std::{path::PathBuf, sync::Arc};
+use wusel_input::{device::MouseButton, key::Key};
+use wusel_map::{
+    doc::{Document, Game, Info, Layer, Player, Resource, Thing, ThingKind},
+    edit::Editor,
+    grid::hex,
+    houses::{self, Houses, Wish},
+    names,
+    rings::Grow,
+    tools::Tool,
+};
+use wusel_map_ui::{
+    canvas::plain::Plain,
+    hand::{HEIGHTS, height_key},
+    look,
+};
+use wusel_match::{GameId, files, houses::Rulers};
+use wusel_ui::node::id;
+
+const SIDE: u16 = 128;
+
+/// Everything there is on a map.
+#[derive(Clone, PartialEq)]
+struct Shot {
+    size: (u16, u16),
+    layers: Vec<Vec<u16>>,
+    things: Vec<Thing>,
+    info: Info,
+}
+
+impl Shot {
+    fn of(p: &Person) -> Shot {
+        let d = p.desk.doc();
+        Shot { size: d.size(), layers: Layer::ALL.iter().map(|l| d.full_layer(*l).to_vec()).collect(), things: d.things().to_vec(), info: d.info().clone() }
+    }
+
+    fn layer(&self, l: Layer) -> &[u16] {
+        &self.layers[l as usize]
+    }
+
+    fn count(&self, l: Layer, is: impl Fn(u16) -> bool) -> usize {
+        self.layer(l).iter().filter(|v| is(**v)).count()
+    }
+}
+
+/// More points of such a kind than before.
+fn more(l: Layer, is: impl Fn(u16) -> bool) -> impl Fn(&Shot, &Shot) -> bool {
+    move |a, b| b.count(l, &is) > a.count(l, &is)
+}
+
+fn changed(l: Layer) -> impl Fn(&Shot, &Shot) -> bool {
+    move |a, b| a.layer(l) != b.layer(l)
+}
+
+struct Tour {
+    p: Person,
+    game: Game,
+    rulers: Arc<Rulers>,
+    /// Another number for every question.
+    asked: u64,
+    /// What was done and what was wrong with it.
+    rows: Vec<(String, Vec<&'static str>)>,
+    /// Points of the map with the place on the screen where they are.
+    places: Vec<(usize, (f32, f32))>,
+}
+
+/// Land for everything: a meadow with a mountain in the east, a lake in the west and hills in the
+/// north.
+fn land(game: Game) -> Document {
+    let mut e = Editor::new(Document::new(game, 0, SIDE, SIDE).unwrap());
+    let grid = *e.grid();
+    let middle = grid.index(SIDE / 2, SIDE / 2).unwrap();
+    let there = |a: i32, b: i32, r: i32| grid.around(grid.at(grid.hex(middle) + hex(a, b)).unwrap(), r);
+    if game.has_rings() {
+        for (key, cells) in [("grass", there(0, 0, 54)), ("rock", there(26, 0, 11)), ("water", there(-26, 0, 9))] {
+            e.fill(&Tool::Ground { mix: vec![(terrain(game, key), 1)], grow: Grow::Auto }, &cells, 100, 1).unwrap();
+        }
+    } else {
+        let all = look::grounds(e.doc());
+        let find = |words: &[&str]| all.iter().find(|g| words.iter().any(|w| g.name.contains(w))).map(|g| g.id);
+        for (id, cells) in [(find(&["mountain", "berg"]), there(26, 0, 9)), (find(&["water", "wasser"]), there(-26, 0, 8))] {
+            let id = id.unwrap_or_else(|| panic!("{game:?}: {:?}", all.iter().map(|g| &g.name).collect::<Vec<_>>()));
+            e.fill(&Tool::Ground { mix: vec![(id, 1)], grow: Grow::Auto }, &cells, 100, 1).unwrap();
+        }
+    }
+    e.fill(&Tool::Rough(-6, 6), &there(8, -16, 7), 100, 1).unwrap();
+    let tribe = match game {
+        Game::S3 => "s3:roman",
+        Game::S4 => "s4:roman",
+        _ => "",
+    };
+    e.edit_info("players", |i| i.players = vec![Player { tribe: tribe.into(), ..Player::default() }, Player::default()]);
+    let doc = e.doc().clone();
+    // (nothing to take back)
+    wusel_map::file::read(&wusel_map::file::write(&doc)).unwrap()
+}
+
+impl Tour {
+    fn new(game: Game) -> Tour {
+        let s4 = files::folder(GameId::S4).filter(|_| game == Game::S4);
+        let rulers = Arc::new(Rulers::new(move || wusel_game::rules::Rules::load(&s4?, true).ok().map(Arc::new)));
+        let screen = screens()[1].1;
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("map-editor-tour-{}", game.prefix()));
+        _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let canvas = |_: &Document| Box::new(Plain::new(person::FORMAT)) as Box<dyn wusel_map_ui::Canvas>;
+        let p = Person::knowing(Some(rulers.clone()), canvas, skin("living", screen), "en", screen, land(game), &folder);
+        let mut t = Tour { p, game, rulers, asked: 1 << 60, rows: Vec::new(), places: Vec::new() };
+        // the whole land between the panels
+        while t.p.desk.point(t.p.land(-0.35, 0.0)).is_none_or(|i| t.p.desk.doc().grid().xy(i).0 > 40) {
+            let (x, y) = t.p.land(0.0, 0.0);
+            t.p.point(x, y);
+            t.p.wheel(-1.0);
+            assert!(t.p.now < 60.0, "{game:?}: the map does not get smaller");
+        }
+        t.p.wait(0.5);
+        for y in -34..=34 {
+            for x in -40..=40 {
+                let at = t.p.land(x as f32 / 80.0, y as f32 / 80.0);
+                t.places.extend(t.p.desk.point(at).map(|i| (i, at)));
+            }
+        }
+        t
+    }
+
+    fn doc(&self) -> &Document {
+        self.p.desk.doc()
+    }
+
+    /// On the screen, the point so many steps from the middle of the map.
+    fn at(&self, a: i32, b: i32) -> (f32, f32) {
+        let g = self.doc().grid();
+        let there = g.at(g.hex(g.index(SIDE / 2, SIDE / 2).unwrap()) + hex(a, b)).unwrap();
+        self.places.iter().min_by_key(|p| g.distance(p.0, there)).unwrap().1
+    }
+
+    fn kit(&mut self, name: &str) {
+        self.p.click(id(&format!("tool-{name}")));
+    }
+
+    /// Somebody does something, and `right` looks at the map before and after it.
+    fn does(&mut self, what: &str, act: impl FnOnce(&mut Tour), right: impl Fn(&Shot, &Shot) -> bool) {
+        let before = Shot::of(&self.p);
+        act(self);
+        self.p.wait(0.1);
+        let after = Shot::of(&self.p);
+        let mut wrong = Vec::new();
+        if after == before {
+            wrong.push("nothing happens");
+        } else if !right(&before, &after) {
+            wrong.push("something else happens");
+        }
+        let mut steps = 0;
+        while Shot::of(&self.p) != before && steps < 10 {
+            self.p.ctrl(Key::KeyZ);
+            steps += 1;
+        }
+        if Shot::of(&self.p) != before {
+            wrong.push("cannot be taken back");
+        } else {
+            (0..steps).for_each(|_| self.p.ctrl(Key::KeyY));
+            if Shot::of(&self.p) != after {
+                wrong.push("is not the same when done again");
+            }
+            (0..steps).for_each(|_| self.p.ctrl(Key::KeyZ));
+            if steps > 1 {
+                wrong.push("takes several steps back");
+            }
+        }
+        self.rows.push((what.into(), wrong));
+    }
+
+    /// Paints a short line with the tool in the hand, and its opposite.
+    fn both(&mut self, what: &str, (a, b): (i32, i32), right: impl Fn(&Shot, &Shot) -> bool, against: impl Fn(&Shot, &Shot) -> bool) {
+        let (from, to) = (self.at(a, b), self.at(a + 3, b));
+        self.does(what, |t| t.p.drag(MouseButton::Left, from, to), right);
+        let other = format!("{what}, the opposite");
+        self.p.drag(MouseButton::Left, from, to);
+        self.does(&other, |t| t.against(from, to), against);
+        self.p.ctrl(Key::KeyZ);
+    }
+
+    fn against(&mut self, from: (f32, f32), to: (f32, f32)) {
+        self.p.hold(Key::ControlLeft, true);
+        self.p.drag(MouseButton::Left, from, to);
+        self.p.hold(Key::ControlLeft, false);
+    }
+
+    /// Takes the thing with this number from the page with all of them.
+    fn take(&mut self, n: usize) {
+        self.p.click(id("more"));
+        self.p.click(id(&format!("more:{n}")));
+        self.p.wait(0.2);
+        if self.p.has("search") {
+            self.p.key(Key::Escape);
+            self.p.wait(0.2);
+        }
+    }
+
+    /// The next value of a line of the panel.
+    fn next(&mut self, line: &str) {
+        self.p.choose(id(line), 0);
+    }
+
+    fn pull(&mut self, line: &str, steps: i32) {
+        self.p.desk.interface().focus(0, id(line), 0);
+        self.p.wait(0.1);
+        (0..steps.abs()).for_each(|_| self.p.key(if steps > 0 { Key::ArrowRight } else { Key::ArrowLeft }));
+    }
+
+    /// A place in view where a player can build this, by the rules of a match.
+    fn site(&mut self, name: &str, owner: u8) -> Option<(f32, f32)> {
+        self.asked += 1;
+        let (doc, state) = (self.p.desk.doc(), self.asked);
+        let g = doc.grid();
+        let xy = |i: usize| (g.xy(i).0 / 32, g.xy(i).1 / 32);
+        let mut all: Vec<&(usize, (f32, f32))> = self.places.iter().collect();
+        all.sort_by_key(|p| (xy(p.0), p.0));
+        let fits = |i: usize| houses::turned(name).iter().any(|n| self.rulers.look(doc, state, &Wish { name: n, owner, at: i, instead: None }).is_ok());
+        // away from the edge of the screen's places, for the pointer means points, not pixels
+        all.iter().find(|p| fits(p.0)).map(|p| p.1)
+    }
+
+    fn done(self) {
+        let broken: Vec<_> = self.rows.iter().filter(|r| !r.1.is_empty()).collect();
+        for (what, wrong) in &self.rows {
+            println!("{:<9} | {what:<44} | {}", self.game.prefix(), if wrong.is_empty() { "works".into() } else { wrong.join(", ") });
+        }
+        assert!(broken.is_empty(), "{:?}: {broken:#?}", self.game);
+    }
+
+    // ---- the tools ----
+
+    fn grounds(&mut self) {
+        self.kit("ground");
+        let game = self.game;
+        let all = look::grounds(self.doc());
+        let of = move |v: u16| look::meant(game, v);
+        for (n, g) in all.iter().enumerate() {
+            self.take(n);
+            let to = self.at(2, 6);
+            let id = g.id;
+            // (what is there already does not change)
+            if of(self.doc().get(Layer::Ground, self.p.desk.point(to).unwrap())) == id {
+                continue;
+            }
+            self.does(&format!("ground {}", g.name), |t| t.p.press(MouseButton::Left, to), more(Layer::Ground, move |v| of(v) == id));
+        }
+        let water = all.iter().position(|g| g.name.contains("water")).unwrap();
+        self.take(water);
+        let is_water = move |v: u16| of(v) == all[water].id;
+        self.both("ground, water and back", (4, 4), more(Layer::Ground, &is_water), |a, b| a.layer(Layer::Ground) != b.layer(Layer::Ground));
+        let to = self.at(0, 8);
+        for (line, values) in [("shape", 3), ("edge", 3)] {
+            for n in 0..values {
+                self.does(&format!("ground, {line} {n}"), |t| t.p.press(MouseButton::Left, to), more(Layer::Ground, &is_water));
+                self.next(line);
+            }
+        }
+        if game.has_rings() {
+            for n in 0..3 {
+                self.does(&format!("ground, grow {n}"), |t| t.p.drag(MouseButton::Left, to, t.at(5, 8)), changed(Layer::Ground));
+                self.next("grow");
+            }
+        }
+        self.pull("size", 6);
+        self.does("ground, larger", |t| t.p.press(MouseButton::Left, to), move |a, b| b.layer(Layer::Ground).iter().zip(a.layer(Layer::Ground)).filter(|x| x.0 != x.1).count() > 100);
+        self.pull("size", -6);
+        self.next("flood");
+        let lake = self.at(-26, 0);
+        self.take(0);
+        self.does("ground, a whole area", |t| t.p.press(MouseButton::Left, lake), changed(Layer::Ground));
+        self.next("flood");
+        self.next("mixing");
+        self.take(water);
+        self.does("ground, a mix", |t| t.p.press(MouseButton::Left, to), changed(Layer::Ground));
+        self.next("mixing");
+    }
+
+    fn heights(&mut self) {
+        self.kit("height");
+        let sum = |s: &Shot| s.layer(Layer::Height).iter().map(|h| i64::from(*h)).sum::<i64>();
+        for h in HEIGHTS {
+            let key = height_key(h);
+            self.p.click(id(&format!("heights-{key}")));
+            // (on the hills there is something to do for each)
+            let (at, to) = (self.at(8, -16), self.at(10, -14));
+            let hold = move |t: &mut Tour| {
+                t.p.point(at.0, at.1);
+                t.p.button(MouseButton::Left, true);
+                t.p.wait(0.4);
+                t.p.point(to.0, to.1);
+                t.p.wait(0.4);
+                t.p.button(MouseButton::Left, false);
+            };
+            self.does(&format!("heights, {key}"), hold, move |a, b| key != "raise" || sum(b) > sum(a));
+            let lowers = move |a: &Shot, b: &Shot| key == "smooth" || sum(b) < sum(a);
+            self.does(&format!("heights, {key}, the opposite"), |t| t.against(at, to), lowers);
+        }
+        self.p.click(id("heights-level"));
+        self.next("from-start");
+        self.pull("level", 5);
+        let at = self.at(8, -16);
+        self.does("heights, to a level", |t| t.p.press(MouseButton::Left, at), changed(Layer::Height));
+        self.next("from-start");
+        self.p.click(id("heights-raise"));
+        self.pull("step", 5);
+        self.does("heights, in larger steps", |t| t.p.press(MouseButton::Left, at), changed(Layer::Height));
+    }
+
+    fn plants(&mut self) {
+        self.kit("nature");
+        let all = look::stocks(self.game, self.doc().landscape());
+        self.next("fitting");
+        for (n, s) in all.iter().enumerate() {
+            self.take(n);
+            let (from, to) = (self.at(-6, 12), self.at(6, 12));
+            self.does(&format!("plants, {}", s.name), |t| t.p.drag(MouseButton::Left, from, to), more(Layer::Object, |v| v != 0));
+        }
+        self.next("fitting");
+        self.take(all.iter().position(|s| s.name.starts_with("mix:")).unwrap_or(0));
+        self.both("plants that fit", (-4, 12), more(Layer::Object, |v| v != 0), |a, b| b.count(Layer::Object, |v| v != 0) < a.count(Layer::Object, |v| v != 0));
+        let to = self.at(0, 12);
+        self.pull("density", 12);
+        self.does("plants, denser", |t| t.p.press(MouseButton::Left, to), more(Layer::Object, |v| v != 0));
+        self.pull("spacing", 2);
+        self.does("plants, farther apart", |t| t.p.press(MouseButton::Left, to), more(Layer::Object, |v| v != 0));
+        self.next("replace");
+        self.does("plants, instead of others", |t| t.p.press(MouseButton::Left, to), more(Layer::Object, |v| v != 0));
+        self.next("replace");
+        if self.game == Game::Widelands {
+            for n in 0..5 {
+                self.does(&format!("plants, age {n}"), |t| t.p.press(MouseButton::Left, to), more(Layer::Object, |v| v != 0));
+                self.next("age");
+            }
+        }
+        self.next("flood");
+        self.does("plants, a whole area", |t| t.p.press(MouseButton::Left, to), more(Layer::Object, |v| v != 0));
+        self.next("flood");
+    }
+
+    fn resources(&mut self) {
+        self.kit("resources");
+        for (n, r) in look::resources(self.game).iter().enumerate() {
+            self.p.click(id(&format!("kind:{n}")));
+            let r = *r;
+            let is = move |v: u16| Resource::read(v).is_some_and(|x| x.0 == r && x.1 > 0);
+            let there = if matches!(r, Resource::Fish) { (-28, 0) } else { (24, 0) };
+            self.both(&format!("resources, {r:?}"), there, more(Layer::Resource, is), move |a, b| b.count(Layer::Resource, is) < a.count(Layer::Resource, is));
+        }
+        self.p.click(id("kind:0"));
+        self.next("add");
+        let rock = self.at(26, 0);
+        let sum = |s: &Shot| s.layer(Layer::Resource).iter().filter_map(|v| Resource::read(*v)).map(|r| u32::from(r.1)).sum::<u32>();
+        self.does("resources, more of them", |t| t.p.press(MouseButton::Left, rock), move |a, b| sum(b) > sum(a));
+        self.next("add");
+    }
+
+    fn starts(&mut self) {
+        self.kit("starts");
+        for (n, a) in [(0, -8), (1, 12)] {
+            self.p.click(id(&format!("kind:{n}")));
+            let at = self.at(a, 10);
+            self.does(&format!("start of player {}", n + 1), |t| t.p.press(MouseButton::Left, at), move |_, b| b.info.players[n].start.is_some());
+            self.p.press(MouseButton::Left, at);
+            let to = self.at(a, 16);
+            self.does(&format!("start of player {}, moved", n + 1), |t| t.p.drag(MouseButton::Left, at, to), move |a, b| b.info.players[n].start != a.info.players[n].start && b.info.players[n].start.is_some());
+            self.does(&format!("start of player {}, away", n + 1), |t| t.against(at, at), move |_, b| b.info.players[n].start.is_none());
+        }
+        self.does("one more player", |t| t.p.click(id("add-player")), |a, b| b.info.players.len() == a.info.players.len() + 1);
+        // chosen without a tool
+        self.kit("select");
+        let at = self.at(12, 10);
+        self.p.press(MouseButton::Left, at);
+        assert!(self.p.reads("Player 2") && self.p.has("move-it"), "{:?}: {:?}", self.game, self.p.texts());
+        let to = self.at(12, 14);
+        self.does("chosen start, moved", |t| { t.p.click(id("move-it")); t.p.press(MouseButton::Left, to) }, |a, b| b.info.players[1].start != a.info.players[1].start);
+        self.does("chosen start, pulled", |t| t.p.drag(MouseButton::Left, at, to), |a, b| b.info.players[1].start != a.info.players[1].start);
+        self.does("chosen start, away", |t| t.p.click(id("take-off")), |_, b| b.info.players[1].start.is_none());
+        self.p.key(Key::Escape);
+    }
+
+    fn areas(&mut self) {
+        self.kit("areas");
+        let game = self.game;
+        let to = (2, 10);
+        if matches!(game, Game::S3 | Game::S4) {
+            if game == Game::S4 {
+                self.p.click(id("areas-owner"));
+            }
+            for n in 1..=2u16 {
+                self.p.click(id(&format!("kind:{n}")));
+                self.both(&format!("land of player {n}"), to, more(Layer::Owner, move |v| v == n), more(Layer::Owner, |v| v == 0));
+            }
+        }
+        if game == Game::S4 {
+            self.p.click(id("areas-dark"));
+            self.both("dark land", to, more(Layer::Dark, |v| v != 0), more(Layer::Dark, |v| v == 0));
+        }
+        if matches!(game, Game::S2 | Game::Widelands) {
+            self.p.click(id("areas-animals"));
+            for n in 0..look::animals(game).len().min(11) {
+                self.p.click(id(&format!("kind:{n}")));
+                self.both(&format!("animals, {}", look::animals(game)[n]), to, more(Layer::Animal, move |v| usize::from(v) == n + 1), more(Layer::Animal, |v| v == 0));
+            }
+            self.p.click(id("areas-harbour"));
+            self.both("places for harbours", to, more(Layer::Harbour, |v| v != 0), more(Layer::Harbour, |v| v == 0));
+        }
+    }
+
+    /// One building, settler, pile or ship after the other.
+    fn things(&mut self) {
+        let game = self.game;
+        self.kit("things");
+        self.p.click(id("kind-buildings"));
+        let rules = self.rulers.knows(game);
+        let tribe = self.doc().info().players[0].tribe.clone();
+        let all: Vec<String> = look::things(game, ThingKind::Building)
+            .into_iter()
+            .filter(|n| !rules || self.rulers.plan(game, &tribe, &houses::turned(n)[0]).is_some())
+            .collect();
+        let tower = if game == Game::S3 { "s3:tower" } else { "s4:guardtowersmall" };
+        let first = all.iter().position(|n| n == tower).unwrap();
+        // the land for all others
+        self.take(first);
+        for (a, b) in [(0, 0), (22, -4), (-14, -4), (0, 26)] {
+            let spot = if rules { self.near(tower, (a, b)) } else { self.at(a, b) };
+            let lands = |s: &Shot| s.count(Layer::Owner, |v| v == 1);
+            self.does(&format!("a guard house at {a}, {b}"), |t| t.p.press(MouseButton::Left, spot), move |a, b| b.things.len() == a.things.len() + 1 && (!rules || lands(b) > lands(a)));
+            self.p.press(MouseButton::Left, spot);
+        }
+        let towers = self.doc().things().len();
+        assert_eq!(towers, 4, "{game:?}: {:?}", self.p.texts());
+        for (n, name) in all.iter().enumerate() {
+            let Some(spot) = (if rules { self.site(name, 1) } else { Some(self.at(8, 8)) }) else {
+                self.rows.push((format!("building {name}"), vec!["there is no place for it"]));
+                continue;
+            };
+            self.take(n);
+            self.does(&format!("building {name}"), |t| t.p.press(MouseButton::Left, spot), |a, b| b.things.len() == a.things.len() + 1);
+        }
+        // chosen: its soldiers, its owner, moved, one more, away
+        self.p.key(Key::Escape);
+        let (x, y) = { let t = &self.doc().things()[0]; (t.x, t.y) };
+        let home = self.doc().grid().index(x, y).unwrap();
+        let grid = self.doc().grid();
+        let on = self.places.iter().min_by_key(|p| grid.distance(p.0, home)).unwrap().1;
+        self.p.press(MouseButton::Left, on);
+        assert!(self.p.has("owner") && self.p.has("move-it"), "{game:?}: {:?}", self.p.texts());
+        if rules {
+            self.does("chosen guard house, more soldiers", |t| t.pull("men:0", 1), |a, b| a.things.len() == b.things.len() && a.things != b.things);
+        }
+        self.does("chosen building, of somebody else", |t| t.next("owner"), |a, b| b.things.iter().filter(|t| t.owner == 2).count() > a.things.iter().filter(|t| t.owner == 2).count());
+        let to = if rules { self.near(tower, (6, 10)) } else { self.at(6, 10) };
+        self.does("chosen building, moved", |t| { t.p.click(id("move-it")); t.p.press(MouseButton::Left, to) }, |a, b| a.things.len() == b.things.len() && a.things != b.things);
+        self.does("chosen building, pulled", |t| t.p.drag(MouseButton::Left, on, to), |a, b| a.things.len() == b.things.len() && a.things != b.things);
+        self.does("one more like the chosen one", |t| { t.p.click(id("another")); t.p.press(MouseButton::Left, to) }, |a, b| b.things.len() == a.things.len() + 1);
+        self.p.key(Key::Escape);
+        self.p.press(MouseButton::Left, on);
+        self.does("chosen building, away", |t| t.p.click(id("take-off")), |a, b| b.things.len() + 1 == a.things.len());
+        self.kit("things");
+        self.does("building, the opposite", |t| t.against(on, on), |a, b| b.things.len() + 1 == a.things.len());
+
+        for (kind, key) in &look::KINDS[look::kinds(game)] {
+            if *kind == ThingKind::Building {
+                continue;
+            }
+            self.p.click(id(&format!("kind-{key}")));
+            let all = look::things(game, *kind);
+            for (n, name) in all.iter().enumerate() {
+                self.take(n);
+                let ship = ["s4:warship", "s4:ferry", "s4:transportship", "s3:cargo_ship", "s3:ferry"].contains(&&**name);
+                let spot = if ship { self.at(-26, 0) } else { self.at(-8, 14) };
+                self.does(&format!("{key} {name}"), |t| t.p.press(MouseButton::Left, spot), |a, b| b.things.len() == a.things.len() + 1);
+            }
+            let spot = self.at(-8, 14);
+            self.take(0);
+            self.p.press(MouseButton::Left, spot);
+            self.does(&format!("{key}, the opposite"), |t| t.against(spot, spot), |a, b| b.things.len() + 1 == a.things.len());
+            self.p.key(Key::Escape);
+            self.p.press(MouseButton::Left, spot);
+            assert!(self.p.has("move-it"), "{game:?} {key}: {:?}", self.p.texts());
+            if *kind == ThingKind::Goods {
+                self.does("chosen goods, more of them", |t| t.pull("count", 3), |a, b| b.things.last().unwrap().amount > a.things.last().unwrap().amount);
+            }
+            let to = self.at(-8, 18);
+            self.does(&format!("chosen {key}, moved"), |t| { t.p.click(id("move-it")); t.p.press(MouseButton::Left, to) }, |a, b| a.things.len() == b.things.len() && a.things != b.things);
+            self.does(&format!("chosen {key}, away"), |t| t.p.click(id("take-off")), |a, b| b.things.len() + 1 == a.things.len());
+            self.p.key(Key::Escape);
+            self.kit("things");
+        }
+    }
+
+    /// The nearest place to one where this can be built.
+    fn near(&mut self, name: &str, (a, b): (i32, i32)) -> (f32, f32) {
+        self.asked += 1;
+        let (doc, state) = (self.p.desk.doc(), self.asked);
+        let g = doc.grid();
+        let there = g.at(g.hex(g.index(SIDE / 2, SIDE / 2).unwrap()) + hex(a, b)).unwrap();
+        let mut all: Vec<&(usize, (f32, f32))> = self.places.iter().collect();
+        all.sort_by_key(|p| g.distance(p.0, there));
+        let fits = |i: usize| self.rulers.look(doc, state, &Wish { name, owner: 1, at: i, instead: None }).is_ok();
+        all.iter().find(|p| fits(p.0)).unwrap_or_else(|| panic!("{:?}: no place for {name} near {a}, {b}", self.game)).1
+    }
+
+    /// Without a tool: what is at a place, with its values.
+    fn choosing(&mut self) {
+        let game = self.game;
+        self.kit("select");
+        let at = self.at(4, 8);
+        self.p.press(MouseButton::Left, at);
+        let here = self.p.desk.point(at).unwrap();
+        let height = move |s: &Shot| s.layer(Layer::Height)[here];
+        self.does("a place, its height", |t| t.pull("its-height", 4), move |a, b| height(b) > height(a));
+        let water = look::grounds(self.doc()).into_iter().find(|g| g.name.contains("water")).unwrap().id;
+        let is_water = move |s: &Shot| look::meant(game, s.layer(Layer::Ground)[here]) == water;
+        self.does("a place, its ground", |t| { t.p.click(id("its-ground")); t.p.click(id(&format!("there:{water}"))) }, move |a, b| !is_water(a) && is_water(b));
+        let object = move |s: &Shot| s.layer(Layer::Object)[here];
+        self.does("a place, what grows there", |t| { t.p.click(id("its-object")); t.p.click(id("there:0")) }, move |a, b| object(a) == 0 && object(b) != 0);
+        self.does("a place, its resource", |t| t.next("its-resource"), changed(Layer::Resource));
+        self.next("its-resource");
+        self.does("a place, more of the resource", |t| t.pull("its-amount", 2), changed(Layer::Resource));
+        self.does("a place, empty again", |t| t.p.click(id("empty-it")), more(Layer::Resource, |v| Resource::read(v).is_none_or(|r| r.1 == 0)));
+        for (line, l) in [("its-land", Layer::Owner), ("its-dark", Layer::Dark), ("its-harbour", Layer::Harbour), ("its-animal", Layer::Animal)] {
+            if self.p.has(line) {
+                self.does(&format!("a place, {line}"), |t| t.next(line), changed(l));
+            }
+        }
+        self.p.ctrl(Key::KeyZ);
+        self.does("one more like this place", |t| { let to = t.at(-26, 0); t.p.click(id("another")); t.p.press(MouseButton::Left, to) }, changed(Layer::Ground));
+        self.p.key(Key::Escape);
+
+        // a box around the hills
+        let (from, to) = (self.at(2, -20), self.at(14, -10));
+        self.p.drag(MouseButton::Left, from, to);
+        let free = self.at(0, 14);
+        self.p.click(id("copy"));
+        self.does("copied and put down", |t| { t.p.click(id("paste")); t.p.press(MouseButton::Left, free) }, changed(Layer::Height));
+        self.p.key(Key::Escape);
+        self.p.drag(MouseButton::Left, from, to);
+        self.does("copied, turned and put down", |t| { t.p.click(id("turn")); t.p.click(id("paste")); t.p.press(MouseButton::Left, free) }, changed(Layer::Height));
+        self.p.key(Key::Escape);
+        self.p.drag(MouseButton::Left, from, to);
+        self.does("copied, mirrored and put down", |t| { t.p.click(id("mirror")); t.p.click(id("paste")); t.p.press(MouseButton::Left, free) }, changed(Layer::Height));
+        self.p.key(Key::Escape);
+        // something to take away
+        self.kit("nature");
+        self.p.drag(MouseButton::Left, self.at(-6, 14), self.at(6, 14));
+        self.kit("select");
+        self.p.drag(MouseButton::Left, self.at(-10, 8), self.at(10, 20));
+        let plants = |s: &Shot| s.count(Layer::Object, |v| v != 0);
+        assert!(plants(&Shot::of(&self.p)) > 0, "{game:?}");
+        self.does("everything in the box away", |t| t.p.click(id("delete")), move |a, b| plants(b) < plants(a));
+        self.p.drag(MouseButton::Left, self.at(-10, 8), self.at(10, 20));
+        self.does("cut out", |t| t.p.click(id("cut")), move |a, b| plants(b) < plants(a));
+        self.p.key(Key::Escape);
+        self.does("the whole map empty", |t| { t.p.click(id("select-all")); t.p.key(Key::Delete) }, move |_, b| plants(b) == 0);
+        self.p.key(Key::Escape);
+        self.p.ctrl(Key::KeyZ);
+    }
+
+    fn all(mut self) {
+        self.choosing();
+        self.grounds();
+        self.heights();
+        self.plants();
+        self.resources();
+        self.starts();
+        self.areas_if_any();
+        if matches!(self.game, Game::S3 | Game::S4) {
+            self.things();
+        }
+        self.done();
+    }
+
+    fn areas_if_any(&mut self) {
+        if self.game != Game::S1 {
+            self.areas();
+        }
+    }
+}
+
+#[test]
+fn settlers_1() {
+    Tour::new(Game::S1).all();
+}
+
+#[test]
+fn settlers_2() {
+    Tour::new(Game::S2).all();
+}
+
+#[test]
+fn settlers_3() {
+    Tour::new(Game::S3).all();
+}
+
+#[test]
+fn settlers_4() {
+    Tour::new(Game::S4).all();
+}
+
+#[test]
+fn widelands() {
+    Tour::new(Game::Widelands).all();
+}
+
+/// The names of all things that can be put down have their number in the map's file.
+#[test]
+fn everything_has_a_number() {
+    for game in [Game::S3, Game::S4] {
+        for (kind, _) in look::KINDS {
+            for name in look::things(game, kind) {
+                let number = names::thing_number(game, kind, &houses::turned(&name)[0]);
+                assert!(number.is_some(), "{game:?} {kind:?} {name}");
+            }
+        }
+    }
+}
