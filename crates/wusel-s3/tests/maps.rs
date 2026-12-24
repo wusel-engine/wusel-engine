@@ -443,3 +443,142 @@ fn goods_travel_by_ship() {
     }
     assert_eq!(s.hash(), copy.hash());
 }
+
+/// Numbers without a pattern, the same every time.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 33) as u32
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        self.next() as usize % n.max(1)
+    }
+}
+
+/// The file with bytes changed: in its raw form (which hits everything that follows in the same
+/// part), or in one of its parts, sealed again, so that the numbers in it are odd ones.
+fn broken(good: &MapFile, n: usize, dice: &mut Dice) -> Vec<u8> {
+    let bytes = good.bytes();
+    let mut data = bytes.to_vec();
+    match n {
+        0 => data.truncate(dice.below(bytes.len())),
+        1..=3 => {
+            // the first bytes hold the sizes and offsets
+            let end = if n == 1 { data.len().min(3000) } else { data.len() };
+            for _ in 0..1 + dice.below(8) {
+                let at = dice.below(end);
+                data[at] = dice.next() as u8;
+            }
+        }
+        _ => {
+            let mut parts: Vec<_> = good.parts.iter().map(|p| (p.kind, p.number, good.part_data(p))).collect();
+            let part = dice.below(parts.len());
+            let part = &mut parts[part].2;
+            for _ in 0..(!part.is_empty() as usize) * (1 + dice.below(400)) {
+                let at = dice.below(part.len());
+                part[at] = dice.next() as u8;
+            }
+            data = wusel_formats_s3::map::write::file(good.version, &parts);
+        }
+    }
+    data
+}
+
+/// Starts a match on a file as the game does; what is wrong with it is said in words.
+fn start_or_say_why(data: Vec<u8>) -> Result<State, String> {
+    let map = MapFile::parse(data).map_err(|e| e.to_string())?;
+    let setup = Setup::of_map(&map).map_err(|e| e.to_string())?;
+    let (state, _) = start(&map, &setup).map_err(|e| e.to_string())?;
+    Ok(state)
+}
+
+/// Broken copies of the smaller maps: a match begins on what can be read, or the reason is said;
+/// nothing panics, neither then nor in the first seconds.
+#[test]
+fn damaged_maps_start_or_say_why() {
+    let Some(mut maps) = maps() else { return };
+    maps.sort_by_key(|p| std::fs::metadata(p).map_or(0, |m| m.len()));
+    maps.truncate(24);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new((0, std::collections::BTreeSet::new(), Vec::new()));
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while let Some(path) = maps.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let good = MapFile::open(path).unwrap();
+                    let mut dice = Dice(good.bytes().len() as u64);
+                    for n in 0..12 {
+                        let data = broken(&good, n, &mut dice);
+                        let tried = std::panic::catch_unwind(|| {
+                            let mut state = start_or_say_why(data)?;
+                            for _ in 0..80 {
+                                state.step();
+                            }
+                            Ok::<_, String>(())
+                        });
+                        let mut found = found.lock().unwrap();
+                        match tried {
+                            Ok(Ok(())) => found.0 += 1,
+                            Ok(Err(why)) => drop(found.1.insert(why)),
+                            Err(_) => found.2.push(format!("{} {n}", path.display())),
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let (started, reasons, crashed) = found.into_inner().unwrap();
+    eprintln!("{started} of {} started; the others: {reasons:#?}", maps.len() * 12);
+    assert!(crashed.is_empty(), "panics: {crashed:#?}");
+    assert!(started > 0 && !reasons.is_empty());
+    assert!(reasons.iter().all(|r| r.len() > 12), "{reasons:?}");
+}
+
+/// Every number for a kind of land, a thing on it, an owner and a resource: those nobody knows
+/// are grass, nothing, nobody's and nothing.
+#[test]
+fn unknown_kinds_of_land_are_grass() {
+    use wusel_formats_s3::map::{part, write};
+    let Some(mut maps) = maps() else { return };
+    maps.sort_by_key(|p| std::fs::metadata(p).map_or(0, |m| m.len()));
+    let good = MapFile::open(&maps[0]).unwrap();
+    let mut area = good.area().unwrap();
+    let side = area.size as usize;
+    // (away from the edge, whose kinds the game sets itself)
+    let place = |n: usize| at((20 + n % 64) as i32, (20 + n / 64) as i32);
+    for n in 0..1024 {
+        let p = place(n);
+        let tile = &mut area.tiles[p.y as usize * side + p.x as usize];
+        (tile.landscape, tile.object, tile.owner, tile.resource, tile.resource_amount) = (0, 0, None, 0, 0);
+        match n / 256 {
+            0 => tile.landscape = n as u8,
+            1 => tile.object = n as u8,
+            // (255 is how the file says nobody)
+            2 => tile.owner = (n as u8 != 255).then_some(n as u8),
+            _ => (tile.resource, tile.resource_amount) = (n as u8 >> 4, n as u8 & 15),
+        }
+    }
+    let parts: Vec<_> = (good.parts.iter())
+        .map(|p| (p.kind, p.number, if p.kind == part::AREA { write::area(&area) } else { good.part_data(p) }))
+        .collect();
+    let map = MapFile::parse(write::file(good.version, &parts)).unwrap();
+    assert_eq!(map.area().unwrap(), area);
+    let setup = Setup::of_map(&map).unwrap();
+    let (land, _) = load::land(&map, &setup).unwrap();
+    let mut unknown = 0;
+    for n in 0..256 {
+        if area.tiles[place(n).y as usize * side + place(n).x as usize].landscape_type().is_none() {
+            unknown += 1;
+            assert_eq!(land.landscape(place(n)), wusel_s3::kinds::Landscape::Grass, "{n}");
+        }
+    }
+    assert!(unknown > 100, "{unknown}");
+    let mut state = start_or_say_why(map.bytes().to_vec()).unwrap();
+    for _ in 0..400 {
+        state.step();
+    }
+    check(&mut state, "unknown kinds of land");
+}

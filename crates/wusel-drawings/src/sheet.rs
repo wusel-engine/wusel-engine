@@ -12,6 +12,17 @@ pub struct Cut {
     pub origin: [i32; 2],
 }
 
+impl Cut {
+    /// Whether it has something at this place, counted from the point to the right and down.
+    pub fn covers(&self, x: i32, y: i32) -> bool {
+        let (x, y) = (x + self.origin[0], y + self.origin[1]);
+        let inside = |v: i32, size: u32| (0..size as i32).contains(&v);
+        inside(x, self.pixels.width)
+            && inside(y, self.pixels.height)
+            && self.pixels.rgba[(y as usize * self.pixels.width as usize + x as usize) * 4 + 3] > 0
+    }
+}
+
 /// The layers of one frame, to be drawn in this order. An empty layer has no pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {

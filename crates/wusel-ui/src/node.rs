@@ -456,6 +456,8 @@ pub struct Node {
     pub key: Option<Action>,
     /// Pressing it chooses an option of a choice that is not here as such.
     pub picks: Option<Picks>,
+    /// Of a choice: its name is a button of its own, see `Page::opens`. There is a blank behind it for a sign.
+    pub opens: bool,
     pub chosen: bool,
     /// Visible, but nobody can use it.
     pub off: bool,
@@ -513,6 +515,17 @@ pub struct Float {
 }
 
 impl Node {
+    /// The choices with these names open something: they show one name between two arrows, however
+    /// much room there is.
+    pub(crate) fn open_with(&mut self, names: &[Id]) {
+        if let Kind::Choice { open, .. } = &mut self.kind
+            && names.contains(&self.id)
+        {
+            (*open, self.opens) = (false, true);
+        }
+        self.kids.iter_mut().for_each(|k| k.open_with(names));
+    }
+
     pub fn new(kind: Kind) -> Node {
         Node {
             id: Id::NONE,
@@ -537,6 +550,7 @@ impl Node {
             hold: 0.0,
             key: None,
             picks: None,
+            opens: false,
             chosen: false,
             off: false,
             owner: None,
