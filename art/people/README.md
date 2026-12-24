@@ -67,6 +67,10 @@ The name says the game, the tribe and the trade; the names of the moves are thos
 The sheets have a row for each direction (east, south-east, south-west, west, north-west, north-east) and a column for each
 frame; frame 0 of a walk stands.
 
+The officers and scouts of `guests3.py`, cut out of the running game with ten others of their people, judged like the houses (twelve on a
+sheet, three judges, 1 is the best place): each of the four officers 1.0; scouts of the Romans and the Amazons 7.0, the Egyptians 5.3,
+the Asians 3.7. Two judges found the Asian officer more finely drawn than those beside him.
+
 How the trades, animals and wares were judged: ours and the game's own, mixed on a sheet without names, put in order by three judges, by one of
 two questions. "Best to worst by craft" (place 1 is the best, the question used for the houses too), and "most surely added later" (place 1
 gives itself away first, so a high place is good).

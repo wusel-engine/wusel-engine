@@ -64,12 +64,12 @@ def banner(foot, high, out, wide, cloth, pole, top=None, drop=18.0, strip=None):
 
 def fires(at, r, bronze, foot=9.0):
     """A bowl with fire on three legs."""
+    if framed():
+        return
     x, y, z = at
     for i in range(3):
         a = 2 * math.pi * i / 3 + .5
         stick((x + r * math.cos(a), y + r * math.sin(a), z), (x + r * .7 * math.cos(a), y + r * .7 * math.sin(a), z + foot + 2), .8, bronze, n=6)
-    if framed():
-        return
     lathe((x, y, z + foot), fine([(1.4, 0), (r * .8, 1.6), (r, 5)]) + [(r - 1, 5)], bronze, 18)
     embers((x, y, z + foot + 4.4), r - 1.4, r - 1.4, 26, 1.8)
     flame = material("flame", [(255, 60, 0), (255, 170, 20), (255, 240, 120)], (.3, .3, .3), emit=1.6)
@@ -380,6 +380,30 @@ def head_asian():
 
 # ---- Amazons ----------------------------------------------------------------------------------------------------------
 
+def lookout(at, q, T, look, tan, chalk, wood, maroon, leafy, red):
+    """A round tower of tan stones with a basket of boards on top; `look`: where its window looks, in degrees."""
+    x, y = at
+    bricks((x, y), [(q + 1, 0), (q - 1.4, T)], tan, 4.4, 7, 2.4, skip=lambda a, z_: near(a, math.radians(look), .2) and 26 < z_ < 38)
+    bricks((x, y), [(q + 2.6, 0), (q + 2, 9)], [chalk], 5, 8, 3)
+    if framed():                              # what will carry the basket
+        for i in range(8):
+            a = 2 * math.pi * (i + .5) / 8
+            stick((x + q * math.cos(a), y + q * math.sin(a), 0), (x + (q - 1.4) * math.cos(a), y + (q - 1.4) * math.sin(a), T), 1.7, maroon, n=8)
+        hoop((x, y), q, T * .5, 1.4, wood, 26)
+    m = 18
+    for i in range(m if few(.4) else 0):
+        a, b = 2 * math.pi * (i + .06) / m, 2 * math.pi * (i + .94) / m
+        P = lambda e, w, h: Vector((x + w * math.cos(e), y + w * math.sin(e), h))
+        h = T + 17 + (3 if i % 2 else 0)
+        col = (wood, maroon, wood, leafy)[i % 4]
+        v = [P(a, q - 1, T - 4), P(b, q - 1, T - 4), P(b, q + 4.4, T + 8), P(a, q + 4.4, T + 8), P(b, q + 5, h), P(a, q + 5, h)]
+        v += [P(e, w - 1.6, k) for e, w, k in ((a, q - 1, T - 4), (b, q - 1, T - 4), (b, q + 4.4, T + 8), (a, q + 4.4, T + 8), (b, q + 5, h), (a, q + 5, h))]
+        mesh("stave", v, [(0, 1, 2, 3), (3, 2, 4, 5), (7, 6, 9, 8), (8, 9, 11, 10), (5, 4, 10, 11), (0, 3, 9, 6), (3, 5, 11, 9), (1, 7, 8, 2), (2, 8, 10, 4)], col)
+    for h, w in ((T - 4, q), (T + 7, q + 4.6), (T + 14, q + 5.4)):
+        hoop((x, y), w, h, 1.4, red if h == T + 7 else wood, 28)
+    mesh("roof", [(x + (q + 3) * math.cos(2 * math.pi * i / 20), y + (q + 3) * math.sin(2 * math.pi * i / 20), T + 9) for i in range(20)], [tuple(range(20))], M["plank"])
+
+
 def head_amazon():
     """The hall of the queen: a wide round house of rubble under a green roof with ribs of bent wood, a crown of windows on
     top; an arched way in; two round towers with baskets of boards; horns, shields, goods along the wall."""
@@ -427,22 +451,8 @@ def head_amazon():
     if not framed():
         lathe((*c, z + 25), fine([(3.6, 0), (4.4, 3), (2, 6), (3.4, 9), (.3, 16)]), gold, 16)
     # two towers with baskets
-    for (x, y), q, T in (((-13, 62), 14, 55), ((76, 6), 13.4, 60)):
-        look = 200 if x < 0 else 262
-        bricks((x, y), [(q + 1, 0), (q - 1.4, T)], tan, 4.4, 7, 2.4, skip=lambda a, z_: near(a, math.radians(look), .2) and 26 < z_ < 38)
-        bricks((x, y), [(q + 2.6, 0), (q + 2, 9)], [chalk], 5, 8, 3)
-        m = 18
-        for i in range(m if few(.4) else 0):
-            a, b = 2 * math.pi * (i + .06) / m, 2 * math.pi * (i + .94) / m
-            P = lambda e, w, h: Vector((x + w * math.cos(e), y + w * math.sin(e), h))
-            h = T + 17 + (3 if i % 2 else 0)
-            col = (wood, maroon, wood, leafy)[i % 4]
-            v = [P(a, q - 1, T - 4), P(b, q - 1, T - 4), P(b, q + 4.4, T + 8), P(a, q + 4.4, T + 8), P(b, q + 5, h), P(a, q + 5, h)]
-            v += [P(e, w - 1.6, k) for e, w, k in ((a, q - 1, T - 4), (b, q - 1, T - 4), (b, q + 4.4, T + 8), (a, q + 4.4, T + 8), (b, q + 5, h), (a, q + 5, h))]
-            mesh("stave", v, [(0, 1, 2, 3), (3, 2, 4, 5), (7, 6, 9, 8), (8, 9, 11, 10), (5, 4, 10, 11), (0, 3, 9, 6), (3, 5, 11, 9), (1, 7, 8, 2), (2, 8, 10, 4)], col)
-        for h, w in ((T - 4, q), (T + 7, q + 4.6), (T + 14, q + 5.4)):
-            hoop((x, y), w, h, 1.4, red if h == T + 7 else wood, 28)
-        mesh("roof", [(x + (q + 3) * math.cos(2 * math.pi * i / 20), y + (q + 3) * math.sin(2 * math.pi * i / 20), T + 9) for i in range(20)], [tuple(range(20))], M["plank"])
+    for at, q, T in (((-13, 62), 14, 55), ((76, 6), 13.4, 60)):
+        lookout(at, q, T, 200 if at[0] < 0 else 262, tan, chalk, wood, maroon, leafy, red)
     # the way in: ribs of red and gold
     y1 = c[1] - r
     if not framed():

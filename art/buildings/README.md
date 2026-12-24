@@ -107,6 +107,20 @@ What only The Settlers II knows, for the tribes of The Settlers IV, judged in th
 | Guard hut | 4.3 | 3.0 | 4.7 | 3.3 |
 | Emplacement with its catapult | 4.0 | 4.0 | 3.0 | 4.7 |
 
+And for the peoples of The Settlers III, of whose own houses the big living house came to about 1.2 to 3.2 on the same sheets, the tower to
+6.6, the barracks to 9.3 and the fisher's hut to 12:
+
+| | Romans | Egyptians | Asians | Amazons |
+|---|---|---|---|---|
+| Headquarters | 2.3 | 3.0 | 1.0 | 1.3 |
+| Guard hut | 7.3 | 5.7 | 5.0 | 4.3 |
+| Emplacement with its catapult | 4.0 | 3.3 | 5.0 | 5.0 |
+
+The guard huts were drawn anew, all but the Asian one: the first ones, one dark roof with small things round it, came to 9.3, 8.7 and 9.7. Two
+clear bodies, walls in the light and few large things helped the Egyptians and the Amazons. The Romans' hut took four designs (9.3, 8.7, 10.3
+with a tower in front, then 7.3): best is the plainest, one house of large pale stones under one roof. It is still the weakest of these twelve.
+Shown nine houses of a people and nine names, a judge put every name to the right picture, for all four peoples.
+
 The houses of `viking2.py`, each among eleven of the Vikings' original houses drawn at random, three judges:
 citadel, deep mine, tavern, inn and big inn 1.0, market and micro brewery 1.3, helm smithy and ferry yard 1.7, war mill and arena 2.0,
 lime kiln and weaving mill 2.3, reed yard, training camp and gamekeeper 2.7, charcoal burner, barracks and scout's hut 3.0.
