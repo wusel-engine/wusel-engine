@@ -220,6 +220,9 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (the matches of the other games always do it themselves)
+    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",

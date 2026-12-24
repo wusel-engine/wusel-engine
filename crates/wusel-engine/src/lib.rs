@@ -1091,7 +1091,7 @@ impl App {
             begun: Vec::new(),
             known: Default::default(),
             turned: 0.0,
-            cursors: cursor::Cursors::load(el),
+            cursors: Default::default(),
             notice,
             touch,
             scale,
@@ -1716,7 +1716,7 @@ impl ApplicationHandler for App {
         // a tap on a text field: the keyboard comes up right away
         if let Some(r) = self.run.as_mut() {
             sync_ime(r);
-            update_cursor(r);
+            update_cursor(r, el);
         }
         if self.run.as_ref().is_some_and(is_away) {
             sleep = std::time::Duration::from_secs(1);
@@ -2094,6 +2094,7 @@ fn next_frame(r: &mut Running) -> Option<wgpu::SurfaceTexture> {
 
 /// The picture of [`next_frame`] is done.
 fn show(r: &mut Running, frame: wgpu::SurfaceTexture) {
+    paint_pointer(r, &frame.texture.create_view(&Default::default()));
     r.gpu.queue.present(frame);
     r.unshown = false;
 }
@@ -2843,7 +2844,13 @@ pub fn run() -> Result<()> {
             until_loaded(|| {
                 scene.render(&gpu, view, w, h);
                 scene.loading()
-            })
+            });
+            if options::on("own_pointer") {
+                let id = Some(cursor::choose(&scene, Default::default()));
+                let mut pointer = cursor::Cursors::default();
+                pointer.choose(cursor::Look { id, percent: cursor::percent(), painted: true });
+                pointer.paint(&gpu, format, view, (w, h), scene.cursor);
+            }
         });
     }
     if let Some(secs) = args.headless {
@@ -3019,12 +3026,14 @@ fn debug_building(sc: &Scene, i: usize) -> u16 {
 }
 
 /// The in-game mouse cursor for the current mode and selection.
-fn update_cursor(r: &mut Running) {
+fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
-    let hidden = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
+    let painted = !elsewhere && options::on("own_pointer");
+    let hidden = elsewhere || painted;
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
@@ -3044,7 +3053,18 @@ fn update_cursor(r: &mut Running) {
             },
         )
     });
-    r.cursors.show(&r.window, id);
+    r.cursors.show(el, &r.window, cursor::Look { id, percent: cursor::percent(), painted });
+}
+
+/// The pointer over the finished picture, if it is ours to paint.
+fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
+    let own = r.scene.is_some() && !r.is_split() && !home::over::is_open(r);
+    // (a controller moves the one of the match, which the system need not follow)
+    let at = if own { (r.cursor.0 * f64::from(r.scale), r.cursor.1 * f64::from(r.scale)) } else { r.mouse };
+    let here = r.pointer_in || own && r.mode.mode() == input::InputMode::Controller;
+    if r.pointer_hidden && here && r.video.is_none() && r.mode.mode() != input::InputMode::Touch {
+        r.cursors.paint(&r.gpu, r.format, frame, (r.config.width, r.config.height), (at.0 as f32, at.1 as f32));
+    }
 }
 
 /// The menu in the place of a match that another one follows at once: nothing

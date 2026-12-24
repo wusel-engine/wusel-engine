@@ -1,9 +1,14 @@
 //! In-game mouse cursors: the cursor resources of the user's own
-//! `S4_Main.exe`, chosen from the mode and the selection.
+//! `S4_Main.exe`, chosen from the mode and the selection. The system shows
+//! them, or we paint them into the window (option `own_pointer`).
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::path::{Path, PathBuf};
 
 use wusel_game::entity::Kind;
+use wusel_gpu::gpu::Gpu;
+use wusel_gpu::pointer::{Picture, Pointer};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CustomCursor, Window};
 
@@ -44,67 +49,121 @@ pub struct Input {
     pub scrolling: bool,
 }
 
+/// How large pointers are, in percent of the original's.
+pub fn percent() -> u32 {
+    match crate::options::value("pointer_size") {
+        0 => 100,
+        v => v.unsigned_abs(),
+    }
+}
+
+/// What is to be seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    /// A pointer of the game; `None`: the system's arrow.
+    pub id: Option<u16>,
+    /// Its size.
+    pub percent: u32,
+    /// We paint it ourselves.
+    pub painted: bool,
+}
+
 #[derive(Default)]
 pub struct Cursors {
-    loaded: HashMap<u16, CustomCursor>,
-    shown: Option<u16>,
+    /// The installation whose pointers these are.
+    folder: Option<PathBuf>,
+    pictures: HashMap<u16, Picture>,
+    /// Those that the system has, by their size.
+    system: HashMap<(u16, u32), CustomCursor>,
+    shown: Option<Look>,
+    /// To paint: the picture in its size.
+    drawn: Option<Picture>,
+    painter: Option<Pointer>,
 }
 
 impl Cursors {
-    /// Load the cursors from the game's exe (none if it has none).
-    pub fn load(el: &ActiveEventLoop) -> Self {
-        let mut c = Cursors::default();
-        if cfg!(target_os = "android") {
-            return c;
-        }
-        let Some(exe) = wusel_formats::install::find().and_then(|d| wusel_formats::install::exe_path(&d))
-        else {
-            return c;
-        };
-        // the History Edition keeps them in the exe, the Gold Edition in
-        // GfxEngine.dll beside it (same resource ids)
-        let files: Vec<Vec<u8>> = [Some(exe.clone()), exe.parent().and_then(|d| wusel_formats::text::find_ci(d, "GfxEngine.dll"))]
-            .into_iter()
-            .flatten()
-            .filter_map(|p| std::fs::read(p).ok())
-            .collect();
-        let Some(pe) = files
-            .iter()
-            .filter_map(|b| wusel_formats::exe::Pe::parse(b).ok())
-            .find(|pe| pe.cursor(res::ARROW as u32).is_some())
-        else {
-            return c;
-        };
-        for id in res::ALL {
-            let Some(cur) = pe.cursor(id as u32) else { continue };
-            match CustomCursor::from_rgba(
-                cur.rgba,
-                cur.width,
-                cur.height,
-                cur.hotspot.0.min(cur.width - 1),
-                cur.hotspot.1.min(cur.height - 1),
-            ) {
-                Ok(src) => {
-                    c.loaded.insert(id, el.create_custom_cursor(src));
-                }
-                Err(e) => log::warn!("cursor {id}: {e}"),
-            }
-        }
-        log::info!("{} cursors from the game's exe", c.loaded.len());
-        c
-    }
-
-    /// Show cursor `id` (the system arrow when it is missing).
-    pub fn show(&mut self, window: &Window, id: Option<u16>) {
-        if self.shown == id {
+    /// Take the pointers of the game as it is installed now: the player may have told us only
+    /// after the start where it is.
+    fn load(&mut self) {
+        let folder = wusel_formats::install::find();
+        if cfg!(target_os = "android") || folder.is_none() || folder == self.folder {
             return;
         }
-        self.shown = id;
-        match id.and_then(|i| self.loaded.get(&i)) {
-            Some(c) => window.set_cursor(c.clone()),
-            None => window.set_cursor(winit::window::CursorIcon::Default),
+        self.pictures = folder.as_deref().map(pictures).unwrap_or_default();
+        self.folder = folder;
+        self.system.clear();
+        match self.pictures.len() {
+            0 => log::warn!("the game's exe has no pointers"),
+            n => log::info!("{n} pointers from the game's exe"),
         }
     }
+
+    /// What [`Self::paint`] shall paint, if anything. `false`: it is that already.
+    pub fn choose(&mut self, look: Look) -> bool {
+        if self.shown == Some(look) {
+            return false;
+        }
+        if look.id.is_some() && self.shown.is_none_or(|s| s.id.is_none()) {
+            self.load();
+        }
+        self.shown = Some(look);
+        let picture = || look.id.and_then(|i| self.pictures.get(&i)).map_or_else(Picture::arrow, Picture::clone);
+        self.drawn = look.painted.then(|| picture().sized(look.percent));
+        true
+    }
+
+    pub fn show(&mut self, el: &ActiveEventLoop, window: &Window, look: Look) {
+        if !self.choose(look) || look.painted {
+            return;
+        }
+        let (Some(id), Some(picture)) = (look.id, look.id.and_then(|i| self.pictures.get(&i))) else {
+            return window.set_cursor(winit::window::CursorIcon::Default);
+        };
+        let cursor = match self.system.entry((id, look.percent)) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let Picture { size, hot, rgba } = picture.sized(look.percent);
+                let [w, h, x, y] = [size.0, size.1, hot.0, hot.1].map(|v| v as u16);
+                match CustomCursor::from_rgba(rgba, w, h, x, y) {
+                    Ok(source) => e.insert(el.create_custom_cursor(source)),
+                    Err(why) => {
+                        log::warn!("pointer {id}: {why}");
+                        return window.set_cursor(winit::window::CursorIcon::Default);
+                    }
+                }
+            }
+        };
+        window.set_cursor(cursor.clone());
+    }
+
+    /// Over the finished picture of the window, if the pointer is painted by us.
+    pub fn paint(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, frame: &wgpu::TextureView, screen: (u32, u32), at: (f32, f32)) {
+        if let Some(picture) = &self.drawn {
+            self.painter.get_or_insert_with(|| Pointer::new(gpu, format)).draw(gpu, frame, screen, picture, at);
+        }
+    }
+}
+
+/// The pointers in the files of an installation. The History Edition keeps them in the exe, the
+/// Gold Edition in `GfxEngine.dll` beside it (same resource ids).
+fn pictures(folder: &Path) -> HashMap<u16, Picture> {
+    let places = [Some(folder.to_owned()), wusel_formats::text::find_ci(folder, "Exe")];
+    let files = ["S4_Main.exe", "GfxEngine.dll"].iter().flat_map(|name| places.iter().flatten().filter_map(|p| wusel_formats::text::find_ci(p, name)));
+    for file in files {
+        let Ok(bytes) = std::fs::read(&file) else { continue };
+        let Ok(pe) = wusel_formats::exe::Pe::parse(&bytes) else { continue };
+        if pe.cursor(res::ARROW.into()).is_none() {
+            continue;
+        }
+        let picture = |id: u16| {
+            let c = pe.cursor(id.into())?;
+            let size = (u32::from(c.width), u32::from(c.height));
+            let hot = (u32::from(c.hotspot.0).min(size.0 - 1), u32::from(c.hotspot.1).min(size.1 - 1));
+            Some((id, Picture { size, hot, rgba: c.rgba }))
+        };
+        return res::ALL.into_iter().filter_map(picture).collect();
+    }
+    HashMap::new()
 }
 
 /// The cursor for the scene's state.
