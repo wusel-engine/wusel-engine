@@ -999,7 +999,8 @@ pub(crate) fn word(name: &str) -> String {
     name.to_lowercase().replace('_', "")
 }
 
-fn good_word(good: Good) -> String {
+/// What the names of its numbers begin with.
+pub fn good_word(good: Good) -> String {
     match good {
         Good::Plank => "boards".into(),
         Good::Trunk => "wood".into(),
