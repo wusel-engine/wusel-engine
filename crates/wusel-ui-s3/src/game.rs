@@ -78,6 +78,11 @@ pub trait Game {
     /// How many of a tool or weapon are ordered (0 to 99), and how often it is
     /// made otherwise (0 to 100).
     fn production(&self, good: Good) -> (u8, u8);
+    /// How much of the good shall lie in stock (0: whatever comes), here or
+    /// around a building; `None` in a match without target stocks.
+    fn target(&self, _building: Option<Id>, _good: Good) -> Option<u16> {
+        None
+    }
     /// Made in each of the last sixty minutes, the present last.
     fn produced(&self, good: Good) -> Vec<u32>;
 
@@ -265,6 +270,9 @@ pub struct HouseInfo {
     pub has_area: bool,
     /// Goods lying here or, at a building site, still needed.
     pub goods: Vec<(Good, u32)>,
+    /// The only good that is made here, if it can have a target stock, and how
+    /// much of it is in stock.
+    pub makes: Option<(Good, u32)>,
     pub inside: Inside,
 }
 
@@ -446,6 +454,9 @@ pub enum Setting {
     Carriers,
     Diggers,
     Builders,
+    /// How much shall lie in stock, here or around a building; 0: whatever
+    /// comes.
+    Target(Option<Id>, Good),
     /// Goods a marketplace or landing dock sends; [`UNLIMITED`] for ever.
     Trade(Id, Good),
     /// Soldiers of a kind in a building.
@@ -462,6 +473,7 @@ impl Setting {
         match self {
             Self::Ordered(_) | Self::Recruit(_) | Self::Garrison(..) => 99,
             Self::Trade(..) => 999,
+            Self::Target(..) => 200,
             Self::Messages => 9,
             _ => 100,
         }

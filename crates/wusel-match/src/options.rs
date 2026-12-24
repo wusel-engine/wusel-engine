@@ -290,6 +290,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.mono_military = value_in(values, "mono_military") != 0;
     options.fast_trails = value_in(values, "fast_trails") != 0;
     options.quick_steps = value_in(values, "quick_steps") != 0;
+    options.stock_targets = value_in(values, "stock_targets") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -302,6 +303,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("mono_economy", o.mono_economy.into()),
         ("mono_military", o.mono_military.into()),
         ("fast_trails", o.fast_trails.into()),
+        ("stock_targets", o.stock_targets.into()),
     ])
 }
 
@@ -315,6 +317,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         make_way: v("make_way") != 0,
         sturdy_computers: v("sturdy_computers") != 0,
         archers_retreat: v("archers_retreat") != 0,
+        stock_targets: v("stock_targets") != 0,
     }
 }
 
@@ -327,6 +330,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("make_way", t.make_way.into()),
         ("sturdy_computers", t.sturdy_computers.into()),
         ("archers_retreat", t.archers_retreat.into()),
+        ("stock_targets", t.stock_targets.into()),
     ])
 }
 

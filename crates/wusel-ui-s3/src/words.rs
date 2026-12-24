@@ -40,6 +40,10 @@ words! {
     Letters = "Buchstaben|Letters|Lettere|Lettres|Litery|Letras|글자|文字",
     OtherPictures = "Andere Grafik|Other graphics|Altra grafica|Autres graphismes|Inna grafika|Otros gráficos|다른 그래픽|別のグラフィック",
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
+    /// How much of a good shall lie in stock.
+    Target = "Ziel|Target|Obiettivo|Objectif|Cel|Objetivo|목표|目標",
+    NoTarget = "Kein Ziel: es wird immer weiter hergestellt|No target: work never pauses|Nessun obiettivo: si produce sempre|Aucun objectif : on produit toujours|Bez celu: produkcja trwa stale|Sin objetivo: se produce siempre|목표 없음: 계속 생산|目標なし：作り続ける",
+    TargetHelp = "So viel soll auf Lager liegen; dann pausieren die Betriebe|So much shall lie in stock; then the workshops pause|Scorta desiderata; poi i laboratori fanno pausa|Stock souhaité ; ensuite les ateliers s'arrêtent|Tyle ma leżeć w magazynie; potem warsztaty stają|Existencias deseadas; después los talleres paran|이만큼 쌓이면 작업장이 쉰다|この数に達すると作業場は休む",
     NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
 }
 

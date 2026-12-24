@@ -20,6 +20,9 @@ pub struct Demo {
     pub players: Vec<Player>,
     pub status: Status,
     pub orders: [(u8, u8); 10],
+    /// Target stocks, and whether the match has any.
+    pub targets: Vec<(Good, u16)>,
+    pub has_targets: bool,
     pub shares: Vec<(Good, Vec<(House, u8)>)>,
     pub transport: Vec<Good>,
     pub stored: Vec<Good>,
@@ -121,6 +124,8 @@ impl Demo {
             players: (0..count.max(1)).map(player).collect(),
             status: Status { paused: false, alone: count < 2, can_save: true, time: 4212, left: None },
             orders: [(2, 40), (0, 60), (1, 25), (3, 50), (0, 50), (0, 10), (12, 0), (4, 100), (0, 50), (7, 30)],
+            targets: vec![(Good::Plank, 20), (Good::Bread, 60), (Good::Coal, 12)],
+            has_targets: false,
             shares: shares.into_iter().filter(|(g, s)| !s.is_empty() && is_made_by(*g, people, guest)).collect(),
             stored: mine.iter().enumerate().filter(|(i, _)| i % 4 != 1).map(|(_, g)| *g).collect(),
             transport: mine,
@@ -164,6 +169,12 @@ impl Demo {
             can_stop: matches!(inside, Inside::Plain | Inside::Site { .. } | Inside::Mine { .. }),
             has_area: matches!(house, House(Building::Farm | Building::Forester | Building::Lumberjack)),
             goods: goods.to_vec(),
+            makes: match house {
+                House(Building::Sawmill) => Some((Good::Plank, 7)),
+                House(Building::Farm) => Some((Good::Crop, 31)),
+                House(Building::Coalmine) => Some((Good::Coal, 12)),
+                _ => None,
+            },
             inside,
         }))
     }
@@ -318,6 +329,10 @@ impl Demo {
             }
             Setting::Production(good) => self.orders[order(good)].1 = small,
             Setting::Ordered(good) => self.orders[order(good)].0 = small,
+            Setting::Target(_, good) => {
+                self.targets.retain(|t| t.0 != good);
+                self.targets.push((good, value));
+            }
             Setting::Recruit(arm) => self.army.ordered[arm as usize] = small,
             Setting::Carriers => self.professions.carriers = small,
             Setting::Diggers => self.professions.diggers = small,
@@ -443,6 +458,11 @@ impl Game for Demo {
     fn production(&self, good: Good) -> (u8, u8) {
         let at = TOOLS.iter().chain(&WEAPONS).position(|g| *g == good);
         at.map_or((0, 0), |i| self.orders[i])
+    }
+
+    fn target(&self, _: Option<Id>, good: Good) -> Option<u16> {
+        let set = self.targets.iter().find(|t| t.0 == good);
+        self.has_targets.then(|| set.map_or(0, |t| t.1))
     }
 
     fn produced(&self, good: Good) -> Vec<u32> {

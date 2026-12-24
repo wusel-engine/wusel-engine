@@ -201,8 +201,17 @@ impl<'a> Answers<'a> {
             can_stop: b.priorities().contains(&wusel_s3::kinds::Priority::Stopped),
             has_area: b.is_finished() && self.state.numbers().house_of(b.people, b.kind).radius > 0 && !b.kind.is_military(),
             goods: self.goods_of(b),
+            makes: self.makes(b),
             inside: self.inside(b),
         }
+    }
+
+    /// The good a workshop is for, if it makes only one.
+    fn makes(&self, b: &Building) -> Option<(Good, u32)> {
+        let reader = self.reader().filter(|_| b.is_finished() && Some(b.player) == self.player)?;
+        let [only] = b.data().gives[..] else { return None };
+        let good = only.good.filter(|_| b.data().worker.is_some())?;
+        Some((names::good(good), reader.goods_offered(reader.partition_at(b.door()), good)))
     }
 
     /// What lies in front of a building or is still to be brought to a site.
@@ -457,6 +466,13 @@ impl ui::Game for Answers<'_> {
         let p = &settings.production;
         let share = p.weapon_shares.get(good) + p.tool_shares.get(good);
         (p.ordered(good).min(99) as u8, share.min(100) as u8)
+    }
+
+    fn target(&self, building: Option<ui::Id>, good: Good) -> Option<u16> {
+        let good = self.ware(good).filter(|_| self.state.options.stock_targets)?;
+        let house = building.map(|id| self.state.buildings.get(orders::building_id(id)));
+        let at = house.map_or(Some(self.home), |b| Some(b?.door()))?;
+        Some(self.reader()?.target(at, good).into())
     }
 
     fn produced(&self, good: Good) -> Vec<u32> {

@@ -1233,3 +1233,130 @@ fn a_stopped_site_lets_its_people_go() {
     stops(&mut g, "while it is built");
     run_until(&mut g, 9000, |g| site(g).is_none()).expect("it is finished after all");
 }
+
+/// Something near the players' goods that takes `n` pieces of a good away.
+fn take_away(g: &mut Game, eco: u32, good: u8, n: u32) {
+    let left = g.free_stock(1, eco, good) - n;
+    for id in g.entities.ids() {
+        while g.entities.pile(id).is_some_and(|p| p.good == good && p.available() > 0) {
+            let before = g.free_stock(1, eco, good);
+            if before == left {
+                return;
+            }
+            g.entities.pile_mut(id).unwrap().amount -= 1;
+            if g.free_stock(1, eco, good) == before {
+                // (this one does not count: a building site has it, or another part of the land)
+                g.entities.pile_mut(id).unwrap().amount += 1;
+                break;
+            }
+        }
+    }
+    assert_eq!(g.free_stock(1, eco, good), left);
+}
+
+/// What makes only one good pauses at the target stock and goes on after the gap.
+fn pauses_at_target(map: &str, building: &str, inputs: &[&str], out: &str) {
+    let Some(mut g) = game(map) else { return };
+    // (on land of the player's, or nobody can fell them)
+    let trees = |g: &Game, p: Pos| {
+        let near = Spiral::get().up_to(12).iter().map(|e| p.offset(e.dx as i32, e.dy as i32));
+        near.filter(|&at| g.search_target_ok(wusel_game::nature::Search::Tree, at, g.eco_of(p))).count()
+    };
+    // (whoever fells trees lives where most of them are)
+    let fewest: &[usize] = if building == "WOODCUTTERHUT" { &[30, 20, 15, 10, 8] } else { &[0] };
+    let b = fewest.iter().find_map(|&n| place_where(&mut g, 1, building, 60, |g, p| trees(g, p) >= n)).expect("a site");
+    for i in inputs {
+        give(&mut g, 1, gd(i), 24);
+    }
+    let good = gd(out);
+    run(&mut g, 20);
+    let stock = |g: &Game| g.free_stock(1, g.entity_eco(b), good);
+    let target = |amount| Command::SetTarget { player: 1, good, amount };
+    // nothing without the option
+    cmd(&mut g, target(9));
+    assert_eq!((g.target(1, good), g.players[0].targets[good as usize]), (0, 0));
+    g.tweaks.stock_targets = true;
+    let want = stock(&g) as u8 + 5;
+    cmd(&mut g, target(want));
+    let paused = |g: &Game| g.entities.building(b).unwrap().enough.contains(&good);
+    let t = run_until(&mut g, 20_000, paused);
+    assert!(t.is_some(), "{building}: never enough: {} of {want}, {}", stock(&g), describe(&g, b));
+    run(&mut g, 500);
+    let (made, there) = (produced(&g, 1, good), stock(&g));
+    assert!((want.into()..=u32::from(want) + 1).contains(&there), "{building}: {there} of {want}");
+    run(&mut g, 2000);
+    assert_eq!(produced(&g, 1, good), made, "{building} goes on");
+    // a little less is still enough, much less is not
+    let gap = wusel_game::targets::gap(want);
+    let less = there - u32::from(want) + gap;
+    let eco = g.entity_eco(b);
+    take_away(&mut g, eco, good, less - 1);
+    run(&mut g, 1500);
+    assert_eq!(produced(&g, 1, good), made, "{building} flutters");
+    take_away(&mut g, eco, good, 1);
+    let t = run_until(&mut g, 12_000, |g| stock(g) >= want.into());
+    assert!(t.is_some(), "{building} goes on: {} of {want}, {}", stock(&g), describe(&g, b));
+    // no target, no pause
+    cmd(&mut g, target(0));
+    let made = produced(&g, 1, good);
+    assert!(run_until(&mut g, 8000, |g| produced(g, 1, good) > made + 1).is_some());
+    assert!(!paused(&g));
+}
+
+#[test]
+fn sawmill_pauses_at_the_target() {
+    pauses_at_target("Map/Campaign/roman01.map", "SAWMILL", &["LOG"], "BOARD");
+}
+
+#[test]
+fn woodcutter_pauses_at_the_target() {
+    pauses_at_target("Map/Campaign/roman01.map", "WOODCUTTERHUT", &[], "LOG");
+}
+
+/// A smith goes on with what there is not enough of, and makes what is ordered in any case.
+#[test]
+fn smith_goes_on_with_the_other_weapons() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    g.tweaks.stock_targets = true;
+    let smith = place(&mut g, 1, "WEAPONSMITH");
+    let store = place(&mut g, 1, "STORAGEAREA");
+    let (sword, bow, armor) = (gd("SWORD"), gd("BOW"), gd("ARMOR"));
+    for good in [sword, bow, armor] {
+        cmd(&mut g, Command::SetStorageAccept { id: store, good, on: true });
+    }
+    for good in ["HAMMER", "COAL", "IRONBAR"] {
+        give(&mut g, 1, gd(good), if good == "HAMMER" { 1 } else { 32 });
+    }
+    let eco = g.entity_eco(smith);
+    let (swords, bows) = (g.free_stock(1, eco, sword), g.free_stock(1, eco, bow));
+    cmd(&mut g, Command::SetTarget { player: 1, good: sword, amount: swords as u8 + 1 });
+    let t = run_until(&mut g, 20_000, |g| produced(g, 1, bow) >= 5);
+    assert!(t.is_some(), "{} swords, {} bows", produced(&g, 1, sword), produced(&g, 1, bow));
+    assert!((1..=2).contains(&produced(&g, 1, sword)), "{} swords", produced(&g, 1, sword));
+    // enough of both: it rests
+    cmd(&mut g, Command::SetTarget { player: 1, good: bow, amount: bows as u8 + 1 });
+    run(&mut g, 1500);
+    let made = |g: &Game| [sword, bow, armor].map(|w| produced(g, 1, w));
+    let before = made(&g);
+    run(&mut g, 3000);
+    assert_eq!(made(&g), before);
+    // as many as ordered, no matter what
+    cmd(&mut g, Command::SetWeaponOrder { player: 1, good: sword, count: 2 });
+    assert!(run_until(&mut g, 8000, |g| produced(g, 1, sword) == before[0] + 2).is_some());
+    run(&mut g, 3000);
+    assert_eq!(made(&g), [before[0] + 2, before[1], before[2]]);
+}
+
+/// Without a number, the option changes nothing.
+#[test]
+fn no_target_no_change() {
+    let play = |on: bool| {
+        let mut g = game("Map/Campaign/roman01.map")?;
+        g.tweaks.stock_targets = on;
+        g.set_ai(1, 2);
+        run(&mut g, 6000);
+        g.tweaks.stock_targets = false;
+        Some(g.state_hash())
+    };
+    assert_eq!(play(false), play(true));
+}

@@ -17,6 +17,7 @@ mod saves;
 pub mod script;
 mod sidebars;
 pub(crate) mod tables;
+mod targets;
 mod units;
 mod vehicles;
 
@@ -77,6 +78,10 @@ pub(super) struct Extra {
     pub on: bool,
     /// Interface-only action.
     pub local: Option<Local>,
+    /// Only a frame around what is there already.
+    pub clear: bool,
+    /// The text is in the middle even if nothing can be clicked.
+    pub center: bool,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -94,6 +99,10 @@ pub(super) enum Local {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// So much of a good shall lie in stock (`targets.rs`).
+    Target { good: u8, amount: u8 },
+    /// The good that the page with the goods in stock sets this for.
+    TargetGood(u8),
 }
 
 impl Extra {
@@ -106,6 +115,8 @@ impl Extra {
             goto: None,
             on: false,
             local: None,
+            clear: false,
+            center: false,
         }
     }
 
@@ -202,6 +213,7 @@ struct Sel {
     tool: u8,
     weapon: u8,
     stat_good: u8,
+    target_good: u8,
     land_mode: u8,
     war_mode: u8,
     /// Players hidden in the statistics charts, from 0.
@@ -950,6 +962,8 @@ impl Ui {
                     self.leave_modes();
                     self.trade_pick = on.then_some(id);
                 }
+                Some(Local::Target { good, amount }) => self.set_target(good, amount),
+                Some(Local::TargetGood(good)) => self.sel.target_good = good,
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 None => {}
@@ -1450,7 +1464,15 @@ impl Ui {
         // owner-drawn lines
         let (px, py) = self.pointer;
         for e in self.extras.clone() {
-            if e.clickable() || e.on {
+            if e.clear {
+                let [x, y, w, h] = e.rect;
+                let color = if e.on { [230, 190, 90, 255] } else { [140, 120, 90, 255] };
+                if e.on || e.contains(px, py) {
+                    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
+                        batch.push_rect(&white, side, color);
+                    }
+                }
+            } else if e.clickable() || e.on {
                 let hover = e.clickable() && e.contains(px, py);
                 let c = if e.on {
                     [90, 70, 30, 230]

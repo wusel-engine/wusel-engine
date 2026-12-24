@@ -269,6 +269,8 @@ pub struct Building {
     pub history: u16,
     /// Mines: number of attempts recorded in `history` (max 15).
     pub history_len: u8,
+    /// Goods it does not make now, as there are enough of them (`targets.rs`).
+    pub enough: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

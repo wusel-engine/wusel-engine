@@ -301,6 +301,7 @@ impl Game {
             credits: 0,
             history: 0,
             history_len: 0,
+            enough: Vec::new(),
         };
         let id = self.entities.create(player, tribe, at, Kind::Building(b))?;
         self.entities.get_mut(id)?.health = info.hitpoints;

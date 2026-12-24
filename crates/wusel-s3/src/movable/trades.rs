@@ -378,7 +378,6 @@ fn sound(sound: Sound) -> Node {
 /// Five planks for one coal, as in the game's manual; JSettlers takes four.
 /// The Vikings burn trunks.
 fn charcoal_burner() -> Node {
-    let ready = || wait_until(vec![may_work(), has_room(Good::Coal)]);
     let fetch = |good| {
         seq(vec![
             wait_until(vec![may_work(), has(good)]),
@@ -393,7 +392,7 @@ fn charcoal_burner() -> Node {
     seq(vec![
         rest(),
         anyway(seq(vec![
-            ready(),
+            wait_until(vec![may_work(), has_room(Good::Coal)]),
             times_by(move |w, id| if burns_logs(w, id) { w.s.numbers.charcoal_logs } else { 0 }, fetch(Good::Trunk)),
             times_by(move |w, id| if burns_logs(w, id) { 0 } else { w.s.numbers.charcoal_boards }, fetch(Good::Plank)),
             sleep(500),
@@ -402,7 +401,7 @@ fn charcoal_burner() -> Node {
             play(Action1, 500),
             no_smoke(),
             hold(Some(Good::Coal)),
-            ready(),
+            wait_until(vec![may_work(), has_place(Good::Coal)]),
             show(),
             bring_out(Good::Coal, Some(SouthWest)),
         ])),

@@ -64,6 +64,9 @@ pub struct Options {
     /// Everybody walks as in the first versions of these rules, a third faster
     /// than in the original.
     pub quick_steps: bool,
+    /// Players can say how much of a good they want in stock, see
+    /// [`crate::economy::targets`].
+    pub stock_targets: bool,
 }
 
 impl Options {
@@ -75,7 +78,7 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false }
     }
 }
 
@@ -144,7 +147,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 3;
+pub const SAVE_VERSION: u16 = 4;
 
 impl State {
     /// A game with a land of its own.

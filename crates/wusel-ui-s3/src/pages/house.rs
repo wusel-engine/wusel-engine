@@ -4,7 +4,7 @@
 
 //! The page of a selected building.
 
-use super::{CHOSEN, Ctx, Mode, Page, goods::counted};
+use super::{CHOSEN, Ctx, Mode, Page, goods::{counted, target_row}};
 use crate::{
     game::{Action, Garrison, Good, HouseInfo, Inside, Place, Product, Selection, Setting, Settler, Shipyard, Trade, UNLIMITED, Work},
     geom::{Rect, rect},
@@ -157,6 +157,10 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
                 products(cx, s, h, &[first, second][..1 + loads as usize], true);
             }
             _ => {}
+        }
+        if let Some((good, _)) = h.makes {
+            let y = if matches!(inside, Inside::Mine { .. }) { 189 } else { 213 };
+            target_row(cx, s, y, Some(h.id), good);
         }
     }
     if h.goods.is_empty() {

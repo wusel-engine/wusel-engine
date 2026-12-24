@@ -1452,6 +1452,7 @@ fn value_of(game: &dyn Game, setting: Setting) -> Option<u16> {
         Setting::Share(good, house) => return game.shares(good).iter().find(|s| s.0 == house).map(|s| s.1 as u16),
         Setting::Production(good) => game.production(good).1 as u16,
         Setting::Ordered(good) => game.production(good).0 as u16,
+        Setting::Target(building, good) => return game.target(building, good),
         Setting::Recruit(arm) => army.ordered[arm as usize] as u16,
         Setting::Carriers => game.professions().carriers as u16,
         Setting::Diggers => game.professions().diggers as u16,
