@@ -27,6 +27,10 @@ BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind i
 BUILDINGS += [("viking4-ammo", "AmmoMaker", "S4Vikings"), ("roman4-vines", "DrinkFarm", "S4Romans")]
 BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in (("head", "Headquarters"), ("guard", "GuardHut"), ("cata", "Catapult"))
               for tribe in ("roman", "viking", "mayan", "trojan")]
+# The houses of the extra trades of The Settlers II; the Romans' vineyard is the vine grower's (skins4.py, wine4.py).
+TRADES = dict(skinner="Skinner", tannery="Tannery", leather="LeatherWorks", winery="Winery", vineyard="Vineyard")
+BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in TRADES.items()
+              for tribe in ("roman", "viking", "mayan", "trojan") if (tribe, name) != ("roman", "vineyard")]
 # What Widelands' Barbarians need, for the Vikings of The Settlers II (viking2.py).
 VIKING2 = dict(charcoal="Charburner", reedyard="ReedYard", limekiln="LimeKiln", tavern="Tavern", inn="Inn", biginn="BigInn", barracks="Barracks",
                scouthut="ScoutHouse", deepmine="DeepMine", battlearena="Arena", trainingcamp="TrainingCamp", helmsmithy="ArmorSmithy", warmill="WarMill",
@@ -71,6 +75,7 @@ KINDS += ["GardeningCentre", "Tailor", "SecondCrop", "Smokery", "LianaCutter", "
 KINDS += ["FishBreeder", "SpiderFarm", "GoldSpinner"]
 KINDS += ["ClayPit", "Beekeeper", "CoalBurner", "SewingRoom", "BerryFarm", "Collector", "Diker", "SecondBakery", "RecyclingCentre", "HighTower", "Sentry"]
 KINDS += ["Cook", "GoldSmelter", "StoneWorkshop"]
+KINDS += ["Skinner", "Tannery", "LeatherWorks"]
 CROPS = ["vine", "barley"]
 STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 # What lies on the land, with the number of stages, in the order of `land::Thing` (land2.py).

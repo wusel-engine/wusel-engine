@@ -182,7 +182,13 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
         B::Harbor => Same("BUILDING_PORTD"),
         B::Temple => Same("BUILDING_SMALLTEMPLE"),
         B::Charburner => Same("BUILDING_CHARCOALMAKER"),
-        B::Vineyard | B::Winery | B::Skinner | B::Tannery | B::LeatherWorks => Equal::None(ADDON),
+        // the Romans' vine grower is drawn already, for the economy of Settlers IV
+        B::Vineyard if tribe == Tribe::Roman => Drawn(Kind::DrinkFarm, OURS),
+        B::Vineyard => Drawn(Kind::Vineyard, OURS),
+        B::Winery => Drawn(Kind::Winery, OURS),
+        B::Skinner => Drawn(Kind::Skinner, OURS),
+        B::Tannery => Drawn(Kind::Tannery, OURS),
+        B::LeatherWorks => Drawn(Kind::LeatherWorks, OURS),
     }
 }
 
@@ -919,7 +925,7 @@ mod tests {
     fn four_tribes_have_every_building_and_job() {
         for tribe in [Tribe::Roman, Tribe::Viking, Tribe::Mayan, Tribe::Trojan] {
             let (manner, people) = (manner_s4(tribe), people_s4(tribe));
-            for b in Building::ALL {
+            for b in Building::every() {
                 let equal = building_s4(b, tribe);
                 let ours = equal.own().is_some_and(|k| wusel_drawings::art(k, manner).is_some());
                 assert!(equal.thing().is_some() || ours, "{tribe:?} {b:?}");
