@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The first start: how somebody wants to play, on three plates with a head
+//! The first start: whose interface somebody wants, on plates with a head
 //! each, what the program may do below them, what the answer means beside them.
 
 use super::{usual::*, *};
 
-/// Who stands for the answers, from the old games to the newest look.
+/// Who stands for the answers: somebody of the old games, somebody who builds, and one more.
 const HEADS: [&str; 3] = ["legion", "smith", "roman"];
 
 impl Build<'_> {

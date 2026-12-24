@@ -407,7 +407,8 @@ impl Build<'_> {
         let mut side: Vec<Node> = Vec::new();
         let mut foot: Vec<Node> = Vec::new();
         let high = BLOCK.max(self.finger) + 8.0;
-        let side_w = (self.inner() - if blocks.is_some() { 330.0 } else { 0.0 } - 20.0) / 2.9;
+        // (numbers of versions are short, what they brought is long)
+        let side_w = (self.inner() - if blocks.is_some() { 330.0 } else { 0.0 } - 20.0) / if &*self.page.kind == "news" { 1.7 } else { 2.9 };
         // without words beside the middle the buttons are stones of the plinth
         let mut foot_h = match act {
             Some(Part { body: Body::Items(l), .. }) if tale.is_none() => l.items.iter().map(|i| self.button_h(i, self.stands_w(i))).fold(0.0, f32::max),

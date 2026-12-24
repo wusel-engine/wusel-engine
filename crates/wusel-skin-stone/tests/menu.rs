@@ -168,13 +168,13 @@ fn the_first_question_is_seen_whole() {
             return Vec::new();
         }
         let page = d.menu.shown();
-        let mut all: Vec<Id> = ["manner-old", "manner-handy", "manner-modern", "ok"].map(id).to_vec();
+        let mut all: Vec<Id> = ["manner-old", "manner-new", "ok"].map(id).to_vec();
         for p in &page.parts {
             if let Body::Options(o) = &p.body {
                 all.extend(o.iter().map(|e| e.id));
             }
         }
-        assert!(all.len() > 4, "there are switches");
+        assert!(all.len() > 3, "there are switches");
         // (one of the switches is locked here, so not by what can be pressed)
         let (high, window) = (d.ui.screen().h, d.ui.rect(id("answers")).expect("answers"));
         let end = window.bottom().min(high) + 2.0;
