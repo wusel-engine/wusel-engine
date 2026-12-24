@@ -27,6 +27,10 @@ use wusel_s2::geometry::Pt;
 use wusel_s2::settings as s2;
 use wusel_s3::kinds::People as S3People;
 
+mod take;
+
+pub use take::Keeper;
+
 /// Most people of one machine: one screen shows no more views.
 pub const MAX_LOCAL: usize = 12;
 /// Numbers of colours (`wusel_formats::gfx::player_color`): one for everybody. How many of them
@@ -197,13 +201,16 @@ pub struct Show {
     pub checksum: u64,
     /// Pausing, the speed and jumps are the host's alone.
     pub host_steers: bool,
-    /// Now everybody chooses with which settlement to play on, from this tick on.
+    /// Now everybody chooses with which settlement to play on, from this tick on
+    /// ([`Setup::take_over`]).
     pub from: Option<u32>,
     /// By this number the room is found again when its host has gone away.
     pub token: u64,
     /// The match that was recorded may still be going on, and this is its number: whoever plays it
     /// must not see this. 0: it is over.
     pub of: u64,
+    /// The settlements that have lost by then: nobody can go on with them.
+    pub lost: Vec<u8>,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -768,10 +775,10 @@ impl Setup {
             }
             Wish::Leave { local } => self.people.retain(|p| (p.machine, p.local) != (machine, local)),
             Wish::Sit { local, place } => {
-                // (whoever plays on from a replay takes a settlement over, from a computer player, too)
-                let takes_over = self.show.is_some();
-                let open = |n: u8| {
-                    self.place(n).is_some_and(|p| !p.closed && (takes_over || p.computer.is_none())) && (self.shared || self.at(n).next().is_none())
+                let open = |n: u8| match &self.show {
+                    None => self.place(n).is_some_and(|p| !p.closed && p.computer.is_none()) && (self.shared || self.at(n).next().is_none()),
+                    // (whoever plays on from a replay takes a settlement over, whoever has it)
+                    Some(show) => show.from.is_some() && self.keeper(n) != Keeper::Lost,
                 };
                 let choosing = self.starts.now.is_some();
                 if !self.campaign

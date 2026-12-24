@@ -13,6 +13,8 @@
 //!   their machine can ([`follow`]); the clock keeps to the faster half of them.
 //! - Where everybody looks is told now and then ([`Eye`]), so that others can look there too.
 //!
+//! How they play on from it: [`crate::again`].
+//!
 //! [`Host`] and [`Guest`] are the two sides without any network or window; the lobby carries their
 //! [`Word`]s.
 
@@ -70,6 +72,8 @@ pub enum Ask {
     Speed(u8),
     /// To this tick.
     Go(u32),
+    /// Everybody chooses a settlement to play on with from here, or only watches again.
+    Take(bool),
 }
 
 /// One of the people in the room: the machine's number and which of its people.
@@ -88,6 +92,8 @@ pub enum Did {
     Pause,
     Speed,
     Jump,
+    /// Wants to play on from here.
+    Take,
 }
 
 /// Where the replay is, and why.

@@ -158,6 +158,11 @@ pub enum Msg {
     Release(Release),
     /// Either way: a replay that everybody watches together (since 20).
     Show(Word),
+    /// Host → guests: a match that goes on from a replay begins after so many milliseconds
+    /// (since 20).
+    Begins {
+        ms: u16,
+    },
     // New kinds go here, and nowhere else: see above.
 }
 
