@@ -792,7 +792,9 @@ impl Lay<'_> {
                     }
                 }
                 self.t.items[i].size = (w, h);
-                self.place(k, Rect::new(inner.x, inner.y, w, h.max(if across { 0.0 } else { inner.h })));
+                // (a short text begins where a long one does)
+                let own = across || matches!(self.t.items[k].node.kind, Kind::Text(_));
+                self.place(k, Rect::new(inner.x, inner.y, w, h.max(if own { 0.0 } else { inner.h })));
             }
             Kind::Rows(r) => {
                 let strip = if r.letters.len() > 1 { self.m.finger.max(self.m.px(48.0)) } else { 0.0 };

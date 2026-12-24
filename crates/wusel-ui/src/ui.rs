@@ -727,9 +727,12 @@ impl Ui {
     pub fn to_top(&mut self) {
         let Some(l) = self.layers.iter().rposition(|l| l.sheet.is_none()) else { return };
         self.ready(l);
+        // (whoever types on a sheet above it is not in it)
+        let on = |seat: &usize| self.layer_of(*seat) == Some(l);
+        let here: Vec<Spot> = (0..self.layers[l].memory.here.len()).filter(on).filter_map(|n| self.layers[l].memory.here[n]).collect();
         let layer = &mut self.layers[l];
         let mut within = Vec::new();
-        for s in layer.memory.here.iter().flatten() {
+        for s in here {
             let mut at = layer.tree.find(s.id).unwrap_or(NONE);
             while at != NONE {
                 within.push(layer.tree.items[at].node.id);
