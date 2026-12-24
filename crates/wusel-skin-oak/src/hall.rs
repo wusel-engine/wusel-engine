@@ -774,8 +774,10 @@ impl<'a> Maker<'a> {
                     right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, 5.0, 0) });
                 }
                 Body::Own(f) => {
-                    let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };
-                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
+                    // (a land goes to the edge of its board, curves with numbers beside them do not)
+                    let beside = if &*self.page.kind == "result" { INSET } else { 0.0 };
+                    let room = Room { w: s.inner(if single { s.w } else { wr }) - 2.0 * beside, ..*self.room };
+                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room }).pad(beside, 0.0)), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if p.slot == "main" => {
                     let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0, self.room.finger);
