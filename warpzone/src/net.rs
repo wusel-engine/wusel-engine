@@ -681,6 +681,9 @@ pub fn ranked(
         let mut lobby = map.lobby(Box::new(t), &me.username)?;
         // chance has made this player the host: rated matches have the original numbers
         lobby.setup.changes.clear();
+        // … and nothing that lies beside the map on this machine, nor what that would have changed
+        lobby.setup.set_script(None);
+        lobby.setup.set_options(wusel_engine::options::rules(map.game().rules()));
         // (as long as a ladder does not name its rules: our own)
         lobby.wants = crate::release::word(&[map.game()]);
         loop {

@@ -109,6 +109,13 @@ impl Setup {
         self.scripts_changed();
     }
 
+    /// Host: the script that lies beside the map's file, if there is one.
+    pub fn look_beside(&mut self, game: GameId, map: &std::path::Path) -> Result<(), String> {
+        let file = script::beside(game, map).filter(|_| !self.campaign);
+        self.set_script(file.map(|f| Mode::of_map(&f)).transpose()?);
+        Ok(())
+    }
+
     /// Host: one more mode; another one with the same name goes. `false`: there are enough.
     pub fn add_mode(&mut self, mode: Mode) -> bool {
         match self.modes.iter().position(|m| m.id == mode.id) {

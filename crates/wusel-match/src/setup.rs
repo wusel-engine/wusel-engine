@@ -1368,10 +1368,6 @@ impl Setup {
                 }
             }
         }
-        // (whoever arranges a match without a lobby has not looked for one)
-        if let Some(file) = path.filter(|_| !s.campaign && s.script.is_none()).and_then(|p| crate::script::beside(map.game(), p)) {
-            s.script = Some(Mode::of_map(&file)?);
-        }
         if let Some(start) = s.start_of_scripts(seed)? {
             m.begin_scripts(start)?;
         }

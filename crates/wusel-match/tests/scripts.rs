@@ -375,6 +375,26 @@ fn our_own_modes_can_be_played() {
     });
 }
 
+/// Whoever arranges a match has to look for the script beside its map; the match alone reads no file.
+#[test]
+fn the_script_beside_a_map() {
+    let Some(mut c) = two((GameId::S3, GameId::S3)) else { return };
+    let folder = std::env::temp_dir().join(format!("wusel-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let map = folder.join("island.map");
+    c.setup.look_beside(GameId::S3, &map).unwrap();
+    assert!(!c.setup.scripted(), "there is none");
+    std::fs::write(folder.join("island.lua"), "print(\"here\")").unwrap();
+    let plain = c.setup.begin(&c.map, Some(&map), &c.book, 3).unwrap();
+    assert!(plain.scripts().is_none());
+    c.setup.look_beside(GameId::S3, &map).unwrap();
+    assert_eq!(log(&c.begin(3)), ["0: here"]);
+    // (beside maps of other games lie scripts of other programs)
+    c.setup.look_beside(GameId::S2, &map).unwrap();
+    assert!(!c.setup.scripted());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn several_scripts_do_not_disturb_each_other() {
     let Some(c) = two(MATCHES[0]).or_else(|| two(MATCHES[1])) else { return };

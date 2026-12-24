@@ -75,6 +75,7 @@ fn make(map: &str, seats: &str, minutes: u32, to: &Path, options: &[&str]) -> Re
             None => (place.computer, place.closed) = (None, true),
         }
     }
+    setup.look_beside(data.game(), path).map_err(anyhow::Error::msg)?;
     let mut m = setup.begin(&data, Some(path), &book()?, 1).map_err(anyhow::Error::msg)?;
     let (mut crew, mut orders) = (Crew::default(), Vec::new());
     while m.tick() < minutes * 60_000 / m.tick_ms() {
