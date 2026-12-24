@@ -64,7 +64,7 @@
 //! | Buildings: food, military, others | J | the order, above all the machine hall's place |
 //! | Goods in stock | J | - |
 //! | Tools and weapons | J, one row in M | - |
-//! | Distribution | M, J | shares of the Amazons' own buildings |
+//! | Distribution | M, J, compared with the running game | - |
 //! | Transport | J | - |
 //! | Settlers | J | which kinds are counted where |
 //! | Professions | M, J | steps of five percent |

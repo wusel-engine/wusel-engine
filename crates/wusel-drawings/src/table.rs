@@ -49,6 +49,14 @@ static S2_ROMANS_LABORATORY: [Picture; 7] = [
 ];
 
 #[rustfmt::skip]
+static S3_ROMANS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/laboratory-house.png"), [55, 82], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/laboratory-shadow.png"), [46, 42], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/laboratory-frame.png"), [52, 75], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/laboratory-frameshadow.png"), [48, 42], true),
+];
+
+#[rustfmt::skip]
 static S3_ROMANS_HUNTER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-romans/hunter-house.png"), [47, 63], false),
     Picture::new(include_bytes!("../pictures/s3-romans/hunter-shadow.png"), [41, 19], true),
@@ -62,6 +70,14 @@ static S3_ROMANS_STONEMINE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-romans/stonemine-shadow.png"), [42, 34], true),
     Picture::new(include_bytes!("../pictures/s3-romans/stonemine-frame.png"), [48, 77], false),
     Picture::new(include_bytes!("../pictures/s3-romans/stonemine-frameshadow.png"), [43, 34], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/gemsmine-house.png"), [69, 63], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/gemsmine-shadow.png"), [60, 32], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/gemsmine-frame.png"), [47, 61], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/gemsmine-frameshadow.png"), [42, 35], true),
 ];
 
 #[rustfmt::skip]
@@ -190,6 +206,14 @@ static S3_EGYPTIANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-shadow.png"), [54, 40], true),
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-frame.png"), [35, 66], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-frameshadow.png"), [33, 35], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/laboratory-house.png"), [74, 79], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/laboratory-shadow.png"), [32, 38], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/laboratory-frame.png"), [73, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/laboratory-frameshadow.png"), [72, 32], true),
 ];
 
 #[rustfmt::skip]
@@ -337,11 +361,19 @@ static S3_ASIANS_CHARBURNER: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ASIANS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/laboratory-house.png"), [58, 77], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/laboratory-shadow.png"), [48, 46], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/laboratory-frame.png"), [58, 77], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/laboratory-frameshadow.png"), [35, 46], true),
+];
+
+#[rustfmt::skip]
 static S3_ASIANS_HUNTER: [Picture; 4] = [
-    Picture::new(include_bytes!("../pictures/s3-asians/hunter-house.png"), [79, 86], false),
-    Picture::new(include_bytes!("../pictures/s3-asians/hunter-shadow.png"), [76, 28], true),
-    Picture::new(include_bytes!("../pictures/s3-asians/hunter-frame.png"), [79, 86], false),
-    Picture::new(include_bytes!("../pictures/s3-asians/hunter-frameshadow.png"), [75, 37], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/hunter-house.png"), [71, 89], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/hunter-shadow.png"), [66, 52], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/hunter-frame.png"), [70, 89], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/hunter-frameshadow.png"), [65, 52], true),
 ];
 
 #[rustfmt::skip]
@@ -350,6 +382,14 @@ static S3_ASIANS_STONEMINE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-asians/stonemine-shadow.png"), [42, 43], true),
     Picture::new(include_bytes!("../pictures/s3-asians/stonemine-frame.png"), [45, 83], false),
     Picture::new(include_bytes!("../pictures/s3-asians/stonemine-frameshadow.png"), [34, 43], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/gemsmine-house.png"), [62, 88], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/gemsmine-shadow.png"), [58, 47], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/gemsmine-frame.png"), [53, 87], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/gemsmine-frameshadow.png"), [38, 47], true),
 ];
 
 #[rustfmt::skip]
@@ -712,7 +752,7 @@ static S4_TROJANS_STOREHOUSE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/storehouse-frameshadow.png"), [88, 99], true),
 ];
 
-pub static ALL: [Art; 87] = [
+pub static ALL: [Art; 92] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -754,6 +794,16 @@ pub static ALL: [Art; 87] = [
         plan: None,
     },
     Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [15, -80])),
+        yard: Some(Yard { flag: [4, -32], door: [16, 18], goods: [25, 37] }),
+        plan: None,
+    },
+    Art {
         kind: Kind::Hunter,
         manner: Manner::S3Romans,
         pictures: &S3_ROMANS_HUNTER,
@@ -771,6 +821,16 @@ pub static ALL: [Art; 87] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [-19, -73], door: [-29, 17], goods: [-2, 28] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [13, -54], door: [-22, 29], goods: [13, 36] }),
         plan: None,
     },
     Art {
@@ -931,6 +991,16 @@ pub static ALL: [Art; 87] = [
         door_y: 0,
         smoke: Some((0, [61, -67])),
         yard: Some(Yard { flag: [9, -53], door: [-10, 10], goods: [22, 27] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-1, -55], door: [32, 19], goods: [64, 14] }),
         plan: None,
     },
     Art {
@@ -1114,13 +1184,23 @@ pub static ALL: [Art; 87] = [
         plan: None,
     },
     Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-4, -56], door: [13, 17], goods: [24, 35] }),
+        plan: None,
+    },
+    Art {
         kind: Kind::Hunter,
         manner: Manner::S3Asians,
         pictures: &S3_ASIANS_HUNTER,
         snow: false,
         door_y: 0,
         smoke: None,
-        yard: Some(Yard { flag: [0, -57], door: [0, 23], goods: [-27, 18] }),
+        yard: Some(Yard { flag: [-5, -56], door: [-24, 12], goods: [5, 34] }),
         plan: None,
     },
     Art {
@@ -1131,6 +1211,16 @@ pub static ALL: [Art; 87] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [0, -63], door: [-14, 12], goods: [-3, 29] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -67], door: [-19, 26], goods: [20, 33] }),
         plan: None,
     },
     Art {

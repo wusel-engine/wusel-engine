@@ -82,11 +82,14 @@ fn gifts_become_mana() {
     assert!(run_until(&mut s, 60, |s| s.players[0].mana.amount == 1));
     let first = s.now;
     assert!(run_until(&mut s, 60, |s| s.players[0].mana.amount == 2));
-    assert_eq!(s.now - first, 30_000);
+    assert_eq!(s.now - first, 35_700);
     run(&mut s, 60);
     assert_eq!((s.players[0].mana.amount, s.players[0].mana.made), (3, 3));
     assert_eq!(amount(&mut s, Good::Wine), 0);
     assert!(matches!(&s.buildings.get(temple).unwrap().part, Part::Temple(_)));
+    // a barrel of liquor counts twice
+    let two: Vec<_> = People::ALL.iter().filter(|&&p| s.numbers().offering_mana(p) == 2).collect();
+    assert_eq!(two, [&People::Asian]);
     check(&mut s);
 }
 
@@ -177,13 +180,13 @@ fn goods_travel_by_magic() {
     let mage = priest(&mut s, at(100, 60));
     s.with(|w| {
         for x in 0..6 {
-            goods(w, at(98 + 2 * x, 64), Good::Coal, 8);
+            goods(w, at(100 + 2 * (x % 3), 62 + 2 * (x / 3)), Good::Coal, 8);
         }
     });
     cast(&mut s, mage, Spell::SendGoods, at(130, 100));
     let coal = stacks(&mut s, Good::Coal);
     let there: u32 = coal.iter().filter(|x| x.0.distance(at(130, 100)) < 5).map(|x| x.1 as u32).sum();
-    assert_eq!((there, amount(&mut s, Good::Coal)), (40, 48));
+    assert_eq!((there, amount(&mut s, Good::Coal)), (48, 48));
     // only from the own land
     s.with(|w| goods(w, at(52, 62), Good::Iron, 4));
     cast(&mut s, mage, Spell::CallGoods, at(130, 100));
@@ -254,17 +257,28 @@ fn gifts_fall_from_the_sky() {
     let mut s = village();
     let mage = priest(&mut s, at(60, 60));
     let all = |s: &mut State| Good::droppable().iter().map(|&g| amount(s, g)).collect::<Vec<_>>();
-    let mut seen = 0;
-    for i in 0..8 {
+    s.players[0].mana.add(10_000);
+    let mut with_gold = 0;
+    let mut kinds = std::collections::BTreeSet::new();
+    for i in 0..20 {
         let before = all(&mut s);
-        let p = at(60 + 8 * (i % 3), 60 + 8 * (i / 3));
+        let p = at(60 + 8 * (i % 5), 60 + 8 * (i / 5));
         cast(&mut s, mage, Spell::Gifts, p);
         let after = all(&mut s);
-        let new: Vec<u32> = after.iter().zip(&before).map(|(a, b)| a - b).collect();
-        assert!((1..=40).contains(&new.iter().sum::<u32>()), "{new:?}");
-        seen += new.iter().filter(|&&n| n > 0).count();
+        let new: Vec<(Good, u32)> =
+            Good::droppable().iter().zip(after.iter().zip(&before)).filter(|x| x.1.0 > x.1.1).map(|(g, (a, b))| (*g, a - b)).collect();
+        assert!((1..=4).contains(&new.len()) && (4..=32).contains(&new.iter().map(|n| n.1).sum::<u32>()), "{new:?}");
+        with_gold += new.iter().filter(|n| n.0 == Good::Gold).count();
+        kinds.extend(new.iter().map(|n| n.0));
     }
-    assert!(seen >= 10);
+    // what the Romans get
+    use Good::*;
+    assert_eq!(kinds.into_iter().collect::<Vec<_>>(), {
+        let mut all = vec![Gold, Iron, Coal, Sword, Bow, FishingRod, Scythe];
+        all.sort();
+        all
+    });
+    assert!((9..=19).contains(&with_gold), "{with_gold}");
 }
 
 // --- people ---
@@ -285,8 +299,8 @@ fn influences_reach_the_right_ones() {
         (Spell::Defeatism, Influence::Defeatism, "....xxx."),
         (Spell::IncreaseMorale, Influence::Morale, "xxx....."),
         (Spell::MotivateSwordsman, Influence::Motivated, "x......."),
-        (Spell::Shield, Influence::Shielded, "xxxx...."),
-        (Spell::DestroyArrows, Influence::NoArrows, ".....x.."),
+        (Spell::Shield, Influence::Shielded, "xxx....."),
+        (Spell::DestroyArrows, Influence::NoArrows, "xxx....."),
         (Spell::FreezeFoes, Influence::Frozen, "....xxxx"),
     ] {
         let mut s = village();
@@ -315,25 +329,27 @@ fn influences_change_strength() {
         begin(w, 0, Influence::Morale);
         begin(w, 0, Influence::Motivated);
         begin(w, 1, Influence::Morale);
-        let usual = |w: &World<'_>, player, home, kind: MovableKind| w.combat_strength(player, home) * kind.strength();
-        assert_eq!(strength(w, 4), usual(w, 1, false, Swordsman1) / 2);
-        assert_eq!(strength(w, 0), usual(w, 0, false, Swordsman1) * 2 * 133 / 100);
-        assert_eq!(strength(w, 1), usual(w, 0, false, Bowman1) * 2);
-        // at home nobody needs more courage; there, too, the enemy is afraid
+        // half of 10 and 5 points abroad, rounded to 5 and 3
+        assert_eq!(strength(w, 4), 5000, "nobody is afraid on land without an owner");
+        assert_eq!(strength(w, 0), 13_000, "twice, and a third more, rounded down");
+        assert_eq!(strength(w, 1), 6000);
+        // at home nobody needs more courage; there the enemy is afraid
         w.take_tiles(0, &(80..95).flat_map(|y| (90..110).map(move |x| at(x, y))).collect::<Vec<_>>());
-        assert_eq!(strength(w, 1), usual(w, 0, true, Bowman1));
-        assert_eq!(strength(w, 4), usual(w, 1, false, Swordsman1) / 2);
+        assert_eq!(strength(w, 1), 5000);
+        assert_eq!(strength(w, 4), 2000);
     });
-    // a shield keeps a third away
+    // a shield keeps a third away, and pikemen feel only half of a hit
     let hurt = |s: &mut State, i: usize| {
-        let hit = crate::war::Hit { strength: 30_000, player: 1, from: at(0, 0), by: None };
+        let before = s.movables.get(team[i]).unwrap().health;
+        let hit = crate::war::Hit { strength: 31_000, magic: 100, player: 1, from: at(0, 0), by: None };
         s.with(|w| w.hit_movable(team[i], hit));
-        let m = s.movables.get(team[i]).unwrap();
-        m.kind.health() - m.health
+        before - s.movables.get(team[i]).unwrap().health
     };
-    assert_eq!(hurt(&mut s, 2), 30_000);
-    s.with(|w| w.s.movables.get_mut(team[3]).unwrap().influences.begin(Influence::Shielded, 0, 9000));
-    assert_eq!(hurt(&mut s, 3), 19_800);
+    assert_eq!((hurt(&mut s, 0), hurt(&mut s, 2)), (31_000, 15_000));
+    for i in [0, 2] {
+        s.with(|w| w.s.movables.get_mut(team[i]).unwrap().influences.begin(Influence::Shielded, 0, 9000));
+    }
+    assert_eq!((hurt(&mut s, 0), hurt(&mut s, 2)), (20_000, 10_000));
 }
 
 #[test]
@@ -352,20 +368,26 @@ fn the_frozen_stand_still() {
 }
 
 #[test]
-fn bowmen_without_arrows_hurt_nobody() {
+fn arrows_do_no_harm_to_the_protected() {
     let mut s = village();
-    let mage = priest(&mut s, at(110, 90));
+    let mage = priest(&mut s, at(110, 118));
     let (_, victims) = s
         .with(|w| (people(w, 1, Bowman1, 6, at(110, 100)), people(w, 0, Swordsman1, 1, at(110, 114))))
         .unwrap();
-    s.with(|w| w.s.movables.get_mut(victims[0]).unwrap().influences.begin(Influence::Frozen, 0, 9000));
-    cast(&mut s, mage, Spell::DestroyArrows, at(112, 100));
-    run(&mut s, 2);
-    let flying = s.war.arrows.len();
-    let health = s.movables.get(victims[0]).unwrap().health;
-    run(&mut s, 4);
-    assert_eq!((flying, s.war.arrows.len()), (0, 0));
-    assert_eq!(s.movables.get(victims[0]).unwrap().health, health);
+    s.with(|w| w.s.movables.get_mut(victims[0]).unwrap().influences.begin(Influence::Frozen, 0, 30_000));
+    cast(&mut s, mage, Spell::DestroyArrows, at(110, 114));
+    // what was in the air does no harm any more either
+    let health = |s: &State| s.movables.get(victims[0]).unwrap().health;
+    let before = health(&s);
+    let mut arrows = 0;
+    for _ in 0..20 {
+        run(&mut s, 1);
+        arrows += s.war.arrows.len();
+        assert_eq!(health(&s), before);
+    }
+    assert!(arrows > 3, "they shoot all the same: {arrows}");
+    run(&mut s, 10);
+    assert!(s.movables.get(victims[0]).is_none_or(|m| m.health < before));
 }
 
 #[test]
@@ -376,7 +398,7 @@ fn units_travel_by_magic() {
         .with(|w| (people(w, 1, Thief, 25, at(56, 62)), people(w, 0, Pikeman1, 5, at(120, 120))))
         .unwrap();
     let near = |s: &State, ids: &[MovableId], p: Pos| {
-        ids.iter().filter(|&&id| s.movables.get(id).unwrap().pos.distance(p) <= 20).count()
+        ids.iter().filter(|&&id| s.movables.get(id).unwrap().pos.distance(p) <= 26).count()
     };
     // one of them was going somewhere and forgets it
     s.apply(1, &Command::Move { movables: foes[..1].to_vec(), to: at(20, 20) }).unwrap();
@@ -394,14 +416,16 @@ fn units_travel_by_magic() {
 #[test]
 fn foes_change_sides() {
     let mut s = village();
-    let mage = priest(&mut s, at(110, 80));
+    // out of the reach of their bows
+    let mage = priest(&mut s, at(110, 66));
     let tower = s.with(|w| settle(w, 1, at(130, 80))).unwrap();
     let foes = s.with(|w| people(w, 1, Bowman1, 15, at(108, 86))).unwrap();
     s.apply(1, &Command::FillTower { building: tower }).unwrap();
     run(&mut s, 1);
     check_garrisons(&s);
     assert!(foes.iter().any(|&id| duty_of(&s, id) == Duty::Called(tower)));
-    cast(&mut s, mage, Spell::Defect, at(110, 86));
+    let among_them = s.movables.get(foes[7]).unwrap().pos;
+    cast(&mut s, mage, Spell::Defect, among_them);
     let own = foes.iter().filter(|&&id| kind_of(&s, id) == (0, Bowman1)).count();
     assert_eq!(own, 10);
     assert!(foes.iter().all(|&id| kind_of(&s, id).0 == 1 || duty_of(&s, id) == Duty::Free));
@@ -512,9 +536,16 @@ fn resources_come_and_go() {
     let mage = priest(&mut s, at(40, 70));
     let resource = |s: &State, p| s.land().unwrap().resource(p);
     cast(&mut s, mage, Spell::SummonFish, at(56, 70));
-    assert_eq!(resource(&s, at(57, 70)), (Resource::Fish, 11 + MAX_RESOURCE / 2));
+    // one to four parts more, here or there
+    let mut fish: Vec<u8> = (65..75).map(|y| resource(&s, at(57, y)).1 - 11).collect();
+    fish.sort();
+    fish.dedup();
+    let part = MAX_RESOURCE as u32 * 68 / 100;
+    assert!(fish.len() > 1 && fish.iter().all(|&f| (1..=4).any(|n| f as u32 == part * n / 4)), "{fish:?}");
     assert_eq!((resource(&s, at(54, 70)).0, resource(&s, at(57, 90))), (Resource::Nothing, (Resource::Fish, 11)));
-    cast(&mut s, mage, Spell::SummonFish, at(56, 70));
+    for _ in 0..6 {
+        cast(&mut s, mage, Spell::SummonFish, at(56, 70));
+    }
     assert_eq!(resource(&s, at(57, 70)).1, MAX_RESOURCE);
 
     s.with(|w| w.take_tiles(0, &(100..130).flat_map(|y| (30..40).map(move |x| at(x, y))).collect::<Vec<_>>()));
@@ -530,7 +561,7 @@ fn stones_and_trees_appear() {
     let crowd = s.with(|w| people(w, 0, Swordsman1, 20, at(100, 66))).unwrap();
     cast(&mut s, mage, Spell::SummonStone, at(104, 66));
     let stones = nature(&s, NatureKind::Stone);
-    assert!((15..=37).contains(&stones.len()), "{}", stones.len());
+    assert!((40..=90).contains(&stones.len()), "{}", stones.len());
     let on_stone = |s: &mut State| {
         s.with(|w| crowd.iter().any(|&id| w.g.is_blocked(w.s.movables.get(id).unwrap().pos))).unwrap()
     };
@@ -540,18 +571,19 @@ fn stones_and_trees_appear() {
     cast(&mut s, mage, Spell::SummonForest, at(100, 100));
     let trees = nature(&s, NatureKind::Tree);
     assert!(trees.len() > 15, "{}", trees.len());
-    assert!(trees.iter().all(|p| p.distance(at(100, 100)) <= 9));
+    assert!(trees.iter().all(|p| p.distance(at(100, 100)) <= 21));
     run(&mut s, 421);
     let ripe = s.land().unwrap().all_nature().filter(|(_, n)| n.kind == NatureKind::Tree && n.stage == Stage::Ripe);
     assert_eq!(ripe.count(), trees.len());
 
     // and burn
     cast(&mut s, mage, Spell::BurnForest, at(100, 100));
-    assert_eq!(nature(&s, NatureKind::BurningTree).len(), 5);
+    let first = nature(&s, NatureKind::BurningTree).len();
+    let near = trees.iter().filter(|p| p.distance(at(100, 100)) <= 5).count();
+    assert!(first >= near && near > 3, "all of them: {first}");
     run(&mut s, 5);
-    assert!(nature(&s, NatureKind::BurningTree).len() > 5, "the fire spreads");
-    run(&mut s, 60);
-    assert_eq!(nature(&s, NatureKind::BurningTree).len(), 0);
+    assert!(nature(&s, NatureKind::BurningTree).len() > first, "the fire spreads");
+    assert!(run_until(&mut s, 300, |s| nature(s, NatureKind::BurningTree).is_empty()));
     let left = nature(&s, NatureKind::Tree).len();
     assert!(left < trees.len() / 2, "{left} of {}", trees.len());
     let burned = trees.iter().find(|&&p| s.land().unwrap().nature(p).next().is_none()).unwrap();
@@ -576,12 +608,12 @@ fn eyes_see_through_the_fog() {
     assert_eq!(look(&mut s, 1, near), View::Unknown);
     let mut copy = State::load(&s.save()).unwrap();
     assert_eq!(look(&mut copy, 0, near), View::Visible);
-    run(&mut s, 6);
+    run(&mut s, 20);
     assert_eq!(look(&mut s, 0, near), View::Explored);
     cast(&mut s, mage, Spell::AmazonEye, near);
     run(&mut s, 2);
     assert_eq!((look(&mut s, 0, far), look(&mut s, 0, at(0, 159))), (View::Visible, View::Visible));
-    run(&mut s, 6);
+    run(&mut s, 20);
     assert_eq!((look(&mut s, 0, far), look(&mut s, 1, far)), (View::Explored, View::Unknown));
 }
 

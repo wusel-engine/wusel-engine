@@ -126,7 +126,10 @@ impl Maker<'_> {
             let mut half = Vec::new();
             // what those who play along get of the row
             let free = inside - 44.0 * going.len() as f32;
-            let part = free * [1.0, 0.5, 0.4][going.len().min(2)];
+            // (where a game stopped is said on one line)
+            let says = |i: &Item| wide(&i.note, 25.0).max(wide(&i.name, 40.0)) + 70.0 + if i.pic.is_some() { middle_h * 1.35 } else { 0.0 };
+            let need: f32 = going.iter().map(says).sum();
+            let part = (free * [1.0, 0.5, 0.4][going.len().min(2)]).min((free - need).max(400.0));
             for i in &going {
                 half.push(self.going_on(i, middle_h).width(Len::Fill(1.0)));
             }
@@ -175,7 +178,7 @@ impl Maker<'_> {
         }
         let mut names = vec![label(&i.name).role(Role::Head)];
         if !i.note.is_empty() {
-            names.push(note(&i.note));
+            names.push(note(&i.note).lines(1).brief());
         }
         kids.push(column(names).gap(0.0).wide());
         let mut n = press(i.id, row(kids).gap(20.0)).plate(Plate::Button).height(Len::Units(h)).pad(-6.0, 0.0);
@@ -190,12 +193,12 @@ impl Maker<'_> {
         let s = self.stand;
         let leaves = if s.spread { 2 } else { 1 };
         let lw = s.w / leaves as f32;
-        if lw < 700.0 || s.h < 400.0 || l.items.is_empty() {
+        if lw < 600.0 || s.h < 400.0 || l.items.is_empty() {
             return None;
         }
         // the lower end: what the campaign is about, and the rules
         let mut foot: Vec<Node> = Vec::new();
-        let (mut told, mut doors) = (0.0f32, Vec::new());
+        let (mut told, mut behind) = (0.0f32, Vec::new());
         let wide_enough = leaves == 2 && s.h > 700.0;
         for p in &page.parts {
             match (&p.body, p.slot) {
@@ -214,20 +217,27 @@ impl Maker<'_> {
                     told = told.max((h + 24.0).max(143.0));
                 }
                 (Body::Explain(_), _) => {}
-                (b, slot) => doors.push(door(slot, b, 300.0)),
+                (b, slot) => behind.push((slot, b)),
             }
         }
-        let has_doors = !doors.is_empty();
-        if has_doors {
+        if !behind.is_empty() {
+            // they share the width of the book
+            let w = (s.w - 68.0 + 12.0) / behind.len() as f32 - 12.0;
+            let doors = behind.into_iter().map(|(slot, b)| door(slot, b, w)).collect();
             foot.push(row(doors).gap(12.0).align(Align::Center, Align::Center).wide());
             told = told.max(s.t);
         }
         let foot_h = if told > 0.0 { told + 46.0 } else { 30.0 };
-        // three places across a leaf, or two if there are long words
+        // three places across a leaf, or two if there are long words or names that would be cut
         let longest = l.items.iter().map(|i| word(&i.name, 28.0)).fold(0.0, f32::max);
-        let across = if longest + 40.0 < lw / 3.0 { 3 } else { 2 };
+        let slip = |across: usize| (lw / across as f32 - 16.0).min(300.0);
+        let cut = |across: usize| {
+            let w = slip(across) - 34.0;
+            l.items.iter().filter(|i| lines_of(Self::mark_named(i, w), 28.0, w) > 2).count()
+        };
+        let across = if longest + 40.0 < lw / 3.0 && cut(3) <= cut(2) { 3 } else { 2 };
         let per = across * leaves;
-        let slip_w = (lw / across as f32 - 16.0).min(300.0);
+        let slip_w = slip(across);
         // on the slip there is a shield if the words leave room for it
         let hangs = longest + 96.0 > slip_w || l.items.iter().any(|i| lines_of(&i.name, 28.0, slip_w - 90.0) > 2);
         let words_w = slip_w - if hangs { 34.0 } else { 90.0 };
@@ -274,7 +284,7 @@ impl Maker<'_> {
             let pic = format!("book.mark.{mark}{}", if shut { ".pale" } else { "" });
             let (mw, mh) = world::MARK;
             let at = foot - (mh - 40.0) - 4.0;
-            layers.push(put(whole(&*pic, mw, mh), x - mw / 2.0, at.max(0.0), mw, mh, all));
+            layers.push(put(whole(&*pic, mw, mh).means(i.id), x - mw / 2.0, at.max(0.0), mw, mh, all));
             if i.progress.is_some_and(|p| p >= 1.0) || i.sign == Some(Sign::Check) {
                 layers.push(put(whole("book.flag", 56.0, 76.0), x + 56.0, foot - 72.0, 56.0, 76.0, all));
             }
@@ -317,7 +327,6 @@ impl Maker<'_> {
         shown.then(|| standing(&s, pages, index))
     }
 
-    /// How high the line below the name of a landmark is, if it has one.
     /// The name on a slip. Of one that is too long, what is behind the colon: what several have in
     /// common ("Mission CD: …") tells nobody which is which.
     fn mark_named(i: &Item, room: f32) -> &str {
@@ -327,6 +336,7 @@ impl Maker<'_> {
         }
     }
 
+    /// How high the line below the name of a landmark is, if it has one.
     fn mark_more(i: &Item, room: f32) -> Option<f32> {
         let shut = i.locked || i.sign == Some(Sign::Lock);
         let noted = !i.note.is_empty();
@@ -367,8 +377,9 @@ impl Maker<'_> {
         if shut { stack(vec![space().plate(Plate::Bubble).chosen(true), n]) } else { stack(vec![n]) }
     }
 
-    /// Missions on the picture of the campaign, if they have places there.
-    pub fn on_picture(&self) -> Option<(Node, Id)> {
+    /// Missions on the picture of the campaign, if they have places there, and how much room
+    /// it must have for their names, in square units.
+    pub fn on_picture(&self) -> Option<(Node, f32)> {
         let (Some(Body::Items(l)), Some(Body::Story { pic: Some(pic), .. })) = (self.page.part("main"), self.page.part("story")) else { return None };
         if self.stand.inner_leaf() < 640.0 || self.stand.h < 560.0 || !l.items.iter().all(|i| i.place.is_some()) {
             return None;
@@ -385,6 +396,7 @@ impl Maker<'_> {
             (n.first, n.off) = (i.first, i.locked);
             n
         });
-        Some((n, l.id))
+        let name = |i: &Item| wide(&i.name, 28.0) + if i.sign.is_some() { 78.0 } else { 44.0 };
+        Some((n, l.items.iter().map(|i| (name(i) + 8.0) * (self.stand.t + 8.0)).sum::<f32>() * 2.0))
     }
 }
