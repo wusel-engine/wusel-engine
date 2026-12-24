@@ -102,6 +102,10 @@
   _bsearch
   _bzero
   _calloc
+  _cbrt
+  _cbrtf
+  _ceil
+  _ceilf
   _chdir
   _chmod
   _chroot
@@ -139,14 +143,20 @@
   _exp2
   _exp2f
   _expf
+  _expm1
+  _expm1f
   _fchmod
   _fchown
   _fclonefileat
   _fcntl
   _fcopyfile
+  _fdim
+  _fdimf
   _fdopendir  arm64
   _fdopendir$INODE64  x86_64
   _flock
+  _floor
+  _floorf
   _fma
   _fmaf
   _fmod
@@ -174,6 +184,7 @@
   _getsockname
   _getsockopt
   _gettimeofday
+  _hypot
   _hypotf
   _ioctl
   _isatty
@@ -181,6 +192,8 @@
   _lchown
   _linkat
   _log
+  _log10
+  _log10f
   _log1p
   _log1pf
   _log2
@@ -220,9 +233,9 @@
   _posix_spawnattr_setpgroup
   _posix_spawnattr_setsigdefault
   _posix_spawnp
-  _pread
   _pow
   _powf
+  _pread
   _pthread_attr_destroy
   _pthread_attr_init
   _pthread_attr_setstacksize
@@ -267,7 +280,11 @@
   _recv
   _recvfrom
   _rename
+  _rint
+  _rintf
   _rmdir
+  _round
+  _roundf
   _sched_yield
   _send
   _sendto
@@ -306,6 +323,10 @@
   _tanf
   _tanh
   _tanhf
+  _tgamma
+  _tgammaf
+  _trunc
+  _truncf
   _unlink
   _unlinkat
   _vsnprintf

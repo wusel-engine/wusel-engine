@@ -18,6 +18,58 @@ pub struct Missile {
     pub kind: u8,
     /// Missile kind of the original (`wusel_game::military::missile`).
     pub missile: u8,
+    /// Whose soldier shot it; 0: nobody knows.
+    pub owner: u8,
+}
+
+/// The dart of a fighter who looks like one with a net: his victim stands under it as long as he
+/// cannot move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Net {
+    pub over: Id,
+    /// Who threw it.
+    pub owner: u8,
+    thrown: u32,
+    /// When it fell over him; `None`: it has missed him so far.
+    pub since: Option<u32>,
+}
+
+/// Somebody who fell, as he stood before. Only our own figures are seen falling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fallen {
+    pub at: Pos,
+    pub owner: u8,
+    pub stype: u16,
+    pub dir: u8,
+    pub start: u32,
+}
+
+impl Fallen {
+    /// How far he has fallen, and how much is still seen of him, both 0 to 1.
+    pub fn look(&self, tick: f32) -> (f32, f32) {
+        let age = (tick - self.start as f32).max(0.0);
+        let left = FALLEN_TICKS as f32 - age;
+        (age / FALL_TICKS, (left / FADE_TICKS).clamp(0.0, 1.0))
+    }
+}
+
+/// Ticks in which somebody falls, in which he is gone, and from the first to the last.
+const FALL_TICKS: f32 = 13.0;
+const FADE_TICKS: f32 = 12.0;
+const FALLEN_TICKS: u32 = 40;
+
+/// Ticks after a throw in which it shows whether the net holds somebody.
+const NET_TICKS: u32 = 60;
+
+/// Goes on with the nets by a tick. `held`: whether somebody cannot move.
+fn nets_on_tick(nets: &mut Vec<Net>, t: u32, held: impl Fn(Id) -> bool) {
+    nets.retain_mut(|n| {
+        let is_held = held(n.over);
+        if is_held && n.since.is_none() {
+            n.since = Some(t);
+        }
+        is_held || n.since.is_none() && t < n.thrown + NET_TICKS
+    });
 }
 
 /// Look of a missile kind: effect id (job of set 6, ids ≥ 100 → set
@@ -186,6 +238,10 @@ pub struct MilView {
     pub fog: Option<Fog>,
     pub fog_on: bool,
     pub missiles: Vec<Missile>,
+    pub nets: Vec<Net>,
+    pub fallen: Vec<Fallen>,
+    /// The soldiers as they stood a tick ago: where, whose, type and direction.
+    stood: std::collections::BTreeMap<Id, (Pos, u8, u16, u8)>,
     pub angels: Vec<Angel>,
     /// Impact and destruction animations.
     pub effects: Vec<Effect>,
@@ -217,6 +273,9 @@ impl MilView {
             fog: fog_on.then(|| Fog::new(g, player)),
             fog_on,
             missiles: Vec::new(),
+            nets: Vec::new(),
+            fallen: Vec::new(),
+            stood: Default::default(),
             angels: Vec::new(),
             effects: Vec::new(),
             sounds: Vec::new(),
@@ -247,6 +306,9 @@ impl MilView {
             // a savegame was loaded
             self.fog = self.fog_on.then(|| Fog::new(g, player));
             self.missiles.clear();
+            self.nets.clear();
+            self.fallen.clear();
+            self.stood.clear();
             self.angels.clear();
             self.effects.clear();
             self.critters.clear();
@@ -279,6 +341,14 @@ impl MilView {
                     } else {
                         1
                     };
+                    let shooter = g.world.inside(from).then(|| g.world.map_obj[g.world.idx(from)]);
+                    let shooter = shooter.and_then(|id| g.entities.get(id)).filter(|e| e.alive);
+                    let target = shooter.and_then(|e| g.mil.units.get(&e.id)).map_or(0, |u| u.attack_target);
+                    let owner = shooter.map_or(0, |e| e.owner);
+                    let is_new = !self.nets.iter().any(|n| n.over == target);
+                    if missile == wusel_game::military::missile::DART && target != 0 && is_new {
+                        self.nets.push(Net { over: target, owner, thrown: g.tick, since: None });
+                    }
                     self.missiles.push(Missile {
                         from,
                         to,
@@ -286,9 +356,16 @@ impl MilView {
                         ticks,
                         kind,
                         missile,
+                        owner,
                     });
                 }
                 MilEvent::Died { at, owner, angel } if angel > 0 => {
+                    let gone = self.stood.iter().filter(|(id, s)| s.1 == owner && !g.mil.units.contains_key(id));
+                    let who = gone.min_by_key(|(id, s)| ((s.0.x - at.x).abs() + (s.0.y - at.y).abs(), **id));
+                    if let Some((&id, &(_, _, stype, dir))) = who.filter(|(_, s)| (s.0.x - at.x).abs().max((s.0.y - at.y).abs()) <= 1) {
+                        self.stood.remove(&id);
+                        self.fallen.push(Fallen { at, owner, stype, dir, start: g.tick });
+                    }
                     self.angels.push(Angel {
                         at,
                         owner,
@@ -361,6 +438,15 @@ impl MilView {
         self.spores.retain(|s| t < s.4);
         self.sounds.truncate(32);
         self.missiles.retain(|m| t < m.start + m.ticks);
+        self.fallen.retain(|f| t < f.start + FALLEN_TICKS);
+        let soldiers = g.mil.units.keys().filter_map(|&id| Some((id, g.entities.get(id).filter(|e| e.alive)?)));
+        self.stood = soldiers
+            .filter_map(|(id, e)| match &e.kind {
+                Kind::Settler(s) if s.visible => Some((id, (e.pos, e.owner, s.stype, s.dir))),
+                _ => None,
+            })
+            .collect();
+        nets_on_tick(&mut self.nets, t, |id| g.mil.units.get(&id).is_some_and(|u| u.frozen_until > t));
         self.angels.retain(|a| t < a.start + ANGEL_TICKS);
         // drop dead or no longer selectable units
         self.selected.retain(|&id| selectable(g, player, id));
@@ -559,4 +645,23 @@ pub fn sort_of(g: &Game, player: u8, id: Id) -> Option<Sort> {
 /// An own unit, specialist or vehicle that can be selected and ordered.
 pub fn selectable(g: &Game, player: u8, id: Id) -> bool {
     sel_kind(g, player, id).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_net_stays_as_long_as_it_holds() {
+        let thrown = |over| Net { over, owner: 1, thrown: 100, since: None };
+        let mut nets = vec![thrown(7), thrown(8)];
+        for t in 100..300 {
+            nets_on_tick(&mut nets, t, |id| id == 7 && (110..200).contains(&t));
+            let over = |id| nets.iter().find(|n| n.over == id);
+            assert_eq!(over(7).is_some(), t < 200, "{t}");
+            assert_eq!(over(7).and_then(|n| n.since), (110..200).contains(&t).then_some(110), "{t}");
+            // The other one was missed.
+            assert_eq!(over(8).is_some(), t < 100 + NET_TICKS, "{t}");
+        }
+    }
 }

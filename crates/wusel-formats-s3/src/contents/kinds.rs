@@ -203,7 +203,8 @@ named_enum! {
 }
 
 named_enum! {
-    /// Goods; the ones after `GunPowder` are only carried or shot, never stacked.
+    /// Goods; most of the ones after `GunPowder` are only carried, never stacked. The last ones
+    /// are [`Good::GUESTS`].
     Good {
         Axe = "AXE",
         Bow = "BOW",
@@ -250,6 +251,18 @@ named_enum! {
         EmptyBucket = "EMPTY_BUCKET",
         Chemicals = "CHEMICALS",
         Metals = "METALS",
+        /// The weapon of the Egyptians' fighter in the economy of Settlers IV.
+        Sling = "SLING",
+        /// The Asians' one.
+        FireLance = "FIRE_LANCE",
+        /// The Amazons' one.
+        Net = "NET",
+        /// The Romans' one.
+        Standard = "STANDARD",
+        /// What the Amazons shoot there.
+        FirePots = "FIRE_POTS",
+        /// What the Romans make their wine of there.
+        Grapes = "GRAPES",
     }
 }
 
