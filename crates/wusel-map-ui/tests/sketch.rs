@@ -139,7 +139,10 @@ fn both_halves_of_the_sheet_and_the_land_twice() {
         let (a, b) = (p.land(0.2, 0.1), p.land(0.3, 0.1));
         p.drag(MouseButton::Left, a, b);
         let land = cells(&p, Paint::Land);
-        assert!(land > 2 && land % 2 == 0, "{game:?}: {land}");
+        let sheet = p.desk.recipe().and_then(|r| r.sketch.clone()).expect("a sheet");
+        let grid = sheet.grid(game);
+        let images = wusel_mapgen::sketch::symmetry(&grid, "half_turn").expect("every game has it");
+        assert!(land > 2 && sheet.evenness(&grid, &images) == 100, "{game:?}: {land}");
         // the finished land lies there twice
         p.click(id("sketch-mirror"));
         p.choose(id("tiles-across"), 0);

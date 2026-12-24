@@ -460,6 +460,8 @@ impl<'a> Maker<'a> {
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
         let one_leaf = !s.spread || alone || broad;
         let list_left = (told && story_right) || settings || table;
+        // here the numbers come first, then their picture
+        let repeat = &*self.page.kind == "repeat";
         // a list and its conditions, and nothing else: a leaf for each
         let halves = !one_leaf
             && lists
@@ -501,11 +503,20 @@ impl<'a> Maker<'a> {
             if s.side && !self.page.title.is_empty() {
                 names.push(head(&self.page.title).wide());
             }
-            if !self.page.note.is_empty() {
+            // what does not fit into the line gets lines of its own, where there is room
+            let w = s.inner(if one_leaf { s.w } else { wl });
+            let beside = if names.is_empty() { w } else { w - wide(&self.page.title, 40.0) * 1.05 - 20.0 };
+            let words = if self.page.note.is_empty() { 0 } else { lines_of(&self.page.note, 26.0, w).min(4) };
+            if words > 0 && wide(&self.page.note, 26.0) * 1.05 > beside {
+                let least = f32::from(words) * 35.0;
+                let rank = if repeat { 0 } else { 8 };
+                let n = Piece { slot: "note", body: None, make: Box::new(move |_| note(&short(&self.page.note, 26.0, w, words)).lines(words).wide()), least, grows: 0.0, rank };
+                left.push(n);
+            } else if words > 0 {
                 names.push(note(&self.page.note).width(if s.side { Len::Fit } else { Len::Fill(1.0) }).spare());
             }
             if !names.is_empty() {
-                left.push(Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
+                left.insert(0, Piece { slot: "", body: None, make: Box::new(|_| row(names).gap(20.0)), least: 46.0, grows: 0.0, rank: if tiny { 7 } else { 0 } });
             }
         }
         for p in parts {
@@ -542,15 +553,24 @@ impl<'a> Maker<'a> {
                 }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_leaf { s.w } else { wr }), ..*self.room };
-                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0 });
+                    right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * if repeat && one_leaf { 0.3 } else { 0.72 }), grows: 5.0, rank: 0 });
                 }
                 Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0)),
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
-                    let to_right = table || (p.slot == "rules" && !one_leaf && !halves);
+                    let to_right = table || (p.slot == "rules" && !one_leaf && !halves && !repeat);
                     let w = s.inner(if one_leaf { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
+                    if halves || repeat {
+                        // what the page is for: more than there is room for can be moved
+                        // (rather too much room than a line that is cut)
+                        let h = o.iter().map(|e| entry_h(e, w - 60.0, self.room) * 1.06 + 6.0).sum::<f32>();
+                        let least = h.min(s.h * 0.55);
+                        let n = scroll(id(p.slot).at(1), n);
+                        left.push(piece(n, least, if least < h { 3.0 } else { 0.0 }, if repeat { 1 } else { 6 }));
+                        continue;
+                    }
                     let to = if to_right { &mut right } else { &mut left };
                     to.push(piece(n, h, 0.0, 6));
                 }
@@ -635,7 +655,7 @@ impl<'a> Maker<'a> {
         }
         // tools stand above the list they belong to, everything else below
         let place = |p: &Piece| match (p.slot, p.body) {
-            ("", _) => 0,
+            ("" | "note", _) => 0,
             (_, Some(Body::Pick(k))) if k.tabs => 1,
             (_, Some(Body::Search { .. })) if p.slot != "say" => 2,
             (_, Some(Body::Pick(_))) if p.slot != "open" => 3,

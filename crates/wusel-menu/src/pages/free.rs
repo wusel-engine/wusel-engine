@@ -512,8 +512,8 @@ impl Menu {
         Item {
             pic,
             badge: badge(tag(s.map.game)).into(),
-            note: Menu::line(&[&self.repeat_line(s), &size]).into(),
-            ..super::named(item, &s.map.name)
+            note: Menu::line(&[&self.room_line(s), &size]).into(),
+            ..super::named(item, &s.title())
         }
     }
 

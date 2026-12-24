@@ -380,8 +380,10 @@ impl Person {
         self.desk.interface().texts().iter().map(|t| t.text.to_string()).collect()
     }
 
+    /// On the page or in a message above it.
     pub fn reads(&mut self, part: &str) -> bool {
-        self.texts().iter().any(|t| t.contains(part))
+        let ui = self.desk.interface();
+        ui.texts().iter().chain(ui.floating()).any(|t| t.text.contains(part))
     }
 
     pub fn has(&mut self, what: &str) -> bool {
