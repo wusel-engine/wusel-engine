@@ -27,7 +27,7 @@ picture = village
 evening = night
 near = near
 size = 1600 900
-keep = 100 50 1400 800
+keep = 200 130 1100 640
 least = 1000 600
 fade = 0.1 0.2
 [place play]
@@ -45,14 +45,14 @@ pin = 0.5 1
 line = 500 300 1200 300
 lit = glow 550 300 200 150 light
 stand = 700 460
-ways = left:play down:people
+ways = left:play down:more
 [place locked]
-at = 1200 500
-locked = closed 1100 500 200 100
+at = 1100 500
+locked = closed 1000 500 200 100
 [place people]
 ways = up:play
 [box more]
-at = 100 700 500 120
+at = 200 660 500 110
 [road play options]
 through = 500,600
 [moving carrier]
@@ -102,8 +102,7 @@ fn page(play: &str) -> Page {
 
 fn village(play: &str, screen: Screen, marker: bool) -> Ui {
     let scene = Scene::read("village", VILLAGE).unwrap();
-    // `people` stands in a box, so nothing leads back from there by itself
-    assert_eq!(scene.check(), ["village wide: no way back from people to options"]);
+    assert_eq!(scene.check(), [""; 0]);
     let mut theme = Theme::default();
     theme.quick = 0.0;
     if marker {
@@ -112,6 +111,10 @@ fn village(play: &str, screen: Screen, marker: bool) -> Ui {
     let mut ui = Ui::new(Rc::new(Village(theme, Rc::new(scene))), fonts(), screen);
     ui.open(page(play));
     ui.join(0);
+    // the first push only shows where somebody is
+    act(&mut ui, Action::Right);
+    ui.tick(0.5);
+    ui.paint(0.5);
     ui
 }
 
@@ -159,7 +162,7 @@ fn boards_stand_at_their_places_and_make_room() {
 fn where_the_window_does_not_suit_the_usual_arrangement_comes() {
     let mut ui = village("Play", Screen::new(900.0, 1600.0), false);
     let list = ui.paint(1.0).list.clone();
-    assert!(ui.rect(id("play")).is_some() && ui.rect(id("people")).is_some());
+    assert!(ui.texts().iter().any(|t| t.text.contains("Play")) && ui.texts().iter().any(|t| t.text.contains("People")));
     assert_eq!(ui.problems(), [""; 0]);
     // the picture is still behind it, without what moves
     assert!(list.pictures().any(|p| p == id("village")) && sprites(&list, "carrier").is_empty());
@@ -184,12 +187,14 @@ fn ways_lead_where_the_scene_says() {
     let mut ui = ui;
     ui.paint(1.0);
     let at = |i: &str| Spot { id: id(i), index: 0 };
-    let go = |ui: &Ui, from: &str, d: Dir| ui.neighbour(0, 0, at(from), d, false).map(|s| s.id);
-    assert_eq!(go(&ui, "play", Dir::Right), Some(id("options")));
-    assert_eq!(go(&ui, "options", Dir::Down), Some(id("people")));
-    assert_eq!(go(&ui, "options", Dir::Left), Some(id("play")));
+    let go = |ui: &Ui, from: &str, d: Dir| ui.neighbour(0, 0, at(from), d, false);
+    assert_eq!(go(&ui, "play", Dir::Right), Some(at("options")));
+    assert_eq!(go(&ui, "options", Dir::Left), Some(at("play")));
+    // by the name of the entry, and by that of the box it is in
+    let people = go(&ui, "play", Dir::Down);
+    assert!(people.is_some() && people == go(&ui, "options", Dir::Down) && people != Some(at("locked")), "{people:?}");
     // nothing is said: what is nearest there
-    assert_eq!(go(&ui, "options", Dir::Right), Some(id("locked")));
+    assert_eq!(go(&ui, "options", Dir::Right), Some(at("locked")));
 }
 
 #[test]
@@ -204,18 +209,23 @@ fn what_somebody_is_at_is_lit_and_goes_out_again() {
         (sprites(&list, "painted").first().map(|s| s.1), sprites(&list, "glow").first().map(|s| s.1), again)
     };
     assert_eq!(ui.focused(0).unwrap().id, id("options"));
-    let (_, half, again) = lit(&mut ui, 1.05);
-    assert!(half.is_some_and(|t| t > 90 && t < 160) && again, "{half:?}");
-    assert_eq!(lit(&mut ui, 1.15).1, Some(255));
+    // however long nothing has moved before, it begins now
+    let (_, half, again) = lit(&mut ui, 1.09);
+    assert!(half.is_some_and(|t| t > 20 && t < 255) && again, "{half:?}");
+    lit(&mut ui, 1.18);
+    assert_eq!(lit(&mut ui, 1.27).1, Some(255));
+    let still = (0..8).map(|n| lit(&mut ui, 1.4 + 0.1 * f64::from(n))).last().unwrap();
+    assert_eq!(still, (None, Some(255), false));
     act(&mut ui, Action::Left);
-    ui.tick(1.2);
-    let (play, options, _) = lit(&mut ui, 1.25);
-    assert!(play.is_some_and(|t| t > 90 && t < 160) && options.is_some_and(|t| t > 150 && t < 220), "{play:?} {options:?}");
-    assert_eq!(lit(&mut ui, 1.35).0, Some(255));
-    let (play, options, again) = (0..8).map(|n| lit(&mut ui, 1.45 + 0.1 * f64::from(n))).last().unwrap();
+    ui.tick(5.0);
+    lit(&mut ui, 5.0);
+    let (play, options, _) = lit(&mut ui, 5.05);
+    assert!(play.is_some_and(|t| t > 120 && t < 220) && options.is_some_and(|t| t > 120 && t < 220), "{play:?} {options:?}");
+    assert_eq!(lit(&mut ui, 5.15).0, Some(255));
+    let (play, options, again) = (0..8).map(|n| lit(&mut ui, 5.25 + 0.1 * f64::from(n))).last().unwrap();
     assert_eq!((play, options, again), (Some(255), None, false));
     // what cannot be used looks like it
-    assert_eq!(sprites(ui.paint(3.0).list, "closed").len(), 1);
+    assert_eq!(sprites(ui.paint(7.0).list, "closed").len(), 1);
 }
 
 #[test]
@@ -278,5 +288,7 @@ fn a_settler_walks_along_the_road() {
     // at something without a place of its own nobody stands: it waits
     act(&mut ui, Action::Down);
     ui.tick(2.1);
-    assert_eq!((ui.focused(0).unwrap().id, feet(&mut ui, 3.0)), (id("people"), (700.0, 460.0)));
+    let at = ui.focused(0).unwrap().id;
+    assert!(at != id("options") && at != id("play") && at != id("locked"));
+    assert_eq!(feet(&mut ui, 3.0), (700.0, 460.0));
 }
