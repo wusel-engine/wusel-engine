@@ -22,7 +22,7 @@
 //! | `until land` | everybody can choose where to begin |
 //! | `look <x> <y> <zoom>` | on the land: at which part of it, from 0 to 1; the zoom 1 shows all of it |
 //! | `memory` | how much there is of it, and what for |
-//! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
+//! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages or in a frame on this one |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `save <name>` | what `play` has shown |
@@ -180,6 +180,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let game = GameId::ALL.into_iter().zip(["s1", "s2", "s3", "s4", "wl"]).find(|g| g.1 == rest).map(|g| g.0);
                 h.shell.only(game.with_context(|| format!("no game {rest}"))?);
                 let mut left = PATIENCE.as_secs_f32() / FRAME * 4.0;
+                h.frame(FRAME, size);
+                // (a page of a look with a picture behind it may have no place for one)
+                ensure!(h.shows_match().is_some(), "this page shows no match");
                 while !h.shell.is_seen() {
                     h.frame(FRAME, size);
                     std::thread::sleep(Duration::from_secs_f32(FRAME));

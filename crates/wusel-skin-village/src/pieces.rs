@@ -249,6 +249,22 @@ pub fn lines(l: &Items, w: f32, finger: f32) -> Node {
     with_letters(named(rows(l.id, items.len(), high, move |i| line(&items[i], chosen == Some(i), w)).gap(6.0), l), l, finger)
 }
 
+/// A few lines that are all seen, `gap` between two of them, and how high they are.
+pub fn answers(l: &Items, w: f32, finger: f32, gap: f32) -> (Node, f32) {
+    let (room, high) = line_size(l, w, finger);
+    let line = |(n, i): (usize, &Item)| line(i, l.chosen == Some(n), room).wide().height(Len::Units(high.max(finger)));
+    (column(l.items.iter().enumerate().map(line).collect()).gap(gap), answers_h(l, w, finger, gap))
+}
+
+pub fn answers_h(l: &Items, w: f32, finger: f32, gap: f32) -> f32 {
+    l.items.len() as f32 * (line_size(l, w, finger).1.max(finger) + gap) - gap + uneven(l.items.len())
+}
+
+/// Every line and every space is rounded to whole pixels: so much higher can `n` lines be.
+pub fn uneven(n: usize) -> f32 {
+    (2 * n).saturating_sub(1) as f32 * 0.7
+}
+
 /// One of a few, with its name before it, or `above` it.
 pub fn pick(k: &Pick, above: bool) -> Node {
     let names: Vec<&str> = k.names.iter().map(|n| &**n).collect();

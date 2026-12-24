@@ -105,6 +105,35 @@ fn nothing_is_forgotten() {
     });
 }
 
+/// The first question: all answers, what the chosen one means and the switches are seen at once.
+#[test]
+fn the_first_question_is_seen_whole() {
+    let mut all = screens();
+    all.retain(|s| ["deck", "desktop", "tv", "phone", "tablet", "wqhd", "ultrawide"].contains(&s.0));
+    all.push(("phone without a rim", Screen::new(2400.0, 1080.0).touched(15.7)));
+    let mut wrong = Vec::new();
+    for (size, screen) in all {
+        for language in LANGUAGES {
+            let world = World { preset: 2, welcome: ["updates", "crashes", "hints"].map(String::from).into(), ..sample::full() };
+            let mut d = Desk::new(false, language, screen, world);
+            d.show("welcome");
+            for name in ["manner-old", "manner-handy", "manner-modern", "opt:updates", "opt:crashes", "opt:hints", "ok"] {
+                if !d.ui.rect(id(name)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom()) {
+                    wrong.push(format!("{size} {language}: no {name}"));
+                }
+            }
+            // (a text that is longer than its window is cut at its end)
+            let window = d.ui.rect(id("story").at(1));
+            let whole = |w: wusel_ui::geom::Rect| d.ui.texts().iter().any(|t| t.text.contains('\n') && w.holds(&t.at, 1.5) && t.at.bottom() < w.bottom() - 1.0);
+            if !window.is_some_and(whole) {
+                wrong.push(format!("{size} {language}: the text has to be moved ({window:?})"));
+            }
+            wrong.extend(d.ui.problems().into_iter().map(|p| format!("{size} {language}: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Whatever is pressed, on pages and sheets.
 #[test]
 fn a_walk_by_chance() {
