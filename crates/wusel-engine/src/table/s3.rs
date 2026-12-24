@@ -42,6 +42,8 @@ pub struct Screen {
     music: Option<People>,
     /// The tick whose news were shown last.
     seen: u32,
+    /// Somebody looks at another player ([`Table::watch`]).
+    open: bool,
     /// The savegames in the game's own window, and their files.
     files: Vec<PathBuf>,
     /// [`savegame::written`] when they were read.
@@ -122,6 +124,7 @@ impl Screen {
             people: seats.to_vec(),
             music,
             seen: m.tick(),
+            open: false,
             files: Vec::new(),
             written: savegame::written(),
             levels_in: 0.0,
@@ -304,6 +307,7 @@ impl Table for Screen {
     fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
         let (Some(state), Some(one)) = (m.s3(), self.people.first_mut()) else { return };
         one.player = player;
+        self.open = open;
         self.table.open_land(open);
         let seat = s3::Seat { player: player.map(|p| p - 1), name: one.name.clone() };
         if let Err(e) = self.table.set_seats(state, vec![seat]) {
@@ -337,7 +341,8 @@ impl Table for Screen {
             self.strangers_in = 1.0;
             self.table.set_strangers(among::strangers_for_s3(mixed));
         }
-        for r in m.refused(self.seen) {
+        // (whoever looks at another player gave none of these orders)
+        for r in m.refused(self.seen).filter(|_| !self.open) {
             if let (Order::S3(command), Why::S3(why)) = (&r.order, r.why) {
                 self.table.refused(r.player - 1, command, why);
             }

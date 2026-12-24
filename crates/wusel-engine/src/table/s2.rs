@@ -386,7 +386,8 @@ impl Table for Screen {
             self.land = Some(mixed.s4.world.ground_version);
             self.table.set_among(state, Among { lift: among::lift(mixed), seen: None });
         }
-        for r in m.refused(self.seen) {
+        // (whoever looks at another player gave none of these orders)
+        for r in m.refused(self.seen).filter(|_| !self.open) {
             if let (Order::S2(command), Why::S2(why)) = (&r.order, r.why) {
                 self.table.refused(r.player - 1, command, why);
             }

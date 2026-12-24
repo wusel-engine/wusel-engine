@@ -27,6 +27,8 @@ pub struct Screen {
     people: Vec<Seat>,
     /// The tick whose news were shown last.
     seen: u32,
+    /// Somebody looks at another player ([`Table::watch`]).
+    open: bool,
     /// Only when there is a window.
     speaker: Option<Speaker>,
     /// Seconds until the volumes of the settings are looked at again.
@@ -82,7 +84,7 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), speaker: None, levels_in: 0.0, left: false })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), open: false, speaker: None, levels_in: 0.0, left: false })
     }
 
     /// The volumes of the settings, for the speaker.
@@ -242,6 +244,7 @@ impl Table for Screen {
     fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
         let (Some(state), Some(one)) = (m.wl(), self.people.first_mut()) else { return };
         one.player = player;
+        self.open = open;
         self.table.open_land(open);
         self.table.set_seats(state, vec![wl::Seat { player, name: one.name.clone() }]);
     }
@@ -256,7 +259,8 @@ impl Table for Screen {
 
     fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out> {
         let Some(state) = m.wl() else { return Vec::new() };
-        for r in m.refused(self.seen) {
+        // (whoever looks at another player gave none of these orders)
+        for r in m.refused(self.seen).filter(|_| !self.open) {
             self.table.refused(r.player, &tr!("order-refused"));
         }
         self.table.client().diary = m.diary().clone();
