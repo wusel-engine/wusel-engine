@@ -9,6 +9,7 @@
 //! | [`pictures`] | Reads animations when they are needed, in the background |
 //! | [`minimap`] | The small map |
 //! | [`view`] | Draws all that; which things and nodes are under the pointer |
+//! | [`second`] | The same match with the pictures of Settlers II |
 //!
 //! `wl-view` draws maps and matches into PNGs.
 //!
@@ -21,6 +22,7 @@ mod ground;
 pub mod minimap;
 pub mod pictures;
 pub mod scene;
+pub mod second;
 pub mod view;
 
 pub use eyes::Eyes;

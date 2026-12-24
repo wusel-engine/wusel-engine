@@ -11,6 +11,9 @@ use wusel_ui_s3::game::Hearers;
 pub enum Out {
     /// `player` counts from 0, as in the state.
     Order { player: u8, command: Command },
+    /// The player shows the allies a point; `what`: [`wusel_input::action::Action::Ping`] and
+    /// the like. Nothing for the rules.
+    Signal { player: u8, what: wusel_input::action::Action, at: (u16, u16) },
     /// Chat. The seat's name is that of its [`crate::Seat`].
     Say { seat: usize, text: String, to: Hearers },
     Pause(bool),

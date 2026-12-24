@@ -82,6 +82,7 @@ fn shared_or_personal() {
         "sturdy_computers",
         "dark_tribe",
         "archers_retreat",
+        "signs_stay",
         "first_fog",
         "more_tribes",
         "open_map",
@@ -146,6 +147,11 @@ fn shared_or_personal() {
         "look_vikings",
         "look_japanese",
         "look_nubians",
+        "look_barbarians",
+        "look_empire",
+        "look_atlanteans",
+        "look_frisians",
+        "look_amazons",
         "look_tribes",
         "look_switch",
         "national_catapults",
@@ -157,6 +163,10 @@ fn shared_or_personal() {
         "building_places",
         // the colours say the same
         "player_numbers",
+        // F7 shows it to anybody
+        "clock",
+        // allies could tell each other in the chat
+        "signals",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",
@@ -313,5 +323,6 @@ fn peoples() {
         }
         assert_eq!(named.iter().collect::<BTreeSet<_>>().len(), named.len());
     }
-    assert_eq!(options, 5);
+    // (of I, four of II, five of Widelands)
+    assert_eq!(options, 10);
 }

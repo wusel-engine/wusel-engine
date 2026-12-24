@@ -13,6 +13,7 @@ use wusel_input::chord::Chord;
 use wusel_input::controls::Controls;
 use wusel_input::defaults::{Game, Profile};
 use wusel_ui_s3::input::{Key, Mods};
+use wusel_ui_s3::kinds::House;
 
 /// Actions only this game has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub enum Own {
     /// The selected ones become the first group that is free.
     KeepGroup,
     LastPlace,
+    NextPlace,
     /// To the panel, and back to the map.
     Bar,
     Louder,
@@ -42,7 +44,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 27] = [
+const OWN: [(Own, &str, &str, Use); 28] = [
     (Own::SelectKind, "s3_select_kind", "Select all of a kind", Use::Hold),
     (Own::SelectNear, "s3_select_near", "Select everybody nearby", Use::Hold),
     (Own::Straight, "s3_straight", "Go there without fighting", Use::Press),
@@ -50,6 +52,7 @@ const OWN: [(Own, &str, &str, Use); 27] = [
     (Own::Wounded, "s3_wounded", "Only the wounded ones", Use::Press),
     (Own::KeepGroup, "s3_keep_group", "Make a new group", Use::Press),
     (Own::LastPlace, "s3_last_place", "Back to the last place", Use::Press),
+    (Own::NextPlace, "s3_next_place", "Forward to the next place", Use::Press),
     (Own::Bar, "s3_bar", "To the panel and back", Use::Press),
     (Own::Louder, "s3_louder", "Louder", Use::Press),
     (Own::Quieter, "s3_quieter", "Quieter", Use::Press),
@@ -103,6 +106,7 @@ const TABLE: &[Line] = {
         (A(ZoomReset), "", "NumpadDivide", None, "PadRightStick", "PadRightStick"),
         // (does nothing without its option)
         (A(SwitchLook), "F7", "", None, "PadLeftTrigger+PadRight", ""),
+        (A(Chains), "Shift+F1", "", None, "", ""),
         (A(Select), "MouseLeft", "", Some("Space"), "PadSouth", "PadSouth, PadRightTrigger"),
         (A(SelectMore), "Shift+MouseLeft", "", Some("Shift+Space"), "PadLeftTrigger+PadSouth", ""),
         (O(Own::SelectKind), "Alt+MouseLeft", "", Some("Alt+Space"), "PadRightTrigger+PadSouth", ""),
@@ -116,6 +120,7 @@ const TABLE: &[Line] = {
         (A(SelectSoldiers), "", "Ctrl+'a'", None, "PadLeftBumper", ""),
         (O(Own::Wounded), "Tab", "", None, "PadRightTrigger+PadLeftBumper", ""),
         (A(NextOfKind), "", "'n'", None, "PadRightBumper", ""),
+        (A(PreviousOfKind), "", "Shift+'n'", None, "", ""),
         (A(NextGroup), "", "", None, "PadRight", ""),
         (A(PreviousGroup), "", "", None, "PadLeft", ""),
         (O(Own::KeepGroup), "", "'g'", None, "PadRightTrigger+PadRight", ""),
@@ -124,10 +129,18 @@ const TABLE: &[Line] = {
         (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),
+        // (they do nothing without their option)
+        (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
+        (A(PingAttack), "", "Ctrl+'j'", None, "PadLeftTrigger+PadLeftStick", ""),
+        (A(PingDefend), "", "Shift+'j'", None, "PadLeftTrigger+PadRightStick", ""),
         (A(GoHome), "", "Home", None, "PadDown", ""),
         (O(Own::LastPlace), "", "'b'", None, "PadRightTrigger+PadDown", ""),
+        (O(Own::NextPlace), "", "Shift+'b'", None, "", ""),
         (A(WorkArea), "", "'k'", None, "PadRightTrigger+PadUp", ""),
+        (A(AllWorkAreas), "", "Shift+'k'", None, "", ""),
         (A(StopWork), "", "'o'", None, "", ""),
+        (A(StopWorkOfKind), "", "Shift+'o'", None, "", ""),
+        (A(RepeatBuilding), "", "'u'", None, "", ""),
         (A(Demolish), "", "Delete", None, "", ""),
         (A(Pause), "'p'", "Pause", None, "PadLeftTrigger+PadMenu", ""),
         (A(Faster), "", "Ctrl+NumpadAdd, Ctrl+'+'", None, "PadLeftTrigger+PadUp", ""),
@@ -165,13 +178,26 @@ pub struct Keys {
     /// What the player changed.
     pub changes: Controls,
     own: [Action; OWN.len()],
+    /// To place a building at once; none has a key of its own.
+    houses: Vec<(House, Action)>,
+}
+
+/// The name of the action that places a building, after `s3_place_`.
+pub fn name_of(house: House) -> String {
+    house.0.name().to_lowercase()
 }
 
 impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label, usage)| actions.add(Context::Match, "s3", id, label, usage));
-        Self { actions, changes: Controls::default(), own }
+        let place = |house| {
+            let name = name_of(house);
+            let label = format!("Build: {}", name.replace('_', " "));
+            (house, actions.add(Context::Match, "s3-place", &format!("s3_place_{name}"), &label, Use::Press))
+        };
+        let houses = House::all().chain([House::STONE_MINE]).map(place).collect();
+        Self { actions, changes: Controls::default(), own, houses }
     }
 }
 
@@ -185,9 +211,15 @@ impl Keys {
         self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
     }
 
+    /// The building that is placed with this.
+    pub fn house(&self, action: Action) -> Option<House> {
+        self.houses.iter().find(|h| h.1 == action).map(|h| h.0)
+    }
+
     /// It does something in this game.
     pub fn has(&self, action: Action) -> bool {
         matches!(action, Action::Group(1..=9) | Action::MakeGroup(1..=9))
+            || self.house(action).is_some()
             || TABLE.iter().any(|line| match line.0 {
                 Row::A(a) => a == action,
                 Row::O(own) => self.action(own) == action,
@@ -308,6 +340,22 @@ mod tests {
         for (own, ..) in OWN {
             assert_eq!(keys.own(keys.action(own)), Some(own));
         }
+    }
+
+    #[test]
+    fn each_building_can_have_a_key() {
+        let mut keys = Keys::default();
+        let mut all: Vec<_> = keys.houses.iter().map(|h| name_of(h.0)).collect();
+        let count = all.len();
+        all.sort();
+        all.dedup();
+        assert_eq!((all.len(), count > 40), (count, true));
+        let sawmill = keys.houses.iter().find(|h| name_of(h.0) == "sawmill").unwrap().1;
+        keys.changes = Controls::parse("s3.keys.match.s3_place_sawmill = Ctrl+'q'");
+        let bindings = keys.bindings(PadStyle::Mouse, true, false);
+        let chord = Chord::parse("Ctrl+'q'").unwrap();
+        assert_eq!(bindings.chords(Context::Match, sawmill), [chord]);
+        assert_eq!(keys.house(sawmill).map(name_of).as_deref(), Some("sawmill"));
     }
 
     /// The original's letters do what the interface says they do.

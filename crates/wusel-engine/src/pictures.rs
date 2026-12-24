@@ -12,8 +12,8 @@ fn name(value: i32) -> String {
     options::find("look_ground").map(|o| options::label(o, value)).unwrap_or_default()
 }
 
-/// In a match with these games: Settlers I, II and III can have the pictures of others. A line for
-/// the people here; `None`: the option is off.
+/// In a match with these games: Settlers I, II and III and Widelands can have the pictures of
+/// others. A line for the people here; `None`: the option is off.
 pub fn switch_lands(games: &[GameId]) -> Option<String> {
     if !options::may_switch_pictures() {
         return None;
@@ -23,9 +23,14 @@ pub fn switch_lands(games: &[GameId]) -> Option<String> {
     let (game, most, needs) = match () {
         _ if games.contains(&GameId::S1) => (Game::S1, 3, tr!("look-needs-any")),
         _ if games.contains(&GameId::S2) => (Game::S2, 2, tr!("look-needs-other")),
+        _ if games.contains(&GameId::Wl) => (Game::Widelands, 3, tr!("look-needs-any")),
         _ => (Game::S3, 1, tr!("look-needs-four")),
     };
-    let there: Vec<i32> = (1..=most).filter(|v| files::folder(lenders[*v as usize - 1]).is_some()).collect();
+    let mut there: Vec<i32> = (1..=most).filter(|v| files::folder(lenders[*v as usize - 1]).is_some()).collect();
+    if game == Game::Widelands {
+        // (Settlers II is most like it)
+        there.reverse();
+    }
     if there.is_empty() {
         return Some(needs);
     }

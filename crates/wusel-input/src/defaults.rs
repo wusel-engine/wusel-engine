@@ -248,6 +248,7 @@ const KEYS_EXTRA: Table = &[
     ("match.zoom_reset", "NumpadDivide"),
     // (F7 alone is the clock of Settlers IV)
     ("match.switch_look", "Shift+F7"),
+    ("match.chains", "Shift+F1"),
 ];
 
 /// Instead of the keys above, for a player who has only the keyboard.

@@ -643,6 +643,9 @@ impl Menu {
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor") && self.pick_row(kind, name);
             let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
             if changed || chosen {
+                if kind == "maps" {
+                    self.describe();
+                }
                 self.show(ui);
             }
             return;

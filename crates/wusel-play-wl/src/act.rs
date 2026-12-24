@@ -174,5 +174,6 @@ pub enum Act {
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<BuildingId>),
+    SwitchLook,
     Leave,
 }
