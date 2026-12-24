@@ -47,19 +47,19 @@ stand = 556,650,132
 ways = right:continue up:replays down:saves
 
 [place free]
-at = 1274 606
+at = 1280 604
 pin = 0.5 0
 lit = village.desk-lit-hq 1068 72 498 602 light
-line = 1274 606 1340 606
+line = 1280 604 1352 604
 area = 1100,400 1240,170 1330,110 1420,170 1540,390 1480,560 1300,620 1100,520
 stand = 1330,730,148
 ways = left:continue right:ranked up:minds down:online
 
 [place ranked]
-at = 1672 696
+at = 1672 702
 pin = 0.5 0
 lit = village.desk-lit-arena 1478 384 388 348 light
-line = 1640 696 1700 696
+line = 1640 702 1706 702
 area = 1510,470 1620,440 1780,440 1845,500 1840,640 1680,704 1510,640
 stand = 1490,770,155
 ways = left:free up:editor down:people
@@ -101,19 +101,19 @@ stand = 560,262,56
 ways = right:honours down:campaigns
 
 [place honours]
-at = 806 200
+at = 806 184
 pin = 0.5 0
 lit = village.desk-lit-monument 716 60 180 184 light
-line = 760 200 840 200
+line = 760 184 840 184
 area = 740,170 800,24 870,170 806,210
 stand = 740,262,56
 ways = left:replays right:minds down:continue
 
 [place minds]
-at = 1024 212
+at = 1024 206
 pin = 0.5 0
 lit = village.desk-lit-lab 850 16 260 264 light
-line = 970 212 1110 212
+line = 970 206 1110 206
 area = 890,110 1000,60 1080,130 1070,205 890,205
 stand = 1150,252,54
 ways = left:honours right:editor down:free

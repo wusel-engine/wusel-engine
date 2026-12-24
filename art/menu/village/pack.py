@@ -202,12 +202,34 @@ def lit(im, lights, wide=1200):
     return Image.fromarray((more * 255).round().astype("uint8"))
 
 
+def blurred(x, s):
+    """Three boxes after each other are nearly a bell."""
+    n = max(1, round(s * .95))
+    for _ in range(3):
+        for ax in (0, 1):
+            c = np.cumsum(np.concatenate([np.repeat(np.take(x, [0], ax), n + 1, ax), x, np.repeat(np.take(x, [-1], ax), n, ax)], ax), ax, dtype=np.float64)
+            x = ((np.take(c, range(2 * n + 1, c.shape[ax]), ax) - np.take(c, range(0, c.shape[ax] - 2 * n - 1), ax)) / (2 * n + 1)).astype(np.float32)
+    return x
+
+
+def calm(im, scale, k=.66):
+    """Grass without most of its blades: what stands on it is to be seen, and the boards are to be read."""
+    a = np.asarray(im, np.float32)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    m = np.clip((g - 1.12 * r) / 14, 0, 1) * np.clip((g - 1.35 * b) / 14, 0, 1) * np.clip((g - 62) / 30, 0, 1)
+    m = Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+    m = np.asarray(m, np.float32)[..., None] / 255
+    soft = blurred(a * m, 7.6 * scale) / np.maximum(blurred(m, 7.6 * scale), .02)
+    return Image.fromarray(np.clip(a * (1 - m * k) + soft * m * k, 0, 255).astype(np.uint8))
+
+
 def start(src, out, name, scale, crops, quality, wide=0, gain=0, fire=None):
     """One render with land around the page: a picture for each shape of window. crops: name -> x, y, w, h in pixels of it at
     100 percent."""
     im = Image.open(src).convert("RGB")
     im = im.point([min(255, round(v * gain)) for v in range(256)] * 3) if gain else im
     im = shine(im, scale, *fire) if fire else im
+    im = im if gain else calm(im, scale)
     for n, box in crops.items():
         c = im.crop([round(q * scale) for q in (box[0], box[1], box[0] + box[2], box[1] + box[3])])
         if wide:                                           # no larger than that

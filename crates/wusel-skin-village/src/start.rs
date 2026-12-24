@@ -34,7 +34,8 @@ fn weight(i: &Item) -> Board {
 }
 
 /// A board with its posts. What to do with it stands in its first child.
-fn board(i: &Item, l: &Layout, finger: f32) -> Node {
+/// `large`: there is room for larger letters.
+fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
     let w = weight(i);
     let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Body).tone(Tone::Is(CREAM));
     // a long name is put on two lines, so that neighbours keep apart
@@ -45,7 +46,10 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
     };
     let name = match w {
         Board::Gold => label(&i.name).role(Role::Title),
+        // (letters become smaller until they fit)
+        Board::Large if large => label(&i.name).role(Role::Title).width(Len::Units((wide(&i.name, 48.0) * 1.02).min(335.0))),
         Board::Large => label(&i.name).role(Role::Head),
+        Board::Small if large && two.is_none() => label(&i.name).role(Role::Head).width(Len::Units(wide(&i.name, 35.0) * 1.02)),
         Board::Small => label(&i.name),
         Board::Dark => small(&i.name),
     };
@@ -62,8 +66,8 @@ fn board(i: &Item, l: &Layout, finger: f32) -> Node {
     }
     let (plate, chosen, high, x, legs): (_, _, f32, _, _) = match w {
         Board::Gold => (Plate::Main, false, 124.0, 34.0, 32.0),
-        Board::Large => (Plate::Main, true, 66.0, 16.0, 14.0),
-        Board::Small => (Plate::Tab, false, 48.0, 4.0, 16.0),
+        Board::Large => (Plate::Main, true, if large { 74.0 } else { 66.0 }, 16.0, 14.0),
+        Board::Small => (Plate::Tab, false, if large { 52.0 } else { 48.0 }, 4.0, 16.0),
         Board::Dark => (Plate::Bubble, false, 44.0, 4.0, 13.0),
     };
     let mut b = press(i.id, row(kids).gap(8.0).fill()).plate(plate).chosen(chosen).pad(x, -8.0);
@@ -90,6 +94,7 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
     let l = scene.layouts.get(n)?;
     let mut kids = Vec::new();
     let mut rest = Vec::new();
+    let large = room.finger == 0.0 && room.screen.w >= 1880.0;
     for p in &page.parts {
         match &p.body {
             // it appears beside what it is about
@@ -106,7 +111,7 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
                         rest.push(i.clone());
                         continue;
                     }
-                    kids.push((i.id, board(i, l, room.finger)));
+                    kids.push((i.id, board(i, l, room.finger, large)));
                     if l.place(i.id).is_some_and(|p| p.shows.is_some()) {
                         // a painting until there is something better
                         kids.push((i.id.at(1), full(i.pic.unwrap_or(id("village.painting")))));
@@ -127,7 +132,7 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
         let more = Item { rank: Rank::Small, ..Item::new("behind:more", word) };
         let names: Vec<&str> = rest.iter().map(|i| &*i.name).collect();
         let more = Item { help: names.join(" · ").into(), ..more };
-        let mut b = board(&more, l, room.finger);
+        let mut b = board(&more, l, room.finger, large);
         // its ways are those of the place `more`
         if let Some(press) = b.kids.first_mut() {
             let id_ = std::mem::replace(&mut press.id, id("more"));

@@ -358,6 +358,20 @@ fn column_w(w: Len) -> Len {
     }
 }
 
+/// The least width of a column: as its application wants it, but a column with
+/// short words gives some of it to the names.
+fn least_w(p: &People, n: usize) -> f32 {
+    let words = |c: &Cell| match c {
+        Cell::Name(s) => wide(s, 30.0) + 8.0,
+        Cell::Press { name, .. } => wide(name, 30.0) + 30.0,
+        Cell::Note(s) | Cell::Number(s) => wide(s, 28.0) + 8.0,
+        _ => 0.0,
+    };
+    let c = &p.columns[n];
+    let most = p.rows.iter().take(40).filter_map(|r| r.cells.get(n)).map(words).fold(wide(&c.title, 28.0) + 8.0, f32::max);
+    c.least.min(most.max(c.least * 0.7))
+}
+
 /// How a table with people is laid out in the width there is.
 struct Plan {
     /// Least widths of the columns that always stay.
@@ -367,6 +381,8 @@ struct Plan {
     lines: u16,
     /// Columns there is no room for.
     gone: Vec<usize>,
+    /// The column with names as wide as this gets all that is left.
+    first: f32,
 }
 
 fn name_of(c: &Cell) -> Option<&str> {
@@ -383,7 +399,7 @@ fn plan(p: &People, w: f32) -> Plan {
     let fixed = |c: &Cell| if let Cell::Note(s) | Cell::Number(s) = c { wide(s, 27.0) } else { 0.0 };
     let one = |(n, c): (usize, &Column)| {
         let most = |f: &dyn Fn(&Cell) -> f32| p.rows.iter().take(40).filter_map(|r| r.cells.get(n)).map(f).fold(0.0, f32::max) * 1.04 + 16.0;
-        let least = c.least.max(wide(&c.title, 27.0) * 1.04) + 16.0;
+        let least = least_w(p, n).max(wide(&c.title, 27.0) * 1.04) + 16.0;
         match column_w(c.w) {
             Len::Units(w) => (least.max(w + 16.0), 0.0),
             _ => (least.max(most(&fixed)), most(&name)),
@@ -398,6 +414,15 @@ fn plan(p: &People, w: f32) -> Plan {
     let mut rest: Vec<(u8, usize, f32)> = columns().filter(|(_, c)| c.drop > 0).map(|(n, c)| (c.drop, n, one((n, c)))).map(|(d, n, c)| (d, n, c.0.max(c.1))).collect();
     rest.sort_by_key(|r| r.0);
     if longest > all - rest.iter().map(|r| r.2).sum::<f32>() {
+        // a little smaller they may do (`text.label.min`), if only the least
+        // important columns have to go for it
+        for keep in (rest.len().min(1)..=rest.len()).rev() {
+            let left = all - rest[..keep].iter().map(|r| r.2).sum::<f32>();
+            if longest * 0.83 <= left {
+                let gone = rest[keep..].iter().map(|r| r.1).collect();
+                return Plan { least: least(left), most: longest + 1.0, lines: 1, gone, first: longest - 1.0 };
+            }
+        }
         // rather a name on two lines than nothing about the teams; the other
         // columns only if every name still has room on two lines
         let names = columns().filter(|(_, c)| c.drop == 0).flat_map(|(n, _)| p.rows.iter().take(40).filter_map(move |r| name_of(r.cells.get(n)?))).collect::<Vec<_>>();
@@ -411,10 +436,10 @@ fn plan(p: &People, w: f32) -> Plan {
         }
         if left < all {
             // (the names' column gets all that is left, see `people`)
-            return Plan { least: least(left), most: left + 30.0, lines: 2, gone };
+            return Plan { least: least(left), most: left + 30.0, lines: 2, gone, first: left + 30.0 };
         }
     }
-    Plan { least: least(all), most: all - 50.0, lines: 1, gone: Vec::new() }
+    Plan { least: least(all), most: all - 50.0, lines: 1, gone: Vec::new(), first: 0.0 }
 }
 
 /// The least width of a table where there is room for `w`.
@@ -433,16 +458,16 @@ pub fn table_h(p: &People, w: f32, line: f32) -> f32 {
 /// Everything about one of many people.
 /// `w`: how wide the table will be.
 pub fn people(p: &People, w: f32) -> Node {
-    let Plan { most, lines, gone, .. } = plan(p, w);
-    let names = |n: usize| p.rows.iter().take(40).filter_map(|r| name_of(r.cells.get(n)?)).any(|s| wide(s, 28.0) > most);
+    let Plan { most, lines, gone, first, .. } = plan(p, w);
+    let names = |n: usize| p.rows.iter().take(40).filter_map(|r| name_of(r.cells.get(n)?)).any(|s| wide(s, 28.0) > first);
     let columns = p.columns.iter().enumerate().map(|(n, c)| {
         let w = match column_w(c.w) {
             // (the table leaves out what never fits)
             _ if gone.contains(&n) => Len::Units(9999.0),
-            Len::Fill(_) if lines > 1 && !names(n) => Len::Fill(0.05),
+            Len::Fill(_) if first > 0.0 && !names(n) => Len::Fill(0.05),
             w => w,
         };
-        Column { title: c.title.clone(), w, least: if let Len::Units(w) = w { w } else { c.least }, ..*c }
+        Column { title: c.title.clone(), w, least: if let Len::Units(w) = w { w } else { least_w(p, n) }, ..*c }
     });
     // a very long name must not push the other columns out
     let rows = p.rows.iter().map(|r| {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pictures of all pages in this skin: `cargo run --release --example pictures
-//! -- <folder> [filter …]`. Only pictures whose name contains all filters are
+//! -- <folder> [filter …]`. Only pictures whose name contains one of the filters are
 //! written; without a filter that is every page, size and language, with a
 //! controller. `menu-…` is the menu with its made-up world, `room-…` a match
 //! with guests, `sheet-…` what lies over a page. `HOUR=21`: in the evening.
