@@ -145,7 +145,12 @@ impl Menu {
 
     pub(crate) fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
         let title = n.titles.get(&format!("{}:{}", kind(s.subject), s.of)).or_else(|| n.titles.get(&s.of));
-        title.cloned().unwrap_or_else(|| readable(&s.of))
+        let Some(title) = title else { return readable(&s.of) };
+        // (soldiers of all levels are called the same)
+        match s.of.rsplit_once("_0").filter(|(_, level)| s.subject == Subject::Unit && level.len() == 1) {
+            Some((_, level)) => format!("{title} {level}"),
+            None => title.clone(),
+        }
     }
 
     /// The tribe that is chosen.

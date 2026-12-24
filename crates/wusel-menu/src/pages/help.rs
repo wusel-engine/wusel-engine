@@ -101,13 +101,13 @@ impl Menu {
         house.into_iter().chain(seen).collect()
     }
 
-    /// The keys of the game that is played: its own first, then those that all games have.
+    /// The keys of the game that is played: those that all games have first, then its own.
     fn help_keys(&self, l: &Lookup) -> Vec<&Control> {
         // (Settlers I has those of II)
         let tag = if l.game == "s1" { "s2" } else { &l.game };
         let of = |c: &&Control| c.id.split_once(':').is_some_and(|i| i.0 == tag);
         let (common, own): (Vec<&Control>, Vec<&Control>) = self.world.controls.iter().filter(of).partition(|c| c.common);
-        own.into_iter().chain(common).collect()
+        common.into_iter().chain(own).collect()
     }
 
     /// Those that have one, as in the options.
@@ -125,7 +125,7 @@ impl Menu {
                 head = title;
             }
             let value = Value::Keys { chords: chords.clone(), pad: self.world.pad, waiting: None };
-            out.push(Entry { changed: c.changed, ..Entry::new(self.id(&format!("key:{}", c.id)), &c.name, &self.t("help-key-help"), value) });
+            out.push(Entry { changed: c.changed, ..Entry::new(self.id(&format!("key:{}", c.id)), &c.name, "", value) });
         }
         out
     }
@@ -200,13 +200,17 @@ impl Menu {
             let words = Menu::line(&[&c.words[0], &c.words[1]]);
             out.push(Item { sign: Some(Sign::Keyboard), ..self.look_row(&format!("{KEY}{}", c.id), &c.name, &words) });
         }
-        let known = out.iter().map(|i| i.id).collect::<Vec<_>>();
+        // (a button that builds it tells all about a house, too)
+        let known: Vec<String> = out.iter().filter_map(|i| self.look_chain(l, &self.name_of(i.id))).collect();
         for (of, name, pic) in self.chain_hits(text) {
+            if known.iter().any(|k| **k == *of) {
+                continue;
+            }
             let row = match of.strip_prefix("house:") {
                 Some(h) => Item { pic, sign: Some(Sign::House), ..self.look_row(&format!("{HOUSE}{h}"), &name, "") },
                 None => Item { pic, ..self.look_row(&format!("look:{of}"), &name, "") },
             };
-            out.extend(Some(row).filter(|r| !known.contains(&r.id)));
+            out.push(row);
         }
         let fields = |row: &str| {
             let (game, of) = row.strip_prefix(NUMBER)?.split_once(':')?;
@@ -276,17 +280,23 @@ impl Menu {
 
     fn look_tale(&self, l: &Lookup, row: &str) -> Tale {
         let of = |kind: &str| row.strip_prefix(kind);
-        let words = |name: &str, text: &str| Tale { name: name.into(), bits: vec![Bit::Text(text.into())], ..Tale::default() };
+        let words = |name: &str, text: &str| {
+            let bits = if text.trim().is_empty() { Vec::new() } else { vec![Bit::Text(text.into())] };
+            Tale { name: name.into(), bits, ..Tale::default() }
+        };
         let pairs = |all: Vec<(String, String)>| all.into_iter().map(|(name, value)| Bit::Pair(name.into(), value.into()));
         if let Some((n, s)) = of(SEEN).and_then(|n| n.parse::<usize>().ok()).and_then(|n| Some((n, l.seen.get(n)?))) {
             let pic = s.pictured.then(|| self.pic(Picture::Seen(n))).flatten();
-            return Tale { pic, ..words(&s.name, &s.note) };
+            let mut t = Tale { pic, ..words(&s.name, &s.note) };
+            // it builds a house: what that is good for, too
+            if let Some(house) = self.look_chain(l, row).and_then(|h| self.chain_tale(&h)) {
+                let told = !t.bits.is_empty();
+                t.bits.extend(house.bits.into_iter().filter(|b| !(told && matches!(b, Bit::Text(_)))));
+            }
+            return t;
         }
-        if let Some(house) = of(HOUSE) {
-            return self.chain_tale(&format!("house:{house}")).unwrap_or_default();
-        }
-        if of(THING).is_some() {
-            return self.chain_tale(&row["look:".len()..]).unwrap_or_default();
+        if let Some(chain) = self.look_chain(l, row) {
+            return self.chain_tale(&chain).unwrap_or_default();
         }
         if let Some(c) = of(KEY).and_then(|k| self.world.controls.iter().find(|c| c.id == k)) {
             let keys = [("keyboard", &c.words[0]), ("controller", &c.words[1])];
@@ -333,9 +343,17 @@ impl Menu {
         Tale::default()
     }
 
+    /// The house or good of the chains that a row is about.
+    fn look_chain(&self, l: &Lookup, row: &str) -> Option<String> {
+        match row.strip_prefix(SEEN) {
+            Some(n) => self.house_called(&l.seen.get(n.parse::<usize>().ok()?)?.name),
+            None => (row.starts_with(HOUSE) || row.starts_with(THING)).then(|| row["look:".len()..].into()),
+        }
+    }
+
     /// Where a row leads to: the button's name, its text and its sign.
-    fn look_leads(row: &str) -> Option<(&'static str, &'static str, Sign)> {
-        if row.starts_with(HOUSE) || row.starts_with(THING) {
+    fn look_leads(&self, l: &Lookup, row: &str) -> Option<(&'static str, &'static str, Sign)> {
+        if self.look_chain(l, row).is_some() {
             Some(("to-chains", "chains", Sign::House))
         } else if row.starts_with(KEY) {
             Some(("to-controls", "controls", Sign::Keyboard))
@@ -380,7 +398,7 @@ impl Menu {
                     let about = self.look_tale(l, &row);
                     let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
                     p = p.with("list", Body::Items(items)).with("story", Body::Own(Rc::new(move |room: &Room| tale(&about, room)))).first(first);
-                    if let Some((name, key, sign)) = Menu::look_leads(&row) {
+                    if let Some((name, key, sign)) = self.look_leads(l, &row) {
                         p = p.with("act", Body::Items(Items::new("help-act", vec![self.main(name, key, Some(sign))])));
                     }
                 }
@@ -398,16 +416,20 @@ impl Menu {
                 p = p.with("category", Body::Pick(self.pick("category", "", names, kind))).opening("category");
             }
         }
-        let mut more = Vec::new();
-        if self.help_tribe().is_some() {
-            more.push(self.small("chains", "chains", None));
+        // where one goes on from here
+        let chains = self.help_tribe().map(|_| self.small("chains", "chains", None));
+        let more: Vec<Item> = match at {
+            _ if finding => Vec::new(),
+            "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "help-manual", None))).collect(),
+            "keys" => vec![self.small("controls", "help-set-keys", None)],
+            "match" => vec![self.small("options", "help-set-options", None)],
+            "numbers" => chains.into_iter().collect(),
+            _ => Vec::new(),
+        };
+        if !more.is_empty() {
+            p = p.with("more", Body::Items(Items::new("help-more", more)));
         }
-        more.push(self.small("controls", "controls", None));
-        more.push(self.small("options", "options", None));
-        if l.manual {
-            more.push(self.small("manual", "help-manual", None));
-        }
-        p.with("search", self.search("search", &shown.list.text, "help-search")).with("more", Body::Items(Items::new("help-more", more)))
+        p.with("search", self.search("search", &shown.list.text, "help-search"))
     }
 
     /// Whoever points looks around, and comes back to what they have chosen; with a controller what
@@ -428,8 +450,8 @@ impl Menu {
         } else if let Some(key) = row.strip_prefix(RULE) {
             self.at.options.text = self.world.options.iter().find(|o| o.key == key).map_or(String::new(), |o| self.option_name(o));
             self.open(ui, "options");
-        } else if Menu::look_leads(row).is_some() {
-            self.to_chains(ui, &row["look:".len()..]);
+        } else if let Some(chain) = self.world.lookup.as_deref().and_then(|l| self.look_chain(l, row)) {
+            self.to_chains(ui, &chain);
         }
     }
 

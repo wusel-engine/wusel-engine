@@ -477,9 +477,7 @@ impl Menu {
 
     /// Everything about `house:MILL` or `thing:good:FLOUR` in the player's own tribe.
     pub(crate) fn chain_tale(&self, subject: &str) -> Option<Tale> {
-        let tribe = self.world.chains.tribes.first().copied()?;
-        let known = self.economy_of(tribe)?;
-        let shop = Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default() };
+        let shop = self.own_shop()?;
         match (subject.strip_prefix("house:"), thing_of(subject)) {
             (Some(h), _) => shop.economy.house(h).map(|h| shop.house_tale(h)),
             (_, Some(t)) => Some(shop.thing_tale(&t)),
@@ -487,12 +485,25 @@ impl Menu {
         }
     }
 
+    /// The house of the player's own tribe that is called this: what it is here.
+    pub(crate) fn house_called(&self, name: &str) -> Option<String> {
+        let shop = self.own_shop()?;
+        let name = name.trim().to_lowercase();
+        let house = shop.economy.houses.iter().find(|h| shop.house_name(h).trim().to_lowercase() == name)?;
+        Some(format!("house:{}", house.name))
+    }
+
+    /// What the player's own tribe is shown with.
+    fn own_shop(&self) -> Option<Shop<'_>> {
+        let tribe = self.world.chains.tribes.first().copied()?;
+        let known = self.economy_of(tribe)?;
+        Some(Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default() })
+    }
+
     /// The houses and goods of the player's own tribe that these words are about: what they are here,
     /// their names and pictures.
     pub(crate) fn chain_hits(&self, text: &str) -> Vec<(Rc<str>, Rc<str>, Option<wusel_ui::draw::Pic>)> {
-        let known = self.world.chains.tribes.first().and_then(|t| Some((*t, self.economy_of(*t)?)));
-        let Some((tribe, known, economy)) = known.and_then(|(t, k)| Some((t, k, k.economy.as_deref()?))) else { return Vec::new() };
-        let shop = Shop { menu: self, tribe, known, economy, led: RefCell::default() };
+        let Some(shop) = self.own_shop() else { return Vec::new() };
         shop.found(text).into_iter().flat_map(|s| s.alone).map(|c| (c.of, c.name, c.pic)).collect()
     }
 

@@ -90,6 +90,8 @@ impl Question {
 /// far everybody is.
 fn goals(session: &Session, said: Vec<(String, String)>, player: Option<u8>) -> Vec<(String, String)> {
     let m = session.running();
+    // (a map may have no more than a name)
+    let said: Vec<_> = said.into_iter().filter(|g| !g.1.trim().is_empty()).collect();
     let Some(race) = m.race() else {
         let usual = || vec![(String::new(), tr!("ui-help-goal-usual"))];
         return if said.is_empty() { usual() } else { said };
