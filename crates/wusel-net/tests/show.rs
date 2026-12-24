@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use wusel_match::setup::{Device, Keeper, Map, Setup, Wish};
+use wusel_match::setup::{Device, Keeper, Map, Setup, Tribe, Wish};
 use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::lobby::HostLobby;
@@ -53,7 +53,8 @@ fn film(ticks: u32) -> (Arc<Film>, Shelf, Vec<u64>) {
 /// The room of a replay on its host's machine.
 fn room<T: Transport>(link: T, film: &Arc<Film>, shelf: &Shelf) -> HostLobby<T> {
     let map = Map { game: GameId::S2, name: "green".into(), checksum: 0 };
-    let mut lobby = HostLobby::new(link, Setup::new(map, vec![None; 4], "Host", GameId::ALL.to_vec()));
+    let tribes = (0..4).map(|number| Some(Tribe { game: GameId::S2, number })).collect();
+    let mut lobby = HostLobby::new(link, Setup::new(map, tribes, "Host", GameId::ALL.to_vec()));
     let tick_ms = film.begin(&Rulebook::default()).unwrap().tick_ms();
     lobby.show(film.clone(), shelf.clone(), tick_ms, vec![GameId::S2]);
     lobby
@@ -719,8 +720,11 @@ fn the_new_host_goes_back_over_udp() {
     live(&mut [&mut host, &mut a, &mut b], second / 5);
     assert!(host.lobby().all_ready());
     host.play_on();
-    live(&mut [&mut host, &mut a, &mut b], 6 * second);
-    assert!(agree(&[&mut host, &mut a, &mut b]) > 3);
+    let begin = Instant::now();
+    while agree(&[&mut host, &mut a, &mut b]) <= 3 {
+        live(&mut [&mut host, &mut a, &mut b], second / 5);
+        assert!(begin.elapsed() < 60 * second, "the match does not begin");
+    }
     drop(host);
     let begin = Instant::now();
     while !matches!(a.side, Side::Match(_)) || b.session().host_lost {
@@ -729,11 +733,17 @@ fn the_new_host_goes_back_over_udp() {
     }
     (a.log.clear(), b.log.clear());
     a.playing().set_paused(false, 2);
-    live(&mut [&mut a, &mut b], 3 * second);
-    assert!(agree(&[&mut a, &mut b]) > 3);
+    let begin = Instant::now();
+    while agree(&[&mut a, &mut b]) <= 3 {
+        live(&mut [&mut a, &mut b], second / 5);
+        assert!(begin.elapsed() < 60 * second, "the match does not go on");
+    }
     a.back_to_replay();
-    live(&mut [&mut a, &mut b], 3 * second);
-    assert!(b.game().is_none());
+    let begin = Instant::now();
+    while b.game().is_some() || [&a, &b].iter().any(|m| m.tick() != Some(from)) {
+        live(&mut [&mut a, &mut b], second / 5);
+        assert!(begin.elapsed() < 60 * second, "not everybody is back");
+    }
     for m in [&a, &b] {
         assert_eq!((m.goal(), m.tick()), (Some(from), Some(from)));
         assert_eq!(m.screen.as_ref().unwrap().game.state_hash(), hashes[from as usize]);

@@ -379,7 +379,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         break;
                     }
                     ensure!(Instant::now() < end, "nobody else came");
-                    p.go(0.2, size);
+                    p.go(0.2, size)?;
                 }
             }
             "write" | "say" => {
