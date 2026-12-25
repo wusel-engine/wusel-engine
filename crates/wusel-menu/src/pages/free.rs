@@ -156,9 +156,23 @@ impl Menu {
         s.share_tribes(None);
         self.mend_repeat(&before);
         self.mend_starts(&before);
+        self.name_rules();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
             self.out(Out::Setup(s));
+        }
+    }
+
+    /// The others read which preset it is, and whether this match has something else in places. (Where people
+    /// begin and how often the map is there are set for every match and shown on their own.)
+    fn name_rules(&mut self) {
+        let Some(s) = &self.world.setup else { return };
+        let of_preset = |o: &&Opt| o.rule && o.presets.is_some() && !o.key.starts_with("start_") && o.key != "repeat_map";
+        let other = |p: &Preset| self.world.options.iter().filter(of_preset).any(|o| s.options.iter().any(|v| v.0 == o.key && v.1 != p.value(o)));
+        let changed = self.world.presets.get(self.world.preset).is_some_and(other);
+        let called = if s.campaign { Default::default() } else { self.rules_called(changed) };
+        if let Some(s) = &mut self.world.setup {
+            s.called = called;
         }
     }
 
@@ -565,9 +579,17 @@ impl Menu {
                 let times = format!("{} × {}", s.repeat.across, s.repeat.down);
                 out.push(Entry { off: false, ..entry("repeat", "repeat", Value::Press(times.into())) });
             }
+            // (a guest reads what the host calls it)
+            let called = self.rules_name(&s.called);
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
                 let few = self.preset_pick();
-                out.push(entry("rules-preset", "rules-word", Value::Choice { names: few.names, at: few.at }));
+                let mut names = few.names;
+                if let (Some(n), Some(name)) = (names.get_mut(few.at), called) {
+                    *n = name.into();
+                }
+                out.push(Entry { leads: true, ..entry("rules-preset", "rules-word", Value::Choice { names, at: few.at }) });
+            } else if let Some(name) = called.filter(|_| !host) {
+                out.push(Entry { leads: true, ..entry("rules-preset", "rules-word", Value::Choice { names: vec![name.into()], at: 0 }) });
             }
             if let Some(wl) = &s.wl {
                 let choice = |all: Vec<u8>, names: &[&str], what: &str, at: u8| Value::Choice {
@@ -598,6 +620,12 @@ impl Menu {
         // how people begin has a page of its own; here is only what is behind it
         let start = |o: &Opt| o.key.starts_with("start_") && (o.key != "start_kind" || s.campaign);
         out.extend(options(&|o| !start(o) && !matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time")));
+        // whoever has room for one line only says what the value is about
+        if !out.iter().any(|e| e.leads)
+            && let Some(e) = out.iter_mut().find(|e| matches!(e.value, Value::Choice { .. }))
+        {
+            e.leads = true;
+        }
         out
     }
 
@@ -630,10 +658,8 @@ impl Menu {
         let way = self.in_the_way();
         let hint = way.clone().or_else(|| self.too_large(w.setup.as_ref()?)).unwrap_or_default();
         let begin = if w.host() {
-            let item = self.main("begin", "begin", Some(Sign::Flag));
-            // not by accident where several people wait
-            let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
-            Item { hold, note: hint.into(), ..item }
+            // (a press is enough, however many are there: nobody can start before the others are ready)
+            Item { note: hint.into(), ..self.main("begin", "begin", Some(Sign::Flag)) }
         } else if let Some(n) = self.release_here() {
             self.release_button("other-release", n, "join")
         } else {
