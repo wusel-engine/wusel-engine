@@ -253,7 +253,7 @@ def site(w, h, letters=True):
         put(thing("ladder", ladder, P(X[1] + W_[1] * .5, -34, 0), P(X[1] + W_[1] * .5, 4, 104)), P(0, 0))
         put(thing("logs", stacks, "logs", 0, 0), g.at(X[5] - 26, 26), 0, 1.2)
         posed(R4, "w1", WAVE, P(X[1] + W_[1] * .5, -4, 80), 270, RED, 1.6)
-        posed(M4, "sit", seated, P(X[4] + W_[4] * .42, 17, 70), 100, BLUE, 1.6)
+        posed(R4, "sit", seated, P(X[4] + W_[4] * .42, 17, 70), 100, BLUE, 1.6)
         man("s3-roman-vehiclemaker", "work", 5, P(X[9] + W_[9] * .4, 28, 46), 90, RED, 1.6)
         men(g, [(R4, PULL, 0, end + 112, -14, 200, RED), (R4, WAVE, 0, end - 6, -92, 60, PURPLE)])
     else:
@@ -263,7 +263,7 @@ def site(w, h, letters=True):
         put(thing("boards2", stacks, "boards", 0, 0), g.at(-150, 20), 0, 1.4)
         men(g, [(R4, PULL, 0, 520, -14, 200, RED), ("s3-roman-vehiclemaker", "work", 5, -176, 6, 20, RED)])
         man("s3-roman-vehiclemaker", "work", 5, P(290, 30, 46), 90, RED, 1.6)
-        posed(M4, "sit", seated, P(248, 17, 86), 100, BLUE, 1.6)
+        posed(R4, "sit", seated, P(248, 17, 86), 100, BLUE, 1.6)
     put(thing("boards", stacks, "boards", 0, 0), g.at(-300, -92), 20, 1.2)
     put(thing("crates", stacks, "crates", 0, 0), g.at(214, -88), 30, 1.1)
     men(g, [(R4, "walk_plank", 4, -400, -148, 0, RED), (R4, "walk_plank", 10, -338, -150, 0, RED), (T4, "walk_coal", 3, 140, -146, 180, YELLOW), (M4, "walk", 5, 30, -138, 180, GREEN),
@@ -284,8 +284,9 @@ def site(w, h, letters=True):
     g.scatter(p["oaks"], 12, 12, near=[(-560, 260, 90), (-200, 460, 60), (560, 330, 70), (0, 420, 60), (700, 60, 70), (-700, 60, 60)], sizes=(1.0, 1.5))
     g.keep(0, -20, 540, 60)
     green(g, p, 1300, 60, 22)
-    # (whoever wants more height gets most of it above: the sky, not grass)
-    Eye(w, h, P(22, 16, 88), 1900, 21, 1075, 0, (0, max(0, h / w - 620 / 1920) * .32))
+    # (whoever wants more height gets most of it above: the sky, not grass; a low strip stands further away, or it would show none)
+    low = h / w < .4
+    Eye(w, h, P(22, 16, 88), 1900, 21, 1310 if low else 1075, 0, (0, .036 if low else (h / w - 620 / 1920) * .32))
     light(**DUSK)
     sky((1.0, .56, .22), (.93, .40, .30), (.24, .20, .42))
 
