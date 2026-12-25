@@ -978,7 +978,7 @@ impl Home {
         }
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
-        (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        (w.lobby.chat, w.lobby.may_chat) = (room.said(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         match online::provider().caps().address {
             true => w.lobby.address = code,
