@@ -27,7 +27,7 @@ pub fn trade(kind: &str) -> Trade {
         "free" | "starts" | "choosing" => ("free", HOUSE),
         "people" | "players" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
-        "library" | "sources" | "chains" => ("library", HOUSE),
+        "library" | "sources" | "chains" | "help" => ("library", HOUSE),
         "generator" | "map-key" => ("generator", HOUSE),
         "ranked" => ("ranked", ARMS),
         "online" => ("online", SHIP),

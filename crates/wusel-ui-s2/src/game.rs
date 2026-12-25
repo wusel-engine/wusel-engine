@@ -945,6 +945,8 @@ pub enum Action {
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<Building>),
+    /// Everything one can look up.
+    Help,
     TogglePause,
     ToggleSpeed,
     ToggleEffects,

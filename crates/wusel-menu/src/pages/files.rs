@@ -130,7 +130,7 @@ impl Menu {
     /// To load a free game: with how much it is.
     fn get(&self, o: &Offer) -> Item {
         let name = self.tw("files-get", &[("game", &self.t(&format!("game-{}", o.tag)))]);
-        let size = self.tw("files-size", &[("size", &Menu::megabytes(o.bytes))]);
+        let size = self.tw("files-size", &[("size", &self.megabytes(o.bytes))]);
         let note = if o.bytes > 0 { size.into() } else { "".into() };
         Item { sign: Some(Sign::Down), rank: Rank::Main, help: self.t("files-get-help").into(), note, ..Item::new(self.id("get"), &name) }
     }

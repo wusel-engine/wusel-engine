@@ -1,0 +1,180 @@
+//! What our own buttons in the side panel look like: like the game's. It has no blank button for
+//! words, so a plate is cut out of the grounds of its pages: the golden frame above a workshop's
+//! page, and, where a button is held or chosen, the dark field for a save's name. What is on or
+//! off has the box of the game's options, one of several the round mark, more and less its arrows.
+
+use super::glance::{CHOSEN, UNDER, outline};
+use super::{Extra, Held, Ui};
+use crate::objects::{Sets, SpriteCache};
+use crate::sprite::{Batch, SpriteRef};
+use crate::text::{Align, TextRenderer};
+
+/// How a line of ours is drawn.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Look {
+    /// Words on a plate, which is sunk while it is held or chosen. Only the words if there is
+    /// nothing to click.
+    Plate,
+    /// On or off, with the words beside it.
+    Switch,
+    /// One of several, with the words beside it.
+    Choice,
+    /// A button of the game, as it is and pressed.
+    Picture(u16, u16),
+    /// One of them three times below each other, the first moved so far down.
+    Thrice(u16, u16, f32),
+}
+
+/// The page in whose ground it lies, and where (x, y, width, height).
+type Cut = (usize, [f32; 4]);
+const RAISED: Cut = (19, [6.0, 9.0, 192.0, 26.0]);
+const SUNK: Cut = (33, [19.0, 260.0, 150.0, 24.0]);
+/// Off and on, and how wide.
+const SWITCH: (u16, u16, f32) = (216, 217, 20.0);
+const CHOICE: (u16, u16, f32) = (324, 323, 17.0);
+
+/// The golden line between the parts of a page.
+pub(super) const LINE: Look = Look::Picture(852, 852);
+
+/// So much smaller words may become to fit.
+pub(super) const SMALLEST: f32 = 0.8;
+
+/// The parts of a length of `len` cut out of one of `have` (to, how long, from, how long): both
+/// ends as they are, and what is missing between them stretched.
+fn parts(len: f32, have: f32) -> Vec<[f32; 4]> {
+    let first = (len.min(have) / 2.0).ceil();
+    let last = len.min(have) - first;
+    let mut all = vec![[0.0, first, 0.0, first], [len - last, last, have - last, last]];
+    if len > have {
+        all.push([first, len - have, first - 1.0, 2.0]);
+    }
+    all
+}
+
+/// Where the words of `e` have room (x, y, width, height).
+pub(super) fn room(e: &Extra) -> [f32; 4] {
+    let [x, y, w, h] = e.rect;
+    let left = match e.look {
+        Look::Switch => SWITCH.2 + 2.0,
+        Look::Choice => CHOICE.2 + 4.0,
+        Look::Plate if !e.clear && (e.clickable() || e.on) => return [x + 5.0, y, w - 10.0, h],
+        _ => return [x + 3.0, y, w - 6.0, h],
+    };
+    [x + left, y, w - left, h]
+}
+
+fn plate(batch: &mut Batch, s: &SpriteRef, cut: [f32; 4], r: [f32; 4]) {
+    for [x, w, from, wide] in parts(r[2], cut[2]) {
+        for [y, h, top, high] in parts(r[3], cut[3]) {
+            batch.push_part(s, [cut[0] + from, cut[1] + top, wide, high], [r[0] + x, r[1] + y, w, h], [255; 4]);
+        }
+    }
+}
+
+impl Ui {
+    /// How the words of `e` are set: in the middle or not, and how much smaller to fit.
+    pub(super) fn set_words(&mut self, e: &Extra) -> (Align, f32) {
+        let middle = e.center || (e.look == Look::Plate && e.clickable() && !e.clear);
+        let wide = e.text.split('\n').map(|l| self.text.line_width(l, e.font)).fold(1.0, f32::max);
+        let align = if e.right { Align::Right } else if middle { Align::Center } else { Align::Left };
+        (align, (room(e)[2] / wide).clamp(SMALLEST, 1.0))
+    }
+
+    /// Lines and buttons of ours on the pages of the panel.
+    pub(super) fn draw_extras(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: &mut SpriteCache,
+        sets: &mut Sets,
+        batch: &mut Batch,
+        white: &SpriteRef,
+    ) {
+        let (px, py) = self.pointer;
+        for e in self.extras.clone() {
+            let over = e.clickable() && e.contains(px, py);
+            let held = over && matches!(self.held, Some(Held::Extra(r)) if r == e.rect);
+            let [x, y, w, h] = e.rect;
+            if let Some(percent) = e.bar {
+                super::health_bar(batch, white, e.rect, percent as f32, false);
+                continue;
+            }
+            if e.clear {
+                if e.on || over {
+                    outline(batch, white, e.rect, if e.on { CHOSEN } else { UNDER });
+                }
+                if e.text.is_empty() {
+                    continue;
+                }
+            }
+            let question = matches!(e.local, Some(Local::Help | Local::Chains(Some(_))));
+            if question && self.draw_question(device, queue, cache, batch, &e) {
+                continue;
+            }
+            // (its own picture and where it stands)
+            let mark = match e.look {
+                Look::Plate => None,
+                Look::Switch | Look::Choice => {
+                    let (off, on, wide) = if e.look == Look::Switch { SWITCH } else { CHOICE };
+                    Some((if e.on { on } else { off }, [x, y + ((h - wide) / 2.0).round()]))
+                }
+                Look::Picture(up, down) | Look::Thrice(up, down, _) => Some((if held { down } else { up }, [x, y])),
+            };
+            let Some(gfx) = sets.get(self.set) else { continue };
+            if let Some((image, mut at)) = mark {
+                if let Some(s) = self.image(device, queue, cache, gfx, image, if e.off { 2 } else { over as u8 }) {
+                    if matches!(e.look, Look::Picture(..) | Look::Thrice(..)) {
+                        at = [x + ((w - s.size[0]) / 2.0).round(), y + ((h - s.size[1]) / 2.0).round()];
+                    }
+                    match e.look {
+                        Look::Thrice(.., first) => (0..3).for_each(|i| batch.push(&s, [at[0], at[1] + first + i as f32 * 7.0], [255; 4])),
+                        _ => batch.push(&s, at, [255; 4]),
+                    }
+                }
+            } else if !question && !e.clear && (e.clickable() || e.on) {
+                let (page, cut) = if e.on || held { SUNK } else { RAISED };
+                let ground = self.container(page).map(|c| c.background);
+                if let Some(s) = ground.and_then(|image| self.image(device, queue, cache, gfx, image, over as u8)) {
+                    plate(batch, &s, cut, e.rect);
+                }
+            }
+            let mut r = room(&e);
+            if held && mark.is_none() && !e.clear {
+                (r[0], r[1]) = (r[0] + 1.0, r[1] + 1.0);
+            }
+            if e.wrap {
+                self.draw_text(device, queue, cache, batch, &e.text, e.font, r, 7, false);
+                continue;
+            }
+            let (align, k) = self.set_words(&e);
+            let lines: Vec<&str> = e.text.split('\n').collect();
+            let high = if lines.len() > 1 { TextRenderer::line_height(e.font) } else { h };
+            for (i, line) in lines.into_iter().enumerate() {
+                let r = [r[0], r[1] + i as f32 * high, r[2], high];
+                self.text.draw_styled(device, queue, &mut cache.atlas, batch, line, e.font, r, align, true, k, true, false);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plate_keeps_its_frame() {
+        for (len, have) in [(17.0, 192.0), (176.0, 192.0), (192.0, 192.0), (230.0, 192.0), (25.0, 24.0), (3.0, 24.0)] {
+            let mut all = parts(len, have);
+            all.retain(|p| p[1] > 0.0);
+            all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let mut at = 0.0;
+            for [to, long, from, of] in all {
+                assert_eq!(to, at, "{len} of {have}");
+                assert!(from >= 0.0 && from + of <= have);
+                assert!(long == of || len > have, "{len} of {have}");
+                at += long;
+            }
+            assert_eq!(at, len);
+        }
+    }
+}

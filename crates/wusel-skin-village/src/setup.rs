@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The page with which the program puts itself on a computer (`setup`): above, the settlers put up
+//! its name; below, on paper, what one can do, as cards with a picture each, the games that were
+//! found, and one large button. While it is being done the name goes up letter by letter, and a
+//! carrier lays plank after plank. The scene gets what the words leave, so in a small window or
+//! with large letters there is little or nothing of it.
+
+use crate::{
+    measure::*,
+    pieces::whole,
+};
+use wusel_ui::{
+    draw::Pic,
+    node::*,
+    page::*,
+    screen::Room,
+    skin,
+    theme::{Plate, Role},
+};
+
+/// The building site with the name, and before there was one.
+const SITE: &str = "village.setup-site";
+const PLACE: &str = "village.setup-place";
+/// Behind the paper.
+pub const GROUND: &str = "village.setup-ground";
+const WALKER: &str = "village.setup-walk";
+/// The heads of the games, below them the same in stone.
+const HEADS: &str = "village.setup-games";
+
+/// Width by height of the scene.
+const SHAPE: f32 = 1920.0 / 620.0;
+/// The middle of the letters, from top to bottom.
+const NAME: f32 = 0.62;
+/// How high the letters are with what stands on them.
+const LETTERS: f32 = 0.42;
+/// Where each letter ends, from left to right.
+const ENDS: [f32; 11] = [0.173, 0.240, 0.300, 0.359, 0.461, 0.531, 0.609, 0.673, 0.712, 0.805, 1.0];
+
+/// What is on each card.
+const WAYS: [(&str, &str); 5] = [
+    ("setup-install", "village.setup-install"),
+    ("setup-portable", "village.setup-portable"),
+    ("setup-start", "village.setup-start"),
+    ("setup-update", "village.setup-update"),
+    ("setup-remove", "village.setup-remove"),
+];
+const GAMES: [&str; 5] = ["setup-game:s1", "setup-game:s2", "setup-game:s3", "setup-game:s4", "setup-game:wl"];
+
+/// Beside the paper, and around what is on it.
+const SIDE: f32 = 18.0;
+const PAD: (f32, f32) = (34.0, 30.0);
+/// The paper lies over the lower edge of the scene.
+const OVER: f32 = 22.0;
+const GAP: f32 = 14.0;
+
+/// The pictures of a page, to have them before it is shown.
+pub fn first(page: &Page) -> Vec<String> {
+    let under_way = page.part("main").is_none() && page.part("rules").is_none();
+    [SITE, GROUND].into_iter().chain([PLACE, WALKER].into_iter().filter(|_| under_way)).map(String::from).collect()
+}
+
+fn items<'a>(page: &'a Page, slot: &str) -> &'a [Item] {
+    if let Some(Body::Items(l)) = page.part(slot) { &l.items } else { &[] }
+}
+
+fn held(i: &Item, mut n: Node) -> Node {
+    (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
+    n.help(&i.help)
+}
+
+/// So much of the scene as there is room for. `built`: how much of the name stands.
+fn scene(w: f32, h: f32, built: f32) -> Node {
+    // (the picture fills its place: what is too much goes at the sides, or above and below)
+    let (pw, ph) = ((w / h / SHAPE).min(1.0), (h / w * SHAPE).min(1.0));
+    let (x, y) = ((1.0 - pw) / 2.0, (NAME - ph / 2.0).clamp(0.0, 1.0 - ph));
+    let part = |pic: &str, share: f32| picture(pic, w * share, h).part(x, y, pw * share, ph).anchor(0.0, 0.0);
+    // (the last letter is put up when everything is done)
+    let letters = (built * ENDS.len() as f32) as usize;
+    let mut all = Vec::new();
+    if built < 1.0 {
+        all.push(part(PLACE, 1.0));
+    }
+    if let Some(end) = letters.checked_sub(1).map(|n| ENDS[n.min(ENDS.len() - 1)]) {
+        all.push(part(SITE, ((end - x) / pw).clamp(0.01, 1.0)));
+    }
+    stack(all).width(Len::Units(w)).height(Len::Units(h))
+}
+
+/// How much a text needs.
+fn high(text: &str, w: f32) -> f32 {
+    text.split('\n').map(|l| if l.is_empty() { 18.0 } else { f32::from(lines_of(l, 30.0, w)) * 37.5 }).sum()
+}
+
+/// A way to go: its picture above its name, or beside it, or none.
+#[derive(Clone, Copy, PartialEq)]
+enum Shows {
+    Above(f32),
+    Beside,
+    Nothing,
+}
+
+fn way_words(w: f32, shows: Shows) -> f32 {
+    w - 30.0 - if shows == Shows::Beside { 118.0 } else { 0.0 }
+}
+
+fn way_h(i: &Item, w: f32, shows: Shows) -> f32 {
+    let w = way_words(w, shows);
+    let words = f32::from(lines_of(&i.name, 30.0, w).min(2)) * 34.0 + f32::from(lines_of(&i.note, 27.0, w).min(2)) * 33.0;
+    words + 26.0 + match shows {
+        Shows::Above(h) => h + 6.0,
+        Shows::Beside => (84.0 - words).max(0.0),
+        Shows::Nothing => 0.0,
+    }
+}
+
+fn way(i: &Item, chosen: bool, shows: Shows) -> Node {
+    let mut words = vec![label(&i.name).lines(2), note(&i.note).lines(2)];
+    if shows != Shows::Beside {
+        words = words.into_iter().map(Node::centered).collect();
+    }
+    let words = column(words).gap(0.0).wide();
+    let pic = WAYS.iter().find(|w| id(w.0) == i.id).map(|w| w.1);
+    let inside = match (shows, pic) {
+        (Shows::Above(h), Some(p)) => column(vec![whole(p, 1.0, h).wide(), words]).gap(6.0).align(Align::Stretch, Align::Center),
+        (Shows::Beside, Some(p)) => row(vec![whole(p, 108.0, 72.0), words]).gap(10.0).align(Align::Center, Align::Start),
+        _ => column(vec![words]).align(Align::Stretch, Align::Center),
+    };
+    held(i, press(i.id, inside.fill()).plate(Plate::Card).chosen(chosen).width(Len::Fill(1.0)).tall())
+}
+
+/// A game: its head in colours if it is here, in stone if not.
+fn game(i: &Item, words: bool) -> Node {
+    let there = matches!(i.sign, Some(Sign::Check | Sign::Cross));
+    let n = GAMES.iter().position(|g| id(g) == i.id).unwrap_or(0) as f32;
+    let head = whole(HEADS, 68.0, 68.0).part(n / 5.0, if there { 0.0 } else { 0.5 }, 0.2, 0.5);
+    let mark = i.sign.map(|s| if s == Sign::Check { sign(s, 30.0).tone(Tone::Good) } else { sign(s, 26.0) });
+    let inside = if words {
+        let said = if i.sign == Some(Sign::Cross) { note(&i.note).tone(Tone::Warn) } else { note(&i.note) };
+        let names = column(vec![label(&i.name).brief(), said.brief()]).gap(0.0).wide();
+        row([head, names].into_iter().chain(mark).collect()).gap(8.0)
+    } else {
+        row([head].into_iter().chain(mark).collect()).gap(4.0)
+    };
+    let help = if words { i.help.to_string() } else { format!("{}: {}. {}", i.name, i.note, i.help) };
+    let n = press(i.id, inside.align(Align::Center, if words { Align::Start } else { Align::Center })).plate(Plate::Button);
+    held(i, n).help(&help).width(Len::Fill(1.0)).tall()
+}
+
+/// The buttons at the lower edge: what can be done besides, a word about what somebody is at, and
+/// the one that everybody is looking for.
+fn foot(page: &Page, w: f32, high: f32) -> Node {
+    let mut kids = Vec::new();
+    let small = |i: &Item| {
+        let mut all: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
+        all.push(label(&i.name));
+        held(i, press(i.id, row(all).gap(10.0)).plate(Plate::Button).height(Len::Units(72.0)))
+    };
+    let (first, more): (Vec<&Item>, Vec<&Item>) = items(page, "act").iter().partition(|i| i.rank == Rank::Main);
+    kids.extend(items(page, "more").iter().chain(more).map(small));
+    let told = matches!(page.part("help"), Some(Body::Explain(_))) && w > 1000.0;
+    kids.push(if told { explain(3).wide() } else { space().wide() });
+    for i in first {
+        let mut all: Vec<Node> = i.sign.map(|s| sign(s, 44.0)).into_iter().collect();
+        all.push(label(&i.name).role(Role::Head));
+        let inside = row(all).gap(14.0).align(Align::Center, Align::Center);
+        kids.push(held(i, press(i.id, inside).plate(Plate::Main).least((w * 0.32).clamp(230.0, 400.0), high)));
+    }
+    row(kids).gap(18.0).align(Align::Center, Align::Start).height(Len::Units(high))
+}
+
+/// Everything on the paper, below as much of the scene as is left.
+fn on_paper(room: &Room, inside: Node, high: f32, built: f32, centred: bool) -> Node {
+    let (left, screen) = (room.h - high - 2.0 * PAD.1 - 12.0, room.screen);
+    // (letters that are cut off are worse than none)
+    let whole_name = screen.w / SHAPE * LETTERS;
+    let scene_h = if left < whole_name.max(110.0) { 0.0 } else { left.min(screen.w / SHAPE).min(room.h * 0.62) };
+    let paper = column(vec![inside.fill()]).plate(Plate::Bar);
+    let paper = if centred { paper.wide().height(Len::Units((high + 2.0 * PAD.1).min(room.h - 24.0))) } else { paper.fill() };
+    let below = column(vec![paper]).fill().pad(0.0, 0.0).align(Align::Center, if centred && scene_h > 0.0 { Align::Start } else { Align::Center });
+    let top = if scene_h > 0.0 { scene_h - OVER } else { 6.0 };
+    let below = Node { pad: wusel_ui::geom::Sides { left: SIDE, right: SIDE, top, bottom: 8.0 }, ..below };
+    let mut all = Vec::new();
+    if scene_h > 0.0 {
+        let scene = scene(screen.w, scene_h, built);
+        all.push(column(vec![scene]).align(Align::Center, Align::Start).fill());
+    }
+    all.push(below);
+    stack(all).fill()
+}
+
+/// The plank that is being laid moves with the carrier.
+fn planks(part: f32, w: f32) -> Node {
+    const PLANKS: usize = 14;
+    const MAN: f32 = 96.0;
+    let part = part.clamp(0.0, 1.0);
+    let inner = w - 46.0;
+    let each = inner / PLANKS as f32;
+    let laid = part * PLANKS as f32;
+    let plank = |n: usize| {
+        let much = (laid - n as f32).clamp(0.0, 1.0);
+        let pic: Pic = format!("village.plank{}", n % 4).as_str().into();
+        picture(pic, (each - 3.0) * much, 30.0).part(0.0, 0.0, 0.12 * much.max(0.02), 1.0)
+    };
+    let laid = (0..PLANKS).filter(|n| laid > *n as f32).map(plank).collect();
+    let bar = row(laid).gap(3.0).align(Align::Center, Align::Start).plate(Plate::Field).width(Len::Units(w)).height(Len::Units(72.0));
+    // (his feet stand where he is: a step is as wide as in the picture)
+    let x = part * (w - MAN);
+    let step = (x / 7.0) as usize % 12;
+    let man = whole(WALKER, MAN, MAN).part(step as f32 / 12.0, 0.0, 1.0 / 12.0, 1.0);
+    let man = row(vec![space().width(Len::Units(x)), man]).gap(0.0).align(Align::End, Align::Start).width(Len::Units(w)).height(Len::Units(MAN));
+    stack(vec![man.anchor(0.0, 0.0), bar.anchor(0.0, 1.0)]).width(Len::Units(w)).height(Len::Units(MAN + 58.0))
+}
+
+pub fn arrange(page: &Page, room: &Room) -> Node {
+    let w = room.w - 2.0 * SIDE - 2.0 * PAD.0;
+    let (title, text) = match page.part("story") {
+        Some(Body::Story { title, text, .. }) => (title.clone(), text.clone()),
+        _ => (page.title.clone(), "".into()),
+    };
+    let act = items(page, "act");
+    if let Some((i, part)) = act.iter().find_map(|i| Some((i, i.progress?))) {
+        let bar = w.min(1100.0);
+        let kids = vec![head(&title).centered().wide(), planks(part, bar).id(i.id), text_line(&text)];
+        let high = 46.0 + 154.0 + high(&text, w) + 2.0 * GAP;
+        return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, part * 0.95, true);
+    }
+
+    let button = if room.h < 620.0 { 80.0 } else { 96.0 };
+    // the title goes on two lines where it has to
+    let title_h = f32::from(lines_of(&title, 40.0, w).min(2)) * 45.0;
+    let mut kids = vec![column(vec![head(&title).lines(2), rich(&text)]).gap(2.0).wide()];
+    let mut need = title_h + high(&text, w) + 2.0 + button + GAP;
+    let games = items(page, "games");
+    let ways = items(page, "main");
+
+    if let Some(Body::Options(rules)) = page.part("rules") {
+        kids = vec![scroll("setup-rules", column(kids.into_iter().chain(skin::entries(rules, room, w)).collect()).gap(6.0)).fill(), foot(page, w, button)];
+        need += rules.len() as f32 * 74.0 + 12.0;
+        return on_paper(room, column(kids).gap(GAP), need.min(room.h - 40.0), 1.0, false);
+    }
+    if ways.is_empty() && games.is_empty() {
+        kids.push(foot(page, w, button));
+        return on_paper(room, column(kids).gap(GAP), need, 1.0, true);
+    }
+
+    // the games with their names beside each other, or only their heads
+    let words = (w - 4.0 * 10.0) / 5.0 > 232.0;
+    let games_h = if games.is_empty() { 0.0 } else { 86.0 };
+    need += games_h + if games.is_empty() { 0.0 } else { GAP };
+    let chosen = if let Some(Body::Items(l)) = page.part("main") { l.chosen } else { None };
+    let mut ways_h = 0.0;
+    if !ways.is_empty() {
+        let one = (w - GAP * (ways.len() - 1) as f32) / ways.len() as f32;
+        let all = |shows| ways.iter().map(|i| way_h(i, one, shows)).fold(0.0, f32::max);
+        // the scene is wanted, too: at least a third of the window
+        let fits = |shows: &Shows| need + GAP + all(*shows) + 2.0 * PAD.1 + room.h * 0.30 < room.h;
+        let beside = if one > 330.0 { Shows::Beside } else { Shows::Nothing };
+        let shows = [200.0, 180.0, 160.0, 140.0, 120.0, 100.0].map(Shows::Above).into_iter().chain([beside]).find(fits).unwrap_or(beside);
+        ways_h = all(shows);
+        need += ways_h + GAP;
+        let cards = ways.iter().enumerate().map(|(n, i)| way(i, chosen == Some(n), shows)).collect();
+        kids.push(row(cards).gap(GAP).align(Align::Stretch, Align::Start).wide().height(Len::Units(ways_h)).group());
+    }
+    if !games.is_empty() {
+        kids.push(row(games.iter().map(|i| game(i, words)).collect()).gap(10.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(games_h)).group());
+    }
+    let foot = foot(page, w, button);
+    // (whatever happens, the large button is to be seen)
+    let kids = if need > room.h - 40.0 { vec![scroll("setup-all", column(kids).gap(GAP)).fill(), foot] } else { kids.into_iter().chain([foot]).collect() };
+    let all = column(kids).gap(GAP).align(Align::Stretch, Align::Between);
+    on_paper(room, all, need.min(room.h - 40.0), 1.0, ways_h == 0.0)
+}
+
+fn text_line(s: &str) -> Node {
+    rich(s).centered().wide()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_goes_up_letter_by_letter() {
+        assert!(ENDS.windows(2).all(|e| e[0] < e[1]));
+        let layers = |built| scene(1400.0, 330.0, built).kids.len();
+        assert_eq!((layers(0.0), layers(0.05), layers(0.1), layers(0.9), layers(1.0)), (1, 1, 2, 2, 1));
+    }
+}

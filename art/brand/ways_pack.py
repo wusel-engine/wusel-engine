@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
+"""The renders of ways.py and the banner as the files of the setup in the menu's village:
+python3 ways_pack.py RENDERS SITE.png PLACE.png
+RENDERS has install.png … walk.png; SITE is the banner with the name (1920 x 620), PLACE the same land before there was one."""
+import os
+import sys
+from PIL import Image, ImageEnhance, ImageFilter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CRATES = os.path.join(HERE, "..", "..", "crates")
+OUT = os.path.join(CRATES, "wusel-skin-village", "assets")
+total = 0
+
+
+def save(img, name, quality):
+    global total
+    to = os.path.join(OUT, f"setup-{name}.webp")
+    img.save(to, "WEBP", quality=quality, alpha_quality=90, method=6)
+    total += os.path.getsize(to)
+    print(f"{name}: {img.size[0]} x {img.size[1]}, {os.path.getsize(to) // 1024} KB")
+
+
+renders, site, place = sys.argv[1:4]
+site, place = (Image.open(p).convert("RGB").resize((1920, 620), Image.LANCZOS) for p in (site, place))
+save(site, "site", 82)
+save(place, "place", 78)
+# the land goes on below the scene, dim and with nothing to look at
+ground = site.crop((0, 500, 1920, 620)).resize((96, 54), Image.LANCZOS).filter(ImageFilter.GaussianBlur(9)).resize((480, 270), Image.BICUBIC)
+save(ImageEnhance.Brightness(ground).enhance(.5), "ground", 60)
+
+W, H = 480, 280
+for name in ("install", "portable", "start", "update", "remove"):
+    img = Image.open(os.path.join(renders, name + ".png")).convert("RGBA")
+    img = img.crop(img.getchannel("A").getbbox())
+    k = min(W / img.width, H / img.height)
+    img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+    card = Image.new("RGBA", (W, H))
+    card.paste(img, ((W - img.width) // 2, H - img.height))
+    save(card, name, 84)
+save(Image.open(os.path.join(renders, "walk.png")).convert("RGBA"), "walk", 86)
+
+# the games: the medals of the stone look, in colours and below in stone
+medals = Image.open(os.path.join(CRATES, "wusel-skin-stone", "assets", "roman-medals.webp")).convert("RGBA")
+spots = {}
+for line in open(os.path.join(CRATES, "wusel-skin-stone", "assets", "medals.txt")):
+    if line.startswith("medals "):
+        _, name, x, y, *_ = line.split()
+        spots[name[len("medal."):]] = int(x), int(y)
+S = 144
+strip = Image.new("RGBA", (5 * S, 2 * S))
+for n, who in enumerate(("legion", "roman3", "egyptian", "roman", "smith")):
+    for row, name in enumerate((who, who + ".bare")):
+        x, y = spots[name]
+        strip.paste(medals.crop((x, y, x + 262, y + 262)).resize((S, S), Image.LANCZOS), (n * S, row * S))
+save(strip, "games", 84)
+print(total // 1024, "KB in all")

@@ -50,6 +50,8 @@ pub struct Item {
     natural: f32,
     least: f32,
     heights: [(f32, f32); 2],
+    /// Of a row: the widths of its children, for this width of its own.
+    widths: Option<(f32, Rc<[f32]>)>,
 }
 
 #[derive(Default)]
@@ -179,6 +181,7 @@ impl Tree {
             natural: f32::NAN,
             least: f32::NAN,
             heights: [(f32::NAN, 0.0); 2],
+            widths: None,
         });
         let mut inside = Vec::with_capacity(kids.len());
         for k in kids {
@@ -280,6 +283,35 @@ fn whole(of: Vec<f32>) -> Vec<f32> {
 fn cell(n: usize, cols: usize, w: f32, gap: f32) -> (f32, f32) {
     let at = |n: usize| (n as f32 * (w + gap) / cols as f32).floor();
     (at(n), at(n + 1) - at(n) - gap)
+}
+
+/// Things so high one after the other in so many columns, the highest of which is as low as it can be:
+/// how many stand in each, and how high that one is.
+fn newspaper(hs: &[f32], cols: usize, gap: f32) -> (Vec<usize>, f32) {
+    let fill = |most: f32| {
+        let (mut all, mut n, mut h, mut highest) = (Vec::new(), 0, 0.0f32, 0.0f32);
+        for x in hs {
+            let more = if n > 0 { h + gap + x } else { *x };
+            if n > 0 && more > most {
+                all.push(n);
+                (n, h) = (1, *x);
+            } else {
+                (n, h) = (n + 1, more);
+            }
+            highest = highest.max(h);
+        }
+        all.push(n);
+        (all, highest)
+    };
+    // the height is that of some of them in a row: tried from the lowest
+    let least = hs.iter().copied().fold(0.0, f32::max);
+    let whole = hs.iter().sum::<f32>() + gap * hs.len().saturating_sub(1) as f32;
+    let (mut low, mut high) = (least, whole);
+    while high - low > 0.5 {
+        let middle = (low + high) / 2.0;
+        if fill(middle).0.len() <= cols { high = middle } else { low = middle }
+    }
+    fill(high + 0.01)
 }
 
 pub struct Lay<'a> {
@@ -451,7 +483,7 @@ impl Lay<'_> {
         match &self.t.items[i].node.kind {
             Kind::Row { .. } => kids.iter().map(|k| self.natural(*k)).sum::<f32>() + gaps,
             Kind::Column | Kind::Stack | Kind::Scroll { .. } => kids.iter().map(|k| self.natural(*k)).fold(0.0, f32::max),
-            Kind::Grid { least, most, .. } => {
+            Kind::Grid { least, most, .. } | Kind::Flow { least, most } => {
                 let n = kids.len().min(*most).max(1) as f32;
                 m.px(*least) * n + self.gap(i) * (n - 1.0)
             }
@@ -518,7 +550,7 @@ impl Lay<'_> {
             Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Scroll { .. } => {
                 kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max)
             }
-            Kind::Grid { .. } => kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max),
+            Kind::Grid { .. } | Kind::Flow { .. } => kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max),
             Kind::Text(_) if self.t.items[i].node.whole || self.t.items[i].node.begun => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
@@ -574,8 +606,15 @@ impl Lay<'_> {
     }
 
     /// Of the children of a row, for its inner width.
-    fn row_widths(&mut self, i: usize, w: f32) -> Vec<f32> {
+    fn row_widths(&mut self, i: usize, w: f32) -> Rc<[f32]> {
+        if let Some((known, ws)) = &self.t.items[i].widths
+            && *known == w
+        {
+            return ws.clone();
+        }
         let mut kids = self.row_kids(i);
+        // (what is left out changes with the width, and is noted there)
+        let same = !kids.iter().any(|k| self.t.items[*k].node.spare) && kids.len() == self.t.items[i].kids.len();
         // leave out what is spare, the last first, until the rest fits
         loop {
             let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
@@ -615,7 +654,11 @@ impl Lay<'_> {
                 None => (least, natural.max(least), grow, most),
             });
         }
-        whole(share(w - gaps, &of))
+        let ws: Rc<[f32]> = whole(share(w - gaps, &of)).into();
+        if same {
+            self.t.items[i].widths = Some((w, ws.clone()));
+        }
+        ws
     }
 
     /// Of a child in a column or stack, for the width there is.
@@ -687,7 +730,7 @@ impl Lay<'_> {
             Kind::Row { .. } if turned => self.upright(i, w),
             Kind::Row { .. } => {
                 let ws = self.row_widths(i, w);
-                self.row_kids(i).iter().zip(ws).map(|(k, kw)| self.height(*k, kw)).fold(0.0, f32::max)
+                self.row_kids(i).iter().zip(ws.iter()).map(|(k, kw)| self.height(*k, *kw)).fold(0.0, f32::max)
             }
             Kind::Column => self.upright(i, w),
             Kind::Stack => {
@@ -704,10 +747,13 @@ impl Lay<'_> {
                 let rows = hs.chunks(cols).map(|r| r.iter().copied().fold(0.0, f32::max));
                 rows.sum::<f32>() + gap * kids.len().div_ceil(cols).saturating_sub(1) as f32
             }
-            // enough to see that there is something, and not more than there is
+            Kind::Flow { .. } => self.flow(i, w).2,
+            // enough to see that there is something, and not more than there is (very much is always
+            // more, and is not measured for that)
             Kind::Scroll { across } if matches!(self.t.items[i].node.h, Len::Fill(_)) => {
                 let across = *across;
-                let all = kids.first().filter(|_| !across).map_or(f32::INFINITY, |k| self.height(*k, w));
+                let some = kids.first().filter(|k| !across && self.t.inside(**k).end() - **k <= MUCH);
+                let all = some.map_or(f32::INFINITY, |k| self.height(*k, w));
                 all.min(2.0 * m.target)
             }
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
@@ -765,6 +811,32 @@ impl Lay<'_> {
         let least = kids.iter().fold(self.m.px(least), |w, k| w.max(self.least(*k)));
         let cols = (((w + gap) / (least + gap)) as usize).clamp(1, most.min(n).max(1));
         (cols, gap)
+    }
+
+    /// Of a [`Kind::Flow`]: how many columns, how many children stand in each of them, and the height
+    /// of the highest.
+    fn flow(&mut self, i: usize, w: f32) -> (usize, Vec<usize>, f32) {
+        let Kind::Flow { least, most } = self.t.items[i].node.kind else { return (1, Vec::new(), 0.0) };
+        let (gap, kids) = (self.gap(i), self.kids(i));
+        let least = kids.iter().fold(self.m.px(least), |w, k| w.max(self.least(*k)));
+        let fit = (((w + gap) / (least + gap)) as usize).clamp(1, most.min(kids.len()).max(1));
+        let mut with = |cols: usize| {
+            let one = cell(0, cols, w, gap).1;
+            let hs: Vec<f32> = kids.iter().map(|k| self.height(*k, one)).collect();
+            let (ends, h) = newspaper(&hs, cols, gap);
+            ((cols, ends, h), hs.into_iter().fold(0.0, f32::max))
+        };
+        let (mut best, mut highest) = with(fit);
+        // (wider ones, if more of them do not help: that is so where a single child is as high as
+        // everything. To measure all children in other widths takes time)
+        while best.0 > 1 && best.2 <= highest + 0.5 {
+            let (less, h) = with(best.0 - 1);
+            if less.2 > best.2 {
+                break;
+            }
+            (best, highest) = (less, h);
+        }
+        best
     }
 
     /// Columns, height of everything, and distance from one row (or card)
@@ -836,7 +908,7 @@ impl Lay<'_> {
                 let (mut x, more) = Lay::justify(self.t.items[i].node.justify, rest, kids.len());
                 let more = more + Lay::squeezed(rest, gap, kids.len());
                 x += inner.x;
-                for (k, w) in kids.into_iter().zip(ws) {
+                for (k, w) in kids.into_iter().zip(ws.iter().copied()) {
                     let n = &self.t.items[k].node;
                     let align = n.own.unwrap_or(self.t.items[i].node.align);
                     let h = match n.h {
@@ -882,6 +954,19 @@ impl Lay<'_> {
                         self.place(*k, Rect::new(inner.x + x, y, w, h));
                     }
                     y += h + gap;
+                }
+            }
+            Kind::Flow { .. } => {
+                let (cols, all, _) = self.flow(i, inner.w);
+                let (gap, mut kids) = (self.gap(i), kids.iter());
+                for (n, many) in all.into_iter().enumerate() {
+                    let (x, w) = cell(n, cols, inner.w, gap);
+                    let mut y = inner.y;
+                    for k in kids.by_ref().take(many) {
+                        let h = self.height(*k, w);
+                        self.place(*k, Rect::new(inner.x + x, y, w, h));
+                        y += h + gap;
+                    }
                 }
             }
             Kind::Scroll { across } => {
@@ -1248,6 +1333,15 @@ pub fn spread(at: &mut [Rect], whole: Rect, gap: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_of_a_newspaper() {
+        assert_eq!(newspaper(&[10.0, 10.0, 10.0, 10.0], 2, 2.0), (vec![2, 2], 22.0));
+        assert_eq!(newspaper(&[30.0, 10.0, 10.0, 10.0], 2, 0.0), (vec![1, 3], 30.0));
+        assert_eq!(newspaper(&[5.0, 5.0, 40.0], 3, 0.0), (vec![2, 1], 40.0));
+        assert_eq!(newspaper(&[7.0], 1, 9.0), (vec![1], 7.0));
+        assert_eq!(newspaper(&[], 1, 9.0).1, 0.0);
+    }
 
     #[test]
     fn room_is_shared() {

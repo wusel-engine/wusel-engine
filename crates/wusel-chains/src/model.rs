@@ -230,6 +230,8 @@ pub enum Fact {
     PriceInMana(u32),
     /// Only to look at.
     Ornament,
+    /// Its owner's soldiers fight better, by at most so many tenths of a percent.
+    Strength(u32),
     /// Can be made of this house.
     From(String),
     /// Can be made into this house.

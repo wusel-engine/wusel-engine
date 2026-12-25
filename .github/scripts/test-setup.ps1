@@ -125,8 +125,13 @@ Start-Sleep 8
 Screen "setup"
 Check "nothing is written before somebody has chosen" (-not (Test-Path $data) -and -not (Test-Path $folder))
 Enter $p
-Check "the Enter key installs, and the setup ends" (Until { $p.HasExited } 60)
-Check "the program is there" (Until { Test-Path $key })
+Check "the Enter key installs" (Until { Test-Path $key } 60)
+# (the carrier is on his way for a moment; then the large button starts the program)
+Start-Sleep 4
+Screen "done"
+Check "and it waits for the player" (-not $p.HasExited)
+Enter $p
+Check "the second time it starts the program, and the setup ends" (Until { $p.HasExited } 60)
 $null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
 Start-Sleep 10
 Screen "after"
@@ -148,7 +153,10 @@ $null = Window $p; Start-Sleep 8
 Screen "downloads"
 Check "asks before it writes anything" (-not $p.HasExited -and -not (Test-Path $data) -and -not (Test-Path "$loads\portable"))
 Enter $p
-Check "installs from there" ((Until { $p.HasExited } 60) -and (Until { Test-Path $key }))
+Check "installs from there" (Until { Test-Path $key } 60)
+Start-Sleep 4
+Enter $p
+Check "and ends" (Until { $p.HasExited } 60)
 $null = Until { Get-Process wusel-engine -ErrorAction SilentlyContinue } 20
 Get-Process wusel-engine -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
 $null = Run $Setup "--uninstall --silent --all"

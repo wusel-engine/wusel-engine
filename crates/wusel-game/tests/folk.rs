@@ -160,9 +160,9 @@ const VINEYARD: u16 = 35;
 /// Where a building can stand near the start with the most sunny slopes in its reach, as grapes need them.
 fn slope(g: &Game, player: u8, btype: u16) -> Option<Pos> {
     let info = g.building_info(g.tribe_of(player), btype)?;
-    let (at, reach) = (info.working_pos, info.working_area_radius.max(1) as usize);
+    let (at, reach) = (g.first_work_center(player, btype)?, info.working_area_radius.max(1) as usize);
     let eco = g.eco_of(g.players[player as usize - 1].start);
-    let good = |p: Pos| near(p.offset(at.0 as i32, at.1 as i32), reach).filter(|&c| g.search_target_ok(Search::VineSeedPos, c, eco)).count();
+    let good = |p: Pos| near(p.offset(at.0, at.1), reach).filter(|&c| g.search_target_ok(Search::VineSeedPos, c, eco)).count();
     let places = near(g.players[player as usize - 1].start, 40).filter(|&p| g.world.inside(p) && g.check_build(player, btype, p).is_some());
     places.map(|p| (good(p), p)).max_by_key(|p| p.0).map(|p| p.1)
 }

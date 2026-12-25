@@ -305,6 +305,37 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
     Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps, ..Numbers::default() }
 }
 
+/// What somebody can look up who asked beside an open window.
+fn lookup() -> Lookup {
+    const SEEN: [(&str, &str); 7] = [
+        ("Buildings", "Everything you can build, sorted by what it is for."),
+        ("Settlers", "How many there are of each profession, and what they are to become."),
+        ("Demolish", "Tears the building down. A part of the material stays there and can be used again."),
+        ("Work area", "Click on the land to choose where they work."),
+        ("Stop work", "The people stay inside and nobody brings goods until you press it again."),
+        ("Next building of this kind", ""),
+        ("Priority", "Building material comes here first."),
+    ];
+    let numbers = numbers(GameId::S4, 40);
+    let changes = Changes(BTreeMap::from([("s1.health".into(), 150), ("s2.work.time".into(), 9_500)]));
+    Lookup {
+        game: "s4".into(),
+        open: "Sawmill".into(),
+        seen: SEEN.iter().map(|(name, note)| Sight { name: (*name).into(), note: (*note).into(), pictured: true }).collect(),
+        house: None,
+        goal: vec![("The quiet valley".into(), "Drive the northern settlers out of the valley.\nYour own people must not starve on the way.".into())],
+        rules: vec![("carriers".into(), 1), ("settlers".into(), 8000)],
+        numbers: vec![(numbers, changes)],
+        tables: vec![Table {
+            title: "Who beats whom".into(),
+            text: "So many blows a soldier takes.".into(),
+            lines: vec![("Swordsman, level 1".into(), "13 blows".into()), ("Bowman, level 1".into(), "17 arrows".into())],
+        }],
+        log: (0..30).map(|n| (Some(40 + n * 95), format!("Message {}: the enemy attacks a tower. Hurry up.", n + 1))).collect(),
+        manual: true,
+    }
+}
+
 fn dials() -> Vec<Dial> {
     let amount = |from, to, step, unit: &str| DialKind::Amount { from, to, step, unit: unit.into() };
     let choice = |all: &[&str]| DialKind::Choice(all.iter().map(|c| Named::is(&c.to_lowercase(), c)).collect());
@@ -558,11 +589,12 @@ pub fn full() -> World {
         use wusel_input::{icon::Icon, key::Key};
         let (key, label) = [(Key::KeyA, "A"), (Key::KeyB, "B"), (Key::Space, "Space"), (Key::F5, "F5"), (Key::Tab, "Tab"), (Key::KeyM, "M")][n % 6];
         Control {
-            id: format!("control-{n}"),
+            id: format!("s4:control-{n}"),
             group: ["keys-map", "keys-game", "keys-menu"][n / 14 % 3].into(),
             name: format!("{}{}", names[n % 12], if n < 12 { String::new() } else { format!(" {}", n / 12 + 1) }),
             keys: vec![vec![Icon::Key(key, label.into())]],
             buttons: Vec::new(),
+            words: [label.into(), String::new()],
             changed: n % 8 == 1,
             only_pad: false,
             clash: (n == 3).then(|| "Pause".into()),
@@ -628,6 +660,7 @@ pub fn full() -> World {
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
         controls: (0..42).map(control).collect(),
         other_keys: true,
+        lookup: Some(lookup().into()),
         online: Online {
             rooms: (0..14).map(room).collect(),
             friends: vec![

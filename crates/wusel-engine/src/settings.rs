@@ -33,6 +33,8 @@ pub struct Settings {
     pub scroll_speed: u8,
     /// Message filter (`MsgLevelMask`), all on by default.
     pub msg_mask: u32,
+    /// Which finds of geologists are worth a message (`warnings::Wishes`).
+    pub message_finds: u16,
     /// Autosave every N minutes of game time (0 = off).
     pub autosave_minutes: u32,
     /// Campaign difficulty chosen in the menus: 0 easy, 1 normal/hard.
@@ -66,6 +68,8 @@ pub struct Settings {
     pub last_map: Option<PathBuf>,
     /// The tribe played last (`s4-1`), for looks of the menu that show it.
     pub last_tribe: Option<String>,
+    /// What the small map of Settlers IV shows, as the player left it (the bits of its buttons).
+    pub map_marks: Option<u8>,
     /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
     pub original: Option<String>,
     /// Its menu also has the campaigns, maps and tribes of the other games.
@@ -97,6 +101,7 @@ impl Default for Settings {
             border_scroll: false,
             scroll_speed: 50,
             msg_mask: u32::MAX,
+            message_finds: crate::warnings::MINES,
             autosave_minutes: 10,
             difficulty: 0,
             show_videos: true,
@@ -112,6 +117,7 @@ impl Default for Settings {
             campaign_preset: crate::options::RECOMMENDED as u8,
             last_map: None,
             last_tribe: None,
+            map_marks: None,
             original: None,
             guests: false,
             folders: BTreeMap::new(),
@@ -220,6 +226,7 @@ const ACCOUNT_KEYS: &[&str] = &[
     "border_scroll",
     "scroll_speed",
     "message_filter",
+    "message_finds",
     "autosave_minutes",
     "difficulty",
     "show_videos",
@@ -267,6 +274,7 @@ impl Settings {
                 "border_scroll" => s.border_scroll = flag.unwrap_or(s.border_scroll),
                 "scroll_speed" => s.scroll_speed = num.map_or(s.scroll_speed, |n| n.clamp(0, 100) as u8),
                 "message_filter" => s.msg_mask = num.map_or(s.msg_mask, |n| n as u32),
+                "message_finds" => s.message_finds = num.map_or(s.message_finds, |n| n as u16),
                 "autosave_minutes" => {
                     s.autosave_minutes = num.map_or(s.autosave_minutes, |n| n.clamp(0, 600) as u32)
                 }
@@ -290,6 +298,7 @@ impl Settings {
                 "last_map" => s.last_map = (!v.is_empty()).then(|| home::read(Path::new(v))),
                 "menu_size" => s.menu_size = SIZES.iter().position(|w| *w == v).map_or(s.menu_size, |n| n as u8),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
+                "map_marks" => s.map_marks = v.parse().ok().filter(|m| *m < 16),
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
                 _ => {
@@ -337,6 +346,7 @@ impl Settings {
         kv("border_scroll", (self.border_scroll as u8).to_string());
         kv("scroll_speed", self.scroll_speed.to_string());
         kv("message_filter", self.msg_mask.to_string());
+        kv("message_finds", self.message_finds.to_string());
         kv("autosave_minutes", self.autosave_minutes.to_string());
         kv("difficulty", self.difficulty.to_string());
         kv("show_videos", (self.show_videos as u8).to_string());
@@ -363,6 +373,9 @@ impl Settings {
         }
         if let Some(v) = &self.last_tribe {
             kv("last_tribe", v.clone());
+        }
+        if let Some(v) = self.map_marks {
+            kv("map_marks", v.to_string());
         }
         if let Some(v) = &self.original {
             kv("original", v.clone());
@@ -392,6 +405,7 @@ impl Settings {
             "border_scroll": self.border_scroll,
             "scroll_speed": self.scroll_speed,
             "message_filter": self.msg_mask,
+            "message_finds": self.message_finds,
             "autosave_minutes": self.autosave_minutes,
             "difficulty": self.difficulty,
             "show_videos": self.show_videos,
@@ -418,6 +432,9 @@ impl Settings {
         }
         if let Some(x) = n("message_filter") {
             self.msg_mask = x as u32;
+        }
+        if let Some(x) = n("message_finds") {
+            self.message_finds = x as u16;
         }
         if let Some(x) = n("autosave_minutes") {
             self.autosave_minutes = x.min(600) as u32;
@@ -691,6 +708,7 @@ mod tests {
             border_scroll: true,
             scroll_speed: 70,
             msg_mask: 0x300_0003,
+            message_finds: 0x25,
             autosave_minutes: 5,
             difficulty: 1,
             show_videos: false,
@@ -706,6 +724,7 @@ mod tests {
             campaign_preset: 0,
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
+            map_marks: Some(2),
             original: Some("s3".into()),
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),

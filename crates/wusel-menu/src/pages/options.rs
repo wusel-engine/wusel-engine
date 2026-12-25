@@ -680,7 +680,7 @@ impl Menu {
 
     // ---- keys ----
 
-    fn control_groups(&self) -> Vec<&str> {
+    pub(crate) fn control_groups(&self) -> Vec<&str> {
         let mut all: Vec<&str> = Vec::new();
         for c in &self.world.controls {
             if !all.contains(&c.group.as_str()) {

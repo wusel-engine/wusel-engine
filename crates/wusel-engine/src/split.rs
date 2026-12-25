@@ -205,7 +205,10 @@ impl Beside {
                     None => contains(&area, position.x, position.y),
                 };
                 if self.pointed {
-                    self.play.window_event(&WindowEvent::CursorMoved { device_id: *device_id, position: within(position.x, position.y) });
+                    // (a hand that drags the map may go on and on)
+                    let free = self.play.holds_pointer().is_some();
+                    let position = if free { *position } else { within(position.x, position.y) };
+                    self.play.window_event(&WindowEvent::CursorMoved { device_id: *device_id, position });
                 } else if was {
                     self.play.window_event(&WindowEvent::CursorLeft { device_id: *device_id });
                 }
@@ -384,8 +387,8 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
     desk
 }
 
-/// The time of a frame passes, or, where somebody goes ahead (alone), as much of that as the window
-/// can wait for.
+/// The time of a frame passes, or, where somebody goes ahead (alone) or plays faster than a frame
+/// has room for, as much of that as the window can wait for.
 pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
     if primary.ahead.is_none() {
         return primary.advance_frame(ms, &mut followers(views, beside));

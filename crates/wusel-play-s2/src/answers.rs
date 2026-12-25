@@ -61,17 +61,23 @@ struct Mini {
 
 /// Game frames until a small map is drawn again if something has changed.
 const MINI_AGE: u32 = 20;
+/// The same if it shall always be up to date.
+const LIVE_AGE: u32 = 2;
+/// Up to so many pixels.
+const LIVE_AREA: u32 = 131_072;
 
 impl Minis {
     pub fn forget(&self) {
         self.list.borrow_mut().clear();
     }
 
-    fn get(&self, state: &State, eyes: &Eyes, ground: &Ground, layers: ui::Layers, numbers: bool) -> Arc<Image> {
+    fn get(&self, state: &State, eyes: &Eyes, ground: &Ground, layers: ui::Layers, numbers: bool, live: bool) -> Arc<Image> {
         let mut list = self.list.borrow_mut();
         let now = state.now();
         if let Some(mini) = list.iter().find(|m| m.layers == layers) {
-            let young = now >= mini.drawn && now < mini.drawn + MINI_AGE;
+            // (a very large one takes longer to draw and is drawn less often for that)
+            let live_age = LIVE_AGE * (mini.image.width * mini.image.height).div_ceil(LIVE_AREA).max(1);
+            let young = now >= mini.drawn && now < mini.drawn + if live { live_age.min(MINI_AGE) } else { MINI_AGE };
             if young || mini.changes == eyes.changes {
                 return mini.image.clone();
             }
@@ -122,6 +128,10 @@ pub struct ClientInfo {
     pub mission: Option<ui::Mission>,
     /// What the computer players that are calculated here think, for the window about it.
     pub thoughts: Vec<ui::Thoughts>,
+    /// The time, the pictures a second and so on, in the corner.
+    pub numbers: Vec<String>,
+    /// Small maps are always up to date.
+    pub live_map: bool,
 }
 
 /// One seat's view of the running match.
@@ -701,7 +711,7 @@ impl Game for Answers<'_> {
     fn outline(&self, layers: ui::Layers) -> ui::Outline {
         let land = &self.eyes.scene.land;
         ui::Outline {
-            image: self.minis.marked(self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers), land, layers.square as u32),
+            image: self.minis.marked(self.minis.get(self.state, self.eyes, self.ground, layers, self.numbers, self.client.live_map), land, layers.square as u32),
             width: land.width,
             height: land.height,
             center: self.center,

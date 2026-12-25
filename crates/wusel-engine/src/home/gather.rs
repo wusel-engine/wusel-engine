@@ -124,7 +124,7 @@ pub fn library_folders() -> wusel_library::store::Folders {
 
 /// Numbers of the options as the pages show them: an amount shows itself where
 /// the table has 0 for "the original", volumes are percent.
-fn shown(o: &options::Opt, v: i32) -> i32 {
+pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
         Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
@@ -306,19 +306,24 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
         if stats.is_empty() {
             continue;
         }
-        let words = wusel_catalog::numbers::words(game, &stats, &folders, language);
-        let mut titles = words.titles;
-        if game == GameId::S4 {
-            // (its files name them on the buttons of its interface)
-            titles.extend(crate::ui::tables::titles(folder));
-            titles.extend(crate::ui::own_titles());
-        }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
         let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
-        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
-        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
+        all.push(Numbers { tribes: tribes.into_iter().collect(), bases, ..with_words(game, stats, &folders, language) });
     }
     all
+}
+
+/// What the game calls everything these numbers are about. `folders`: all copies of it, the one in
+/// use first.
+pub(super) fn with_words(game: GameId, stats: Vec<wusel_match::stats::Stat>, folders: &[PathBuf], language: Language) -> Numbers {
+    let words = wusel_catalog::numbers::words(game, &stats, folders, language);
+    let mut titles = words.titles;
+    if let Some(folder) = folders.first().filter(|_| game == GameId::S4) {
+        // (its files name them on the buttons of its interface)
+        titles.extend(crate::ui::tables::titles(folder));
+        titles.extend(crate::ui::own_titles());
+    }
+    Numbers { tag: tag(game).into(), stats, titles, fields: words.fields, helps: words.helps, ..Numbers::default() }
 }
 
 // ---- savegames and replays ----
