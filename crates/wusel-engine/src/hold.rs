@@ -31,11 +31,13 @@ impl System for Window {
 
     fn confine(&self, on: bool) {
         // (elsewhere the window has the hidden pointer as long as a button is down)
-        if cfg!(windows)
-            && let Err(e) = self.set_cursor_grab(if on { CursorGrabMode::Confined } else { CursorGrabMode::None })
+        #[cfg(windows)]
         {
-            log::info!("the pointer cannot be kept in the window: {e}");
+            let window = self.inner_position().ok().filter(|_| on).map(|p| (p, self.inner_size()));
+            clip::to(window.map(|(p, s)| [p.x, p.y, p.x.saturating_add_unsigned(s.width), p.y.saturating_add_unsigned(s.height)]));
         }
+        #[cfg(not(windows))]
+        let _ = on;
     }
 
     fn put(&self, at: At) -> bool {
@@ -45,6 +47,26 @@ impl System for Window {
     fn size(&self) -> At {
         let s = self.inner_size();
         (s.width.into(), s.height.into())
+    }
+}
+
+/// Where the pointer may go, asked of Windows itself: a *hidden* one that is to stay in a window
+/// (`CursorGrabMode::Confined`) is kept by winit on the one pixel in the middle of it, and then no
+/// hand moves anything.
+#[cfg(windows)]
+mod clip {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn ClipCursor(within: *const [i32; 4]) -> i32;
+    }
+
+    /// Left, top, right and below, in pixels of the screens; `None`: everywhere.
+    pub fn to(within: Option<[i32; 4]>) {
+        let within = within.filter(|[left, top, right, below]| left < right && top < below);
+        // SAFETY: a RECT is these four numbers, and Windows only reads them during the call.
+        if unsafe { ClipCursor(within.as_ref().map_or(std::ptr::null(), std::ptr::from_ref)) } == 0 {
+            log::info!("the pointer cannot be kept in the window: {}", std::io::Error::last_os_error());
+        }
     }
 }
 

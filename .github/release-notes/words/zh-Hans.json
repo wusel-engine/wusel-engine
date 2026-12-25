@@ -429,5 +429,7 @@
  "New mouse pointers for all games: they show what a click does (attack, build, dig, steal and more) and are sharp in every size. The option \"Mouse pointers\" chooses between those of the original, the new ones and those of the HD graphics.": "为所有游戏新增的鼠标指针：它们会显示点击的作用（攻击、建造、挖掘、偷窃等），并且在任何大小下都很清晰。选项“鼠标指针样式”可在原版指针、新指针和高清画面的指针之间选择。",
  "The Settlers IV: the curves of the statistics go on after a match is loaded, instead of beginning anew.": "《工人物语4》：载入对局后，统计曲线会继续，而不是重新开始。",
  "The Settlers IV: carriers go round the land of others again. Since 24 December they planned their way straight across it, gave up at the border and dropped their goods there.": "《工人物语4》：搬运工会重新绕开他人的领地。自 12 月 24 日起，他们会规划直接穿过领地的路线，走到边界便放弃，并把货物丢在那里。",
- "The Settlers IV: when a computer player puts a building site on hold, carriers still bring what they already have in their hands, instead of dropping it on the way (Vanilla: as the original).": "《工人物语4》：电脑玩家暂停一处工地时，搬运工仍会把手中的货物送到，而不是丢在半路上（Vanilla：与原版相同）。"
+ "The Settlers IV: when a computer player puts a building site on hold, carriers still bring what they already have in their hands, instead of dropping it on the way (Vanilla: as the original).": "《工人物语4》：电脑玩家暂停一处工地时，搬运工仍会把手中的货物送到，而不是丢在半路上（Vanilla：与原版相同）。",
+ "Dragging the land with the right mouse button works on Windows again: since 0.5.2594 it stood still there": "在 Windows 上又可以用鼠标右键拖动地图了：自 0.5.2594 起地图一直拖不动",
+ "Settlers IV: the mouse wheel zooms to where the pointer is, as in the other games (option \"Zoom to the pointer\"; Vanilla: to the middle of the screen)": "《工人物语4》：鼠标滚轮以指针所在位置为中心缩放，与其他游戏一致（选项“以指针为中心缩放”；Vanilla：以屏幕中央为中心）"
 }
