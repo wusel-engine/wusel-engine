@@ -177,12 +177,12 @@ impl Game {
         if let Some(left) = self.step_left(id) {
             return Walked::Stepped(left);
         }
-        let (pos, owner, carrier) = {
+        let (pos, carrier) = {
             let e = self.entities.get(id).unwrap();
             let Kind::Settler(s) = &e.kind else {
                 return Walked::Failed;
             };
-            (e.pos, e.owner, s.is_carrier())
+            (e.pos, s.is_carrier())
         };
         let kind = self.walker_kind(id);
         let (walker, r) = {

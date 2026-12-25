@@ -4,7 +4,7 @@
 //! off has the box of the game's options, one of several the round mark, more and less its arrows.
 
 use super::glance::{CHOSEN, UNDER, outline};
-use super::{Extra, Held, Ui};
+use super::{Extra, Held, Local, Ui};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};

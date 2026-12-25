@@ -79,7 +79,7 @@ impl Ui {
     pub(super) fn help_button(&mut self) {
         if crate::options::may_ask_for_help() {
             // (for fingers it lies over the land, and is a picture: no letter is that large)
-            let large = self.question.map(|at| Extra::local(at.map(|v| v as f32), "", Local::Help));
+            let large = self.help_at.map(|at| Extra::local(at.map(|v| v as f32), "", Local::Help));
             let button = large.unwrap_or_else(|| Extra::local(PLACE, "?", Local::Help));
             self.extras.push(Extra { tip: self.name_of_button(Local::Help), ..button });
         }
