@@ -196,7 +196,7 @@ impl Soldiers {
             });
             if known.len() > 1 {
                 let last = all.len() - 1;
-                all[last].title = format!("{} ({})", tr!("ui-help-blows"), crate::menu::tribe(usize::from(*tribe)));
+                all[last].title = format!("{} ({})", tr!("ui-help-blows"), tr!(&format!("page-tribe-s4-{tribe}")));
             }
         }
         all
