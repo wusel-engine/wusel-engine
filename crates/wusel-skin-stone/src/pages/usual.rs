@@ -428,13 +428,14 @@ impl Build<'_> {
         // two lists beside each other and no words: what decides about them has a row of its own above
         if two && !low && tale.is_none() && tools.is_empty() {
             let mut room = self.inner();
-            let picks = std::mem::take(&mut dropped);
-            for p in picks.into_iter().chain(rest.take(|p| choices(p).is_some())) {
+            // (what belongs to these lists only comes before what counts for more, if there is no room for both)
+            for p in rest.take(|p| choices(p).is_some()).into_iter().chain(std::mem::take(&mut dropped)) {
                 let all = choices(p).unwrap_or_default();
                 let w = all.iter().map(|k| self.pick_w(k, true) + 12.0).sum::<f32>();
                 if w < room {
                     room -= w;
-                    tools.extend(all.iter().map(|k| pick(k).width(Len::Units(self.pick_w(k, true)))));
+                    let made = all.iter().map(|k| pick(k).width(Len::Units(self.pick_w(k, true))));
+                    drop(tools.splice(..0, made));
                 } else {
                     dropped.push(p);
                 }

@@ -182,7 +182,8 @@ fn the_tribe_stands_above_its_values() {
         d.show("numbers");
         let first = id("subject:building:BUILDING_0");
         let list = d.ui.places().into_iter().find(|p| p.0 == first).expect("the list").1.y;
-        for name in ["tribe", "filter:show", "preset"] {
+        // (long words leave no room for the preset, which has a button then)
+        for name in ["tribe", "filter:show"].into_iter().chain((language == "en").then_some("preset")) {
             let r = d.ui.rect(id(name)).unwrap_or_else(|| panic!("{language}: {name} is not on the page"));
             assert!(r.bottom() <= list + 2.0, "{language}: {name} at {r:?}, the list begins at {list}");
         }
