@@ -104,6 +104,8 @@ pub struct State {
     pub first: usize,
     /// The page about soldiers shows those there are.
     pub ranks: bool,
+    /// The line about how much shall lie in stock is open.
+    pub targets: bool,
     /// Message on the page.
     pub message: Option<u32>,
     /// What is being written, and to whom.

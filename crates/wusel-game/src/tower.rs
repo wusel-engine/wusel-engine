@@ -514,10 +514,11 @@ impl Game {
     }
 
     /// Swordsmen packed into the lowest non-top slots; the above-door slot
-    /// gets the highest-level bowman.
+    /// gets the highest-level bowman, who goes on with his shot there.
     fn reseat(&mut self, tower: Id) {
         let t = self.mil.towers.get(&tower).unwrap().clone();
         let mut slots = t.slots.clone();
+        let mut shots = t.shots.clone();
         let swords: Vec<Id> = (0..slots.len())
             .filter(|&i| !t.top[i] && slots[i] != 0)
             .map(|i| slots[i])
@@ -536,9 +537,15 @@ impl Game {
             if let Some(b) = best {
                 slots[ad] = slots[b];
                 slots[b] = 0;
+                shots[ad] = std::mem::take(&mut shots[b]);
             }
         }
-        self.mil.towers.get_mut(&tower).unwrap().slots = slots;
+        // whoever left his place shoots no more from there
+        for (shot, _) in shots.iter_mut().zip(&slots).filter(|(_, s)| **s == 0) {
+            shot.until = 0;
+        }
+        let t = self.mil.towers.get_mut(&tower).unwrap();
+        (t.slots, t.shots) = (slots, shots);
     }
 
     /// The building changes owner.
@@ -631,6 +638,7 @@ impl Game {
         }
         let t = self.mil.towers.get_mut(&tower).unwrap();
         t.slots[i] = 0;
+        t.shots[i].until = 0;
         t.guard = g;
         t.guard_since = tick;
         self.world.map_obj[di] = g;
@@ -870,10 +878,11 @@ impl Game {
         self.decrease(target, d, owner);
     }
 
-    /// Bowmen on the battlement and above the door.
+    /// Bowmen on the battlement and above the door. While one shoots, he turns to the target
+    /// and moves (`Settler::anim`); who throws a stone keeps looking where his place looks.
     fn tower_shots(&mut self, id: Id) {
         let tick = self.tick;
-        let Some((owner, at, _)) = self.tower_info(id) else {
+        let Some((owner, at, info)) = self.tower_info(id) else {
             return;
         };
         let n = self.mil.towers[&id].slots.len();
@@ -907,6 +916,9 @@ impl Game {
                 }
                 sh.until = 0;
                 sh.next = tick;
+                if let Some(s) = self.entities.settler_mut(s) {
+                    s.anim = 0;
+                }
             }
             if tick >= sh.next {
                 let above = i == self.mil.towers[&id].above_door;
@@ -933,9 +945,18 @@ impl Game {
                             format!("BML0{lvl}_SHOOT")
                         };
                         let tp = self.entities.get(t).unwrap().pos;
-                        let dir = crate::grid::direction_of(tp.x - at.x, tp.y - at.y);
-                        let (_, f) = self.part_frames(tribe, &part, dir);
+                        let spot = info.soldiers.get(i);
+                        let dir = match spot {
+                            Some(spot) if stone => spot.direction.rem_euclid(6) as u8,
+                            _ => crate::grid::direction_of(tp.x - at.x, tp.y - at.y),
+                        };
+                        let (part, f) = self.part_frames(tribe, &part, dir);
                         let f = self.numbers().attack_ticks(stype, f);
+                        if let Some(s) = self.entities.settler_mut(s) {
+                            s.anim = part;
+                            s.anim_start = tick;
+                            s.dir = dir;
+                        }
                         sh.until = tick + f;
                         sh.next = sh.until;
                         sh.target = t;
@@ -951,6 +972,7 @@ impl Game {
                             } else {
                                 crate::military::missile::ARROW
                             },
+                            lift: spot.map_or((0, 0), |s| s.offset),
                         });
                     }
                     None => {
