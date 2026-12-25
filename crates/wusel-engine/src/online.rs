@@ -66,7 +66,7 @@ impl HostVis {
 pub const WATCHERS: usize = 32;
 
 /// A game in the list of games to join.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RoomEntry {
     pub id: String,
     pub name: String,
@@ -86,6 +86,11 @@ pub struct RoomEntry {
     pub watchable: bool,
     /// They do not play: they watch a replay together.
     pub replay: bool,
+    /// The rules of the match allow cheats.
+    pub cheats: bool,
+    /// Who is in it, the host first, and when their accounts were made (Unix time; 0: not known).
+    /// Empty where there are no accounts.
+    pub people: Vec<(String, i64)>,
 }
 
 impl RoomEntry {
@@ -139,8 +144,8 @@ pub trait Online: Send + Sync {
     /// Open a lobby for `map`.
     fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)>;
     /// Open a room for a replay that people watch together; `setup` has the settlements of its
-    /// match and this player as the only person. The host gives the replay to everybody through
-    /// the link, as in a match.
+    /// match and the people at this screen. The host gives the replay to everybody through the
+    /// link, as in a match, and all may play on from it: then the link stays, and the match has it.
     fn host_show(&self, _setup: Setup, _vis: HostVis) -> Result<HostLobby<DynLink>> {
         bail!("{}", tr!("show-not-here"))
     }
@@ -152,8 +157,6 @@ pub trait Online: Send + Sync {
     fn join(&self, code: &str, book: Rulebook) -> Result<(Session, u32)>;
     /// Host a saved network game again: its players get their seats back.
     fn host_resume(&self, path: &Path, book: Rulebook) -> Result<(Session, u32)>;
-    /// Play on from a replay with players who join.
-    fn host_replay(&self, r: crate::replay::Resumed) -> Result<(Session, u32)>;
     /// Watch a running game.
     fn spectate(&self, _target: &Target) -> Result<(Session, u32)> {
         bail!("watching games is not available here")
@@ -260,6 +263,8 @@ pub mod friends {
         pub other_game: Option<String>,
         /// The game they are in, if we may join it.
         pub room: Option<FriendRoom>,
+        /// When their account was made (Unix time; 0: not known yet).
+        pub since: i64,
     }
 
     #[derive(Clone, Debug, PartialEq)]
@@ -295,6 +300,8 @@ pub mod friends {
         pub outgoing: Vec<(i64, String)>,
         /// Our friend code (others add us with it).
         pub code: Option<String>,
+        /// When the accounts of those who ask us were made, by name (Unix time).
+        pub since: std::collections::BTreeMap<String, i64>,
     }
 }
 
@@ -340,7 +347,7 @@ impl HostMap {
         let data = match game {
             // (random maps have no file)
             GameId::S4 => {
-                let map = wusel_game::randmap::open_map(path).with_context(|| format!("loading {}", path.display()))?;
+                let map = wusel_match::setup::random::settlers_iv(path).with_context(|| format!("loading {}", path.display()))?;
                 MapData::S4(Box::new(map))
             }
             _ => MapData::open(game, path).map_err(anyhow::Error::msg)?,
@@ -451,7 +458,9 @@ impl HostMap {
                 if is_campaign_map(&self.path) {
                     g.tweaks.agreed = Default::default();
                 }
-                g.into()
+                let mut m = Match::from(g);
+                m.agree_on_cheats(wusel_options::value_in(&crate::options::rules(&[GameId::S4]), "cheats") != 0);
+                m
             }
             _ => {
                 let mut setup = self.setup("")?;
@@ -486,6 +495,18 @@ pub fn rulebook(multiplayer: bool) -> Result<Rulebook> {
     match wusel_formats::install::find() {
         Some(data) => Ok(Arc::new(Rules::load(&data, multiplayer)?).into()),
         None => Ok(Rulebook::default()),
+    }
+}
+
+/// A guest's match may need other values of Settlers IV than network games have: a mission, or one
+/// that goes on from a replay.
+pub fn fit_rules(g: &mut GuestSession<DynLink>) {
+    if g.needs_values_alone() == g.single_player_rules || wusel_formats::install::find().is_none() {
+        return;
+    }
+    match rulebook(!g.needs_values_alone()) {
+        Ok(book) => g.set_rules(book),
+        Err(e) => log::warn!("rules: {e:#}"),
     }
 }
 

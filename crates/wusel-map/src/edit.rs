@@ -100,10 +100,13 @@ impl Changed {
 
     fn cell(&mut self, layer: Layer, at: u32) {
         self.layers |= 1 << layer as u32;
-        self.cells.push(at);
-        if self.cells.len() >= 1 << 20 {
+        // (only when it would need more room, and then there is some for as many again: with more
+        // points than that in it every further one would cost as much as all of them)
+        if self.cells.len() >= 1 << 20 && self.cells.len() == self.cells.capacity() {
             self.tidy();
+            self.cells.reserve(self.cells.len());
         }
+        self.cells.push(at);
     }
 
     fn tidy(&mut self) {

@@ -24,7 +24,7 @@ pub struct Library {
     pub filter: [usize; 2],
 }
 
-const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
+pub(crate) const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
 
 const KINDS: [OfferKind; 3] = [OfferKind::Map, OfferKind::Campaign, OfferKind::Data];
 
@@ -39,7 +39,8 @@ impl Menu {
                     (_, n) => n == 3,
                 };
                 let kind = l.filter[0] == 0 || KINDS[l.filter[0] - 1] == i.kind;
-                let game = l.list.game.is_empty() || i.tag == l.list.game;
+                let game = self.game_of(&l.list);
+                let game = game.is_empty() || i.tag == game;
                 let mut words = vec![i.title.as_str(), i.site.as_str()];
                 words.extend(i.authors.iter().map(String::as_str));
                 state && kind && game && Menu::fits(&l.list.text, &words)
@@ -218,6 +219,7 @@ impl Menu {
                         }
                         None => {
                             self.at.campaigns.game = i.tag.clone();
+                            self.at.pack = None;
                             self.open(ui, "campaigns");
                         }
                     },

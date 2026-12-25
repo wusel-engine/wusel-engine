@@ -29,8 +29,8 @@ impl Menu {
     fn campaign_title(&self, c: &Campaign) -> String {
         let pack = c.pack.as_ref().map_or(String::new(), |p| self.cat(p));
         let title = self.cat(&c.title);
-        // some titles name their pack already
-        if title.contains(&pack) { title } else { format!("{pack}: {title}") }
+        // some titles name their pack already, or the page does
+        if title.contains(&pack) || self.at.pack.as_ref() == Some(&pack) { title } else { format!("{pack}: {title}") }
     }
 
     fn campaign_missing(&self, c: &Campaign) -> String {
@@ -55,9 +55,19 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
-            let shown = || self.world.campaigns.iter().filter(|c| l.game.is_empty() || c.source == l.game);
-            // those of games that are not here come last
-            shown().filter(|c| c.ready()).chain(shown().filter(|c| !c.ready())).map(|c| self.campaign_item(c)).collect()
+            let game = self.game_of(l);
+            // (in the menu of one game its lessons have their own button, or are the first of all)
+            let own = |c: &Campaign| self.world.only.is_some_and(|g| tag(g) == c.source);
+            let lesson = |c: &Campaign| own(c) && c.kind == wusel_catalog::campaigns::Kind::Tutorial;
+            let apart = |c: &Campaign| lesson(c) && !self.tidy();
+            let shown = |c: &&Campaign| (game.is_empty() || c.source == game) && !apart(c);
+            let mut all: Vec<&Campaign> = match (self.world.only, &self.at.pack) {
+                (Some(g), Some(pack)) => self.in_pack(g, pack).collect(),
+                _ => self.world.campaigns.iter().filter(shown).collect(),
+            };
+            // guests come after the game's own, and last those of games that are not here
+            all.sort_by_key(|c| (!c.ready(), !own(c), !lesson(c)));
+            all.into_iter().map(|c| self.campaign_item(c)).collect()
         })
     }
 
@@ -86,12 +96,16 @@ impl Menu {
         let l = &self.at.campaigns;
         let items = self.campaign_items();
         let (game, _) = self.game_tabs(&l.game, |t| self.world.campaigns.iter().any(|c| c.source == t));
-        let mut p = Page::new("campaigns", "campaigns", &self.t("campaigns"));
+        let pack = self.at.pack.as_ref().filter(|_| self.world.only.is_some());
+        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&self.t("campaigns")));
         if self.world.campaigns.is_empty() {
             return p.with("story", self.empty("campaigns-none", "campaigns-none-text"));
         }
         let seen = self.seen_row(&items, l).and_then(|n| self.campaign_named(&n));
-        p = p.with("game", Body::Pick(game)).with("main", Body::Items(items));
+        if pack.is_none() {
+            p = p.with("game", Body::Pick(game));
+        }
+        p = p.with("main", Body::Items(items));
         if let Some(c) = seen {
             let mut text = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
             if !c.ready() {

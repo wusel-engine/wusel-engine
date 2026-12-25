@@ -7,6 +7,7 @@
 //! Texts that players or services wrote are taken as they are; everything else
 //! is a key for the text function ([`crate::words`]).
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
 use wusel_chains::Economy;
@@ -18,6 +19,7 @@ use wusel_match::{
     setup::{Device, Setup, Tribe},
     starts::Spots,
 };
+pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
 use wusel_stats::{Changes, Stat, Subject};
@@ -34,6 +36,11 @@ pub struct World {
     pub can: Can,
     pub power: Power,
     pub games: Vec<GameFiles>,
+    /// The games whose own menus are here ([`Out::Original`](crate::Out::Original)).
+    pub originals: Vec<GameId>,
+    /// The menu is that of this game: only what belongs to it is shown, unless the others are its
+    /// guests ([`World::has_guests`]).
+    pub only: Option<GameId>,
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
@@ -48,6 +55,10 @@ pub struct World {
     pub last_map: Option<PathBuf>,
     /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
     pub last_tribe: String,
+    /// What was chosen last on all pages (`Out::Remember`): as it was when the menu is made.
+    pub memory: Memory,
+    /// Matches that somebody has given a name.
+    pub plans: Vec<Plan>,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host
@@ -69,8 +80,10 @@ pub struct World {
 
     pub options: Vec<Opt>,
     /// The few that most people look for, by the parts of the page `options`: the text
-    /// `page-options-<part>` (none for an empty one), and keys.
+    /// `page-options-<part>` (none for an empty one), and keys, or `topic:<name>`.
     pub short: Vec<(String, Vec<String>)>,
+    /// Options that belong together, each with a page of their own: a name (`page-topic-<name>`), and keys.
+    pub topics: Vec<(String, Vec<String>)>,
     /// The pages lie over a match of this game: only its options are shown.
     pub over: Option<GameId>,
     /// The three built in come first. There may be thousands.
@@ -81,9 +94,13 @@ pub struct World {
     /// Somebody else decides (a launcher, a running network game): the preset
     /// cannot be changed. The text says why.
     pub preset_fixed: Option<String>,
+    /// The settings are open over a match that goes on from a replay, and the people here may go back
+    /// to that.
+    pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
     pub controls: Vec<Control>,
+    pub first_day: FirstDay,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
     pub other_keys: bool,
     pub pad: PadKind,
@@ -132,6 +149,39 @@ pub struct World {
     pub result: Option<Outcome>,
     /// The pages lie over a match, and these players of it, by name, can give up.
     pub may_give_up: Vec<(u8, String)>,
+    /// The pages lie over a match that has ended for the people at this screen, as `result` says.
+    pub ended: Option<Ended>,
+    /// Only a question lies over the match, so nothing stands on the first page.
+    pub bare: bool,
+    /// Everybody in the match below, where people may cheat; empty: they may not.
+    pub players: Vec<Somebody>,
+}
+
+/// See [`World::players`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Somebody {
+    /// Counted from 1.
+    pub player: u8,
+    pub name: String,
+    pub tribe: Option<Tribe>,
+    pub color: u8,
+    pub computer: bool,
+    /// Somebody at this screen plays it.
+    pub own: bool,
+    /// What there is to tell of it, in lines.
+    pub about: Vec<String>,
+    /// What can be done, by the name of its texts (`trick-<name>`), with what the original wants
+    /// to be typed or pressed for it.
+    pub tricks: Vec<(&'static str, String)>,
+}
+
+/// See [`World::ended`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ended {
+    /// It was a mission: whoever leaves it can go on with the next one.
+    pub mission: bool,
+    /// How they have done, in a line.
+    pub numbers: String,
 }
 
 /// The program puts itself on this computer.
@@ -243,6 +293,25 @@ impl Default for Can {
     }
 }
 
+/// What can be put aside so that everything is as on the first day.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FirstDay {
+    /// Those that are there: the text `page-part-<name>`, and how many things it is (0: no number).
+    /// Without any the page is not offered.
+    pub parts: Vec<(String, usize)>,
+    /// What was put aside before, the newest first.
+    pub before: Vec<Aside>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Aside {
+    pub id: String,
+    /// The day, ready to read.
+    pub when: String,
+    /// As in [`FirstDay::parts`].
+    pub parts: Vec<String>,
+}
+
 /// Where the files of a game are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameFiles {
@@ -253,6 +322,10 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// The film it begins with is there and can be shown.
+    pub intro: bool,
+    /// So is its manual.
+    pub manual: bool,
 }
 
 /// Copies of the games that we make in a folder of ours if somebody wants them.
@@ -473,6 +546,8 @@ pub struct Save {
     pub broken: Option<String>,
     /// Of the map it is from, if that is here.
     pub picture: Option<Picture>,
+    /// Somebody cheated in the match.
+    pub cheated: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -495,6 +570,8 @@ pub struct Replay {
     /// into it.
     pub parent: Option<(String, u64)>,
     pub still: Still,
+    /// As in [`Save`].
+    pub cheated: bool,
 }
 
 /// A replay shows what the match hides from its players.
@@ -527,7 +604,7 @@ pub enum Way {
 }
 
 /// Who may join a match.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Door {
     #[default]
     Here,
@@ -551,6 +628,8 @@ pub struct Lobby {
     /// How it is with the other machines, by their number in the setup;
     /// whoever is missing is there.
     pub stands: Vec<(u32, Stand)>,
+    /// Since when their first people have an account ([`Friend::since`]), by number, too.
+    pub since: Vec<(u32, String)>,
     /// The host has left the page of the match to look for something else to
     /// play. The room stays open meanwhile.
     pub chooses: bool,
@@ -787,6 +866,8 @@ pub struct Online {
     /// Id and name.
     pub incoming: Vec<(String, String)>,
     pub outgoing: Vec<(String, String)>,
+    /// The month in which the account of somebody who asks was made ([`Friend::since`]), by name.
+    pub since: std::collections::BTreeMap<String, String>,
     pub friend_code: Option<String>,
     pub account: Option<Account>,
     pub ladders: Vec<Ladder>,
@@ -811,14 +892,20 @@ pub struct Room {
     pub running: bool,
     /// People watch a replay together there: `players` are those who watch.
     pub replay: bool,
+    /// The rules of the match allow cheats.
+    pub cheats: bool,
     /// Only another release can take part.
     pub needs: Option<Needs>,
+    /// Who is there, the host first, and since when each has an account ([`Friend::since`]).
+    pub people: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Friend {
     pub id: String,
     pub name: String,
+    /// The month in which the account was made, as it stands after "since"; empty: not known.
+    pub since: String,
     pub state: Presence,
 }
 
@@ -941,6 +1028,8 @@ pub struct Generator {
     pub picture: u64,
     /// What came out: name and value, ready to read.
     pub facts: Vec<(String, String)>,
+    /// What could not be done as it was asked for, a line for each.
+    pub notes: Vec<String>,
     /// How equal the start places are, 0 to 100.
     pub fairness: Option<u8>,
 }
@@ -966,7 +1055,8 @@ pub enum DialKind {
 }
 
 /// Choices by name: codes must work in later versions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
 pub enum Setting {
     On(bool),
     Number(i32),
@@ -975,7 +1065,8 @@ pub enum Setting {
 
 /// What a random map is made from. How it becomes a text to share is the
 /// generator's business.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Recipe {
     pub game: GameId,
     pub seed: String,
@@ -1058,6 +1149,8 @@ pub struct Outcome {
     pub again: bool,
     /// Id of its replay.
     pub replay: Option<String>,
+    /// Somebody cheated: it counts for nothing.
+    pub cheated: bool,
 }
 
 /// A table of numbers: buildings, settlers, soldiers …
@@ -1123,7 +1216,7 @@ pub enum Picture {
     /// `symmetry` (`wusel_map::pattern`).
     Symmetry(String, String),
     Honour(String),
-    /// `s2`
+    /// The menu of a game as it was: `s2`.
     Game(String),
 }
 
@@ -1133,9 +1226,9 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Game(_) => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
-            Honour(_) | Game(_) => false,
+            Honour(_) => false,
         }
     }
 
@@ -1143,7 +1236,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) | Picture::Dressed(game, ..) => Some(game),
+            Picture::Subject(game, ..) | Picture::Dressed(game, ..) | Picture::Game(game) => Some(game),
             _ => None,
         }
     }
@@ -1190,6 +1283,17 @@ impl World {
     /// The games whose files are here.
     pub fn have(&self) -> Vec<GameId> {
         GameId::ALL.into_iter().filter(|g| self.installed(tag(*g))).collect()
+    }
+
+    /// The menu of one game also has the campaigns, maps and tribes of the others (the option
+    /// `guests`).
+    pub fn has_guests(&self) -> bool {
+        self.only.is_some() && self.options.iter().any(|o| o.key == "guests" && o.value != 0)
+    }
+
+    /// The one game whose things are shown; `None`: those of all.
+    pub fn alone(&self) -> Option<GameId> {
+        self.only.filter(|_| !self.has_guests())
     }
 
     pub fn host(&self) -> bool {

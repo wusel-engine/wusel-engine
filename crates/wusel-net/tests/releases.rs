@@ -50,12 +50,14 @@ fn run(hub: &Net, lobby: &mut HostLobby<Endpoint>, guests: &mut [&mut GuestSessi
 fn the_same_rules_let_everybody_in() {
     let hub = Hub::new(20);
     let mut lobby = HostLobby::new(end(&hub, 1), setup());
+    hub.borrow_mut().since = [(1, 1_700_000_000), (2, 1_800_000_000)].into();
     hub.borrow_mut().join(1, 2);
     // the rules of Settlers III are others there, but nobody plays that
     let mut g = guest(&hub, 2, release("9.9.1", &["s3"]));
     run(&hub, &mut lobby, &mut [&mut g]);
     assert_eq!((&g.kicked, &g.other), (&None, &None));
-    assert_eq!(g.lobby.as_ref().map(|s| s.machines.len()), Some(2));
+    // (everybody hears how old the others' accounts are)
+    assert_eq!(g.lobby.as_ref().map(|s| s.machines.iter().map(|m| m.since).collect()), Some(vec![1_700_000_000, 1_800_000_000]));
     assert_eq!(g.host_release, Some(Release::own()));
 }
 

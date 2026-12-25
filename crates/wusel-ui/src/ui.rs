@@ -10,7 +10,7 @@ use crate::{
     geom::{DIRS, Dir, Rect},
     node::*,
     packed::Picture,
-    page::{Body, Page, Told},
+    page::{Body, EMPTY, Page, Told},
     scene::{self, Cover, Drawn, Point, Scene},
     paint::{Asks, Held, Here, Painted, Painter, Typed, token_reach},
     parts::{self, Part},
@@ -862,6 +862,7 @@ impl Ui {
 
     fn backdrop(&self, l: &Layer) -> Backdrop {
         match &l.source {
+            Source::Page(p) if &*p.kind == EMPTY => Backdrop::Live,
             Source::Page(p) => self.skin.backdrop(p),
             Source::Made(_) => self.skin.backdrop(&Page { kind: l.kind.clone(), ..Page::default() }),
         }
@@ -1092,6 +1093,7 @@ impl Ui {
         let (mut room, layer) = (self.room(), &self.layers[l]);
         room.h -= (self.m.area.h - self.area_of(l).h + layer.foot.1) / self.m.k;
         let mut node = match &layer.source {
+            Source::Page(p) if &*p.kind == EMPTY => space(),
             Source::Page(p) => {
                 // (on a phone without a controller their place would stay empty)
                 let bare = self.screen.touch && !self.buttons && !p.hints.is_empty();
@@ -3497,7 +3499,8 @@ impl Ui {
             for seat in 0..MAX_SEATS {
                 let s = &self.seats[seat];
                 let own = match s.mode {
-                    Mode::Mouse => self.pointers,
+                    // (a phone without a mouse: nobody has moved it yet)
+                    Mode::Mouse => self.pointers && !(self.screen.touch && s.pointer == (0.0, 0.0)),
                     Mode::Pad | Mode::Keys => self.pad_pointers,
                     Mode::Touch => false,
                 };

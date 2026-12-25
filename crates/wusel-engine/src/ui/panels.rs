@@ -83,11 +83,17 @@ pub(super) struct Snap {
     /// Selected units: positions, and the wounded ones.
     pub units_pos: Vec<(Id, wusel_game::grid::Pos)>,
     pub wounded: Vec<Id>,
+    /// Selected specialists, those of each line about what they do.
+    pub alike: Vec<Vec<Id>>,
     /// Tower menu: (control, kind 0 sword / 1 bow, index), wishes.
     pub tower_slots: Vec<(u16, u8, u8)>,
     pub tower_wish: [u8; 2],
     /// Selected wheeled vehicles (crush button).
     pub wheelers: Vec<Id>,
+    /// The ferry they would go aboard.
+    pub ferry: Option<Id>,
+    /// Where the arrow on the page of a single vehicle leads.
+    pub next_vehicle: Option<(Id, wusel_game::grid::Pos)>,
     /// The selection is a manakopter.
     pub kopter: bool,
     /// Workshop: vehicle under construction, order counts.
@@ -2333,6 +2339,7 @@ impl Ui {
                     (1191, 914), (1192, 916), (1193, 781), (1187, 917),
                 ] {
                     let t = self.text_id(text);
+                    self.fit_beside_picture(39, id, &t);
                     self.set_text(39, id, t);
                 }
                 let mask = crate::settings::get().msg_mask;
@@ -2341,6 +2348,20 @@ impl Ui {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Words in a line with a picture at its end get letters that end before it.
+    fn fit_beside_picture(&mut self, c: usize, id: u16, text: &str) {
+        let Some(cont) = self.container(c) else { return };
+        let Some(k) = cont.controls.iter().find(|k| k.id == id) else { return };
+        let beside = |p: &&Control| p.kind == 6 && p.height > 10 && p.x > k.x && p.y.abs_diff(k.y) < 10;
+        let Some(room) = cont.controls.iter().filter(beside).map(|p| p.x - k.x).min() else { return };
+        let (room, usual) = (f32::from(room) - 3.0, k.font);
+        // (the usual bold ones, a little smaller, and not bold)
+        let fits = [usual, 11, 9].into_iter().find(|&f| self.text.line_width(text, f) <= room).unwrap_or(9);
+        if let Some(k) = self.ctl(c, id) {
+            k.font = (fits != usual).then_some(fits);
         }
     }
 

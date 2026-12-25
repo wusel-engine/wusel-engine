@@ -72,7 +72,7 @@ use wusel_ai::s2::roads::RoadFinder;
 use wusel_ai::s2::walks::Walks;
 use wusel_ai::s2::worth::Worth;
 use wusel_ai::s2::{Known, View};
-use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, Thought, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, Temper, Thought, tribes_of};
 use wusel_match::{GameId, Match, Order};
 use wusel_s2::commands::Command;
 use wusel_s2::data::{BUILDINGS, BuildingType};
@@ -100,6 +100,16 @@ pub struct Pace {
     pub margin: u32,
     /// Has a building where soldiers are promoted, and sends them there.
     pub promotes: bool,
+}
+
+impl Pace {
+    pub fn with(self, temper: Temper) -> Pace {
+        if temper != Temper::Aggressive {
+            return self;
+        }
+        let attackers = (self.attackers + 1).min(5);
+        Pace { attack: (self.attack / 2).max(1), margin: self.margin * 3 / 4, attackers, ..self }
+    }
 }
 
 const HARD: Pace = Pace {
@@ -195,6 +205,10 @@ impl Aijh {
 impl Ai for Aijh {
     fn about(&self) -> &About {
         &self.about
+    }
+
+    fn has_tempers(&self) -> bool {
+        true
     }
 
     fn begin(&self, seat: Seat, m: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
@@ -303,7 +317,7 @@ impl Mind {
             seat,
             me: seat.player.saturating_sub(1),
             size,
-            pace: LEVELS[level].1,
+            pace: LEVELS[level].1.with(seat.temper),
             style,
             chance: Chance(seat.seed),
             counts: Counts::default(),
@@ -428,7 +442,7 @@ impl Mind {
         }
         self.handle_events(v);
         self.run_jobs(v);
-        if !self.steer.peace {
+        if !self.steer.peace && self.seat.temper != Temper::Peaceful {
             if self.is_time(v, self.pace.attack, 17) {
                 self.try_to_attack(v);
             }

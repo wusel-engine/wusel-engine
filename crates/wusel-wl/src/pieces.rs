@@ -5,20 +5,23 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt::Debug;
+use std::sync::Arc;
+use wusel_threads::pieces::Pieces as Shared;
 
 const PIECE: usize = 64;
 
 /// Pieces of 64 nodes; one that never had anything else than zeros is not there. Of those with
 /// zeros only none is stored, so that a loaded match has the same bytes as one that went on.
+/// Copies share the pieces that are the same.
 #[derive(Clone, Default)]
 pub struct Pieces<T> {
     len: usize,
-    all: Vec<Option<Box<[T; PIECE]>>>,
+    all: Shared<Option<Arc<[T; PIECE]>>, 64>,
 }
 
 impl<T: Copy + Default + PartialEq> Pieces<T> {
     pub fn new(len: usize) -> Self {
-        Self { len, all: vec![None; len.div_ceil(PIECE)] }
+        Self { len, all: Shared::of(None, len.div_ceil(PIECE)) }
     }
 
     /// What was a plain list.
@@ -41,7 +44,7 @@ impl<T: Copy + Default + PartialEq> Pieces<T> {
 
     pub fn at(&mut self, i: usize) -> &mut T {
         assert!(i < self.len);
-        &mut self.all[i / PIECE].get_or_insert_with(|| Box::new([T::default(); PIECE]))[i % PIECE]
+        &mut Arc::make_mut(self.all[i / PIECE].get_or_insert_with(|| Arc::new([T::default(); PIECE])))[i % PIECE]
     }
 
     /// Where something else than a zero can be, in order.
@@ -81,7 +84,8 @@ impl<'de, T: Copy + Default + PartialEq + Deserialize<'de>> Deserialize<'de> for
         // (in a damaged file there can be anything)
         for (n, values) in numbers.into_iter().zip(values.chunks(PIECE)) {
             if let Some(piece) = out.all.get_mut(n as usize) {
-                piece.get_or_insert_with(|| Box::new([T::default(); PIECE]))[..values.len()].copy_from_slice(values);
+                let piece = piece.get_or_insert_with(|| Arc::new([T::default(); PIECE]));
+                Arc::make_mut(piece)[..values.len()].copy_from_slice(values);
             }
         }
         Ok(out)

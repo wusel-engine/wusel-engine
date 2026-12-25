@@ -4,15 +4,12 @@
 
 use crate::landscape;
 use crate::scene::Scene;
-use crate::spmenu::GameResult;
+use crate::launch::GameResult;
 use wusel_game::entity::Kind;
 use wusel_game::grid::Pos;
 use wusel_game::script::ScriptOutput;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
-/// Seconds the win/loss banner shows before the result screen.
-const END_DELAY: Duration = Duration::from_secs(8);
+use std::time::Instant;
 
 /// What is being played.
 #[derive(Clone, Debug, Default)]
@@ -26,7 +23,6 @@ pub struct GameInfo {
 
 pub struct End {
     pub won: bool,
-    pub at: Instant,
     /// The script's win/lose text name.
     pub message: Option<String>,
 }
@@ -35,8 +31,10 @@ pub struct End {
 pub struct Flow {
     pub info: GameInfo,
     pub ended: Option<End>,
-    /// `Tutorial.Exit()` or the banner was clicked.
+    /// `Tutorial.Exit()`, the banner was clicked, or whoever was asked wants to go.
     pub exit: bool,
+    /// They have been told how it ended (`home::after`): no page has to say it again.
+    pub told: bool,
     /// The player has lost and knows it, but others at this screen play on.
     out: bool,
     /// Tick of the next autosave.
@@ -103,9 +101,9 @@ impl Scene {
                 texts(&self.ui, &format!("GUI_S4S_TTEXP{n}_TT")),
             ));
         } else if let Some(p) = map {
-            if let Ok(m) = wusel_game::randmap::open_map(p) {
+            if let Ok(m) = wusel_match::setup::random::settlers_iv(p) {
                 let german = crate::settings::language() == wusel_formats::text::Language::GERMAN;
-                let (t, goal) = crate::spmenu::map_description(&m, self.ui.texts_ref(), german);
+                let (t, goal) = crate::launch::map_description(&m, self.ui.texts_ref(), german);
                 info.title = if t.is_empty() {
                     p.file_stem()
                         .map(|s| s.to_string_lossy().into_owned())
@@ -363,7 +361,6 @@ impl Scene {
         }
         self.flow.ended = Some(End {
             won,
-            at: Instant::now(),
             message,
         });
     }
@@ -402,14 +399,9 @@ impl Scene {
         }
     }
 
-    /// The game is over and the result screen should come up.
+    /// The game is over, and the people want to go. Nobody is sent away by the end alone.
     pub fn finished(&self) -> bool {
         self.flow.exit
-            || self
-                .flow
-                .ended
-                .as_ref()
-                .is_some_and(|e| e.at.elapsed() >= END_DELAY)
     }
 
     /// Result for the end-of-game screen (`None` = no result, e.g. a
@@ -421,22 +413,19 @@ impl Scene {
             .as_ref()
             .map_or((false, None), |e| (e.won, e.message.clone()));
         let title = self.flow.info.title.clone();
-        let decided = self.flow.ended.is_some().then_some(won);
-        // a lesson ends without numbers
-        let table = self.flow.info.tutorial.is_none().then(|| self.end_table(decided, &title));
         GameResult {
             won,
             campaign: self.flow.info.campaign,
             tutorial: self.flow.info.tutorial.is_some(),
             title,
-            table,
             message,
         }
     }
 
     /// Autosave is due (single-player games, every N game minutes).
     pub fn autosave_due(&mut self) -> bool {
-        if self.session.is_multiplayer() || self.flow.ended.is_some() {
+        // (whoever has won may play on)
+        if self.session.is_multiplayer() || self.flow.ended.as_ref().is_some_and(|e| !e.won) {
             return false;
         }
         let m = crate::settings::get().autosave_minutes;

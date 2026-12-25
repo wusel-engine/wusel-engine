@@ -106,6 +106,7 @@ fn handshake_data_and_discovery() {
         players: 1,
         max_players: 4,
     }));
+    host.allows_cheats(true);
     // the browser finds the game (with its game port)
     let mut browser = LanBrowser::new().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -121,6 +122,7 @@ fn handshake_data_and_discovery() {
     assert_eq!(found.addr.port(), port);
     assert_eq!((found.apart(), found.release.clone()), (None, Release::own()));
     assert_eq!(found.advert.max_players, 4);
+    assert!(found.cheats && !found.replay);
 
     // a foreign wire version is refused with a reason
     let raw = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

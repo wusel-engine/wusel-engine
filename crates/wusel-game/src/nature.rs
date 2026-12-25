@@ -527,6 +527,18 @@ impl Game {
         true
     }
 
+    /// Somebody leaves his work at `p` for good. A tree that was struck already has no wood any
+    /// more: nobody comes back for it, and it shuts its field for ever. With
+    /// `Tweaks::small_repairs` it stands again as before.
+    pub(crate) fn leave_object(&mut self, p: Pos) {
+        let i = self.world.idx(p);
+        if self.tweaks.small_repairs && is_tree(self.world.deco[i]) && (4..9).contains(&self.world.deco_stage[i]) {
+            self.world.deco_stage[i] = 3;
+            self.world.resource[i] = RES_WOOD | 1;
+            self.world.deco_version += 1;
+        }
+    }
+
     /// RESOURCE_GATHERING: take one unit from the object at `p`.
     pub fn gather_from(&mut self, p: Pos) -> bool {
         if !self.world.inside(p) {

@@ -5,7 +5,7 @@
 //! in code but the DAT has no control for (ammunition, states) are
 //! owner-drawn lines (`Extra`).
 
-use super::{Extra, Ui, UiEvent, labels_below};
+use super::{Extra, Local, Ui, UiEvent, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
@@ -21,6 +21,21 @@ fn spec_of(name: &str) -> Option<&'static [u16]> {
         "GUI_JOB_THIEF_TT" => &[48],
         _ => return None,
     })
+}
+
+/// The lines about what specialists do: so high, so wide, and so many have room.
+const LINE: f32 = 15.0;
+const WIDE: f32 = 176.0;
+const LINES: usize = 9;
+
+/// Those with the same words are one line, sorted by trade, then by words: the lines keep their
+/// places whatever order the people were chosen in.
+fn alike(all: Vec<(u16, String, Id)>) -> Vec<(String, Vec<Id>)> {
+    let mut lines: std::collections::BTreeMap<(u16, String), Vec<Id>> = Default::default();
+    for (stype, text, id) in all {
+        lines.entry((stype, text)).or_default().push(id);
+    }
+    lines.into_iter().map(|((_, text), ids)| (text, ids)).collect()
 }
 
 /// Passenger category of a settler type in the ferry panel (42).
@@ -42,6 +57,52 @@ fn cargo_of(stype: u16) -> &'static str {
 
 /// Shaman casts offered in the magic side bar: (Dark spell, caption).
 const SHAMAN_CASTS: [(u8, &str); 3] = [(0, "ui-cast-enslave"), (2, "ui-cast-rot"), (7, "ui-cast-teleport")];
+
+/// The three pictures of the general page of vehicles, from the top.
+const GENERAL: [u8; 3] = [vt::WARMACHINE, vt::WARSHIP, vt::FERRY];
+
+/// The interface's own big picture of a cart, for each people.
+const CARTS: [(u8, u16); 4] = [(0, 616), (1, 972), (2, 985), (4, 1008)];
+
+/// The button "Foundation cart", crossed out, and pressed.
+const NO_FOUNDATION: (u16, u16) = (274, 275);
+
+/// Beside a picture of the general page, from the page's left edge and the picture's top:
+/// health; ammunition, the number of shots, whether they fetch ammunition.
+const HEALTH: [f32; 4] = [172.0, 4.0, 6.0, 41.0];
+const AMMUNITION: [[f32; 4]; 3] = [[9.0, 4.0, 32.0, 32.0], [7.0, 36.0, 36.0, 18.0], [15.0, 56.0, 20.0, 20.0]];
+/// Health left of the picture on the page of a single vehicle, from the page's corner.
+const HEALTH_OF_ONE: [f32; 4] = [17.0, 50.0, 6.0, 41.0];
+
+/// The selected of one kind of vehicle.
+#[derive(Default)]
+struct Chosen {
+    ids: Vec<Id>,
+    hp: i64,
+    max: i64,
+    shots: u32,
+    /// Those that fetch ammunition themselves.
+    fetching: usize,
+}
+
+impl Chosen {
+    fn add(&mut self, g: &Game, id: Id) {
+        let (Some(e), Some(v)) = (g.entities.get(id), g.entities.vehicle(id)) else { return };
+        self.ids.push(id);
+        self.hp += i64::from(e.health.max(0));
+        self.max += i64::from(g.vehicle_max_hp(e.tribe, v.vtype).max(1));
+        if is_armed(v.vtype) {
+            self.shots += g.shots_left(id);
+            self.fetching += usize::from(v.auto_ammo);
+        }
+    }
+
+    /// Their health as the soldiers' page shows it.
+    fn health(&self, [x, y]: [f32; 2], at: [f32; 4]) -> Extra {
+        let percent = (self.hp * 100 / self.max.max(1)) as i32;
+        Extra { bar: Some(percent), tip: tr!("ui-health", percent = percent), ..Extra::label([x + at[0], y + at[1], at[2], at[3]], "") }
+    }
+}
 
 /// Which selection panel the selected entities need.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,17 +141,12 @@ impl Ui {
             Sel::Soldiers => 45,
             Sel::Specialists => 44,
             Sel::Kopter => 40,
-            Sel::Vehicles => {
-                if self.veh_view == 1 && self.units.len() == 1 {
-                    match g.entities.vehicle(self.units[0]).map(|v| v.vtype) {
-                        Some(vt::FERRY) => 42,
-                        Some(vt::TRANSPORT | vt::CART) => 41,
-                        _ => 40,
-                    }
-                } else {
-                    40
-                }
-            }
+            // one ferry, cart or trade ship has a page of its own
+            Sel::Vehicles => match self.only_vehicle(g).filter(|_| !self.general_page) {
+                Some(vt::FERRY) => 42,
+                Some(vt::TRANSPORT | vt::CART) => 41,
+                _ => 40,
+            },
         }
     }
 
@@ -158,7 +214,7 @@ impl Ui {
             if hp < max / 2 {
                 self.snap.wounded.push(id);
             }
-            lines.push(self.specialist_state(g, id, s.stype, s.carrying));
+            lines.push((s.stype, self.specialist_state(g, id, s.stype, s.carrying), id));
         }
         let title = format!(
             "{} ({})",
@@ -186,19 +242,33 @@ impl Ui {
                 self.set_disabled(c, k.id, self.snap.wounded.is_empty());
             }
         }
-        // states of the selected specialists between the separators
+        // what the selected ones do, between the separators: a line for all who do the same, and a
+        // click takes only them
+        let mut alike = alike(lines);
         let (x0, y0) = (cont.x as f32 + 16.0, cont.y as f32 + 192.0);
-        for (i, t) in lines.iter().take(9).enumerate() {
-            self.extras.push(Extra::label(
-                [x0, y0 + i as f32 * 15.0, 176.0, 15.0],
-                t.clone(),
-            ));
+        let line = |i: usize| [x0 - 3.0, y0 + i as f32 * LINE, WIDE + 6.0, LINE];
+        let all = alike.len();
+        if all > LINES {
+            let more = format!("… +{}", all - LINES + 1);
+            self.extras.push(Extra::label(line(LINES - 1), more));
+            alike.truncate(LINES - 1);
         }
-        if lines.len() > 9 {
-            self.extras.push(Extra::label(
-                [x0, y0 + 9.0 * 15.0, 176.0, 15.0],
-                format!("… +{}", lines.len() - 9),
-            ));
+        for (i, (text, ids)) in alike.iter().enumerate() {
+            let number = if ids.len() > 1 { format!(" ×{}", ids.len()) } else { String::new() };
+            let room = WIDE - self.text.line_width(&number, 9);
+            let text = self.shortened(text, 9, room) + &number;
+            self.extras.push(match all {
+                1 => Extra::label(line(i), text),
+                _ => Extra { clear: true, font: 9, ..Extra::local(line(i), text, Local::Take(i as u8)) },
+            });
+        }
+        self.snap.alike = alike.into_iter().map(|a| a.1).collect();
+    }
+
+    /// Only those of this line stay chosen.
+    pub(super) fn take_line(&mut self, line: u8) {
+        if let Some(ids) = self.snap.alike.get(usize::from(line)) {
+            self.units = ids.clone();
         }
     }
 
@@ -252,166 +322,129 @@ impl Ui {
 
     // ---- vehicles (40) ----
 
+    /// What is chosen if it is a single vehicle.
+    fn only_vehicle(&self, g: &Game) -> Option<u8> {
+        let [id] = self.units[..] else { return None };
+        g.entities.vehicle(id).map(|v| v.vtype)
+    }
+
+    /// The general page. The original always calls it "Vehicles" and shows its three
+    /// pictures with their numbers, 0 too; carts and trade ships are not among them. The
+    /// option `vehicle_details` adds how many there are, those two, health and ammunition.
     fn fill_vehicles(&mut self, g: &Game, cont: &Container) {
         let c = 40;
-        let mut counts = [0u32; vt::COUNT];
-        let (mut hp, mut max) = (0i64, 0i64);
-        let mut armed: Vec<Id> = Vec::new();
-        let mut shots = 0u32;
-        let mut auto_on = 0usize;
+        let details = crate::options::on("vehicle_details");
+        let mut all: [Chosen; vt::COUNT] = Default::default();
         let mut tribe = 0u8;
         for &id in &self.units {
-            let Some(e) = g.entities.get(id) else {
-                continue;
-            };
+            let Some(e) = g.entities.get(id) else { continue };
             let Kind::Vehicle(v) = &e.kind else { continue };
             tribe = e.tribe;
-            counts[v.vtype as usize % vt::COUNT] += 1;
-            hp += e.health.max(0) as i64;
-            max += g.vehicle_max_hp(e.tribe, v.vtype).max(1) as i64;
-            if is_armed(v.vtype) {
-                armed.push(id);
-                shots += g.shots_left(id);
-                if v.auto_ammo {
-                    auto_on += 1;
-                }
-            }
+            all[usize::from(v.vtype) % vt::COUNT].add(g, id);
         }
-        let only_machines = counts[vt::WARMACHINE as usize] as usize == self.units.len();
-        let title = if only_machines {
-            self.text_or("GUI_ACP_CTX_INSTRUMENTS", "Instruments of War")
-        } else {
-            self.text_or("GUI_ACP_CTX_VEHICLES", "Vehicles")
-        };
-        self.title(c, cont, format!("{title} ({})", self.units.len()));
-        // three picture rows (war machine, warship, ferry in the file);
-        // other types take a free row with their game sprite
-        let mut pics: Vec<Control> = cont
-            .controls
-            .iter()
-            .filter(|k| k.kind == 6 && k.width == 120 && k.height == 82)
-            .cloned()
-            .collect();
+        let mut title = self.text_or("GUI_ACP_CTX_VEHICLES", "Vehicles");
+        if details {
+            title = format!("{title} ({})", self.units.len());
+        }
+        self.title(c, cont, title);
+        let mut pics: Vec<&Control> = cont.controls.iter().filter(|k| k.kind == 6 && k.width == 120 && k.height == 82).collect();
         pics.sort_by_key(|k| k.y);
-        let mut counts_l: Vec<Control> = cont
-            .controls
-            .iter()
-            .filter(|k| k.kind == 4 && k.x > 150 && k.y > 40)
-            .cloned()
-            .collect();
-        counts_l.sort_by_key(|k| k.y);
-        let native = [vt::WARMACHINE, vt::WARSHIP, vt::FERRY];
-        let mut rows: [Option<u8>; 3] = [None; 3];
-        for t in [
-            vt::WARMACHINE,
-            vt::WARSHIP,
-            vt::FERRY,
-            vt::CART,
-            vt::TRANSPORT,
-        ] {
-            if counts[t as usize] == 0 {
-                continue;
-            }
-            let pref = native.iter().position(|&n| n == t).unwrap_or(match t {
-                vt::CART => 0,
-                _ => 2,
-            });
-            let slot = if rows[pref].is_none() {
-                Some(pref)
-            } else {
-                rows.iter().position(|r| r.is_none())
-            };
-            if let Some(s) = slot {
-                rows[s] = Some(t);
+        let mut counts: Vec<&Control> = cont.controls.iter().filter(|k| k.kind == 4 && k.x > 150 && k.y > 40).collect();
+        counts.sort_by_key(|k| k.y);
+        let mut rows = GENERAL;
+        if details {
+            for t in [vt::CART, vt::TRANSPORT] {
+                let free = rows.iter().position(|&r| all[usize::from(r)].ids.is_empty());
+                if let (Some(i), false) = (free, all[usize::from(t)].ids.is_empty()) {
+                    rows[i] = t;
+                }
             }
         }
         let owner = self.player.saturating_sub(1);
-        for (i, k) in pics.iter().enumerate().take(3) {
-            let row = rows[i];
+        for (i, k) in pics.iter().enumerate().take(rows.len()) {
+            let these = &all[usize::from(rows[i])];
             if let Some(s) = self.ctl(c, k.id) {
-                s.hidden = row.is_none();
-                s.vehicle = row.filter(|&t| t != native[i]).map(|t| (tribe, t, owner));
+                s.hidden = false;
+                s.vehicle = (rows[i] != GENERAL[i]).then_some((tribe, rows[i], owner));
             }
-            if let Some(l) = counts_l.get(i) {
-                let n = row.map_or(0, |t| counts[t as usize]);
-                self.set_text(c, l.id, if n > 0 { n.to_string() } else { String::new() });
+            if let Some(l) = counts.get(i) {
+                self.set_text(c, l.id, these.ids.len().to_string());
             }
-        }
-        // info lines in the first free row (from the bottom)
-        let free = (0..3).rev().find(|&i| rows[i].is_none());
-        if let (Some(i), Some(k)) = (free, free.and_then(|i| pics.get(i))) {
-            let _ = i;
-            let (x, mut y) = (cont.x as f32 + 16.0, cont.y as f32 + k.y as f32);
-            let w = 176.0;
-            let health = if max > 0 { hp * 100 / max } else { 0 };
-            self.extras
-                .push(Extra::label([x, y, w, 16.0], tr!("ui-health", percent = health)));
-            y += 17.0;
-            if !armed.is_empty() {
-                let viking = wusel_game::vehicle::shoots_with_mana(tribe);
-                let ammo = if viking {
-                    tr!("ui-shots-mana", count = shots)
-                } else {
-                    tr!("ui-ammo", count = shots)
-                };
-                self.extras.push(Extra::label([x, y, w, 16.0], ammo));
-                y += 18.0;
-                if !viking {
-                    let on = auto_on * 2 >= armed.len();
-                    let caption = self.text_or("GUI_CAPTION_AMMO_PICKUP", "Collect Ammunition");
-                    let act = armed
-                        .iter()
-                        .map(|&id| Command::SetVehicleAutoAmmo { id, on: !on })
-                        .collect();
-                    let mut b = Extra::button(
-                        [x, y, w, 20.0],
-                        tr!(if on { "ui-ammo-pickup-on" } else { "ui-ammo-pickup-off" }, caption = &caption),
-                        act,
-                    );
-                    b.on = on;
-                    self.extras.push(b);
-                    y += 22.0;
-                    let act = armed
-                        .iter()
-                        .map(|&id| Command::RequestAmmo { id })
-                        .collect();
-                    self.extras
-                        .push(Extra::button([x, y, w, 20.0], tr!("ui-request-ammo"), act));
+            if details && !these.ids.is_empty() {
+                let (x, y) = (f32::from(cont.x), f32::from(cont.y) + f32::from(k.y));
+                self.extras.push(these.health([x, y], HEALTH));
+                if is_armed(rows[i]) {
+                    self.ammunition(these, tribe, [x, y]);
                 }
             }
         }
-        self.snap.wheelers = self
-            .units
-            .iter()
-            .copied()
-            .filter(|&id| g.entities.vehicle(id).is_some_and(|v| is_wheeler(v.vtype)))
-            .collect();
-        let wheelers = !self.snap.wheelers.is_empty();
-        let boats = self.units.iter().any(|&id| {
-            g.entities
-                .vehicle(id)
-                .is_some_and(|v| matches!(v.vtype, vt::FERRY | vt::TRANSPORT))
-        });
-        let single_load = self.units.len() == 1
-            && g.entities
-                .vehicle(self.units[0])
-                .is_some_and(|v| matches!(v.vtype, vt::FERRY | vt::TRANSPORT | vt::CART));
+        let some = |t: u8| !all[usize::from(t)].ids.is_empty();
+        // (the original has these buttons for machines only)
+        let wheels = |t: &u8| *t == vt::WARMACHINE || details && is_wheeler(*t);
+        self.snap.wheelers = (0..vt::COUNT as u8).filter(wheels).flat_map(|t| all[usize::from(t)].ids.clone()).collect();
+        self.snap.ferry = self.nearest_ferry(g);
         for k in &cont.controls {
             match self.tname(k.tooltip) {
-                "GUI_CT_DISLNK_TT" => self.set_disabled(c, k.id, !wheelers),
-                "GUI_CT_UNLOAD_TT" => self.set_disabled(c, k.id, !boats),
-                "GUI_CT_LOAD_TT" => self.set_disabled(c, k.id, !single_load),
-                // escorting is not simulated
-                "GUI_CT_ESCORT_TT" => self.set_disabled(c, k.id, true),
+                // only for a single one: nobody sends all of them to the scrap by mistake
+                "GUI_CT_DISLNK_TT" => self.set_hidden(c, k.id, self.snap.wheelers.len() != 1),
+                "GUI_CT_UNLOAD_TT" => self.set_disabled(c, k.id, !some(vt::FERRY)),
+                "GUI_CT_LOAD_TT" => self.set_disabled(c, k.id, self.snap.wheelers.is_empty()),
+                // nobody is escorted in the original either: its button is lit and does nothing
+                "GUI_CT_ESCORT_TT" => self.set_disabled(c, k.id, details || !some(vt::WARSHIP)),
                 "GUI_CT_SBGROUP_TT" => self.set_pressed(c, k.id, self.is_open(55)),
                 _ => {}
             }
         }
     }
 
+    /// Beside the picture of what shoots: its ammunition (a click has more brought), the
+    /// shots left and whether it fetches ammunition itself. The Vikings' take mana.
+    fn ammunition(&mut self, these: &Chosen, tribe: u8, [x, y]: [f32; 2]) {
+        let [ammo, number, tick] = AMMUNITION.map(|r| [x + r[0], y + r[1], r[2], r[3]]);
+        let count = |tip: String| Extra { center: true, font: 3, tip, ..Extra::label(number, these.shots.to_string()) };
+        if wusel_game::vehicle::shoots_with_mana(tribe) {
+            let mana = tr!("ui-shots-mana", count = these.shots);
+            self.extras.push(Extra { image: Some(super::dark::MANA_ICON), tip: mana.clone(), ..Extra::label(ammo, "") });
+            self.extras.push(count(mana));
+            return;
+        }
+        let bring = these.ids.iter().map(|&id| Command::RequestAmmo { id }).collect();
+        let image = Game::ammo_good(tribe).and_then(|good| self.good_icon.get(&good).copied());
+        self.extras.push(Extra { image, tip: tr!("ui-request-ammo"), ..Extra::button(ammo, "", bring) });
+        self.extras.push(count(tr!("ui-ammo", count = these.shots)));
+        let on = these.fetching * 2 >= these.ids.len();
+        let caption = self.text_or("GUI_CAPTION_AMMO_PICKUP", "Collect Ammunition");
+        let turn = these.ids.iter().map(|&id| Command::SetVehicleAutoAmmo { id, on: !on }).collect();
+        self.extras.push(Extra {
+            image: Some(if on { super::wares::TICKED } else { super::wares::EMPTY }),
+            tip: tr!(if on { "ui-ammo-pickup-on" } else { "ui-ammo-pickup-off" }, caption = &caption),
+            ..Extra::button(tick, "", turn)
+        });
+    }
+
+    /// The own ferry nearest to the first of the selected.
+    fn nearest_ferry(&self, g: &Game) -> Option<Id> {
+        let at = g.entities.get(*self.units.first()?)?.pos;
+        let ferries = g.veh.ids.keys().filter_map(|&id| {
+            let e = g.entities.get(id).filter(|e| e.alive && g.takes_aboard(id, self.player))?;
+            let ready = matches!(&e.kind, Kind::Vehicle(v) if v.vtype == vt::FERRY && v.ready());
+            ready.then(|| (e.pos.dist(at), id))
+        });
+        ferries.min().map(|f| f.1)
+    }
+
+    /// The next of the player's own of the same kind, or the first again.
+    fn next_vehicle(&self, g: &Game, id: Id, vtype: u8) -> Option<(Id, wusel_game::grid::Pos)> {
+        let same = |id: &Id| crate::mil_view::selectable_vehicle(g, self.player, *id) && g.entities.vehicle(*id).is_some_and(|v| v.vtype == vtype);
+        let mut ids: Vec<Id> = g.veh.ids.keys().copied().filter(same).collect();
+        ids.sort_unstable();
+        let next = ids.iter().find(|&&i| i > id).or(ids.first()).copied()?;
+        g.entities.get(next).map(|e| (next, e.pos))
+    }
+
     pub(super) fn vehicles_action(&mut self, k: &Control) -> Option<UiEvent> {
         let g_kopter = self.snap.kopter;
-        let ids = self.units.clone();
+        let (player, ids) = (self.player, self.units.clone());
         match self.tname(k.tooltip) {
             "GUI_CT_UNLOAD_TT" if g_kopter => {
                 for kopter in ids {
@@ -423,13 +456,20 @@ impl Ui {
                     self.commands.push(Command::UnloadFerry { id });
                 }
             }
-            "GUI_CT_LOAD_TT" => self.veh_view = 1,
+            // aboard the nearest ferry (a right click on a ferry says which one)
+            "GUI_CT_LOAD_TT" => {
+                let ids = self.snap.wheelers.clone();
+                self.commands.extend(self.snap.ferry.map(|ferry| Command::BoardFerry { player, ferry, ids }));
+            }
+            "GUI_CT_ESCORT_TT" => {}
             "GUI_CT_DISLNK_TT" | "GUI_CT_DSTROY_TT" => {
                 for id in self.snap.wheelers.clone() {
                     self.commands.push(Command::DestroyVehicle { id });
                 }
             }
-            "GUI_CT_GOTOVECT_TT" => self.veh_view = 0,
+            // from the ferry's page to the general one
+            "GUI_CT_GOTOVECT_TT" => self.general_page = true,
+            "GUI_CT_NEXT_TT" => return self.snap.next_vehicle.map(|(id, at)| UiEvent::Unit(id, at)),
             "GUI_VEHICLE_FOUNDATION_TT" => {
                 for id in ids {
                     self.commands.push(Command::MorphFoundationCart { id });
@@ -444,6 +484,15 @@ impl Ui {
             _ => return None,
         }
         Some(UiEvent::Clicked)
+    }
+
+    /// Health beside the picture of a page for a single vehicle.
+    fn health_of_one(&mut self, g: &Game, cont: &Container, id: Id) {
+        if crate::options::on("vehicle_details") {
+            let mut one = Chosen::default();
+            one.add(g, id);
+            self.extras.push(one.health([f32::from(cont.x), f32::from(cont.y)], HEALTH_OF_ONE));
+        }
     }
 
     // ---- ferry cargo (42) ----
@@ -469,12 +518,10 @@ impl Ui {
                 _ => {}
             }
         }
-        let load = g.ferry_load(id);
-        let title = format!(
-            "{} ({load}/{})",
-            self.text_or("GUI_CAPTION_SHIP_FERRY", "Ferry"),
-            g.numbers().ferry_load
-        );
+        let mut title = self.text_or("GUI_CAPTION_SHIP_FERRY", "Ferry");
+        if crate::options::on("vehicle_details") {
+            title = format!("{title} ({}/{})", g.ferry_load(id), g.numbers().ferry_load);
+        }
         self.title(c, cont, title);
         let mut vlabels: Vec<Control> = cont
             .controls
@@ -490,10 +537,6 @@ impl Ui {
                 if let Some(l) = labels_below(cont, k).first() {
                     self.set_text(c, l.id, v.to_string());
                 }
-            } else if n == "GUI_CT_NEXT_TT" {
-                self.set_hidden(c, k.id, true);
-            } else if n == "GUI_CT_UNLOAD_TT" {
-                self.set_disabled(c, k.id, load == 0);
             }
         }
         // vehicle counts: left label = catapult (left picture), right = cart
@@ -503,6 +546,8 @@ impl Ui {
         if let Some(l) = vlabels.get(1) {
             self.set_text(c, l.id, carts.to_string());
         }
+        self.snap.next_vehicle = self.next_vehicle(g, id, vt::FERRY);
+        self.health_of_one(g, cont, id);
     }
 
     // ---- cart / trade ship load (41) ----
@@ -516,9 +561,10 @@ impl Ui {
         let Some(v) = g.entities.vehicle(id) else {
             return;
         };
+        let cart = v.vtype == vt::CART;
         let title = if v.foundation {
-            tr!("ui-foundation-cart")
-        } else if v.vtype == vt::CART {
+            self.text_or("GUI_ACP_CTX_FOUNDCART", "Foundation Cart")
+        } else if cart {
             self.text_or("GUI_SV_CART_TT", "Cart")
         } else {
             self.text_or("GUI_CAPTION_SHIP_TRADE", "Trade Ship")
@@ -531,20 +577,24 @@ impl Ui {
             .cloned()
             .collect();
         slots.sort_by_key(|k| (k.y, k.x));
-        // a foundation cart shows its cargo
-        let load = if v.foundation { &v.cargo } else { &v.goods };
-        let goods: Vec<(u8, u8)> = load.iter().copied().filter(|g| g.1 > 0).collect();
+        // a foundation cart shows what it has of what it needs
+        let goods: Vec<(u8, String)> = if v.foundation {
+            let there = |good: u8| v.cargo.iter().filter(|c| c.0 == good).map(|c| u32::from(c.1)).sum::<u32>();
+            g.numbers().founding_goods().iter().filter(|n| n.1 > 0).map(|&(good, n)| (good, format!("{}/{n}", there(good)))).collect()
+        } else {
+            v.goods.iter().filter(|g| g.1 > 0).map(|&(good, n)| (good, n.to_string())).collect()
+        };
         for (i, k) in slots.iter().enumerate() {
             let labels = labels_below(cont, k);
             match goods.get(i) {
-                Some(&(good, n)) => {
+                Some((good, n)) => {
                     let img = self
                         .good_icon
-                        .get(&good)
+                        .get(good)
                         .copied()
-                        .or_else(|| self.good_button.get(&good).map(|p| p.0))
+                        .or_else(|| self.good_button.get(good).map(|p| p.0))
                         .unwrap_or(k.image);
-                    let tip = self.good_name(good);
+                    let tip = self.good_name(*good);
                     if let Some(s) = self.ctl(c, k.id) {
                         s.hidden = false;
                         s.image = Some((img, 0));
@@ -552,7 +602,7 @@ impl Ui {
                     }
                     for l in &labels {
                         self.set_hidden(c, l.id, false);
-                        self.set_text(c, l.id, n.to_string());
+                        self.set_text(c, l.id, n.clone());
                     }
                 }
                 None => {
@@ -563,64 +613,43 @@ impl Ui {
                 }
             }
         }
+        let aboard = v.passengers.iter().filter(|&&(p, uid)| g.entities.get(p).is_some_and(|e| e.alive && e.uid == uid)).count();
         for k in &cont.controls {
             let n = self.tname(k.tooltip).to_string();
-            if k.kind == 6 && k.width == 120 && k.height == 82 && v.vtype == vt::CART {
-                let owner = e.owner.saturating_sub(1);
+            if k.kind == 6 && k.width == 120 && k.height == 82 {
+                let drawn = CARTS.iter().find(|p| p.0 == self.tribe && self.guise.is_none()).map(|p| p.1);
+                let seen = (e.tribe, v.vtype, e.owner.saturating_sub(1));
                 if let Some(s) = self.ctl(c, k.id) {
-                    s.vehicle = Some((e.tribe, v.vtype, owner));
+                    s.image = drawn.filter(|_| cart).map(|image| (image, 0));
+                    s.vehicle = (cart && drawn.is_none()).then_some(seen);
                 }
             } else if n == "GUI_VEHICLE_FOUNDATION_TT" {
-                // morph into a foundation cart: disabled look unless
-                // possible; a click with goods missing gets the warning
-                let possible = !matches!(g.foundation_morph_check(id), Err(None));
-                self.set_hidden(c, k.id, v.vtype != vt::CART);
-                self.set_disabled(c, k.id, !possible);
+                // morph into a foundation cart: crossed out on foreign land and while goods
+                // are missing; a click then says which
+                let possible = g.foundation_morph_check(id).is_ok();
+                if let Some(s) = self.ctl(c, k.id) {
+                    s.hidden = !cart;
+                    s.image = (!possible).then_some(NO_FOUNDATION);
+                }
             } else if n == "GUI_VEHICLE_NEWSETTLEMENT_TT" {
                 // shown while the land test succeeds
-                let ok = v.foundation && g.can_found(id);
-                self.set_hidden(c, k.id, !v.foundation);
-                self.set_disabled(c, k.id, !ok);
+                self.set_hidden(c, k.id, !(v.foundation && g.can_found(id)));
             } else if n == "GUI_JOB_PION_TT" {
-                let aboard = v
-                    .passengers
-                    .iter()
-                    .filter(|&&(p, uid)| g.entities.get(p).is_some_and(|e| e.alive && e.uid == uid))
-                    .count();
-                self.set_hidden(c, k.id, !v.foundation);
+                // (the original has the settler on the page of every cart)
+                self.set_hidden(c, k.id, !cart);
                 for l in labels_below(cont, k) {
-                    self.set_hidden(c, l.id, !v.foundation);
-                    let total = g.founding_people();
-                    self.set_text(c, l.id, format!("{aboard}/{total}"));
+                    self.set_hidden(c, l.id, !cart);
+                    self.set_text(c, l.id, if v.foundation { format!("{aboard}/{}", g.founding_people()) } else { aboard.to_string() });
                 }
-            } else if n == "GUI_CT_NEXT_TT" || (n == "GUI_CT_UNLOAD_TT" && v.vtype == vt::CART) {
+            } else if n == "GUI_CT_UNLOAD_TT" {
                 self.set_hidden(c, k.id, true);
             } else if n == "GUI_CT_DSTROY_TT" {
-                self.set_hidden(c, k.id, v.vtype != vt::CART);
+                self.set_hidden(c, k.id, !cart);
             }
         }
-        if let Some(l) = cont
-            .controls
-            .iter()
-            .find(|l| l.kind == 4 && l.y > 350)
-            .filter(|_| !v.foundation)
-        {
-            let n: u32 = goods.iter().map(|g| g.1 as u32).sum();
-            self.set_text(c, l.id, n.to_string());
-        }
-        self.snap.wheelers = if v.vtype == vt::CART {
-            vec![id]
-        } else {
-            Vec::new()
-        };
-        // a foundation cart's settler count sits where Back usually is
-        let back = if v.foundation {
-            [cont.x as f32 + 125.0, cont.y as f32 + 100.0, 60.0, 24.0]
-        } else {
-            [cont.x as f32 + 60.0, cont.y as f32 + 346.0, 60.0, 24.0]
-        };
-        self.extras
-            .push(Extra::local(back, tr!("ui-back"), super::Local::VehView(0)));
+        self.snap.wheelers = if cart { vec![id] } else { Vec::new() };
+        self.snap.next_vehicle = self.next_vehicle(g, id, v.vtype);
+        self.health_of_one(g, cont, id);
     }
 
     // ---- manakopter (40) ----
@@ -641,10 +670,9 @@ impl Ui {
             } else if n == "GUI_CT_UNLOAD_TT" {
                 let landed = g.dark.kopters.get(&id).is_some_and(|k| k.landed);
                 self.set_disabled(c, k.id, !landed);
-            } else if matches!(
-                n.as_str(),
-                "GUI_CT_LOAD_TT" | "GUI_CT_ESCORT_TT" | "GUI_CT_DISLNK_TT"
-            ) {
+            } else if n == "GUI_CT_DISLNK_TT" {
+                self.set_hidden(c, k.id, true);
+            } else if matches!(n.as_str(), "GUI_CT_LOAD_TT" | "GUI_CT_ESCORT_TT") {
                 self.set_disabled(c, k.id, true);
             }
         }
@@ -732,5 +760,60 @@ impl Ui {
             self.extras.push(b);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the option adds to the pages of vehicles covers nothing of the original, there is
+    /// a picture of the ammunition and one of the cart (with the installed game only).
+    #[test]
+    fn details_of_vehicles_have_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for (tribe, cart) in CARTS {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let picture = |k: &&Control| k.kind == 6 && k.width == 120 && k.height == 82;
+            let free = |c: usize, r: [f32; 4]| {
+                let under = |k: &&Control| {
+                    let k = [k.x, k.y, k.width, k.height].map(f32::from);
+                    r[0] < k[0] + k[2] && k[0] < r[0] + r[2] && r[1] < k[1] + k[3] && k[1] < r[1] + r[3]
+                };
+                let hit = ui.container(c).unwrap().controls.iter().find(under);
+                assert!(hit.is_none(), "tribe {tribe}, page {c}: {r:?} lies on {:?}", hit.map(|k| (k.id, k.x, k.y)));
+            };
+            let page = ui.container(40).unwrap();
+            assert_eq!(page.controls.iter().filter(picture).count(), GENERAL.len());
+            for k in page.controls.iter().filter(picture) {
+                for r in [HEALTH].iter().chain(&AMMUNITION) {
+                    free(40, [r[0], f32::from(k.y) + r[1], r[2], r[3]]);
+                }
+            }
+            for c in [41, 42] {
+                assert_eq!(ui.container(c).unwrap().controls.iter().filter(picture).count(), 1);
+                free(c, HEALTH_OF_ONE);
+            }
+            if let Some(good) = Game::ammo_good(tribe) {
+                assert!(ui.good_icon.contains_key(&good), "tribe {tribe}: no picture of its ammunition");
+            }
+            let pictures = wusel_formats::gfx::GfxFile::open(&dir.join("Gfx"), ui.set).unwrap();
+            let size = pictures.image(usize::from(cart)).map(|i| (i.width, i.height)).unwrap();
+            assert!((60..=120).contains(&size.0) && (60..=82).contains(&size.1), "tribe {tribe}: a cart of {size:?}");
+        }
+    }
+
+    #[test]
+    fn who_does_the_same_is_one_line() {
+        let who = |stype, text: &str, id| (stype, text.to_string(), id);
+        let mut all: Vec<_> = (0..11).map(|i| who(49, "Geologist: idle", i)).collect();
+        all.insert(4, who(47, "Pioneer: idle", 20));
+        all.insert(8, who(49, "Geologist: on the way", 21));
+        let lines = alike(all.clone());
+        let seen: Vec<_> = lines.iter().map(|(t, ids)| (t.as_str(), ids.len())).collect();
+        assert_eq!(seen, [("Pioneer: idle", 1), ("Geologist: idle", 11), ("Geologist: on the way", 1)]);
+        all.reverse();
+        assert_eq!(alike(all).iter().map(|l| &l.0).collect::<Vec<_>>(), lines.iter().map(|l| &l.0).collect::<Vec<_>>());
     }
 }

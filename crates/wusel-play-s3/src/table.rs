@@ -506,7 +506,7 @@ impl Table {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
             camera: p.me.eye.camera(),
-            player: p.me.seat.player,
+            player: self.shared.viewers[p.me.viewer].player,
         };
         self.places.iter().map(one).collect()
     }
@@ -620,6 +620,11 @@ impl Table {
     /// A small sign at the top that stays until it is taken away; `true`: a warning.
     pub fn sign(&mut self, text: Option<(String, bool)>) {
         self.sign = text;
+    }
+
+    /// The speed stands beside the clock, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        crate::overlay::has_clock(&self.shared)
     }
 
     /// Without the world: the match goes on, and only the interface is drawn.
@@ -1277,7 +1282,8 @@ impl Table {
             waiting = later;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        self.sharpen.put(gpu, target, first, parts);
+        let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
+        self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.

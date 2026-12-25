@@ -6,6 +6,7 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
+use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::session::Hearers;
@@ -305,6 +306,18 @@ impl Table for Screen {
         self.table.touched(seat)
     }
 
+    fn margin(&self, seat: usize) -> [u32; 2] {
+        self.table.margin(seat)
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
+    }
+
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
         self.table.mark(seat, marks);
     }
@@ -460,7 +473,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }
@@ -654,7 +667,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),

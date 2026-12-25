@@ -6,6 +6,7 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
+use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
@@ -277,6 +278,18 @@ impl Table for Screen {
         self.table.touched(seat)
     }
 
+    fn is_covered(&self, m: &Match, seat: usize, x: f32, y: f32) -> bool {
+        m.s3().is_some_and(|s| self.table.is_covered(s, seat, x, y))
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
+    }
+
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
         self.table.mark(seat, marks);
     }
@@ -445,8 +458,9 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
+        self.table.mode(s3::Mode { paused, speed, network, chat, told });
         self.paused = paused;
         self.tell_world();
     }
@@ -465,6 +479,10 @@ impl Table for Screen {
 
     fn sign(&mut self, text: Option<(String, bool)>) {
         self.table.sign(text);
+    }
+
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
     }
 
     fn blind(&mut self, on: bool) {
@@ -576,7 +594,7 @@ fn options(treaties: bool) -> s3::Options {
         ],
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,

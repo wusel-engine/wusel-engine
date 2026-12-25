@@ -85,7 +85,8 @@ impl Ui {
         let Some(ground) = ground else { return };
         for (y0, y1, down) in pieces(of.height.into(), h) {
             for (x0, x1, right) in pieces(of.width.into(), w) {
-                batch.push_part(&ground, [x + right, y + down], [x0, y0, x1, y1]);
+                let (wide, high) = (x1 - x0, y1 - y0);
+                batch.push_part(&ground, [x0, y0, wide, high], [x + right, y + down, wide.abs(), high.abs()], [255; 4]);
             }
         }
     }
@@ -97,7 +98,8 @@ impl Ui {
         let Some(ground) = ground else { return };
         for (y0, y1, down) in middle(of.height.into(), h) {
             for (x0, x1, right) in middle(of.width.into(), w) {
-                batch.push_part(&ground, [x + right, y + down], [x0, y0, x1, y1]);
+                let (wide, high) = (x1 - x0, y1 - y0);
+                batch.push_part(&ground, [x0, y0, wide, high], [x + right, y + down, wide.abs(), high.abs()], [255; 4]);
             }
         }
     }

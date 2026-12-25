@@ -146,12 +146,13 @@ pub fn draw(place: &Place, a: Around, p: &mut Painter) {
     let scale = place.ui.scale() as f32;
     let size = (ranges::dot(place.me.eye.zoom) / scale).round().max(1.0) as i32;
     for (middle, ring, [r, g, b]) in rings(place, a) {
-        for at in ring {
-            let (x, y) = middle.plus(at).xy();
-            if !(0..ground.width as i32).contains(&x) || !(0..ground.height as i32).contains(&y) {
-                continue;
-            }
-            let [x, y] = place.me.eye.to_view(heights.place(x, y)).map(|v| (v / scale) as i32 - size / 2);
+        let on_screen = |dx: i32, dy: i32| {
+            let (x, y) = middle.plus((dx, dy)).xy();
+            let there = (0..ground.width as i32).contains(&x) && (0..ground.height as i32).contains(&y);
+            there.then(|| place.me.eye.to_view(heights.place(x, y)).map(|v| v / scale))
+        };
+        for at in ranges::dots(&ring, on_screen, ranges::gap(size as f32)) {
+            let [x, y] = at.map(|v| v as i32 - size / 2);
             if x < -size || y < -size || x > width || y > height {
                 continue;
             }

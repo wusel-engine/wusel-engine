@@ -13,6 +13,7 @@ use super::field::{Field, Group, center_of, is_infantry, without};
 use super::formation::Formation;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use wusel_match::ai::Temper;
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::building::Building;
 use wusel_s3::command::Command;
@@ -74,9 +75,9 @@ pub(super) fn ids(members: &[&Movable]) -> Vec<MovableId> {
 }
 
 impl Mind {
-    /// A ratio as this level sees it.
+    /// A ratio as this level and temper see it.
     pub(super) fn careful(&self, ratio: u32) -> u32 {
-        ratio * self.level().caution / 100
+        ratio * self.level().caution / 100 * self.temper.of(100, 100, 75) / 100
     }
 
     /// Soldiers go into the towers. Those far from any enemy need no more than one while there are
@@ -287,6 +288,9 @@ impl Mind {
     pub(super) fn raid<'a>(&mut self, f: &Field<'a>, free: &mut Vec<&'a Movable>) {
         /// More are not looked at in one turn.
         const MOST: usize = 6;
+        if self.temper == Temper::Peaceful {
+            return;
+        }
         let mut strikes = self.character.strikes;
         // while nobody comes for those who die they stay closer to home
         if !f.has_recruits() {

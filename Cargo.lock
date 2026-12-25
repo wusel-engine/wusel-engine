@@ -3803,8 +3803,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "warpzone-core"
-version = "0.3.87"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.87#99781f68fe943a0a7b3ff360ed7c6bfdef2fc8f0"
+version = "0.3.91"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.91#6a3af9b4de47bd05c86e92b7f7ea75212d450d81"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3835,8 +3835,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-kit"
-version = "0.3.87"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.87#99781f68fe943a0a7b3ff360ed7c6bfdef2fc8f0"
+version = "0.3.91"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.91#6a3af9b4de47bd05c86e92b7f7ea75212d450d81"
 dependencies = [
  "fluent-bundle",
  "hex",
@@ -3855,8 +3855,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-protocol"
-version = "0.3.87"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.87#99781f68fe943a0a7b3ff360ed7c6bfdef2fc8f0"
+version = "0.3.91"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.91#6a3af9b4de47bd05c86e92b7f7ea75212d450d81"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -4655,6 +4655,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-formats-wl",
  "wusel-game",
+ "wusel-mapkeys",
  "wusel-match",
  "wusel-s2",
  "wusel-s3",
@@ -4734,6 +4735,7 @@ dependencies = [
  "wusel-map",
  "wusel-map-ui",
  "wusel-mapgen",
+ "wusel-mapkeys",
  "wusel-match",
  "wusel-menu",
  "wusel-mind",
@@ -4751,11 +4753,13 @@ dependencies = [
  "wusel-setup",
  "wusel-skin-living",
  "wusel-skin-oak",
+ "wusel-skin-original",
  "wusel-skin-stone",
  "wusel-skin-storybook",
  "wusel-skin-toybox",
  "wusel-skin-village",
  "wusel-sound",
+ "wusel-threads",
  "wusel-ui",
  "wusel-ui-s2",
  "wusel-ui-s3",
@@ -4853,10 +4857,12 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-formats",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-script",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -4871,6 +4877,10 @@ dependencies = [
  "pollster",
  "wgpu",
 ]
+
+[[package]]
+name = "wusel-haul"
+version = "0.5.0"
 
 [[package]]
 name = "wusel-input"
@@ -5011,6 +5021,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-mapkeys"
+version = "0.5.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "wusel-formats",
+ "wusel-formats-s3",
+]
+
+[[package]]
 name = "wusel-match"
 version = "0.5.0"
 dependencies = [
@@ -5032,6 +5051,7 @@ dependencies = [
  "wusel-layout",
  "wusel-map",
  "wusel-mapgen",
+ "wusel-mapkeys",
  "wusel-mind",
  "wusel-net",
  "wusel-options",
@@ -5040,6 +5060,7 @@ dependencies = [
  "wusel-s3",
  "wusel-share",
  "wusel-stats",
+ "wusel-threads",
  "wusel-wl",
 ]
 
@@ -5057,6 +5078,7 @@ dependencies = [
  "wusel-formats",
  "wusel-gpu",
  "wusel-input",
+ "wusel-mapkeys",
  "wusel-match",
  "wusel-options",
  "wusel-share",
@@ -5120,6 +5142,7 @@ dependencies = [
  "wusel-rules",
  "wusel-s2",
  "wusel-s3",
+ "wusel-threads",
  "wusel-wl",
 ]
 
@@ -5245,6 +5268,7 @@ dependencies = [
  "wusel-layout",
  "wusel-players",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -5256,9 +5280,11 @@ dependencies = [
  "serde-reflection",
  "thiserror 2.0.21",
  "wusel-formats-s3",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -5316,6 +5342,27 @@ dependencies = [
  "wusel-menu",
  "wusel-skin-storybook",
  "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-original"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats",
+ "wusel-formats-hd",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-formats-wl",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-match",
+ "wusel-menu",
+ "wusel-ui",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -5391,6 +5438,15 @@ version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "wusel-threads"
+version = "0.5.0"
+dependencies = [
+ "bincode",
+ "log",
+ "serde",
 ]
 
 [[package]]
@@ -5543,6 +5599,7 @@ dependencies = [
  "wusel-layout",
  "wusel-lua",
  "wusel-s2",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -5795,4 +5852,19 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
+]
+
+[[package]]
+name = "zune-core"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f423a2c17029964870cfaabb1f13dfab7d092a62a29a89264f4d36990ca414a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.4.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29ce2c8a9384ad323cf564b67da86e21d3cfdff87908bc1223ed5c99bc792713"
+dependencies = [
+ "zune-core",
 ]

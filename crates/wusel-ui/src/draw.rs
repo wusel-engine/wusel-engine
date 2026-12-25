@@ -97,6 +97,8 @@ pub struct Tile {
     pub from: (f32, f32),
     /// It is added to what is there.
     pub light: bool,
+    /// Over so many pixels of the picture its parts pass over into each other.
+    pub joint: f32,
     /// The size `edge` belongs to, if the picture is there in another one.
     pub size: Option<(f32, f32)>,
 }
