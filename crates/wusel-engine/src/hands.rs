@@ -4,9 +4,9 @@
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
 use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
-use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use wusel_input::action::Action;
 use wusel_input::chord::{Dir, Input};
 use wusel_input::key;
@@ -50,6 +50,35 @@ pub(crate) fn keys(r: &mut Running) -> &Keys {
     let old = r.known.keys.take().filter(|k| (k.0, k.1) == (version, local));
     let new = || (version, local, Keys::new(Rules::now(local), &home::controls::read()));
     &r.known.keys.insert(old.unwrap_or_else(new)).2
+}
+
+/// While the match goes ahead any key or click that does not want still more of it stops it, and
+/// does nothing else.
+pub(crate) fn stops(r: &mut Running, event: &WindowEvent) -> bool {
+    if r.scene.as_ref().is_none_or(|s| s.ahead.is_none()) {
+        return false;
+    }
+    match event {
+        WindowEvent::KeyboardInput { event: e, .. } if e.state == ElementState::Pressed => {
+            let (inputs, held) = (key_inputs(e), mods(r));
+            let more = keys(r).pressed(&inputs, held, false).into_iter().any(|a| goes_ahead(r, a));
+            // (Shift and the like may belong to the key that follows)
+            if more || matches!(e.logical_key, Key::Named(NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::AltGraph | NamedKey::Super)) {
+                return false;
+            }
+        }
+        WindowEvent::MouseInput { state: ElementState::Pressed, .. } => {}
+        _ => return false,
+    }
+    if let Some(sc) = r.scene.as_mut() {
+        sc.ahead = None;
+    }
+    r.window.request_redraw();
+    true
+}
+
+fn goes_ahead(r: &mut Running, a: Action) -> bool {
+    keys(r).own(a) == Some(crate::keys::Own::SkipMinute)
 }
 
 /// A key goes down, or the system repeats it. (Text fields had it already.)
@@ -292,6 +321,11 @@ pub(crate) fn zoom(r: &mut Running, steps: f32) {
 pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
     let known = keys(r).clone();
     let Some(sc) = r.scene.as_mut() else { return };
+    // (a controller's button, too, only stops the match that goes ahead)
+    if sc.ahead.is_some() && known.own(action) != Some(crate::keys::Own::SkipMinute) {
+        sc.ahead = None;
+        return;
+    }
     let step = STEP / sc.camera.zoom;
     match action {
         Action::Fullscreen => toggle_fullscreen(r),

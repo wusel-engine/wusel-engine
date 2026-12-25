@@ -1,0 +1,16 @@
+[package]
+name = "wusel-mapkeys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Random maps of the original games, from keys"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[dependencies]
+thiserror = "2"
+wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s3 = { path = "../wusel-formats-s3" }

@@ -14,6 +14,7 @@ mod goals;
 mod maps;
 mod numbers;
 mod plans;
+mod random;
 mod repeat;
 mod starts;
 mod wl_on_s2;
