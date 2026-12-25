@@ -13,6 +13,7 @@ mod among;
 mod along;
 mod worn;
 mod guise;
+mod disguise;
 mod glance;
 pub mod audio;
 pub mod campaign;
@@ -312,11 +313,11 @@ fn debug_guises(scene: &mut Scene, list: &str) {
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
 /// `v<type>` vehicle, `b<NAME>` finished building (`BUILDING_` omitted),
 /// `s<type>` settler (soldiers become units), `k` manakopter, `a<species>`
-/// animal, `g<NAME>:<n>` goods, `m<n>` mana; each optionally `@x,y` (else near the
+/// animal, `g<NAME>:<n>` goods, `m<n>` mana, `l<player>` in one team with them; each optionally `@x,y` (else near the
 /// player's start), `:p<player>`, `:a<ammo>` (vehicles). `c<cmd>` runs a
 /// command on the newest spawned entity: `cwork:<type>:<n>` workshop order,
 /// `ctrade:<GOOD>:<n>` export order, `ctarget` trade target = previous
-/// building. Returns the first spawn position.
+/// building, `chide[:<GOOD>]` a disguise, for a thief with his loot. Returns the first spawn position.
 fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
     use wusel_game::grid::{Pos, Spiral};
     let local = scene.player;
@@ -421,6 +422,13 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                 }
                 None
             }
+            "l" => {
+                let team = game.alliance(arg.parse().unwrap_or(player));
+                if let Some(p) = game.mil_player(player) {
+                    p.alliance = team;
+                }
+                None
+            }
             "a" => {
                 let sp: u8 = arg.parse().unwrap_or(4);
                 let p = near(game, &|c| game.world.free(c) && c.dist(start) > 8)?;
@@ -460,6 +468,15 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                         let t = rest.first().and_then(|t| t.parse().ok()).unwrap_or(29);
                         let n = rest.get(1).and_then(|n| n.parse().ok()).unwrap_or(3);
                         game.add_settlers_to_ferry(last, t, n);
+                        None
+                    }
+                    "hide" => {
+                        let uid = game.entities.get(last).map_or(0, |e| e.uid);
+                        game.specialists.disguised.insert(last, uid);
+                        let good = rest.first().map_or(0, |g| game.rules().names().g(&format!("GOOD_{g}")).max(0));
+                        if let Some(s) = game.entities.settler_mut(last) {
+                            s.carrying = good as u8;
+                        }
                         None
                     }
                     "target" => Some(Command::SetTradeTarget {
