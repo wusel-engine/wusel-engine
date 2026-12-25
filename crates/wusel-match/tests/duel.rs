@@ -3,9 +3,7 @@
 //! Who wins? In every game: equal armies win equally often, more and better soldiers win. A game
 //! without files is skipped.
 
-#[allow(dead_code)]
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 use wusel_match::duel::{Army, Duel, Field, Outcome, Place, Runs, Tally, has_strength, soldiers};
 use wusel_match::setup::{DARK_TRIBE, Tribe};

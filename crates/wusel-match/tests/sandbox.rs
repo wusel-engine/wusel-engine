@@ -3,8 +3,7 @@
 //! Houses, people, goods and land by hand, as orders of a running match, in every game. A game
 //! without files is skipped.
 
-mod common;
-
+use crate::common;
 use common::{crowd, first_house};
 use wusel_match::cheats::Trick;
 use wusel_match::chronicle::Number;
