@@ -198,11 +198,6 @@ fn trace_id() -> Option<u32> {
     *T.get_or_init(|| std::env::var("WUSEL_DEBUG_TRACE_ID").ok()?.parse().ok())
 }
 
-fn patch_frame(tick: u32, tribe: u8, frames: usize) -> usize {
-    let step = if tribe <= 1 { 3 } else { 1 };
-    (tick / step) as usize % frames.max(1)
-}
-
 /// House kinds whose role draws the piles marked `patch` with the building
 /// (pile patches of the composite) instead of on their own cells; the
 /// production, gather and barrack roles create all their piles as plain
@@ -303,6 +298,7 @@ fn building_overlays(
     tint: [u8; 4],
     selected: bool,
     people: Option<wusel_formats_s3::contents::People>,
+    moving: &crate::moving::Moving,
     out: &mut Vec<Draw>,
     worker_slots: &mut Vec<WorkerSlot>,
 ) {
@@ -323,47 +319,36 @@ fn building_overlays(
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     let military = matches!(info.house_kind, house::MILITARY | house::CASTLE);
     let tower = g.mil.towers.get(&e.id);
-    // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
-    // between runs; EVENT ones are off until triggered
+    // parts of the house that move
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
-    let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
     let set = look(e.tribe, b.btype).tribe;
     if let (None, Some(gfx)) = (people, sets.get(10 + u32::from(set))) {
-        for p in &info.patches {
-            if p.kind == 2 || p.job <= 0 {
-                continue;
+        let mut show = |slot: i32, picture: usize| {
+            if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, picture, e.owner.saturating_sub(1)) {
+                patch_sprites.push((slot, sp));
             }
-            let Some((first, frames)) = gfx.layer_frames(p.job as usize) else {
-                continue;
-            };
-            // PERMANENT animates only with ticks ≠ 0; TIMED with ticks = 0
-            // loops without pauses, otherwise it rests on frame 0 (its run
-            // times depend on the original's rand(), not reproduced)
-            let animated = match p.kind {
-                0 => p.ticks != 0,
-                _ => p.ticks == 0,
-            };
-            let frame = if animated {
-                patch_frame(g.tick, set, frames)
-            } else if is_farm {
-                // open for spores, the spores flow in, the sphere grows
-                use wusel_game::dark::FarmPhase::{Flow, Open};
-                let Some(farm) = g.dark.farms.get(&e.id) else { continue };
+        };
+        let layer = |job: i32| gfx.layer_frames(usize::try_from(job).ok()?);
+        if b.btype == wusel_game::dark::bt::MUSHROOM_FARM {
+            // open for spores, the spores flow in, the sphere grows
+            use wusel_game::dark::FarmPhase::{Flow, Open};
+            for p in &info.patches {
+                let Some((farm, (first, frames))) = g.dark.farms.get(&e.id).zip(layer(p.job)) else { continue };
                 let runs = |phase| (farm.phase == phase).then(|| (g.tick - farm.since) as usize % frames);
                 let shown = match p.slot {
                     0 => runs(Open),
                     1 => runs(Flow),
                     _ => (usize::from(farm.sphere) % (frames + 1)).checked_sub(1),
                 };
-                let Some(frame) = shown else { continue };
-                frame
-            } else {
-                0
-            };
-            if let Some(sp) =
-                sprites.get(&gpu.device, &gpu.queue, gfx, first + frame, e.owner.saturating_sub(1))
-            {
-                patch_sprites.push((p.slot, sp));
+                if let Some(frame) = shown {
+                    show(p.slot, first + frame);
+                }
+            }
+        } else {
+            for p in moving.parts(e, b, &info, set, g.tick, &mut |job| layer(job).map_or(1, |l| l.1)) {
+                if let Some((first, _)) = layer(p.job) {
+                    show(p.slot, first + p.frame);
+                }
             }
         }
     }
@@ -471,6 +456,16 @@ fn building_overlays(
     };
     if inhabited && people.is_none() {
         draw_flag(sprites, sets, gpu, g, e, b, military, info.miniflag, &mut push);
+    }
+    // smoke over the chimney, steam over the oven
+    if let (None, Some(gfx)) = (people, sets.effects(false)) {
+        let way = |job| (0..gfx.directions()).find(|&d| gfx.first_frame(job, d).is_some()).unwrap_or(0);
+        if let Some((job, frame, off)) = moving.smoke(e, g.tick, |job| gfx.frame_count(job, way(job)))
+            && let Some(image) = gfx.frame(job, way(job), frame)
+            && let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0)
+        {
+            push(sp, off);
+        }
     }
     // selection marker (accessory 28) last in the composite
     if selected {
@@ -1964,6 +1959,7 @@ impl Scene {
                                     tint,
                                     selected,
                                     Some(people),
+                                    &self.mil.moving,
                                     &mut out,
                                     &mut worker_slots,
                                 );
@@ -1997,6 +1993,7 @@ impl Scene {
                                 own_tint,
                                 selected_building == Some(e.id),
                                 None,
+                                &self.mil.moving,
                                 &mut out,
                                 &mut worker_slots,
                             );
@@ -2353,10 +2350,9 @@ impl Scene {
                 b.caught(spot, (tick_f - since as f32).max(0.0) as u32);
             }
         }
-        // impact / destruction animations (effect set 6, job = effect id;
-        // add-on effects 100.. from set 37)
+        // impact / destruction animations (job = effect id; those of the add-ons from 100 on)
         for addon in [false, true] {
-            let Some(gfx) = self.sets.get(if addon { 37 } else { 6 }) else {
+            let Some(gfx) = self.sets.effects(addon) else {
                 continue;
             };
             for ef in &self.mil.effects {
@@ -2390,7 +2386,7 @@ impl Scene {
             }
         }
         // butterflies, birds, seagulls (effects, too); fish, dolphins, sharks (animals)
-        if let Some(gfx) = self.sets.get(6) {
+        if let Some(gfx) = self.sets.effects(false) {
             for f in &self.mil.critters.flyers {
                 if self.mil.fog_at(f.from) >= 3 && self.mil.fog_at(f.to) >= 3 {
                     continue;
@@ -2464,7 +2460,7 @@ impl Scene {
             if !w.inside(from) || !w.inside(to) || self.mil.fog_at(from) >= 3 {
                 continue;
             }
-            let Some(gfx) = self.sets.get(6) else { continue };
+            let Some(gfx) = self.sets.effects(false) else { continue };
             let age = (tick_f - start as f32).max(0.0);
             let (job, t) = match age < grow as f32 {
                 true => (crate::mil_view::fx::SPORES_GROW, 0.0),
@@ -2900,7 +2896,7 @@ impl Scene {
         let audio_view = crate::audio::View::new(&self.camera, w, h);
         let whose = Whose::of(self.session.running(), &mut self.sprites);
         self.audio.set_guises(whose.all());
-        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
+        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref(), &self.mil.moving);
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let g = self.session.game();

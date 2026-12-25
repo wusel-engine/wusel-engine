@@ -4,7 +4,7 @@
 use crate::entity::{Building, Id, Kind, PileRole, RoleState};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
-use crate::ids::{building, good, house, plant, settler};
+use crate::ids::{HERD, building, good, house, plant, settler};
 use crate::nature::Search;
 use crate::rules::Rules;
 use wusel_formats::gamedata::BuildingInfo;
@@ -466,12 +466,11 @@ impl Game {
                 if self.rng.percent(self.numbers().donkey_chance as u32) {
                     let flag = at.offset(info.flag.0, info.flag.1);
                     let free = self.world.inside(flag) && self.world.free(flag);
-                    if b.counter >= 3 && free {
-                        if self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
-                            self.entities.building_mut(building).unwrap().counter -= 1;
-                        }
-                    } else {
+                    if b.counter < 3 {
                         self.entities.building_mut(building).unwrap().counter += 1;
+                        self.stirs.push((building, HERD));
+                    } else if free && self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
+                        self.entities.building_mut(building).unwrap().counter -= 1;
                     }
                 }
             }
@@ -480,6 +479,7 @@ impl Game {
                 if self.rng.next() > 23 * 65536 / 100 {
                     let bm = self.entities.building_mut(building).unwrap();
                     bm.counter = (bm.counter + 1).min(6);
+                    self.stirs.push((building, HERD));
                 }
             }
             _ => {}

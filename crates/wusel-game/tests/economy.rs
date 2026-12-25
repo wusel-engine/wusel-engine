@@ -296,7 +296,16 @@ fn grain_mill_bakery_chain() {
     give(&mut g, 1, gd("SCYTHE"), 1);
     give(&mut g, 1, gd("WATER"), 8);
     let (grain, flour, bread) = (gd("GRAIN"), gd("FLOUR"), gd("BREAD"));
-    let t = run_until(&mut g, 20_000, |g| produced(g, 1, bread) >= 2);
+    let mut stirs = [Vec::new(), Vec::new()];
+    let t = (0..20_000).find(|_| {
+        run(&mut g, 1);
+        for (house, what) in &g.stirs {
+            if let Some(i) = [mill, bakery].iter().position(|h| h == house) {
+                stirs[i].push(*what);
+            }
+        }
+        produced(&g, 1, bread) >= 2
+    });
     eprintln!(
         "bread after {t:?}: grain {} flour {} bread {}\n  farm {}\n  mill {}\n  bakery {}",
         produced(&g, 1, grain),
@@ -313,6 +322,11 @@ fn grain_mill_bakery_chain() {
         .count();
     eprintln!("growing wheat entities {crops}");
     assert!(t.is_some(), "bread produced from grain the farm grew");
+    // the wheel turns while the miller works, the baker heats his oven and opens it twice
+    let [wheel, oven] = stirs;
+    assert!(wheel.len() >= 4 && wheel.chunks(2).all(|c| [22, 32].starts_with(c)), "{wheel:?}");
+    let round = [23, 4, 43, 17, 23, 27, 5, 43];
+    assert!(oven.len() >= 2 * round.len() && oven.chunks(round.len()).all(|c| round.starts_with(c)), "{oven:?}");
 }
 
 #[test]
@@ -584,6 +598,7 @@ fn animal_ranch_and_slaughterhouse() {
         return;
     };
     let ranch = place(&mut g, 1, "ANIMALRANCH");
+    assert_eq!(g.entities.building(ranch).unwrap().counter, 1, "one is there from the start");
     let sl = place(&mut g, 1, "SLAUGHTERHOUSE");
     give(&mut g, 1, gd("AXE"), 1);
     give(&mut g, 1, gd("GRAIN"), 24);

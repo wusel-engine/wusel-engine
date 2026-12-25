@@ -14,6 +14,7 @@ pub mod mixer;
 pub mod music;
 
 use crate::landscape::{TILE_H, TILE_W, point_pos};
+use crate::moving::Moving;
 use mixer::{Cmd, Event, Mixer, Sample};
 use music::{Music, Style};
 use wusel_formats::cfg::Config;
@@ -190,14 +191,6 @@ struct Track {
     seen: u32,
 }
 
-/// Client-side state of a building patch animation that has a sound.
-struct PatchAnim {
-    frame: u32,
-    running: bool,
-    wait: i32,
-    seen: u32,
-}
-
 /// The effects of The Settlers III by number, with their variants; empty until they are read.
 type Theirs = Arc<OnceLock<HashMap<u16, Vec<Arc<Sample>>>>>;
 
@@ -246,7 +239,6 @@ pub struct Audio {
     /// Job parts that count as fighting (soldier fight/shoot animations).
     fight_parts: Vec<bool>,
     tracks: HashMap<u32, Track>,
-    patches: HashMap<(u32, i32), PatchAnim>,
     /// [tribe] building gfx (.dil, .gil length) for patch frame counts.
     building_gfx: Vec<Option<(Index, usize)>>,
     /// By player: which people of The Settlers III he looks like ([`crate::guise`]).
@@ -355,7 +347,6 @@ impl Audio {
             job_sounds,
             fight_parts,
             tracks: HashMap::new(),
-            patches: HashMap::new(),
             building_gfx,
             guises: Vec::new(),
             theirs: None,
@@ -644,7 +635,7 @@ impl Audio {
 
     /// Called once per rendered frame with the interpolated game tick. Nobody
     /// hears what `fog` hides.
-    pub fn update(&mut self, game: &Game, view: &View, tick_f: f32, fog: Option<&Fog>) {
+    pub fn update(&mut self, game: &Game, view: &View, tick_f: f32, fog: Option<&Fog>, moving: &Moving) {
         self.keep_up();
         if !self.music_started && !self.no_music && self.sink.active() {
             self.start_game_music();
@@ -658,7 +649,7 @@ impl Audio {
         if !self.sink.active() {
             return;
         }
-        self.entities(game, view, tick_f, new_ticks, fog);
+        self.entities(game, view, tick_f, new_ticks, fog, moving);
         self.tree_falls(game, view, fog);
         if new_ticks > 0 {
             self.ambient(game, view);
@@ -668,7 +659,7 @@ impl Audio {
         }
     }
 
-    fn entities(&mut self, game: &Game, view: &View, tick_f: f32, new_ticks: u32, fog: Option<&Fog>) {
+    fn entities(&mut self, game: &Game, view: &View, tick_f: f32, new_ticks: u32, fog: Option<&Fog>, moving: &Moving) {
         let rules = game.rules();
         let w = &game.world;
         let hpos = |p: Pos| point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
@@ -742,40 +733,18 @@ impl Audio {
                     else {
                         continue;
                     };
-                    if info.patches.iter().all(|p| p.sound <= 0) {
-                        continue;
-                    }
-                    if info.inhabitant > 0 && b.worker == 0 {
-                        continue;
-                    }
                     let at = hpos(e.pos);
-                    if !view.on_screen(at, 128) || hidden(e.pos) {
+                    if info.patches.is_empty() || !view.on_screen(at, 128) || hidden(e.pos) {
                         continue;
                     }
-                    for p in info.patches.iter().filter(|p| p.sound > 0 && p.kind <= 1) {
-                        let drawn = wusel_game::folk::plan(e.tribe, b.btype).0;
-                        let frames = self.patch_frame_count(drawn, p.job);
-                        for k in 0..new_ticks {
-                            // Roman and Viking patches advance every 3rd update
-                            let tick = game.tick.wrapping_sub(k);
-                            if drawn <= 1 && tick % 3 != 0 {
-                                continue;
+                    let drawn = wusel_game::folk::plan(e.tribe, b.btype).0;
+                    for tick in (0..new_ticks).map(|k| game.tick.saturating_sub(k)) {
+                        for p in moving.parts(e, b, info, drawn, tick, &mut |job| self.patch_frame_count(drawn, job) as usize) {
+                            if let Some((sound, often)) = p.sound
+                                && (often >= 100 || often >= self.rng.below(100) as i32)
+                            {
+                                plays.push((sound as u16, at));
                             }
-                            if let Some(frame) = self.advance_patch(e.uid, p, frames, frame_gen) {
-                                let chance = if p.sound_random <= 0 {
-                                    100
-                                } else {
-                                    p.sound_random
-                                };
-                                if frame as i32 == p.sound_frame
-                                    && (chance >= 100 || chance >= self.rng.below(100) as i32)
-                                {
-                                    plays.push((p.sound as u16, at));
-                                }
-                            }
-                        }
-                        if let Some(st) = self.patches.get_mut(&(e.uid, p.slot)) {
-                            st.seen = frame_gen;
                         }
                     }
                 }
@@ -786,9 +755,6 @@ impl Audio {
             self.war = 1;
         }
         self.tracks.retain(|_, t| t.seen == frame_gen);
-        if new_ticks > 0 {
-            self.patches.retain(|_, p| p.seen == frame_gen);
-        }
         for (id, at) in plays {
             self.play_at(id, view, at);
         }
@@ -814,55 +780,6 @@ impl Audio {
             let end = next.map_or(*gil_len, slot);
             end.saturating_sub(slot(v)).max(1) as u32
         })
-    }
-
-    /// One update of a PERMANENT/TIMED patch; returns the new frame if the
-    /// animation is showing.
-    fn advance_patch(
-        &mut self,
-        uid: u32,
-        p: &wusel_formats::gamedata::Patch,
-        frames: u32,
-        frame_gen: u32,
-    ) -> Option<u32> {
-        let pause = |rng: &mut Rng| {
-            if p.ticks > 0 {
-                p.ticks + rng.below(((p.ticks + 1) / 2) as u32) as i32
-            } else {
-                // not specified for ticks ≤ 0; pick a short random pause
-                20 + rng.below(10) as i32
-            }
-        };
-        let rng = &mut self.rng;
-        let st = self
-            .patches
-            .entry((uid, p.slot))
-            .or_insert_with(|| PatchAnim {
-                frame: 0,
-                running: p.kind == 0,
-                wait: if p.kind == 0 { 0 } else { pause(rng) },
-                seen: frame_gen,
-            });
-        if p.kind == 0 {
-            st.frame = (st.frame + 1) % frames;
-            return Some(st.frame);
-        }
-        if !st.running {
-            st.wait -= 1;
-            if st.wait <= 0 {
-                st.running = true;
-                st.frame = 0;
-                return Some(0);
-            }
-            return None;
-        }
-        st.frame += 1;
-        if st.frame >= frames {
-            st.running = false;
-            st.wait = pause(rng);
-            return None;
-        }
-        Some(st.frame)
     }
 
     /// WORK_TREEFALL when a visible tree starts falling (stage 3 → 4).

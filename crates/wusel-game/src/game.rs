@@ -351,6 +351,10 @@ pub struct Game {
     /// What this tick has to tell the players: whom, where, what.
     #[serde(skip)]
     pub notices: Vec<(u8, Pos, crate::notices::Notice)>,
+    /// What began at a house in this tick, for those who look at it: the `TRIGGER_*` that a step
+    /// of its worker's list names, or [`crate::ids::HERD`].
+    #[serde(skip)]
+    pub stirs: Vec<(Id, i32)>,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -580,6 +584,7 @@ impl Game {
             spells: Default::default(),
             work_offset: (0, 0),
             notices: Vec::new(),
+            stirs: Vec::new(),
             waits: Default::default(),
             prof: None,
             veh: Default::default(),
@@ -1149,6 +1154,7 @@ impl Game {
         self.tick = self.tick.wrapping_add(1);
         self.ai.units_moved();
         self.notices.clear();
+        self.stirs.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

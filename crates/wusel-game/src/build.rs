@@ -4,7 +4,7 @@
 use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos};
-use crate::ids::{good, house, settler};
+use crate::ids::{building, good, house, settler};
 use crate::notices::Notice;
 use crate::world::{Edge, cost, flag};
 use wusel_formats::gamedata::BuildingInfo;
@@ -315,7 +315,8 @@ impl Game {
             search: [(0, 0); 2],
             warned: false,
             to_release: 0,
-            counter: 0,
+            // (a pen is never quite empty at first)
+            counter: u32::from(matches!(btype, building::ANIMALRANCH | building::DONKEYRANCH)),
             accept: 0,
             product: 0,
             last_product: 0,

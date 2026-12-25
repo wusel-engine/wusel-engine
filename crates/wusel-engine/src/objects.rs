@@ -446,6 +446,8 @@ pub fn wave_sprites(
 pub struct Sets {
     dir: std::path::PathBuf,
     open: HashMap<u32, Option<GfxFile>>,
+    /// The effects of the game and of its add-ons with see-through pictures, where there are some.
+    smooth: [Option<Option<GfxFile>>; 2],
 }
 
 impl Sets {
@@ -453,7 +455,21 @@ impl Sets {
         Self {
             dir: dir.to_owned(),
             open: HashMap::new(),
+            smooth: [None, None],
         }
+    }
+
+    /// Smoke, fire and the like; `addon`: those the add-ons brought.
+    pub fn effects(&mut self, addon: bool) -> Option<&GfxFile> {
+        let (smooth, plain) = if addon { (36, 37) } else { (4, 6) };
+        let dir = &self.dir;
+        let there = self.smooth[usize::from(addon)].get_or_insert_with(|| {
+            GfxFile::open_smooth(dir, smooth).inspect_err(|e| log::info!("gfx set {plain} instead of {smooth}: {e}")).ok()
+        });
+        if there.is_none() {
+            return self.get(plain);
+        }
+        self.smooth[usize::from(addon)].as_ref()?.as_ref()
     }
 
     pub fn get(&mut self, n: u32) -> Option<&GfxFile> {

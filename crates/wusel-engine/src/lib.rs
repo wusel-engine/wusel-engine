@@ -14,6 +14,7 @@ mod among;
 pub mod again;
 mod along;
 mod moments;
+pub mod moving;
 mod worn;
 mod guise;
 mod disguise;

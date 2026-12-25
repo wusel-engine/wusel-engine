@@ -44,6 +44,27 @@ fn sprites_decode() {
     );
 }
 
+/// Smoke is partly see-through where the installation has such pictures, which stay in their
+/// file until they are needed.
+#[test]
+fn smoke_is_see_through() {
+    let Some(d) = data() else { return };
+    let Ok(smooth) = GfxFile::open_smooth(&d.join("Gfx"), 4) else {
+        eprintln!("only plain effects here");
+        return;
+    };
+    let whole = GfxFile::open(&d.join("Gfx"), 4).unwrap();
+    for job in [59, 67, 74] {
+        let first = smooth.first_frame(job, 0).unwrap();
+        for i in [first, first + smooth.frame_count(job, 0) - 1] {
+            let (a, b) = (smooth.image(i).unwrap(), whole.image(i).unwrap());
+            assert_eq!((a.width, a.height, a.left, a.top), (b.width, b.height, b.left, b.top));
+            assert!(a.rgba.chunks(4).any(|p| (1..255).contains(&p[3])), "picture {i} of {job}");
+        }
+    }
+    assert!(smooth.image(smooth.len()).is_err());
+}
+
 /// The arms of the players: a set without jobs has a palette for every picture.
 #[test]
 fn arms_have_their_own_colours() {
@@ -61,7 +82,7 @@ fn arms_have_their_own_colours() {
 
 #[test]
 fn game_data_loads() {
-    use wusel_formats::gamedata::GameData;
+    use wusel_formats::gamedata::{self, GameData};
     let Some(d) = data() else { return };
     let gd = GameData::load(&d.join("GameData"), false).unwrap();
     let total: usize = gd.buildings.iter().map(|b| b.len()).sum();
@@ -83,6 +104,15 @@ fn game_data_loads() {
     );
     let sword = &gd.settlers[0][&n.g("SETTLER_SWORDSMAN_01")];
     assert_eq!((sword.health, sword.damage), (100, 10));
+    // what the steps of the lists start at the houses, and the smoke of a Roman baker
+    assert_eq!(gd.triggers.iter().map(|t| t.len()).collect::<Vec<_>>(), [11, 6, 3, 0, 13]);
+    let smoke = gd.triggers[0][&n.t("TRIGGER_BAKER_WORK")].smoke.unwrap();
+    assert_eq!((smoke.job, smoke.ticks, smoke.at, smoke.rises), (n.g("EFFECT_SMOKE02"), 84, (61, -57), true));
+    let bell = gd.triggers[0][&gamedata::trigger::LOOKOUT].patch.as_ref().unwrap();
+    assert_eq!((bell.job, bell.slot), (n.g("BUILDING_LOOKOUTTOWER_MOVEBELL"), 5));
+    let miller = gd.job(0, n.g("JOB_MILLER_WORK")).unwrap();
+    let wheel: Vec<i32> = miller.iter().map(|n| n.trigger).filter(|t| *t > 0).collect();
+    assert_eq!(wheel, [n.t("TRIGGER_START_SLOT5"), n.t("TRIGGER_STOP_SLOT5")]);
     // trees: blocking 1, building 1
     let tree = &gd.objects[&n.g("OBJECT_TREE01A")];
     assert_eq!((tree.blocking, tree.building), (1, 1));

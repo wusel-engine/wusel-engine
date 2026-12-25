@@ -272,6 +272,8 @@ pub struct MilView {
     pub spores: Vec<(Pos, Pos, u32, u32, u32)>,
     /// Butterflies, birds and the like.
     pub critters: crate::critters::Critters,
+    /// Smoke over the houses, and what moves at them.
+    pub moving: crate::moving::Moving,
     /// Selected own units, specialists or vehicles.
     pub selected: Vec<Id>,
     /// Selection rectangle being dragged (window pixels x0, y0, x1, y1).
@@ -298,6 +300,7 @@ impl MilView {
             strikes: Vec::new(),
             spores: Vec::new(),
             critters: Default::default(),
+            moving: crate::moving::Moving::of(g),
             selected: Vec::new(),
             drag_box: None,
             last_tick: g.tick,
@@ -325,10 +328,12 @@ impl MilView {
             self.angels.clear();
             self.effects.clear();
             self.critters.clear();
+            self.moving = crate::moving::Moving::of(g);
             self.attacks.clear();
             self.selected.clear();
         }
         self.last_tick = g.tick;
+        self.moving.on_tick(g);
         if let Some(f) = self.fog.as_mut() {
             f.update(g);
         }

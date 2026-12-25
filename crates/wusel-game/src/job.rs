@@ -888,6 +888,10 @@ impl Game {
             return;
         };
         let tick = self.tick;
+        let begins = !run.walking && !run.half_done && run.until == 0;
+        if begins && node.trigger > 0 && run.building != 0 {
+            self.stirs.push((run.building, node.trigger));
+        }
         let frames = |part: i32, dir: i32| rules.frames(tribe, part, dir);
         // set the animation of this node
         {
