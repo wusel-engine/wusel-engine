@@ -417,8 +417,8 @@ fn decode_block(format: Format, block: &[u8]) -> [u8; 64] {
     out
 }
 
-/// Compress to BC3. Quick and simple: each block uses the two opposite
-/// corners of its colour range. Good enough for smaller zoom levels.
+/// Compress to BC3, blocks of nothing but [`HAZE`] as empty ones. Quick: each block begins with the two opposite corners of its colour range,
+/// and moves them once to where its pixels are nearest.
 pub fn compress(p: &Picture) -> Dds {
     let mut file = Vec::with_capacity(p.width.div_ceil(4) as usize * p.height.div_ceil(4) as usize * 16);
     each_block(p, |px| file.extend_from_slice(&compress_block(px)));
@@ -430,6 +430,16 @@ pub(crate) fn each_block(p: &Picture, mut block: impl FnMut(&[[u8; 4]; 16])) {
     for by in 0..p.height.div_ceil(4) {
         for bx in 0..p.width.div_ceil(4) {
             let mut px = [[0; 4]; 16];
+            if (bx + 1) * 4 <= p.width && (by + 1) * 4 <= p.height {
+                for (k, row) in px.chunks_exact_mut(4).enumerate() {
+                    let at = ((by as usize * 4 + k) * p.width as usize + bx as usize * 4) * 4;
+                    for (to, from) in row.iter_mut().zip(p.rgba[at..at + 16].chunks_exact(4)) {
+                        to.copy_from_slice(from);
+                    }
+                }
+                block(&px);
+                continue;
+            }
             for (k, row) in px.chunks_exact_mut(4).enumerate() {
                 // beyond the edge the last pixel repeats
                 let y = (by * 4 + k as u32).min(p.height - 1);
@@ -466,57 +476,133 @@ pub(crate) fn compress_channel(v: [u8; 16]) -> [u8; 8] {
 
 fn compress_block(px: &[[u8; 4]; 16]) -> [u8; 16] {
     let mut out = [0; 16];
-    out[..8].copy_from_slice(&compress_channel(px.map(|p| p[3])));
-    if out[0] == 0 {
+    if px.iter().all(|p| p[3] <= HAZE) {
         return out;
     }
+    out[..8].copy_from_slice(&compress_channel(px.map(|p| p[3])));
+    let b = Block::new(px);
     // the colour range of the visible pixels
-    let (mut min, mut max, mut sum, mut n) = ([255u8; 3], [0u8; 3], [0i32; 3], 0);
-    for p in px.iter().filter(|p| p[3] > 0) {
-        for c in 0..3 {
-            min[c] = min[c].min(p[c]);
-            max[c] = max[c].max(p[c]);
-            sum[c] += p[c] as i32;
+    let (mut ends, mut mean) = ([[0.0; 3]; 2], [0.0; 3]);
+    for c in 0..3 {
+        let (mut low, mut high) = ([255.0f32; 4], [0.0f32; 4]);
+        for row in 0..4 {
+            for i in 0..4 {
+                let (v, seen) = (b.colour[c][row * 4 + i], b.seen[row * 4 + i] > 0.0);
+                low[i] = if seen && v < low[i] { v } else { low[i] };
+                high[i] = if seen && v > high[i] { v } else { high[i] };
+            }
         }
-        n += 1;
+        ends[0][c] = high.into_iter().fold(0.0, f32::max);
+        ends[1][c] = low.into_iter().fold(255.0, f32::min);
+        mean[c] = sum(|i| b.colour[c][i] * b.seen[i]) / b.count;
     }
     // a channel that falls while the widest one rises swaps its ends
-    let widest = (0..3).max_by_key(|&c| max[c] - min[c]).unwrap_or(0);
-    let (mut a, mut b) = (max, min);
+    let range = |c: usize| ends[0][c] - ends[1][c];
+    let widest = if range(0) > range(1) && range(0) > range(2) { 0 } else { 1 + usize::from(range(2) > range(1)) };
     for c in 0..3 {
-        let turn: i32 = px
-            .iter()
-            .filter(|p| p[3] > 0)
-            .map(|p| (p[c] as i32 - sum[c] / n) * (p[widest] as i32 - sum[widest] / n))
-            .sum();
-        if turn < 0 {
-            (a[c], b[c]) = (b[c], a[c]);
+        let turn = sum(|i| (b.colour[c][i] - mean[c]) * (b.colour[widest][i] - mean[widest]) * b.seen[i]);
+        if turn < 0.0 {
+            (ends[0][c], ends[1][c]) = (ends[1][c], ends[0][c]);
         }
     }
     // the two colours in between are nearer to most pixels when the ends
     // move in a little
     for c in 0..3 {
-        let inset = (a[c] as i32 - b[c] as i32) / 16;
-        a[c] = (a[c] as i32 - inset) as u8;
-        b[c] = (b[c] as i32 + inset) as u8;
+        let inset = (ends[0][c] - ends[1][c]) / 16.0;
+        (ends[0][c], ends[1][c]) = (ends[0][c] - inset, ends[1][c] + inset);
     }
-    let (c0, c1) = (pack565(a), pack565(b));
-    let table = colours(c0, c1, false);
-    let mut picks = 0u32;
-    if c0 != c1 {
-        // how far along the line from the second colour (0) to the first (3)
-        let line = [0, 1, 2].map(|c| table[0][c] as i32 - table[1][c] as i32);
-        let length: i32 = line.iter().map(|d| d * d).sum();
-        for (i, p) in px.iter().enumerate() {
-            let along: i32 = (0..3).map(|c| (p[c] as i32 - table[1][c] as i32) * line[c]).sum();
-            let step = ((6 * along + length).max(0) / (2 * length)).min(3);
-            picks |= [1, 3, 2, 0][step as usize] << (2 * i);
+    let mut best = b.pick(ends);
+    for _ in 0..REFITS {
+        let Some(ends) = b.refit(&best.steps) else { break };
+        let next = b.pick(ends);
+        if next.off >= best.off {
+            break;
         }
+        best = next;
     }
-    out[8..10].copy_from_slice(&c0.to_le_bytes());
-    out[10..12].copy_from_slice(&c1.to_le_bytes());
+    let picks = best.steps.iter().enumerate().fold(0u32, |all, (i, &s)| all | [1, 3, 2, 0][s as usize & 3] << (2 * i));
+    out[8..10].copy_from_slice(&best.ends.0.to_le_bytes());
+    out[10..12].copy_from_slice(&best.ends.1.to_le_bytes());
     out[12..].copy_from_slice(&picks.to_le_bytes());
     out
+}
+
+/// A second time gains next to nothing.
+const REFITS: usize = 1;
+
+/// Sixteen numbers, four at a time as the processor likes it.
+fn sum(f: impl Fn(usize) -> f32) -> f32 {
+    let mut s = [0.0; 4];
+    for row in 0..4 {
+        for (i, s) in s.iter_mut().enumerate() {
+            *s += f(row * 4 + i);
+        }
+    }
+    s.iter().sum()
+}
+
+/// The pixels of a block by channel, and which of them are visible (1, else 0).
+struct Block {
+    colour: [[f32; 16]; 3],
+    seen: [f32; 16],
+    count: f32,
+}
+
+/// Two ends of a line of four colours, and which of these each pixel gets.
+struct Fit {
+    ends: (u16, u16),
+    /// From the second end (0) to the first (3).
+    steps: [f32; 16],
+    /// How far off the visible pixels are in sum.
+    off: f32,
+}
+
+impl Block {
+    fn new(px: &[[u8; 4]; 16]) -> Self {
+        let colour = [0, 1, 2].map(|c| px.map(|p| p[c] as f32));
+        let seen = px.map(|p| if p[3] > HAZE { 1.0 } else { 0.0 });
+        Self { colour, seen, count: sum(|i| seen[i]) }
+    }
+
+    fn pick(&self, ends: [[f32; 3]; 2]) -> Fit {
+        let ends = ends.map(|e| pack565(e.map(|v| (v + 0.5) as u8)));
+        let [a, b] = ends.map(|e| expand565(e).map(f32::from));
+        let line = [0, 1, 2].map(|c| (a[c] - b[c]) / 3.0);
+        let length: f32 = line.iter().map(|d| d * d).sum();
+        let k = if length > 0.0 { line.map(|d| d / length) } else { [0.0; 3] };
+        let mut steps = [0.0; 16];
+        for (i, s) in steps.iter_mut().enumerate() {
+            let along = (self.colour[0][i] - b[0]) * k[0] + (self.colour[1][i] - b[1]) * k[1] + (self.colour[2][i] - b[2]) * k[2];
+            let past = |x: f32| if along > x { 1.0 } else { 0.0 };
+            *s = past(0.5) + past(1.5) + past(2.5);
+        }
+        let off = sum(|i| {
+            let d = [0, 1, 2].map(|c| self.colour[c][i] - b[c] - line[c] * steps[i]);
+            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * self.seen[i]
+        });
+        Fit { ends: (ends[0], ends[1]), steps, off }
+    }
+
+    /// The two ends that fit best to a choice of colours (least squares); `None` if all pixels
+    /// have the same one.
+    fn refit(&self, steps: &[f32; 16]) -> Option<[[f32; 3]; 2]> {
+        let share = steps.map(|s| s / 3.0);
+        let aa = sum(|i| share[i] * share[i] * self.seen[i]);
+        let ab = sum(|i| share[i] * (1.0 - share[i]) * self.seen[i]);
+        let bb = self.count - aa - 2.0 * ab;
+        let det = aa * bb - ab * ab;
+        if det < 1e-3 {
+            return None;
+        }
+        let mut ends = [[0.0; 3]; 2];
+        for c in 0..3 {
+            let pa = sum(|i| share[i] * self.colour[c][i] * self.seen[i]);
+            let pb = sum(|i| self.colour[c][i] * self.seen[i]) - pa;
+            ends[0][c] = ((pa * bb - pb * ab) / det).clamp(0.0, 255.0);
+            ends[1][c] = ((pb * aa - pa * ab) / det).clamp(0.0, 255.0);
+        }
+        Some(ends)
+    }
 }
 
 /// A DDS file with the given blocks (tests of this and other modules).
@@ -674,9 +760,11 @@ mod tests {
     fn haze_is_gone_at_half_size() {
         let mut p = Picture::new(8, 8);
         p.rgba.chunks_exact_mut(4).for_each(|c| c.copy_from_slice(&[90, 90, 90, 2]));
-        let d = compress(&p);
+        // as in the files
+        let d = Dds::from_blocks(8, 8, [2, 2, 0, 0, 0, 0, 0, 0, 203, 90, 203, 90, 0, 0, 0, 0].repeat(4)).unwrap();
         assert_eq!(d.decode().pixel(3, 3)[3], 2);
         assert_eq!(d.half().decode(), Picture::new(4, 4));
+        assert_eq!(compress(&p).decode(), Picture::new(8, 8));
         p.clear_haze();
         assert_eq!(p, Picture::new(8, 8));
     }
