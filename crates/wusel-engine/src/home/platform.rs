@@ -60,9 +60,6 @@ impl Home {
         if id == super::release::BY_HAND {
             return self.release_starts();
         }
-        if id == super::installing::GONE {
-            return self.acts.push(super::Act::Quit);
-        }
         if let Some(q) = self.question.take_if(|q| q.id == id) {
             self.answer = in_order(&q).nth(answer).map(|c| (q.id, c.answer));
         }
@@ -95,7 +92,7 @@ impl Home {
         w.campaign_preset = settings::get().campaign_preset.min(2).into();
         w.online.account = gather::account();
         if let Some(p) = w.people.iter_mut().find(|p| p.seat == 0) {
-            p.name = crate::platform::get().player_name();
+            p.name = crate::platform::own_name();
         }
         self.remote_saves.clear();
         w.replays = gather::replays();

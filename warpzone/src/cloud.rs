@@ -77,7 +77,9 @@ pub fn is_on() -> bool {
 
 fn enabled() -> bool {
     // vanilla mode: no sync prompts (the original has no accounts)
+    // (nor does a start with files of its own tell the account about them)
     !crate::warp::vanilla()
+        && !wusel_engine::fresh::is_clean()
         && std::env::var_os("WUSEL_NO_WARP").is_none()
         && !std::env::args().any(|a| a == "--shot" || a == "--headless")
 }
@@ -220,7 +222,7 @@ impl Cloud {
 
     /// Savegames in the account that are not on this machine.
     pub fn cloud_saves(&self) -> Vec<SaveInfo> {
-        let local: Vec<String> = wusel_engine::spmenu::list_saves().iter().map(|s| blob_name(&s.path)).collect();
+        let local: Vec<String> = wusel_engine::savegame::list_s4().iter().map(|s| blob_name(&s.path)).collect();
         self.flow.cloud_saves().into_iter().filter(|s| !local.contains(&s.name)).collect()
     }
 

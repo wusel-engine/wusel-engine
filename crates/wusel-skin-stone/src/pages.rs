@@ -155,7 +155,7 @@ impl Mark {
 
 /// What the application says, unless there is a better one here.
 fn mark_of(i: &Item) -> Option<Mark> {
-    const OWN: [(&str, &str); 34] = [
+    const OWN: [(&str, &str); 35] = [
         ("editor", "editor"),
         ("quit", "quit"),
         ("leave", "quit"),
@@ -173,6 +173,7 @@ fn mark_of(i: &Item) -> Option<Mark> {
         ("honours", "honours"),
         ("ranked", "crown"),
         ("chains", "chain"),
+        ("to-chains", "chain"),
         ("extra", "library"),
         ("credits", "thanks"),
         ("people", "people"),
@@ -647,8 +648,8 @@ impl Build<'_> {
         if !self.low() && !self.small() {
             // where much of the wall stays free, a relief hangs
             let of = match &*self.page.kind {
-                "ranked" | "online" | "minds" | "mind" | "result" | "people" | "honours" => "ranked",
-                "campaigns" | "campaign" | "options" | "advanced" | "preset" | "presets" | "saves" | "replays" | "news" => "campaigns",
+                "ranked" | "online" | "minds" | "mind" | "result" | "people" | "players" | "honours" => "ranked",
+                "campaigns" | "campaign" | "options" | "advanced" | "topic" | "preset" | "presets" | "saves" | "replays" | "news" => "campaigns",
                 _ => "free",
             };
             all.extend(self.reads(&["hall"]));

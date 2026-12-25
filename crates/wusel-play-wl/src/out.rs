@@ -21,14 +21,20 @@ pub enum Out {
     SkipMinute,
     /// Under a name that fits; the client makes one up.
     Save,
-    /// The game saved last.
+    /// The game saved last; the client may ask first ([`crate::Table::ask_to_load`]).
     Load,
+    /// The answer was yes.
+    LoadNow,
     /// Open the client's own settings.
     Settings,
     /// Show what is made of what: for this player (counted from 1), and from this kind of
     /// building, by its name in the data.
     /// `area`: of the window (x, y, width and height), theirs who asked.
-    Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// `beside`: where in the window (x, y, width and height) the panel is that tells of this
+    /// building; nothing there: it is not open.
+    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Everything one can look up, with what is on the screen now.
+    Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures, or back to its own ones; the client changes the options.
     SwitchLook,
     Fullscreen,

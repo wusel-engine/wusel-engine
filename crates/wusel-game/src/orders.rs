@@ -46,13 +46,14 @@ impl Game {
         }
     }
 
-    /// Destination slots around `to`: the clicked cell, then spiral
-    /// offsets scaled by 2, in-world and in the clicked cell's sector.
+    /// Destination slots around `to`: the clicked cell, then spiral offsets scaled by 2, in-world
+    /// and in the clicked cell's sector. As many as one order reaches at most.
     pub fn group_slots(&self, to: Pos, n: usize) -> Vec<Pos> {
         let sector = self.tiling().sector(&self.world, to);
+        let most = n.min(self.max_group());
         let mut out = vec![to];
         for e in Spiral::get().entries.iter().skip(1) {
-            if out.len() >= n.min(100) {
+            if out.len() >= most {
                 break;
             }
             let c = to.offset(2 * e.dx as i32, 2 * e.dy as i32);
@@ -112,9 +113,13 @@ impl Game {
             });
             same && self.ensure_tower(t)
         });
+        // (nobody leaves it before all have their orders: once it is full it stays so)
+        let mut full = [false; 2];
         for &u in &units {
             let kind = self.entities.settler(u).map(|s| warrior_type(s.stype));
-            if let (Some(t), Some(k @ (wt::SWORD | wt::BOW))) = (tower, kind) {
+            if let (Some(t), Some(k @ (wt::SWORD | wt::BOW))) = (tower, kind)
+                && !full[(k - wt::SWORD) as usize]
+            {
                 let k = (k - wt::SWORD) as usize;
                 let cap = self.mil.towers[&t]
                     .top
@@ -141,6 +146,7 @@ impl Game {
                     self.order_into(u, t);
                     continue;
                 }
+                full[k] = true;
             }
             rest.push(u);
         }
@@ -223,9 +229,9 @@ impl Game {
         for id in old.into_iter().rev() {
             self.remove_from_group(player, g, id);
         }
-        let mut added = 0;
+        let mut there = std::collections::BTreeSet::new();
         for &id in ids {
-            if added >= self.max_group() {
+            if there.len() >= self.max_group() {
                 break;
             }
             // soldiers, specialists and vehicles
@@ -267,11 +273,10 @@ impl Game {
             while p.groups.len() <= g {
                 p.groups.push(Vec::new());
             }
-            if p.groups[g].contains(&id) {
+            if !there.insert(id) {
                 continue;
             }
             p.groups[g].push(id);
-            added += 1;
             if is_leader {
                 // members already in the group get the bonus (later ones don't)
                 let members = self.mil.players[player as usize - 1].groups[g].clone();
@@ -307,14 +312,13 @@ impl Game {
         let Some(m) = p.groups.get_mut(g) else {
             return;
         };
-        m.retain(|&x| x != id);
-        let members = m.clone();
-        if self
-            .entities
-            .settler(id)
-            .is_some_and(|s| s.stype == SQUAD_LEADER)
-        {
-            for x in members {
+        if m.last() == Some(&id) {
+            m.pop();
+        } else {
+            m.retain(|&x| x != id);
+        }
+        if self.entities.settler(id).is_some_and(|s| s.stype == SQUAD_LEADER) {
+            for x in self.mil.players[player as usize - 1].groups[g].clone() {
                 if let Some(u) = self.unit_mut(x) {
                     u.squad = false;
                 }

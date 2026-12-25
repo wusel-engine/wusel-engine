@@ -6,8 +6,9 @@
 use super::{Act, Begin, Home, controls, fonts, ground, maps_to_read, screen};
 use crate::online::HostMap;
 use crate::session::Session;
-use crate::{options, platform, table};
+use crate::{options, platform, remembered, table};
 use anyhow::{Context, Result};
+use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -19,12 +20,14 @@ use wusel_map::rings::Grow;
 use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
 use wusel_map::{file, formats, names};
-use wusel_map_ui::{Desk, Out, Trial, With, canvas, keep};
+use wusel_map_ui::{Desk, Drag, Out, Trial, With, canvas, keep};
 use wusel_mapgen::{Recipe, recipe::words as seed_words};
 use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Numbers, Picture, Recent};
 
+/// What [`remembered`] calls the tools of the editor.
+const TOOLS: &str = "editor";
 /// Frames until people can read that a match begins.
 const SHOWN: u8 = 3;
 
@@ -136,6 +139,7 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
         (Game::S2, "wasteland" | "dark") => 1,
         _ => 0,
     };
+    wusel_map::memory::check_new(game, (width, height))?;
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
     e.edit_info("players", |i| i.players = vec![Player::default(); players.max(1).into()]);
     let grid = *e.grid();
@@ -190,7 +194,7 @@ fn trial(t: Trial) -> Result<Begin> {
     let mut map = HostMap::open(&path)?;
     anyhow::ensure!(map.game() == game, "the file is of another game");
     map.title.clone_from(&t.title);
-    let name = platform::get().player_name();
+    let name = platform::own_name();
     let mut setup = map.setup(&name)?;
     let place = u8::try_from(t.player + 1).ok();
     if let Some(p) = place.filter(|p| setup.place(*p).is_some_and(|x| x.computer.is_some())) {
@@ -218,6 +222,11 @@ impl Home {
         self.bench.as_ref().is_some_and(|b| !b.aside)
     }
 
+    /// Where the hand with the mouse began to drag the map of the editor.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.bench.as_ref().filter(|_| self.at_bench()).and_then(|b| b.desk.holds_pointer())
+    }
+
     pub fn hides_pointer(&self) -> bool {
         let choosing = self.choosing.as_ref().is_some_and(|c| c.hides_pointer());
         choosing || self.at_bench() && self.bench.as_ref().is_some_and(|b| b.desk.hides_pointer())
@@ -243,6 +252,7 @@ impl Home {
     /// The program ends: nothing gets lost.
     pub fn rescue(&mut self) {
         if let Some(b) = &mut self.bench {
+            remembered::set(TOOLS, json!(b.desk.tools()));
             b.desk.rescue();
         }
     }
@@ -252,6 +262,8 @@ impl Home {
             b.aside = false;
             b.desk.set_devices(std::mem::take(&mut self.input.devices));
             b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
+            let (pulls, hides_pointer) = (options::on("drag_land"), options::on("drag_hides_pointer"));
+            b.desk.set_drag(Drag { pulls, hides_pointer });
             b.desk.wear(self.look.skin.clone());
         }
     }
@@ -259,6 +271,7 @@ impl Home {
     pub(super) fn leave_bench(&mut self) {
         if let Some(b) = self.bench.as_mut().filter(|b| !b.aside) {
             b.aside = true;
+            remembered::set(TOOLS, json!(b.desk.tools()));
             self.input.devices = b.desk.take_devices();
         }
     }
@@ -371,6 +384,7 @@ impl Home {
             author: platform::get().player_name(),
             controls: controls::read(),
             profile: Profile::new(defaults::Game::S4),
+            tools: serde_json::from_value(remembered::get(TOOLS)).unwrap_or_default(),
             ..With::new(self.look.skin.clone(), format, land)
         };
         Desk::new(d.doc, d.file, with)
@@ -460,11 +474,7 @@ impl Home {
                 Out::Fullscreen => self.acts.push(Act::Fullscreen),
                 Out::Screenshot => self.acts.push(Act::Screenshot),
                 Out::Pointer { x, y } => self.acts.push(Act::Pointer(x, y)),
-                Out::Sound(_) => {
-                    if let Some(a) = &mut self.audio {
-                        a.gui_click();
-                    }
-                }
+                Out::Sound(_) => self.click(),
             }
         }
     }

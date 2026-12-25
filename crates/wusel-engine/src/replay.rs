@@ -28,24 +28,40 @@ use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
 use std::time::Duration;
 use wusel_input::action::Action;
-use wusel_match::setup::{Map, Setup};
+use wusel_match::live::Live;
+use wusel_match::setup::{Keeper, Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
+use crate::again::Choice;
 use crate::along::Along;
-use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
+use crate::moments::Moments;
+use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, USUAL, Who};
+
+pub mod behind;
+
+use behind::{Behind, Pack, Tick};
+
+/// So many players have a button each in the bar. (Those for fingers are large.)
+fn most_faces() -> u8 {
+    if crate::touch::is_phone() { 10 } else { 20 }
+}
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
 /// Ticks per second, rounded.
 pub const TICK_RATE: u32 = 1000 / MS_PER_TICK;
 /// Keyframes every two minutes of game time (whole game states: megabytes
-/// on large maps, a fraction of a second to pack).
+/// on large maps, seconds to pack with very many players, see [`behind`]).
 pub const KEYFRAME_TICKS: u64 = TICK_RATE as u64 * 120;
 
 static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static TRIAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The replay the next recording plays on from (`Viewer::resumed`).
 static NEXT_PARENT: std::sync::Mutex<Option<Parent>> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_parent(parent: Option<Parent>) {
+    *NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()) = parent;
+}
 
 /// Record games from now on (off for test runs: `--shot`, `--headless`).
 pub fn set_recording(on: bool) {
@@ -69,19 +85,19 @@ pub fn recording() -> bool {
 
 /// The simulation a viewer runs.
 pub struct Sim {
-    pub game: Match,
+    pub game: Live,
     pub rules: Rulebook,
 }
 
 impl Sim {
     /// A simulation from a keyframe's state.
     pub fn from_state(state: &[u8], rules: Rulebook) -> Result<Sim> {
-        Ok(Sim { game: read_state(state, &rules)?, rules })
+        Ok(Sim { game: read_state(state, &rules)?.into(), rules })
     }
 
     /// Replace the state with a keyframe's.
     pub fn restore(&mut self, state: &[u8]) -> Result<()> {
-        self.game = read_state(state, &self.rules)?;
+        self.game = read_state(state, &self.rules)?.into();
         Ok(())
     }
 
@@ -108,6 +124,9 @@ fn read_state(state: &[u8], rules: &Rulebook) -> Result<Match> {
 pub fn tick_bytes(cmds: &[(u8, Order)]) -> Vec<u8> {
     bincode::serialize(cmds).expect("serialize commands")
 }
+
+/// Letters of a name, and of what may stand before it.
+const NAME: usize = 32 + wusel_match::cheats::MARK.len();
 
 /// Who sat where, for the header: (player number, name if a human, computer).
 pub type SeatInfo = (u8, Option<String>, bool);
@@ -231,6 +250,8 @@ pub struct Entry {
     /// When the match began that this one was played on from (0: nobody knows), and the seconds
     /// into it.
     pub parent: Option<(i64, u64)>,
+    /// Somebody cheated in it.
+    pub cheated: bool,
 }
 
 /// Writes a recording.
@@ -283,16 +304,7 @@ impl Recording {
     /// `host`. Also how long a tick is, and the games in the match.
     pub(crate) fn set_up(&self, host: &str) -> Result<(Setup, u32, Vec<GameId>)> {
         let m = self.film.begin(&rulebook(&self.header)?).map_err(|e| anyhow::anyhow!("replay: {e}"))?;
-        let games = m.games();
-        let map = Map { game: games.first().copied().unwrap_or_default(), name: self.header.map.clone(), checksum: 0 };
-        let tribes = (1..=m.players()).map(|p| Some(m.tribe(p))).collect();
-        let mut setup = Setup::new(map, tribes, host, wusel_match::files::installed());
-        for (p, place) in (1..).zip(&mut setup.places) {
-            let first_ally = (1..p).find(|q| m.are_allies(p, *q));
-            (place.team, place.color) = (first_ally.unwrap_or(p), m.color(p));
-            (place.computer, place.closed) = (m.computer(p), !m.plays(p));
-        }
-        Ok((setup, m.tick_ms(), games))
+        Ok((room_for(&m, &self.header.map, host), m.tick_ms(), m.games()))
     }
 
     fn at_the_beginning(&self) -> Result<Screen> {
@@ -301,6 +313,19 @@ impl Recording {
         let book = rulebook(&self.header)?;
         Screen::new(self.film.clone(), self.shelf.clone(), book, ahead).map_err(|e| anyhow::anyhow!("replay: {e}"))
     }
+}
+
+/// The settlements of a match, nobody's yet, and the person `host`.
+pub(crate) fn room_for(m: &Match, title: &str, host: &str) -> Setup {
+    let map = Map { game: m.games().first().copied().unwrap_or_default(), name: title.into(), checksum: 0 };
+    let tribes = (1..=m.players()).map(|p| Some(m.tribe(p))).collect();
+    let mut setup = Setup::new(map, tribes, host, wusel_match::files::installed());
+    for (p, place) in (1..).zip(&mut setup.places) {
+        let first_ally = (1..p).find(|q| m.are_allies(p, *q));
+        (place.team, place.color) = (first_ally.unwrap_or(p), m.color(p));
+        (place.computer, place.closed) = (m.computer(p), !m.plays(p));
+    }
+    setup
 }
 
 /// The rules a recording was played with. (Matches of other games do without Settlers IV.)
@@ -392,7 +417,7 @@ impl Recorder {
             map: map.to_string(),
             seats: seats
                 .iter()
-                .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(32).collect()), *bot))
+                .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(NAME).collect()), *bot))
                 .collect(),
             parent: NEXT_PARENT.lock().unwrap().take(),
             games: game.games(),
@@ -465,7 +490,9 @@ pub struct FileStore {
 const MAGIC: &[u8; 8] = b"WUSELRP1";
 const EXTENSION: &str = "replay";
 /// Records: a keyframe (tick, compressed state), the commands of a tick
-/// (tick, commands), a checksum (tick, checksum).
+/// (tick, commands), a checksum (tick, checksum), and at the end and whenever that changes
+/// what the lists say of the match (tick, 1 if somebody cheated, who had the debug view).
+const END: u8 = 0;
 const KEYFRAME: u8 = 1;
 const COMMANDS: u8 = 2;
 const CHECKSUM: u8 = 3;
@@ -527,13 +554,18 @@ impl Store for FileStore {
                 file => break (file.with_context(|| format!("recording {}", path.display()))?, path),
             }
         };
-        let mut w = FileWriter { out: std::io::BufWriter::new(file), path, start: game.tick() as u64, last: game.tick() as u64 };
-        w.out.write_all(MAGIC)?;
+        let mut out = std::io::BufWriter::new(file);
+        out.write_all(MAGIC)?;
         let h = serde_json::to_vec(&header)?;
-        w.out.write_all(&(h.len() as u32).to_le_bytes())?;
-        w.out.write_all(&h)?;
-        w.keyframe(game)?;
-        Ok(Box::new(w))
+        out.write_all(&(h.len() as u32).to_le_bytes())?;
+        out.write_all(&h)?;
+        let start = u64::from(game.tick());
+        let behind = Behind::new(game, move |game| {
+            let mut pack = FilePack { out, start, last: start, marks: vec![0] };
+            pack.keyframe(start, game)?;
+            Ok(pack)
+        })?;
+        Ok(Box::new(FileWriter { behind, path }))
     }
 
     fn list(&self) -> Vec<Entry> {
@@ -542,7 +574,8 @@ impl Store for FileStore {
             .filter_map(|path| {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
-                let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
+                let known = |p: u8, name: &str| if r.debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
+                let players = r.header.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect();
                 let seconds = |ticks: u64| seconds(ticks, &r.header.rules);
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
                 let parent = r.header.parent.as_ref().map(|p| {
@@ -550,7 +583,7 @@ impl Store for FileStore {
                     (began, seconds(p.tick))
                 });
                 let seconds = seconds(u64::from(r.end.saturating_sub(r.start)));
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs, parent })
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs, parent, cheated: r.cheated })
             })
             .collect()
     }
@@ -564,58 +597,26 @@ impl Store for FileStore {
     }
 }
 
-struct FileWriter {
-    out: std::io::BufWriter<std::fs::File>,
-    path: PathBuf,
-    start: u64,
-    last: u64,
+/// What the lists say of a match without playing it: 1 if somebody cheated, then who had the
+/// debug view.
+pub fn marks(m: &Match) -> Vec<u8> {
+    let c = m.cheats();
+    let debug = (1..=m.players()).filter(|p| c.has_debug_view(*p));
+    std::iter::once(u8::from(c.used())).chain(debug).collect()
 }
 
-impl FileWriter {
-    fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
-        self.out.write_all(&[kind])?;
-        self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
-        self.out.write_all(payload)?;
-        Ok(())
-    }
-
-    fn keyframe(&mut self, game: &Match) -> Result<()> {
-        let state = game.to_bytes();
-        let mut p = (game.tick() as u64).to_le_bytes().to_vec();
-        p.extend(miniz_oxide::deflate::compress_to_vec(&state, 6));
-        self.record(KEYFRAME, &p)?;
-        self.out.flush()?;
-        Ok(())
-    }
+struct FileWriter {
+    behind: Behind,
+    path: PathBuf,
 }
 
 impl Writer for FileWriter {
     fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
-        let t = game.tick() as u64;
-        self.last = t;
-        if !cmds.is_empty() {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(tick_bytes(cmds));
-            self.record(COMMANDS, &p)?;
-        }
-        if t % TICK_RATE as u64 == 0 {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(game.quick_hash().to_le_bytes());
-            self.record(CHECKSUM, &p)?;
-        }
-        if t > self.start && (t - self.start) % KEYFRAME_TICKS == 0 {
-            self.keyframe(game)?;
-        }
-        Ok(())
+        self.behind.tick(cmds, game)
     }
 
     fn finish(&mut self) -> Result<u64> {
-        // the last tick, so the length is known without commands at the end
-        let mut p = self.last.to_le_bytes().to_vec();
-        p.extend(0u64.to_le_bytes());
-        self.record(0, &p)?;
-        self.out.flush()?;
-        Ok(self.last - self.start)
+        self.behind.finish()
     }
 
     fn path(&self) -> &Path {
@@ -624,6 +625,70 @@ impl Writer for FileWriter {
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
+    }
+}
+
+struct FilePack {
+    out: std::io::BufWriter<std::fs::File>,
+    start: u64,
+    last: u64,
+    marks: Vec<u8>,
+}
+
+impl FilePack {
+    fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
+        self.out.write_all(&[kind])?;
+        self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
+        self.out.write_all(payload)?;
+        Ok(())
+    }
+
+    /// Something about a tick.
+    fn at(&mut self, kind: u8, tick: u64, what: &[u8]) -> Result<()> {
+        self.record(kind, &[&tick.to_le_bytes()[..], what].concat())
+    }
+
+    /// The match lasted at least until the last tick, with these [`marks`].
+    fn end(&mut self) -> Result<()> {
+        let marks = std::mem::take(&mut self.marks);
+        let done = self.at(END, self.last, &marks);
+        self.marks = marks;
+        done
+    }
+
+    fn keyframe(&mut self, tick: u64, game: &Match) -> Result<()> {
+        self.at(KEYFRAME, tick, &miniz_oxide::deflate::compress_to_vec(&game.to_bytes(), 6))?;
+        self.out.flush()?;
+        Ok(())
+    }
+}
+
+impl Pack for FilePack {
+    fn tick(&mut self, t: Tick) -> Result<()> {
+        self.last = t.tick;
+        if !t.orders.is_empty() {
+            self.at(COMMANDS, t.tick, &t.orders)?;
+        }
+        if let Some(c) = t.checksum {
+            self.at(CHECKSUM, t.tick, &c.to_le_bytes())?;
+        }
+        // (when they change, so that they are also there after a crash)
+        if let Some(marks) = t.marks {
+            self.marks = marks;
+            self.end()?;
+            self.out.flush()?;
+        }
+        if let Some(game) = &t.state {
+            self.keyframe(t.tick, game)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<u64> {
+        // the last tick, so the length is known without commands at the end
+        self.end()?;
+        self.out.flush()?;
+        Ok(self.last - self.start)
     }
 }
 
@@ -637,6 +702,9 @@ pub struct FileReader {
     checksums: BTreeMap<u32, u64>,
     start: u32,
     end: u32,
+    /// Somebody cheated, and these had the debug view.
+    cheated: bool,
+    debug: Vec<u8>,
 }
 
 impl FileReader {
@@ -654,6 +722,8 @@ impl FileReader {
             checksums: Default::default(),
             start: 0,
             end: 0,
+            cheated: false,
+            debug: Vec::new(),
         };
         let mut i = 12 + hl;
         while i + 5 <= data.len() {
@@ -666,7 +736,7 @@ impl FileReader {
                 continue;
             }
             let t = u32::try_from(u64::from_le_bytes(p[..8].try_into()?));
-            let (0..=CHECKSUM, Ok(t)) = (kind, t) else {
+            let (END..=CHECKSUM, Ok(t)) = (kind, t) else {
                 // damaged from here on
                 break;
             };
@@ -681,6 +751,12 @@ impl FileReader {
                 CHECKSUM if p.len() >= 16 => {
                     r.checksums.insert(t, u64::from_le_bytes(p[8..16].try_into()?));
                 }
+                // (zeros in the recordings up to 0.5.1719)
+                END => {
+                    let marks = p[8..].split_first();
+                    r.cheated |= marks.is_some_and(|m| *m.0 != 0);
+                    r.debug.extend(marks.into_iter().flat_map(|m| m.1).filter(|p| **p != 0));
+                }
                 _ => {}
             }
         }
@@ -689,7 +765,7 @@ impl FileReader {
     }
 
     fn recording(self) -> Result<Recording> {
-        let FileReader { header, path, mut keyframes, commands, checksums, start, end } = self;
+        let FileReader { header, path, mut keyframes, commands, checksums, start, end, .. } = self;
         let first = keyframes.remove(&start).context("the replay is empty")?;
         let first = part_of(&path, first)?;
         let states: Vec<u32> = keyframes.keys().copied().collect();
@@ -712,28 +788,10 @@ fn part_of(path: &Path, (from, bytes): (u64, usize)) -> Result<Vec<u8>> {
 
 // --------------------------------------------------------------- viewer
 
-/// Who plays a seat when a game goes on from a replay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeatChoice {
-    /// This machine's player.
-    Me,
-    /// A computer player.
-    Ai,
-    /// A player who joins over the network.
-    Open,
-    /// Nobody: the settlement goes on by itself.
-    Idle,
-}
-
-impl SeatChoice {
-    pub fn next(self) -> SeatChoice {
-        match self {
-            SeatChoice::Me => SeatChoice::Ai,
-            SeatChoice::Ai => SeatChoice::Open,
-            SeatChoice::Open => SeatChoice::Idle,
-            SeatChoice::Idle => SeatChoice::Me,
-        }
-    }
+/// The speeds one can choose from: the last ones only alone and with the debug view.
+fn speeds(alone: bool) -> &'static [f32] {
+    let all: &'static [f32] = &SPEEDS;
+    if alone && crate::pace::beyond() { all } else { &all[..USUAL] }
 }
 
 /// What somebody who watches can press.
@@ -746,13 +804,22 @@ pub enum Control {
     Forward,
     /// Whose view one of the people here has: the whole map or a player's.
     View(u8),
-    /// Play on from here (opens the seat choice).
+    /// This one: the whole map (0) or a player's.
+    Look(u8),
+    /// Play on from here: everybody chooses a settlement ([`crate::again`]).
     PlayOn,
-    /// Seat choice: who plays this one next.
+    /// This one, or what there is to choose for it.
     Seat(u8),
-    /// Seat choice: start.
+    /// The first person here plays it, or does not.
+    Take(u8),
+    Keep(u8, Keeper),
+    /// The next team.
+    Team(u8),
+    /// All settlements again.
+    Seats,
+    /// Ready; whoever is alone begins.
     Start,
-    /// Seat choice: back to watching.
+    /// Back to watching.
     Cancel,
     /// Who else watches, and all that has to do with them: opens the list, and closes it.
     People,
@@ -766,18 +833,8 @@ pub enum Control {
     Code,
 }
 
-/// A game to play on from a replay.
-pub struct Resumed {
-    pub game: Match,
-    pub texture_set: u32,
-    /// This machine's player.
-    pub me: u8,
-    /// Seats for players who join over the network (none: a single-player game).
-    pub open: Vec<u8>,
-}
-
 /// Where the match on the screen comes from.
-enum Way {
+pub(crate) enum Way {
     /// A replay.
     Film { screen: Screen, clock: Clock },
     /// A match that others play right now.
@@ -786,27 +843,34 @@ enum Way {
 
 /// A replay being watched, or a live game as a spectator.
 pub struct Viewer {
-    way: Way,
+    pub(crate) way: Way,
     /// The people who watch the same replay at other machines.
     pub room: Option<Room>,
     pub along: Along,
+    /// Where it is worth a look.
+    pub(crate) moments: Moments,
     /// What everybody at this screen sees: what a player saw, or (0) the whole map.
     pub views: Vec<u8>,
     /// The first of them sees all without fog, with the panels of that player ([`crate::look`]).
     pub open: bool,
     pub texture_set: u32,
     pub map: String,
-    /// Seats being chosen to play on from here (`resumed`).
-    pub seats: Option<Vec<SeatChoice>>,
-    /// Humans of the recording (player numbers), for the default seats.
-    humans: Vec<u8>,
-    id: Option<String>,
-    jumped: bool,
+    /// The people at this screen.
+    pub(crate) names: Vec<String>,
+    pub(crate) choice: Choice,
+    pub(crate) header: Header,
+    pub(crate) id: Option<String>,
+    pub(crate) jumped: bool,
     /// So many milliseconds it has been on its way.
     waited: f32,
     /// The others are gone: why, and for how many more milliseconds that is said.
     left: Option<(String, f32)>,
+    /// The speed that somebody chooses is there again the next time.
+    keeps: bool,
 }
+
+/// What [`crate::remembered`] calls it.
+const SPEED: &str = "replay_speed";
 
 /// So long a frame may calculate.
 const FRAME: Duration = Duration::from_millis(40);
@@ -821,13 +885,18 @@ impl Viewer {
         let screen = recording.at_the_beginning()?;
         let film = screen.film();
         let clock = Clock::new(film.start, film.end, screen.game.tick_ms());
-        Ok(Self::make(Way::Film { screen, clock }, &recording.header, recording.id))
+        let moments = Moments::of(film, screen.shelf(), rulebook(&recording.header)?);
+        Ok(Viewer { moments, ..Self::make(Way::Film { screen, clock }, &recording.header, recording.id) })
     }
 
     /// Watch with the others in the room, whose replay is here.
     pub fn together(mut room: Room) -> Result<Viewer> {
         let (film, shelf) = room.film().context("the room has no replay")?;
         let mut v = Self::of(Recording::received(film, shelf)?)?;
+        // (what goes on from here has the rules of then)
+        if let Room::Guest(g) = &mut room {
+            g.set_rules(rulebook(&v.header)?);
+        }
         room.set_tick_ms(v.game().tick_ms());
         let own = room.machine();
         let here = room.setup().map_or(1, |s| s.people.iter().filter(|p| p.machine == own).count());
@@ -849,32 +918,54 @@ impl Viewer {
             way,
             room: None,
             along: Along::default(),
+            moments: Moments::default(),
             views: vec![0],
             open: false,
             texture_set: if header.texture_set == 0 { 2 } else { header.texture_set },
             map: header.map.clone(),
-            seats: None,
-            humans: header.humans(),
+            names: Vec::new(),
+            choice: Choice::default(),
+            header: header.clone(),
             id,
             jumped: false,
             waited: 0.0,
             left: None,
+            keeps: false,
         }
+    }
+
+    /// At the speed that was chosen last. (Whoever watches with others begins at the usual one.)
+    pub fn as_last_time(&mut self) {
+        if let Some(speed) = crate::remembered::get(SPEED).as_f64().filter(|s| *s > 0.0) {
+            self.set_speed(speed as f32);
+        }
+        self.keeps = true;
     }
 
     pub fn is_live(&self) -> bool {
         matches!(self.way, Way::Live { .. })
     }
 
+    /// The people at this screen; each has a view.
+    pub fn sit(&mut self, names: Vec<String>) {
+        self.views.resize(names.len().max(1), 0);
+        self.names = names;
+    }
+
+    /// Why everybody watches now, for a moment.
+    pub(crate) fn say(&mut self, why: String) {
+        self.left = Some((why, 8000.0));
+    }
+
     /// The match as it is shown.
-    pub fn game(&self) -> &Match {
+    pub fn game(&self) -> &Live {
         match &self.way {
             Way::Film { screen, .. } => &screen.game,
             Way::Live { sim, .. } => &sim.game,
         }
     }
 
-    pub fn game_mut(&mut self) -> &mut Match {
+    pub fn game_mut(&mut self) -> &mut Live {
         match &mut self.way {
             Way::Film { screen, .. } => &mut screen.game,
             Way::Live { sim, .. } => &mut sim.game,
@@ -936,6 +1027,8 @@ impl Viewer {
             None => {}
         }
         self.hear(ms);
+        self.tend_moments();
+        self.tend_choice();
         self.left = self.left.take().map(|(why, left)| (why, left - ms)).filter(|l| l.1 > 0.0);
         match &mut self.way {
             Way::Live { src, sim, ended } => {
@@ -982,14 +1075,29 @@ impl Viewer {
                 } else {
                     // (as fast as this machine can)
                     clock.waits = mine.is_none();
-                    let most = mine.unwrap_or(clock.tick()) + clock.ticks_in(1000.0) as u32 + 4;
+                    let mut lead = clock.close();
+                    if usize::from(clock.speed) >= USUAL {
+                        // (no further ahead than it can calculate: every tick is to be played, not
+                        // jumped over)
+                        lead = lead.min(screen.half_a_second() + 4);
+                    }
+                    let most = mine.unwrap_or(clock.tick()) + lead;
                     clock.run(ms, most);
                 }
+                screen.is_watched = crate::session::is_watched();
                 self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;
                 self.waited = if screen.at().is_none() || clock.waits && self.room.is_some() { self.waited + ms } else { 0.0 };
                 let there = screen.at() == Some(clock.tick()) && !clock.is_over();
                 *acc = if there { clock.part() * screen.game.tick_ms() as f32 } else { 0.0 };
             }
+        }
+    }
+
+    fn tend_moments(&mut self) {
+        if !self.is_live() {
+            let mut moments = std::mem::take(&mut self.moments);
+            moments.tend(self.game());
+            self.moments = moments;
         }
     }
 
@@ -1014,6 +1122,9 @@ impl Viewer {
             // (most jumps are there before anybody could read it)
             return (percent < 100 && self.waited > 400.0).then(|| tr!("show-jumping", percent = u32::from(percent)));
         }
+        if let Some(waits) = self.choice_banner() {
+            return Some(waits);
+        }
         let behind = clock.tick().saturating_sub(screen.game.tick());
         let seconds = u64::from(behind) * u64::from(screen.game.tick_ms()) / 1000;
         if self.room.is_some() && seconds >= 20 {
@@ -1036,6 +1147,10 @@ impl Viewer {
             Ask::Pause(on) => clock.paused = on,
             Ask::Speed(speed) => clock.set_speed(speed),
             Ask::Go(tick) => clock.go(tick),
+            Ask::Take(_) => return false,
+        }
+        if self.keeps && matches!(ask, Ask::Speed(_)) {
+            crate::remembered::set(SPEED, self.speed().into());
         }
         true
     }
@@ -1083,9 +1198,23 @@ impl Viewer {
         }
     }
 
+    /// The second of the match its beginning is at.
+    pub fn begins_at(&self) -> u64 {
+        match &self.way {
+            Way::Film { clock, .. } => u64::from(clock.start()) * u64::from(self.game().tick_ms()) / 1000,
+            Way::Live { .. } => 0,
+        }
+    }
+
+    /// Of a player, on the map.
+    pub fn color(&self, p: u8) -> [u8; 4] {
+        let [r, g, b] = wusel_formats::gfx::player_color(self.game().color(p).into());
+        [r, g, b, 255]
+    }
+
     fn speed_by(&mut self, steps: i8) {
         let Way::Film { clock, .. } = &self.way else { return };
-        let to = (clock.speed as i8 + steps).clamp(0, SPEEDS.len() as i8 - 1);
+        let to = (clock.speed as i8 + steps).clamp(0, speeds(self.room.is_none()).len() as i8 - 1);
         self.ask(Ask::Speed(to as u8));
     }
 
@@ -1100,7 +1229,8 @@ impl Viewer {
     /// The nearest of the speeds there are.
     pub fn set_speed(&mut self, speed: f32) {
         let far = |s: f32| (s.log2() - speed.max(0.01).log2()).abs();
-        let nearest = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b])));
+        let speeds = speeds(self.room.is_none());
+        let nearest = (0..speeds.len()).min_by(|a, b| far(speeds[*a]).total_cmp(&far(speeds[*b])));
         self.ask(Ask::Speed(nearest.unwrap_or(1) as u8));
     }
 
@@ -1131,6 +1261,15 @@ impl Viewer {
         }
     }
 
+    /// One of the people here sees the whole map (0), or what this player saw.
+    pub fn choose_view(&mut self, i: usize, player: u8) {
+        self.look_along(i, None);
+        self.open = false;
+        if let Some(view) = self.views.get_mut(i) {
+            *view = player;
+        }
+    }
+
     /// All of what a player has, without fog; `None`: with fog again.
     pub fn look_at(&mut self, player: Option<u8>) {
         if let (Some(view), Some(player)) = (self.views.first_mut(), player) {
@@ -1148,20 +1287,26 @@ impl Viewer {
     /// What can be pressed now, side by side.
     pub fn buttons(&self) -> Vec<Control> {
         use Control::*;
-        if self.seats.is_some() {
-            return vec![Start, Cancel];
+        if self.choice().is_some() {
+            return self.choice_buttons();
         }
-        let steer = if !self.is_live() && self.may_steer() { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
+        let may = !self.is_live() && self.may_steer();
+        let steer = if may { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
         let view = (self.views.len() == 1).then_some(View(0));
-        let last = if self.is_shared() { Some(People) } else { (!self.is_live()).then_some(PlayOn) };
-        steer.iter().copied().chain(view).chain(last).collect()
+        // (nobody finds one of a hundred this way: then there is the button for the next view)
+        let few = self.players() <= most_faces();
+        let players = (1..=self.players()).filter(|p| self.views.contains(p) || few && self.game().plays(*p));
+        let plays_on = may && self.room.as_ref().is_none_or(Room::plays_on);
+        let last = [plays_on.then_some(PlayOn), self.is_shared().then_some(People)];
+        let whose = std::iter::once(0).chain(players).map(Look);
+        steer.iter().copied().chain(view).chain(whose).chain(last.into_iter().flatten()).collect()
     }
 
     /// And below each other, while a list is open.
     pub fn list(&self) -> Vec<Control> {
         use Control::*;
-        if let Some(seats) = &self.seats {
-            return (1..=seats.len() as u8).map(Seat).collect();
+        if self.choice().is_some() {
+            return self.choice_list();
         }
         let Some(room) = self.room.as_ref().filter(|_| self.along.open) else { return Vec::new() };
         // (each of several people here has a view)
@@ -1175,7 +1320,7 @@ impl Viewer {
     /// What the list is for.
     pub fn title(&self) -> String {
         match () {
-            _ if self.seats.is_some() => tr!("resume-title"),
+            _ if self.choice().is_some() => self.choice_title(),
             _ if self.company().is_empty() => tr!("show-nobody"),
             _ => tr!("show-list"),
         }
@@ -1183,11 +1328,14 @@ impl Viewer {
 
     /// The one of the list that counts now.
     pub fn is_chosen(&self, control: Control) -> bool {
-        matches!(control, Control::With(who) if self.with(self.along.at) == Some(who))
+        match control {
+            Control::With(who) => self.with(self.along.at) == Some(who),
+            Control::Look(p) => self.with(self.along.at).is_none() && self.views.get(self.along.at) == Some(&p),
+            control => self.is_taken(control),
+        }
     }
 
-    /// Whether the match is to go on now with the chosen seats ([`Self::resumed`]).
-    pub fn press(&mut self, control: Control) -> bool {
+    pub fn press(&mut self, control: Control) {
         match control {
             Control::Back => self.jump(-30),
             Control::Forward => self.jump(30),
@@ -1196,10 +1344,9 @@ impl Viewer {
             Control::Pause if self.ended() => self.restart(),
             Control::Pause => self.set_paused(!self.paused()),
             Control::View(i) => self.next_view(i.into()),
-            Control::PlayOn => self.choose_seats(),
-            Control::Seat(p) => self.cycle_seat(p),
-            Control::Start => return true,
-            Control::Cancel => self.seats = None,
+            Control::Look(p) => self.choose_view(self.along.at, p),
+            Control::PlayOn | Control::Seat(_) | Control::Take(_) | Control::Keep(..) => self.press_choice(control),
+            Control::Team(_) | Control::Seats | Control::Start | Control::Cancel => self.press_choice(control),
             Control::People => self.along.open ^= true,
             Control::With(who) => self.look_along(self.along.at, Some(who).filter(|w| self.with(self.along.at) != Some(*w))),
             Control::Own => self.look_along(self.along.at, None),
@@ -1214,7 +1361,6 @@ impl Viewer {
                 }
             }
         }
-        false
     }
 
     /// What a key or button stands for ([`wusel_input::action::Context::Replay`]) that somebody
@@ -1244,19 +1390,11 @@ impl Viewer {
             // (each of several people here has one)
             Control::View(i) if self.views.len() > 1 => format!("{} {}: {}", tr!("replay-view"), i + 1, self.view_name(i.into())),
             Control::View(_) => tr!("replay-view"),
+            Control::Look(0) => tr!("replay-whole-map"),
+            Control::Look(p) => self.settler(p),
             Control::PlayOn => tr!("replay-play-on"),
-            Control::Seat(p) => {
-                let who = match self.seats.as_ref().and_then(|s| s.get(p as usize - 1)) {
-                    Some(SeatChoice::Me) => tr!("resume-me"),
-                    Some(SeatChoice::Ai) => tr!("resume-ai"),
-                    Some(SeatChoice::Open) => tr!("resume-open"),
-                    _ => tr!("resume-idle"),
-                };
-                format!("{}: {who}", tr!("net-player", player = p as u32))
-            }
-            Control::Start if self.seats.as_ref().is_some_and(|s| s.contains(&SeatChoice::Open)) => tr!("resume-host"),
-            Control::Start => tr!("resume-start"),
-            Control::Cancel => tr!("resume-cancel"),
+            Control::Seat(_) | Control::Take(_) | Control::Keep(..) => self.choice_label(control),
+            Control::Team(_) | Control::Seats | Control::Start | Control::Cancel => self.choice_label(control),
             Control::People if self.along.open => tr!("show-people-done"),
             Control::People => tr!("show-people", n = self.along.names().max(1) as u32),
             Control::With(who) => self.name_of(who).to_owned(),
@@ -1269,7 +1407,12 @@ impl Viewer {
 
     /// What there is to say beside it.
     pub fn note(&self, control: Control) -> String {
-        if let Control::With(who) = control { self.about(who) } else { String::new() }
+        match control {
+            Control::With(who) => self.about(who),
+            Control::Look(p @ 1..) => self.tribe_of(p),
+            Control::People => self.along.names().max(1).to_string(),
+            control => self.choice_note(control),
+        }
     }
 
     fn host_steers(&self) -> bool {
@@ -1285,19 +1428,23 @@ impl Viewer {
         }
     }
 
+    /// How fast it goes, or why it stands.
+    pub fn pace(&self) -> String {
+        let speed = self.speed();
+        match () {
+            _ if self.ended() && self.is_live() => tr!("watch-ended"),
+            _ if self.ended() => tr!("replay-ended"),
+            _ if self.paused() => tr!("replay-paused"),
+            _ if speed < 1.0 => "½×".to_string(),
+            _ if speed >= crate::pace::MOST => crate::pace::label(speed),
+            _ => format!("{speed}×"),
+        }
+    }
+
     /// Map, time, speed and view in one line.
     pub fn status(&self) -> String {
         let (pos, len) = self.time();
-        let speed = self.speed();
-        let state = if self.ended() {
-            tr!("replay-ended")
-        } else if self.paused() {
-            tr!("replay-paused")
-        } else if speed < 1.0 {
-            "½×".to_string()
-        } else {
-            format!("{speed}×")
-        };
+        let state = self.pace();
         let view = self.view_name(0);
         if self.is_live() {
             let line = tr!("watch-status", map = self.map.as_str(), time = clock(pos).as_str(), view = view.as_str());
@@ -1311,78 +1458,6 @@ impl Viewer {
             state = state.as_str()
         );
         if self.views.len() > 1 { line } else { format!("{line} — {view}") }
-    }
-
-    /// Open the seat choice to play on from here (pauses).
-    pub fn choose_seats(&mut self) {
-        if self.is_live() {
-            return;
-        }
-        self.set_paused(true);
-        let g = self.game();
-        let me = self.humans.first().copied().unwrap_or(1);
-        self.seats = Some(
-            (1..=self.players())
-                .map(|p| {
-                    if p == me {
-                        SeatChoice::Me
-                    } else if g.defeated(p) {
-                        SeatChoice::Idle
-                    } else {
-                        SeatChoice::Ai
-                    }
-                })
-                .collect(),
-        );
-    }
-
-    /// Next choice for player `p`. One seat is ours, always: it moves
-    /// when another one is taken.
-    pub fn cycle_seat(&mut self, p: u8) {
-        let Some(seats) = self.seats.as_mut() else { return };
-        let i = p as usize - 1;
-        let Some(c) = seats.get(i).copied() else { return };
-        if c == SeatChoice::Me {
-            return;
-        }
-        let next = c.next();
-        if next == SeatChoice::Me {
-            for s in seats.iter_mut().filter(|s| **s == SeatChoice::Me) {
-                *s = SeatChoice::Ai;
-            }
-        }
-        seats[i] = next;
-    }
-
-    /// The game to play on from here with the chosen seats. The next
-    /// recording names this replay as its parent.
-    pub fn resumed(&mut self) -> Result<Resumed> {
-        let seats = self.seats.clone().context("no seats chosen")?;
-        let Way::Film { screen, clock } = &mut self.way else { anyhow::bail!("a live game cannot be played on") };
-        // (a jump may be on its way)
-        screen.set(clock.tick()).map_err(|e| anyhow::anyhow!("replay: {e}"))?;
-        let mut game = screen.game.clone();
-        let me = seats.iter().position(|&s| s == SeatChoice::Me).context("no seat for you")? as u8 + 1;
-        let mut open = Vec::new();
-        for (i, &c) in seats.iter().enumerate() {
-            let p = i as u8 + 1;
-            let level = game.ai_level(p);
-            match c {
-                SeatChoice::Ai if level == 0 => {
-                    let computer = wusel_match::ai::stand_in(game.tribe(p));
-                    game.set_computer(p, computer);
-                }
-                SeatChoice::Ai => {}
-                _ if level > 0 => game.set_computer(p, None),
-                _ => {}
-            }
-            if c == SeatChoice::Open {
-                open.push(p);
-            }
-        }
-        let tick = u64::from(game.tick());
-        *NEXT_PARENT.lock().unwrap() = self.id.clone().map(|id| Parent { id, tick });
-        Ok(Resumed { game, texture_set: self.texture_set, me, open })
     }
 }
 
@@ -1398,6 +1473,8 @@ pub fn clock(s: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::again::{Next, next};
+    use crate::table::Seat;
     use wusel_game::game::{Command, Game};
 
     #[test]
@@ -1441,6 +1518,43 @@ mod tests {
             let _ = FileReader::open(&path).and_then(FileReader::recording);
         }
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The list knows whom a match was marked for, also when the program did not come to its end.
+    #[test]
+    fn cheats_are_in_the_list() {
+        use wusel_match::cheats::Trick;
+        use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
+        let tmp = std::env::temp_dir().join(format!("wusel-replay-marks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let store = FileStore { dir: tmp.clone() };
+        let players = [Nation::Romans, Nation::Africans].map(PlayerSetup::human);
+        let mut state = State::new(Land::S2(S2Ground::flat(Size::new(64, 64), Surface::MEADOW)), &players, Settings::default()).unwrap();
+        state.start(&[Some(Pt::new(16, 16)), Some(Pt::new(48, 48))]).unwrap();
+        let mut game: Match = state.into();
+        game.agree_on_cheats(true);
+        let seats = [(1, Some("Ann".to_owned()), false), (2, Some("Ben".to_owned()), false)];
+        let mut rec = Recorder::start_with(&store, &game, true, 0, "meadow", &seats, false).unwrap();
+        let path = rec.path.clone();
+        let mut run = |ticks: u32, orders: &[(u8, Order)]| {
+            for t in 0..ticks {
+                let orders = if t == 0 { orders } else { &[] };
+                game.step(orders);
+                rec.tick(orders, &game);
+            }
+        };
+        run(100, &[]);
+        run(100, &[(2, Order::Cheat(Trick::DebugView))]);
+        drop(rec);
+        let listed = || store.list().pop().map(|e| (e.cheated, e.players)).unwrap();
+        let marked = (true, vec!["Ann".to_owned(), "[DEBUG] Ben".to_owned()]);
+        assert_eq!(listed(), marked);
+        // without the record at the end
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &whole[..whole.len() - 5]).unwrap();
+        assert_eq!(listed(), marked);
+        assert_eq!(FileReader::open(&path).unwrap().start, 0);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// Record a game with commands, play it back: the same state, tick for tick.
@@ -1532,16 +1646,25 @@ mod tests {
         }
         let (pos, len) = v.time();
         assert!(pos < len);
-        // play on from here: player 1 stays ours
-        v.choose_seats();
-        assert_eq!(v.seats.as_ref().unwrap()[0], SeatChoice::Me);
-        v.cycle_seat(1);
-        assert_eq!(v.seats.as_ref().unwrap()[0], SeatChoice::Me);
+        // play on from here: player 1 is ours at first
         let at = v.tick();
-        let r = v.resumed().unwrap();
-        assert_eq!((r.me, r.open.len()), (1, 0));
-        assert_eq!(r.game.tick(), at);
+        v.press(Control::PlayOn);
+        v.advance(1.0, &mut acc, |_, _| {});
+        assert_eq!(v.choice().map(|s| s.keeper(1)), Some(Keeper::People));
+        let (mut behind, begins) = (None, |v: Viewer| {
+            let session = crate::session::Session::Replay(Box::new(v));
+            assert!(crate::again::is_due(&session));
+            session
+        });
+        v.press(Control::Start);
+        let Next::Go(go) = next(begins(v), &mut behind).unwrap() else { panic!("it waits") };
+        let seat = Seat { player: None, name: "Tester".into(), device: String::new() };
+        assert_eq!(go.seats(&[seat])[0].player, Some(1));
+        assert!(!go.session.is_replay() && go.session.running().tick() == at);
         assert!(NEXT_PARENT.lock().unwrap().take().is_some_and(|p| p.tick == u64::from(at)));
+        // and back, to the same moment
+        let Next::Go(go) = next(go.session, &mut behind).unwrap() else { panic!("it waits") };
+        assert!(go.session.is_replay() && behind.is_none() && go.session.running().tick() == at);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

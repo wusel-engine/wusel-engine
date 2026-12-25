@@ -7,6 +7,8 @@ name: Release
 on:
   push:
     branches: [main]
+    # (a better text on the front page is no new version of the game)
+    paths-ignore: [README.md]
   workflow_dispatch:
 
 concurrency:
@@ -268,8 +270,7 @@ jobs:
           p=stage/wuselengine
           mkdir -p "$p"
           cp target/release/wusel-engine "$p/"
-          cp packaging/portmaster/port.json packaging/portmaster/README.md packaging/portmaster/gameinfo.xml "$p/"
-          cp packaging/icon.png "$p/screenshot.png"
+          cp packaging/portmaster/port.json packaging/portmaster/README.md packaging/portmaster/gameinfo.xml packaging/portmaster/screenshot.png "$p/"
           cp LICENSE NOTICE.md "$p/"
           cp "packaging/portmaster/Wusel Engine.sh" stage/
           sed -i "s/@VERSION@/$V/g" "$p/port.json"
@@ -302,13 +303,15 @@ jobs:
           # (for programs: which rules it has)
           { cat notes.md; echo; cat rules.txt; } > release.md
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
-          sha256sum wusel-engine-* wusel-tool-* > SHA256SUMS
+          # (the same files again under names that stay: the buttons of the README lead to them)
+          ../.github/scripts/lasting-names.sh "$V" .
+          sha256sum wusel-engine-* wusel-tool-* Wusel-Engine-* > SHA256SUMS
           cat SHA256SUMS
           # (what the updater of an older version shows in the player's language)
           cp history.json whats-new.json
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Wusel Engine $V" --notes-file release.md \
-            wusel-engine-* wusel-tool-* SHA256SUMS whats-new.json
+            wusel-engine-* wusel-tool-* Wusel-Engine-* SHA256SUMS whats-new.json
       - name: Publish on warpzone.gg
         env:
           WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
@@ -318,10 +321,9 @@ jobs:
             echo "no WARPZONE_PUBLISH_TOKEN (a fork): not published on warpzone.gg"
             exit 0
           fi
-          .github/scripts/publish-warpzone.sh "$V" dist/notes.md dist/stamps.txt wz-dist
+          .github/scripts/publish-warpzone.sh "$V" dist/notes.md dist/stamps.txt wz-dist dist/whats-new.json
 
-  # The macOS version if it was not ready when the rest went out. A published version on
-  # warpzone.gg takes no more files, so there this release stays without it.
+  # The macOS version if it was not ready when the rest went out.
   macos-later:
     needs: [prepare, publish, macos]
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
@@ -332,6 +334,8 @@ jobs:
     env:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
+      WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
+      WARPZONE_SERVER: https://warpzone.gg
     steps:
       - uses: actions/checkout@v7
       - id: built
@@ -341,9 +345,12 @@ jobs:
           name: macos
           path: dist
       - run: |
+          say() { printf '%s\n\n' "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
           if [ "${{ steps.built.outcome }}" != success ]; then
-            said="$V has no macOS version: it was not built (job macos)"
-          else
-            said=$(.github/scripts/add-to-release.sh "$V" "dist/wusel-engine-$V-macos-universal.zip") || said="$V has no macOS version: it could not be added (job macos-later)"
+            say "$V has no macOS version: it was not built (job macos)"
+            exit 0
           fi
-          echo "$said" | tee -a "$GITHUB_STEP_SUMMARY"
+          say "$(.github/scripts/add-to-release.sh "$V" "dist/wusel-engine-$V-macos-universal.zip" || echo "$V has no macOS version: it could not be added (job macos-later)")"
+          .github/scripts/lasting-names.sh "$V" dist
+          say "$(.github/scripts/add-to-release.sh "$V" dist/Wusel-Engine-macOS.zip || echo "$V has no macOS version for the README's button (job macos-later)")"
+          say "$(.github/scripts/add-to-warpzone.sh "$V" "dist/wusel-engine-wz-$V-macos-universal.zip" || echo "$V has no macOS version on warpzone.gg: it could not be added (job macos-later)")"

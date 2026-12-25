@@ -42,7 +42,7 @@ impl Menu {
         let e = self.world.edition.as_ref().unwrap_or(&none);
         let (ways, at) = self.edition_ways(e);
         let folder = if at == BACK { e.back.as_deref().unwrap_or_default() } else { &e.folder };
-        let (all, free) = (Menu::megabytes(e.bytes()), e.free.map(Menu::megabytes).unwrap_or_default());
+        let (all, free) = (self.megabytes(e.bytes()), e.free.map(|b| self.megabytes(b)).unwrap_or_default());
         let with = [("folder", folder), ("size", &all), ("free", &free)];
         let of = |key: &str| self.tw(key, &with);
         let item = |way: &&'static str| {
@@ -79,7 +79,7 @@ impl Menu {
         }
         rules.extend(e.rows.iter().map(|r| {
             let name = self.edition_part(&r.tag);
-            let size = Menu::megabytes(r.bytes);
+            let size = self.megabytes(r.bytes);
             let title = self.tw("own-game", &[("name", &name), ("size", &size)]);
             let help = match r.tag.as_str() {
                 "program" | "fetched" | "settings" | "saves" => self.t(&format!("edition-{}-desc", r.tag)),

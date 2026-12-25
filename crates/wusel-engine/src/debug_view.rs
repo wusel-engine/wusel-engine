@@ -3,9 +3,12 @@
 //! A page over a match of any game for whoever looks for a fault: how long ticks and pictures
 //! take, how much memory the program has, where the random numbers are and whether two machines
 //! still have the same state, and all the rules know about the place under the pointer. It is
-//! there while the option `debug_view` is on; [`KEY`] with Ctrl hides it and brings it back. Its
-//! first line, and [`KEY`] with Shift, lead to the other players ([`crate::look`]); Escape leads
-//! back from them.
+//! there while the option `debug_view` is on, after a start with `--debug`, and wherever cheats
+//! are allowed: [`KEY`] with Ctrl shows and hides it. Its first line, and [`KEY`] with Shift, lead
+//! to the other players ([`crate::look`]); Escape leads back from them.
+//!
+//! Whoever has it in a match with others where cheats are allowed is known for it: everybody reads
+//! that before the name ([`DebugView::mark`]), and only then the view comes.
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
@@ -28,6 +31,8 @@ const EVERY: Duration = Duration::from_millis(500);
 /// The whole state is looked at so rarely: with many players that takes a while. The tick is the
 /// same on every machine, so that people can compare what they see.
 const CHECK: u32 = 500;
+/// After so many ticks an order that did not arrive is given again.
+const AGAIN: u32 = 100;
 /// Letters: the template of the text renderer, and the height of a line at its own size.
 const FONT: u8 = 9;
 const LINE: f32 = 16.0;
@@ -48,11 +53,10 @@ thread_local! {
     static TICKS: RefCell<Ticks> = RefCell::new(Ticks::default());
 }
 
-/// A part of the match ran, from `began` until now: so many ticks of it.
-pub fn ran(began: Instant, ticks: u32) {
+/// A part of the match ran: so many ticks of it, which took so long.
+pub fn ran(spent: Duration, ticks: u32) {
     TICKS.with_borrow_mut(|t| {
         if t.on && ticks > 0 {
-            let spent = began.elapsed();
             (t.count, t.spent) = (t.count + ticks, t.spent + spent);
             t.worst = t.worst.max(spent / ticks);
         }
@@ -91,6 +95,8 @@ pub struct Looks {
     pub at: Option<u8>,
     /// They play, so they have a view of their own to come back to.
     pub plays: bool,
+    /// How fast the match is to go, if they can choose that.
+    pub speed: Option<f32>,
 }
 
 /// What somebody wants of the page.
@@ -105,7 +111,13 @@ pub enum Press {
 }
 
 pub struct DebugView {
-    hidden: bool,
+    /// What they have pressed in this match; `None`: as usual.
+    wish: Option<bool>,
+    /// The match lets them have it, and without a key it is there.
+    may: bool,
+    usual: bool,
+    /// The tick when the match was told of it last.
+    told: Option<u32>,
     held: ModifiersState,
     /// The first line, in the window, if it leads to other players.
     title: Option<[f32; 4]>,
@@ -126,7 +138,10 @@ pub struct DebugView {
 impl Default for DebugView {
     fn default() -> Self {
         DebugView {
-            hidden: false,
+            wish: None,
+            may: false,
+            usual: false,
+            told: None,
             held: ModifiersState::empty(),
             title: None,
             pressed: false,
@@ -163,6 +178,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().rev().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Others play along, at their own machines.
+fn is_shared(session: &Session) -> bool {
+    session.is_multiplayer() && !session.is_replay()
+}
+
 fn about(m: &Match, under: &Under) -> Option<Vec<String>> {
     let Spot { ground, height, owner, marks, things } = m.spot(under.game, under.at)?;
     let (x, y) = under.at;
@@ -180,14 +200,55 @@ fn about(m: &Match, under: &Under) -> Option<Vec<String>> {
 impl DebugView {
     /// For a picture without a window: the ticks count from now on.
     pub fn for_picture() -> Self {
-        let view = Self::default();
-        TICKS.with_borrow_mut(|t| t.on = view.is_on());
-        view
+        let on = options::on("debug_view") || options::started_with_debug();
+        TICKS.with_borrow_mut(|t| t.on = on);
+        DebugView { may: on, usual: on, ..Self::default() }
     }
 
-    /// Whether it is there, now.
+    /// Whether they have it, now.
     pub fn is_on(&self) -> bool {
-        !self.hidden && options::on("debug_view")
+        self.may && self.wish.unwrap_or(self.usual)
+    }
+
+    /// They can have it in this match.
+    pub fn is_there(&self) -> bool {
+        self.may
+    }
+
+    pub fn show(&mut self, on: bool) {
+        self.wish = Some(on);
+    }
+
+    /// Another match, without the keys pressed in this one.
+    pub fn forget(&mut self) {
+        (self.wish, self.told) = (None, None);
+    }
+
+    /// What this match lets them have. With others, where cheats are allowed, everybody would see
+    /// at once that the option is on: there they have to want it.
+    fn follow(&mut self, session: &Session) {
+        let (option, cheats) = (options::on("debug_view"), look::may(session));
+        self.may = option || cheats;
+        self.usual = option && !(cheats && is_shared(session)) || cheats && options::started_with_debug();
+    }
+
+    /// Before every frame: these players at this screen have the view, and the match does not know
+    /// it yet.
+    pub fn mark(&mut self, session: &Session) -> Vec<u8> {
+        self.follow(session);
+        let m = session.running();
+        let others = is_shared(session) || options::started_with_debug() && !session.is_replay();
+        if !self.is_on() || !others || !m.cheats().allowed() {
+            return Vec::new();
+        }
+        let new: Vec<u8> = session.local_players().into_iter().filter(|p| *p > 0 && m.plays(*p) && !m.cheats().has_debug_view(*p)).collect();
+        // (it takes a while until an order comes back)
+        let waits = self.told.is_some_and(|t| m.tick() >= t && m.tick() - t < AGAIN);
+        if new.is_empty() || waits {
+            return Vec::new();
+        }
+        self.told = Some(m.tick());
+        new
     }
 
     /// Before anybody else gets an event of the window.
@@ -198,7 +259,7 @@ impl DebugView {
             WindowEvent::CursorMoved { position, .. } => self.pointer = (position.x, position.y),
             _ => {}
         }
-        if !options::on("debug_view") {
+        if !self.may {
             return None;
         }
         match event {
@@ -236,7 +297,9 @@ impl DebugView {
         } else if shift {
             (self.is_on() && self.looks.may).then_some(Press::Look { back: ctrl })
         } else {
-            self.hidden ^= ctrl;
+            if ctrl {
+                self.wish = Some(!self.is_on());
+            }
             ctrl.then_some(Press::Done)
         }
     }
@@ -257,7 +320,13 @@ impl DebugView {
 
     /// Draws the page over the picture of the match.
     pub fn draw(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView, size: (u32, u32), session: &Session, under: Option<Under>, looks: Looks) {
-        let on = self.is_on();
+        self.follow(session);
+        let m = session.running();
+        // (first everybody knows it)
+        let known = |p: &u8| *p == 0 || !m.plays(*p) || m.cheats().has_debug_view(*p);
+        let secret = is_shared(session) && m.cheats().allowed() && !session.local_players().iter().all(known);
+        let on = self.is_on() && !secret;
+        let cheated = m.cheats().used();
         TICKS.with_borrow_mut(|t| {
             if t.on != on {
                 *t = Ticks { on, ..Ticks::default() };
@@ -265,10 +334,14 @@ impl DebugView {
         });
         let new = std::mem::replace(&mut self.looks, looks) != looks;
         if !on {
-            (self.pane, self.title) = (None, None);
+            self.title = None;
+            // a small sign that the match counts for nothing
+            match cheated {
+                true => _ = self.paint(gpu, format, target, size, &[tr!("cheats-sign")]),
+                false => self.pane = None,
+            }
             return;
         }
-        let m = session.running();
         if new || self.lines.is_empty() || self.since.elapsed() >= EVERY {
             self.lines = self.numbers(m);
             if let Some(player) = looks.at {
@@ -284,13 +357,19 @@ impl DebugView {
             lines.push(String::new());
             lines.extend(about);
         }
+        if cheated {
+            lines.push(tr!("cheats-sign"));
+        }
+        let first = self.paint(gpu, format, target, size, &lines);
+        self.title = first.filter(|_| title.is_some());
+    }
+
+    /// Where the first line is comes back.
+    fn paint(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView, size: (u32, u32), lines: &[String]) -> Option<[f32; 4]> {
         if self.pane.is_none() {
             self.pane = Pane::new(gpu, format).inspect_err(|e| log::warn!("no debug view: {e:#}")).ok();
         }
-        if let Some(p) = &mut self.pane {
-            let first = p.draw(gpu, target, size, &lines);
-            self.title = first.filter(|_| title.is_some());
-        }
+        self.pane.as_mut()?.draw(gpu, target, size, lines)
     }
 
     fn numbers(&self, m: &Match) -> Vec<String> {
@@ -311,6 +390,12 @@ impl DebugView {
         ];
         if now > 0 {
             lines.push(tr!("debug-memory", now = now as i64, most = most as i64));
+        }
+        if let Some(speed) = self.looks.speed {
+            // (what the machine has done of it since the page last changed)
+            let real = f64::from(count) / passed * f64::from(m.tick_ms()) / 1000.0;
+            let speed = crate::pace::label(speed);
+            lines.insert(1, tr!("debug-speed", speed = speed.as_str(), real = format!("{real:.1}").as_str()));
         }
         lines.push(tr!("debug-crowd", settlers = m.crowd() as i64, players = players as i64));
         lines.push(tr!("debug-dice", dice = hex(&m.dice()).as_str()));

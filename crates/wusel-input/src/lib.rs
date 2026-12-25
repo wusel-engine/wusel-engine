@@ -130,8 +130,10 @@ pub mod icon;
 pub mod input;
 pub mod key;
 pub mod kind;
+pub mod lookup;
 pub mod mapper;
 pub mod seat;
+pub mod speed;
 mod sys;
 pub mod touch;
 #[cfg(feature = "winit")]

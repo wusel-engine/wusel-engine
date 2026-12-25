@@ -91,6 +91,7 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
         ("deck", Screen::new(1280.0, 800.0).touched(7.95)),
         ("desktop", Screen::new(1920.0, 1080.0)),
         ("tv", Screen::new(3840.0, 2160.0).tv()),
+        ("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)),
         ("phone", phone.touched(15.7)),
         ("square", Screen::new(1024.0, 768.0)),
         ("large-text", Screen::new(1920.0, 1080.0).zoomed(1.5)),
@@ -100,10 +101,15 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
 
 /// The page over the land that somebody begins on.
 pub fn over_land(skin_name: &str, language: &str, screen: Screen, c: &wusel_menu::choosing::Choosing, say: &wusel_menu::words::Say) -> Ui {
+    alone(skin_name, language, screen, c.page(say))
+}
+
+/// A page that the client makes, without the menu.
+pub fn alone(skin_name: &str, language: &str, screen: Screen, page: wusel_ui::page::Page) -> Ui {
     let mut ui = Ui::new(skin(skin_name), KEPT.with(|k| k.0.clone()), screen);
     ui.language = language.into();
     (ui.pointers, ui.pad_pointers) = (true, true);
-    ui.open(c.page(say));
+    ui.open(page);
     for n in 1..20 {
         ui.tick(n as f64 * 0.1);
         ui.paint(n as f64 * 0.1);
@@ -261,7 +267,7 @@ impl Desk {
     }
 
     /// List and number of a row.
-    fn row(&self, name: &str) -> Option<(Id, usize, String)> {
+    pub fn row(&self, name: &str) -> Option<(Id, usize, String)> {
         let id = Id::from(name);
         self.menu.shown().parts.iter().find_map(|p| {
             let Body::Items(l) = &p.body else { return None };

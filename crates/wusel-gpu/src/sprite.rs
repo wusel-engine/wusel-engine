@@ -401,6 +401,19 @@ impl Batch {
         self.items.push(d.instance([r[0], r[1]], [r[2], r[3]], d.uv, tint));
     }
 
+    /// Queue the part `cut` (x, y, width, height, in the original's pixels) of `s` stretched
+    /// over the rectangle `r`. With a negative width or height it is mirrored.
+    pub fn push_part(&mut self, s: &SpriteRef, cut: [f32; 4], r: [f32; 4], tint: [u8; 4]) {
+        if r[2] <= 0.0 || r[3] <= 0.0 {
+            return;
+        }
+        let d = s.drawn();
+        let u = |x: f32| d.uv[0] + (d.uv[2] - d.uv[0]) * ((x - d.offset[0]) / d.size[0]).clamp(0.0, 1.0);
+        let v = |y: f32| d.uv[1] + (d.uv[3] - d.uv[1]) * ((y - d.offset[1]) / d.size[1]).clamp(0.0, 1.0);
+        let uv = [u(cut[0]), v(cut[1]), u(cut[0] + cut[2]), v(cut[1] + cut[3])];
+        self.items.push(d.instance([r[0], r[1]], [r[2], r[3]], uv, linear(tint)));
+    }
+
     /// Like `push`, cut to the columns `x0..x1` (clipped one-line texts).
     pub fn push_clipped(&mut self, s: &SpriteRef, at: [f32; 2], tint: [u8; 4], x0: f32, x1: f32) {
         let d = s.drawn();
@@ -412,6 +425,17 @@ impl Batch {
         let du = (d.uv[2] - d.uv[0]) / d.size[0];
         let uv = [d.uv[0] + (l - pos[0]) * du, d.uv[1], d.uv[0] + (r - pos[0]) * du, d.uv[3]];
         self.items.push(d.instance([l, pos[1]], [r - l, d.size[1]], uv, tint));
+    }
+
+    /// Like `push`, but only so many pixels of it from above.
+    pub fn push_top(&mut self, s: &SpriteRef, at: [f32; 2], high: f32, tint: [u8; 4]) {
+        let d = s.drawn();
+        let shown = (high - d.offset[1]).min(d.size[1]);
+        if shown <= 0.0 {
+            return;
+        }
+        let end = d.uv[1] + (d.uv[3] - d.uv[1]) * shown / d.size[1];
+        self.items.push(d.instance([at[0] + d.offset[0], at[1] + d.offset[1]], [d.size[0], shown], [d.uv[0], d.uv[1], d.uv[2], end], tint));
     }
 
     /// Queue `s` with its top-left at `at`, scaled by `k`.
@@ -465,16 +489,6 @@ impl Batch {
         }
         let v0 = d.uv[3] - (d.uv[3] - d.uv[1]) * left / d.size[1];
         self.items.push(d.instance([at[0] + d.offset[0] * k, at[1] + from * k], [d.size[0] * k, left * k], [d.uv[0], v0, d.uv[2], d.uv[3]], tint));
-    }
-
-    /// Queue only a part of `s` with its corner at `at`: `part` is x0, y0, x1, y1 in the sprite's
-    /// own pixels from its anchor. What ends before it begins is mirrored.
-    pub fn push_part(&mut self, s: &SpriteRef, at: [f32; 2], part: [f32; 4]) {
-        let d = s.drawn();
-        let [x0, y0, x1, y1] = part;
-        let u = |x: f32| d.uv[0] + (d.uv[2] - d.uv[0]) * ((x - d.offset[0]) / d.size[0]).clamp(0.0, 1.0);
-        let v = |y: f32| d.uv[1] + (d.uv[3] - d.uv[1]) * ((y - d.offset[1]) / d.size[1]).clamp(0.0, 1.0);
-        self.items.push(d.instance(at, [(x1 - x0).abs(), (y1 - y0).abs()], [u(x0), v(y0), u(x1), v(y1)], [255; 4]));
     }
 }
 

@@ -8,6 +8,7 @@
 //! choice made with keys or a controller, and the road being built.
 
 use crate::{
+    fingers,
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
     game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
@@ -20,6 +21,7 @@ use crate::{
     paint::{Align, Draw, Painter, YELLOW, ink},
     window::{self, Ctx, Window},
     windows::node::{self, NEW_WORLD},
+    words::Word,
 };
 use std::{collections::HashMap, sync::Arc};
 use wusel_formats_s2::content::io::{self, ButtonColor};
@@ -34,6 +36,8 @@ const DOUBLE_CLICK_MS: u64 = 400;
 /// Windows this close to another one or the edge join it.
 const SNAP: i32 = 8;
 const NAME_LENGTH: usize = 40;
+/// Which button of the bar opens the letters.
+const POST: usize = 3;
 /// How much darker the land is in a pause, of 255.
 const PAUSE: u8 = 125;
 
@@ -84,11 +88,17 @@ pub struct Ui {
     pub border: bool,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// The map is being dragged.
+    pub scrolls: bool,
     /// A finger is the pointer: it is over something only while it is down.
     pub touch: bool,
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
+    /// Buttons for fingers over the land, with their places in the interface's own pixels.
+    pub fingers: Vec<wusel_players::fingers::Button>,
+    /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
+    pub question: Option<Rect>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -142,8 +152,11 @@ impl Ui {
             options,
             border: true,
             show_pointer: true,
+            scrolls: false,
             touch: false,
             aid: None,
+            fingers: Vec::new(),
+            question: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -203,7 +216,7 @@ impl Ui {
     }
 
     /// Whether this is the first game's interface.
-    fn is_first(&self) -> bool {
+    pub(crate) fn is_first(&self) -> bool {
         self.look.first.is_some()
     }
 
@@ -253,7 +266,7 @@ impl Ui {
         rect(0, 0, self.size.0, self.size.1)
     }
 
-    fn ctx<'a>(&'a self, game: &'a dyn Game) -> Ctx<'a> {
+    pub(crate) fn ctx<'a>(&'a self, game: &'a dyn Game) -> Ctx<'a> {
         Ctx {
             look: &self.look,
             game,
@@ -436,6 +449,11 @@ impl Ui {
         rect((self.size.0 - panel::SIZE.0) / 2, self.size.1 - panel::SIZE.1, panel::SIZE.0, panel::SIZE.1)
     }
 
+    /// The buttons that are always there, if they are.
+    pub fn bar(&self, game: &dyn Game) -> Vec<Item> {
+        if self.bar_shown() { self.bar_items(game) } else { Vec::new() }
+    }
+
     fn bar_items(&self, game: &dyn Game) -> Vec<Item> {
         if self.is_first() {
             let state = Panel {
@@ -446,6 +464,8 @@ impl Ui {
                 away: self.away,
                 lit: self.now / 600 % 2 == 0,
                 aid: self.aid,
+                help: self.options.help,
+                question: self.question,
             };
             return state.items(self.panel());
         }
@@ -453,6 +473,13 @@ impl Ui {
         let (x, y) = ((self.size.0 - s.w) / 2 + 44, self.size.1 - s.h + 4);
         let post = if game.messages().is_empty() { io::NO_MESSAGE } else { io::NEW_MESSAGE };
         let t = |n| self.look.texts.game(n);
+        let help = self.options.help.then(|| {
+            // beside the bar, in a narrow view above its end
+            let right = (self.size.0 + s.w) / 2;
+            let beside = if right + 36 <= self.size.0 { rect(right + 2, self.size.1 - 34, 32, 32) } else { rect(right - 34, self.size.1 - s.h - 34, 32, 32) };
+            let at = self.question.unwrap_or(beside);
+            item::icon(at, ButtonColor::Grey, io::HELP, Word::Help.get(self.look.language), Act::Game(Action::Help))
+        });
         [
             (io::MAP, t(238), Act::Open(Window::Map)),
             (io::MAIN_MENU, t(175), Act::Open(Window::MainMenu)),
@@ -465,6 +492,7 @@ impl Ui {
             let at = rect(x + 37 * i as i32, y, 37, 32);
             item::icon(at, ButtonColor::Green, pic, tip, act).face(Face::Flat(ButtonColor::Green))
         })
+        .chain(help)
         .collect()
     }
 
@@ -1583,10 +1611,22 @@ impl Ui {
 
     pub fn cursor(&self) -> Part {
         match self.held {
+            _ if self.scrolls => Part::HandScroll,
             Some(Held::World { .. }) => Part::HandScroll,
             Some(_) => Part::HandDown,
             None if self.road.is_some() => Part::HandRoad,
             None => Part::Hand,
+        }
+    }
+
+    /// So many pixels at the left and right, and at the top, are under the frame of the view.
+    pub fn margin(&self) -> (i32, i32) {
+        let part = |p| self.look.size(Pic::Part(p));
+        match () {
+            _ if !self.border => (0, 0),
+            _ if self.is_first() => first::FRAME,
+            _ if self.small => (0, 0),
+            _ => (part(Part::ScreenSide).w, part(Part::ScreenTop).h),
         }
     }
 
@@ -1604,6 +1644,12 @@ impl Ui {
         }
         if self.paused && !self.options.busy_pause {
             p.shade(view, PAUSE);
+        }
+        for b in &self.fingers {
+            fingers::draw(&mut p, b);
+            if b.held {
+                hint = Some((b.name.clone(), fingers::area(b)));
+            }
         }
         let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         let over = if self.keys { None } else { self.over_window(game) };
@@ -1717,7 +1763,7 @@ impl Ui {
         let count = game.messages().len();
         if count > 0
             && !self.is_first()
-            && let Some(b) = items.last()
+            && let Some(b) = items.get(POST)
         {
             let y = b.at.y + 21;
             p.text(Font::Small, &count.to_string(), b.at.x + 18, y, Align::Center, ink(YELLOW));

@@ -24,7 +24,7 @@ pub struct Library {
     pub filter: [usize; 2],
 }
 
-const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
+pub(crate) const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
 
 const KINDS: [OfferKind; 3] = [OfferKind::Map, OfferKind::Campaign, OfferKind::Data];
 
@@ -39,7 +39,8 @@ impl Menu {
                     (_, n) => n == 3,
                 };
                 let kind = l.filter[0] == 0 || KINDS[l.filter[0] - 1] == i.kind;
-                let game = l.list.game.is_empty() || i.tag == l.list.game;
+                let game = self.game_of(&l.list);
+                let game = game.is_empty() || i.tag == game;
                 let mut words = vec![i.title.as_str(), i.site.as_str()];
                 words.extend(i.authors.iter().map(String::as_str));
                 state && kind && game && Menu::fits(&l.list.text, &words)
@@ -86,11 +87,11 @@ impl Menu {
         self.world.library.iter().find(|i| i.id == id)
     }
 
-    pub(super) fn megabytes(bytes: u64) -> String {
+    pub(super) fn megabytes(&self, bytes: u64) -> String {
         match bytes {
             0..0x1_9000 => format!("{} KB", bytes.div_ceil(1 << 10)),
-            0x1_9000..0x4000_0000 => format!("{:.1} MB", bytes as f64 / (1 << 20) as f64),
-            _ => format!("{:.1} GB", bytes as f64 / (1 << 30) as f64),
+            0x1_9000..0x4000_0000 => self.decimal(&format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)),
+            _ => self.decimal(&format!("{:.1} GB", bytes as f64 / (1 << 30) as f64)),
         }
     }
 
@@ -123,7 +124,7 @@ impl Menu {
         p = p.with("list", Body::Items(items)).first(first);
         let by = if i.authors.is_empty() { self.t("author-unknown") } else { self.tw("by", &[("name", &i.authors.join(", "))]) };
         let licence = i.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
-        let size = if i.bytes > 0 { Menu::megabytes(i.bytes) } else { String::new() };
+        let size = if i.bytes > 0 { self.megabytes(i.bytes) } else { String::new() };
         let mut lines = vec![by, Menu::line(&[&self.library_size(i), &size]), self.tw("from-site", &[("site", &i.site)]), licence];
         lines.extend(i.source.as_ref().map(|s| self.tw("source-code", &[("page", s)])));
         match &i.state {
@@ -218,6 +219,7 @@ impl Menu {
                         }
                         None => {
                             self.at.campaigns.game = i.tag.clone();
+                            self.at.pack = None;
                             self.open(ui, "campaigns");
                         }
                     },

@@ -35,7 +35,7 @@ mod pattern {
 }
 
 /// Icons with a meaning, by their numbers.
-mod sign {
+pub(super) mod sign {
     pub const EXIT: usize = 60;
     pub const TURN: usize = 61;
     /// The first good.
@@ -192,6 +192,11 @@ impl<'a> Sheet<'a> {
         l.first = true;
         l
     }
+}
+
+/// What windows are filled with, brown.
+pub fn filling() -> Pic {
+    entry(icon(pattern::BROWN))
 }
 
 pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {

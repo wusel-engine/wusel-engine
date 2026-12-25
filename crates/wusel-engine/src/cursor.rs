@@ -1,6 +1,7 @@
 //! In-game mouse cursors: the cursor resources of the user's own
-//! `S4_Main.exe`, chosen from the mode and the selection. The system shows
-//! them, or we paint them into the window (option `own_pointer`).
+//! `S4_Main.exe`, chosen from the mode and the selection, and the pointers of
+//! the other games over the pages that look like them. The system shows them,
+//! or we paint them into the window (option `own_pointer`).
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -10,8 +11,9 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use wusel_game::entity::Kind;
 use wusel_gpu::gpu::Gpu;
 use wusel_gpu::pointer::{Picture, Pointer};
+use wusel_match::GameId;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{CustomCursor, Window};
+use winit::window::{CursorIcon, CustomCursor, Window};
 
 use crate::scene::Scene;
 
@@ -20,6 +22,8 @@ pub mod res {
     pub const ARROW: u16 = 101;
     pub const SCROLL: u16 = 102;
     pub const BUILD: u16 = 110;
+    /// While the window waits for a save or a load.
+    pub const BUSY: u16 = 111;
     pub const TRADE_DEST: u16 = 113;
     pub const SPLIT: u16 = 114;
     pub const WORK_AREA: u16 = 120;
@@ -35,8 +39,8 @@ pub mod res {
     pub const PAUSED: u16 = 143;
     pub const CART: u16 = 144;
     pub const WINDOW: u16 = 146;
-    pub const ALL: [u16; 18] = [
-        ARROW, SCROLL, BUILD, TRADE_DEST, SPLIT, WORK_AREA, MOVE, GARDENER, GEOLOGIST, PRIEST,
+    pub const ALL: [u16; 19] = [
+        ARROW, SCROLL, BUILD, BUSY, TRADE_DEST, SPLIT, WORK_AREA, MOVE, GARDENER, GEOLOGIST, PRIEST,
         SWORD, PATROL, PIONEER, SABOTEUR, THIEF, PAUSED, CART, WINDOW,
     ];
 }
@@ -58,6 +62,52 @@ pub fn percent() -> u32 {
     }
 }
 
+/// Whether we paint the pointer. If the option leaves that to us: through a remote desktop, which
+/// often shows nothing but the system's arrow.
+pub fn painted() -> bool {
+    match crate::options::value("own_pointer") {
+        0 => from_afar(),
+        v => v == 1,
+    }
+}
+
+/// Somebody sees this screen through a remote desktop (as far as the system tells).
+#[cfg(windows)]
+fn from_afar() -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetSystemMetrics(index: i32) -> i32;
+    }
+    const REMOTE_SESSION: i32 = 0x1000;
+    // SAFETY: it only reads a number.
+    unsafe { GetSystemMetrics(REMOTE_SESSION) != 0 }
+}
+
+#[cfg(not(windows))]
+fn from_afar() -> bool {
+    false
+}
+
+/// Which pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// One of Settlers IV, by its number in [`res`].
+    Four(u16),
+    /// The one another game has.
+    Of(GameId),
+}
+
+const BUSY: Shown = Shown::Four(res::BUSY);
+
+impl Shown {
+    fn game(self) -> GameId {
+        match self {
+            Shown::Four(_) => GameId::S4,
+            Shown::Of(game) => game,
+        }
+    }
+}
+
 /// How large the system shows everything, in percent.
 static SCREEN: AtomicU32 = AtomicU32::new(100);
 
@@ -75,42 +125,59 @@ pub fn percent_here() -> u32 {
 /// What is to be seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
-    /// A pointer of the game; `None`: the system's arrow.
-    pub id: Option<u16>,
+    /// A pointer of a game; `None`: the system's arrow.
+    pub shown: Option<Shown>,
     /// Its size.
     pub percent: u32,
     /// We paint it ourselves.
     pub painted: bool,
 }
 
+/// Bitmap resource: stands where the hand began while the map is dragged, and which of its
+/// pixels is there.
+const DRAGGED: (u32, (u32, u32)) = (115, (8, 8));
+
 #[derive(Default)]
 pub struct Cursors {
-    /// The installation whose pointers these are.
-    folder: Option<PathBuf>,
-    pictures: HashMap<u16, Picture>,
+    /// The installations whose pointers these are.
+    folders: HashMap<GameId, PathBuf>,
+    pictures: HashMap<Shown, Picture>,
     /// Those that the system has, by their size.
-    system: HashMap<(u16, u32), CustomCursor>,
+    system: HashMap<(Shown, u32), CustomCursor>,
     shown: Option<Look>,
     /// To paint: the picture in its size.
     drawn: Option<Picture>,
     painter: Option<Pointer>,
+    /// [`DRAGGED`], and in the size it was last painted.
+    mark: Option<Picture>,
+    marked: Option<(u32, Picture)>,
 }
 
 impl Cursors {
-    /// Take the pointers of the game as it is installed now: the player may have told us only
+    /// Take the pointers of a game as it is installed now: the player may have told us only
     /// after the start where it is.
-    fn load(&mut self) {
-        let folder = wusel_formats::install::find();
-        if cfg!(target_os = "android") || folder.is_none() || folder == self.folder {
-            return;
+    fn load(&mut self, game: GameId) {
+        let folder = match game {
+            GameId::S4 => wusel_formats::install::find(),
+            _ => wusel_match::files::folder(game),
+        };
+        let Some(folder) = folder.filter(|f| !cfg!(target_os = "android") && self.folders.get(&game) != Some(f)) else { return };
+        let there: HashMap<Shown, Picture> = match game {
+            GameId::S4 => {
+                let (all, mark) = pictures(&folder);
+                (self.mark, self.marked) = (mark, None);
+                all.into_iter().map(|(id, p)| (Shown::Four(id), p)).collect()
+            }
+            _ => wusel_skin_original::pointer(game, &folder).map(|p| (Shown::Of(game), Picture { size: (p.image.w, p.image.h), hot: p.at, rgba: p.image.rgba })).into_iter().collect(),
+        };
+        match there.len() {
+            0 => log::warn!("no pointers in the files of {game:?}"),
+            n => log::info!("{n} pointers from the files of {game:?}"),
         }
-        self.pictures = folder.as_deref().map(pictures).unwrap_or_default();
-        self.folder = folder;
-        self.system.clear();
-        match self.pictures.len() {
-            0 => log::warn!("the game's exe has no pointers"),
-            n => log::info!("{n} pointers from the game's exe"),
-        }
+        self.pictures.retain(|s, _| s.game() != game);
+        self.system.retain(|(s, _), _| s.game() != game);
+        self.pictures.extend(there);
+        self.folders.insert(game, folder);
     }
 
     /// What [`Self::paint`] shall paint, if anything. `false`: it is that already.
@@ -118,11 +185,12 @@ impl Cursors {
         if self.shown == Some(look) {
             return false;
         }
-        if look.id.is_some() && self.shown.is_none_or(|s| s.id.is_none()) {
-            self.load();
+        let game = |l: Look| l.shown.map(Shown::game);
+        if let Some(g) = game(look).filter(|g| self.shown.and_then(game) != Some(*g)) {
+            self.load(g);
         }
         self.shown = Some(look);
-        let picture = || look.id.and_then(|i| self.pictures.get(&i)).map_or_else(Picture::arrow, Picture::clone);
+        let picture = || look.shown.and_then(|s| self.pictures.get(&s)).map_or_else(Picture::arrow, Picture::clone);
         self.drawn = look.painted.then(|| picture().sized(look.percent));
         true
     }
@@ -131,24 +199,50 @@ impl Cursors {
         if !self.choose(look) || look.painted {
             return;
         }
-        let (Some(id), Some(picture)) = (look.id, look.id.and_then(|i| self.pictures.get(&i))) else {
-            return window.set_cursor(winit::window::CursorIcon::Default);
-        };
-        let cursor = match self.system.entry((id, look.percent)) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => {
-                let Picture { size, hot, rgba } = picture.sized(look.percent);
-                let [w, h, x, y] = [size.0, size.1, hot.0, hot.1].map(|v| v as u16);
-                match CustomCursor::from_rgba(rgba, w, h, x, y) {
-                    Ok(source) => e.insert(el.create_custom_cursor(source)),
-                    Err(why) => {
-                        log::warn!("pointer {id}: {why}");
-                        return window.set_cursor(winit::window::CursorIcon::Default);
-                    }
-                }
-            }
-        };
-        window.set_cursor(cursor.clone());
+        let Some(shown) = look.shown else { return window.set_cursor(CursorIcon::Default) };
+        // (whoever saves or loads has no time left to make this one)
+        self.make(el, BUSY, look.percent);
+        self.make(el, shown, look.percent);
+        self.set(window, shown, look.percent);
+    }
+
+    fn make(&mut self, el: &ActiveEventLoop, shown: Shown, percent: u32) {
+        let (Entry::Vacant(e), Some(picture)) = (self.system.entry((shown, percent)), self.pictures.get(&shown)) else { return };
+        let Picture { size, hot, rgba } = picture.sized(percent);
+        let [w, h, x, y] = [size.0, size.1, hot.0, hot.1].map(|v| v as u16);
+        match CustomCursor::from_rgba(rgba, w, h, x, y) {
+            Ok(source) => drop(e.insert(el.create_custom_cursor(source))),
+            Err(why) => log::warn!("pointer {shown:?}: {why}"),
+        }
+    }
+
+    fn set(&self, window: &Window, shown: Shown, percent: u32) {
+        match self.system.get(&(shown, percent)) {
+            Some(cursor) => window.set_cursor(cursor.clone()),
+            None => window.set_cursor(CursorIcon::Default),
+        }
+    }
+
+    /// The hourglass, for work of Settlers IV that lets the window wait. The next [`Self::show`]
+    /// takes it away.
+    pub fn busy(&mut self, window: &Window) {
+        let four = |l: &Look| !l.painted && matches!(l.shown, Some(Shown::Four(_)));
+        if let Some(look) = self.shown.filter(|l| four(l) && self.system.contains_key(&(BUSY, l.percent))) {
+            self.set(window, BUSY, look.percent);
+            self.shown = Some(Look { shown: Some(BUSY), ..look });
+        }
+    }
+
+    /// The original's mark where the hand began to drag the map.
+    pub fn paint_mark(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, frame: &wgpu::TextureView, screen: (u32, u32), at: (f32, f32)) {
+        let percent = percent();
+        if self.marked.as_ref().is_none_or(|m| m.0 != percent) {
+            let Some(mark) = self.mark.as_ref().or_else(|| self.pictures.get(&Shown::Four(res::SCROLL))) else { return };
+            self.marked = Some((percent, mark.sized(percent)));
+        }
+        if let Some((_, picture)) = &self.marked {
+            self.painter.get_or_insert_with(|| Pointer::new(gpu, format)).draw(gpu, frame, screen, picture, at);
+        }
     }
 
     /// Over the finished picture of the window, if the pointer is painted by us.
@@ -160,8 +254,8 @@ impl Cursors {
 }
 
 /// The pointers in the files of an installation. The History Edition keeps them in the exe, the
-/// Gold Edition in `GfxEngine.dll` beside it (same resource ids).
-fn pictures(folder: &Path) -> HashMap<u16, Picture> {
+/// Gold Edition in `GfxEngine.dll` beside it (same resource ids). With the mark for dragging.
+fn pictures(folder: &Path) -> (HashMap<u16, Picture>, Option<Picture>) {
     let places = [Some(folder.to_owned()), wusel_formats::text::find_ci(folder, "Exe")];
     let within = |name: &'static str| places.iter().flatten().filter_map(move |p| wusel_formats::text::find_ci(p, name));
     let files = ["S4_Main.exe", "GfxEngine.dll"].into_iter().flat_map(within);
@@ -177,9 +271,10 @@ fn pictures(folder: &Path) -> HashMap<u16, Picture> {
             let hot = (u32::from(c.hotspot.0).min(size.0 - 1), u32::from(c.hotspot.1).min(size.1 - 1));
             Some((id, Picture { size, hot, rgba: c.rgba }))
         };
-        return res::ALL.into_iter().filter_map(picture).collect();
+        let mark = pe.mark(DRAGGED.0).map(|m| Picture { size: (m.width.into(), m.height.into()), hot: DRAGGED.1, rgba: m.rgba });
+        return (res::ALL.into_iter().filter_map(picture).collect(), mark);
     }
-    HashMap::new()
+    Default::default()
 }
 
 /// The cursor for the scene's state.
@@ -257,7 +352,10 @@ mod tests {
             eprintln!("no game data: skipped");
             return;
         };
-        let all = pictures(&folder);
+        let (all, mark) = pictures(&folder);
+        let mark = mark.expect("no mark for dragging");
+        assert_eq!(mark.rgba[..4], [0, 0, 0, 255], "its frame begins in the corner");
+        assert_eq!(mark.rgba[mark.rgba.len() - 1], 0, "and below it nothing is drawn");
         for id in res::ALL {
             let p = all.get(&id).unwrap_or_else(|| panic!("no pointer {id}"));
             assert_eq!(p.rgba.len() as u32, p.size.0 * p.size.1 * 4);
@@ -268,6 +366,6 @@ mod tests {
 
     #[test]
     fn a_folder_without_a_game_has_none() {
-        assert!(pictures(Path::new("/nowhere")).is_empty());
+        assert!(pictures(Path::new("/nowhere")).0.is_empty());
     }
 }

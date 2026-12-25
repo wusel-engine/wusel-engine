@@ -300,6 +300,7 @@ impl<'a> Painter<'a> {
             x: matches!(&*l.repeat, "x" | "both"),
             y: matches!(&*l.repeat, "y" | "both"),
             from: (part(begins), part(begins >> 16)),
+            joint: l.joint,
             ..Tile::default()
         };
         let mut done = false;
@@ -636,6 +637,7 @@ impl<'a> Painter<'a> {
             return self.out.picture(own, at, 0.0, [255, 255, 255, color[3]]);
         }
         let pic = self.art.sign(s, px);
+        let color = s.color().map_or(color, |c| [c[0], c[1], c[2], color[3]]);
         self.out.picture(pic, at, 0.0, color);
     }
 
@@ -871,14 +873,17 @@ impl<'a> Painter<'a> {
                 self.switch(at, on, it.node.id);
             }
             Kind::Slider { v, from, to, step, unit } => {
-                let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
+                let part = parts::share_of(*v, *from, *to);
                 let track = parts::track(it, m).shift(dx, dy);
                 let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text: Rc<str> = format!("{v:.digits$}{unit}").into();
+                let text = format!("{v:.digits$}{unit}");
+                let text: Rc<str> = if self.fonts.comma { text.replace('.', ",") } else { text }.into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
                 self.groove(track.grow(0.0), x);
+                let marks = it.node.marks.clone();
+                self.marks(&marks, track, (*from, *to));
                 self.plate(Rect::new(x - w / 2.0, track.center().1 - h / 2.0, w, h).snapped(), Plate::Knob, 0.0, false, false);
                 if numbered {
                     let w = m.px(104.0);
@@ -989,7 +994,7 @@ impl<'a> Painter<'a> {
             }
             Kind::Rows(_) => self.rows(t, i, dx, dy, ink, offset.1),
             Kind::Carousel { .. } => self.carousel(t, i, inner, ink),
-            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
+            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Flow { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
             Kind::Space => {}
         }
     }
@@ -1103,7 +1108,13 @@ impl<'a> Painter<'a> {
                 (0..4).for_each(|i| self.out.line(c[i], c[(i + 1) % 4], width, color));
             }
         }
-        let mut names: Vec<Rect> = Vec::new();
+        let disc = |s: &Mark| {
+            let (x, y) = place(s.at);
+            let d = m.px(if s.chosen { 46.0 } else { 36.0 }).max(14.0);
+            Rect::new(x - d / 2.0, y - d / 2.0, d, d).snapped()
+        };
+        // (names make way for the numbers)
+        let mut taken: Vec<Rect> = p.discs.iter().filter(|s| !s.text.is_empty()).map(disc).collect();
         for f in &p.fields {
             let c = f.corners.map(place);
             let middle = (c.iter().map(|c| c.0).sum::<f32>() / 4.0, c.iter().map(|c| c.1).sum::<f32>() / 4.0);
@@ -1117,9 +1128,9 @@ impl<'a> Painter<'a> {
                 let spot = [0.0, 1.0, -1.0, 2.0, -2.0]
                     .into_iter()
                     .map(|n| Rect::new(x, middle.1 - h / 2.0 + n * (h + m.px(4.0)), w.min(at.w), h).snapped())
-                    .find(|r| r.y >= at.y && r.bottom() <= at.bottom() && !names.iter().any(|n| n.overlaps(r, 0.0)));
+                    .find(|r| r.y >= at.y && r.bottom() <= at.bottom() && !taken.iter().any(|n| n.overlaps(r, 0.0)));
                 if let Some(r) = spot {
-                    names.push(r);
+                    taken.push(r);
                     self.out.fill(r, h / 2.0, f.color);
                     self.words(&f.text, Role::Label, r, 0.5, ink_on(f.color), 1);
                 }
@@ -1132,9 +1143,8 @@ impl<'a> Painter<'a> {
             }
         }
         for s in &p.discs {
-            let (x, y) = place(s.at);
-            let d = m.px(if s.chosen { 46.0 } else { 36.0 }).max(14.0);
-            let r = Rect::new(x - d / 2.0, y - d / 2.0, d, d).snapped();
+            let r = disc(s);
+            let d = r.w;
             if s.chosen || s.wrong {
                 let line = m.px(5.0).max(2.0);
                 let color = if s.wrong { [226, 58, 44, 255] } else { WHITE };
@@ -1154,6 +1164,23 @@ impl<'a> Painter<'a> {
             }
         }
         self.out.pop();
+    }
+
+    /// Places on a track, each as a line in its colour with a dark edge.
+    fn marks(&mut self, marks: &[(f32, Color)], track: Rect, (from, to): (f32, f32)) {
+        let (w, h) = (self.m.px(4.0).max(2.0), track.h + self.m.px(10.0));
+        let mut last = f32::MIN;
+        for (v, color) in marks.iter().filter(|(v, _)| (from..=to).contains(v) && to > from) {
+            let x = (track.x + track.w * (v - from) / (to - from) - w / 2.0).round();
+            // (what lies on top of each other is seen once)
+            if x < last + w {
+                continue;
+            }
+            last = x;
+            let at = Rect::new(x, track.center().1 - h / 2.0, w, h).snapped();
+            self.out.fill(at.grow(1.0), w / 2.0, [0, 0, 0, 160]);
+            self.out.fill(at, w / 2.0, *color);
+        }
     }
 
     fn groove(&mut self, at: Rect, x: f32) {

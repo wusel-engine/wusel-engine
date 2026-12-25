@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mark, Mind, Preset, Recipe};
+use crate::world::{Door, Mark, Memory, Mind, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_mapkeys::MapKey;
@@ -85,6 +85,8 @@ pub enum Out {
     WatchReplay(String),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
     ShowReplay { id: String, door: Door },
+    /// The match goes on from a replay: back to that (`World::to_replay`).
+    ToReplay,
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),
@@ -153,6 +155,13 @@ pub enum Out {
     /// It counts from now on.
     UsePreset(String),
     CampaignPreset(usize),
+    /// The menu of this game is worn from now on, and the next time, too. `World::only` says so
+    /// already.
+    Original(GameId),
+    /// Show the film this game begins with ([`GameFiles::intro`](crate::world::GameFiles::intro)).
+    Intro(GameId),
+    /// Open the manual that came with this game ([`GameFiles::manual`](crate::world::GameFiles::manual)).
+    Manual(GameId),
     /// Wait for a key or button and bind it to this control; put its id into
     /// `World::listening` meanwhile.
     Listen { id: String, pad: bool },
@@ -163,6 +172,12 @@ pub enum Out {
     ResetKeys(Option<String>),
     /// Those of the other program's file (`World::other_keys`).
     TakeKeys,
+    /// Fill `World::first_day` anew.
+    CountParts,
+    /// Put these parts of it aside and start the program again.
+    FirstDay(Vec<String>),
+    /// Bring back what was put aside before ([`Aside`](crate::world::Aside), its id), and start again.
+    BringBack(String),
     /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
     /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),
@@ -195,6 +210,13 @@ pub enum Out {
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    // ---- the next time ----
+    /// Keep this for the next time the program runs: `World::memory`.
+    Remember(Box<Memory>),
+    /// Keep a match under its id. `World` has it already.
+    SavePlan(Box<Plan>),
+    /// Id of one that can go.
+    DeletePlan(String),
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`
     /// (`Seats::open` and not `single`).
@@ -225,6 +247,11 @@ pub enum Out {
     GiveUp(u8),
     /// The match under the pages has ended (`World::ended`): away from it, or stay there.
     Ended { leave: bool },
+    /// Something for this player of the match below, one of `Somebody::tricks`; `debug`: the
+    /// debug view, for whoever asks.
+    Trick { player: u8, trick: String },
+    /// Whether the first cheat of the match is to be done.
+    Cheats(bool),
     Quit,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),
@@ -271,4 +298,8 @@ pub enum SetupStep {
     Start,
     /// `all`: with settings and savegames.
     Remove { all: bool },
+    /// It is installed: start it.
+    Play,
+    /// Nothing more to do.
+    Close,
 }

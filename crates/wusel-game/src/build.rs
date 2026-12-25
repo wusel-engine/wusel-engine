@@ -78,12 +78,29 @@ impl Game {
             .cloned()
     }
 
-    /// Where the middle of a new building's working area is, seen from the building.
+    /// Where the middle of a new building's working area is, seen from the building: at its
+    /// flag. Only who makes vehicles or trades has a place of his own for it.
     pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
-        let (x, y) = self.building_info(self.tribe_of(player), btype)?.working_pos;
+        let info = self.building_info(self.tribe_of(player), btype)?;
+        let own = !crate::workshop::products(btype).is_empty() || crate::trade::is_trade_building(btype);
+        let at = |(x, y): (i8, i8)| (i32::from(x), i32::from(y));
+        let first = if own { at(info.working_pos) } else { info.flag };
         // (the farms people play with have their mushrooms all around them)
         let around = btype == crate::dark::set::FARM && self.dark_playable(player);
-        Some(if around { (0, 0) } else { (x as i32, y as i32) })
+        Some(if around { (0, 0) } else { first })
+    }
+
+    /// The house that stands on `p` with any part of it.
+    pub(crate) fn house_at(&self, p: Pos) -> Option<Id> {
+        if !self.world.inside(p) || self.world.flags[self.world.idx(p)] & flag::BUILDING == 0 {
+            return None;
+        }
+        // (no house reaches farther)
+        let near = crate::grid::Spiral::get().up_to(8).iter().map(|e| p.offset(e.dx.into(), e.dy.into())).filter(|&c| self.world.inside(c));
+        near.map(|c| self.world.map_obj[self.world.idx(c)]).find(|&o| {
+            let Some((e, b)) = self.entities.get(o).zip(self.entities.building(o)) else { return false };
+            self.building_info(e.tribe, b.btype).is_some_and(|i| i.footprint.cells(i.hotspot).any(|(x, y)| e.pos.offset(x, y) == p))
+        })
     }
 
     /// Whether `btype` can be built at `at` for `player`. "A port" (32) and "a shipyard" (31)
@@ -385,9 +402,9 @@ impl Game {
         let info = self.building_info(tribe, btype)?;
         let levels = check.cost > 1 && !is_mine(&info);
         if levels {
-            let max_sites = self.numbers().levelling_sites as u16;
+            let max_sites = self.widened(self.numbers().levelling_sites as usize);
             let p = self.player_mut(player)?;
-            if p.levelling_sites >= max_sites {
+            if usize::from(p.levelling_sites) >= max_sites.min(u16::MAX.into()) {
                 return None;
             }
             p.levelling_sites += 1;
@@ -430,7 +447,8 @@ impl Game {
         let id = self.new_building(player, btype, at, Some(site))?;
         self.mark_footprint(&info, at, id);
         self.take_shore(&info, at, false);
-        for &(c, _) in &check.dig {
+        // (a single step is not worth a digger: nobody would take these marks away again)
+        for &(c, _) in check.dig.iter().filter(|_| levels) {
             let i = self.world.idx(c);
             self.world.flags[i] |= flag::DIG;
         }
@@ -561,8 +579,15 @@ impl Game {
         let dig = std::mem::take(&mut site.dig);
         site.level_left = 0;
         site.stage = 4;
-        for (c, _) in dig {
+        for (c, target) in dig {
             let i = self.world.idx(c);
+            // (somebody else had something to do here when the last digger looked)
+            if self.tweaks.small_repairs && self.world.height[i] != target {
+                self.world.height[i] = target;
+                self.world.bare_earth(c);
+                self.world.relight(c);
+                self.world.ground_changed(i);
+            }
             self.world.flags[i] &= !(flag::DIG | flag::WORK);
         }
         if had_dig {
@@ -585,7 +610,7 @@ impl Game {
             .collect()
     }
 
-    /// Toggle a site's priority; at most 10 priority sites per eco-sector.
+    /// Toggle a site's priority; the original allows 10 of them per eco-sector.
     pub fn toggle_site_priority(&mut self, id: Id) {
         let Some(e) = self.entities.get(id) else { return };
         let owner = e.owner;
@@ -594,11 +619,13 @@ impl Game {
             return;
         }
         let on = !b.priority;
-        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= 10 {
+        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= self.widened(10) {
             return;
         }
+        let goes_on = on && self.tweaks.small_repairs;
         if let Some(b) = self.entities.building_mut(id) {
             b.priority = on;
+            b.working |= goes_on;
         }
     }
 
@@ -738,7 +765,9 @@ impl Game {
             .filter_map(|&p| self.entities.pile(p))
             .map(|p| p.amount)
             .sum();
-        if on_site == 0 || !self.worker_allowed(id, settler::BUILDER) {
+        // what was taken last may still have to be built in: somebody has to come for that
+        let begun = self.tweaks.small_repairs && site.builders.is_empty() && self.work_begun(&site);
+        if on_site == 0 && !begun || !self.worker_allowed(id, settler::BUILDER) {
             return;
         }
         let (owner, at) = self.entities.get(id).map(|e| (e.owner, e.pos)).unwrap();
@@ -758,6 +787,28 @@ impl Game {
                 until: 0,
             },
         );
+    }
+
+    /// Material that was taken is not built in yet.
+    fn work_begun(&self, site: &Site) -> bool {
+        let units: u32 = site.consumed.iter().map(|&c| u32::from(c)).sum();
+        site.work_done < self.numbers().work_per_unit as u32 * units
+    }
+
+    /// Is there anything to do for builder `id`, who is on his way to a site
+    /// (`Tweaks::small_repairs`)? Something lies there or is being brought, or he has to build in
+    /// what was taken last, if nobody else does.
+    pub(crate) fn builder_needed(&self, id: Id, builder: Id) -> bool {
+        let Some(site) = self.entities.building(id).and_then(|b| b.site.as_ref()) else {
+            return true;
+        };
+        let material = site.piles.iter().filter_map(|&p| self.entities.pile(p)).any(|p| p.amount + p.coming > 0);
+        let first = site.builders.iter().map(|b| b.1).find(|&b| {
+            // (whoever works there already, or else the first of those on their way)
+            matches!(self.entities.settler(b).map(|s| &s.activity), Some(Activity::Build { until, .. }) if *until != 0)
+        });
+        let first = first.or_else(|| site.builders.first().map(|b| b.1));
+        material || self.work_begun(site) && first == Some(builder)
     }
 
     /// A builder worked `ticks` ticks: add work, consume material ahead of it.
@@ -1066,6 +1117,20 @@ impl Game {
                 pl.building = 0;
             }
         }
+        // what lies there and nobody comes for goes beside the place, so that something can be
+        // built there again
+        let place = if self.tweaks.small_repairs { cells(&info, &info.footprint, at) } else { Vec::new() };
+        let mut beside: Vec<(u8, u8)> = Vec::new();
+        let own = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied());
+        for p in own.filter(|&p| p != 0 && !place.is_empty()) {
+            let Some((good, n)) = self.entities.pile(p).filter(|p| p.leaving == 0 && p.coming == 0).map(|p| (p.good, p.amount)) else {
+                continue;
+            };
+            if place.contains(&self.entity_pos(p)) {
+                self.remove_pile(p);
+                beside.push((good, n));
+            }
+        }
         if b.worker != 0 {
             self.release_worker(id, b.worker, at.offset(info.door.0, info.door.1));
         }
@@ -1101,8 +1166,11 @@ impl Game {
             .enumerate()
         {
             if refund[k] > 0 {
-                self.drop_goods(at, g, refund[k]);
+                self.drop_goods_beside(at, g, refund[k], &place);
             }
+        }
+        for (good, n) in beside.into_iter().filter(|x| x.1 > 0) {
+            self.drop_goods_beside(at, good, n, &place);
         }
     }
 
@@ -1119,8 +1187,7 @@ impl Game {
         }
         if let Activity::Job(run) = &s.activity {
             if let (Some(t), true) = (run.target, run.reserved) {
-                let i = self.world.idx(t);
-                self.world.flags[i] &= !flag::WORK;
+                self.release_work_cell(t);
             }
             if s.carrying != 0 {
                 let pos = self.entities.get(w).unwrap().pos;

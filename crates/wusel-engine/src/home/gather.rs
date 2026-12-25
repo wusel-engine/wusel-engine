@@ -7,7 +7,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{dates, releases, replay, savegame, settings, spmenu, updater, whatsnew};
+use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
@@ -97,10 +97,19 @@ pub fn games() -> Vec<GameFiles> {
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
+        let manual = folder.as_deref().is_some_and(crate::outside::has_manual);
         let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem }
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, intro, manual }
     };
     TAGS.map(of).into()
+}
+
+/// The original games whose menus are made, whether they are here or not.
+pub fn originals() -> Vec<GameId> {
+    let mut all = wusel_skin_original::GAMES.to_vec();
+    all.sort_by_key(|g| tag(*g));
+    all
 }
 
 /// Where downloaded maps and data of free games are.
@@ -115,7 +124,7 @@ pub fn library_folders() -> wusel_library::store::Folders {
 
 /// Numbers of the options as the pages show them: an amount shows itself where
 /// the table has 0 for "the original", volumes are percent.
-fn shown(o: &options::Opt, v: i32) -> i32 {
+pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
         Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
@@ -297,19 +306,24 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
         if stats.is_empty() {
             continue;
         }
-        let words = wusel_catalog::numbers::words(game, &stats, &folders, language);
-        let mut titles = words.titles;
-        if game == GameId::S4 {
-            // (its files name them on the buttons of its interface)
-            titles.extend(crate::ui::tables::titles(folder));
-            titles.extend(crate::ui::own_titles());
-        }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
         let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
-        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
-        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
+        all.push(Numbers { tribes: tribes.into_iter().collect(), bases, ..with_words(game, stats, &folders, language) });
     }
     all
+}
+
+/// What the game calls everything these numbers are about. `folders`: all copies of it, the one in
+/// use first.
+pub(super) fn with_words(game: GameId, stats: Vec<wusel_match::stats::Stat>, folders: &[PathBuf], language: Language) -> Numbers {
+    let words = wusel_catalog::numbers::words(game, &stats, folders, language);
+    let mut titles = words.titles;
+    if let Some(folder) = folders.first().filter(|_| game == GameId::S4) {
+        // (its files name them on the buttons of its interface)
+        titles.extend(crate::ui::tables::titles(folder));
+        titles.extend(crate::ui::own_titles());
+    }
+    Numbers { tag: tag(game).into(), stats, titles, fields: words.fields, helps: words.helps, ..Numbers::default() }
 }
 
 // ---- savegames and replays ----
@@ -320,18 +334,20 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
-    for s in spmenu::list_saves() {
+    for s in savegame::list_s4() {
         let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let (games, seconds) = (vec![GameId::S4], head.seconds.into());
-        all.push((s.modified, Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, ..Save::default() }));
+        let (games, seconds, cheated) = (vec![GameId::S4], head.seconds.into(), head.cheated);
+        let save = Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, cheated, ..Save::default() };
+        all.push((s.modified, save));
     }
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);
         let auto = auto(&name);
         let games = head.games();
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds: head.seconds.into(), auto, picture, ..Save::default() };
+        let (seconds, cheated) = (head.seconds.into(), head.cheated);
+        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds, auto, picture, cheated, ..Save::default() };
         all.push((when(&path), save));
     }
     for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {
@@ -376,6 +392,7 @@ pub fn replays() -> Vec<Replay> {
             crate::secret::Still::Here => Still::Here,
             crate::secret::Still::Left(_) => Still::Left,
         },
+        cheated: e.cheated,
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };
@@ -445,7 +462,9 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         watchable: r.watchable,
         running: false,
         replay: r.replay,
+        cheats: r.cheats,
         needs: r.other().map(|o| releases::needs(&o.release.version, false)),
+        people: r.people.iter().map(|(name, since)| (name.clone(), dates::month(*since))).collect(),
     };
     to.rooms = b.rooms.iter().map(room).collect();
     to.state = match &b.error {
@@ -457,6 +476,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
     let friend = |f: &online::friends::Friend| Friend {
         id: f.name.clone(),
         name: f.name.clone(),
+        since: dates::month(f.since),
         state: match (&f.room, &f.other_game) {
             (Some(r), _) => Presence::In(Room {
                 id: r.id.clone(),
@@ -477,6 +497,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         },
     };
     let request = |r: &(i64, String)| (r.0.to_string(), r.1.clone());
+    to.since = f.since.iter().map(|(name, t)| (name.clone(), dates::month(*t))).filter(|s| !s.1.is_empty()).collect();
     to.friends = f.friends.iter().map(friend).collect();
     to.incoming = f.incoming.iter().map(request).collect();
     to.outgoing = f.outgoing.iter().map(request).collect();

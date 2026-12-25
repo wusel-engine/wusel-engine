@@ -43,6 +43,16 @@ fn middle(of: f32, long: f32) -> Vec<(f32, f32, f32)> {
     all.into_iter().skip(1).map(|(from, to, at)| (from, to, at - EDGE)).collect()
 }
 
+/// Pieces of a picture beside and below each other, from a corner on.
+fn lay(batch: &mut Batch, s: &SpriteRef, [x, y]: [f32; 2], across: &[(f32, f32, f32)], down: &[(f32, f32, f32)]) {
+    for &(y0, y1, below) in down {
+        for &(x0, x1, right) in across {
+            let (w, h) = (x1 - x0, y1 - y0);
+            batch.push_part(s, [x0, y0, w, h], [x + right, y + below, w.abs(), h.abs()], [255; 4]);
+        }
+    }
+}
+
 /// The window with the messages, `more` pixels wider: the rows grow, what stands at their end
 /// moves along.
 fn widened(window: &Container, more: u16) -> Container {
@@ -83,11 +93,7 @@ impl Ui {
         let Some(of) = self.container(tables::OVERVIEW) else { return };
         let ground = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, of.background.into(), 0));
         let Some(ground) = ground else { return };
-        for (y0, y1, down) in pieces(of.height.into(), h) {
-            for (x0, x1, right) in pieces(of.width.into(), w) {
-                batch.push_part(&ground, [x + right, y + down], [x0, y0, x1, y1]);
-            }
-        }
+        lay(batch, &ground, [x, y], &pieces(of.width.into(), w), &pieces(of.height.into(), h));
     }
 
     /// The ground of the side panel without its frame.
@@ -95,11 +101,7 @@ impl Ui {
         let Some(of) = self.container(tables::OVERVIEW) else { return };
         let ground = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, of.background.into(), 0));
         let Some(ground) = ground else { return };
-        for (y0, y1, down) in middle(of.height.into(), h) {
-            for (x0, x1, right) in middle(of.width.into(), w) {
-                batch.push_part(&ground, [x + right, y + down], [x0, y0, x1, y1]);
-            }
-        }
+        lay(batch, &ground, [x, y], &middle(of.width.into(), w), &middle(of.height.into(), h));
     }
 
     /// A button with words: the panel's ground in a thin frame.

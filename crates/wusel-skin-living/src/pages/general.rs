@@ -73,14 +73,19 @@ fn sort(page: &Page) -> Sorted<'_> {
     s
 }
 
+/// How wide a page gets: on a large window there is more on it, and still something of the land.
+fn broadest(room: &Room) -> f32 {
+    (room.w - 240.0).clamp(1680.0, 2700.0)
+}
+
 pub fn general(page: &Page, room: &Room) -> Node {
     let mut s = sort(page);
     let mut hidden: Vec<&Part> = Vec::new();
+    let across = room.w.min(broadest(room));
     // a table that is as wide as the page leaves no room beside it
-    let broad = |p: &&Part| matches!(&p.body, Body::People(t) if broad(t) > room.w.min(1680.0) - 650.0);
+    let broad = |p: &&Part| matches!(&p.body, Body::People(t) if broad(t) > across - 650.0);
     let beside = room.w >= 1320.0 && !s.centre.iter().any(|p| broad(&p));
     let low = room.h < 820.0;
-    let across = room.w.min(1680.0);
     // a list and what is chosen in it: one of them is enough on a small screen
     let mut away = None;
     if !beside {
@@ -315,7 +320,7 @@ pub fn general(page: &Page, room: &Room) -> Node {
         return column(vec![mist.pad(-12.0, -14.0)]).fill();
     }
     let top = turning(top).align(Align::Center, Align::Between).gap(60.0);
-    let side = ((room.w - 1680.0) / 2.0).max(0.0);
+    let side = ((room.w - broadest(room)) / 2.0).max(0.0);
     let all = vec![column(vec![top]).pad(side, 0.0), column(vec![mist]).pad(side, 0.0).fill()];
     column(all).gap(ABOVE).pad(24.0, 0.0).fill().also(|n| n.pad.top = 18.0)
 }
@@ -428,7 +433,7 @@ fn body(page: &Page, p: &Part, (room, wide): (&Room, f32), alone: bool) -> Node 
     match &p.body {
         Body::Items(l) if p.slot == "bar" => column(l.items.iter().map(filling).collect()),
         Body::Items(l) => lines(l, wide, room),
-        Body::Options(o) => options(key, o),
+        Body::Options(o) => options_wide(key, o, room),
         Body::People(t) => table(t),
         Body::Story { title, text, pic } => story(key, title, text, *pic, page, (alone, room.h)),
         Body::Own(f) => f(room),

@@ -54,7 +54,7 @@ fn identity_kept() -> String {
 }
 
 fn name() -> String {
-    crate::platform::get().player_name()
+    crate::platform::own_name()
 }
 
 /// `host[:port]` (the default port when none is given) as an address.
@@ -147,6 +147,7 @@ impl Online for Lan {
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
             g.poll();
+            online::fit_rules(&mut g);
             if let Some(other) = &g.other {
                 return Err(anyhow::Error::new(other.clone()));
             }
@@ -166,19 +167,13 @@ impl Online for Lan {
         let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: saved.game.games()[0], max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
         let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, Some(&id));
-        host.crew = saved.crew;
+        host.game.set_crew(saved.crew);
+        if saved.desk.again {
+            host.set_options(crate::options::session_rules_again(&host.game));
+        }
         host.name = name();
         log::info!("resuming {} as player {} (paused until everybody is back, or P)", path.display(), host.player);
         Ok((Session::Host(Box::new(host)), texture_set))
-    }
-
-    fn host_replay(&self, r: crate::replay::Resumed) -> Result<(Session, u32)> {
-        let t = bind(None)?;
-        let mut host = Host::from_replay(Box::new(t) as DynLink, r.game, r.me, r.open, r.texture_set as u8);
-        host.name = name();
-        host.identity = Some(identity());
-        log::info!("playing on from a replay as player {}: waiting for the others", r.me);
-        Ok((Session::Host(Box::new(host)), r.texture_set))
     }
 
     /// Games on the local network, refreshed every second.
@@ -215,6 +210,8 @@ impl Online for Lan {
                             friends: false,
                             watchable: false,
                             replay: g.replay,
+                            cheats: g.cheats,
+                            people: Vec::new(),
                         })
                         .collect();
                     if tx.send(BrowserMsg::Rooms(Ok(rooms))).is_err() {

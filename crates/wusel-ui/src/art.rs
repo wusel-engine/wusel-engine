@@ -235,6 +235,10 @@ fn sign(s: Sign, px: u32) -> Image {
     match s {
         Sign::Left => line(&mut c, &[(10.5, 3.0), (5.5, 8.0), (10.5, 13.0)], 2.2),
         Sign::Right => line(&mut c, &[(5.5, 3.0), (10.5, 8.0), (5.5, 13.0)], 2.2),
+        Sign::Leads => {
+            line(&mut c, &[(2.0, 8.0), (13.5, 8.0)], 1.8);
+            line(&mut c, &[(9.0, 3.8), (13.5, 8.0), (9.0, 12.2)], 1.8);
+        }
         Sign::Up => line(&mut c, &[(3.0, 10.5), (8.0, 5.5), (13.0, 10.5)], 2.2),
         Sign::Down => line(&mut c, &[(3.0, 5.5), (8.0, 10.5), (13.0, 5.5)], 2.2),
         Sign::Check => line(&mut c, &[(3.0, 8.5), (6.5, 12.0), (13.0, 4.5)], 2.4),
@@ -390,6 +394,28 @@ fn sign(s: Sign, px: u32) -> Image {
             line(&mut c, &[(1.8, 8.2), (8.0, 11.4), (14.2, 8.2)], 1.5);
             line(&mut c, &[(1.8, 11.0), (8.0, 14.2), (14.2, 11.0)], 1.5);
         }
+        Sign::Before | Sign::Slower | Sign::Faster | Sign::After => {
+            // two arrowheads, and for a jump a post in front of them
+            let back = matches!(s, Sign::Before | Sign::Slower);
+            let jump = matches!(s, Sign::Before | Sign::After);
+            let side = |x: f32| if back { 16.0 - x } else { x };
+            let ends = if jump { [(1.2, 7.0), (6.6, 12.4)] } else { [(1.6, 8.0), (8.0, 14.4)] };
+            for (a, b) in ends {
+                // (corners go round clockwise, also in the mirror)
+                let (first, last) = if back { (13.0, 3.0) } else { (3.0, 13.0) };
+                c.fill(&Shape::Poly([(side(a), first), (side(b), 8.0), (side(a), last)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+            }
+            if jump {
+                line(&mut c, &[(side(13.6), 3.4), (side(13.6), 12.6)], 2.0);
+            }
+        }
+        Sign::Pause => [4.9, 11.1].iter().for_each(|x| c.fill(&square(x - 1.7, 2.6, 3.4, 10.8, 0.5), ink)),
+        Sign::Eye => {
+            let lid = |up: f32| [(1.2, 8.0), (4.4, 8.0 - 3.6 * up), (8.0, 8.0 - 4.9 * up), (11.6, 8.0 - 3.6 * up), (14.8, 8.0)];
+            line(&mut c, &lid(1.0), 1.5);
+            line(&mut c, &lid(-1.0), 1.5);
+            c.fill(&disc(8.0, 8.0, 2.5), ink);
+        }
         Sign::Play => c.fill(&Shape::Poly([(4.0, 2.2), (13.6, 8.0), (4.0, 13.8)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink),
         Sign::Menu => [4.0, 8.0, 12.0].iter().for_each(|y| line(&mut c, &[(2.8, *y), (13.2, *y)], 2.0)),
         Sign::Save => {
@@ -427,6 +453,18 @@ fn sign(s: Sign, px: u32) -> Image {
             line(&mut c, &[(4.6, 2.6), (4.6, 4.6), (11.4, 11.4), (11.4, 13.4)], 1.4);
             line(&mut c, &[(11.4, 2.6), (11.4, 4.6), (4.6, 11.4), (4.6, 13.4)], 1.4);
             c.fill(&Shape::Poly([(8.0, 9.4), (10.6, 12.6), (5.4, 12.6)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+        }
+        Sign::Easy | Sign::Fair | Sign::Hard => {
+            // three steps with a dark edge, that they are seen on every ground; of the empty ones
+            // only the foot is there
+            let full = 1 + s as usize - Sign::Easy as usize;
+            for i in 0..3 {
+                let (x, h) = (0.8 + 5.0 * i as f32, if i < full { 6.0 + 4.0 * i as f32 } else { 2.4 });
+                c.fill(&square(x, 15.2 - h, 4.4, h, 1.2), [28, 20, 16]);
+                if i < full {
+                    c.fill(&square(x + 0.9, 16.1 - h, 2.6, h - 1.8, 0.6), ink);
+                }
+            }
         }
         Sign::Moon => {
             // between two arcs

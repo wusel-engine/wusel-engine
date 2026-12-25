@@ -2,7 +2,7 @@
 
 //! Choosing a map.
 
-use super::{List, sources::Tab};
+use super::{List, sources};
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use std::{collections::HashMap, path::PathBuf};
 use wusel_catalog::{Description, Filter, Land, MapEntry, SizeClass, SortBy, What as Map, find};
@@ -26,7 +26,26 @@ pub struct Maps {
 }
 
 /// The filters, with the number of their choices, "all" included.
-const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
+pub(crate) const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
+
+/// Where the originals kept their maps, as choices of the filters `kind` and `origin`. The first:
+/// all of them.
+const FOLDERS: [(usize, usize); 4] = [(0, 0), (2, 1), (1, 1), (0, 2)];
+const SINGLE: usize = 1;
+const SEVERAL: usize = 2;
+const OWN: usize = 3;
+
+/// What a tab of the page leads to.
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Folder(usize),
+    /// The page for random maps.
+    Random,
+}
+
+fn is_in(m: &MapEntry, (kind, origin): (usize, usize)) -> bool {
+    (kind == 0 || (kind == 2) == m.single_player) && (origin == 0 || (origin == 2) == m.own)
+}
 
 fn key(m: &MapEntry) -> String {
     match m.path() {
@@ -44,9 +63,95 @@ fn editable(m: &MapEntry) -> bool {
 }
 
 impl Menu {
+    /// The choices of the filters `kind` and `origin`. In the menu of an original game there are its
+    /// folders instead.
+    fn map_kind(&self) -> (usize, usize) {
+        let m = &self.at.maps;
+        if self.world.only.is_some() { FOLDERS[self.folder()] } else { (m.filter[2], m.filter[3]) }
+    }
+
+    /// The folders there is something in.
+    fn folders(&self) -> Vec<usize> {
+        let game = self.game_of(&self.at.maps.list);
+        let maps: Vec<&MapEntry> = self.world.maps.iter().filter(|x| x.path().is_some() && (game.is_empty() || x.source == game)).collect();
+        // (nobody plays those of one player with others)
+        let here = |n: &usize| maps.iter().any(|x| is_in(x, FOLDERS[*n])) && !(*n == SINGLE && self.others() && !self.tidy());
+        (SINGLE..=OWN).filter(here).collect()
+    }
+
+    /// The one that is shown. Those of an original menu have no list of everything.
+    fn folder(&self) -> usize {
+        let f = &self.at.maps.filter;
+        let all = self.folders();
+        let now = FOLDERS.iter().position(|x| *x == (f[2], f[3])).filter(|n| all.contains(n));
+        now.or(all.first().copied().filter(|_| !self.tidy())).unwrap_or(0)
+    }
+
+    fn folder_name(&self, n: usize) -> String {
+        match n {
+            SINGLE => self.t("original-alone"),
+            SEVERAL => self.t("original-multi"),
+            OWN => self.t("maps-own"),
+            _ => self.t("filter-kind-0"),
+        }
+    }
+
+    fn map_tabs(&self) -> Vec<Tab> {
+        if self.world.only.is_none() {
+            return Vec::new();
+        }
+        let folders = self.folders();
+        let mut tabs: Vec<Tab> = match self.tidy() || folders.len() < 2 {
+            true => vec![Tab::Folder(0)],
+            false => folders.into_iter().map(Tab::Folder).collect(),
+        };
+        if self.world.can.generator && !self.at.maps.for_editor && !self.games_with_maps().is_empty() {
+            // before one's own, as there
+            let at = tabs.iter().position(|t| *t == Tab::Folder(OWN)).unwrap_or(tabs.len());
+            tabs.insert(at, Tab::Random);
+        }
+        tabs
+    }
+
+    /// The tabs of the maps, on their page and on that for random ones. None if there is only one.
+    pub(crate) fn map_folders(&self, random: bool) -> Option<Body> {
+        let tabs = self.map_tabs();
+        let now = if random { Tab::Random } else { Tab::Folder(self.folder()) };
+        let at = tabs.iter().position(|t| *t == now).unwrap_or(0);
+        let names = tabs.iter().map(|t| match t {
+            Tab::Random => self.t("generator"),
+            Tab::Folder(0) => self.t("filter-what-1"),
+            Tab::Folder(n) => self.folder_name(*n),
+        });
+        (tabs.len() > 1).then(|| Body::Pick(Pick { tabs: true, ..self.pick("folders", "", names.collect(), at) }))
+    }
+
+    /// Another tab. `random`: the page for random maps is open.
+    pub(crate) fn take_folder(&mut self, ui: &mut Ui, n: usize, random: bool) {
+        match self.map_tabs().get(n) {
+            Some(Tab::Random) if !random => self.open_random(ui),
+            Some(Tab::Folder(n)) => {
+                // (the tab of all maps leaves their kind as it is)
+                if *n > 0 {
+                    self.set_folder(*n);
+                }
+                if random {
+                    self.open(ui, "maps");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn set_folder(&mut self, n: usize) {
+        let f = &mut self.at.maps.filter;
+        (f[2], f[3]) = FOLDERS[n];
+    }
+
     fn map_filter(&self) -> (Filter, SortBy) {
         let m = &self.at.maps;
-        let [players, size, kind, _, land, sort] = m.filter;
+        let [players, size, _, _, land, sort] = m.filter;
+        let kind = self.map_kind().0;
         let players = [None, Some(1..=1), Some(2..=2), Some(3..=3), Some(4..=4), Some(5..=8), Some(9..=255)][players].clone();
         let sizes = [SizeClass::Small, SizeClass::Medium, SizeClass::Large, SizeClass::Huge];
         let filter = Filter {
@@ -63,19 +168,22 @@ impl Menu {
 
     fn map_items(&self) -> Items {
         let m = &self.at.maps;
+        let game = self.game_of(&m.list);
         let mut items = self.kept("map-list", &m.list, || {
             let (filter, sort) = self.map_filter();
-            let own = m.filter[ORIGIN];
+            let own = self.map_kind().1;
+            // (random ones have their own tab)
+            let apart = self.map_tabs().contains(&Tab::Random);
             // (a source may be gone, or switched off, since it was chosen)
             let origin = self.map_sources().into_iter().find(|s| s.id == m.origin);
             let from = |x: &MapEntry| origin.is_none_or(|s| self.origin(x).is_some_and(|o| o.source == s.id));
             // a random map is only something to play on
             let random = |x: &MapEntry| match &x.what {
                 Map::File(_) => true,
-                Map::Random(r) => !m.for_editor && self.world.can.generator && !r.sizes.is_empty(),
+                Map::Random(r) => !apart && !m.for_editor && self.world.can.generator && !r.sizes.is_empty(),
             };
             let shown = |x: &MapEntry| {
-                (m.list.game.is_empty() || x.source == m.list.game) && (own == 0 || (own == 2) == x.own) && from(x) && random(x) && (!m.for_editor || editable(x))
+                (game.is_empty() || x.source == game) && (own == 0 || (own == 2) == x.own) && from(x) && random(x) && (!m.for_editor || editable(x))
             };
             let found = find(&self.world.maps, &filter, sort, sort != SortBy::Name);
             found.into_iter().map(|n| &self.world.maps[n]).filter(|x| shown(x)).map(|x| self.map_row(x)).collect()
@@ -126,7 +234,8 @@ impl Menu {
             let value = Value::Choice { names, at };
             Entry { changed: at > 0, ..Entry::new(self.id(&format!("filter:{name}")), &self.t(&format!("filter-{name}")), "", value) }
         };
-        FILTERS.iter().enumerate().map(entry).collect()
+        let here = |f: &(usize, &(&str, usize))| self.world.only.is_none() || !["kind", "origin"].contains(&f.1.0);
+        FILTERS.iter().enumerate().filter(here).map(entry).collect()
     }
 
     pub(crate) fn maps(&self) -> Page {
@@ -138,7 +247,17 @@ impl Menu {
         let mut p = Page::new("maps", "maps", &self.t(if m.for_editor { "maps-edit" } else { "maps" }));
         let count = self.tw("maps-count", &[("n", &items.items.len().to_string())]);
         p = p.note(&if self.world.maps_done { count } else { format!("{count} · {}", self.t("maps-reading")) });
+        if let Some(tabs) = self.map_folders(false) {
+            p = p.with("tabs", tabs);
+        }
         p = p.with("game", Body::Pick(game)).with("search", self.search("search", &m.list.text, "search"));
+        let folders = if self.world.only.is_some() && self.tidy() { self.folders() } else { Vec::new() };
+        if folders.len() > 1 {
+            let all: Vec<usize> = std::iter::once(0).chain(folders).collect();
+            let at = all.iter().position(|n| *n == self.folder()).unwrap_or(0);
+            let names = all.iter().map(|n| self.folder_name(*n)).collect();
+            p = p.with("kind", Body::Pick(self.pick("map-kind", "filter-kind", names, at)));
+        }
         p = p.with("filter", Body::Options(self.map_filters().into()));
         match seen {
             Some(x) => {
@@ -164,7 +283,7 @@ impl Menu {
             p = p.with("act", Body::Items(Items::new("map-act", act)));
         }
         let mut more = Vec::new();
-        if self.world.can.generator {
+        if self.world.can.generator && !self.games_with_maps().is_empty() && !self.map_tabs().contains(&Tab::Random) {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
             if self.can_key() && !m.for_editor {
                 more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
@@ -236,6 +355,11 @@ impl Menu {
                 let (_, tags) = self.game_tabs("", |t| self.world.maps.iter().any(|x| x.source == t));
                 self.at.maps.list.game = tags.get(*n).copied().unwrap_or("").into();
             }
+            (What::Choose(n), "folders") => self.take_folder(ui, *n, false),
+            (What::Choose(n), "map-kind") => {
+                let folder = n.checked_sub(1).and_then(|n| self.folders().get(n).copied()).unwrap_or(0);
+                self.set_folder(folder);
+            }
             (What::Text(t), "search") => self.at.maps.list.text = t.clone(),
             (What::Choose(n), _) if name.starts_with("filter:") => {
                 if let Some(f) = FILTERS.iter().position(|f| f.0 == &name[7..]) {
@@ -254,7 +378,7 @@ impl Menu {
                 return from.into_iter().for_each(|id| self.show_source(ui, &id));
             }
             (What::Press, "sources") => {
-                (self.at.sources.tab, self.at.sources.list) = (Tab::Of(Group::Maps), List::default());
+                (self.at.sources.tab, self.at.sources.list) = (sources::Tab::Of(Group::Maps), List::default());
                 self.open(ui, "sources");
             }
             (What::Press, "edit" | "folder") => {

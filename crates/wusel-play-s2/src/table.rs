@@ -23,7 +23,7 @@ use crate::sounds;
 use crate::terrain::Terrain;
 use crate::words::{self, Word};
 use anyhow::Context as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s2::Image;
@@ -34,6 +34,7 @@ use wusel_input::device::{KEYBOARD, MOUSE};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
+use wusel_input::lookup::Asked;
 use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
@@ -54,6 +55,7 @@ use wusel_ui_s2::look::FirstTexts;
 use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
+use wusel_ui_s2::told;
 use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
@@ -158,6 +160,23 @@ impl First {
             texts: FirstTexts(texts.by_name),
         })
     }
+}
+
+/// What the windows of the second game are filled with; can be repeated in both directions.
+pub fn ground_of_second(root: &Path) -> Option<Image> {
+    use wusel_formats_s2::{archive::Archive, content, palette::Palette, resolve};
+    let archive = Archive::open(&resolve(root, content::RESOURCE_ARCHIVE)).ok()?;
+    let palette = Palette::open(&resolve(root, content::PALETTE)).ok()?;
+    Some(archive.picture_named(content::resource::WINDOW_BACKGROUND)?.rgba(&palette))
+}
+
+/// What the windows of the first game are filled with; can be repeated in both directions.
+pub fn ground_of_first(root: &Path) -> Option<Image> {
+    use wusel_formats_s1::{Game, Language as Tongue};
+    let game = Game::open(root).ok()?;
+    let archive = [Tongue::English, Tongue::German, Tongue::French].into_iter().find_map(|t| game.archive(t).ok())?;
+    let art = FirstArt::new(Arc::new(archive)).ok()?;
+    art.image(wusel_ui_s2::first::windows::filling(), false)
 }
 
 impl Table {
@@ -501,6 +520,11 @@ impl Table {
 
     pub fn mode(&mut self, mode: Mode) {
         self.shared.mode = mode;
+    }
+
+    /// The speed stands at the small map, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        !self.shared.client.numbers.is_empty()
     }
 
     /// Saved games, volumes, pieces of music, the text of a map.
@@ -880,6 +904,30 @@ impl Table {
         self.places[i].update_worlds(&self.shared);
     }
 
+    /// What the screen of a seat shows, in words.
+    fn asked(&self, state: &State, i: usize) -> Asked {
+        let place = &self.places[i];
+        let game = self.shared.answers(state, place.viewpoint(&self.shared));
+        let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+        let (open, seen) = told::told(&place.ui, &game);
+        let mut asked = Asked { player: place.seat.player.map(|p| p + 1), area, open, ..Asked::default() };
+        for t in seen {
+            asked.see([t.at.x, t.at.y, t.at.w, t.at.h].map(|v| v as f32), place.ui.scale() as f32, &t.name, &t.note);
+        }
+        asked.house = place.open_house().and_then(|at| game.house(at)).map(|h| format!("{:?}", h.kind));
+        asked.goal = game.mission().map(|m| (String::new(), m.whole())).into_iter().collect();
+        asked.log = told::letters(&place.ui, &game).into_iter().map(|(time, text)| (Some(time), text)).collect();
+        asked
+    }
+
+    /// Where the window in front of theirs lies, in pixels of the whole window.
+    fn front(&self, state: &State, i: usize) -> [f32; 4] {
+        let place = &self.places[i];
+        let at = told::front(&place.ui, &self.shared.answers(state, place.viewpoint(&self.shared)));
+        let k = place.ui.scale() as f32;
+        [place.area.x as f32 + at.x as f32 * k, place.area.y as f32 + at.y as f32 * k, at.w as f32 * k, at.h as f32 * k]
+    }
+
     fn act(&mut self, state: &State, i: usize, action: Action) {
         if action.is_command() {
             return self.order(state, i, action);
@@ -906,7 +954,12 @@ impl Table {
             Action::Chains(house) => {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];
-                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area });
+                let beside = self.front(state, i);
+                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area, beside });
+            }
+            Action::Help => {
+                let asked = self.asked(state, i);
+                self.out.push(Out::Help(asked.into()));
             }
             Action::TogglePause => self.out.push(Out::Pause(!self.shared.mode.paused)),
             Action::ToggleSpeed => {
@@ -1510,7 +1563,9 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.ui.show_pointer = !place.touch && !place.waiting;
+        let drags = place.drags_map().is_some();
+        place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
+        place.ui.scrolls = drags;
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());
@@ -1537,6 +1592,12 @@ impl Table {
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     /// Pictures and bytes on the graphics card, for all views.

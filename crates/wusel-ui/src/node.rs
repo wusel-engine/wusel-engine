@@ -145,10 +145,41 @@ pub enum Sign {
     Wait,
     /// Nobody is there now.
     Moon,
+    /// From one thing to what comes of it. (Left and right are buttons, and look like them.)
+    Leads,
+    // of whoever watches
+    /// To an earlier moment.
+    Before,
+    Slower,
+    Pause,
+    Faster,
+    /// To a later moment.
+    After,
+    Eye,
+    /// How strong somebody is: one, two or three marks, in colours of their own.
+    Easy,
+    Fair,
+    Hard,
+}
+
+impl Sign {
+    /// The colour of a sign that is not painted like the letters around it.
+    pub fn color(self) -> Option<[u8; 3]> {
+        match self {
+            Sign::Easy => Some([246, 206, 52]),
+            Sign::Fair => Some([240, 138, 32]),
+            Sign::Hard => Some([214, 44, 36]),
+            _ => None,
+        }
+    }
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 44] = [
+pub const SIGNS: [(Sign, &str); 54] = [
+    (Sign::Leads, "leads"),
+    (Sign::Easy, "easy"),
+    (Sign::Fair, "fair"),
+    (Sign::Hard, "hard"),
     (Sign::Wait, "wait"),
     (Sign::Moon, "moon"),
     (Sign::Left, "left"),
@@ -193,6 +224,12 @@ pub const SIGNS: [(Sign, &str); 44] = [
     (Sign::Move, "move"),
     (Sign::Mirror, "mirror"),
     (Sign::Turn, "turn"),
+    (Sign::Before, "before"),
+    (Sign::Slower, "slower"),
+    (Sign::Pause, "pause"),
+    (Sign::Faster, "faster"),
+    (Sign::After, "after"),
+    (Sign::Eye, "eye"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -341,6 +378,9 @@ pub enum Kind {
     /// As many columns as fit, none narrower than `least`, at most `most`. `even`: also where
     /// there is nothing to stand in them, so that grids below each other have the same.
     Grid { least: f32, most: usize, even: bool },
+    /// As in a newspaper: from top to bottom, then on in the next column; as many of them as make
+    /// all of it lowest, none narrower than `least`.
+    Flow { least: f32, most: usize },
     /// A window that moves over its only child.
     Scroll { across: bool },
     Text(Text),
@@ -386,6 +426,7 @@ impl std::fmt::Debug for Kind {
             Kind::Column => "Column",
             Kind::Stack => "Stack",
             Kind::Grid { .. } => "Grid",
+            Kind::Flow { .. } => "Flow",
             Kind::Scroll { .. } => "Scroll",
             Kind::Text(t) => return write!(f, "Text({:?})", t.text),
             Kind::Picture { .. } => "Picture",
@@ -475,9 +516,15 @@ pub struct Node {
     pub seat: Option<usize>,
     /// In a row that has not enough room this is left out.
     pub spare: bool,
+    /// Of a row that turns: it does only where the least of what is inside has no room beside each
+    /// other. Long texts have several lines before.
+    pub late: bool,
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
+    /// A text of which only the beginning is told if not all of it fits: whole sentences, where
+    /// there is room for one. All of it can be read elsewhere.
+    pub begun: bool,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
     pub brief: bool,
@@ -497,11 +544,17 @@ pub struct Node {
     pub help: Rc<str>,
     /// Its box or picture reaches the edge of the screen, over the safe area.
     pub bleed: bool,
+    /// The picture of its button lies on its lower right corner and takes no room, as on signs.
+    pub hint_over: bool,
+    /// Of a text with a number of lines: never narrower than these lines need.
+    pub roomy: bool,
     /// Of a picture: only this rectangle, 0 to 1.
     pub part: Option<Rect>,
     /// Of a picture: others of the same size for the states of the button it
     /// stands in: with the focus, chosen, and when it cannot be used.
     pub stages: [Pic; 3],
+    /// Of a slider: places on it worth a look, in its own numbers.
+    pub marks: Rc<[(f32, Color)]>,
     /// It hangs on what contains it and needs no room there.
     pub float: Option<Float>,
     pub kids: Vec<Node>,
@@ -523,6 +576,7 @@ pub struct Float {
 thread_local! {
     /// The help of all that have none: there are hundreds of them on a page.
     static NOTHING: Rc<str> = "".into();
+    static MARKS: Rc<[(f32, Color)]> = Rc::from([]);
 }
 
 // (`inline`: skins and pages make hundreds of nodes in small steps, and a call would copy all of
@@ -571,7 +625,9 @@ impl Node {
             first: false,
             seat: None,
             spare: false,
+            late: false,
             whole: false,
+            begun: false,
             brief: false,
             tight: false,
             group: false,
@@ -580,8 +636,11 @@ impl Node {
             means: Id::NONE,
             help: NOTHING.with(Rc::clone),
             bleed: false,
+            hint_over: false,
+            roomy: false,
             part: None,
             stages: [Id::NONE; 3],
+            marks: MARKS.with(Rc::clone),
             float: None,
             kids: Vec::new(),
         }
@@ -779,6 +838,12 @@ impl Node {
         self
     }
 
+    #[inline]
+    pub fn late(mut self) -> Node {
+        self.late = true;
+        self
+    }
+
     /// One line that may be too long: it moves past when somebody is at it. Only
     /// for what can be read elsewhere as a whole.
     #[inline]
@@ -791,6 +856,14 @@ impl Node {
     #[inline]
     pub fn whole(mut self) -> Node {
         self.whole = true;
+        self
+    }
+
+    /// A text of which only the beginning is told if not all of it fits. Only for what can be read
+    /// elsewhere as a whole.
+    #[inline]
+    pub fn begun(mut self) -> Node {
+        self.begun = true;
         self
     }
 
@@ -823,6 +896,16 @@ impl Node {
     #[inline]
     pub fn means(mut self, id: impl Into<Id>) -> Node {
         self.means = id.into();
+        self
+    }
+
+    pub fn roomy(mut self) -> Node {
+        self.roomy = true;
+        self
+    }
+
+    pub fn hint_over(mut self) -> Node {
+        self.hint_over = true;
         self
     }
 
@@ -901,6 +984,12 @@ pub fn grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
 /// A grid whose columns do not become wider where it has only a few children.
 pub fn even_grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Grid { least, most, even: true }) }
+}
+
+/// Things of different heights in columns that end at about the same height, read from top to
+/// bottom.
+pub fn flow(least: f32, most: usize, kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Flow { least, most }) }
 }
 
 pub fn scroll(id: impl Into<Id>, kid: Node) -> Node {

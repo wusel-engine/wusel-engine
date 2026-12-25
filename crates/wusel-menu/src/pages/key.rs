@@ -118,7 +118,7 @@ impl Menu {
     /// The games whose random maps can be had here.
     pub(crate) fn key_games(&self) -> Vec<GameId> {
         let here = |g: &GameId| self.world.can.generator && self.world.generator.games.contains(g);
-        GAMES.into_iter().filter(here).collect()
+        self.own_first(GAMES.into_iter().filter(here))
     }
 
     pub(crate) fn can_key(&self) -> bool {
@@ -140,8 +140,27 @@ impl Menu {
             None => {
                 let (games, here) = (self.key_games(), self.at.generator.recipe.game);
                 // (the page of Settlers IV has more to offer)
-                if let Some(game) = Some(here).filter(|g| games.contains(g)).or(games.last().copied()) {
+                let own = self.world.only.and(games.first()).or(games.last()).copied();
+                if let Some(game) = Some(here).filter(|g| games.contains(g)).or(own) {
                     self.key_for(game);
+                }
+            }
+        }
+    }
+
+    /// The random maps of the menu of one original game: with the settings that game had for them,
+    /// if it had some, else with ours.
+    pub(crate) fn open_random(&mut self, ui: &mut Ui) {
+        match self.world.only.filter(|g| self.key_games().contains(g)) {
+            Some(g) => {
+                self.key_for(g);
+                self.open(ui, "map-key");
+            }
+            None => {
+                self.at.generator.for_editor = false;
+                self.open(ui, "generator");
+                if let Some(g) = self.world.only {
+                    self.generator_for(g);
                 }
             }
         }
@@ -193,6 +212,12 @@ impl Menu {
             return p.with("story", self.empty("map-key-none", "map-key-none-text"));
         };
         let (game, games) = (game_of(&key), self.key_games());
+        // (it is one of the tabs of the maps)
+        if self.comes_from("map-key", "maps")
+            && let Some(tabs) = self.map_folders(true)
+        {
+            p = p.with("folders", tabs);
+        }
         if games.len() > 1 {
             let at = games.iter().position(|g| *g == game).unwrap_or(0);
             let names = games.iter().map(|g| badge(tag(*g)).to_string()).collect();
@@ -257,6 +282,7 @@ impl Menu {
                     self.key_for(game);
                 }
             }
+            (What::Choose(n), "folders") => self.take_folder(ui, *n, true),
             (What::Text(t), "key-text") => match t.parse().ok().or_else(|| key_in(t)).filter(|k| self.key_games().contains(&game_of(k))) {
                 Some(new) => self.take_key(new),
                 // (nothing typed: as it was)
@@ -280,13 +306,9 @@ impl Menu {
             }
             (What::Press, "paste") => self.out(Out::Paste),
             (What::Press, "take") if self.at.keyed.wrong.is_none() => {
-                self.at.free.shown = Some(Picture::Map(key.path()));
-                self.at.free.auto = false;
-                let name = key.title();
-                self.wait_for_map(&name);
                 // (somebody may have chosen fewer players since)
                 let teams = Some(self.at.keyed.teams).filter(|n| teams(&key).contains(n)).unwrap_or(0);
-                self.out(Out::OpenKey { key, teams });
+                self.take_key_map(key, teams);
                 self.open(ui, "free");
             }
             _ => _ = self.follow(ui, e, name),
