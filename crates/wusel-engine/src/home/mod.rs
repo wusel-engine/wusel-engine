@@ -284,10 +284,18 @@ fn fonts() -> Fonts {
     f
 }
 
+/// How much larger the values of `menu_size` make everything.
+const SIZES: [f32; 4] = [0.8, 1.0, 1.25, 1.5];
+
 /// As the player likes it on all pages.
 fn screen((w, h): (u32, u32)) -> Screen {
-    let s = Screen::new(w as f32, h as f32);
-    if folders::phone() { s.touched(folders::density()) } else { s }
+    let size = SIZES.get(options::value("menu_size").max(0) as usize).copied().unwrap_or(1.0);
+    let s = Screen::new(w as f32, h as f32).zoomed(size);
+    match folders::scale() {
+        _ if folders::phone() => s.touched(folders::density()),
+        0.0 => s,
+        scale => s.at_desk(scale),
+    }
 }
 
 /// What [`remembered`] calls the memory of the pages.

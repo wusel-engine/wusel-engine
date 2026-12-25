@@ -1107,7 +1107,13 @@ impl<'a> Painter<'a> {
                 (0..4).for_each(|i| self.out.line(c[i], c[(i + 1) % 4], width, color));
             }
         }
-        let mut names: Vec<Rect> = Vec::new();
+        let disc = |s: &Mark| {
+            let (x, y) = place(s.at);
+            let d = m.px(if s.chosen { 46.0 } else { 36.0 }).max(14.0);
+            Rect::new(x - d / 2.0, y - d / 2.0, d, d).snapped()
+        };
+        // (names make way for the numbers)
+        let mut taken: Vec<Rect> = p.discs.iter().filter(|s| !s.text.is_empty()).map(disc).collect();
         for f in &p.fields {
             let c = f.corners.map(place);
             let middle = (c.iter().map(|c| c.0).sum::<f32>() / 4.0, c.iter().map(|c| c.1).sum::<f32>() / 4.0);
@@ -1121,9 +1127,9 @@ impl<'a> Painter<'a> {
                 let spot = [0.0, 1.0, -1.0, 2.0, -2.0]
                     .into_iter()
                     .map(|n| Rect::new(x, middle.1 - h / 2.0 + n * (h + m.px(4.0)), w.min(at.w), h).snapped())
-                    .find(|r| r.y >= at.y && r.bottom() <= at.bottom() && !names.iter().any(|n| n.overlaps(r, 0.0)));
+                    .find(|r| r.y >= at.y && r.bottom() <= at.bottom() && !taken.iter().any(|n| n.overlaps(r, 0.0)));
                 if let Some(r) = spot {
-                    names.push(r);
+                    taken.push(r);
                     self.out.fill(r, h / 2.0, f.color);
                     self.words(&f.text, Role::Label, r, 0.5, ink_on(f.color), 1);
                 }
@@ -1136,9 +1142,8 @@ impl<'a> Painter<'a> {
             }
         }
         for s in &p.discs {
-            let (x, y) = place(s.at);
-            let d = m.px(if s.chosen { 46.0 } else { 36.0 }).max(14.0);
-            let r = Rect::new(x - d / 2.0, y - d / 2.0, d, d).snapped();
+            let r = disc(s);
+            let d = r.w;
             if s.chosen || s.wrong {
                 let line = m.px(5.0).max(2.0);
                 let color = if s.wrong { [226, 58, 44, 255] } else { WHITE };

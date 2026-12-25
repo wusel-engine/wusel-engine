@@ -106,6 +106,8 @@ impl Opt {
 pub const OPTIONS: &[Opt] = &[
     global("language", Kind::Language),
     global("fullscreen", Kind::Switch),
+    // how large everything on the pages is: a matter of this screen and of somebody's eyes
+    global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
     global("controller", Kind::Switch),
@@ -776,7 +778,7 @@ pub const OPTIONS: &[Opt] = &[
 /// is a line that opens those of [`TOPICS`].
 pub const SHORT: &[(&str, &[&str])] = &[
     ("", &["language"]),
-    ("picture", &["fullscreen", "menu", "hd_graphics", "topic:places", "work_area"]),
+    ("picture", &["fullscreen", "menu_size", "menu", "hd_graphics", "topic:places"]),
     ("sound", &["music_volume", "fx_volume"]),
     ("controls", &["wasd_scroll"]),
 ];
@@ -784,7 +786,7 @@ pub const SHORT: &[(&str, &[&str])] = &[
 /// Options that belong together and have a page of their own behind one line, called
 /// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
 pub const TOPICS: &[(&str, &[&str])] = &[
-    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "building_ranges", "ranges", "repeat_build"]),
+    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "work_area", "building_ranges", "ranges", "repeat_build"]),
     (
         "steering",
         &[

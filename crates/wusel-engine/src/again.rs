@@ -541,9 +541,7 @@ fn change(r: &mut Running, el: &ActiveEventLoop) {
         }
         Ok(Next::Wait(room)) => {
             crate::back_to_menu(r, el);
-            if let Some(m) = r.menu.as_mut() {
-                m.wait_for(room);
-            } else if let Some(h) = r.home.as_mut() {
+            if let Some(h) = r.home.as_mut() {
                 h.wait_for(room);
             }
         }

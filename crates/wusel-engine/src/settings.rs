@@ -75,10 +75,15 @@ pub struct Settings {
     /// The numbers a player has an eye on in a match, by the tag of the game (glance.rs), and where
     /// they stand.
     pub counters: BTreeMap<String, String>,
+    /// How large everything on the pages is: a value of the option `menu_size`.
+    pub menu_size: u8,
     pub counters_place: BTreeMap<String, String>,
     /// What is planned for nothing stands beside the numbers of goods.
     pub show_free: bool,
 }
+
+/// The words for it.
+const SIZES: [&str; 4] = ["small", "normal", "large", "largest"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -111,6 +116,7 @@ impl Default for Settings {
             guests: false,
             folders: BTreeMap::new(),
             counters: BTreeMap::new(),
+            menu_size: 1,
             counters_place: BTreeMap::new(),
             show_free: false,
         }
@@ -282,6 +288,7 @@ impl Settings {
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
                 "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
                 "last_map" => s.last_map = (!v.is_empty()).then(|| home::read(Path::new(v))),
+                "menu_size" => s.menu_size = SIZES.iter().position(|w| *w == v).map_or(s.menu_size, |n| n as u8),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
@@ -360,6 +367,7 @@ impl Settings {
         if let Some(v) = &self.original {
             kv("original", v.clone());
         }
+        kv("menu_size", SIZES[usize::from(self.menu_size).min(SIZES.len() - 1)].into());
         for (tag, folder) in &self.folders {
             if let Some(v) = line(folder) {
                 kv(&format!("folder_{tag}"), v);
@@ -702,6 +710,7 @@ mod tests {
             guests: true,
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
             counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
+            menu_size: 3,
             counters_place: [("s4".to_string(), "corner".to_string())].into(),
             show_free: true,
         };
@@ -717,5 +726,7 @@ mod tests {
         let d = Settings::parse("garbage\nlanguage = 99\nautosave_minutes=x\n");
         assert_eq!(d.language, 18);
         assert_eq!(d.autosave_minutes, 10);
+        // the size of the menus is a word, and an unknown one changes nothing
+        assert_eq!(["small", "huge", "large"].map(|w| Settings::parse(&format!("menu_size = {w}\n")).menu_size), [0, 1, 2]);
     }
 }

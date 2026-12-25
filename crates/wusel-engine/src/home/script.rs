@@ -8,6 +8,7 @@
 //! | `open <page>` | go there |
 //! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `slide <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
+//! | `scale <n>` | the system of the computer shows everything `n` times as large; 0: it is a television |
 //! | `wait <seconds>` | |
 //! | `until <page>` | at most three minutes |
 //! | `door` | wait until others can come in, and print the code |
@@ -199,6 +200,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 super::folders::set_density(rest.parse()?);
                 h = Home::new(&gpu, format, size, false)?;
             }
+            // what the system says about the screen: `scale 1.5`, `scale 0` for a television
+            "scale" => super::folders::set_scale(rest.parse()?),
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
             "hand" => {
