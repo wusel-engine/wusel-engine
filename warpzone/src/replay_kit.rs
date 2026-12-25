@@ -13,13 +13,14 @@
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use warpzone_kit::replay::{
     ReplayGame, ReplayHeader, ReplayOptions, ReplayParent, ReplayParticipant, ReplayPlayer, ReplayReader, ReplaySeat,
-    ReplayWriter, SeatInput,
+    ReplayWriter, SeatInput, StreamChunk,
 };
 use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
+use wusel_engine::replay::behind::{Behind, Pack, Tick};
 use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
 use wusel_engine::session::Session;
 use wusel_match::{Match, Order, Rulebook};
@@ -32,19 +33,23 @@ fn dir() -> PathBuf {
     warpzone_kit::replay::local_dir(GAME_ID)
 }
 
-/// A game being recorded, as the kit's writer sees it.
-struct Recorded<'a>(&'a Match);
+/// A game being recorded, as the kit's writer sees it: what [`Behind`] has handed over about a
+/// tick. (Both count the ticks alike, so what the kit asks for is there.)
+struct Recorded<'a> {
+    state: Option<&'a Match>,
+    checksum: Option<u64>,
+}
 
 impl ReplayGame for Recorded<'_> {
     fn snapshot(&self) -> Vec<u8> {
-        self.0.to_bytes()
+        self.state.expect("a state where one is due").to_bytes()
     }
     fn restore(&mut self, _: &[u8]) -> warpzone_kit::Result<()> {
         Err(warpzone_kit::Error::Other("a recording does not restore".into()))
     }
     fn step(&mut self, _: u64, _: &[SeatInput<'_>]) {}
     fn checksum(&self) -> u64 {
-        self.0.quick_hash()
+        self.checksum.expect("a checksum where one is due")
     }
 }
 
@@ -132,11 +137,53 @@ pub struct KitStore;
 
 /// A recording into a kit file (and the spectators' stream).
 pub struct KitWriter {
-    writer: Option<ReplayWriter<std::fs::File>>,
+    behind: Behind,
     path: PathBuf,
     feed: Option<SpectatorFeed>,
-    streaming: bool,
+    /// With spectators.
+    stream: Option<Arc<Mutex<Stream>>>,
     delay_s: u32,
+}
+
+/// What is written and not yet with the spectators' feed.
+#[derive(Default)]
+struct Stream {
+    /// As soon as the file has begun.
+    header: Option<ReplayHeader>,
+    chunks: Vec<StreamChunk>,
+    tick: u64,
+}
+
+/// Writes the kit's file, on the recording's thread.
+struct KitPack {
+    writer: Option<ReplayWriter<std::fs::File>>,
+    stream: Option<Arc<Mutex<Stream>>>,
+}
+
+impl KitPack {
+    /// What was written goes to the spectators.
+    fn hand_over(&mut self) {
+        let (Some(w), Some(stream)) = (&mut self.writer, &self.stream) else { return };
+        let mut s = stream.lock().unwrap();
+        s.chunks.extend(w.take_stream());
+        s.tick = w.tick();
+    }
+}
+
+impl Pack for KitPack {
+    fn tick(&mut self, t: Tick) -> Result<()> {
+        let w = self.writer.as_mut().context("closed")?;
+        if !t.orders.is_empty() {
+            w.input(0, &t.orders)?;
+        }
+        w.end_tick(&Recorded { state: t.state.as_deref(), checksum: t.checksum }, None)?;
+        self.hand_over();
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<u64> {
+        Ok(self.writer.take().context("closed")?.finish()?.duration_ticks)
+    }
 }
 
 impl Store for KitStore {
@@ -178,9 +225,21 @@ impl Store for KitStore {
             n += 1;
         }
         let options = ReplayOptions { keyframe_ticks: KEYFRAME_TICKS, stream, ..Default::default() };
-        let writer = ReplayWriter::create(&path, header, options, &Recorded(game), None)
-            .with_context(|| format!("recording {}", path.display()))?;
-        Ok(Box::new(KitWriter { writer: Some(writer), path, feed: None, streaming: stream, delay_s: 0 }))
+        // (the name is taken from now on, and a folder nobody may write to is noticed here)
+        std::fs::create_dir_all(&dir).and_then(|()| std::fs::File::create(&path)).with_context(|| format!("recording {}", path.display()))?;
+        let stream = stream.then(Arc::<Mutex<Stream>>::default);
+        let (file, to) = (path.clone(), stream.clone());
+        let behind = Behind::new(game, move |game| {
+            let first = Recorded { state: Some(game), checksum: Some(game.quick_hash()) };
+            let writer = ReplayWriter::create(&file, header, options, &first, None)?;
+            if let Some(s) = &to {
+                s.lock().unwrap().header = Some(writer.header().clone());
+            }
+            let mut pack = KitPack { writer: Some(writer), stream: to };
+            pack.hand_over();
+            Ok(pack)
+        })?;
+        Ok(Box::new(KitWriter { behind, path, feed: None, stream, delay_s: 0 }))
     }
 
     fn list(&self) -> Vec<Entry> {
@@ -301,17 +360,11 @@ fn film(player: &mut ReplayPlayer<std::fs::File>, header: &Header) -> Result<Fil
 
 impl Writer for KitWriter {
     fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
-        let w = self.writer.as_mut().context("closed")?;
-        if !cmds.is_empty() {
-            w.input(0, &tick_bytes(cmds))?;
-        }
-        w.end_tick(&Recorded(game), None)?;
-        Ok(())
+        self.behind.tick(cmds, game)
     }
 
     fn finish(&mut self) -> Result<u64> {
-        let w = self.writer.take().context("closed")?;
-        Ok(w.finish()?.duration_ticks)
+        self.behind.finish()
     }
 
     fn path(&self) -> &Path {
@@ -326,18 +379,27 @@ impl Writer for KitWriter {
 impl KitWriter {
     /// Host: serve the room's spectators (every frame). `events`: their
     /// comings and goings since the last call; `delay_s`: the room's delay.
-    pub fn serve(&mut self, link: &mut dyn warpzone_kit::spectate::SpectatorLink, events: Vec<warpzone_core::client::Event>, delay_s: u32) {
-        let Some(w) = self.writer.as_mut().filter(|_| self.streaming) else { return };
-        let feed = self.feed.get_or_insert_with(|| SpectatorFeed::new(w.header(), delay_s));
-        for e in &events {
+    /// `false`: nothing of it was taken yet, the recording has not begun.
+    pub fn serve(&mut self, link: &mut dyn warpzone_kit::spectate::SpectatorLink, events: &[warpzone_core::client::Event], delay_s: u32) -> bool {
+        let Some(stream) = &self.stream else { return true };
+        let (header, chunks, tick) = {
+            let mut s = stream.lock().unwrap();
+            (s.header.take(), std::mem::take(&mut s.chunks), s.tick)
+        };
+        if let Some(h) = header {
+            self.feed = Some(SpectatorFeed::new(&h, delay_s));
+        }
+        let Some(feed) = &mut self.feed else { return false };
+        for e in events {
             feed.on_event(e);
         }
         if self.delay_s != delay_s {
             self.delay_s = delay_s;
             feed.set_delay_s(delay_s);
         }
-        feed.push(w.take_stream());
-        feed.pump(w.tick(), link);
+        feed.push(chunks);
+        feed.pump(tick, link);
+        true
     }
 }
 
@@ -346,7 +408,9 @@ pub fn serve(link: &mut wusel_net::transport::DynLink, rec: &mut wusel_engine::r
     let Some(t) = link.as_any_mut().downcast_mut::<crate::wz::WzTransport>() else { return };
     let Some(w) = rec.writer_mut().and_then(|w| w.downcast_mut::<KitWriter>()) else { return };
     let events = std::mem::take(&mut t.spectator_events);
-    w.serve(&mut t.client, events, t.spectator_delay_s);
+    if !w.serve(&mut t.client, &events, t.spectator_delay_s) {
+        t.spectator_events = events;
+    }
 }
 
 /// A live game watched as a spectator: the host's stream.

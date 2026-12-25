@@ -37,6 +37,12 @@ pub trait Transport {
     fn chat_allowed(&self) -> bool {
         false
     }
+    /// The time that passes here is that of the clock. (In tests it often is not: an hour takes a
+    /// second. Then nobody can say when something is done that another thread works at, so it is
+    /// done when the next one asks.)
+    fn real_time(&self) -> bool {
+        true
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
@@ -60,6 +66,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn chat_allowed(&self) -> bool {
         (**self).chat_allowed()
+    }
+    fn real_time(&self) -> bool {
+        (**self).real_time()
     }
 }
 
@@ -160,6 +169,8 @@ pub mod loopback {
         pub cut: std::collections::BTreeSet<PeerId>,
         /// Simulate a public room (no chat).
         pub public: bool,
+        /// See [`Transport::real_time`].
+        pub real_time: bool,
     }
 
     impl Hub {
@@ -256,6 +267,10 @@ pub mod loopback {
 
         fn chat_allowed(&self) -> bool {
             !self.hub.borrow().public
+        }
+
+        fn real_time(&self) -> bool {
+            self.hub.borrow().real_time
         }
     }
 }

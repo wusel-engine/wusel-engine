@@ -287,8 +287,7 @@ jobs:
           fi
           .github/scripts/publish-warpzone.sh "$V" dist/notes.md dist/stamps.txt wz-dist dist/whats-new.json
 
-  # The macOS version if it was not ready when the rest went out: to GitHub's release and to the
-  # version on warpzone.gg.
+  # The macOS version if it was not ready when the rest went out.
   macos-later:
     needs: [prepare, publish, macos]
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
@@ -299,6 +298,8 @@ jobs:
     env:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
+      WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
+      WARPZONE_SERVER: https://warpzone.gg
     steps:
       - uses: actions/checkout@v7
       - id: built
@@ -308,26 +309,10 @@ jobs:
           name: macos
           path: dist
       - run: |
+          say() { printf '%s\n\n' "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
           if [ "${{ steps.built.outcome }}" != success ]; then
-            said="$V has no macOS version: it was not built (job macos)"
-          else
-            said=$(.github/scripts/add-to-release.sh "$V" "dist/wusel-engine-$V-macos-universal.zip") || said="$V has no macOS version: it could not be added (job macos-later)"
-          fi
-          echo "$said" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The same on warpzone.gg
-        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
-        env:
-          WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
-          WARPZONE_SERVER: https://warpzone.gg
-        run: |
-          if [ -z "$WARPZONE_PUBLISH_TOKEN" ]; then
-            echo "no WARPZONE_PUBLISH_TOKEN (a fork): not published on warpzone.gg"
+            say "$V has no macOS version: it was not built (job macos)"
             exit 0
           fi
-          if out=$(.github/scripts/publish-warpzone.sh --add "$V" "dist/wusel-engine-wz-$V-macos-universal.zip"); then
-            said=$(tail -n 1 <<< "$out")
-          else
-            said="$V has no macOS version on warpzone.gg: it could not be added (job macos-later)"
-          fi
-          echo "$out"
-          echo "$said" >> "$GITHUB_STEP_SUMMARY"
+          say "$(.github/scripts/add-to-release.sh "$V" "dist/wusel-engine-$V-macos-universal.zip" || echo "$V has no macOS version: it could not be added (job macos-later)")"
+          say "$(.github/scripts/add-to-warpzone.sh "$V" "dist/wusel-engine-wz-$V-macos-universal.zip" || echo "$V has no macOS version on warpzone.gg: it could not be added (job macos-later)")"

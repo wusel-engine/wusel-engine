@@ -32,6 +32,11 @@ pub fn month(t: i64) -> String {
     tr!("since-month", month = months.split_whitespace().nth(month - 1).unwrap_or_default(), year = d.year().to_string().as_str())
 }
 
+/// The day of a Unix time, where the player lives (as text `2026-12-24`, for names of files).
+pub fn day_at(t: i64) -> civil::Date {
+    Timestamp::from_second(t).unwrap_or_default().to_zoned_datetime(TimeZone::system()).date()
+}
+
 /// Day and time of a Unix time, where the player lives: 24.12.2026 20:15.
 pub fn moment(t: i64) -> String {
     moment_in(t, TimeZone::system())

@@ -128,6 +128,10 @@ impl Ai for Dummy {
         &self.0
     }
 
+    fn has_tempers(&self) -> bool {
+        self.0.id != "gudrun"
+    }
+
     fn begin(&self, _: ai::Seat, _: &Match, _: Option<&[u8]>) -> Box<dyn Brain> {
         Box::new(Asleep)
     }
@@ -241,8 +245,14 @@ fn options() -> Vec<Opt> {
 }
 
 fn short() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
+    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom", "topic:places"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
     all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
+}
+
+/// The pages about one thing.
+fn topics() -> Vec<(String, Vec<String>)> {
+    let all: [(&str, &[&str]); 2] = [("places", &["hints", "repeat", "swamp"]), ("steering", &["zoom", "repeat", "speed"])];
+    all.into_iter().map(|(name, keys)| (name.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
 }
 
 fn news() -> Vec<News> {
@@ -520,6 +530,7 @@ pub fn full() -> World {
         replays: (0..45).map(replay).collect(),
         options: options(),
         short: short(),
+        topics: topics(),
         presets,
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
@@ -556,12 +567,18 @@ pub fn full() -> World {
             ..Generator::default()
         },
         minds: (0..5).map(mind).collect(),
+        first_day: FirstDay {
+            parts: [("settings", 0), ("presets", 12), ("minds", 5), ("library", 3), ("saves", 40), ("replays", 17)].map(|(p, n)| (p.into(), n)).into(),
+            before: vec![Aside { id: "before-reset-2026-12-20".into(), when: "2026-12-20".into(), parts: vec!["settings".into(), "saves".into()] }],
+        },
         recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n), is_copy: n == 3 }).collect(),
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
         update: Update::Ready("0.3.1".into()),
         news: news(),
         welcome: vec!["updates".into(), "crashes".into()],
+        memory: Memory { last: plans().into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
+        plans: plans(),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
         result: Some(Outcome {
@@ -577,6 +594,29 @@ pub fn full() -> World {
         }),
         ..World::default()
     }
+}
+
+/// Matches that somebody has given a name: on a map that is here, on one that is gone, and a random one.
+fn plans() -> Vec<Plan> {
+    let plan = |n: usize, name: &str, star: bool| {
+        let m = map(n);
+        let mut s = setup(&m);
+        s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Mouse });
+        for place in 2..=s.places.len().min(4) as u8 {
+            if let Some(c) = s.usual_computer(place) {
+                s.set_computer(place, Some(c));
+            }
+        }
+        let path = m.path().map(Into::into);
+        Plan { id: format!("match-{n:08x}"), name: name.into(), star, added: 1_760_000_000 + n as u64, setup: Some(s), path, preset: "vanilla".into(), ..Plan::default() }
+    };
+    let gone = |p: Plan| Plan { path: Some("/maps/gone.map".into()), setup: p.setup.map(|s| Setup { map: Place { name: "Sunken Island".into(), ..s.map }, ..s }), ..p };
+    let recipe = Recipe { seed: "alborfi42".into(), values: BTreeMap::from([("size".into(), Setting::Number(256))]), ..Recipe::default() };
+    vec![
+        plan(3, "Friday evening", true),
+        gone(plan(9, "The long one with all the friends", false)),
+        Plan { id: "match-000000ff".into(), name: "Many islands".into(), recipe: Some(recipe), ..Plan::default() },
+    ]
 }
 
 /// The pages on which somebody makes a map: the first of them also with a group behind "more".
@@ -677,6 +717,7 @@ pub fn empty() -> World {
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         short: short(),
+        topics: topics(),
         presets: built_in(),
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
@@ -728,7 +769,8 @@ pub fn setup(map: &MapEntry) -> Setup {
     let names = map.game.tribes();
     let fixed = |n: u8| (map.coop && n > 2).then(|| Tribe { game: map.game, number: names[n as usize % names.len()] });
     let Words::Game(name) = &map.name else { return Setup::default() };
-    let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
+    let checksum = name.bytes().fold(7u64, |sum, b| sum.wrapping_mul(31) + u64::from(b));
+    let map_of = Place { game: map.game, name: name.clone(), checksum };
     let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
     // (not what the machine has that makes the pictures)
     s.machines[0].memory = 0;
@@ -952,7 +994,8 @@ impl Client {
             }
             Out::Surprise(r, kept) => {
                 self.count += 1;
-                let mut r = Recipe { seed: format!("chance {}", self.count), ..r.clone() };
+                let seed = if kept.contains("seed") { r.seed.clone() } else { format!("chance {}", self.count) };
+                let mut r = Recipe { seed, ..r.clone() };
                 for d in menu.world.generator.dials.iter().filter(|d| !kept.contains(&d.id)) {
                     if let DialKind::Amount { from, to, .. } = d.kind {
                         r.values.insert(d.id.clone(), Setting::Number(from + self.count % (to - from)));

@@ -48,7 +48,7 @@ impl Menu {
         Party {
             id: self.id("people"),
             here: w.people.iter().map(guest).collect(),
-            places: w.can.people.max(1),
+            places: if self.invites() { w.can.people.max(1) } else { w.people.len().max(1) },
             join: self.t("people-add").into(),
             press: self.t("press-to-join").into(),
             count: self.afar_count(&afar).into(),
@@ -62,6 +62,12 @@ impl Menu {
             .into(),
             afar,
         }
+    }
+
+    /// Is there a free place on the start page for somebody else at this screen? Without it they press a
+    /// button all the same, or are asked before a match.
+    fn invites(&self) -> bool {
+        self.world.options.iter().find(|o| o.key == "split_screen").is_none_or(|o| self.option_value(o) != 0)
     }
 
     /// The other machines of the room, and who is at them.
