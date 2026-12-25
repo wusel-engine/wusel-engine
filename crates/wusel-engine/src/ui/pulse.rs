@@ -8,7 +8,7 @@ use crate::text::{Align, TextRenderer};
 /// Letters from the largest that may be to the smallest.
 const LETTERS: [u8; 2] = [11, 12];
 /// The stone ends at the slanted edge of the map, which goes one to the left with each two down.
-const TOP: f32 = 82.0;
+pub(super) const TOP: f32 = 82.0;
 const LEFT: f32 = 4.0;
 
 /// How far to the right a line may go that ends at this height.
