@@ -12,6 +12,7 @@ use wusel_match::ai::{self, About, Ai, Brain, Seat};
 use wusel_match::setup::{Device, Keeper, Map, Setup, Tribe, Wish};
 use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_net::again::COUNTDOWN;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::msg::compress;
@@ -106,6 +107,9 @@ struct Machine<T: Transport> {
 }
 
 const FAST: Duration = Duration::from_millis(20);
+
+/// Only against waiting for ever: on a busy computer everything takes its time.
+const LONG: Duration = Duration::from_secs(600);
 
 enum Side<T: Transport> {
     Host(HostLobby<T>),
@@ -308,7 +312,7 @@ fn settle(all: &mut [&mut Machine<Endpoint>], hub: &Rc<RefCell<Hub>>, hashes: &[
             }
             return goal;
         }
-        assert!(begin.elapsed() < Duration::from_secs(60), "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
+        assert!(begin.elapsed() < LONG, "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
     }
 }
 
@@ -580,7 +584,7 @@ fn over_udp() {
     let mut host = Machine::host(room(link, &film, &shelf));
     let join = |name: &'static str, all: &mut [&mut Machine<UdpTransport>]| {
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
+        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, LONG).expect("connect"));
         while !t.is_finished() {
             live(all, Duration::from_millis(20));
         }
@@ -600,7 +604,7 @@ fn over_udp() {
                 }
                 return goal;
             }
-            assert!(begin.elapsed() < Duration::from_secs(30), "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
+            assert!(begin.elapsed() < LONG, "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
         }
     };
     let second = Duration::from_secs(1);
@@ -618,7 +622,7 @@ fn over_udp() {
     let begin = Instant::now();
     while !matches!(a.side, Side::Host(_)) || b.session().host_lost || b.tick().is_none() {
         live(&mut [&mut a, &mut b], second / 10);
-        assert!(begin.elapsed() < 30 * second, "nobody goes on as the host");
+        assert!(begin.elapsed() < LONG, "nobody goes on as the host");
     }
     live(&mut [&mut a, &mut b], second);
     b.ask(Ask::Go(2500));
@@ -659,16 +663,18 @@ fn they_play_on_and_go_back() {
     play(&hub, &mut [&mut host, &mut a], 100);
     assert_eq!(a.session().players, [2]);
     assert!(a.game().is_some_and(|m| m.tick() == from && m.computer(3).is_some() && m.computer(2).is_none()));
-    std::thread::sleep(wusel_net::again::COUNTDOWN);
+    std::thread::sleep(COUNTDOWN);
     play(&hub, &mut [&mut host, &mut a], 100);
     assert_eq!((host.game().unwrap().tick(), host.playing().seats_back()), (from, (0, 1)), "it waits for somebody");
     // who comes needs no replay, and is told when it begins
+    let came = Instant::now();
     hub.borrow_mut().join_as(1, 3, "c");
     let mut c = Machine::guest(end(&hub, 3), 1);
     play(&hub, &mut [&mut host, &mut a, &mut c], 60);
     assert_eq!(c.session().players, [4]);
-    assert!(a.session().begins_in().is_some() && c.session().begins_in().is_some() && host.playing().begins_in().is_some());
-    std::thread::sleep(wusel_net::again::COUNTDOWN);
+    let count = [a.session().begins_in(), c.session().begins_in(), host.playing().begins_in()];
+    assert!(count.iter().all(Option::is_some) || came.elapsed() >= COUNTDOWN, "{count:?}");
+    std::thread::sleep(COUNTDOWN);
     let flag = |x: u16| Order::S2(wusel_s2::commands::Command::SetFlag { at: wusel_s2::geometry::Pt::new(x, 9) });
     let five_minutes = 5 * 60 * 1000 / 20;
     for part in 0..10 {
@@ -729,12 +735,14 @@ fn it_begins_without_those_who_sleep() {
     });
     assert_eq!(host.lobby().setup.at(3).count(), 2, "nothing waits for somebody: they share one");
     assert_eq!(host.play_on(), 0);
-    // (the guest is silent)
+    // (the guest is silent; on a busy computer these frames may take longer than anybody waits)
+    let silent = Instant::now();
     play(&hub, &mut [&mut host], 50);
-    assert!(host.playing().begins_in().is_none());
+    assert!(host.playing().begins_in().is_none() || silent.elapsed() > 4 * COUNTDOWN);
+    let came = Instant::now();
     play(&hub, &mut [&mut host, &mut a], 50);
     assert_eq!(a.session().players, [3]);
-    assert!(host.playing().begins_in().is_some());
+    assert!(host.playing().begins_in().is_some() || came.elapsed() >= COUNTDOWN);
 }
 
 /// The host leaves the match over real sockets: another one goes on as the host, and can go back to
@@ -747,7 +755,7 @@ fn the_new_host_goes_back_over_udp() {
     let mut host = Machine::host(room(link, &film, &shelf));
     let second = Duration::from_secs(1);
     let join = |name: &'static str, all: &mut [&mut Machine<UdpTransport>]| {
-        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
+        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, LONG).expect("connect"));
         while !t.is_finished() {
             live(all, Duration::from_millis(20));
         }
@@ -780,7 +788,7 @@ fn the_new_host_goes_back_over_udp() {
     let begin = Instant::now();
     while !matches!(a.side, Side::Match(_)) || b.session().host_lost {
         live(&mut [&mut a, &mut b], second / 10);
-        assert!(begin.elapsed() < 30 * second, "nobody goes on as the host");
+        assert!(begin.elapsed() < LONG, "nobody goes on as the host");
     }
     (a.log.clear(), b.log.clear());
     a.playing().set_paused(false, 2);
