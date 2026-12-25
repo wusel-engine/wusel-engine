@@ -2,8 +2,7 @@
 
 //! Two players trade.
 
-mod common;
-
+use crate::common;
 use common::{begin, build, headquarters, stock};
 use wusel_formats_wl::model::{Item, WareId};
 use wusel_wl::market::{Deal, Told};

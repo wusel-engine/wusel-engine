@@ -3,8 +3,7 @@
 //! People at the table, by their devices only: a woodcutter with a road, by
 //! mouse, by touch and by controller.
 
-mod common;
-
+use crate::common;
 use common::*;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_play_s2::names;

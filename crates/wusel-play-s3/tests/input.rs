@@ -3,8 +3,7 @@
 //! People at the table, by their devices only: a woodcutter's house and an
 //! army, by mouse, by touch and by controller.
 
-mod common;
-
+use crate::common;
 use common::*;
 use wusel_input::controls::Controls;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
