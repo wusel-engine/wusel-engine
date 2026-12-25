@@ -8,6 +8,7 @@ use wusel_game::entity::{Activity, Id, Kind, PileRole, Site};
 use wusel_game::game::{Command, Game, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::bt as house;
+use wusel_game::nature::{RES_WOOD, Search, is_tree};
 use wusel_game::notices::Notice;
 use wusel_game::vehicle::{Order, vt};
 use wusel_game::world::flag;
@@ -529,4 +530,37 @@ fn a_site_gets_the_gold_before_the_barracks() {
     };
     let Some(original) = for_the_site(false) else { return };
     assert_eq!((original, for_the_site(true)), (false, Some(true)));
+}
+
+/// Whoever fells a tree does not finish it when his hut is torn down.
+#[test]
+fn a_tree_left_half_felled_stands_again() {
+    let left = |repairs| {
+        let mut g = game("Map/Campaign/roman01.map", repairs)?;
+        let (t, start) = (bt("WOODCUTTERHUT"), g.players[0].start);
+        let trees = |g: &Game, p: Pos| around(p, 12).filter(|&c| g.search_target_ok(Search::Tree, c, g.eco_of(p))).count();
+        let at = around(start, 60).find(|&p| g.check_build(1, t, p).is_some() && trees(&g, p) >= 8).expect("room near trees");
+        give(&mut g, gd("AXE"), 1);
+        carriers(&mut g, 4);
+        let id = g.place_finished_building(1, t, at).unwrap();
+        let begun = |g: &Game| {
+            around(at, 20).filter(|&c| g.world.inside(c)).find(|&c| {
+                let i = g.world.idx(c);
+                is_tree(g.world.deco[i]) && (4..9).contains(&g.world.deco_stage[i])
+            })
+        };
+        assert_eq!(begun(&g), None);
+        run_until(&mut g, 20_000, |g| begun(g).is_some()).expect("nobody fells a tree");
+        let i = g.world.idx(begun(&g).unwrap());
+        g.step(&[(1, Command::Demolish { id })]);
+        let first = (g.world.deco_stage[i], g.world.resource[i]);
+        for _ in 0..3000 {
+            g.step(&[]);
+        }
+        Some((first, (g.world.deco_stage[i], g.world.resource[i])))
+    };
+    let Some((first, later)) = left(false) else { return };
+    assert!((4..9).contains(&first.0) && first.1 == 0, "{first:?}");
+    assert_eq!(later, first, "nobody comes back for it");
+    assert_eq!(left(true).unwrap().0, (3, RES_WOOD | 1));
 }

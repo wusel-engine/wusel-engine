@@ -743,10 +743,11 @@ impl Game {
         }
     }
 
-    fn release_work_cell(&mut self, p: Pos) {
+    pub(crate) fn release_work_cell(&mut self, p: Pos) {
         if self.world.inside(p) {
             let i = self.world.idx(p);
             self.world.flags[i] &= !flag::WORK;
+            self.leave_object(p);
         }
     }
 

@@ -1183,8 +1183,7 @@ impl Game {
         }
         if let Activity::Job(run) = &s.activity {
             if let (Some(t), true) = (run.target, run.reserved) {
-                let i = self.world.idx(t);
-                self.world.flags[i] &= !flag::WORK;
+                self.release_work_cell(t);
             }
             if s.carrying != 0 {
                 let pos = self.entities.get(w).unwrap().pos;
