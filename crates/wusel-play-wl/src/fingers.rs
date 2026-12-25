@@ -43,3 +43,23 @@ pub fn paint(place: &Place, pen: &mut Pen) {
         desk::card(place, pen, node::text(&*b.name), |[wide, _]| [x - wide - 6.0 * place.k, y]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Widelands has all pictures (with its files only, see `wusel-formats-wl`), and no two buttons
+    /// look the same.
+    #[test]
+    fn all_symbols() {
+        let mut all = Symbol::ALL.map(picture).to_vec();
+        if let Some(dir) = std::env::var_os("WUSEL_DATA_WL") {
+            for p in &all {
+                assert!(std::path::Path::new(&dir).join(p).is_file(), "{p}");
+            }
+        }
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), Symbol::ALL.len());
+    }
+}

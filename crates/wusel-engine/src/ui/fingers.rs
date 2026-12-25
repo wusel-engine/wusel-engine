@@ -13,9 +13,11 @@ use wusel_players::fingers::{Metal, drawing};
 /// So wide they are at least: the game's own pictures and the rim.
 pub const LEAST: f32 = 40.0;
 
-/// The ground of the lowest part of the panel, and the part of it within and with its rim.
-const GROUND: u16 = 587;
+/// The lowest part of the panel has the ground, in every tribe's pictures; that much of it is within
+/// and with its rim.
+const PANEL: usize = 1;
 const PART: [f32; 4] = [6.0, 3.0, 193.0, 159.0];
+const ROMANS: u32 = 9;
 /// The rim with its shadow.
 const RIM: f32 = 6.0;
 
@@ -29,6 +31,8 @@ enum Face {
     Whole(u16),
     /// So much of it from the left.
     Left(u16, f32),
+    /// One that only the Romans have.
+    Roman(u16),
     Own,
 }
 
@@ -36,7 +40,7 @@ fn face(symbol: Symbol) -> Face {
     match symbol {
         // (it has a 60 for the seconds)
         Symbol::Minute => Face::Whole(296),
-        Symbol::Zoom => Face::Whole(975),
+        Symbol::Zoom => Face::Roman(975),
         // (beside the building that people are sent away from)
         Symbol::Hand => Face::Left(105, 16.0),
         Symbol::Box => Face::Whole(183),
@@ -74,7 +78,8 @@ impl Ui {
         for b in std::mem::take(&mut self.fingers) {
             let at = b.at.map(|v| v as f32);
             let shade = if b.held { [150, 150, 150, 255] } else { [255; 4] };
-            let ground = sets.get(self.set).and_then(|gfx| self.image(device, queue, cache, gfx, GROUND, 0));
+            let ground = self.container(PANEL).map(|c| c.background);
+            let ground = ground.zip(sets.get(self.set)).and_then(|(n, gfx)| self.image(device, queue, cache, gfx, n, 0));
             if let Some(s) = ground {
                 plate(batch, &s, at, shade);
             }
@@ -108,12 +113,13 @@ impl Ui {
             made.push((b.symbol, side, s));
             s
         };
-        let (image, wide) = match face(b.symbol) {
-            Face::Whole(image) => (Some(image), None),
-            Face::Left(image, wide) => (Some(image), Some(wide)),
-            Face::Own => (None, None),
+        let (set, image, wide) = match face(b.symbol) {
+            Face::Whole(image) => (self.set, Some(image), None),
+            Face::Left(image, wide) => (self.set, Some(image), Some(wide)),
+            Face::Roman(image) => (ROMANS, Some(image), None),
+            Face::Own => (self.set, None, None),
         };
-        let image = image.and_then(|n| sets.get(self.set).and_then(|gfx| self.image(device, queue, cache, gfx, n, 0)));
+        let image = image.zip(sets.get(set)).and_then(|(n, gfx)| self.image(device, queue, cache, gfx, n, 0));
         let s = image.unwrap_or_else(|| own(cache, &mut self.finger_pictures));
         let part = [s.offset[0], s.offset[1], wide.filter(|_| image.is_some()).unwrap_or(s.size[0]).min(s.size[0]), s.size[1]];
         let k = if image.is_some() { enlarged(part[2], part[3], room) } else { 1.0 };
@@ -179,5 +185,39 @@ mod tests {
             }
         }
         assert!(Symbol::ALL.into_iter().filter(|s| face(*s) == Face::Own).eq([Symbol::Look]));
+    }
+
+    /// Every tribe's pictures have the ground with its rim, and what is on the buttons (with the
+    /// installed game only).
+    #[test]
+    fn all_tribes_have_the_pictures() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut sets = Sets::new(&dir.join("Gfx"));
+        for tribe in [0, 1, 2, 3, 4] {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let gfx = sets.get(ui.set).unwrap();
+            let ground = gfx.image(ui.container(PANEL).unwrap().background.into()).unwrap();
+            let is_gold = |[x, y]: [f32; 2]| {
+                let at = (y as usize * ground.width as usize + x as usize) * 4;
+                ground.rgba[at] > 160 && ground.rgba[at + 1] > 90 && ground.rgba[at + 2] < 80
+            };
+            // (the rim begins and ends with the part)
+            let [left, top, wide, high] = PART;
+            let ends = [[left, 80.0, 1.0, 0.0], [left + wide - 1.0, 80.0, -1.0, 0.0], [100.0, top, 0.0, 1.0], [100.0, top + high - 1.0, 0.0, -1.0]];
+            for [x, y, dx, dy] in ends {
+                assert!((0..3).map(|n| n as f32).any(|n| is_gold([x + dx * n, y + dy * n])), "tribe {tribe}: {x},{y}");
+                assert!(!is_gold([x + dx * RIM, y + dy * RIM]), "tribe {tribe}: {x},{y}");
+            }
+            for symbol in Symbol::ALL {
+                let (set, image) = match face(symbol) {
+                    Face::Whole(n) | Face::Left(n, _) => (ui.set, n),
+                    Face::Roman(n) => (ROMANS, n),
+                    Face::Own => continue,
+                };
+                let image = sets.get(set).unwrap().image(image.into()).unwrap();
+                assert!((20..=60).contains(&image.width) && (18..=64).contains(&image.height), "tribe {tribe}: {symbol:?} {}x{}", image.width, image.height);
+            }
+        }
     }
 }
