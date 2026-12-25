@@ -502,8 +502,9 @@ fn small_temples_find_their_people() {
 /// One bar of gold, wanted by a barracks and by a site.
 #[test]
 fn a_site_gets_the_gold_before_the_barracks() {
-    let for_the_site = |repairs| {
+    let for_the_site = |repairs, transport_plus, transport_order| {
         let mut g = game(ARENA, repairs)?;
+        g.tweaks = Tweaks { transport_plus, transport_order, ..g.tweaks };
         let gold = gd("GOLDBAR");
         let start = g.players[0].start;
         without(&mut g, gold);
@@ -528,8 +529,12 @@ fn a_site_gets_the_gold_before_the_barracks() {
         .expect("somebody gets it");
         to_site
     };
-    let Some(original) = for_the_site(false) else { return };
-    assert_eq!((original, for_the_site(true)), (false, Some(true)));
+    let Some(original) = for_the_site(false, false, 0) else { return };
+    assert!(!original);
+    // whatever the order of the transports is
+    for (plus, order) in [(false, 0), (true, 0), (false, 1)] {
+        assert_eq!(for_the_site(true, plus, order), Some(true), "Transport+ {plus}, order {order}");
+    }
 }
 
 /// Whoever fells a tree does not finish it when his hut is torn down.

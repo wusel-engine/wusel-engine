@@ -125,10 +125,8 @@ impl Game {
                 self.requests[good as usize].push(bld);
             }
         }
-        // hauling to storage
-        if (role == PileRole::Production && avail >= 2)
-            || (role == PileRole::Anywhere && avail >= 1)
-        {
+        // hauling to storage (in the balanced order it waits with all others, `haul.rs`)
+        if self.tweaks.transport_order == 0 && ((role == PileRole::Production && avail >= 2) || (role == PileRole::Anywhere && avail >= 1)) {
             self.request_space(id);
         }
         if matches!(
@@ -140,7 +138,7 @@ impl Game {
     }
 
     /// Input pile of building `b` for `good` (deliver pile or site material pile).
-    fn input_pile(&self, b: Id, good: u8) -> Option<Id> {
+    pub(crate) fn input_pile(&self, b: Id, good: u8) -> Option<Id> {
         let bld = self.entities.building(b)?;
         if let Some(site) = &bld.site {
             let k = [good::BOARD, good::STONE, good::GOLDBAR]
@@ -288,6 +286,10 @@ impl Game {
 
     /// Every 16 ticks: transports and recruitment for every eco-sector.
     pub fn economy_pass(&mut self) {
+        if self.tweaks.transport_order != 0 || self.tweaks.transport_plus {
+            self.full_pass(self.tweaks.transport_order != 0);
+            return self.recruit_specialists();
+        }
         // eco-sectors that have requests, with their owner
         let mut ecos: Vec<(u32, u8)> = Vec::new();
         for g in 0..good::COUNT {
@@ -308,10 +310,6 @@ impl Game {
                 .map(|p| p.transport.clone())
                 .unwrap_or_default();
             for g in order {
-                if self.tweaks.transport_plus {
-                    self.transport_all(eco, owner, g);
-                    continue;
-                }
                 let passes = if g == good::COAL { 2 } else { 1 };
                 for pass in 0..passes {
                     self.transport_good(
@@ -385,6 +383,35 @@ impl Game {
         }
     }
 
+    /// The same for kinds that are known to wait (`haul.rs`).
+    pub(crate) fn share_of(&self, owner: u8, g: u8, kinds: &[u16]) -> wusel_haul::Share {
+        use wusel_haul::Share;
+        let Some(p) = self.players.get(owner.saturating_sub(1) as usize) else { return Share::Anyone };
+        let (mut any, mut best) = (true, None);
+        for (&(t, _), &w) in p.supply.iter().filter(|(k, w)| k.1 == g && **w > 0) {
+            any = false;
+            if kinds.contains(&t) {
+                let d = p.delivered.get(usize::from(t)).copied().unwrap_or(0) as u32;
+                let score = (d * 256 + 128) / u32::from(w);
+                if best.is_none_or(|b: (u32, u16)| score < b.0) {
+                    best = Some((score, t));
+                }
+            }
+        }
+        match best {
+            _ if any => Share::Anyone,
+            Some((_, t)) => Share::Kind(t),
+            None => Share::Nobody,
+        }
+    }
+
+    pub(crate) fn count_share(&mut self, owner: u8, kind: u16, g: u8) {
+        let shared = self.players.get(usize::from(owner) - 1).is_some_and(|p| p.supply.iter().any(|(k, w)| k.1 == g && *w > 0));
+        if shared && kind != wusel_haul::NO_KIND {
+            self.count_delivery(owner, Consumer::Type(kind));
+        }
+    }
+
     fn transport_good(&mut self, eco: u32, owner: u8, g: u8, first_of_two: bool, last_pass: bool) {
         let gi = g as usize;
         let reqs: Vec<Id> = self.requests[gi]
@@ -454,81 +481,8 @@ impl Game {
     }
 
     /// How urgent the wish of a building site is, beside the [`urgency`] of the others.
-    fn site_score(&self) -> u32 {
+    pub(crate) fn site_score(&self) -> u32 {
         if self.tweaks.sites_first { u32::MAX } else { 65536 }
-    }
-
-    /// Transport+ (`Tweaks::transport_plus`): like `transport_good`, but
-    /// every request that has a source and a free carrier gets its
-    /// transport in this pass, best score first. The supply distribution
-    /// is chosen again before each one, so the shares stay as set.
-    fn transport_all(&mut self, eco: u32, owner: u8, g: u8) {
-        let gi = g as usize;
-        let reqs: Vec<Id> = self.requests[gi]
-            .iter()
-            .copied()
-            .filter(|&b| {
-                self.entities.get(b).is_some_and(|e| e.owner == owner) && self.entity_eco(b) == eco
-            })
-            .collect();
-        if reqs.is_empty() {
-            return;
-        }
-        let set: std::collections::BTreeSet<Id> = reqs.iter().copied().collect();
-        self.requests[gi].retain(|b| !set.contains(b));
-        // (score, list position, building, input pile), best first
-        let mut open: Vec<(u32, usize, Id, Id)> = Vec::new();
-        for (i, &b) in reqs.iter().take(100).enumerate() {
-            let Some(bp) = self.entities.get(b).map(|e| e.pos) else {
-                continue;
-            };
-            let Some(pin) = self.input_pile(b, g) else {
-                continue;
-            };
-            let Some(src) = self.nearest_offered_pile(owner, eco, g, bp, pin) else {
-                continue;
-            };
-            let Some(pp) = self.entities.pile(pin) else {
-                continue;
-            };
-            if !pp.has_space(self.numbers().pile as u8) {
-                continue;
-            }
-            let d = bp.dist(self.entities.get(src).unwrap().pos);
-            let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
-            let score = if site { self.site_score() } else { urgency(pp.amount, pp.coming, d) };
-            if score > 0 {
-                open.push((score, i, b, pin));
-            }
-        }
-        open.sort_by_key(|&(score, i, _, _)| (std::cmp::Reverse(score), i));
-        while !open.is_empty() {
-            open.retain(|&(_, _, _, pin)| self.entities.pile(pin).is_some_and(|p| p.has_space(self.numbers().pile as u8)));
-            let left: Vec<Id> = open.iter().map(|x| x.2).collect();
-            let allowed = self.choose_consumer(owner, g, &left);
-            let pick = open.iter().position(|&(_, _, b, _)| {
-                let t = self.btype_of(b);
-                let trade = t == building::MARKETPLACE || t == building::PORTA;
-                (trade && self.is_working(b))
-                    || allowed == Consumer::Anyone
-                    || (allowed == Consumer::Type(t) && self.is_working(b))
-            });
-            let Some(k) = pick else { break };
-            let (_, _, b, pin) = open.remove(k);
-            let Some(bp) = self.entities.get(b).map(|e| e.pos) else {
-                continue;
-            };
-            let Some(src) = self.nearest_offered_pile(owner, eco, g, bp, pin) else {
-                continue;
-            };
-            // no carrier left: nothing more this pass
-            let src_pos = self.entities.get(src).unwrap().pos;
-            let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, src_pos) else {
-                break;
-            };
-            self.count_delivery(owner, allowed);
-            self.start_transport(c, src, pin, g);
-        }
     }
 
     /// Tool needed to become `stype` (SettlerValues `tool`), 0 = none.
