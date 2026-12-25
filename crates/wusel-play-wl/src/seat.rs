@@ -177,6 +177,8 @@ pub struct Place {
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
+    /// Buttons for their fingers over the land, in pixels of the window.
+    pub fingers: Vec<wusel_players::fingers::Button>,
     /// Has a keyboard but no mouse.
     pub alone: bool,
     /// Their controller is gone.
@@ -246,6 +248,7 @@ impl Place {
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
+            fingers: Vec::new(),
             alone: false,
             lost: false,
             waiting: number > 0,

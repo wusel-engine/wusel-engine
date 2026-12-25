@@ -831,8 +831,11 @@ pub struct Scene {
     white: Option<SpriteRef>,
     /// Chat and pause.
     pub net: crate::netui::NetUi,
-    /// Touch screen in use: the zoom/mode buttons in the top-right corner.
+    /// Touch screen in use: there are buttons for fingers.
     pub touch_ui: bool,
+    fingers: crate::fingers::Fingers,
+    /// So many pixels of the window is one of the game wide (set by the window code).
+    pub stretched: f32,
     /// Touch mode: one finger selects and commands units instead of
     /// panning the map (toggled by the mode button).
     pub select_mode: bool,
@@ -1015,38 +1018,6 @@ static NEXT_SCENE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 impl Scene {
     /// A text field has the keyboard (save name, chat line): the touch
     /// version shows the on-screen keyboard.
-    /// The touch buttons (game pixels): [a minute ahead, 1:1 zoom, pan/select mode].
-    pub fn touch_buttons(w: u32) -> [[f32; 4]; 3] {
-        let (bw, bh, m) = (64.0, 40.0, 8.0);
-        [3.0, 2.0, 1.0].map(|n| [w as f32 - n * (bw + m), m, bw, bh])
-    }
-
-    /// A touch at game pixel (x, y) on a touch button: act on it, true if hit.
-    pub fn touch_button(&mut self, x: f32, y: f32, w: u32) -> bool {
-        if !self.touch_ui {
-            return false;
-        }
-        if self.signal_tap(x, y) {
-            return true;
-        }
-        if !crate::options::on("touch_buttons") {
-            return false;
-        }
-        let hit = |r: &[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
-        let [minute, zoom, mode] = Self::touch_buttons(w);
-        if hit(&minute) && self.skip_minute() {
-            true
-        } else if hit(&zoom) {
-            self.camera.zoom = 1.0;
-            true
-        } else if hit(&mode) {
-            self.select_mode = !self.select_mode;
-            true
-        } else {
-            false
-        }
-    }
-
     pub fn wants_text(&self) -> bool {
         self.ui.editing_text() || self.net.input.is_some()
     }
@@ -1150,6 +1121,8 @@ impl Scene {
             white: None,
             net: Default::default(),
             touch_ui: cfg!(target_os = "android"),
+            fingers: Default::default(),
+            stretched: 1.0,
             select_mode: false,
             converting: Default::default(),
             flow: Default::default(),
@@ -1299,6 +1272,7 @@ impl Scene {
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.lay_fingers();
         self.ui.watches = self.session.is_replay();
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
@@ -3171,6 +3145,7 @@ impl Scene {
         }
         self.mark_signals(gpu);
         crate::fps::lap(4);
+        self.ui.draw_fingers(&gpu.device, &gpu.queue, &mut self.sprites, &mut self.sets, &mut self.ui_batch);
         let (me, session) = (self.player, &self.session);
         let writer = |who: &str| {
             let mut others = session.player_names().into_iter();
@@ -3225,38 +3200,6 @@ impl Scene {
                 [x1, y0, 1.0, y1 - y0 + 1.0],
             ] {
                 self.ui_batch.push_rect(&white, r, c);
-            }
-        }
-        self.draw_signal_button((w, h));
-        if self.touch_ui && crate::options::on("touch_buttons") {
-            // touch buttons: 1:1 zoom, pan / select mode
-            let white = self.white(gpu);
-            let labels = [tr!("touch-minute"), "1:1".into(), if self.select_mode { "Select".into() } else { "Scroll".into() }];
-            let first = usize::from(!self.may_skip());
-            for (i, r) in Self::touch_buttons(w).iter().enumerate().skip(first) {
-                let on = i == 2 && self.select_mode;
-                let bg = if on { [200, 160, 40, 220] } else { [20, 20, 20, 215] };
-                self.ui_batch.push_rect(&white, *r, bg);
-                for q in [
-                    [r[0], r[1], r[2], 2.0],
-                    [r[0], r[1] + r[3] - 2.0, r[2], 2.0],
-                    [r[0], r[1], 2.0, r[3]],
-                    [r[0] + r[2] - 2.0, r[1], 2.0, r[3]],
-                ] {
-                    self.ui_batch.push_rect(&white, q, [230, 200, 120, 230]);
-                }
-                self.ui.text.draw(
-                    &gpu.device,
-                    &gpu.queue,
-                    &mut self.sprites.atlas,
-                    &mut self.ui_batch,
-                    &labels[i],
-                    9,
-                    *r,
-                    crate::text::Align::Center,
-                    true,
-                    false,
-                );
             }
         }
         let heard = self.net.shown(&self.session);

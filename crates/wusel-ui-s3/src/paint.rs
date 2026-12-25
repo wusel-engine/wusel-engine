@@ -105,6 +105,26 @@ impl<'a> Painter<'a> {
         self.out.push(Draw::Quad { pic, part: rect(0, 0, s.w, s.h), to, tint: [255; 4] });
     }
 
+    /// The edge of a picture around `area`, `width` pixels of it: its corners, and in between its
+    /// sides repeated.
+    pub fn edges(&mut self, pic: Pic, area: Rect, width: i32, tint: [u8; 4]) {
+        let s = self.look.size(pic);
+        // from where in the picture, to where, and how much of both
+        let along = |all: i32, has: i32| {
+            let room = (has - 2 * width).max(1);
+            let middle = (0..(all - 2 * width).max(0)).step_by(room as usize).map(move |n| (width, width + n, room.min(all - 2 * width - n)));
+            [(0, 0, width), (has - width, all - width, width)].into_iter().chain(middle).collect::<Vec<_>>()
+        };
+        for (py, y, h) in along(area.h, s.h) {
+            for (px, x, w) in along(area.w, s.w) {
+                let within = |v: i32, all: i32| v >= width && v < all - width;
+                if !(within(x, area.w) && within(y, area.h)) {
+                    self.part(pic, rect(px, py, w, h), area.x + x, area.y + y, tint);
+                }
+            }
+        }
+    }
+
     /// The picture with its anchor at (x, y).
     pub fn anchored(&mut self, pic: Pic, x: i32, y: i32) {
         let s = self.look.size(pic);
@@ -230,6 +250,18 @@ mod tests {
         p.unclip();
         p.frame(rect(0, 0, 10, 10), 1, WHITE);
         assert_eq!(covered(&p.out), 25 + 36);
+    }
+
+    #[test]
+    fn edges() {
+        let look = Look::plain();
+        let mut p = Painter::new(&look, Size::Medium);
+        // (24 x 24)
+        for (w, h) in [(10, 10), (24, 24), (50, 33)] {
+            p.out.clear();
+            p.edges(Pic::File(wusel_formats_s3::contents::PictureRef::gui(3, 335)), rect(7, 9, w, h), 5, [255; 4]);
+            assert_eq!(covered(&p.out), w * h - (w - 10) * (h - 10));
+        }
     }
 
     #[test]
