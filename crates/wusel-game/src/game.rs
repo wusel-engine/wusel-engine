@@ -973,8 +973,14 @@ impl Game {
             }
             Command::MorphFoundationCart { id } => self.morph_foundation_cart(id),
             Command::SetWorking { id, on } => {
-                if let Some(b) = self.entities.building_mut(id) {
-                    b.working = on;
+                let before = self.entities.building_mut(id).map(|b| std::mem::replace(&mut b.working, on));
+                if before == Some(!on) {
+                    // nobody brings something to a house that stops; what lies there is there for
+                    // the others until it goes on
+                    let input = |p: &Id| self.entities.pile(*p).is_some_and(|p| matches!(p.role, PileRole::Deliver | PileRole::Trade));
+                    let own = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+                    let own: Vec<Id> = own.iter().copied().filter(input).collect();
+                    self.carriers_let_go(&own);
                 }
                 if !on {
                     // a stopped building's requests are removed
@@ -1001,6 +1007,12 @@ impl Game {
                         } else {
                             b.accept &= !(1 << good);
                         }
+                    }
+                    if !on {
+                        let slot = |p: &Id| self.entities.pile(*p).is_some_and(|p| p.good == good);
+                        let slots = self.entities.building(id).map_or(&[][..], |b| &b.piles[..]);
+                        let slots: Vec<Id> = slots.iter().copied().filter(slot).collect();
+                        self.carriers_let_go(&slots);
                     }
                 }
             }

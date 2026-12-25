@@ -1041,21 +1041,7 @@ impl Game {
                 self.builder_rest(b);
             }
         }
-        let bringing: Vec<(Id, crate::entity::JobRun)> = self
-            .entities
-            .iter()
-            .filter(|e| e.alive)
-            .filter_map(|e| match &e.kind {
-                Kind::Settler(s) => match &s.activity {
-                    Activity::Job(run) if run.return_to.is_some() && run.dest != 0 && piles.contains(&run.dest) => Some((e.id, run.clone())),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect();
-        for (carrier, run) in bringing {
-            self.job_failed(carrier, &run);
-        }
+        self.carriers_let_go(&piles);
     }
 
     pub fn demolish(&mut self, id: Id, by_player: bool) {
@@ -1073,6 +1059,12 @@ impl Game {
         if b.site.is_some() {
             self.delete_stakes(id);
         }
+        // whoever brings something here or was to fetch something is free where he is
+        let own: Vec<Id> = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied()).filter(|&p| p != 0).collect();
+        self.carriers_let_go(&own);
+        // (builders who have worked step aside, once the place is clear)
+        let hammered = |b: &Id| matches!(self.entities.settler(*b).map(|s| &s.activity), Some(Activity::Build { until, .. }) if *until != 0);
+        let tired: Vec<Id> = b.site.iter().flat_map(|s| s.builders.iter().map(|b| b.1)).filter(hammered).collect();
         // material refund: half of what is built in (site) or of the cost
         let refund: [u8; 3] = if !by_player {
             [0; 3]
@@ -1128,8 +1120,7 @@ impl Game {
         // built there again
         let place = if self.tweaks.small_repairs { cells(&info, &info.footprint, at) } else { Vec::new() };
         let mut beside: Vec<(u8, u8)> = Vec::new();
-        let own = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied());
-        for p in own.filter(|&p| p != 0 && !place.is_empty()) {
+        for p in own.into_iter().filter(|_| !place.is_empty()) {
             let Some((good, n)) = self.entities.pile(p).filter(|p| p.leaving == 0 && p.coming == 0).map(|p| (p.good, p.amount)) else {
                 continue;
             };
@@ -1179,10 +1170,14 @@ impl Game {
         for (good, n) in beside.into_iter().filter(|x| x.1 > 0) {
             self.drop_goods_beside(at, good, n, &place);
         }
+        for b in tired {
+            self.builder_rest(b);
+        }
     }
 
     /// The inhabitant of a removed building becomes a free (jobless) settler
-    /// of his profession again.
+    /// of his profession again. Who was still to fetch the tool for it leaves it and stays a
+    /// carrier.
     fn release_worker(&mut self, building: Id, w: Id, door: Pos) {
         let Some(s) = self.entities.settler(w).cloned() else {
             return;
@@ -1216,14 +1211,11 @@ impl Game {
                 e.pos = p;
             }
         }
-        if matches!(s.activity, Activity::Convert { .. }) {
-            // the conversion continues; he becomes a free worker afterwards
-            if let Some(st) = self.entities.settler_mut(w) {
-                if let Activity::Convert { then, .. } = &mut st.activity {
-                    *then = 0;
-                }
+        if let Activity::Convert { tool_pile, .. } = s.activity {
+            if let Some(p) = self.entities.pile_mut(tool_pile) {
+                p.leaving = p.leaving.saturating_sub(1);
             }
-            return;
+            self.release_slot_if_empty(tool_pile);
         }
         self.release_settler(w);
     }

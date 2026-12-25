@@ -756,6 +756,33 @@ impl Game {
     }
 
     pub(crate) fn job_failed(&mut self, id: Id, run: &JobRun) {
+        if run.return_to.is_some() {
+            let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
+            self.no_way_for_goods(run, carrying);
+        }
+        self.leave_job(id, run);
+    }
+
+    /// Whoever carries something to these piles or is on his way to fetch something there puts
+    /// down what he has and is free where he is.
+    pub(crate) fn carriers_let_go(&mut self, piles: &[Id]) {
+        let there = |e: &Entity| match &e.kind {
+            Kind::Settler(s) => match &s.activity {
+                Activity::Job(run) if run.return_to.is_some() => {
+                    let fetches = s.carrying == 0 && run.source != 0 && piles.contains(&run.source);
+                    (fetches || run.dest != 0 && piles.contains(&run.dest)).then(|| (e.id, run.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let on_the_way: Vec<(Id, JobRun)> = self.entities.iter().filter(|e| e.alive).filter_map(there).collect();
+        for (carrier, run) in on_the_way {
+            self.leave_job(carrier, &run);
+        }
+    }
+
+    fn leave_job(&mut self, id: Id, run: &JobRun) {
         if let (Some(t), true) = (run.target, run.reserved) {
             self.release_work_cell(t);
         }
@@ -763,7 +790,6 @@ impl Game {
         // reserved, afterwards only the destination)
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if run.return_to.is_some() {
-            self.no_way_for_goods(run, carrying);
             if carrying == 0 {
                 if let Some(p) = self.entities.pile_mut(run.source) {
                     p.leaving = p.leaving.saturating_sub(1);
@@ -1124,6 +1150,8 @@ impl Game {
                         if let Some(bt) = bt.filter(|_| !export) {
                             crate::script_api::good_arrived(self, bt, g);
                         }
+                        // (both piles are done with him, whatever becomes of them)
+                        (run.source, run.dest) = (0, 0);
                     }
                     self.entities.settler_mut(id).unwrap().carrying = 0;
                 }
