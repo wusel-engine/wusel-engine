@@ -208,6 +208,8 @@ pub struct Home {
     choosing: Option<Box<choosing::Choosing>>,
     preparing: Option<choosing::Preparing>,
     settled: bool,
+    /// Who may come in as soon as a map is open.
+    door_for: Option<Door>,
     /// The land of the open map, for the page on which places are set.
     surveying: Option<Receiver<Result<wusel_match::starts::Spots, String>>>,
     surveyed: u64,
@@ -495,6 +497,7 @@ impl Home {
             choosing: None,
             preparing: None,
             settled: false,
+            door_for: None,
             surveying: None,
             surveyed: 0,
             before: "start",

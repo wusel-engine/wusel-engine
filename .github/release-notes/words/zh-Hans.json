@@ -383,6 +383,7 @@
  "Numbers have a decimal comma where your language writes one.": "在使用小数逗号的语言中，数字会用逗号分隔小数。",
  "Settlers IV: on the graphics page of the side panel \"Production chains\" no longer covers \"HD graphics\"": "工人物语4：在侧边栏的画面页上，“生产链”不再遮住“高清画面”。",
  "Phones and tablets: the \"?\" in a match is as large as a finger.": "手机和平板：对局中的“?”按钮与手指一样大。",
+ "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "在“联机游戏”中选择“创建游戏”后，即使之前没有选过地图，游戏也会立即对其他人开放。",
  "If a game is here in two editions, what one lacks is read from the other: music, films, texts and maps. The page of your games says what.": "如果同一款游戏有两个版本，一个版本缺少的内容会取自另一个：音乐、影片、文字和地图。你的游戏页面会说明具体是什么。",
  "The setup of a game that you downloaded from GOG can be handed over as it is (\"Games and add-ons\", \"Add a file\", or drop it on the window): its files are read, nothing is installed or started.": "从 GOG 下载的游戏安装程序可以直接交给我们（“游戏与附加内容”，“添加文件”，或拖到窗口上）：只读取其中的文件，不安装也不运行任何东西。",
  "Where you open or join a match, a small button tells how to play over the internet without setting anything up. Refuse it once and it is gone (Options, General).": "在你创建或加入对局的地方，一个小按钮会告诉你如何无需设置就能通过互联网游玩。拒绝一次它就会消失（选项，常规）。",
