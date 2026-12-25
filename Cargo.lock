@@ -4675,6 +4675,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-cup"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "wusel-drawings"
 version = "0.5.0"
 dependencies = [

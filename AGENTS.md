@@ -29,6 +29,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
+| `wusel-cup` | Tournaments: who plays whom in every format, picks and bans, tables, places, and where everything is in the picture of a bracket. No game, no clock, no network |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |
 | **Computer players** | |
