@@ -450,6 +450,8 @@ impl Tour {
                 self.p.click(id(&format!("kind:{n}")));
                 self.both(&format!("land of player {n}"), to, more(Layer::Owner, move |v| v == n), more(Layer::Owner, |v| v == 0));
             }
+            // (whose land one paints is whose buildings come next)
+            self.p.click(id("kind:1"));
         }
         if game == Game::S4 {
             self.p.click(id("areas-dark"));

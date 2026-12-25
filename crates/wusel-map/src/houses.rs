@@ -283,7 +283,7 @@ impl Editor {
         let count = new.len();
         self.step(if wish.instead.is_some() { "move" } else { "place" }, |e| {
             if let Some(n) = wish.instead {
-                e.pull_down(houses, n);
+                e.clear_out(houses, n);
             }
             for (name, owner, at, plan) in new {
                 let Ok(name) = e.name(&name) else { continue };
@@ -296,8 +296,13 @@ impl Editor {
                 points(&grid, at, &plan.floor).into_iter().for_each(|i| e.set(Layer::Object, i, 0));
                 e.tidy(mark);
                 e.mark_floor(at, &plan, true);
-                // a place on the map and a name: this cannot fail
-                _ = e.add_thing(Thing { kind: ThingKind::Building, name, x, y, owner, ..thing.clone() });
+                let new = Thing { kind: ThingKind::Building, name, x, y, owner, ..thing.clone() };
+                match wish.instead {
+                    // (it keeps its number, so whoever has chosen it still has, also after an undo)
+                    Some(n) => e.set_thing(n, new),
+                    // a place on the map and a name: this cannot fail
+                    None => _ = e.add_thing(new),
+                }
                 if thing.amount > 0 {
                     e.take_land(at, owner, &plan);
                 }
@@ -308,12 +313,20 @@ impl Editor {
 
     /// Takes a building off the map, with the land that only it has held.
     pub fn pull_down(&mut self, houses: &dyn Houses, n: usize) {
+        self.step("remove", |e| {
+            e.clear_out(houses, n);
+            e.remove_thing(n);
+        });
+    }
+
+    /// Everybody leaves a building: the ground under it is free, and the land that only it has held.
+    fn clear_out(&mut self, houses: &dyn Houses, n: usize) {
         let Some(t) = self.doc().things().get(n).cloned() else { return };
         let grid = *self.grid();
         let held = holds(self.doc(), houses, &grid, &t);
         let plan = plan_of(self.doc(), houses, &t);
         self.step("remove", |e| {
-            e.remove_thing(n);
+            e.set_thing(n, Thing { amount: 0, ..t.clone() });
             if let (Some(plan), Some(at)) = (&plan, grid.index(t.x, t.y)) {
                 e.mark_floor(at, plan, false);
             }

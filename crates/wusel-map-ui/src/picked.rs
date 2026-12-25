@@ -286,8 +286,7 @@ impl Desk {
                         if let Err(why) = self.ed.build(&*h, self.map_state(), &wish, &t) {
                             return self.no_place(why);
                         }
-                        let all = self.ed.doc().things();
-                        self.picked = all.last().map(|t| Picked::Thing(all.len() - 1, t.clone()));
+                        self.picked = self.ed.doc().things().get(n).map(|t| Picked::Thing(n, t.clone()));
                     }
                     _ => {
                         if let Err(why) = self.can_be(&name, at) {

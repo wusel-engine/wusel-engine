@@ -250,9 +250,9 @@ impl Person {
             let r = self.place_of(what).unwrap_or_else(|| panic!("{what:?} is not there: {:?}", self.texts()));
             let (x, y) = r.center();
             let panels = self.desk.interface().panels();
-            // what is half behind the edge of a list is not enough
+            // what is half behind the edge of a list or under the title is not enough
             let low = self.screen.h * 0.06;
-            if panels.iter().any(|p| p.contains(x, y) && (p.h < low * 4.0 || y < p.bottom() - low)) {
+            if panels.iter().any(|p| p.contains(x, y) && (p.h < low * 4.0 || (p.y + low * 1.5..p.bottom() - low).contains(&y))) {
                 break;
             }
             let Some(p) = panels.iter().find(|p| (p.x..p.right()).contains(&x)) else { break };
