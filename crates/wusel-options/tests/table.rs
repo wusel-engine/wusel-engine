@@ -229,6 +229,7 @@ fn shared_or_personal() {
         "placement_preview",
         "near_work",
         "map_marks",
+        "panel_map",
         "large_map",
         // (who is in the fog stays there)
         "live_map",

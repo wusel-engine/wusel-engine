@@ -22,6 +22,7 @@ mod history;
 pub mod keys;
 mod leaves;
 mod map_sign;
+mod map_size;
 mod menu_names;
 mod military;
 pub mod news;
@@ -407,6 +408,8 @@ pub struct Ui {
     pub pulse_hidden: bool,
     /// The sign at the small map was pressed.
     pub enlarge: bool,
+    /// How large it is itself (option `panel_map`).
+    map_size: map_size::MapSize,
     /// What the panel asks before it pulls a building down.
     question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
@@ -636,6 +639,7 @@ impl Ui {
             pulse: Vec::new(),
             pulse_hidden: false,
             enlarge: false,
+            map_size: Default::default(),
             work_area: None,
             units: Vec::new(),
             patrol: false,
@@ -938,6 +942,7 @@ impl Ui {
     /// Below the side panel, high windows have an overview of the realm, and higher
     /// ones a second view of the map.
     pub fn fit_window(&mut self) {
+        self.fit_map();
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
@@ -1470,6 +1475,7 @@ impl Ui {
             let state: HashMap<u16, Ctl> =
                 self.dialog(ci).map(|d| d.ctl.clone()).unwrap_or_default();
             let (cx, cy) = (c.x as f32, c.y as f32);
+            let times = if ci == 0 { self.map_times() } else { 1.0 };
             if (60..=71).contains(&ci) {
                 // the message window's background is all shadow pixels: the
                 // original darkens the view behind it by a 50% dither
@@ -1482,7 +1488,10 @@ impl Ui {
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
                 if let Some(s) = cache.get(device, queue, gfx, c.background as usize, 0) {
-                    batch.push(&s, [cx, cy], [255; 4]);
+                    batch.push_scaled(&s, [cx, cy], times, [255; 4]);
+                }
+                if times > 1.0 {
+                    self.draw_map_foot((device, queue), cache, sets, batch);
                 }
             }
             let mut track_value = 0;
@@ -1615,7 +1624,7 @@ impl Ui {
                     if img > 0 || (zero_ok && st.pressed) {
                         let gfx = sets.get(set).unwrap();
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
-                            batch.push(&s, at, [255; 4]);
+                            batch.push_scaled(&s, at, times, [255; 4]);
                         }
                     }
                 }

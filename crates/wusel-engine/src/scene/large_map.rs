@@ -8,7 +8,7 @@ use wusel_match::GameId;
 
 use super::Scene;
 use crate::gpu::Gpu;
-use crate::minimap::{self, Minimap, SMALL, Shape, Shown};
+use crate::minimap::{self, Minimap, Shape, Shown};
 use crate::sprite::{SpriteRef, linear};
 
 /// Times as large as the small map: how many pixels of its own the picture has for each of the
@@ -111,8 +111,9 @@ impl Scene {
     /// The same of the small one, too.
     pub(super) fn cell_on_map(&self, x: f32, y: f32) -> Option<Pos> {
         let small = || {
-            let there = x < minimap::W as f32 && y < minimap::H as f32;
-            there.then(|| SMALL.cell_at(self.land_size(), x, y)).flatten()
+            let map = self.ui.map_shape();
+            let there = x < map.w as f32 && y < map.h as f32;
+            there.then(|| map.cell_at(self.land_size(), x, y)).flatten()
         };
         self.cell_on_large_map(x, y).or_else(small)
     }
@@ -123,7 +124,7 @@ impl Scene {
             let ([left, top], [x, y]) = (place(l.size, self.ui.screen), l.map.shape.spot(self.land_size(), p));
             [left + x * l.size.1 as f32, top + y * l.size.1 as f32]
         });
-        [SMALL.spot(self.land_size(), p)].into_iter().chain(large)
+        [self.ui.map_shape().spot(self.land_size(), p)].into_iter().chain(large)
     }
 
     pub(super) fn draw_large_map(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {

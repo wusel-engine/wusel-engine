@@ -883,7 +883,7 @@ impl Ui {
         });
         // else in the corner, beside the buttons for fingers
         let buttons = self.finger_row();
-        let left = (crate::minimap::W as f32).min(w / 2.0);
+        let left = (self.map_shape().w as f32).min(w / 2.0);
         let is_below = below.is_some();
         let (area, cells, at_time, sign, pic, letters) = match below {
             Some(((area, mut cells, edge, sizes), letters)) => {

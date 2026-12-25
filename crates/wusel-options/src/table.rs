@@ -367,6 +367,13 @@ pub const OPTIONS: &[Opt] = &[
     local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     // (the other games do that anyway)
     local("map_middle", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local(
+        "panel_map",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("larger", "opt-panel-map-larger"), ("double", "opt-panel-map-double")]),
+        [0, 0, 0],
+    ),
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
