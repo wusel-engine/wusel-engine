@@ -577,6 +577,23 @@ page-paste-all-here = Все эти профили у тебя уже есть.
 page-paste-some-here = Эти у тебя уже есть: { $names }
 page-paste-bad = Не удалось прочитать: { $n }
 page-paste-show = Показать
+page-plans = Шаблоны
+page-plans-help = Всё как в прошлый раз или как было сохранено.
+page-plans-none = Пока ничего не сохранено
+page-plans-none-text = «Сохранить как…» сохраняет настройки под именем.
+page-plan-last = Как в прошлый раз
+page-plan-clean = Начать заново
+page-plan-clean-help = Всё как обычно, ничего с прошлого раза.
+page-plan-clean-text = Игра на подходящей карте, с обычными правилами и без всего, что было выбрано раньше.
+page-plan-take = Взять это
+page-plan-save = Сохранить как…
+page-plan-save-help = Сохраняет под именем всё, что сейчас выбрано.
+page-save = Сохранить
+page-plan-star = Дать звезду
+page-plan-star-help = Те, что со звездой, стоят первыми.
+page-plan-no-map = Этой карты здесь нет. Будет другая, а всё подходящее останется.
+page-plan-map-gone = «{ $name }» больше нет: это другая карта.
+page-plan-tribe-gone = Больше нет: { $names }. Вместо этого решит случай.
 
 # Online
 

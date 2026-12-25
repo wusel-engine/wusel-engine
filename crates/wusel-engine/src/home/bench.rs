@@ -6,8 +6,9 @@
 use super::{Act, Begin, Home, controls, fonts, ground, maps_to_read, screen};
 use crate::online::HostMap;
 use crate::session::Session;
-use crate::{options, platform, replay, table};
+use crate::{options, platform, remembered, table};
 use anyhow::{Context, Result};
+use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -25,6 +26,8 @@ use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Numbers, Picture, Recent};
 
+/// What [`remembered`] calls the tools of the editor.
+const TOOLS: &str = "editor";
 /// Frames until people can read that a match begins.
 const SHOWN: u8 = 3;
 
@@ -243,6 +246,7 @@ impl Home {
     /// The program ends: nothing gets lost.
     pub fn rescue(&mut self) {
         if let Some(b) = &mut self.bench {
+            remembered::set(TOOLS, json!(b.desk.tools()));
             b.desk.rescue();
         }
     }
@@ -259,6 +263,7 @@ impl Home {
     pub(super) fn leave_bench(&mut self) {
         if let Some(b) = self.bench.as_mut().filter(|b| !b.aside) {
             b.aside = true;
+            remembered::set(TOOLS, json!(b.desk.tools()));
             self.input.devices = b.desk.take_devices();
         }
     }
@@ -371,6 +376,7 @@ impl Home {
             author: platform::get().player_name(),
             controls: controls::read(),
             profile: Profile::new(defaults::Game::S4),
+            tools: serde_json::from_value(remembered::get(TOOLS)).unwrap_or_default(),
             ..With::new(self.look.skin.clone(), format, land)
         };
         Desk::new(d.doc, d.file, with)

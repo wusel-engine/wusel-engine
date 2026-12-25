@@ -49,6 +49,7 @@ pub mod netui;
 pub mod notice;
 pub mod options;
 pub mod outside;
+pub mod remembered;
 pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
@@ -662,6 +663,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
                 return Ok((session::Session::local(r.game, r.me), ts));
             }
         }
+        v.as_last_time();
         let ts = v.texture_set;
         return Ok((session::Session::Replay(Box::new(v)), ts));
     }
@@ -3891,7 +3893,8 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 return;
             }
             menu::MenuAction::Watch(p) => {
-                match replay::Viewer::open(&p).and_then(|v| {
+                match replay::Viewer::open(&p).and_then(|mut v| {
+                    v.as_last_time();
                     let ts = v.texture_set;
                     Scene::new(&r.gpu, r.format, session::Session::Replay(Box::new(v)), ts, None, args.zoom)
                 }) {

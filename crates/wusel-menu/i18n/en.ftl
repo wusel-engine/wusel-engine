@@ -572,6 +572,23 @@ page-paste-all-here = You have all of these presets already.
 page-paste-some-here = You have these already: { $names }
 page-paste-bad = Could not be read: { $n }
 page-paste-show = Show it
+page-plans = Templates
+page-plans-help = Everything as last time, or as you have saved it.
+page-plans-none = Nothing saved yet
+page-plans-none-text = “Save as…” keeps the settings under a name.
+page-plan-last = As last time
+page-plan-clean = Start afresh
+page-plan-clean-help = Everything as usual, nothing from last time.
+page-plan-clean-text = A match on a map that fits, with the usual rules and nothing of what was chosen before.
+page-plan-take = Take this
+page-plan-save = Save as…
+page-plan-save-help = Keeps everything that is chosen now under a name.
+page-save = Save
+page-plan-star = Give it a star
+page-plan-star-help = Those with a star come first.
+page-plan-no-map = Its map is not here. You get another one, and everything that fits stays.
+page-plan-map-gone = “{ $name }” is not here any more: this is another map.
+page-plan-tribe-gone = Not here any more: { $names }. Chance decides instead.
 
 # Online
 

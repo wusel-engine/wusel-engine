@@ -1396,9 +1396,10 @@ fn a_random_map() {
     }
     assert_eq!(last(&d), first);
     d.client.clipboard = code;
+    d.click("plans");
     d.click("paste");
     d.click("answer:1");
-    assert_eq!(last(&d), recipe);
+    assert_eq!((d.menu.page(), last(&d)), ("generator", recipe.clone()));
     d.click("sketch");
     let drawn = Recipe { sketch: Some("land".into()), ..recipe.clone() };
     assert_eq!(last(&d), drawn);

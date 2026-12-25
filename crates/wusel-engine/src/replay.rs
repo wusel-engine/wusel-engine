@@ -805,7 +805,12 @@ pub struct Viewer {
     waited: f32,
     /// The others are gone: why, and for how many more milliseconds that is said.
     left: Option<(String, f32)>,
+    /// The speed that somebody chooses is there again the next time.
+    keeps: bool,
 }
+
+/// What [`crate::remembered`] calls it.
+const SPEED: &str = "replay_speed";
 
 /// So long a frame may calculate.
 const FRAME: Duration = Duration::from_millis(40);
@@ -858,7 +863,16 @@ impl Viewer {
             jumped: false,
             waited: 0.0,
             left: None,
+            keeps: false,
         }
+    }
+
+    /// At the speed that was chosen last. (Whoever watches with others begins at the usual one.)
+    pub fn as_last_time(&mut self) {
+        if let Some(speed) = crate::remembered::get(SPEED).as_f64().filter(|s| *s > 0.0) {
+            self.set_speed(speed as f32);
+        }
+        self.keeps = true;
     }
 
     pub fn is_live(&self) -> bool {
@@ -1035,6 +1049,9 @@ impl Viewer {
             Ask::Pause(on) => clock.paused = on,
             Ask::Speed(speed) => clock.set_speed(speed),
             Ask::Go(tick) => clock.go(tick),
+        }
+        if self.keeps && matches!(ask, Ask::Speed(_)) {
+            crate::remembered::set(SPEED, self.speed().into());
         }
         true
     }

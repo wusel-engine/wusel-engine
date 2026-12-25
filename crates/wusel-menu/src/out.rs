@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Door, Mark, Mind, Preset, Recipe};
+use crate::world::{Door, Mark, Memory, Mind, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_catalog::campaigns::Difficulty;
@@ -164,6 +164,13 @@ pub enum Out {
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    // ---- the next time ----
+    /// Keep this for the next time the program runs: `World::memory`.
+    Remember(Box<Memory>),
+    /// Keep a match under its id. `World` has it already.
+    SavePlan(Box<Plan>),
+    /// Id of one that can go.
+    DeletePlan(String),
     // ---- people ----
     /// Whoever presses a button takes a seat of their own while `true`
     /// (`Seats::open` and not `single`).

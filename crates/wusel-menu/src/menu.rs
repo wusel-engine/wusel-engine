@@ -64,13 +64,18 @@ pub struct Menu {
     colors: bool,
     /// Beginning of all chance here.
     chance: u64,
+    /// Something may be worth remembering, and somebody is still about to change it.
+    pub(crate) touched: bool,
+    pub(crate) holds: bool,
+    /// What the client keeps.
+    pub(crate) sent: Memory,
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 33] = [
+pub const KINDS: [&str; 34] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+    "welcome", "loading", "result", "minds", "mind", "plans",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -156,6 +161,11 @@ pub(crate) enum Then {
     /// What is typed is the new name of this group, or of a new one.
     Group(String),
     TakeRecipe(Recipe),
+    /// What is typed is the name of what stands on the page.
+    NamePlan,
+    TakePlan(Box<Plan>),
+    /// Somebody is sure that it can go.
+    DropPlan(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
     /// Page and text of an options line: type it or take the usual value.
@@ -174,7 +184,8 @@ impl Menu {
         // different every time, without asking for more than the standard library
         use std::hash::{BuildHasher, Hasher};
         let chance = std::collections::hash_map::RandomState::new().build_hasher().finish();
-        Menu {
+        let sent = world.memory.clone();
+        let mut menu = Menu {
             world,
             say,
             stack: Vec::new(),
@@ -189,7 +200,12 @@ impl Menu {
             insert: None,
             colors: false,
             chance,
-        }
+            touched: false,
+            holds: false,
+            sent,
+        };
+        menu.recall_pages();
+        menu
     }
 
     /// For tests: the same chance every time.
@@ -207,6 +223,7 @@ impl Menu {
 
     /// What there is to do since the last call.
     pub fn take(&mut self) -> Vec<Out> {
+        self.remember();
         std::mem::take(&mut self.out)
     }
 
@@ -301,6 +318,7 @@ impl Menu {
 
     /// Before a page is made for the first time.
     fn arrive(&mut self, kind: &str) {
+        self.mend_lists();
         match kind {
             "free" | "starts" | "repeat" => self.first_map(),
             "maps" => self.describe(),
@@ -374,6 +392,7 @@ impl Menu {
     /// `world` has changed: show it. Focus, scrolling and what is typed stay.
     pub fn refresh(&mut self, ui: &mut Ui) {
         self.lists.borrow_mut().clear();
+        self.mend_lists();
         self.first_map();
         self.show(ui);
     }
@@ -438,6 +457,7 @@ impl Menu {
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
+            "plans" => self.plans(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
         // a skin may put any slot behind a button: see `behind`
@@ -628,6 +648,7 @@ impl Menu {
 
     /// What somebody did. Give it everything `Ui::run` returns.
     pub fn event(&mut self, ui: &mut Ui, e: &Event) {
+        self.touch(&e.what);
         if let What::Seat(s) = e.what {
             self.seated(e.seat, Seated::from(s));
             return self.refresh(ui);
@@ -671,7 +692,7 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
             let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
             if changed || chosen {
                 if kind == "maps" {
@@ -712,6 +733,7 @@ impl Menu {
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
+            "plans" => self.on_plans(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }
