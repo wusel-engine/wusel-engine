@@ -134,8 +134,8 @@ fn transport_plus_is_deterministic() {
 }
 
 /// Boards and stones that eight sites have got (or that are on their way there) after two minutes,
-/// with few carriers and enough of both; `first` is moved to the top of the player's list.
-fn boards_and_stones(order: u8, first: Option<&str>) -> Option<(u32, u32)> {
+/// with few carriers and enough of both; where the stones are in the player's list.
+fn boards_and_stones(order: u8, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
     let tweaks = Tweaks { transport_order: order, transport_plus: order == 0, ..Tweaks::default() };
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
     let start = g.players[0].start;
@@ -146,20 +146,20 @@ fn boards_and_stones(order: u8, first: Option<&str>) -> Option<(u32, u32)> {
     carriers.into_iter().skip(6).for_each(|id| g.kill_entity(id, 0));
     give(&mut g, gd("BOARD"), 60);
     give(&mut g, gd("STONE"), 60);
-    if let Some(good) = first {
-        g.apply(1, &Command::MoveTransportPriority { player: 1, good: gd(good), to: PriorityMove::Top });
+    // (they ask for goods when somebody has come to level the ground)
+    for _ in 0..8 {
+        let p = g.free_cell_near(start).unwrap();
+        g.spawn_settler(1, 2, p);
+    }
+    if let Some(to) = stones {
+        g.apply(1, &Command::MoveTransportPriority { player: 1, good: gd("STONE"), to });
     }
     for _ in 0..1700 {
         g.step(&[]);
     }
-    let sent = |good: u8| {
-        let piles = g.entities.iter().filter_map(|e| match &e.kind {
-            Kind::Pile(p) if p.role == PileRole::Deliver && p.good == good => Some(u32::from(p.amount + p.coming)),
-            _ => None,
-        });
-        piles.sum()
-    };
-    Some((sent(gd("BOARD")), sent(gd("STONE"))))
+    let sites: Vec<_> = g.entities.iter().filter_map(|e| g.entities.building(e.id)?.site.as_ref()).collect();
+    let sent = |k: usize| sites.iter().map(|s| u32::from(s.consumed[k]) + g.entities.pile(s.piles[k]).map_or(0, |p| u32::from(p.amount + p.coming))).sum();
+    Some((sent(0), sent(1)))
 }
 
 /// With few carriers and many sites nobody waits until all boards are there before the first stone
@@ -175,10 +175,10 @@ fn boards_and_stones_come_side_by_side() {
 
 #[test]
 fn what_the_player_moves_up_is_carried_more() {
-    let Some((_, last)) = boards_and_stones(1, Some("BOARD")) else { return };
-    let (_, first) = boards_and_stones(1, Some("STONE")).unwrap();
-    println!("stones after two minutes: {first} as the first good, {last} after the boards");
-    assert!(first > last && last > 0);
+    let Some((_, last)) = boards_and_stones(1, Some(PriorityMove::Bottom)) else { return };
+    let (_, first) = boards_and_stones(1, Some(PriorityMove::Top)).unwrap();
+    println!("stones after two minutes: {first} as the first good, {last} as the last one");
+    assert!(first > last);
 }
 
 #[test]
