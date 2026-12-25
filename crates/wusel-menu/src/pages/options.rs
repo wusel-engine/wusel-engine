@@ -364,7 +364,7 @@ impl Menu {
     fn preset_entries(&self) -> Vec<Entry> {
         let Some(p) = self.world.presets.get(self.world.preset) else { return Vec::new() };
         let help = self.world.preset_fixed.clone().unwrap_or_else(|| self.t("options-preset-help"));
-        let line = Entry::new(self.id("preset"), &self.t("preset-word"), &help, Value::Press(self.preset_name(p).into()));
+        let line = Entry::new(self.id("preset"), &self.t("preset-word"), &help, Value::Press(self.short_name(p).into()));
         let back = self.back_to(p).map(|name| Entry::new(self.id("reset"), &name, &self.t("reset-to-help"), Value::Press(self.t("reset").into())));
         std::iter::once(Entry { off: self.world.preset_fixed.is_some(), ..line }).chain(back).collect()
     }
@@ -402,7 +402,7 @@ impl Menu {
         let entries = if self.finding() { self.found_options() } else { self.short_options() };
         let p = self.options_page("options", "options", entries, NO_HITS);
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
-        p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-advanced", Some(Sign::Gear))]))
+        p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-everything", Some(Sign::Gear))]))
     }
 
     /// All options of a game, one part after the other.
@@ -428,10 +428,10 @@ impl Menu {
             }
         };
         let none = if category == CHANGED { ("options-unchanged", "options-unchanged-text") } else { NO_HITS };
-        let mut p = self.options_page("advanced", "options-advanced", entries, none).opening("game");
+        let mut p = self.options_page("advanced", "options-all", entries, none).opening("game");
         let own = self.world.presets.get(self.world.preset);
         if let Some(own) = own {
-            p = p.note(&format!("{}: {}", self.t("preset-word"), self.preset_name(own)));
+            p = p.note(&format!("{}: {}", self.t("preset-word"), self.short_name(own)));
         }
         if categories.len() > 1 {
             let name = |c: &&str| match *c {

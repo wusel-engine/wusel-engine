@@ -125,3 +125,35 @@ fn a_sheet_leaves_it_alone() {
         }
     }
 }
+
+/// The few presets most people choose from, and the way to all of them.
+#[test]
+fn the_few_presets_in_every_look() {
+    let mut wrong = Vec::new();
+    for look in LOOKS {
+        for (size, screen) in screens() {
+            for language in ["en", "de"] {
+                let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::full());
+                wear(&mut d, look, language);
+                d.show("options");
+                d.say("preset", What::Press);
+                d.wait(0.5);
+                assert_eq!(d.menu.page(), "preset");
+                let all = d.menu.shown();
+                let mut out = d.ui.problems();
+                match d.skin.arrange(&all, &d.ui.room()) {
+                    Some(n) => out.extend(wusel_menu::usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
+                    None => out.push("not arranged".into()),
+                }
+                d.plug_pad(1);
+                d.push(1, B::Down);
+                d.wait(0.5);
+                out.extend(d.ui.problems());
+                out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {:?} to {:?}", d.menu.name_of(a), d.menu.name_of(b))));
+                out.dedup();
+                wrong.extend(out.into_iter().map(|p| format!("{look} {size} {language}: {p}")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+}

@@ -368,7 +368,7 @@ fn an_option_belongs_to_a_preset() {
     d.click("opt:hd");
     assert_eq!((d.menu.world.presets.len(), d.menu.world.preset), (4, 3));
     assert_eq!((d.menu.world.presets[3].values["hd"], d.menu.world.presets[3].id.as_str()), (0, "changed-vanilla-plus"));
-    assert!(d.reads("Vanilla+, changed"));
+    assert!(d.reads("My own"));
     // it is saved with the change before it is used: what is not there yet cannot be used
     let done = &d.client.done;
     let id = &d.menu.world.presets[3].id;
@@ -463,6 +463,59 @@ fn rows(d: &Desk) -> Vec<String> {
     l.items.iter().map(|i| i.name.to_string()).collect()
 }
 
+/// Whoever chooses a preset sees three at most: the original, the one that counts at first, and what
+/// they changed themselves. Everything else is one step further.
+#[test]
+fn vanilla_recommended_and_my_own() {
+    let mut w = sample::full();
+    (w.preset, w.presets) = (2, w.presets[..3].to_vec());
+    let mut d = desk(w);
+    let open = |d: &mut Desk| {
+        d.show("options");
+        d.click("preset");
+        assert_eq!(d.menu.page(), "preset");
+        rows(d)
+    };
+    let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
+    assert_eq!(open(&mut d), ["Vanilla", "Recommended"]);
+    assert_eq!(slots(&d), ["list", "story", "more", "help"], "no tabs and no search");
+    // a row is chosen where the page was before, with a controller as well
+    d.click("all-presets");
+    assert_eq!((d.menu.page(), rows(&d)), ("preset", ["Vanilla", "Vanilla+", "Recommended"].map(String::from).to_vec()));
+    assert!(slots(&d).contains(&"search"));
+    d.wait(0.3);
+    assert_eq!(d.ui.focused(0).map(|f| (f.id, f.index)), Some(("preset-choice".into(), 2)));
+    // Vanilla+ is there while it counts
+    d.click("preset:vanilla-plus");
+    assert_eq!((d.menu.page(), d.menu.world.preset), ("options", 1));
+    assert_eq!(open(&mut d), ["Vanilla", "Vanilla+", "Recommended"]);
+    d.click("preset:recommended");
+    // what is changed appears by itself, and stays when another one counts
+    d.say("opt:hd", What::Switch(false));
+    assert!(d.reads("My own"));
+    assert_eq!(open(&mut d), ["Vanilla", "Recommended", "My own"]);
+    assert!(d.reads("Recommended with 1 change"));
+    d.click("preset:vanilla");
+    assert_eq!(open(&mut d), ["Vanilla", "Recommended", "My own"]);
+    d.click("preset:changed-recommended");
+    assert_eq!(d.menu.world.presets[d.menu.world.preset].values["hd"], 0);
+    // before a match as well
+    d.show("free");
+    let page = d.menu.shown();
+    let Some(Body::Options(rules)) = page.part("rules") else { panic!("no rules") };
+    let rule = rules.iter().find(|e| *d.menu.name_of(e.id) == *"rules-preset").expect("a preset");
+    let wusel_ui::page::Value::Choice { names, at } = &rule.value else { panic!("no choice") };
+    assert_eq!((names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at), (["Vanilla", "Recommended", "My own"].map(String::from).to_vec(), 2));
+    // of all, it is found by both of its names
+    d.show("options");
+    d.say("preset", What::Press);
+    d.click("all-presets");
+    for words in ["my own", "recommended changed"] {
+        d.say("search", What::Text(words.into()));
+        assert_eq!(rows(&d), ["Recommended, changed"], "{words}");
+    }
+}
+
 /// The arrows know a few presets, the name next to them opens all.
 #[test]
 fn a_preset_of_thousands() {
@@ -480,6 +533,7 @@ fn a_preset_of_thousands() {
     assert_eq!(starred, few.names[5].to_string());
     // all of them, with what they are
     d.say("preset", What::Press);
+    d.click("all-presets");
     assert_eq!(d.menu.page(), "preset");
     assert_eq!(rows(&d).len(), 2004);
     // by the letters of the name, of the author, and of what it changes
@@ -505,13 +559,14 @@ fn a_preset_of_thousands() {
     d.show("options");
     assert!(d.reads("Wide land 28"));
     d.say("preset", What::Press);
-    assert_eq!(d.menu.page(), "preset");
+    d.click("all-presets");
     d.say("which", What::Choose(1));
     assert_eq!(rows(&d), ["Vanilla", "Vanilla+", "Recommended"]);
     d.click("preset:recommended");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("options", 2));
     // a group
     d.say("preset", What::Press);
+    d.click("all-presets");
     d.say("which", What::Choose(0));
     d.say("filter:group", What::Press);
     d.click("choice:2");
