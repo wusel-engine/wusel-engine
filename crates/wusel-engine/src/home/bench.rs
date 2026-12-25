@@ -6,7 +6,7 @@
 use super::{Act, Begin, Home, controls, fonts, ground, maps_to_read, screen};
 use crate::online::HostMap;
 use crate::session::Session;
-use crate::{options, platform, replay, table};
+use crate::{options, platform, table};
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

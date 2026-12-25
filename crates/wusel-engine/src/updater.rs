@@ -6,6 +6,9 @@
 //! the next start, which installs it before the window opens (or now, when
 //! the player chooses "restart now" in the menu). Never during a game.
 //!
+//! The package for one system may come later than the release (macOS): until
+//! then the newest release that has one is taken, and the menu asks again.
+//!
 //! - Windows: the running program is renamed aside, the new one takes its
 //!   place (the old one is deleted on the next start).
 //! - macOS: the application bundle is replaced.
@@ -20,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where releases are published.
 pub const REPO: &str = "wusel-engine/wusel-engine";
@@ -39,6 +42,8 @@ pub enum Status {
     Idle,
     Checking,
     UpToDate,
+    /// A newer release is there, but nothing for this system yet (asked then).
+    NotYet(Instant),
     /// Downloaded and verified: installed at the next start.
     Ready(String),
     Failed(String),
@@ -53,6 +58,9 @@ pub fn status() -> Status {
 fn set_status(s: Status) {
     *STATUS.lock().unwrap() = s;
 }
+
+/// How long until a release is asked again for its package for this system.
+const AGAIN: Duration = Duration::from_secs(30 * 60);
 
 /// Whether updates run here at all.
 pub fn enabled() -> bool {
@@ -214,6 +222,31 @@ pub fn start() {
     });
 }
 
+/// In the menu, never in a match: asks again for what was not there yet.
+pub fn look_again() {
+    if let Status::NotYet(asked) = status()
+        && asked.elapsed() >= AGAIN
+    {
+        start();
+    }
+}
+
+/// The newest release with a package for this system, of those after `ours` and up to the
+/// newest one; `all` may name them in any order.
+fn newest_with_package<'a>(newest: &'a serde_json::Value, all: &'a serde_json::Value, ours: &str) -> Option<(&'a serde_json::Value, String, Package)> {
+    let version = |r: &serde_json::Value| Some(r["tag_name"].as_str()?.trim_start_matches('v').to_string());
+    let end = version(newest)?;
+    let mut found: Option<(&serde_json::Value, String, Package)> = None;
+    for r in [newest].into_iter().chain(all.as_array().into_iter().flatten()) {
+        let Some(v) = version(r) else { continue };
+        let is_out = !["draft", "prerelease"].iter().any(|k| r[*k].as_bool() == Some(true));
+        if is_out && newer(&v, found.as_ref().map_or(ours, |f| f.1.as_str())) && !newer(&v, &end) && let Ok(p) = Package::of(r) {
+            found = Some((r, v, p));
+        }
+    }
+    found
+}
+
 /// Keep what is new in a release, in all languages, if it says so.
 fn history_of(release: &serde_json::Value) -> Result<()> {
     let assets = release["assets"].as_array().context("no assets")?;
@@ -225,20 +258,21 @@ fn history_of(release: &serde_json::Value) -> Result<()> {
 /// Look for a newer release, cache the notes, download and verify it.
 fn check() -> Result<Status> {
     // the notes of recent releases (for "what's new", also offline later)
-    if let Ok(list) = get_json(&format!("{API}/{REPO}/releases?per_page=30")) {
-        crate::whatsnew::cache_notes(&list);
-    }
+    let all = get_json(&format!("{API}/{REPO}/releases?per_page=30")).unwrap_or_default();
+    crate::whatsnew::cache_notes(&all);
     let latest = release(None)?;
     let tag = latest["tag_name"].as_str().context("no tag")?;
-    let version = tag.trim_start_matches('v').to_string();
-    if !newer(&version, VERSION) {
+    if !newer(tag, VERSION) {
         return Ok(Status::UpToDate);
     }
-    if let Err(e) = history_of(&latest) {
+    let suffix = asset_suffix().context("no package for this platform")?;
+    let Some((from, version, package)) = newest_with_package(&latest, &all, VERSION) else {
+        log::info!("update: {tag} has nothing for this system yet");
+        return Ok(Status::NotYet(Instant::now()));
+    };
+    if let Err(e) = history_of(from) {
         log::info!("what is new in {version}: {e:#}");
     }
-    let suffix = asset_suffix().context("no package for this platform")?;
-    let package = Package::of(&latest)?;
     let name = package.name.clone();
     std::fs::create_dir_all(dir())?;
     let file = dir().join(&name);
@@ -511,6 +545,34 @@ mod tests {
         assert!(newer("v1.0.0", "0.9.99"));
         assert!(!newer("0.3.9", "0.3.9"));
         assert!(!newer("0.3.8", "0.3.9"));
+    }
+
+    /// One system's package may come later than the others.
+    #[test]
+    fn takes_the_newest_release_with_a_package() {
+        let Some(suffix) = asset_suffix() else { return };
+        let release = |v: &str, names: &[String]| {
+            let assets: Vec<_> = names.iter().map(|n| serde_json::json!({ "name": n, "browser_download_url": format!("https://example.org/{v}/{n}") })).collect();
+            serde_json::json!({ "tag_name": format!("v{v}"), "assets": assets })
+        };
+        let whole = |v: &str| release(v, &[format!("wusel-engine-{v}{suffix}"), "SHA256SUMS".into()]);
+        // others have theirs already; the Warpzone build is not ours
+        let part = |v: &str| release(v, &[format!("wusel-engine-{v}-other.zip"), format!("wusel-engine-wz-{v}{suffix}"), "SHA256SUMS".into()]);
+        let found = |newest: &serde_json::Value, all: Vec<serde_json::Value>, ours: &str| newest_with_package(newest, &all.into(), ours).map(|f| (f.1, f.2.name));
+        let is = |v: &str| Some((v.to_string(), format!("wusel-engine-{v}{suffix}")));
+
+        assert_eq!(found(&whole("0.5.30"), vec![], "0.5.9"), is("0.5.30"));
+        assert_eq!(found(&whole("0.5.30"), vec![whole("0.5.9"), whole("0.5.20"), whole("0.5.30")], "0.5.9"), is("0.5.30"));
+        // the one before it, whatever the order; nothing if we have that already
+        let all = || vec![whole("0.5.10"), part("0.5.30"), whole("0.5.20"), whole("0.5.8")];
+        assert_eq!(found(&part("0.5.30"), all(), "0.5.9"), is("0.5.20"));
+        assert_eq!(found(&part("0.5.30"), all(), "0.5.20"), None);
+        // without its checksums it is not whole
+        assert_eq!(found(&release("0.5.30", &[format!("wusel-engine-0.5.30{suffix}")]), vec![], "0.5.9"), None);
+        // neither what is not out nor what was taken back
+        let mut early = whole("0.5.25");
+        early["prerelease"] = true.into();
+        assert_eq!(found(&part("0.5.30"), vec![early, whole("0.5.31"), whole("0.5.20")], "0.5.9"), is("0.5.20"));
     }
 
     #[test]

@@ -34,8 +34,8 @@ const MACHINES: u16 = 356;
 /// In each row, as we lay it: who is in the group, its number, how many they are (from the left,
 /// and how wide).
 const WHO: (u16, u16) = (3, 30);
-const NUMBER: (u16, u16) = (29, 30);
-const COUNT: (f32, f32) = (56.0, 26.0);
+const NUMBER: (u16, u16) = (27, 30);
+const COUNT: (f32, f32) = (54.0, 30.0);
 /// From one row to the next.
 const ROW: u16 = 37;
 

@@ -44,6 +44,8 @@ pub enum Act {
     Enlarge,
     /// Opens or closes the list of what the bar over the land can count.
     Counting,
+    /// Opens or closes the line about how much shall lie in stock.
+    Targets,
     /// The soldiers by rank instead of the recruits, and back.
     Ranks,
     /// Begins to write to the other players.

@@ -146,7 +146,8 @@ impl Ui {
 
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
-    /// kind (`open`: with its panel), a number of the bar to the next one it counts.
+    /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
+    /// counts. Any other number is chosen, or no more.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {
             return self.glance.find(g, self.player, x, y).map(Jump::To);
@@ -155,7 +156,12 @@ impl Ui {
         if c == tables::WINDOW {
             return (k.id == tables::CROSSHAIR).then_some(Jump::Window);
         }
-        let btype = *self.build_buttons.get(&k.id)?;
+        let Some(&btype) = self.build_buttons.get(&k.id) else {
+            if let Some(what) = self.counted_at(x, y).filter(|_| crate::glance::on()) {
+                self.glance.toggle(what);
+            }
+            return None;
+        };
         let same = |t: u16| wusel_game::ids::building::canonical(t) == wusel_game::ids::building::canonical(btype);
         let mut own: Vec<(u32, Id, Pos)> = g
             .entities

@@ -1,7 +1,7 @@
 //! Host and guest lockstep sessions.
 
 use crate::lobby::{BEAT, Countdown, HOST};
-use crate::msg::{Joiner, Msg, PART, Roster, Stand, compress, decompress, encode, frames, unpack};
+use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
 use crate::release::{Other, Release, Why};
 use crate::show;
 use crate::transport::{NetEvent, PeerId, Transport};
@@ -60,9 +60,33 @@ pub fn game_from_save(
     Ok((g, from))
 }
 
+/// A line of the chat, in the lobby or in a match.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Line {
+    /// Whose it is, by name and, if it was not for everybody, by player.
+    pub from: String,
+    pub by: u8,
+    pub text: String,
+    /// The players who got it, too; empty: everybody.
+    pub to: Vec<u8>,
+}
+
+impl Line {
+    pub(crate) fn for_all(from: String, text: String) -> Line {
+        Line { from, text, ..Line::default() }
+    }
+
+    /// Whether a machine with these people is to read it.
+    fn is_for(&self, players: &[u8]) -> bool {
+        self.to.is_empty() || players.iter().any(|p| *p > 0 && (*p == self.by || self.to.contains(p)))
+    }
+}
+
 struct Guest {
     /// Player number of each person there (0: watches).
     players: Vec<u8>,
+    /// The protocol it speaks; 0: it has not said so yet.
+    protocol: u32,
     /// Connection number (the roster's `members`).
     member: u32,
     identity: Option<String>,
@@ -80,6 +104,7 @@ impl Guest {
     fn new(players: Vec<u8>, member: u32, identity: Option<String>, tick: u32) -> Self {
         Guest {
             players,
+            protocol: 0,
             member,
             identity,
             progress: tick,
@@ -151,8 +176,8 @@ pub struct Host<T: Transport> {
     pub stall_detach: Duration,
     /// Identifies the game across host migrations.
     pub token: u64,
-    /// In-game chat (sender name, text).
-    pub chat: Vec<(String, String)>,
+    /// What was said in the match, as far as it is for this machine.
+    pub chat: Vec<Line>,
     /// Paused by this player (0 = running).
     pub paused: u8,
     /// Our own display name for chat.
@@ -442,11 +467,35 @@ impl<T: Transport> Host<T> {
             return;
         }
         let from = self.name.clone();
-        self.chat.push((from.clone(), text.to_string()));
+        self.chat.push(Line::for_all(from.clone(), text.to_string()));
         self.broadcast(&Msg::Chat {
             from,
             text: text.to_string(),
         });
+    }
+
+    /// Chat line from player `by` at this machine for the players `to` only.
+    pub fn say_to(&mut self, by: u8, to: &[u8], text: &str) {
+        if self.transport.chat_allowed() && self.players.contains(&by) {
+            self.hand_on(Line { from: self.name.clone(), by, text: text.to_string(), to: distinct(to) });
+        }
+    }
+
+    /// A line that is not for everybody goes to nobody else, not even hidden.
+    fn hand_on(&mut self, line: Line) {
+        if line.by == 0 || line.to.is_empty() {
+            return;
+        }
+        let to: Vec<(PeerId, bool)> =
+            self.guests.iter().filter(|(_, g)| line.is_for(&g.players)).map(|(p, g)| (*p, g.protocol >= TALK)).collect();
+        for (peer, knows) in to {
+            let Line { from, by, text, to } = line.clone();
+            // (an older release does not see that others did not get it)
+            self.send(peer, &if knows { Msg::Talk { by, from, to, text } } else { Msg::Chat { from, text } });
+        }
+        if line.is_for(&self.players) {
+            self.chat.push(line);
+        }
     }
 
     /// Pause or resume the game for everybody (`by`: who asked).
@@ -547,6 +596,13 @@ impl<T: Transport> Host<T> {
         }
         self.free_slots.retain(|p| !players.contains(p));
         self.seat_guest(peer, players);
+    }
+
+    /// The protocol a guest told in the lobby.
+    pub(crate) fn speaks(&mut self, peer: PeerId, protocol: u32) {
+        if let Some(g) = self.guests.get_mut(&peer) {
+            g.protocol = protocol;
+        }
     }
 
     fn seat_guest(&mut self, peer: PeerId, players: Vec<u8>) {
@@ -715,6 +771,8 @@ impl<T: Transport> Host<T> {
                                 self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
                                 // (their seat stays theirs: they come back with the right release)
                                 self.guest_left(peer);
+                            } else if let Some(g) = self.guests.get_mut(&peer) {
+                                g.protocol = guest.protocol;
                             }
                         }
                         // everybody speaks for their own players only
@@ -726,8 +784,12 @@ impl<T: Transport> Host<T> {
                                 .transport
                                 .peer_name(peer)
                                 .unwrap_or_else(|| format!("player {player}"));
-                            self.chat.push((from.clone(), text.clone()));
+                            self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
+                        }
+                        Msg::Talk { by, to, text, .. } if self.transport.chat_allowed() && by > 0 && players.contains(&by) => {
+                            let from = self.transport.peer_name(peer).unwrap_or_else(|| format!("player {by}"));
+                            self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
                         Msg::Pause { on, .. } => self.set_paused(on, player),
                         // (nobody can have played ticks that were not sent yet)
@@ -922,7 +984,7 @@ pub struct GuestSession<T: Transport> {
     /// What the host heard from us last, and when.
     told: Option<(Stand, Instant)>,
     countdown: Option<Countdown>,
-    pub chat: Vec<(String, String)>,
+    pub chat: Vec<Line>,
     /// The link to the host is down; the next peer to join is taken as the
     /// host again (after the client rejoined the room), and the link counts
     /// as restored when that peer sends something.
@@ -1109,6 +1171,16 @@ impl<T: Transport> GuestSession<T> {
         self.transport.send(self.host, true, &encode(&m));
     }
 
+    /// Chat line from player `by` at this machine for the players `to` only. `false`: the host's
+    /// release would not know what to do with it, nothing was sent.
+    pub fn say_to(&mut self, by: u8, to: &[u8], text: &str) -> bool {
+        let knows = self.host_release.as_ref().is_some_and(|h| h.protocol >= TALK);
+        if knows && self.transport.chat_allowed() {
+            self.send(&Msg::Talk { by, from: String::new(), to: distinct(to), text: text.to_string() });
+        }
+        knows
+    }
+
     pub fn poll(&mut self) {
         for ev in self.transport.poll() {
             let data = match ev {
@@ -1225,7 +1297,10 @@ impl<T: Transport> GuestSession<T> {
                     }
                 }
                 Msg::Chat { from, text } if self.transport.chat_allowed() => {
-                    self.chat.push((from, text))
+                    self.chat.push(Line::for_all(from, text))
+                }
+                Msg::Talk { by, from, to, text } if self.transport.chat_allowed() => {
+                    self.chat.push(Line { from, by, text, to })
                 }
                 _ => {}
             }

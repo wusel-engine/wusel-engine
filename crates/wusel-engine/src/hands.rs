@@ -357,6 +357,7 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
             }
         }
         Action::Chat => sc.net.open_chat(&sc.session),
+        Action::TeamChat => sc.net.open_team_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),
         Action::QuickLoad => quick_load(r, &savegame::latest("quicksave")),

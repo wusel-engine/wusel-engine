@@ -1587,6 +1587,7 @@ fn is_away(r: &Running) -> bool {
 /// A downloaded update: ask once in the menu whether to restart now.
 fn update_question(m: &mut menu::Menu) {
     static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    updater::look_again();
     if m.take_answer("update") == Some(0) {
         updater::restart_now();
     }
@@ -2424,7 +2425,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let goal = home::over::chains(t.session.running(), player, house, part);
             return home::over::open(r, goal);
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
         // (the table has asked)
         table::Out::QuickLoad(_) => return,
         table::Out::Point(..) | table::Out::Bar(..) => return,
@@ -2503,7 +2504,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn | table::Out::Point(..) | table::Out::Bar(..) => return,
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::PlayOn | table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -3715,6 +3716,21 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.center_on(p);
             }
         }
+        ui::UiEvent::Visit(p, house) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.visit(p, house);
+            }
+        }
+        ui::UiEvent::Write => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.net.open_chat(&sc.session);
+            }
+        }
+        ui::UiEvent::Hearers => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.net.next_hearers(&sc.session);
+            }
+        }
         ui::UiEvent::TutorialNext => {
             if let Some(sc) = r.scene.as_mut() {
                 // COMMAND with DLG_TUTORIAL_CMD_NEXT
@@ -4471,6 +4487,9 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
         Some(ui::UiEvent::SelectGroup(n)) => scene.press_group(n, false),
+        Some(ui::UiEvent::Visit(p, house)) => scene.visit(p, house),
+        Some(ui::UiEvent::Write) => scene.net.open_chat(&scene.session),
+        Some(ui::UiEvent::Hearers) => scene.net.next_hearers(&scene.session),
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),
         Some(ui::UiEvent::SaveAs(name)) => {
             let path = savegame::path_of(&name, scene.session.running());

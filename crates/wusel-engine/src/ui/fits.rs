@@ -49,8 +49,8 @@ impl Ui {
         let lines: Vec<&str> = e.text.split('\n').collect();
         let wide = lines.iter().map(|l| self.text.line_width(l, e.font)).fold(0.0, f32::max) * k;
         let high = line * lines.len() as f32;
-        let whole = wide <= room[2] + 0.5 && high <= e.rect[3] + 2.0;
-        let rect = if e.clickable() || e.on || e.look != Look::Plate { e.rect } else { letters(room, wide, high, align, lines.len() == 1) };
+        let whole = e.text.is_empty() || (wide <= room[2] + 0.5 && high <= e.rect[3] + 2.0);
+        let rect = if !e.clear && (e.clickable() || e.on || e.look != Look::Plate) { e.rect } else { letters(room, wide, high, align, lines.len() == 1) };
         (rect, whole)
     }
 
@@ -85,7 +85,7 @@ impl Ui {
     fn faults(&mut self) -> Vec<String> {
         let mut out = Vec::new();
         let pages: Vec<Container> = self.open.iter().filter_map(|d| self.container(d.container).cloned()).collect();
-        let ours: Vec<Extra> = self.extras.iter().filter(|e| !e.clear).cloned().collect();
+        let ours: Vec<Extra> = self.extras.iter().filter(|e| !e.clear || !e.text.is_empty()).cloned().collect();
         let covered: Vec<(Rect, bool)> = ours.iter().map(|e| self.covered(e)).collect();
         for (i, (e, &(rect, whole))) in ours.iter().zip(&covered).enumerate() {
             let name = if e.text.is_empty() { format!("{:?}", e.look) } else { format!("\"{}\"", e.text) };
@@ -96,6 +96,10 @@ impl Ui {
                 if meet(rect, there) {
                     out.push(format!("{name} {rect:?} lies on \"{}\" {:?} {there:?}", other.text, other.look));
                 }
+            }
+            // (the box beside the page about a good has no controls)
+            if self.wares.beside.is_some_and(|area| within(rect, area)) {
+                continue;
             }
             // (a bar at the side lies over the page's edge)
             let on = pages.iter().rev().find(|p| within(rect, [p.x.into(), p.y.into(), p.width.into(), p.height.into()]));
@@ -177,6 +181,12 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
             }
         }
     }
+    for (good, open) in [(wusel_game::ids::good::BOARD, false), (wusel_game::ids::good::BOARD, true), (wusel_game::ids::good::WATER, true)] {
+        ui.open_ware(good);
+        ui.wares.target = open;
+        look(ui, format!("good {good}, {open}"));
+    }
+    ui.wares.target = false;
     ui.open_tab(4, 0);
     ui.open_page(super::settings_pages::OWN);
     look(ui, "our settings".into());
@@ -244,6 +254,7 @@ fn nothing_of_ours_lies_on_something_else() {
         let sites = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Building(b) if b.site.is_some()) && e.owner == 1).map(|e| e.id);
         let houses: Vec<u32> = houses.iter().copied().chain(sites).collect();
         let mut ui = Ui::new(&dir, tribe, g.rules().names()).unwrap();
+        ui.wares.shown = Some(true);
         for (lang, _) in crate::tr::CATALOGS {
             crate::tr::SPOKEN.set(Some(lang));
             for every in 1..=3 {

@@ -122,10 +122,10 @@ impl Ui {
             Some((_, t, p)) => format!("{}: {p} %", self.vehicle_name(e.tribe, t)),
             None => tr!("ui-no-vehicle"),
         };
-        self.extras.push(Extra::label(
-            [cont.x as f32 + 16.0, cont.y as f32 + 268.0, 176.0, 16.0],
-            text,
-        ));
+        // (between the ornament and the picture)
+        let ornament = cont.controls.iter().filter(|k| k.kind == 6 && k.width > 150 && k.y > 200);
+        let top = ornament.map(|k| k.y + k.height).max().unwrap_or(273);
+        self.extras.push(Extra::label([f32::from(cont.x) + 16.0, f32::from(cont.y + top), 176.0, 15.0], text));
     }
 
     pub(super) fn workshop_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {
@@ -543,8 +543,10 @@ impl Ui {
         far.sort();
         if !far.is_empty() {
             y += 6.0;
-            self.extras.push(Extra::label([x, y, w, 18.0], tr!("ui-trade-no-ship")));
-            y += 18.0;
+            let text = tr!("ui-trade-no-ship");
+            let high = if self.text.line_width(&text, 9) > w - 6.0 { 32.0 } else { 18.0 };
+            self.extras.push(Extra { wrap: true, ..Extra::label([x, y, w, high], text) });
+            y += high;
             // (as many as there is room for above the button)
             let end = cont.y as f32 + cont.height as f32 - 46.0;
             let room = ((end - y) / 18.0).max(1.0) as usize;

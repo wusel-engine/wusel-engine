@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
+use crate::ui::news::{Spot, What, far};
 use wusel_game::entity::{Id, Kind, Site};
 use wusel_game::game::{Game, TICKS_PER_SECOND};
-use wusel_game::grid::Pos;
 use wusel_game::ids::good;
 
 /// They are looked at so often, and so long nothing may happen.
@@ -66,7 +66,7 @@ fn why(site: &Site, here: [u8; 3], coming: [u8; 3]) -> Why {
 impl Sites {
     /// The sites of `player` that have stood still for long enough by now, once each until
     /// something happens there.
-    pub fn look(&mut self, g: &Game, player: u8) -> Vec<(Pos, Why)> {
+    pub fn look(&mut self, g: &Game, player: u8) -> Vec<(Id, Why)> {
         // (a match can be wound back)
         if (self.looked..self.looked + LOOK).contains(&g.tick) && self.looked > 0 {
             return Vec::new();
@@ -83,7 +83,7 @@ impl Sites {
             let mut now = before.unwrap_or(Seen { uid: e.uid, state, since: g.tick, told: false });
             if !now.told && g.tick - now.since >= LONG {
                 now.told = true;
-                stuck.push((e.pos, why(site, here, pile(|p| p.coming))));
+                stuck.push((e.id, why(site, here, pile(|p| p.coming))));
             }
             seen.insert(e.id, now);
         }
@@ -98,14 +98,18 @@ impl super::Scene {
         if !crate::options::on("message_kinds") || self.viewer() != Some(self.player) {
             return;
         }
-        for (at, why) in self.stuck.look(self.session.game(), self.player) {
+        for (id, why) in self.stuck.look(self.session.game(), self.player) {
+            let g = self.session.game();
+            let Some(e) = g.entities.get(id) else { continue };
+            let Some(site) = g.entities.building(id).and_then(|b| b.site.as_ref()) else { continue };
+            let spot = Spot { at: e.pos, house: Some((id, e.uid)), what: What::Site(far(site)), tick: g.tick };
             let text = match why {
                 Why::Missing(good) => tr!("ui-site-missing", good = &self.ui.name_of_good(good)),
                 Why::Nobody => tr!("ui-site-nobody"),
                 Why::Unknown => tr!("ui-site-still"),
             };
             if crate::warnings::Wishes::now().lets(crate::warnings::kind::SITE) {
-                self.ui.push_kind(text, at, crate::warnings::kind::SITE);
+                self.ui.push_kind(text, crate::warnings::kind::SITE, spot);
             }
         }
     }

@@ -71,8 +71,12 @@ pub struct Settings {
     pub map_marks: Option<u8>,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
-    /// What the bar in the corner of a match counts, by the tag of the game (glance.rs).
+    /// The numbers a player has an eye on in a match, by the tag of the game (glance.rs), and where
+    /// they stand.
     pub counters: BTreeMap<String, String>,
+    pub counters_place: BTreeMap<String, String>,
+    /// What is planned for nothing stands beside the numbers of goods.
+    pub show_free: bool,
 }
 
 impl Default for Settings {
@@ -106,6 +110,8 @@ impl Default for Settings {
             map_marks: None,
             folders: BTreeMap::new(),
             counters: BTreeMap::new(),
+            counters_place: BTreeMap::new(),
+            show_free: false,
         }
     }
 }
@@ -225,6 +231,7 @@ impl Settings {
                 "user_mp3" => s.user_mp3 = flag,
                 "extended_tooltips" => s.ext_tips = flag.unwrap_or(s.ext_tips),
                 "show_messages" => s.show_messages = flag.unwrap_or(s.show_messages),
+                "show_free" => s.show_free = flag.unwrap_or(s.show_free),
                 "border_scroll" => s.border_scroll = flag.unwrap_or(s.border_scroll),
                 "scroll_speed" => s.scroll_speed = num.map_or(s.scroll_speed, |n| n.clamp(0, 100) as u8),
                 "message_filter" => s.msg_mask = num.map_or(s.msg_mask, |n| n as u32),
@@ -260,6 +267,9 @@ impl Settings {
                     if let Some(game) = k.strip_prefix("counters_") {
                         s.counters.insert(game.into(), v.into());
                     }
+                    if let Some(game) = k.strip_prefix("place_of_counters_") {
+                        s.counters_place.insert(game.into(), v.into());
+                    }
                 }
             }
         }
@@ -290,6 +300,7 @@ impl Settings {
         }
         kv("extended_tooltips", (self.ext_tips as u8).to_string());
         kv("show_messages", (self.show_messages as u8).to_string());
+        kv("show_free", (self.show_free as u8).to_string());
         kv("border_scroll", (self.border_scroll as u8).to_string());
         kv("scroll_speed", self.scroll_speed.to_string());
         kv("message_filter", self.msg_mask.to_string());
@@ -329,6 +340,9 @@ impl Settings {
         }
         for (game, all) in &self.counters {
             kv(&format!("counters_{game}"), all.clone());
+        }
+        for (game, place) in &self.counters_place {
+            kv(&format!("place_of_counters_{game}"), place.clone());
         }
         out
     }
@@ -594,6 +608,8 @@ mod tests {
             map_marks: Some(2),
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
             counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
+            counters_place: [("s4".to_string(), "corner".to_string())].into(),
+            show_free: true,
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

@@ -3,6 +3,7 @@
 //! page, and, where a button is held or chosen, the dark field for a save's name. What is on or
 //! off has the box of the game's options, one of several the round mark, more and less its arrows.
 
+use super::glance::{CHOSEN, UNDER, outline};
 use super::{Extra, Held, Ui};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
@@ -62,7 +63,7 @@ pub(super) fn room(e: &Extra) -> [f32; 4] {
     let left = match e.look {
         Look::Switch => SWITCH.2 + 2.0,
         Look::Choice => CHOICE.2 + 4.0,
-        Look::Plate if e.clickable() || e.on => return [x + 5.0, y, w - 10.0, h],
+        Look::Plate if !e.clear && (e.clickable() || e.on) => return [x + 5.0, y, w - 10.0, h],
         _ => return [x + 3.0, y, w - 6.0, h],
     };
     [x + left, y, w - left, h]
@@ -79,7 +80,7 @@ fn plate(batch: &mut Batch, s: &SpriteRef, cut: [f32; 4], r: [f32; 4]) {
 impl Ui {
     /// How the words of `e` are set: in the middle or not, and how much smaller to fit.
     pub(super) fn set_words(&mut self, e: &Extra) -> (Align, f32) {
-        let middle = e.center || (e.look == Look::Plate && e.clickable());
+        let middle = e.center || (e.look == Look::Plate && e.clickable() && !e.clear);
         let wide = e.text.split('\n').map(|l| self.text.line_width(l, e.font)).fold(1.0, f32::max);
         let align = if e.right { Align::Right } else if middle { Align::Center } else { Align::Left };
         (align, (room(e)[2] / wide).clamp(SMALLEST, 1.0))
@@ -102,12 +103,11 @@ impl Ui {
             let [x, y, w, h] = e.rect;
             if e.clear {
                 if e.on || over {
-                    let color = if e.on { [230, 190, 90, 255] } else { [140, 120, 90, 255] };
-                    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
-                        batch.push_rect(white, side, color);
-                    }
+                    outline(batch, white, e.rect, if e.on { CHOSEN } else { UNDER });
                 }
-                continue;
+                if e.text.is_empty() {
+                    continue;
+                }
             }
             // (its own picture and where it stands)
             let mark = match e.look {
@@ -129,7 +129,7 @@ impl Ui {
                         _ => batch.push(&s, at, [255; 4]),
                     }
                 }
-            } else if e.clickable() || e.on {
+            } else if !e.clear && (e.clickable() || e.on) {
                 let (page, cut) = if e.on || held { SUNK } else { RAISED };
                 let ground = self.container(page).map(|c| c.background);
                 if let Some(s) = ground.and_then(|image| self.image(device, queue, cache, gfx, image, over as u8)) {
@@ -137,7 +137,7 @@ impl Ui {
                 }
             }
             let mut r = room(&e);
-            if held && mark.is_none() {
+            if held && mark.is_none() && !e.clear {
                 (r[0], r[1]) = (r[0] + 1.0, r[1] + 1.0);
             }
             if e.wrap {

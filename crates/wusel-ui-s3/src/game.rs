@@ -69,6 +69,12 @@ pub trait Game {
         None
     }
 
+    /// Numbers that are ready to be taken for the bar, and the words for "keep those of now", if
+    /// they can be kept.
+    fn counter_sets(&self) -> (Vec<CounterSet>, Option<String>) {
+        (Vec::new(), None)
+    }
+
     // --- The map ---
 
     /// Width and height in points.
@@ -143,13 +149,16 @@ pub enum Counted {
     Builders,
     /// Of all other trades: they have no building.
     Workers,
+    /// All soldiers, and how well they fight on foreign land, in percent.
+    Soldiers,
+    Strength,
     Good(Good),
 }
 
 impl Counted {
     /// Everything there is.
     pub fn all() -> impl Iterator<Item = Self> {
-        let people = [Self::Carriers, Self::Diggers, Self::Builders, Self::Workers];
+        let people = [Self::Carriers, Self::Diggers, Self::Builders, Self::Workers, Self::Soldiers, Self::Strength];
         people.into_iter().chain(crate::kinds::GOODS.map(Self::Good))
     }
 
@@ -164,6 +173,8 @@ impl Counted {
             Self::Diggers => "diggers".into(),
             Self::Builders => "builders".into(),
             Self::Workers => "workers".into(),
+            Self::Soldiers => "soldiers".into(),
+            Self::Strength => "strength".into(),
             Self::Good(good) => format!("{good:?}").to_lowercase(),
         }
     }
@@ -177,8 +188,15 @@ impl Counted {
 pub struct Counter {
     pub what: Counted,
     pub n: u32,
-    /// The player has chosen it.
-    pub shown: bool,
+    /// The player has chosen it: its place in the bar.
+    pub shown: Option<usize>,
+}
+
+/// Numbers for the bar that are ready to be taken: what they are called, and what they count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CounterSet {
+    pub name: String,
+    pub all: Vec<Counted>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -694,6 +712,10 @@ pub enum Action {
     SetEdgeScroll(bool),
     /// The bar over the land counts this, or does not any more.
     Count { what: Counted, shown: bool },
+    /// It counts these in this order.
+    CountAll(Vec<Counted>),
+    /// What it counts is to be kept, see [`Game::counter_sets`].
+    KeepCounters,
     /// `None`: the engine finds a name.
     Save(Option<String>),
     Load(String),
