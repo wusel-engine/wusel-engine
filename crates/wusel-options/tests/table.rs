@@ -84,6 +84,7 @@ fn shared_or_personal() {
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
+        "sign_room",
         "cheats",
         "blow_counts",
         "trade_both_ways",

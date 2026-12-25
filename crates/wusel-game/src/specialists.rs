@@ -389,11 +389,19 @@ impl Game {
         let Some(e) = self.entities.get(id) else {
             return 1;
         };
-        let (tribe, pos) = (e.tribe, e.pos);
-        let mut dir = self.entities.settler(id).map_or(0, |s| s.dir);
-        if let Some(t) = toward.filter(|&t| t != pos) {
-            dir = direction_of(t.x - pos.x, t.y - pos.y);
-        }
+        let pos = e.pos;
+        let dir = match toward.filter(|&t| t != pos) {
+            Some(t) => direction_of(t.x - pos.x, t.y - pos.y),
+            None => self.entities.settler(id).map_or(0, |s| s.dir),
+        };
+        self.spec_anim_facing(id, part, duration, dir)
+    }
+
+    /// [`Game::spec_anim`] with his face to one side, wherever he came from.
+    fn spec_anim_facing(&mut self, id: Id, part: &str, duration: u32, dir: u8) -> u32 {
+        let Some(tribe) = self.entities.get(id).map(|e| e.tribe) else {
+            return 1;
+        };
         let (p, f) = self.part_frames(tribe, part, dir);
         let n = if duration == 0 { f } else { duration };
         let tick = self.tick;
@@ -525,12 +533,12 @@ impl Game {
     /// Walking to a reserved work cell; `Some(true)` when there.
     fn go_work_cell(&mut self, id: Id, sp: &Spec) -> Option<bool> {
         let c = sp.cell?;
-        match self.spec_walk(id, c, wflag::CLOSE_ENOUGH, "") {
+        match self.spec_walk(id, c, 0, "") {
             None => None,
             Some(ok) => {
                 self.entities.settler_mut(id).unwrap().walker.stop();
                 let pos = self.entities.get(id).unwrap().pos;
-                Some(ok && pos.dist(c) <= 1)
+                Some(ok && pos == c)
             }
         }
     }
@@ -539,8 +547,12 @@ impl Game {
 
     /// Geologist: probes the mountain cell by cell, beginning where he was sent, and leaves a sign
     /// above each probe, until there is no room for another one.
-    fn update_geologist(&mut self, id: Id, sp: Spec) {
+    fn update_geologist(&mut self, id: Id, mut sp: Spec) {
         let tick = self.tick;
+        if self.tweaks.sign_room != 0 {
+            // (the first sign where he was sent to, not himself)
+            sp.order = sp.order.offset(0, 1);
+        }
         match sp.phase {
             Phase::GoOrder => {
                 if self.walk_to_order(id, &sp, "") {
@@ -558,14 +570,15 @@ impl Game {
             Phase::GoWork => match self.go_work_cell(id, &sp) {
                 None => {}
                 Some(true) => {
-                    let t = self.spec_anim(id, "G_SEARCH", 0, None);
+                    // (he looks at the cell his sign will stand on)
+                    let t = self.spec_anim_facing(id, "G_SEARCH", 0, 5);
                     self.set_phase(id, Phase::Work { step: 0 }, tick + t);
                     self.sched.register(id, t);
                 }
                 Some(false) => self.cell_missed(id, GEOLOGIST, &sp),
             },
             Phase::Work { step: 0 } => {
-                let t = self.spec_anim(id, "G_WORK", 0, None);
+                let t = self.spec_anim_facing(id, "G_WORK", 0, 5);
                 self.set_phase(id, Phase::Work { step: 1 }, tick + t);
                 self.sched.register(id, t);
             }
@@ -593,11 +606,14 @@ impl Game {
         }
     }
 
-    /// Rock with nothing on it, around it or above it, where nobody stands.
+    /// Rock with nothing on it, around it or above it, where nobody stands. The rule for signs
+    /// close together or far apart (`Tweaks::sign_room`) asks for less room around, or for more.
     fn geologist_cell_ok(&self, id: Id, c: Pos) -> bool {
-        const TAKEN: u8 = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::DECO;
+        const TAKEN: u8 = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK;
         let w = &self.world;
-        [c, c.offset(0, -1)].into_iter().all(|p| {
+        let (close, far) = (self.tweaks.sign_room == 1, self.tweaks.sign_room == 2);
+        let sign = c.offset(0, -1);
+        let free = [c, sign].into_iter().all(|p| {
             if !w.inside(p) {
                 return false;
             }
@@ -606,12 +622,19 @@ impl Game {
                 && w.flags[i] & TAKEN == 0
                 && (w.map_obj[i] == 0 || w.map_obj[i] == id)
                 && w.pile[i] == 0
-                && w.deco[i] == 0
-                && DIRS.iter().all(|&(dx, dy)| {
-                    let n = p.offset(dx, dy);
-                    !w.inside(n) || (w.deco[w.idx(n)] == 0 && w.pile[w.idx(n)] == 0)
-                })
-        })
+                // (close together he stands between the signs that are there)
+                && (close && p == c && is_sign(w.deco[i]) || w.deco[i] == 0 && w.flags[i] & flag::DECO == 0)
+                && (close
+                    || DIRS.iter().all(|&(dx, dy)| {
+                        let n = p.offset(dx, dy);
+                        !w.inside(n) || (w.deco[w.idx(n)] == 0 && w.pile[w.idx(n)] == 0)
+                    }))
+        });
+        // nor where another one works
+        free && (!far
+            || Spiral::get().up_to(3).iter().map(|e| sign.offset(e.dx as i32, e.dy as i32)).all(|p| {
+                !w.inside(p) || !is_sign(w.deco[w.idx(p)]) && w.flags[w.idx(p)] & flag::WORK == 0
+            }))
     }
 
     /// The owner hears of a find: the first signs of another resource than last time, and when
@@ -627,8 +650,10 @@ impl Game {
         }
         let kind = self.world.resource[self.world.idx(s)] >> 4;
         let first = SIGN_NONE + 1 + (sign - SIGN_NONE - 1) / 3 * 3;
+        // (signs far apart have as many others around them in seven cells)
+        let near = if self.tweaks.sign_room == 2 { 7 } else { 3 };
         let like = Spiral::get()
-            .up_to(3)
+            .up_to(near)
             .iter()
             .skip(1)
             .map(|e| s.offset(e.dx as i32, e.dy as i32))
@@ -690,19 +715,18 @@ impl Game {
             Phase::GoWork => match self.go_work_cell(id, &sp) {
                 None => {}
                 Some(true) => {
-                    let (part, d) = if stype == PIONEER {
-                        ("P_SHOVEL", 31)
+                    let t = if stype == PIONEER {
+                        self.spec_anim_facing(id, "P_SHOVEL", 31, 2)
                     } else {
-                        ("GA_WORK", 31)
+                        self.spec_anim(id, "GA_WORK", 31, sp.cell)
                     };
-                    let t = self.spec_anim(id, part, d, sp.cell);
                     self.set_phase(id, Phase::Work { step: 0 }, tick + t);
                     self.sched.register(id, t);
                 }
                 Some(false) => self.cell_missed(id, stype, &sp),
             },
             Phase::Work { step: 0 } if stype == PIONEER => {
-                let t = self.spec_anim(id, "P_WORK", 0, sp.cell);
+                let t = self.spec_anim_facing(id, "P_WORK", 0, 2);
                 self.set_phase(id, Phase::Work { step: 1 }, tick + t);
                 self.sched.register(id, t);
             }

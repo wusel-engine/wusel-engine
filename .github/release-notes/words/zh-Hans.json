@@ -155,6 +155,8 @@
  "The debug view no longer tells what is under the pointer in a network match, unless its rules allow cheats": "网络对局中，调试视图不再显示指针下的内容，除非对局规则允许作弊。",
  "Settlers IV: nobody runs on the spot any more while he waits at his work, and goods are put down as in the original": "工人物语4：工作中等待的人不再原地跑步，放下货物的动作也与原版一致。",
  "Settlers IV: workers and recruits go into a house at its door, no longer from beside it": "工人物语4：工人和新兵从门口进入房屋，不再从旁边进入。",
+ "Settlers IV: geologists, pioneers, builders and diggers stand exactly where they work, and geologists look at the place of their sign": "工人物语4：地质学家、开拓者、建筑工和平整工准确站在工作的位置，地质学家会看向立牌的地方。",
+ "Settlers IV: a new option lets geologists put their signs close together or far apart, the first one exactly where you click": "工人物语4：新选项可让地质学家把标牌立得密集或稀疏，第一块正好立在你点击的位置。",
  "Settlers IV: soldiers, specialists and vehicles no longer jump or get faster when they are sent on again and again while they walk.": "工人物语4：士兵、专家和车辆在行走时被反复派往别处，也不再跳动或加速。",
  "The list of replays shows the right length for matches of The Settlers I to III, Widelands and several games in one match.": "录像列表会正确显示工人物语1至3、Widelands 以及多款游戏混合对局的时长。",
  "The five tribes of Widelands play on all maps of The Settlers II and Return to the Roots: choose \"Whose tribes\" before the match. With the graphics of Settlers II the land looks as its maker saw it.": "Widelands 的五个部落可以在工人物语2和 Return to the Roots 的所有地图上使用：在对局前选择“谁的民族”。使用工人物语2的画面时，地面与地图作者所见一致。",

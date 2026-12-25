@@ -272,9 +272,27 @@ fn fish_migration_keeps_the_total() {
 
 // ------------------------------------------------------------- specialists
 
+/// While he works (movements that begin with `trade`, walking apart), he looks to `side`.
+fn faces_his_work(g: &Game, id: Id, trade: &str, side: u8) {
+    use wusel_formats::defines::{SETTLER_JOB_PARTS_ANIMATIONS, name};
+    let s = g.entities.settler(id).unwrap();
+    let part = name(SETTLER_JOB_PARTS_ANIMATIONS, s.anim.into()).unwrap_or_default();
+    if part.starts_with(trade) && !part.contains("WALK") {
+        assert_eq!(s.dir, side, "{part} at tick {}", g.tick);
+    }
+}
+
 #[test]
 fn geologist_marks_resources() {
     let Some(mut g) = game(VIKING) else { return };
+    // as in the original, close together, far apart: cells from one sign to the next
+    for (room, apart) in [(0, 2), (1, 1), (2, 4)] {
+        g.tweaks.sign_room = room;
+        geologist_at_work(g.clone(), apart);
+    }
+}
+
+fn geologist_at_work(mut g: Game, apart: i32) {
     let start = g.players[0].start;
     let sector = g.tiling().sector(&g.world, start);
     // a reachable mountain cell with room for a sign
@@ -287,6 +305,7 @@ fn geologist_marks_resources() {
     let Some(m) = cells_near(start, 45).find(|&c| {
         bare(c)
             && bare(c.offset(0, -1))
+            && bare(c.offset(0, 1))
             && g.tiling().sector(&g.world, c) == sector
     }) else {
         return;
@@ -305,22 +324,26 @@ fn geologist_marks_resources() {
     // he goes on until there is no room for another sign, which takes hours on a large mountain
     let count = |g: &Game| signs(g) - before;
     let t = run_until(&mut g, 60_000, |g| {
+        faces_his_work(g, geo, "G_", 5);
         count(g) >= 40 || matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
     });
     let placed = count(&g);
     eprintln!("{placed} signs after {t:?}");
     assert!(t.is_some(), "the geologist works");
     assert!(placed >= 4, "{placed} signs");
-    // a sign shows what lies under itself, and there is room between two of them
+    // a sign shows what lies under itself, and there is as much room between two of them as agreed
     let sign = |c: Pos| g.world.inside(c) && wusel_game::specialists::is_sign(g.world.deco[g.world.idx(c)]);
-    for s in cells_near(m, 40).filter(|&s| sign(s)) {
+    // the first one above himself or, by the option, where he was sent to
+    assert!(sign(if g.tweaks.sign_room == 0 { m.offset(0, -1) } else { m }), "the first sign");
+    let all: Vec<Pos> = cells_near(m, 40).filter(|&s| sign(s)).collect();
+    for &s in &all {
         assert_eq!(
             g.world.deco[g.world.idx(s)],
             wusel_game::specialists::sign_for(g.world.resource[g.world.idx(s)])
         );
-        assert!(!DIRS.iter().any(|&(dx, dy)| sign(s.offset(dx, dy))), "two signs side by side at {s:?}");
     }
-    assert!(sign(m.offset(0, -1)), "the first one is where he was sent");
+    let nearest = all.iter().flat_map(|a| all.iter().filter(move |b| *b != a).map(|b| a.dist(*b))).min();
+    assert_eq!(nearest, Some(apart));
 }
 
 #[test]
@@ -374,7 +397,10 @@ fn pioneer_claims_neutral_land() {
     let p = spawn(&mut g, 1, wusel_game::specialists::PIONEER, b);
     let before = owned_cells(&g, 1);
     g.apply(1, &Command::Move { id: p, to: b });
-    run(&mut g, 1500);
+    for _ in 0..1500 {
+        run(&mut g, 1);
+        faces_his_work(&g, p, "P_", 2);
+    }
     let gained = owned_cells(&g, 1) - before;
     eprintln!("pioneer claimed {gained} cells");
     assert!(gained >= 5, "{gained} cells claimed");

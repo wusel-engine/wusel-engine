@@ -1298,7 +1298,9 @@ impl Game {
             return;
         }
         if until == 0 {
-            match self.go(id, c, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+            // (the middle of the site belongs to the house to be: next to it is there)
+            let middle = self.entity_pos(site) == c;
+            match self.go(id, c, if middle { wflag::TARGET_OBJECT } else { 0 }) {
                 Ok(Some(t)) => {
                     self.sched.register(id, t);
                     return;
@@ -1421,7 +1423,7 @@ impl Game {
         let spot = at.offset(dx, dy);
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
         if until == 0 {
-            match self.go(id, spot, wflag::CLOSE_ENOUGH) {
+            match self.go(id, spot, 0) {
                 Ok(Some(t)) => {
                     self.sched.register(id, t);
                     return;

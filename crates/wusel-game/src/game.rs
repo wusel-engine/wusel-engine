@@ -409,6 +409,9 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Room between two signs of geologists: 0 a cell as in the original, 1 none, 2 three cells.
+    /// With 1 and 2 the first one stands where he is sent to, not above it.
+    pub sign_room: u8,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
     /// What the players have agreed on (`agreed.rs`).
