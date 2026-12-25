@@ -1985,12 +1985,13 @@ fn who_wins() {
     let (armies, runs) = &first[0];
     assert_eq!(*runs, 50);
     assert!(armies.iter().all(|a| a.men.len() == 1 && a.men[0].1 == 10 && a.strength == 100), "{armies:?}");
-    assert!(d.reads("50 % : 25 %"));
+    // (12 of 50, and the rest had no winner)
+    assert!(d.reads("50 % : 24 %"), "{:?}", d.texts());
     // more of them, and the other army the same
     let kind = armies[0].men[0].0;
     d.say(&format!("men:{kind}"), What::Slide(25.0));
     d.wait(0.3);
-    assert!(!d.reads("50 % : 25 %"));
+    assert!(!d.reads("50 % : 24 %"));
     d.say("same", What::Press);
     d.say("runs", What::Choose(0));
     d.say("fight", What::Press);

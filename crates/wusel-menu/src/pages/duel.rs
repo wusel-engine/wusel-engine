@@ -57,11 +57,12 @@ impl Menu {
 
     /// Both have a tribe and somebody to fight, as long as nobody has chosen.
     pub(crate) fn first_armies(&mut self) {
+        let here = self.duel_tribes(None);
         // (the Dark Tribe has no trained soldiers, and is for whoever wants it)
-        let all: Vec<_> = self.duel_tribes(None).into_iter().filter(|t| *t != DARK_TRIBE).collect();
+        let all: Vec<_> = here.iter().copied().filter(|t| *t != DARK_TRIBE).collect();
         let last = all.iter().find(|t| tribe_tag(**t) == self.world.last_tribe).or(all.last()).copied();
         for (n, side) in self.at.duel.sides.iter_mut().enumerate() {
-            if side.tribe.is_some_and(|t| all.contains(&t)) {
+            if side.tribe.is_some_and(|t| here.contains(&t)) {
                 continue;
             }
             side.tribe = last.map(|t| {
