@@ -273,7 +273,7 @@ gen-preset-original-help = Comme les cartes livrées avec le jeu.
 # Esquisses
 
 gen-sketch-no-land = Il n’y a de terre pour personne. Dessines-en.
-gen-sketch-too-few = Il y a de la place pour { $room } joueurs sur { $players }. Dessine plus de terre ou choisis moins de joueurs.
+gen-sketch-too-few = Place pour { $room } joueurs sur { $players }. Dessine plus de terre ou choisis moins de joueurs.
 gen-sketch-in-water = Le joueur { $n } commence dans l’eau et reçoit une place sur terre.
 gen-sketch-narrow = Le joueur { $n } a peu de place : plus de terre aiderait.
-gen-sketch-too-close = Les joueurs { $a } et { $b } commencent très près l’un de l’autre.
+gen-sketch-too-close = Les joueurs { $a } et { $b } commencent très près.
