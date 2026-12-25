@@ -67,15 +67,18 @@ fn short(text: &str) -> &str {
 }
 
 /// About so many letters stand in one line below a name.
-const LINE: usize = 50;
+const LINE: usize = 52;
 
-/// What stands below a name: a line that is not cut, or nothing (all of it is said beside the list).
-fn brief(text: &str) -> &str {
+/// What stands below this name: a line that is not cut and says more than the name does, or nothing
+/// (all of it is said beside the list).
+fn brief<'t>(name: &str, text: &'t str) -> &'t str {
+    let line = short(text);
     // (Chinese letters are as wide as two)
-    let fits = |s: &&str| s.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum::<usize>() <= LINE;
-    let all = short(text);
-    let part = all.split_once([',', ';', ':', '，', '；', '：']).map(|p| p.0);
-    [Some(all), part].into_iter().flatten().find(fits).unwrap_or_default()
+    let wide: usize = line.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum();
+    // "This is the sawmill"
+    let longest = name.split_whitespace().max_by_key(|w| w.chars().count()).unwrap_or_default().to_lowercase();
+    let again = line.split_whitespace().count() < 6 && !longest.is_empty() && line.to_lowercase().contains(&longest);
+    if wide > LINE || again { "" } else { line }
 }
 
 /// All numbers of one subject.
@@ -108,7 +111,7 @@ impl Menu {
         let house = house.map(|(h, t)| Item { pic: t.pic, sign: Some(Sign::House), ..self.look_row(&format!("{HOUSE}{h}"), &t.name, &t.note) });
         let seen = l.seen.iter().enumerate().map(|(n, s)| Item {
             pic: s.pictured.then(|| self.pic(Picture::Seen(n))).flatten(),
-            ..self.look_row(&format!("{SEEN}{n}"), &s.name, brief(&s.note))
+            ..self.look_row(&format!("{SEEN}{n}"), &s.name, brief(&s.name, &s.note))
         });
         house.into_iter().chain(seen).collect()
     }
@@ -150,7 +153,7 @@ impl Menu {
     fn rows_of_match(&self, l: &Lookup) -> Vec<Item> {
         let goal = |(n, (title, text)): (usize, &(String, String))| {
             let title = if title.is_empty() { self.t("help-goal") } else { title.clone() };
-            Item { sign: Some(Sign::Flag), ..self.look_row(&format!("{GOAL}{n}"), &title, brief(text)) }
+            Item { sign: Some(Sign::Flag), ..self.look_row(&format!("{GOAL}{n}"), &title, brief(&title, text)) }
         };
         let rule = |(key, value): &(String, i32)| {
             let o = self.world.options.iter().find(|o| o.key == *key)?;
@@ -542,10 +545,12 @@ mod tests {
         assert_eq!(short("One line\nand another"), "One line");
         assert_eq!(short(""), "");
         // a line of its own only if it has room there
-        assert_eq!(brief("Tears it down. The goods stay."), "Tears it down");
-        assert_eq!(brief("How many there are of each profession, and what they are to become."), "How many there are of each profession");
-        assert_eq!(brief("The people stay inside and nobody brings goods until you press it again."), "");
-        assert_eq!(brief("一二三四五六七八九十一二三四五六七八九十一二三四五六，七"), "");
+        assert_eq!(brief("Demolish", "Tears it down. The goods stay."), "Tears it down");
+        assert_eq!(brief("Settlers", "How many there are of each profession, and what they are to become."), "");
+        assert_eq!(brief("", "一二三四五六七八九十一二三四五六七八九十一二三四五六七"), "");
+        // and if it says more than the name
+        assert_eq!(brief("Small house", "This is the small house."), "");
+        assert_eq!(brief("Priority", "Building material comes here first."), "Building material comes here first");
     }
 
     #[test]

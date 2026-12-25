@@ -596,7 +596,7 @@ impl Place {
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
                 let top = self.windows.iter().rfind(|w| !w.topic.is_menu()).map(|w| w.id);
                 let at = self.seen.iter().find(|s| Some(s.id) == top).map(|s| s.rect).unwrap_or_default();
-                let beside = [self.area.x as f32 + at.x * self.k, self.area.y as f32 + at.y * self.k, at.w * self.k, at.h * self.k];
+                let beside = [self.area.x as f32 + at[0] * self.k, self.area.y as f32 + at[1] * self.k, at[2] * self.k, at[3] * self.k];
                 self.out.push(Out::Chains { player, house, area, beside });
             }
             Act::Help => {

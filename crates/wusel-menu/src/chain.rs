@@ -47,7 +47,7 @@ impl Mini {
 }
 
 /// All of it, in the shape pictures of things have.
-fn whole(p: Pic, w: f32) -> Node {
+pub(crate) fn whole(p: Pic, w: f32) -> Node {
     let mut n = picture(p, w, w / 1.5);
     if let Kind::Picture { fit, .. } = &mut n.kind {
         *fit = Fit::Whole;

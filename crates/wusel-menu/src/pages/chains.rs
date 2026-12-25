@@ -19,7 +19,7 @@ use wusel_match::{
 use wusel_stats::Subject;
 use wusel_ui::{
     geom::Rect,
-    node::{Id, Len, Sign, id, sign, whole},
+    node::{Id, Len, Sign, id, sign},
     page::*,
     screen::Room,
     ui::{Event, Place, Ui, What},
@@ -399,6 +399,9 @@ impl Shop<'_> {
             Size::Medium => "chain-medium",
             Size::Big => "chain-big",
         })));
+        if h.fields > 1 && !self.brief {
+            out.push(self.n("chain-size", h.fields));
+        }
         let house = |name: &str| self.named("building", name);
         for f in &h.facts {
             out.push(match f {
@@ -415,7 +418,8 @@ impl Shop<'_> {
                 Fact::Harbour => self.t("chain-harbour"),
                 Fact::Shoots => self.t("chain-shoots"),
                 Fact::PriceInMana(n) => self.n("chain-price-mana", n),
-                Fact::Ornament => self.t("chain-ornament"),
+                Fact::Ornament => continue,
+                Fact::Strength(n) => self.n("chain-ornament", self.menu.decimal(&format!("{}.{}", n / 10, n % 10))),
                 Fact::From(x) => self.menu.tw("chain-from", &[("name", &house(x))]),
                 Fact::Into(x) => self.menu.tw("chain-into", &[("name", &house(x))]),
                 Fact::NotBuilt => self.t("chain-not-built"),
@@ -547,7 +551,7 @@ impl Menu {
         let look = (t.pic.take(), t.sign.take());
         if look != (None, None) {
             let node = move |_: &Room| match look {
-                (Some(p), _) => whole(p, 100.0).width(Len::Units(100.0)).height(Len::Units(72.0)),
+                (Some(p), _) => chain::whole(p, 100.0).width(Len::Units(100.0)).height(Len::Units(72.0)),
                 (None, s) => sign(s.unwrap_or(Sign::House), 56.0),
             };
             p = p.with("head", Body::Own(Rc::new(node)));

@@ -149,8 +149,9 @@ impl Menu {
         let Some(title) = title else { return readable(&s.of) };
         // (soldiers of all levels are called the same)
         match s.of.rsplit_once("_0").filter(|(_, level)| s.subject == Subject::Unit && level.len() == 1) {
-            Some((_, level)) => format!("{title} {level}"),
-            None => title.clone(),
+            // (if the game's own name does not say it)
+            Some((_, level)) if !title.ends_with(level) => format!("{title} {level}"),
+            _ => title.clone(),
         }
     }
 

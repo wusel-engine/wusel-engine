@@ -330,6 +330,10 @@ impl Reader<'_> {
         }
         if building_name(self.btype).starts_with("BUILDING_EYECATCHER") {
             facts.push(Fact::Ornament);
+            // see `Game::offence`: 256 are 100 %, and ornaments count three times (above 50 % less)
+            let material = info.stone + info.boards + 2 * info.gold;
+            let divisor = self.rules.config.int("LOGIC", "FightingStrengthDivisor", 1000);
+            facts.push(Fact::Strength((3 * material * 1000 / divisor.max(1)).max(0) as u32));
         }
         facts
     }
