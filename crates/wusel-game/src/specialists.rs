@@ -1061,6 +1061,7 @@ impl Game {
                 done: 0,
                 from: 0,
                 told: 0,
+                way: Vec::new(),
             },
         );
         self.entities.settler_mut(id).unwrap().activity = Activity::Specialist;
