@@ -647,7 +647,7 @@ impl State {
             let stores = &s.player(player).warehouses;
             stores.iter().copied().filter(fits).min_by_key(|&w| s.warehouse(w).people(Job::Helper))
         };
-        let armed = if owed { home(self, true) } else { None };
+        let armed = if owed && !self.player(player).no_recruits { home(self, true) } else { None };
         let Some(id) = armed.or_else(|| home(self, false)) else { return };
         let none = self.warehouse(id).people(Job::Helper) == 0;
         self.warehouse_mut(id).change_people(Job::Helper, 1);

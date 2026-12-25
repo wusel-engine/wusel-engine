@@ -836,7 +836,7 @@ impl Match {
                     g.forbid(player - 1, &what.s3.houses, &what.s3.people, on);
                 }
             }
-            _ => self.s2_mut().into_iter().for_each(|g| g.script_forbid(player - 1, &what.s2.houses, on)),
+            _ => self.s2_mut().into_iter().for_each(|g| in_s2::forbid(g, player, &what.s2, on)),
         }
     }
 

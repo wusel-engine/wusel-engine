@@ -115,6 +115,8 @@ pub struct Player {
     pub tools_ordered: [u8; TOOLS],
     /// Kinds of buildings a map script has forbidden.
     pub forbidden: Vec<BuildingType>,
+    /// A script says so: nobody becomes a soldier.
+    pub no_recruits: bool,
     /// The match says so (its cheats), again after every loading: nothing is forbidden.
     #[serde(skip)]
     pub all_buildings: bool,
@@ -178,6 +180,7 @@ impl Player {
             tools: if is_first { first::TOOLS_DEFAULT } else { TOOLS_DEFAULT },
             tools_ordered: [0; TOOLS],
             forbidden: Vec::new(),
+            no_recruits: false,
             all_buildings: false,
             pacts: Vec::new(),
         };

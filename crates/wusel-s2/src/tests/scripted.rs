@@ -244,6 +244,10 @@ fn fights_and_recruits_are_news() {
         state.script_give(0, good, 3, None);
     }
     state.script_people(0, Job::Helper, 5, None);
+    state.script_forbid_soldiers(0, true);
+    run(&mut state, 3_000);
+    assert_eq!(state.count_people(0, Job::Private, None), 0, "nobody may");
+    state.script_forbid_soldiers(0, false);
     state.take_notes();
     let mut recruits = 0;
     for _ in 0..5_000 {

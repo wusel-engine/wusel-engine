@@ -109,7 +109,16 @@ pub(super) fn has_ability(g: &S2, player: u8, word: &str) -> bool {
 }
 
 pub(super) fn is_allowed(g: &S2, player: u8, what: &In2) -> bool {
-    g.players.get(usize::from(player) - 1).is_some_and(|p| what.houses.iter().all(|&b| p.is_allowed(b)))
+    let soldiers = what.people.iter().any(|j| j.is_soldier());
+    g.players.get(usize::from(player) - 1).is_some_and(|p| what.houses.iter().all(|&b| p.is_allowed(b)) && !(soldiers && p.no_recruits))
+}
+
+/// Buildings, and all soldiers together; everybody else learns a trade when a house needs him.
+pub(super) fn forbid(g: &mut S2, player: u8, what: &In2, on: bool) {
+    g.script_forbid(player - 1, &what.houses, on);
+    if what.people.iter().any(|j| j.is_soldier()) {
+        g.script_forbid_soldiers(player - 1, on);
+    }
 }
 
 /// About how many steps it is to go through everything a player has.

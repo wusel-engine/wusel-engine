@@ -797,10 +797,11 @@ impl State {
     // Soldiers
 
     fn can_recruit_soldiers(&self, id: ObjId) -> bool {
-        if self.warehouse(id).first {
+        let own = self.player(self.node(id).player);
+        if self.warehouse(id).first || own.no_recruits {
             return false;
         }
-        let setting = i32::from(self.player(self.node(id).player).military_settings[0]);
+        let setting = i32::from(own.military_settings[0]);
         let helpers = match self.world_pace() {
             Pace::Roots => (100 - 10 * setting).max(1) as u32,
             Pace::Original => 1,
@@ -851,6 +852,9 @@ impl State {
     /// How many helpers could become soldiers with what lies here.
     pub(crate) fn armed_helpers(&self, id: ObjId) -> u32 {
         let warehouse = self.warehouse(id);
+        if self.player(self.node(id).player).no_recruits {
+            return 0;
+        }
         EQUIPMENT
             .into_iter()
             .zip(self.book(self.node(id).player).recruit)

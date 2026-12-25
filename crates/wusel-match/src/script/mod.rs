@@ -83,7 +83,7 @@ pub fn not_among(games: &[GameId]) -> Option<GameId> {
 /// games those of other programs lie there.)
 pub fn beside(game: GameId, map: &std::path::Path) -> Option<std::path::PathBuf> {
     let file = map.with_extension("lua");
-    (knows(game) && file.is_file()).then_some(file)
+    (matches!(game, GameId::S3 | GameId::S4) && file.is_file()).then_some(file)
 }
 
 /// A script as text, unless it is too long.

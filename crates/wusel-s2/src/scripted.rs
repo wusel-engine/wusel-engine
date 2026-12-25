@@ -262,6 +262,17 @@ impl State {
         }
     }
 
+    /// Nobody becomes a soldier from now on, or as usual again. Those who are there stay.
+    pub fn script_forbid_soldiers(&mut self, player: u8, on: bool) {
+        if !self.plays(player) {
+            return;
+        }
+        self.player_mut(player).no_recruits = on;
+        for id in self.player(player).warehouses.clone() {
+            if on { self.stop_recruiting_if_needed(id) } else { self.try_recruiting(id) }
+        }
+    }
+
     /// Has the player anything that keeps him in the match?
     pub fn holds_on(&self, player: u8) -> bool {
         self.players.get(usize::from(player)).is_some_and(|p| !p.military.is_empty() || !p.warehouses.is_empty())

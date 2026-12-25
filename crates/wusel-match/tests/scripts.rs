@@ -12,7 +12,11 @@ use wusel_match::setup::{Device, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, ai, files, modes};
 
 /// Whose rules the two players play by.
-const MATCHES: [(GameId, GameId); 3] = [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3)];
+const MATCHES: [(GameId, GameId); 5] =
+    [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3), (GameId::S2, GameId::S2), (GameId::S1, GameId::S1)];
+
+/// Those of them in which soldiers walk where one sends them.
+const COMMANDED: usize = 3;
 
 const EVERYTHING: &str = include_str!("scripts/everything.lua");
 const ONLY_BOWS: &str = include_str!("scripts/only_bows.lua");
@@ -23,7 +27,7 @@ const CUP: &str = include_str!("scripts/cup.lua");
 
 /// Two computer players on land that is large enough for both.
 fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
-    if files::folder(second).is_none() {
+    if second != GameId::S1 && files::folder(second).is_none() {
         eprintln!("skipped: no {}", second.title());
         return None;
     }
@@ -42,11 +46,15 @@ fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
 
 /// Does the same in every kind of match, and says at the end where it went wrong.
 fn in_all(test: impl Fn((GameId, GameId), Crowd)) {
+    in_each(&MATCHES, test);
+}
+
+fn in_each(matches: &[(GameId, GameId)], test: impl Fn((GameId, GameId), Crowd)) {
     let goes_wrong = |games: &(GameId, GameId)| {
         let done = two(*games).map(|c| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(*games, c))));
         done.is_some_and(|d| d.is_err())
     };
-    let bad: Vec<_> = MATCHES.into_iter().filter(goes_wrong).collect();
+    let bad: Vec<_> = matches.iter().filter(|g| goes_wrong(g)).collect();
     assert!(bad.is_empty(), "{bad:?}");
 }
 
@@ -152,7 +160,7 @@ fn everything_goes_the_same_way_after_loading() {
 
 #[test]
 fn only_bows() {
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let m = twice(&c, |m| m.begin_scripts(start(vec![mode("only bows", ONLY_BOWS)])).unwrap(), 120);
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{:?}", log(&m));
         let script = m.scripts().unwrap().all().next().unwrap();
@@ -234,7 +242,7 @@ print("trained", a:count("bowman") - bows, a:count("swordsman") - swords)
             _ => 0,
         }
     };
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let mut m = c.begin(3);
         assert!(castles(&m) > 0, "{games:?}");
         m.begin_scripts(start(vec![mode("forbidden", TEXT)])).unwrap();
@@ -277,7 +285,7 @@ fn king_of_the_hill() {
 
 #[test]
 fn waves() {
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let begin = |m: &mut Match| {
             let settings = [("waves".to_owned(), Setting::Number(3))].into();
             let seats = [("raiders".to_owned(), 2)].into();
@@ -313,7 +321,7 @@ me:build("woodcutter", me.start)
 wait(10)
 robbers:buildings():remove()
 "#;
-    in_all(|games, c| {
+    in_each(&MATCHES[..COMMANDED], |games, c| {
         let mut m = c.begin(3);
         let [(x, y), (cx, cy)] = [1, 2].map(|p| common::first_house(&m, p).unwrap());
         let head = format!("map{{ areas = {{ village = {{ {x}, {y}, 8 }}, bridge = {{ {x}, {y}, 5 }} }}, names = {{ [\"robbers' castle\"] = {{ {cx}, {cy} }} }} }}");
@@ -351,6 +359,9 @@ fn our_own_modes_can_be_played() {
         let before = c.setup.clone();
         for found in modes::all(None) {
             let (id, mode) = (found.id, found.mode.unwrap());
+            if !mode.plays(games.0) {
+                continue;
+            }
             c.setup = before.clone();
             let numbers: Vec<(String, i64)> = mode.head.settings.iter().filter(|s| matches!(s.usual, Setting::Number(_))).map(|s| (s.key.clone(), s.from)).collect();
             let has_seat = !mode.head.seat.is_empty();
