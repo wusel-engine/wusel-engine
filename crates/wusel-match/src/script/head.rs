@@ -308,7 +308,7 @@ mod tests {
         assert!(wrong(Kind::Mode, "mode{ name = 'a', games = { 's5' } }").contains("there is no game \"s5\""));
         assert!(wrong(Kind::Mode, "mode{ name = 'a', options = { cheat = 1 } }").contains("Did you mean \"cheats\"?"));
         assert!(wrong(Kind::Mode, "mode{ name = 'a', settings = { n = { from = 1 } } }").contains("needs a `default`"));
-        assert!(wrong(Kind::Mode, "while true do end").contains("mode{"));
+        assert!(wrong(Kind::Mode, "while true do end").contains("does not come to an end"));
         assert_eq!(read(Kind::Map, "players:say('Hello!')"), Ok(None));
         assert!(wrong(Kind::Map, "wait(1) map{ about = 'x' }").contains("map{ … } has to stand"));
         assert_eq!(read(Kind::Map, "map{ about = 'x' }").unwrap().unwrap().about, [(String::new(), "x".to_owned())]);

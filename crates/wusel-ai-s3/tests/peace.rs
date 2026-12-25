@@ -3,8 +3,7 @@
 //! Computer players and the peace agreed on before a match: nobody is hurt and no house changes
 //! hands before the minute, and they go to war afterwards. Needs the game, see `maps.rs`.
 
-mod common;
-
+use crate::common;
 use common::{MINUTE, Table, computer};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;

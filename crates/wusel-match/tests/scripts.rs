@@ -3,8 +3,7 @@
 //! Scripts of maps and modes in real matches, with computer players: saved in the middle and on
 //! two machines they go the same way. A game without files is skipped.
 
-mod common;
-
+use crate::common;
 use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, GoalState, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
@@ -12,8 +11,14 @@ use wusel_match::setup::{Device, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, ai, files, modes};
 
 /// Whose rules the two players play by.
-const MATCHES: [(GameId, GameId); 5] =
-    [(GameId::S4, GameId::S4), (GameId::S3, GameId::S3), (GameId::S4, GameId::S3), (GameId::S2, GameId::S2), (GameId::S1, GameId::S1)];
+const MATCHES: [(GameId, GameId); 6] = [
+    (GameId::S4, GameId::S4),
+    (GameId::S3, GameId::S3),
+    (GameId::S4, GameId::S3),
+    (GameId::S2, GameId::S2),
+    (GameId::S1, GameId::S1),
+    (GameId::Wl, GameId::Wl),
+];
 
 /// Those of them in which soldiers walk where one sends them.
 const COMMANDED: usize = 3;

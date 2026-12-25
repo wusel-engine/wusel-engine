@@ -2,15 +2,14 @@
 
 //! What people do with the pages, step by step.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, screens};
 use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_match::{
     GameId,
     ai::Cheat,
-    script::state::Setting,
+    script::state::Setting as OfMode,
     setup::{Tribe, Wish},
 };
 use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
@@ -1925,7 +1924,7 @@ fn modes_of_a_match() {
     d.say("set:waves", What::Slide(3.0));
     d.say("set:size", What::Choose(2));
     let m = &setup(&d).modes[0];
-    assert_eq!([m.value("waves"), m.value("size")], [Some(Setting::Number(3)), Some(Setting::Text("large".into()))]);
+    assert_eq!([m.value("waves"), m.value("size")], [Some(OfMode::Number(3)), Some(OfMode::Text("large".into()))]);
     // pressing the chosen one takes it, or not any more
     d.say("mode:capital", What::Press);
     d.say("mode:capital", What::Press);

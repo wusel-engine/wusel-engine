@@ -1248,6 +1248,38 @@ static S3_ROMANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ROMANS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/winery-house.png"), [56, 68], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/winery-shadow.png"), [52, 30], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/winery-frame.png"), [40, 68], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/winery-frameshadow.png"), [38, 41], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/skinner-house.png"), [57, 59], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/skinner-shadow.png"), [51, 27], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/skinner-frame.png"), [37, 60], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/skinner-frameshadow.png"), [29, 34], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/tannery-house.png"), [59, 70], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/tannery-shadow.png"), [51, 38], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/tannery-frame.png"), [41, 65], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/tannery-frameshadow.png"), [33, 37], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/leatherworks-house.png"), [58, 67], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/leatherworks-shadow.png"), [53, 31], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/leatherworks-frame.png"), [56, 67], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/leatherworks-frameshadow.png"), [53, 40], true),
+];
+
+#[rustfmt::skip]
 static S3_EGYPTIANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-house.png"), [56, 74], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-shadow.png"), [54, 40], true),
@@ -1424,6 +1456,46 @@ static S3_EGYPTIANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_EGYPTIANS_VINEYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/vineyard-house.png"), [71, 83], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/vineyard-shadow.png"), [69, 48], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/vineyard-frame.png"), [71, 67], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/vineyard-frameshadow.png"), [69, 42], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/winery-house.png"), [58, 72], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/winery-shadow.png"), [49, 37], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/winery-frame.png"), [37, 53], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/winery-frameshadow.png"), [33, 34], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/skinner-house.png"), [71, 73], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/skinner-shadow.png"), [69, 34], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/skinner-frame.png"), [51, 46], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/skinner-frameshadow.png"), [48, 31], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/tannery-house.png"), [44, 91], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/tannery-shadow.png"), [40, 48], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/tannery-frame.png"), [44, 63], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/tannery-frameshadow.png"), [32, 42], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/leatherworks-house.png"), [66, 81], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/leatherworks-shadow.png"), [61, 40], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/leatherworks-frame.png"), [57, 50], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/leatherworks-frameshadow.png"), [54, 33], true),
+];
+
+#[rustfmt::skip]
 static S3_ASIANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-asians/charburner-house.png"), [59, 84], false),
     Picture::new(include_bytes!("../pictures/s3-asians/charburner-shadow.png"), [52, 46], true),
@@ -1584,6 +1656,46 @@ static S3_ASIANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ASIANS_VINEYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/vineyard-house.png"), [66, 77], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/vineyard-shadow.png"), [65, 52], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/vineyard-frame.png"), [62, 76], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/vineyard-frameshadow.png"), [60, 52], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/winery-house.png"), [57, 77], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/winery-shadow.png"), [54, 50], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/winery-frame.png"), [51, 76], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/winery-frameshadow.png"), [32, 49], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/skinner-house.png"), [51, 68], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/skinner-shadow.png"), [49, 43], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/skinner-frame.png"), [47, 67], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/skinner-frameshadow.png"), [31, 43], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/tannery-house.png"), [61, 76], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/tannery-shadow.png"), [57, 50], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/tannery-frame.png"), [56, 75], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/tannery-frameshadow.png"), [40, 50], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/leatherworks-house.png"), [58, 74], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/leatherworks-shadow.png"), [51, 47], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/leatherworks-frame.png"), [50, 73], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/leatherworks-frameshadow.png"), [34, 47], true),
+];
+
+#[rustfmt::skip]
 static S3_AMAZONS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-amazons/charburner-house.png"), [60, 71], false),
     Picture::new(include_bytes!("../pictures/s3-amazons/charburner-shadow.png"), [53, 35], true),
@@ -1736,6 +1848,46 @@ static S3_AMAZONS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_AMAZONS_VINEYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/vineyard-house.png"), [42, 66], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/vineyard-shadow.png"), [38, 37], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/vineyard-frame.png"), [42, 62], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/vineyard-frameshadow.png"), [38, 36], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/winery-house.png"), [53, 62], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/winery-shadow.png"), [50, 33], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/winery-frame.png"), [32, 59], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/winery-frameshadow.png"), [14, 35], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/skinner-house.png"), [56, 60], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/skinner-shadow.png"), [53, 30], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/skinner-frame.png"), [33, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/skinner-frameshadow.png"), [17, 33], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/tannery-house.png"), [64, 59], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/tannery-shadow.png"), [61, 28], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/tannery-frame.png"), [53, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/tannery-frameshadow.png"), [40, 28], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/leatherworks-house.png"), [45, 62], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/leatherworks-shadow.png"), [38, 31], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/leatherworks-frame.png"), [33, 59], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/leatherworks-frameshadow.png"), [18, 34], true),
+];
+
+#[rustfmt::skip]
 static S4_ROMANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-romans/charburner-house.png"), [60, 86], false),
     Picture::new(include_bytes!("../pictures/s4-romans/charburner-shadow.png"), [49, 34], true),
@@ -1800,6 +1952,38 @@ static S4_ROMANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_ROMANS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/winery-house.png"), [113, 122], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/winery-shadow.png"), [105, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/winery-frame.png"), [86, 117], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/winery-frameshadow.png"), [84, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/skinner-house.png"), [96, 107], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/skinner-shadow.png"), [93, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/skinner-frame.png"), [83, 100], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/skinner-frameshadow.png"), [83, 51], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/tannery-house.png"), [115, 122], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/tannery-shadow.png"), [110, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/tannery-frame.png"), [71, 116], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/tannery-frameshadow.png"), [60, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/leatherworks-house.png"), [99, 127], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/leatherworks-shadow.png"), [94, 66], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/leatherworks-frame.png"), [74, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/leatherworks-frameshadow.png"), [53, 61], true),
+];
+
+#[rustfmt::skip]
 static S4_VIKINGS_LABORATORY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-house.png"), [122, 141], false),
     Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-shadow.png"), [111, 39], true),
@@ -1853,6 +2037,46 @@ static S4_VIKINGS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-vikings/catapult-shadow.png"), [89, 57], true),
     Picture::new(include_bytes!("../pictures/s4-vikings/catapult-frame.png"), [74, 146], false),
     Picture::new(include_bytes!("../pictures/s4-vikings/catapult-frameshadow.png"), [59, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_VINEYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/vineyard-house.png"), [122, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/vineyard-shadow.png"), [115, 65], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/vineyard-frame.png"), [113, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/vineyard-frameshadow.png"), [110, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/winery-house.png"), [117, 151], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/winery-shadow.png"), [114, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/winery-frame.png"), [105, 151], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/winery-frameshadow.png"), [100, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/skinner-house.png"), [97, 131], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/skinner-shadow.png"), [90, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/skinner-frame.png"), [60, 131], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/skinner-frameshadow.png"), [39, 56], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/tannery-house.png"), [109, 153], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tannery-shadow.png"), [103, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tannery-frame.png"), [102, 153], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tannery-frameshadow.png"), [99, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/leatherworks-house.png"), [97, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/leatherworks-shadow.png"), [90, 53], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/leatherworks-frame.png"), [69, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/leatherworks-frameshadow.png"), [50, 55], true),
 ];
 
 #[rustfmt::skip]
@@ -1912,6 +2136,46 @@ static S4_MAYANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_MAYANS_VINEYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/vineyard-house.png"), [117, 117], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/vineyard-shadow.png"), [114, 66], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/vineyard-frame.png"), [109, 111], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/vineyard-frameshadow.png"), [105, 56], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/winery-house.png"), [108, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/winery-shadow.png"), [101, 59], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/winery-frame.png"), [82, 98], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/winery-frameshadow.png"), [76, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/skinner-house.png"), [79, 100], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/skinner-shadow.png"), [74, 51], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/skinner-frame.png"), [71, 89], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/skinner-frameshadow.png"), [65, 48], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/tannery-house.png"), [105, 106], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/tannery-shadow.png"), [99, 60], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/tannery-frame.png"), [91, 99], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/tannery-frameshadow.png"), [87, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/leatherworks-house.png"), [95, 108], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/leatherworks-shadow.png"), [91, 52], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/leatherworks-frame.png"), [89, 100], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/leatherworks-frameshadow.png"), [82, 50], true),
+];
+
+#[rustfmt::skip]
 static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-house.png"), [59, 94], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-shadow.png"), [53, 42], true),
@@ -1967,7 +2231,47 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/catapult-frameshadow.png"), [58, 40], true),
 ];
 
-pub static ALL: [Art; 209] = [
+#[rustfmt::skip]
+static S4_TROJANS_VINEYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/vineyard-house.png"), [123, 108], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/vineyard-shadow.png"), [119, 50], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/vineyard-frame.png"), [118, 106], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/vineyard-frameshadow.png"), [114, 57], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_WINERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/winery-house.png"), [120, 115], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/winery-shadow.png"), [113, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/winery-frame.png"), [68, 113], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/winery-frameshadow.png"), [53, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_SKINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/skinner-house.png"), [101, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/skinner-shadow.png"), [99, 53], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/skinner-frame.png"), [83, 97], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/skinner-frameshadow.png"), [83, 51], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_TANNERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/tannery-house.png"), [112, 121], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/tannery-shadow.png"), [106, 66], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/tannery-frame.png"), [98, 116], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/tannery-frameshadow.png"), [91, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_LEATHERWORKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/leatherworks-house.png"), [97, 114], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/leatherworks-shadow.png"), [92, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/leatherworks-frame.png"), [67, 112], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/leatherworks-frameshadow.png"), [51, 59], true),
+];
+
+pub static ALL: [Art; 247] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -3278,6 +3582,50 @@ pub static ALL: [Art; 209] = [
         stand: Some([-1, -13]),
     },
     Art {
+        kind: Kind::Winery,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [9, -43], door: [-14, 7], goods: [56, 13] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [5, -38], door: [18, 7], goods: [48, 5] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [8, -39], door: [-29, -2], goods: [31, 30] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [7, -43], door: [19, 5], goods: [59, 5] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Egyptians,
         pictures: &S3_EGYPTIANS_CHARBURNER,
@@ -3520,6 +3868,61 @@ pub static ALL: [Art; 209] = [
         stand: Some([0, -11]),
     },
     Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_VINEYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -50], door: [47, 17], goods: [69, 8] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [2, -50], door: [24, 8], goods: [43, 16] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-2, -44], door: [22, 10], goods: [52, 7] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-4, -63], door: [31, 10], goods: [48, 25] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -50], door: [24, 8], goods: [55, 7] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Asians,
         pictures: &S3_ASIANS_CHARBURNER,
@@ -3740,6 +4143,61 @@ pub static ALL: [Art; 209] = [
         stand: Some([-1, -15]),
     },
     Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_VINEYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [4, -59], door: [25, 0], goods: [52, 6] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -56], door: [26, 11], goods: [44, 22] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-1, -51], door: [20, 9], goods: [48, 5] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-3, -54], door: [23, 11], goods: [45, 25] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-1, -52], door: [22, 9], goods: [52, 6] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Amazons,
         pictures: &S3_AMAZONS_CHARBURNER,
@@ -3949,6 +4407,61 @@ pub static ALL: [Art; 209] = [
         stand: Some([0, -17]),
     },
     Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_VINEYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [1, -56], door: [38, 16], goods: [65, 9] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [3, -55], door: [31, 11], goods: [54, 8] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-1, -53], door: [24, 10], goods: [49, 6] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [3, -52], door: [28, 11], goods: [52, 8] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [1, -53], door: [28, 11], goods: [53, 6] }),
+        plan: None,
+        stand: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S4Romans,
         pictures: &S4_ROMANS_CHARBURNER,
@@ -4037,6 +4550,50 @@ pub static ALL: [Art; 209] = [
         stand: Some([-4, -7]),
     },
     Art {
+        kind: Kind::Winery,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-7, -116])),
+        yard: Some(Yard { flag: [31, -70], door: [-21, 9], goods: [7, 66] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 2), (0, -2, 3), (1, -2, -2), (1, 1, 3), (2, -1, -1), (2, 2, 3), (3, 0, 0)], door: [0, 1], takes: [3, 4], gives: [3, 5], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [14, -64], door: [20, 5], goods: [68, 7] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -1), (-3, -2, 0), (-2, -2, 0), (-1, -2, 1), (0, -3, 1), (1, -1, 2), (2, 2, 2), (3, 0, 0)], door: [1, 2], takes: [3, 5], gives: [3, 0], works: [-1, 3] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-7, -114])),
+        yard: Some(Yard { flag: [31, -70], door: [-19, 10], goods: [-5, 72] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -3, 1), (-1, -2, 1), (0, -3, -3), (0, -1, 2), (1, -3, -3), (1, 1, 3), (2, -1, -1), (2, 1, 3), (3, -1, 1), (3, 3, 3), (4, 1, 1)], door: [0, 1], takes: [4, 5], gives: [3, 6], works: [0, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [30, -76], door: [-34, 0], goods: [0, 59] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, 0), (-2, -3, 1), (-1, -3, 1), (0, -3, 1), (1, -1, 2), (2, 0, 0)], door: [-1, 2], takes: [3, 4], gives: [2, 4], works: [-2, 2] }),
+        stand: None,
+    },
+    Art {
         kind: Kind::Laboratory,
         manner: Manner::S4Vikings,
         pictures: &S4_VIKINGS_LABORATORY,
@@ -4112,6 +4669,61 @@ pub static ALL: [Art; 209] = [
         yard: Some(Yard { flag: [-5, -95], door: [55, 36], goods: [0, 72] }),
         plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -2, -1), (-2, -3, 0), (-1, -3, 1), (0, -2, 2), (1, -2, 3), (2, -2, 3), (3, -1, 3), (4, 1, 2)], door: [4, 3], takes: [4, 6], gives: [3, 6], works: [-1, 4] }),
         stand: Some([-5, -12]),
+    },
+    Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_VINEYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [28, -68], door: [29, -6], goods: [46, 31] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, 0), (-2, -3, 1), (-1, -3, 1), (0, -3, 2), (1, -3, 2), (2, -3, 1), (3, -1, 1), (4, 0, 1)], door: [2, 2], takes: [3, 4], gives: [3, 2], works: [2, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [32, -71], door: [-15, 8], goods: [-14, 70] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -3, 2), (0, -3, 2), (1, -3, 2), (2, -2, 2), (3, -1, 1), (4, 0, 1)], door: [2, 3], takes: [3, 5], gives: [2, 5], works: [0, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [18, -58], door: [20, 7], goods: [70, 6] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -2, 0), (-2, -2, 1), (-1, -3, 1), (0, -3, 0), (1, -1, 2), (2, 0, 2), (3, 1, 2)], door: [1, 0], takes: [4, 5], gives: [3, 0], works: [-1, 3] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [33, -70], door: [-15, 8], goods: [-29, 62] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -4, 2), (0, -3, 1), (1, -2, 1), (2, -1, 1), (3, 0, 2)], door: [1, 4], takes: [3, 5], gives: [1, 5], works: [-1, 3] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [30, -72], door: [-19, 8], goods: [-15, 62] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -2, 1), (0, -1, 2), (1, -1, 2), (2, 0, 2), (3, 1, 1)], door: [-2, 0], takes: [3, 4], gives: [2, 5], works: [-1, 3] }),
+        stand: None,
     },
     Art {
         kind: Kind::Charburner,
@@ -4191,6 +4803,61 @@ pub static ALL: [Art; 209] = [
         stand: Some([-4, -14]),
     },
     Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_VINEYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [2, -117], door: [-83, 26], goods: [31, 59] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -1), (-3, -3, 0), (-2, -3, 1), (-1, -3, 2), (0, -4, 3), (1, -3, 3), (2, -3, 3), (3, -1, 2), (4, 0, 2), (5, 1, 2)], door: [-2, 3], takes: [2, 6], gives: [4, 5], works: [0, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-5, -121], door: [-19, 6], goods: [-7, 55] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -2, -1), (-2, -3, 0), (-1, -1, 1), (0, -1, 2), (1, -2, -2), (1, 2, 2), (2, -2, -1), (3, -1, -1)], door: [0, 1], takes: [3, 3], gives: [2, 5], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -88], door: [31, 5], goods: [68, 5] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -2, 1), (0, -2, 1), (1, -1, 0), (2, 0, 1)], door: [2, 1], takes: [3, 4], gives: [3, 0], works: [0, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-5, -103], door: [-19, 6], goods: [-14, 70] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -2, -1), (-2, -3, 0), (-1, -1, 2), (0, -3, -3), (0, 0, 2), (1, -3, -2), (1, 1, 2), (2, -1, 2), (3, 0, 0)], door: [-1, 0], takes: [3, 5], gives: [2, 5], works: [0, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -101], door: [-15, 10], goods: [-36, 47] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -3, 2), (0, -3, 2), (1, 3, 3)], door: [0, 1], takes: [2, 3], gives: [0, 3], works: [-1, 2] }),
+        stand: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S4Trojans,
         pictures: &S4_TROJANS_CHARBURNER,
@@ -4266,6 +4933,61 @@ pub static ALL: [Art; 209] = [
         yard: Some(Yard { flag: [-5, -120], door: [53, 35], goods: [0, 72] }),
         plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -3, 0), (-1, -3, 1), (0, -2, 2), (1, -2, 3), (2, -2, 3), (3, -1, 3), (4, 1, 3)], door: [4, 3], takes: [4, 6], gives: [3, 6], works: [-1, 5] }),
         stand: Some([-5, -13]),
+    },
+    Art {
+        kind: Kind::Vineyard,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_VINEYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [30, -65], door: [31, -2], goods: [48, 25] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -3, -1), (-2, -3, 1), (-1, -3, 2), (0, -3, 0), (1, -3, 0), (2, -3, 1), (3, -2, 0), (4, -1, 0)], door: [1, 0], takes: [2, 4], gives: [3, 2], works: [1, 5] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Winery,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_WINERY,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [31, -68], door: [-17, 7], goods: [-12, 72] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -4, -4), (0, -2, 2), (1, -2, -2), (1, 1, 2), (2, -1, -1), (3, 0, 0)], door: [0, 1], takes: [3, 5], gives: [2, 5], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Skinner,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_SKINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [14, -62], door: [18, 4], goods: [68, 7] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -4, 1), (0, -3, 0), (1, -1, 1), (2, -2, 0), (2, 2, 2), (3, -1, -1), (3, 2, 2)], door: [1, 0], takes: [3, 5], gives: [3, 0], works: [-1, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::Tannery,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_TANNERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-78, -30])),
+        yard: Some(Yard { flag: [28, -69], door: [-19, 6], goods: [-15, 72] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -2), (-4, -3, -1), (-3, -3, 0), (-2, -3, 1), (-1, -3, 1), (0, -3, 1), (1, -2, 0), (2, -2, 0), (3, 0, 1), (4, 1, 1)], door: [1, 2], takes: [3, 5], gives: [2, 6], works: [0, 4] }),
+        stand: None,
+    },
+    Art {
+        kind: Kind::LeatherWorks,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_LEATHERWORKS,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [30, -69], door: [-17, 7], goods: [-39, 49] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, 0), (-2, -3, 1), (-1, -3, 1), (0, -3, 1), (1, -2, -2), (1, 2, 2), (2, -1, -1)], door: [0, 1], takes: [2, 3], gives: [0, 4], works: [-2, 2] }),
+        stand: None,
     },
 ];
 

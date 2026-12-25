@@ -243,6 +243,7 @@
   _pthread_cond_destroy
   _pthread_cond_signal
   _pthread_cond_timedwait
+  _pthread_cond_timedwait_relative_np
   _pthread_cond_wait
   _pthread_create
   _pthread_detach
