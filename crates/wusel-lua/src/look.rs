@@ -35,7 +35,7 @@ pub fn words(source: &[u8]) -> Result<Vec<(Word, u32)>, (String, u32)> {
 
 /// The same with where they stand in bytes.
 pub fn placed(source: &str) -> Result<Vec<(Word, Range<usize>)>, (String, u32)> {
-    read(source.as_bytes(), Lexer::place)
+    read(source.as_bytes(), |l| l.place())
 }
 
 fn read<T>(source: &[u8], mark: impl Fn(&Lexer) -> T) -> Result<Vec<(Word, T)>, (String, u32)> {
