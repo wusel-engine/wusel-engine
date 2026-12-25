@@ -3,7 +3,7 @@ name: Setup on Windows
 # The setup of a working branch on a real Windows (the release does the same with its own).
 on:
   push:
-    branches: ['wip/installer']
+    branches: ['wip/installer', 'wip/installer-2']
 
 permissions:
   contents: read
