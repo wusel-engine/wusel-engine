@@ -41,6 +41,7 @@ The [latest release](https://github.com/wusel-engine/wusel-engine/releases/lates
 | **Windows** (64-bit) | `wusel-engine-…-setup.exe`: start it, press *Install* |
 | Windows, without installing | `wusel-engine-…-windows-x86_64.zip`: unpack, start `wusel-engine.exe` |
 | Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz`: unpack, start `wusel-engine`, or `wusel-engine-setup` for an entry in the menu |
+| Linux, as one file | `wusel-engine-…-x86_64.AppImage`: put it where you like, allow it to be started, start it. It asks about the start menu and keeps itself up to date |
 | macOS (Apple Silicon and Intel) | `wusel-engine-…-macos-universal.zip`: unpack, open *Wusel Engine*. It may come a little later than the others |
 | Android (64-bit ARM) | `wusel-engine-…-android.apk` |
 | Handhelds (PortMaster, experimental) | `wusel-engine-…-portmaster.zip` |

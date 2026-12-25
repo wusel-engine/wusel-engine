@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 /// Also what the window says it is, so that both have the same picture.
 pub const NAME: &str = "io.github.wusel_engine";
 const ICON: &[u8] = include_bytes!("../../../packaging/icon-256.png");
+/// As it is in an AppImage.
+const ENTRY: &str = include_str!("../../../packaging/linux/io.github.wusel_engine.desktop");
 
 fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
@@ -58,12 +60,7 @@ fn text(program: &Path) -> String {
 
 /// What every such file says about the program.
 pub(crate) fn usual(program: &Path) -> String {
-    let start = quoted(&program.display().to_string());
-    format!(
-        "[Desktop Entry]\nType=Application\nName={FOLDER}\nComment=The Settlers I to IV and Widelands in one program\n\
-         Comment[de]=Die Siedler I bis IV und Widelands in einem Programm\nExec={start} %f\nIcon={NAME}\n\
-         Categories=Game;StrategyGame;\nStartupWMClass={NAME}\nTerminal=false\n"
-    )
+    ENTRY.replace("Exec=wusel-engine", &format!("Exec={}", quoted(&program.display().to_string())))
 }
 
 /// A value of such a file.
@@ -116,6 +113,7 @@ mod tests {
     fn an_entry_for_a_strange_folder() {
         let t = text(Path::new("/home/anna/Spiele & \"mehr\"/100 % $5/wusel-engine"));
         assert!(t.contains("\nExec=\"/home/anna/Spiele & \\\\\"mehr\\\\\"/100 %% \\\\$5/wusel-engine\" %f\n"), "{t}");
+        assert!(t.starts_with("[Desktop Entry]\n") && ["Name=Wusel Engine", "Icon=io.github.wusel_engine", "StartupWMClass=io.github.wusel_engine"].iter().all(|l| t.lines().any(|t| t == *l)), "{t}");
         assert!(t.contains("\nPath=/home/anna/Spiele & \"mehr\"/100 % $5\n"), "{t}");
         assert_eq!(plain(&escaped("a\\b\nc")), "a\\b\nc");
     }

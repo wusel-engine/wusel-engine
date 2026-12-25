@@ -603,6 +603,16 @@ newest release that has one until then. The version on warpzone.gg gets it in th
 (`add-to-warpzone.sh`). `macos-check.yml` starts the newest release on a Mac if GitHub has one
 after all.
 
+## The AppImage
+
+`.github/scripts/appimage.sh <version> <program> <folder>` makes it from the finished program (job
+`appimage` of a release, which goes out without it if it fails); `try-appimage.sh` starts it once.
+Nothing of the system goes in. Inside, `/proc/self/exe` is a file in a folder that is read only and
+gone after the end, so ask `wusel_formats::home`: `program()` is the file somebody starts,
+`program_folder()` the folder with it, `command()` starts it (or another one) again; never
+`std::env::current_exe()`. The updater replaces that one file, `wusel_setup::image` puts it into the
+start menu, `packaging/linux/` has the entry (also for `wusel-engine-setup`) and the description.
+
 ## Tests
 
 Every test has to say what would go wrong without it. Before adding one, look whether another
