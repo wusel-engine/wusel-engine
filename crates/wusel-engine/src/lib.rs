@@ -1573,6 +1573,7 @@ fn is_away(r: &Running) -> bool {
 /// A downloaded update: ask once in the menu whether to restart now.
 fn update_question(m: &mut menu::Menu) {
     static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    updater::look_again();
     if m.take_answer("update") == Some(0) {
         updater::restart_now();
     }
