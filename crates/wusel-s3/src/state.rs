@@ -72,6 +72,8 @@ pub struct Options {
     /// The peoples of the game itself may build a mine for stones. Only for land with
     /// granite in its mountains. Has to be set before the game begins.
     pub stone_mine: bool,
+    /// Who carries what first: 0 as in the original, 1 balanced, see `wusel_haul`.
+    pub transport_order: u8,
     /// Signs of geologists stay until somebody builds there.
     pub signs_stay: bool,
     /// What the players agreed on before the match.
@@ -87,7 +89,7 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, signs_stay: false, agreed: Agreed::default() }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, transport_order: 0, signs_stay: false, agreed: Agreed::default() }
     }
 }
 
