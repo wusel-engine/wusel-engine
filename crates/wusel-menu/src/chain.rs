@@ -273,7 +273,8 @@ fn line(l: &Line, tight: bool) -> Node {
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
     }
-    let names = column(names).gap(0.0).wide();
+    // (two lines would stand on the edge of a small plate)
+    let names = column(names).gap(0.0).pad(0.0, if tight && !l.note.is_empty() { 3.0 } else { 0.0 }).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
     let (high, gap) = if tight { (32.0, 7.0) } else { (38.0, 10.0) };
     let mut kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };

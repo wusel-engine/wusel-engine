@@ -371,7 +371,10 @@ fn all_help() {
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].house.as_deref(), Some("Headquarters"));
     assert!(all[0].seen.len() > bar && !all[0].open.is_empty(), "{:?}", all[0].seen);
-    assert!(all[0].seen.iter().all(|s| s.at[2] > 0.0 && s.at[3] > 0.0));
+    // (what the game's own help says about the window has no place)
+    let (first, others) = all[0].seen.split_first().unwrap();
+    assert!(!first.note.is_empty() && first.at[2] == 0.0, "{first:?}");
+    assert!(others.iter().all(|s| s.at[2] > 0.0 && s.at[3] > 0.0), "{others:?}");
 
     // without it the key has the original's window again
     desk.table.set_options(&desk.gpu, with(false));
