@@ -117,7 +117,8 @@ fn everything_can_be_reached() {
 /// Whoever comes or goes: nothing else on the start page moves, neither for somebody alone, who has
 /// only a button with the own name (a longer one may take more room, but nobody's name changes while
 /// they look at it), nor for any number of others; and one press opens the page with
-/// everybody.
+/// everybody. (Where a low screen has room for a few stones only, the button of somebody alone is
+/// behind the dots, with everything else that is seldom needed.)
 #[test]
 fn the_area_never_grows() {
     for look in LOOKS {
@@ -134,7 +135,8 @@ fn the_area_never_grows() {
                 d.menu.refresh(&mut d.ui);
                 d.wait(0.4);
                 let now = named.map(|n| d.ui.rect(id(n)));
-                assert!(now[0].is_some(), "{look} {size}, {who}: no area");
+                let dots = alone && look == "stone" && d.ui.rect(wusel_menu::behind("*")).is_some();
+                assert!(now[0].is_some() || dots, "{look} {size}, {who}: no area");
                 assert_eq!(now, *first[company].get_or_insert(now), "{look} {size}, {who}");
             }
             d.click("people");

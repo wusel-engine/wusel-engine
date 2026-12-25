@@ -301,19 +301,27 @@ impl<'a> Start<'a> {
         if self.is_tidy() { (self.size.1 + t.size * t.line + 26.0).max(high).ceil() } else { high }
     }
 
+    /// How wide the longest name of a small entry is, with the air around it.
+    fn word(&self, theme: &Theme) -> f32 {
+        let letters = if broader(Role::Note, theme) > 1.0 { 1.12 } else { 0.92 };
+        self.small.iter().chain(&self.last).map(|i| self::wide(&i.name, Role::Note, theme) * letters).fold(0.0, f32::max)
+    }
+
+    /// How wide the small entries are side by side, if each has its name.
+    pub fn small_wide(&self, theme: &Theme) -> f32 {
+        (self.small.len() + self.last.len()) as f32 * (self.word(theme) + BETWEEN) - BETWEEN + 1.0
+    }
+
     /// The small entries side by side, `wide` in all and so high. With signs each has its word below
     /// it, and where a word has no room the sign says it alone.
     pub fn below(&self, wide: f32, high: f32, theme: &Theme) -> Node {
-        const GAP: f32 = 8.0;
         let all: Vec<&Item> = self.small.iter().chain(&self.last).copied().collect();
         if !self.is_tidy() {
             let of = |i: &&Item| acts(i, press(i.id, label(&i.name).lines(1).centered().wide()).look("version")).wide().height(Len::Units(high));
-            return row(all.iter().map(of).collect()).gap(GAP);
+            return row(all.iter().map(of).collect()).gap(BETWEEN);
         }
-        let free = (wide + GAP) / all.len().max(1) as f32 - GAP;
-        // (some letters are broader than those this was measured with)
-        let letters = 0.92 + (theme.texts[Role::Note as usize].wide - TextLook::default().wide) * 0.8;
-        let named = all.iter().all(|i| self::wide(&i.name, Role::Note, theme) * letters <= free);
+        let free = (wide + BETWEEN) / all.len().max(1) as f32 - BETWEEN;
+        let named = self.word(theme) <= free;
         let of = |i: &&Item| {
             let mut what = vec![self.mark(i, self.size.1).unwrap_or_else(space).own(Align::Center)];
             if named {
@@ -323,7 +331,7 @@ impl<'a> Start<'a> {
             let n = acts(i, n).wide().height(Len::Units(high));
             if named { n } else { n.help(&i.name).hint_over() }
         };
-        row(all.iter().map(of).collect()).gap(GAP)
+        row(all.iter().map(of).collect()).gap(BETWEEN)
     }
 
     /// The entries one below the other, each so large, in `room`: with as many columns as it
@@ -457,6 +465,8 @@ impl Stage {
 const SIGN: f32 = 30.0;
 /// Those that stand above their word.
 const SMALL_SIGN: f32 = 40.0;
+/// Between the small entries.
+const BETWEEN: f32 = 8.0;
 
 /// The original menus have some air above these: playing with others, loading, all the rest, the
 /// way out.
@@ -464,9 +474,14 @@ fn starts_a_group(i: &Item) -> bool {
     i.id == BACK || ["online", "saves", "options", "quit"].iter().any(|n| i.id == id(n))
 }
 
+/// Some letters are that much broader than those the widths here were measured with.
+fn broader(role: Role, theme: &Theme) -> f32 {
+    (theme.texts[role as usize].wide / TextLook::default().wide).max(1.0)
+}
+
 /// About as wide as this is in letters of that kind.
 pub fn wide(s: &str, role: Role, theme: &Theme) -> f32 {
-    let size = theme.texts[role as usize].size;
+    let size = theme.texts[role as usize].size * broader(role, theme);
     let of = |c: char| match c as u32 {
         0x2e80.. => 1.02,
         _ if c.is_uppercase() => 0.72,

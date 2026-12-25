@@ -373,23 +373,26 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     }
     b.piece("ii.ship", x, y, sw, sh);
     let first = if b.low { 0.8 } else { 1.0 };
+    // (in the corner, but not behind the camera of a phone)
+    let name = (b.x.max(0.0), b.y, NAME.2 as f32 * first * z, NAME.3 as f32 * first * z);
     if named {
-        b.piece("ii.name", 0.0, 0.0, NAME.2 as f32 * first, NAME.3 as f32 * first);
+        b.stage.piece("ii.name", name.0, name.1, name.2, name.3);
     }
     if let Some(i) = s.switch {
-        let name = (b.x, b.y, NAME.2 as f32 * first * z, NAME.3 as f32 * first * z);
         b.stage.switch(i, Some(name).filter(|_| named), room, theme);
     }
 
     let high = (22.0 * z).max(room.finger).max(46.0);
     let gap = (7.0 * z).clamp(5.0, 16.0);
     let edge = (18.0 * z).min(room.w * 0.05);
-    let broad = s.broad((190.0 * z).clamp(300.0, 460.0), 1.4, theme).min(room.w - 2.0 * edge);
+    let broad = s.broad((190.0 * z).clamp(300.0, 460.0), 1.4, theme);
+    // (its letters are broad: a little more, and the small entries have their names)
+    let broad = if s.is_tidy() { broad.max(s.small_wide(theme).min(broad * 1.15)) } else { broad }.min(room.w - 2.0 * edge);
     let bottom = room.h - if b.low { 8.0 } else { 14.0 * z };
     let dress = |_: &Item, n: Node| n.plate(Plate::Main);
     // below the name of the game, or beside it where that is too low for all
-    let under = (b.y + (NAME.3 as f32 - 6.0) * first * z + if named { s.switch.map_or(0.0, |_| board::SWITCH_BELOW + 6.0) } else { 0.0 }).max(8.0);
-    let beside = (if named { (b.x + NAME.2 as f32 * first * z).max(edge) } else { edge }, if b.low { 8.0 } else { 16.0 * z });
+    let under = (name.1 + name.3 - 6.0 * first * z + if named { s.switch.map_or(0.0, |_| board::SWITCH_BELOW + 6.0) } else { 0.0 }).max(8.0);
+    let beside = (if named { (name.0 + name.2).max(edge) } else { edge }, if b.low { 8.0 } else { 16.0 * z });
     let ask = |at: (f32, f32), bottom: f32| s.entries(page.id.at(1), (broad, high), (gap, 9.0 * z), ((room.w - at.0 - edge).max(broad), bottom - at.1), theme, dress);
     let mut at = (edge, under);
     let mut all = ask(at, bottom);
