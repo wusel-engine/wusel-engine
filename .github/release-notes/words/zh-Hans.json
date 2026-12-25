@@ -170,6 +170,8 @@
  "New option for all games: sharpness (off, light, strong) draws the land sharper, above all when it is enlarged": "适用于所有游戏的新选项：锐化（关闭、轻度、强）让地面更清晰，放大时尤其明显。",
  "Settlers IV: choosing a working area, or the place where a barracks sends its soldiers, shows the coloured rings of the original on the land; each further click moves them, the right button ends it": "工人物语4：选择工作范围，或选择兵营派出士兵的地点时，地面上会显示原版的彩色圆环；每次点击都会移动它们，右键结束。",
  "Settlers IV: specialists who are well show green above their head when selected, not red; war machines, carts and ships have the original's brackets.": "工人物语4：选中的健康专家头顶显示绿色，而不是红色；战争机器、货车和船只使用原版的括号标记。",
+ "Settlers IV: an enemy's disguised saboteurs and thieves look like a carrier or one of your pioneers, as in the original, and no longer like your own saboteurs and thieves; the small map does not give them away": "工人物语4：敌方伪装的破坏者和盗贼与原版一样，看起来像搬运工或你的开拓者，不再像你自己的破坏者和盗贼；小地图也不会暴露他们。",
+ "The debug view no longer tells what is under the pointer in a network match, unless its rules allow cheats": "网络对局中，调试视图不再显示指针下的内容，除非对局规则允许作弊。",
  "Settlers IV: soldiers, specialists and vehicles no longer jump or get faster when they are sent on again and again while they walk.": "工人物语4：士兵、专家和车辆在行走时被反复派往别处，也不再跳动或加速。",
  "The list of replays shows the right length for matches of The Settlers I to III, Widelands and several games in one match.": "录像列表会正确显示工人物语1至3、Widelands 以及多款游戏混合对局的时长。",
  "The five tribes of Widelands play on all maps of The Settlers II and Return to the Roots: choose \"Whose tribes\" before the match. With the graphics of Settlers II the land looks as its maker saw it.": "Widelands 的五个部落可以在工人物语2和 Return to the Roots 的所有地图上使用：在对局前选择“谁的民族”。使用工人物语2的画面时，地面与地图作者所见一致。",
