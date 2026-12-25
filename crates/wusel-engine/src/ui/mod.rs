@@ -1090,7 +1090,7 @@ impl Ui {
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
         let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
-        let rest = || self.rest().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
+        let rest = || self.ground().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
         self.overlay_hit(x, y) || self.glance.covers(x, y) || self.news.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
     }
 

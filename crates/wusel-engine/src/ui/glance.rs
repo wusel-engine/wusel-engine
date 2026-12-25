@@ -184,16 +184,10 @@ struct Block {
 }
 
 impl Block {
-    /// Down to the lower end of its room, so far that a box of its own has a place there: how far.
-    fn sink(&mut self, end: i32) -> i32 {
-        // (what is less would be no more than a wide line above it)
-        const LEAST: i32 = 40;
+    /// Where the last of it ends.
+    fn end(&self) -> i32 {
         let last = self.groups.last().unwrap_or(&self.more);
-        let by = Some(end - last[1] - last[3]).filter(|by| *by >= LEAST).unwrap_or(0);
-        for area in self.cells.iter_mut().chain([&mut self.more]).chain(&mut self.groups) {
-            area[1] += by;
-        }
-        by
+        last[1] + last[3]
     }
 }
 
@@ -640,17 +634,17 @@ impl Ui {
     /// The lower part of the panel: the numbers, and below them the groups there are. False: there is
     /// no room for it.
     fn draw_block(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) -> bool {
-        let Some(area) = self.rest().map(|r| r.map(|v| v as i32)) else { return false };
+        let Some(mut area) = self.rest().map(|r| r.map(|v| v as i32)) else { return false };
         let shown = self.glance.shown();
         let groups = self.glance.groups.clone();
         let widest = shown.iter().map(|c| self.number_width(c)).max().unwrap_or(0).max(self.text.line_width("000", NUMBER).ceil() as i32);
         // (the frame is wider on the right)
         let inner = [area[0] + FRAME, area[1] + FRAME, area[2] - FRAME - RIGHT, area[3] - 2 * FRAME];
-        let Some(mut all) = block(inner, shown.len(), widest, groups.len()) else { return false };
-        let above = all.sink(inner[1] + inner[3]);
-        if above > 0 {
-            self.draw_box(gpu, cache, sets, batch, rect([area[0], area[1], area[2], above]));
-            self.draw_box(gpu, cache, sets, batch, rect([area[0], area[1] + above, area[2], area[3] - above]));
+        let Some(all) = block(inner, shown.len(), widest, groups.len()) else { return false };
+        // (where the panel goes on to the lower edge it has its ground already)
+        if self.ground().is_none() {
+            area[3] = all.end() + FRAME - area[1];
+            self.draw_box(gpu, cache, sets, batch, rect(area));
         }
         let hover = self.pointer;
         let pull = self.glance.pull.filter(|p| p.pulled);
@@ -986,12 +980,9 @@ mod tests {
             let all: Vec<Area> = b.cells.iter().chain([&b.more]).chain(&b.groups).copied().collect();
             assert!(all.iter().all(|a| a[0] >= 10 && a[1] >= 600 && a[0] + a[2] <= 200 && a[1] + a[3] <= 600 + high), "{high}: {b:?}");
             assert!(all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().all(|b| !over(a, b))), "{high}: {b:?}");
-            // at the lower end, still in the same order
-            let mut low = b.clone();
-            let by = low.sink(600 + high);
-            let last = low.groups.last().unwrap_or(&low.more);
-            assert!(by == 0 || last[1] + last[3] == 600 + high, "{high}: {low:?}");
-            assert!(low.cells.iter().zip(&b.cells).all(|(low, b)| low[1] == b[1] + by));
+            // from the upper end of its room on, and no longer than what is in it
+            assert_eq!(b.cells.first().unwrap_or(&b.more)[1], 600);
+            assert_eq!(b.end(), all.iter().map(|a| a[1] + a[3]).max().unwrap(), "{high}: {b:?}");
             if high >= 300 {
                 assert_eq!((b.cells.len(), b.groups.len()), (numbers, groups), "{b:?}");
             }

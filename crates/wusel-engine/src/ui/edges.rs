@@ -81,9 +81,15 @@ impl Ui {
         (left > 0.0).then_some([0.0, end, WIDTH, left])
     }
 
+    /// All of it if the panel goes on there, whatever stands on it. (The block of numbers has a box
+    /// of its own else, as high as it is: `glance`.)
+    pub(super) fn ground(&self) -> Option<[f32; 4]> {
+        self.rest().filter(|_| crate::options::on("to_the_edges") || !crate::glance::block())
+    }
+
     /// The panel goes on there.
     pub(super) fn draw_rest(&self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
-        if let Some(rest) = self.rest() {
+        if let Some(rest) = self.ground() {
             self.draw_box(gpu, cache, sets, batch, rest);
         }
     }
