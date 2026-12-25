@@ -1170,8 +1170,8 @@ impl Scene {
     /// The match, and what is loaded so far: for the same scene again.
     pub fn into_parts(self) -> Result<(Session, Parts)> {
         let data = install::find().context("game data not found")?;
-        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests, .. } = self;
-        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests }))
+        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests, .. } = self;
+        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests }))
     }
 
     /// Start recording the game (once; again after a resync).
