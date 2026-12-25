@@ -2,7 +2,7 @@
 
 //! Choosing a map.
 
-use super::{List, sources::Tab};
+use super::{List, sources};
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use std::{collections::HashMap, path::PathBuf};
 use wusel_catalog::{Description, Filter, Land, MapEntry, SizeClass, SortBy, What as Map, find};
@@ -378,7 +378,7 @@ impl Menu {
                 return from.into_iter().for_each(|id| self.show_source(ui, &id));
             }
             (What::Press, "sources") => {
-                (self.at.sources.tab, self.at.sources.list) = (Tab::Of(Group::Maps), List::default());
+                (self.at.sources.tab, self.at.sources.list) = (sources::Tab::Of(Group::Maps), List::default());
                 self.open(ui, "sources");
             }
             (What::Press, "edit" | "folder") => {
