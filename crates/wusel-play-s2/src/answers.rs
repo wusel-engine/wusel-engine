@@ -63,6 +63,8 @@ struct Mini {
 const MINI_AGE: u32 = 20;
 /// The same if it shall always be up to date.
 const LIVE_AGE: u32 = 2;
+/// Up to so many pixels.
+const LIVE_AREA: u32 = 131_072;
 
 impl Minis {
     pub fn forget(&self) {
@@ -73,7 +75,9 @@ impl Minis {
         let mut list = self.list.borrow_mut();
         let now = state.now();
         if let Some(mini) = list.iter().find(|m| m.layers == layers) {
-            let young = now >= mini.drawn && now < mini.drawn + if live { LIVE_AGE } else { MINI_AGE };
+            // (a very large one takes longer to draw and is drawn less often for that)
+            let live_age = LIVE_AGE * (mini.image.width * mini.image.height).div_ceil(LIVE_AREA).max(1);
+            let young = now >= mini.drawn && now < mini.drawn + if live { live_age.min(MINI_AGE) } else { MINI_AGE };
             if young || mini.changes == eyes.changes {
                 return mini.image.clone();
             }
