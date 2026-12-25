@@ -236,6 +236,8 @@ pub(crate) fn look(r: &mut Running) {
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
             (home.menu.world.may_give_up, home.menu.world.players) = (givers, players);
+            let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+            home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             if let Some((ended, outcome)) = told.flatten() {
                 (home.menu.world.ended, home.menu.world.result) = (Some(ended), Some(outcome));
             }
@@ -301,6 +303,14 @@ fn drop_input(r: &mut Running) {
     if r.scene.is_some() {
         r.pad.drop_input();
     }
+}
+
+/// Another screen shows the match from now on ([`crate::screens`]): what was pressed or turned until
+/// then was not for it.
+pub(crate) fn change_hands(r: &mut Running) {
+    let_go(r);
+    drop_input(r);
+    listen(r);
 }
 
 /// The volumes of Settlers IV; a table reads them itself.
@@ -386,6 +396,9 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     if let Some(t) = r.table.as_mut().filter(|t| t.session.is_shared()) {
         t.advance(dt * 1000.0);
     }
+    if r.table.is_some() && crate::again::follow(r, el) {
+        return Vec::new();
+    }
     if r.scene.as_ref().is_some_and(|sc| sc.session.is_shared()) {
         crate::advance_scene(r, dt * 1000.0);
         if crate::game_housekeeping(r, el) {
@@ -410,6 +423,11 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let menu = r.home.replace(*home);
     for a in acts {
         match a {
+            Act::ToReplay => {
+                r.home = menu;
+                crate::again::back(r, el);
+                return Vec::new();
+            }
             Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),
             // (into another match only from the menu)

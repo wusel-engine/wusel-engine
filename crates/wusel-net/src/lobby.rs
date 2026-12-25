@@ -146,6 +146,8 @@ pub struct HostLobby<T: Transport> {
     watch: Watch,
     /// The replay that is watched here ([`HostLobby::show`]).
     pub show: Option<Box<show::Host>>,
+    /// Who had what when they last played on from it.
+    pub(crate) last: Option<Box<Setup>>,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -175,7 +177,17 @@ impl<T: Transport> HostLobby<T> {
             refused: Vec::new(),
             watch: Watch::default(),
             show: None,
+            last: None,
         }
+    }
+
+    /// These guests are here already.
+    pub(crate) fn come_back(&mut self, guests: BTreeMap<PeerId, u32>, next_machine: u32, releases: BTreeMap<u32, Release>) {
+        let now = Instant::now();
+        guests.values().for_each(|m| self.watch.hear(*m, Stand::There, now));
+        (self.guests, self.next_machine, self.releases) = (guests, next_machine, releases);
+        self.tell();
+        self.tell_show();
     }
 
     /// From now on the people here watch this replay together. The set-up is that of its match,
@@ -187,7 +199,7 @@ impl<T: Transport> HostLobby<T> {
         let token = crate::lockstep::new_token();
         self.setup.show = Some(Show { games, length, size, checksum, token, ..Show::default() });
         self.show = Some(Box::new(host));
-        self.nobody_sits();
+        self.setup.nobody_sits();
         let machines: Vec<u32> = self.guests.values().copied().collect();
         self.publish();
         if let Some(show) = &mut self.show {
@@ -195,21 +207,10 @@ impl<T: Transport> HostLobby<T> {
         }
     }
 
-    fn nobody_sits(&mut self) {
-        for p in &mut self.setup.people {
-            (p.place, p.ready) = (None, false);
-        }
-    }
-
     /// The host of a room where a replay is watched has gone, and it is on this guest to go on
     /// as the host. (The link is told by whoever calls this.) The others come again as new guests.
     pub fn from_guest(mut g: GuestSession<T>) -> Option<Self> {
-        let mut setup = g.lobby.take()?;
-        let own = g.machine;
-        setup.people.retain(|p| p.machine == own);
-        setup.machines.retain(|m| m.number == own);
-        setup.people.iter_mut().for_each(|p| p.machine = HOST);
-        setup.machines.iter_mut().for_each(|m| m.number = HOST);
+        let setup = crate::again::alone(g.lobby.take()?, g.machine);
         let show = show::Host::from_guest(*g.show.take()?)?;
         let mut lobby = HostLobby::new(g.transport, setup);
         (lobby.release, lobby.chat, lobby.show) = (g.release, g.chat, Some(Box::new(show)));
@@ -381,6 +382,9 @@ impl<T: Transport> HostLobby<T> {
     /// Tell everybody the setup now, except what is a secret.
     fn tell(&mut self) {
         (self.news, self.told) = (false, Some(Instant::now()));
+        if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == HOST) {
+            m.since = self.transport.since(None);
+        }
         // (nearly always all may see the same)
         let mut last: Option<(Setup, Vec<u8>)> = None;
         for (peer, machine) in self.guests.clone() {
@@ -417,6 +421,9 @@ impl<T: Transport> HostLobby<T> {
                     let name = name_of(&self.transport, peer).unwrap_or_else(|| format!("player {peer}"));
                     let machine = self.next_machine;
                     self.setup.add_machine(machine, &name);
+                    if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == machine) {
+                        m.since = self.transport.since(Some(peer));
+                    }
                     self.setup.apply(machine, Wish::Join { local: 0, name, device: Device::default() });
                     if !self.watching && self.setup.show.is_none() && self.setup.players_of(machine) == [0] {
                         self.setup.remove_machine(machine);
@@ -542,12 +549,13 @@ impl<T: Transport> HostLobby<T> {
     }
 
     /// Start the match made from the setup: every machine gets its players'
-    /// numbers and the initial state.
+    /// numbers and the initial state. (One that goes on from a replay: [`crate::again`].)
     pub fn start(mut self, game: impl Into<Match>, texture_set: u8) -> Host<T> {
         if self.news {
             self.tell();
         }
         let players = self.setup.players_of(HOST);
+        let room = self.show.take().map(|show| Self::room(show, self.setup.clone(), self.guests.clone(), self.next_machine, self.releases.clone()));
         let mut host = Host::with_players(self.transport, game, players, Vec::new());
         host.release = self.release;
         host.texture_set = texture_set;
@@ -560,6 +568,9 @@ impl<T: Transport> HostLobby<T> {
             } else {
                 host.refuse(peer, "no place in the match");
             }
+        }
+        if let Some(room) = room {
+            Self::keep(room, &mut host);
         }
         host
     }

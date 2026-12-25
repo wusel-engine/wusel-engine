@@ -77,7 +77,7 @@
 //! | `ranked` | `main`, `list`, `story`, `game` (tabs), `help` | `main`: `seek` (look for somebody, or stop). `list`: the ladder, `rank:<n>` |
 //! | `saves` | `list`, `story`, `act`, `game` (tabs), `search` | `list`: `save:<id>`, `sign: Globe` if it is elsewhere. `act`: `load`, `host` (network games), `download`, `rename`, `delete` |
 //! | `replays` | `list`, `story`, `act`, `game` (tabs), `search` | `list`: `replay:<id>`. `act`: `watch`, `together` (with other people), `keep`, `rename`, `delete` |
-//! | `options` | `main` (Options), `search` (goes through all), `more` | the few that most people come for (`World::short`). `main`: `opt:<key>` under `head:<part>`, `topic:<name>` and `controls` (open those pages), over a running match first `give-up:<player>`, and in one line `preset` (opens the page that chooses one) with `reset` while a built-in one is changed. `more`: `advanced` |
+//! | `options` | `main` (Options), `search` (goes through all), `more` | the few that most people come for (`World::short`). `main`: `opt:<key>` under `head:<part>`, `topic:<name>` and `controls` (open those pages), over a running match first `to-replay` (it goes on from one) and `give-up:<player>`, and in one line `preset` (opens the page that chooses one) with `reset` while a built-in one is changed. `more`: `advanced` |
 //! | `advanced` | `main` (Options), `tabs` (the parts, what is changed last, and what was found while somebody searches; opens a list where there is no room), `search`, `more` | all options of one game: that of the match below (`World::over`), or the one played last. `main`: `game` (opens a list, with all games), `opt:<key>`, under `head:<games>` if those of all games are shown; with what is changed also `undo:<key>` (back to the usual value) and `numbers:<game>` (go there). At the end of the program's own options `keep-beside` and `install` (`World::keeping`) and `first-day` (opens that page; not over a match). `more`: `presets`, `numbers`, `sources`, `news`, `reset` |
 //! | `topic` | `main` (Options), `search` | a few options that belong together (`World::topics`), such as all about building places: `opt:<key>`, under `head:<games>` if they are not of the same games |
 //! | `first-day` | `main` (Options), `act` | everything as on the first day, or as before that. `main`: switches for what goes, `part-settings`, and where there is something `part-presets`, `part-minds`, `part-library`, `part-saves`, `part-replays`; under `head:before` `before:<folder>` (press: bring it back). `act`: `reset`. Both ask first, and the program starts again |
@@ -137,6 +137,7 @@ mod chain;
 pub mod choosing;
 pub mod first;
 pub mod land;
+mod watch;
 mod memory;
 mod menu;
 mod out;

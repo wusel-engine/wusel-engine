@@ -21,9 +21,9 @@ release-not-there = 没有适用于这台设备的版本 { $version }。
 release-failed = 无法下载版本 { $version }：{ $error }
 release-by-hand = 版本 { $version } 即将启动。它不能自动加入：请在其中选择对局，或粘贴地址 { $address }（已复制）。
 release-did-not-start = 版本 { $version } 未能启动或立即退出了。现在又回到你自己的版本。
-replay-other-release = 只有版本 { $version } 能播放这段回放
-replay-still-here = 这场对局还在进行。结束后才能观看回放。
-replay-was-watched = 你看过这场对局的回放，已经知道了一切，所以不能再回去。
+replay-other-release = 只有版本 { $version } 能播放这段录像
+replay-still-here = 这场对局还在进行。结束后才能观看录像。
+replay-was-watched = 你看过这场对局的录像，已经知道了一切，所以不能再回去。
 mp-full = 这局已满。
 mp-kicked = 已被踢出：{ $reason }
 
@@ -38,13 +38,13 @@ lobby-wants-rules = 这局指定了规则，而你的版本规则不同
 
 friends-none = 还没有好友，请在下方添加
 
-## 回放
+## 录像
 
-replay-status = 回放 · { $map } · { $time } / { $length } · { $state }
+replay-status = 录像 · { $map } · { $time } / { $length } · { $state }
 replay-paused = 已暂停
 replay-ended = 已结束
-replay-back = -30 秒
-replay-forward = +30 秒
+replay-back = 后退 30 秒
+replay-forward = 前进 30 秒
 replay-slower = 减速
 replay-faster = 加速
 replay-pause = 暂停
@@ -187,15 +187,29 @@ ui-dark-empty = 只留一人
 # replay viewer: views, playing on; spectators; achievements
 replay-view = 视角
 replay-view-all = 全图
+replay-whole-map = 全图
+replay-bar = 显示控制栏
 replay-play-on = 从此继续
-resume-title = 从这里继续：谁来控制哪个聚落？
-resume-me = 你
+resume-title = 从这里继续：谁来控制哪个定居点？
 resume-ai = 电脑
-resume-open = 在线玩家（用房间码加入）
+resume-open = 持有房间码的人
 resume-idle = 无人
 resume-start = 开始
 resume-host = 在线主持
 resume-cancel = 返回
+again-lost = 已落败
+again-take = 自己来玩
+again-leave = 不玩这个
+again-all = 所有定居点
+again-ready = 准备好了
+again-unready = 还没准备好
+again-now = 现在开始
+again-numbers = { $settlers } 名居民，{ $soldiers } 名士兵
+again-waits = 正在等待 { $names }
+again-by = { $name } 想从这里继续玩
+again-begins = { $seconds } 秒后开始
+again-begins-soon = 所有人到齐后就开始
+again-way-back = 设置中有一个按钮可以返回录像。
 watch-status = 观战 · { $map } · { $time } · { $view }
 watch-ended = 游戏已结束
 achievement-unlocked = 成就：{ $name }
@@ -258,6 +272,9 @@ save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $year }/{ $month }/{ $day }
+# the month in which an account was made, as it stands after "since" (page-name-since of the menu)
+since-months = 1 2 3 4 5 6 7 8 9 10 11 12
+since-month = { $year } 年 { $month } 月
 opt-menu = 主菜单
 opt-menu-desc = 所有游戏共用一个菜单，有多种风格；也可以使用某个游戏的原版菜单，用它自己的文件绘制。
 opt-menu-more = 原版菜单只显示它自己的游戏，除非您邀请其他游戏做客。

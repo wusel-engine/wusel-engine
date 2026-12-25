@@ -7,6 +7,7 @@
 //! game symbols.
 
 mod ahead;
+mod another;
 mod dark;
 mod edges;
 pub mod fingers;

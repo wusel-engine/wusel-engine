@@ -472,17 +472,19 @@ impl Menu {
         Some(self.tw("reset-to", &[("name", &self.t(&format!("preset-{}", wusel_options::BUILTIN[base])))]))
     }
 
-    /// Over a running match, before all options: the way out of it for each player at this screen, and the page of cheats.
+    /// Over a running match, before all options: the ways out of it, back to the replay from which it
+    /// goes on, and giving up for each player at this screen, and the page of cheats.
     /// (On small screens the buttons beside the list lie behind one with another name.)
-    fn giving_up(&self) -> Vec<Entry> {
+    fn ways_out(&self) -> Vec<Entry> {
         let all = &self.world.may_give_up;
         let row = |(player, name): &(u8, String)| {
             let title = if all.len() > 1 { name.clone() } else { self.t("this-match") };
             Entry::new(self.id(&format!("give-up:{player}")), &title, &self.t("ask-give-up-text"), Value::Press(self.t("give-up").into()))
         };
+        let to = |key: &str| Entry::new(self.id(key), &self.t(key), &self.t(&format!("ask-{key}")), Value::Press(self.t("back").into()));
         let cheats = (!self.world.players.is_empty())
             .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
-        all.iter().map(row).chain(cheats).collect()
+        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
@@ -509,7 +511,7 @@ impl Menu {
     }
 
     pub(crate) fn options(&self) -> Page {
-        let entries = if self.finding() { self.found_options() } else { self.giving_up().into_iter().chain(self.short_options()).collect() };
+        let entries = if self.finding() { self.found_options() } else { self.ways_out().into_iter().chain(self.short_options()).collect() };
         let p = self.options_page("options", "options-few", entries, NO_HITS);
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
         p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-everything", Some(Sign::Gear))]))
@@ -578,7 +580,8 @@ impl Menu {
             let tabs = Pick { tabs: true, ..self.pick("category", "options-category", categories.iter().map(name).collect(), at) };
             p = p.with("tabs", Body::Pick(tabs)).opening("category");
         }
-        let mut more = vec![self.small("presets", "presets", None)];
+        let mut more = Vec::new();
+        more.push(self.small("presets", "presets", None));
         if !self.world.numbers.is_empty() {
             more.push(self.small("numbers", "numbers", None));
         }
@@ -622,6 +625,9 @@ impl Menu {
                 let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);
                 let q = Question { text, ..self.question("ask-beside", "", &["no", "beside-yes"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::KeepBeside])));
+            (What::Press, "to-replay") => {
+                let q = self.question("to-replay", "ask-to-replay", &["no", "to-replay"]);
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ToReplay])));
             }
             (What::Press, "reset") if self.changes_built_in() => self.reset_to_built_in(ui),
             (What::Press, "reset") => {

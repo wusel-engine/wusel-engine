@@ -291,8 +291,23 @@ every `Link`.
   and three machines, late ones, slow ones and a host who leaves.
 - `replay::Viewer` is somebody who watches, alone or in a `rooms::Room`; `along.rs` is what they
   see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
-- `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
-  (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- `home/playback.rs` is the bar, one for all games: a page of the kind `land` that
+  `wusel-menu/src/watch.rs` arranges. `home/matching.rs` makes its look from the panels of the game
+  below it, `moments.rs` finds the marks on the line of time in the match's chronicle. A `Table` is
+  told whom each person watches (`watch`), where to look (`look_at`) and which buttons of a controller
+  belong to the bar (`before`).
+- Seen as another player, everything is that player's, also the panels: `Table` keeps a set for each
+  person, `Scene::dress` (`ui/another.rs`) changes those of Settlers IV. The debug view
+  (`debug_view.rs`) looks around the same way. With the whole map the panels of the last one stay.
+  If that player plays another game of a mixed match, `screens.rs` hands the match over to the screen
+  of that game; the other one waits. (Several people at one screen stay with the first game's.)
+- Playing on (`wusel_net::again`, `setup/take.rs`, the engine's `again.rs`): with `Show::from` in the
+  set-up everybody chooses one of the settlements of that moment (`Setup::keeper` says who has it),
+  `Setup::go_on` makes the match, and `HostLobby::start` starts it as any other. The match keeps the
+  room (`again::Room`), so the host can go back to the replay with all who are there then. Whoever
+  watches alone does the same with a set-up of their own, and gets a room only if somebody is still to
+  come. The new recording names the old one (`Header::parent`). Such a match is played by the rules of
+  the replay, and `Session::is_again` says that it counts for nothing, also after saving and loading.
 - A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
   machine, and whoever has watched the one of a match they left cannot go back into it.
 
@@ -519,6 +534,11 @@ distribution:
   version can join. `Online::join_lobby` may return a `release::Other` as its
   error: the menu then shows the way. `Rules::word` is one word for the rules of a
   match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
+- a service with accounts can say how old they are: `Transport::since` for the
+  people of a room, `RoomEntry::people` and `friends::Friend::since` for its lists. The
+  menus write "since December 2026" beside the names; 0 is "not known" and writes
+  nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
+  number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
@@ -561,9 +581,9 @@ new paragraph there.
 
 **Nothing waits for macOS.** A release goes out without it if it is late or does not build;
 the job `macos-later` adds the package and its line in `SHA256SUMS`, and the updater takes the
-newest release that has one until then. On warpzone.gg it is added in the same way as soon as
-`warpzone/Cargo.toml` pins Warpzone 0.3.89 or newer. `macos-check.yml` starts the newest release
-on a Mac if GitHub has one after all.
+newest release that has one until then. The version on warpzone.gg gets it in the same way
+(`add-to-warpzone.sh`). `macos-check.yml` starts the newest release on a Mac if GitHub has one
+after all.
 
 ## Tests
 

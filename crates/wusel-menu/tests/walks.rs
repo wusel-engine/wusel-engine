@@ -2821,6 +2821,24 @@ fn giving_up_asks_first() {
     assert_eq!(d.at("give-up:1"), None);
 }
 
+/// The same where the match goes on from a replay: the way back to that.
+#[test]
+fn going_back_to_the_replay_asks_first() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert_eq!(d.at("to-replay"), None);
+    d.menu.world.to_replay = true;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let went = |d: &Desk| d.asked(|o| *o == Out::ToReplay);
+    d.click("to-replay");
+    d.click("answer:0");
+    assert_eq!(went(&d), 0);
+    d.click("to-replay");
+    d.click("answer:1");
+    assert_eq!(went(&d), 1);
+}
+
 /// Nobody is sent away from a match that has ended: they are asked, look at the numbers and are
 /// asked again, and only their answer ends it.
 #[test]
@@ -2863,6 +2881,15 @@ fn nobody_is_sent_away_after_a_match() {
     let mut d = after(true, false);
     d.click("answer:2");
     assert_eq!(left(&d), [0, 1]);
+    // a match that goes on from a replay: that is one more way
+    for (answer, expected) in [("answer:2", (1, [0, 0])), ("answer:3", (0, [0, 1]))] {
+        let mut d = after(true, false);
+        d.menu.world.to_replay = true;
+        d.menu.ask_after_match(&mut d.ui);
+        d.wait(0.5);
+        d.click(answer);
+        assert_eq!((d.asked(|o| *o == Out::ToReplay), left(&d)), expected);
+    }
     let mut d = after(true, true);
     d.click("answer:1");
     d.wait(0.5);

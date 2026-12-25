@@ -2,7 +2,7 @@
 
 //! How the pages look: one of our looks, or the menu of an original game, made from its files.
 
-use super::{drawn, gather};
+use super::{drawn, gather, matching};
 use crate::{options, settings};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -153,6 +153,8 @@ pub(super) struct Look {
     pub skin: Rc<dyn Skin>,
     /// What it was made for.
     asked: Asked,
+    /// It is that of a match, whatever the menu looks like.
+    fixed: bool,
 }
 
 impl Look {
@@ -162,11 +164,23 @@ impl Look {
 
     pub fn of(which: Which, unit: f32) -> Self {
         let skin = Rc::new(Usual(which.skin(unit), Some(Box::new(move || drawn::all(which, unit)))));
-        Self { which, unit, skin, asked: Asked::now() }
+        Self { which, unit, skin, asked: Asked::now(), fixed: false }
+    }
+
+    /// That of the game below, for what lies over its match, or that of the menu where its pictures
+    /// are missing.
+    pub fn over(game: GameId, unit: f32) -> Self {
+        match matching::skin(game) {
+            Some(skin) => Self { which: Which::now(None), unit, skin, asked: Asked::now(), fixed: true },
+            None => Self::new(unit, None),
+        }
     }
 
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     pub fn next(&mut self, unit: f32, over: Option<GameId>) -> Option<Which> {
+        if self.fixed {
+            return None;
+        }
         let asked = Asked::now();
         let which = if asked == self.asked { self.which } else { asked.which(over) };
         self.asked = asked;

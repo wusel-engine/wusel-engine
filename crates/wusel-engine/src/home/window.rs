@@ -182,7 +182,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -201,7 +201,8 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
     crate::pictures::begin(super::look::host(), &session.running().games());
-    (r.bar, r.play_on) = (None, false);
+    (r.bar, r.behind, r.people) = (None, None, seats.clone());
+    r.waiting.clear();
     r.after = Default::default();
     super::cheating::forget(&mut r.debug);
     if table::wanted(&session, &seats) {
@@ -251,12 +252,17 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
 }
 
 fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
+    begin(r, args.zoom, watched(path, seats)?)
+}
+
+/// A replay that nobody else watches yet.
+pub(super) fn watched(path: &Path, seats: Vec<table::Seat>) -> Result<Begin> {
     let mut v = replay::Viewer::open(path)?;
     v.as_last_time();
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
+    Ok(Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
@@ -300,6 +306,10 @@ fn launch(r: &mut Running, args: &Args, l: &launch::Launch) -> Result<()> {
 /// Which mission a saved match is.
 fn mission_of(h: &Home, saved: &savegame::Loaded) -> Option<Mission> {
     let m = &saved.game;
+    // (one that goes on from a replay cannot be won for the campaign)
+    if saved.desk.again {
+        return None;
+    }
     let all = || h.menu.world.campaigns.iter().flat_map(|c| c.missions.iter().map(move |m| (c, m)));
     let (c, m) = if let Some((campaign, id)) = &saved.desk.mission {
         all().find(|(c, m)| c.id == *campaign && m.id == *id)?

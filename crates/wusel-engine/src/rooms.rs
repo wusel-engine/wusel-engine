@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use wusel_match::ai::Computer;
-use wusel_match::setup::{Problem, Setup, Tribe, Wish};
+use wusel_match::setup::{Machine, Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::{HOST, HostLobby};
@@ -89,6 +89,16 @@ impl Room {
 
     /// How every machine is doing, by its number, and whether the host is
     /// looking for something else to play.
+    /// When the account of a machine's first person was made; 0: not known. What the service says
+    /// here of the host counts more than what the host says of itself.
+    pub fn since(&self, m: &Machine) -> i64 {
+        let known = match self {
+            Room::Guest(g) if m.number == HOST => g.transport.since(Some(g.host)),
+            _ => 0,
+        };
+        if known > 0 { known } else { m.since }
+    }
+
     pub fn stands(&self) -> (Vec<(u32, Stand)>, bool) {
         match self {
             Room::Host { lobby, .. } => (lobby.stands(), lobby.chooses()),
@@ -251,6 +261,14 @@ impl Room {
         self.is_host() || self.setup().and_then(|s| s.show.as_ref()).is_some_and(|s| !s.host_steers)
     }
 
+    /// A match can go on from the replay. (A host of an older release does not know how.)
+    pub fn plays_on(&self) -> bool {
+        match self {
+            Room::Host { .. } => true,
+            Room::Guest(g) => g.host_release.as_ref().is_none_or(|r| r.protocol >= wusel_net::show::PROTOCOL),
+        }
+    }
+
     /// One of the people here wants something. False if they may not.
     pub fn ask(&mut self, local: u8, ask: Ask) -> bool {
         let may = self.may_steer();
@@ -312,6 +330,17 @@ impl Room {
         let person = self.setup()?.person(who.machine, who.local)?;
         Some(person.name.as_str())
     }
+}
+
+/// The match of this room begins, with everybody who has a place in it.
+pub(crate) fn begin(lobby: HostLobby<DynLink>, code: Option<String>, game: Match, texture_set: u8) -> Session {
+    let (name, identity, again) = (lobby.name(), lobby.transport.identity(), lobby.show.is_some());
+    let mut host = lobby.start(game, texture_set);
+    let rules = if again { crate::options::session_rules_again } else { crate::options::session_rules };
+    host.set_options(rules(&host.game));
+    (host.name, host.identity) = (name, identity);
+    host.set_room_code(code);
+    Session::Host(Box::new(host))
 }
 
 /// Open a room for a replay.
@@ -450,15 +479,6 @@ impl Rooms {
         })
     }
 
-    /// Play on from a replay with players who join online: the game starts
-    /// paused until they are in.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) -> Result<()> {
-        self.connect(move || {
-            let (session, ts) = online::provider().host_replay(r)?;
-            Ok(Connected::Started(session, ts))
-        })
-    }
-
     /// Look for a ranked match.
     pub fn seek(&mut self) -> Result<()> {
         if self.connecting.is_some() {
@@ -568,14 +588,7 @@ impl Rooms {
         crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
         let game: Match = map.begin(s)?;
         let texture_set = map.texture_set();
-        let name = lobby.name();
-        let identity = lobby.transport.identity();
-        let mut host = lobby.start(game, texture_set);
-        host.set_options(crate::options::session_rules(&host.game));
-        host.name = name;
-        host.identity = identity;
-        host.set_room_code(code);
-        Ok((Session::Host(Box::new(host)), texture_set as u32))
+        Ok((begin(*lobby, code, game, texture_set), texture_set as u32))
     }
 
     /// The connection in the background, if it has come to an end.
@@ -624,16 +637,7 @@ impl Rooms {
             Room::Host { .. } => self.again(false),
             Room::Guest(g) => {
                 g.run_show(0.0, None);
-                // a campaign mission is played with the original rules
-                let campaign = g.lobby.as_ref().is_some_and(|l| l.campaign);
-                if campaign != g.single_player_rules
-                    && let Some(data) = wusel_formats::install::find()
-                {
-                    match wusel_game::rules::Rules::load(&data, !campaign) {
-                        Ok(r) => g.set_rules(Arc::new(r)),
-                        Err(e) => log::warn!("rules: {e:#}"),
-                    }
-                }
+                online::fit_rules(g);
                 if let Some(show) = &g.show {
                     if show.broken {
                         self.room = None;

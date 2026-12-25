@@ -315,7 +315,12 @@ impl Menu {
             Some(true) => ("victory", "won-text", "play-on"),
             _ => ("defeat", "lost-text", "look-on"),
         };
-        let mut q = self.question(title, text, &[stay, "statistics", if e.mission { "to-campaign" } else { "to-start" }]);
+        let away = if e.mission { "to-campaign" } else { "to-start" };
+        let mut ways = vec![stay, "statistics", away];
+        if self.world.to_replay {
+            ways.insert(2, "to-replay");
+        }
+        let mut q = self.question(title, text, &ways);
         let time = self.played(r);
         let lines = [r.text.as_str(), &time, &e.numbers, &q.text];
         q.text = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");

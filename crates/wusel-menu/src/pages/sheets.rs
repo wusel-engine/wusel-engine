@@ -454,6 +454,7 @@ impl Menu {
         if then == Then::Ended {
             return match answer {
                 1 => self.open(ui, "result"),
+                2 if self.world.to_replay => self.out(Out::ToReplay),
                 n => self.out(Out::Ended { leave: n > 1 }),
             };
         }

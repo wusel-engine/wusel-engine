@@ -23,6 +23,7 @@ pub(crate) mod leave;
 mod installing;
 mod library;
 mod look;
+mod matching;
 pub(crate) mod over;
 mod own;
 mod pictures;
@@ -87,6 +88,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
+    /// Out of the match, back to the replay from which it goes on.
+    ToReplay,
     /// Show the system's window for folders or files.
     Choose(folders::Wanted),
     /// Put the system's pointer there.
@@ -622,10 +625,10 @@ impl Home {
         }
     }
 
-    /// Play on from a replay, with players who join.
-    pub fn host_replay(&mut self, r: crate::replay::Resumed) {
-        let begun = self.rooms.host_replay(r);
-        self.connecting(begun);
+    /// The host of a match has gone back to a replay that is not here yet.
+    pub fn wait_for(&mut self, room: Room) {
+        self.rooms.room = Some(room);
+        self.news(News::Opened);
     }
 
     /// For the videos of Settlers IV, if it is that game that is heard.
@@ -1010,6 +1013,8 @@ impl Home {
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.said(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
+        let since = setup.machines.iter().map(|m| (m.number, crate::dates::month(room.since(m))));
+        w.lobby.since = since.filter(|s| !s.1.is_empty()).collect();
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,

@@ -94,6 +94,9 @@ pub struct World {
     /// Somebody else decides (a launcher, a running network game): the preset
     /// cannot be changed. The text says why.
     pub preset_fixed: Option<String>,
+    /// The settings are open over a match that goes on from a replay, and the people here may go back
+    /// to that.
+    pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
     pub controls: Vec<Control>,
@@ -625,6 +628,8 @@ pub struct Lobby {
     /// How it is with the other machines, by their number in the setup;
     /// whoever is missing is there.
     pub stands: Vec<(u32, Stand)>,
+    /// Since when their first people have an account ([`Friend::since`]), by number, too.
+    pub since: Vec<(u32, String)>,
     /// The host has left the page of the match to look for something else to
     /// play. The room stays open meanwhile.
     pub chooses: bool,
@@ -861,6 +866,8 @@ pub struct Online {
     /// Id and name.
     pub incoming: Vec<(String, String)>,
     pub outgoing: Vec<(String, String)>,
+    /// The month in which the account of somebody who asks was made ([`Friend::since`]), by name.
+    pub since: std::collections::BTreeMap<String, String>,
     pub friend_code: Option<String>,
     pub account: Option<Account>,
     pub ladders: Vec<Ladder>,
@@ -889,12 +896,16 @@ pub struct Room {
     pub cheats: bool,
     /// Only another release can take part.
     pub needs: Option<Needs>,
+    /// Who is there, the host first, and since when each has an account ([`Friend::since`]).
+    pub people: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Friend {
     pub id: String,
     pub name: String,
+    /// The month in which the account was made, as it stands after "since"; empty: not known.
+    pub since: String,
     pub state: Presence,
 }
 

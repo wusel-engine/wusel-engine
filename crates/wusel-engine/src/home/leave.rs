@@ -7,6 +7,7 @@
 use super::{Home, Prepared, window};
 use crate::menu::LaunchIntent;
 use crate::notice::Notice;
+use crate::screens::Waiting;
 use crate::split::{Beside, View};
 use crate::{Running, launch, scene::Scene, table};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -23,6 +24,7 @@ pub struct Old {
     pub scene: Option<Scene>,
     pub views: Vec<View>,
     pub beside: Option<Beside>,
+    pub waiting: Waiting,
 }
 
 /// What comes when the pages are ready.
@@ -52,6 +54,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<launch::GameRe
         t.mute(true);
     }
     r.over = None;
+    old.waiting = std::mem::take(&mut r.waiting);
     r.after = Default::default();
     super::cheating::forget(&mut r.debug);
     wait(r, old, tr!("leaving-match"), To::Back(result, outcome));

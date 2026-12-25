@@ -125,8 +125,6 @@ pub enum Out {
     Screenshot,
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
-    /// Somebody who watched wants to play from here ([`crate::replay::Viewer::resumed`]).
-    PlayOn,
     Leave,
 }
 
@@ -338,11 +336,12 @@ const NOBODY: Seat = Seat { player: None, name: String::new(), device: String::n
 pub struct Play {
     pub session: Session,
     pub seats: Vec<Seat>,
+    game: GameId,
     table: Box<dyn Table>,
     /// Settlers IV, if it is played on its land.
     backdrop: Option<Backdrop>,
     /// And the pictures of its ground.
-    texture_set: u32,
+    pub(crate) texture_set: u32,
     /// Milliseconds since the last tick.
     acc: f32,
     speed: f32,
@@ -359,7 +358,7 @@ pub struct Play {
     listened: Option<u32>,
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
-    title: String,
+    pub(crate) title: String,
     /// The minute, and the number of savegames, for which the table has a name for a new one.
     named: Option<(u64, u32)>,
     /// Campaign and mission, for savegames.
@@ -372,18 +371,18 @@ pub struct Play {
     /// The options it knows, see [`crate::options::version`].
     options: u32,
     /// The bar of somebody who watches a replay or somebody else's match.
-    playback: Option<Playback>,
+    pub(crate) playback: Option<Playback>,
     /// What the table shows: a player instead of the own ones, or those that the people here follow
     /// in a replay, and whether without fog ([`crate::look`]).
     view: (Vec<u8>, bool),
     /// The first person looks at this player instead of their own.
     looked: Option<u8>,
+    /// Whose panels somebody has who watches: this player's, also with the whole map (0: nobody's yet).
+    panels: u8,
     /// What they come back to.
     kept: Option<Kept>,
     /// The match has ended for the people here, and they see the whole land.
     all: bool,
-    /// They want to play on from here.
-    play_on: bool,
     format: wgpu::TextureFormat,
     signals: Signals,
     /// Made when somebody gives the first one.
@@ -430,7 +429,8 @@ impl Play {
         let seats = if seats.is_empty() { local_seats(&session) } else { seats };
         let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
         play.session = session;
-        if let Session::Replay(v) = &play.session {
+        if let Session::Replay(v) = &mut play.session {
+            v.sit(play.seats.iter().map(|s| s.name.clone()).collect());
             // (the seats begin with it, `seen_as`)
             (play.playback, play.view) = (Some(Playback::new(gpu, format)), (vec![v.view(); play.seats.len()], v.open));
         }
@@ -451,7 +451,7 @@ impl Play {
         let (title, replay, autosave) = (title.to_owned(), None, None);
         Ok(Self {
             session: crate::among::placeholder()?,
-            seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
+            seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
             said: session.chat().len(),
             listened: None,
             resyncs: session.resyncs(),
@@ -461,9 +461,9 @@ impl Play {
             playback: None,
             view: (vec![0], false),
             looked: None,
+            panels: 0,
             kept: None,
             all: false,
-            play_on: false,
             format,
             signals: Signals::default(),
             signs: None,
@@ -545,7 +545,7 @@ impl Play {
     fn desk(&mut self) -> Desk {
         let m = self.session.running();
         let people = self.seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))).collect();
-        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone() }
+        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone(), again: self.session.is_again() }
     }
 
     /// Write a savegame. That of a network game can be hosted again by
@@ -645,7 +645,7 @@ impl Play {
 
     pub fn window_event(&mut self, event: &WindowEvent) {
         if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session)
-            && p.window_event(v, event, self.table.is_typing(), &mut self.play_on)
+            && p.window_event(v, event, self.table.is_typing())
         {
             return;
         }
@@ -764,8 +764,8 @@ impl Play {
     /// The bar of who watches: before the frame.
     fn watch(&mut self, dt: f32, size: (u32, u32)) {
         let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) else { return };
-        self.play_on |= p.frame(v, dt, size);
-        self.table.before((0..self.seats.len()).map(|i| p.contexts(i)).collect());
+        p.frame(v, dt, size);
+        self.table.before((0..self.seats.len()).map(|i| p.contexts(v, i)).collect());
         self.tell_mode();
         self.look_along(dt);
     }
@@ -893,10 +893,9 @@ impl Play {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         self.watch(dt, size);
         self.advance(dt * 1000.0);
+        // (somebody else may have paused it, or it has begun by itself)
+        self.tell_mode();
         let (mut left, mut more) = (Vec::new(), false);
-        if std::mem::take(&mut self.play_on) {
-            left.push(Out::PlayOn);
-        }
         for out in self.show(dt, size) {
             match out {
                 Out::Pause(on) => self.pause(on),
@@ -982,7 +981,7 @@ impl Play {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
                 Out::Bar(seat, act) => {
                     if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) {
-                        self.play_on |= p.pad(v, seat, &act);
+                        p.pad(v, seat, &act);
                     }
                 }
                 // (whoever looks at another player plays for nobody)
@@ -1025,7 +1024,16 @@ impl Play {
     /// The table shows whom it is to show, if that is somebody else now.
     pub fn follow_view(&mut self, gpu: &Gpu) {
         let view = match &self.session {
-            Session::Replay(v) => ((0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect(), v.open),
+            Session::Replay(v) => {
+                let mut all: Vec<u8> = (0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect();
+                let mut open = v.open;
+                // (whoever sees the whole map has the panels of whom they looked at last)
+                if let [one] = &mut all[..] {
+                    open |= *one == 0 && self.panels > 0;
+                    if *one > 0 { self.panels = *one } else { *one = self.panels }
+                }
+                (all, open)
+            }
             _ => (vec![self.looked.unwrap_or(0)], self.looked.is_some()),
         };
         if view == self.view {
@@ -1068,6 +1076,18 @@ impl Play {
                 self.table.show_place(x, y);
             }
         }
+    }
+
+    /// The game whose table this is; that of Settlers II is the one of Settlers I, too.
+    pub fn game(&self) -> GameId {
+        self.game
+    }
+
+    /// It has the match of a replay again, and shows it as if somebody chose the view just now.
+    pub(crate) fn look_anew(&mut self) {
+        (self.view, self.panels) = ((Vec::new(), false), 0);
+        (self.mode, self.said, self.resyncs) = (None, self.session.chat().len(), self.session.resyncs());
+        self.jumped();
     }
 
     /// The people here see the whole land, or not any more. `m`: the match, if somebody else runs it.
