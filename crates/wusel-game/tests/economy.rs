@@ -997,7 +997,12 @@ fn ore_carts_come_out_of_the_mine() {
         give(&mut g, 1, gd("PICKAXE"), 1);
         give(&mut g, 1, gd("BREAD"), 8);
         let working = |g: &Game| matches!(g.entities.building(mine).unwrap().role, RoleState::Working);
-        run_until(&mut g, 4000, working).expect("the miner works");
+        // (the houses of the map itself keep doors that are not this people's)
+        let works = (0..4000).any(|_| {
+            g.step(&[]);
+            working(&g)
+        });
+        assert!(works, "the miner works");
         let house = g.entities.get(mine).unwrap().pos;
         let miner = g.entities.building(mine).unwrap().worker;
         let miner = g.entities.settler(miner).unwrap();
