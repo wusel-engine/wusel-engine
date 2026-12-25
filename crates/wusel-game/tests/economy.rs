@@ -952,6 +952,9 @@ fn ore_carts_come_out_of_the_mine() {
     for (tribe, from_the_house) in [(0, true), (1, false)] {
         let Some(mut g) = game("Map/Campaign/viking01.map") else { return };
         g.players[0].tribe = tribe;
+        for id in g.entities.iter().map(|e| e.id).collect::<Vec<_>>() {
+            g.entities.get_mut(id).unwrap().tribe = tribe;
+        }
         let mine = place_mine(&mut g, "COALMINE", 1).unwrap();
         give(&mut g, 1, gd("PICKAXE"), 1);
         give(&mut g, 1, gd("BREAD"), 8);
