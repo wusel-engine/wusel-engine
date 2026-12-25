@@ -685,6 +685,7 @@ page-options-advanced = Advanced
 page-options-picture = Picture
 page-options-sound = Sound
 page-options-controls = Controls
+page-options-match = In a match
 page-options-keys = Keys and buttons
 page-options-preset-help = Vanilla plays as the original did; Vanilla+ and Recommended add improvements. What you change makes a preset of your own.
 page-options-search = Find an option

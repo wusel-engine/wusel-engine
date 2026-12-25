@@ -690,6 +690,7 @@ page-options-advanced = Дополнительно
 page-options-picture = Изображение
 page-options-sound = Звук
 page-options-controls = Управление
+page-options-match = В партии
 page-options-keys = Клавиши и кнопки
 page-options-preset-help = Vanilla играется как оригинал, Vanilla+ и «Рекомендуется» кое-что улучшают. Твои изменения станут собственным профилем.
 page-options-search = Искать везде

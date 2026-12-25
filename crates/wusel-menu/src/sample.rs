@@ -237,7 +237,7 @@ fn options() -> Vec<Opt> {
 }
 
 fn short() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
+    let all: [(&str, &[&str]); 5] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"]), ("match", &["speed"])];
     all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
 }
 

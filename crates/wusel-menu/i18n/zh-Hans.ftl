@@ -680,6 +680,7 @@ page-options-advanced = 高级
 page-options-picture = 画面
 page-options-sound = 声音
 page-options-controls = 操作
+page-options-match = 对局中
 page-options-keys = 按键和按钮
 page-options-preset-help = Vanilla和原版玩法一样，Vanilla+和推荐做了改进。你改动的内容会成为你自己的预设。
 page-options-search = 搜索所有选项

@@ -267,7 +267,14 @@ pub const OPTIONS: &[Opt] = &[
             ("towers", "opt-ranges-towers"),
             ("soldiers", "opt-ranges-soldiers"),
         ]),
-        [0, 0, 1],
+        [0, 0, 0],
+    ),
+    local(
+        "work_area",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[("choosing", "opt-work-area-choosing"), ("off", "sp-off"), ("chosen", "opt-work-area-chosen")]),
+        [0, 0, 0],
     ),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -725,6 +732,7 @@ pub const SHORT: &[(&str, &[&str])] = &[
     ("picture", &["fullscreen", "menu", "hd_graphics"]),
     ("sound", &["music_volume", "fx_volume"]),
     ("controls", &["touch_buttons", "wasd_scroll", "edge_scroll"]),
+    ("match", &["ranges", "work_area"]),
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

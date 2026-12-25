@@ -685,6 +685,7 @@ page-options-advanced = Avancé
 page-options-picture = Image
 page-options-sound = Son
 page-options-controls = Commandes
+page-options-match = En partie
 page-options-keys = Touches et boutons
 page-options-preset-help = Vanilla se joue comme l’original, Vanilla+ et Recommandé l’améliorent. Ce que tu modifies devient ton propre profil.
 page-options-search = Chercher partout
