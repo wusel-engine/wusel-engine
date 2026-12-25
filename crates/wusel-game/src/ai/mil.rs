@@ -848,7 +848,7 @@ impl MilAi {
         if free > 0 && !under.is_empty() {
             let k = SQUAD_MAX_RECRUITS.min(need.max(free) / under.len()).max(1);
             for &i in &under {
-                self.recruit_into(g, player, i, k, &mut pool, 50);
+                self.recruit_into(g, player, i, k, &mut pool, pa.skill_if_sturdy(g).bows as usize);
             }
         }
         self.rebalance(g, player, &goals);
@@ -1019,7 +1019,7 @@ impl MilAi {
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
         // (so many bowmen for a hundred swordsmen)
-        let d = sw - 2 * bw;
+        let d = sw - bw * 100 / i64::from(pa.skill_if_sturdy(g).bows.max(1));
         let (mut swords, bows) = match d {
             0..=6 => (12, 12),
             7..=12 => (4, 12),
@@ -1117,8 +1117,9 @@ impl MilAi {
             .map(|b| b.id)
             .collect();
         let mut want = [0u8; 10];
+        let skill = pa.skill_if_sturdy(g);
         for _ in &barracks {
-            want = [12, 0, 0, 12, 0, 0, 0, 0, 0, 12];
+            want = [12, 0, 0, 12, 0, 0, 0, 0, 0, skill.leaders as u8];
             if pa.level != 1 {
                 if parity {
                     want[1] = 2;
@@ -1128,6 +1129,10 @@ impl MilAi {
                     want[1] = 8;
                     want[2] = 8;
                     want[4] = 2;
+                }
+                if (skill.second, skill.third) != (0, 0) {
+                    let (second, third) = (skill.second as u8, skill.third as u8);
+                    want[1..=5].copy_from_slice(&[second, third, 12, second, third]);
                 }
                 parity = !parity;
                 match tribe {
@@ -1219,7 +1224,8 @@ impl MilAi {
                 let r1 = g.rng.next();
                 if r1 < self.attack.chance {
                     let r2 = g.rng.next();
-                    let partial = r2 < pct(pa.var(var::ATTACK_CHANCE_PARTIAL) as u32);
+                    let raids = pa.skill_if_sturdy(g).raids - 20 + pa.var(var::ATTACK_CHANCE_PARTIAL);
+                    let partial = r2 < pct(raids.clamp(1, 100) as u32);
                     if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
                         if self.send_squads(g, player, pa, limit, self.attack.target, false) {
@@ -1356,8 +1362,8 @@ impl MilAi {
             pa.var(var::ATTACK_THRESHOLD_PARTIAL)
         } else {
             pa.var(var::ATTACK_THRESHOLD_TOTAL)
-        }
-        .max(1);
+        };
+        let threshold = (threshold * pa.skill_if_sturdy(g).caution / 100).max(1);
         let mut goals: Vec<(&Id, &OffGoal)> = self.off.iter().collect();
         goals.sort_by(|a, b| b.1.influence.cmp(&a.1.influence).then(a.0.cmp(b.0)));
         let mut excluded: Vec<u8> = Vec::new();

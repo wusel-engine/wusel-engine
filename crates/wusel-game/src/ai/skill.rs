@@ -4,33 +4,78 @@
 use super::PlayerAi;
 use crate::game::Game;
 
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Skill {
-    /// Time to look for the place of a building, in a hundred of the original's.
-    pub think: i32,
-    /// Pioneers that take land without towers; geologists are only called back with them.
-    pub pioneers: i32,
-    /// Towers begun at the same time while boards or stones are short.
-    pub short_towers: i32,
-    /// Foresters for a hundred woodcutters.
-    pub foresters: i32,
-    /// It tears down towers that stand far inside its land.
-    pub tears_down: bool,
+macro_rules! skill {
+    ($($(#[$doc:meta])* $name:ident: $usual:expr,)*) => {
+        #[derive(Debug, Clone, Copy)]
+        pub(super) struct Skill { $($(#[$doc])* pub $name: i32,)* }
+        /// As the original's.
+        const USUAL: Skill = Skill { $($name: $usual,)* };
+        impl Skill {
+            /// (While trying things out: `WUSEL_TRIAL3="think=40,pace=150"`.)
+            fn set(&mut self, name: &str, value: i32) {
+                match name {
+                    $(stringify!($name) => self.$name = value,)*
+                    _ => panic!("nobody knows {name}"),
+                }
+            }
+        }
+    };
 }
 
-const USUAL: Skill = Skill { think: 100, pioneers: 0, short_towers: 1, foresters: 100, tears_down: false };
+skill! {
+    /// Time to look for the place of a building, in a hundred of the original's.
+    think: 100,
+    /// Pioneers that take land without towers; geologists are only called back with them.
+    pioneers: 0,
+    /// Towers begun at the same time while boards or stones are short.
+    short_towers: 1,
+    /// Foresters for a hundred woodcutters.
+    foresters: 100,
+    /// It tears down towers that stand far inside its land.
+    tears_down: 0,
+    /// How early it wants mines, weapons and gold: percent of the time that has gone by.
+    pace: 100,
+    /// The most weapons and gold it wants to be able to make, above what the original wants.
+    weapons: 200,
+    gold: 75,
+    /// The gold it wants to begin with, at least.
+    first_gold: 0,
+    /// Fish for each mine whose people eat, in the count of what its fishers can make.
+    fish: 42,
+    /// Bowmen for a hundred swordsmen.
+    bows: 50,
+    /// Soldiers of the second and the third level it orders at once; 0, 0: in turn, as the original.
+    second: 0,
+    third: 0,
+    /// Percent of the strength over its enemy that the scripts' variables ask for before it attacks.
+    caution: 100,
+    /// Of a hundred attacks so many go for a single tower, with one squad.
+    raids: 20,
+    /// Carriers without work that are enough: with fewer it builds another house.
+    spare: 30,
+    /// Leaders it orders at once.
+    leaders: 12,
+}
+
 /// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
 /// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
     Skill { think: 250, ..USUAL },
     USUAL,
-    Skill { think: 30, pioneers: 4, short_towers: 2, foresters: 100, tears_down: true },
+    Skill { think: 30, pioneers: 4, short_towers: 2, tears_down: 1, ..USUAL },
 ];
 
 impl PlayerAi {
     /// For what only those do who keep going ([`PlayerAi::sturdy`]).
     pub(super) fn skill(&self) -> Skill {
-        LEVELS[usize::from(self.level.clamp(1, 3)) - 1]
+        static LEVEL: std::sync::OnceLock<[Skill; 3]> = std::sync::OnceLock::new();
+        let of = |level: usize| {
+            let mut s = LEVELS[level];
+            let text = std::env::var(format!("WUSEL_TRIAL{}", level + 1)).unwrap_or_default();
+            text.split(',').filter_map(|x| x.split_once('=')).for_each(|(k, v)| s.set(k.trim(), v.trim().parse().expect("a number")));
+            s
+        };
+        LEVEL.get_or_init(|| [of(0), of(1), of(2)])[usize::from(self.level.clamp(1, 3)) - 1]
     }
 
     pub(super) fn skill_if_sturdy(&self, g: &Game) -> Skill {

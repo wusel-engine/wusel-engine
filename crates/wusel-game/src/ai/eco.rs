@@ -1084,7 +1084,7 @@ impl EcoAi {
     pub(super) fn target(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
         let t = match pa.dial(dial::WAR_TIME) {
             Some(p) => (u64::from(g.tick) * 100 / p as u64).min(u32::MAX.into()) as u32,
-            None => g.tick,
+            None => (u64::from(g.tick) * pa.skill_if_sturdy(g).pace as u64 / 100) as u32,
         };
         let two_two = Self::working(pa, b::SAWMILL) >= 2 && Self::working(pa, b::STONECUTTER) >= 2;
         let (drink_good, drink_b) = drink(tribe);
@@ -1708,7 +1708,7 @@ impl EcoAi {
             self.feed_mines(g, player, pa);
             self.want_buildings(g, player, pa);
             let skill = pa.skill();
-            if skill.tears_down {
+            if skill.tears_down > 0 {
                 self.tear_down(g, player, pa);
             }
             if skill.pioneers > 0 {

@@ -28,8 +28,6 @@ const BREAD_EACH: i32 = 14;
 const MEAT_EACH: i32 = 20;
 /// So much of a food is more than those need who like it best.
 const SPARE_FOOD: u32 = 10;
-/// Fish in the count of what the buildings can make, for every mine whose people eat.
-const FISH_EACH: i32 = 42;
 const MOST_FISH: i32 = 160;
 /// Boards it shall be able to make at least when it is short of them, whatever its tribe builds
 /// with.
@@ -44,9 +42,6 @@ const IDLE: usize = 8;
 const KEEPS: usize = 25;
 /// With fewer than this the next house comes before (almost) everything else.
 const FEW: u32 = 25;
-/// As long as so many carriers have nothing to do, besides those there are weapons for, it wants
-/// no other house: what that takes is worth more elsewhere.
-const SPARE: usize = 30;
 /// Digs in a hundred that bring something at a usual place, as long as nobody has dug.
 const USUALLY_FOUND: i32 = 55;
 /// With fewer than this it is not worth the food.
@@ -169,8 +164,8 @@ impl EcoAi {
         match good_ {
             good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
             good::STONE if short(good::STONE) => v + later(6000, 60),
-            good::SWORD if war => v + later(10_000, 200),
-            good::GOLDBAR if war => v + later(16_000, 75),
+            good::SWORD if war => v + later(10_000, pa.skill().weapons),
+            good::GOLDBAR if war => v.max(pa.skill().first_gold) + later(16_000, pa.skill().gold),
             _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
             _ => v,
         }
@@ -190,10 +185,12 @@ impl EcoAi {
         Self::idle(g, player, pa, IDLE) < IDLE
     }
 
-    /// It could do with another house: soon nobody will be left for the weapons there are.
+    /// It could do with another house: soon nobody will be left for the weapons there are. (What a
+    /// house takes is worth more elsewhere as long as many carriers have nothing to do.)
     pub(super) fn wants_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
         let weapons = (pa.census.stock(good::SWORD) + pa.census.stock(good::BOW)).min(50) as usize;
-        Self::idle(g, player, pa, SPARE + weapons) < SPARE + weapons
+        let enough = weapons + pa.skill_if_sturdy(g).spare as usize;
+        Self::idle(g, player, pa, enough) < enough
     }
 
     /// It has too few people to carry things, or to make soldiers of.
@@ -310,7 +307,7 @@ impl EcoAi {
             // (there long before any bread)
             good::FISH if must_eat => {
                 let mines = has(b::COALMINE) + has(b::IRONMINE) + has(b::GOLDMINE) + has(b::SULFURMINE);
-                (FISH_EACH * (1 + mines)).min(MOST_FISH)
+                (pa.skill().fish * (1 + mines)).min(MOST_FISH)
             }
             _ => 0,
         }
