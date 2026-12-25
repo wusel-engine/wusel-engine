@@ -190,7 +190,9 @@ pub(crate) fn sections(id: Id, all: &[Section], room: &Room) -> Node {
     // between two houses
     let w = (if room.is_fine() { 50.0f32 } else { 62.0 }).max(room.finger);
     let cards = || all.iter().flat_map(|s| s.strands.iter().flatten().map(|c| &c.card).chain(&s.alone)).filter(|c| !c.icon);
-    let least = (cards().map(|c| longest(&c.name)).fold(0.0, f32::max) + 34.0).clamp(140.0, 260.0);
+    // (near a large screen three columns fit: there a very long word may be a little smaller)
+    let most = if room.is_fine() { 230.0 } else { 260.0 };
+    let least = (cards().map(|c| longest(&c.name)).fold(0.0, f32::max) + 34.0).clamp(140.0, most);
     let cell = |c: &Cell| {
         let beside = c.hand.as_ref().map_or_else(|| space().width(Len::Units(w)).height(Len::Units(1.0)), |h| hand(h, w));
         row(vec![card(&c.card, least, high).wide(), beside]).gap(4.0).align(Align::Stretch, Align::Start)
@@ -291,7 +293,9 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     }
     let names = column(names).gap(0.0);
     let fine = room.is_fine();
-    if fine || room.h < 700.0 {
+    if t.name.is_empty() {
+        // (both are on the sheet already)
+    } else if fine || room.h < 700.0 {
         // every line counts: the picture beside the name, not above it
         let look = t.pic.map(|p| whole(p, 120.0).width(Len::Units(120.0)).height(Len::Units(80.0))).or(t.sign.map(|s| sign(s, 56.0)));
         kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));

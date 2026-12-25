@@ -139,5 +139,5 @@ pub mod usual;
 pub mod words;
 pub mod world;
 
-pub use menu::{Insert, KINDS, Menu, Question, behind};
+pub use menu::{BESIDE, Insert, KINDS, Menu, Question, behind};
 pub use out::{Errand, Out};

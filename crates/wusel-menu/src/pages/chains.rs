@@ -6,7 +6,7 @@
 use super::List;
 use crate::{
     chain::{self, Bit, Card, Cell, Hand, Line, Mini, Section, TALE, Tale},
-    menu::{Menu, Over},
+    menu::{BESIDE, Menu, Over},
     out::Out,
     world::{Known, Picture, badge, tag},
 };
@@ -18,7 +18,8 @@ use wusel_match::{
 };
 use wusel_stats::Subject;
 use wusel_ui::{
-    node::{Id, Sign, id},
+    geom::Rect,
+    node::{Id, Len, Sign, id, sign, whole},
     page::*,
     screen::Room,
     ui::{Event, Place, Ui, What},
@@ -33,7 +34,7 @@ pub struct Shown {
 }
 
 /// Without the number that tells several of the same apart.
-fn plain(name: &str) -> &str {
+pub(crate) fn plain(name: &str) -> &str {
     name.split_once('~').map_or(name, |n| n.0)
 }
 
@@ -74,6 +75,8 @@ struct Shop<'a> {
     economy: &'a Economy,
     /// Where the lines of the tale lead.
     led: RefCell<Vec<String>>,
+    /// For the small window in a match: each good says who brings it and who gets it.
+    brief: bool,
 }
 
 impl Shop<'_> {
@@ -288,7 +291,7 @@ impl Shop<'_> {
 
     fn need_lines(&self, n: &Need) -> Vec<Line> {
         let one = |(i, (t, lasts)): (usize, &(Thing, u32))| {
-            let line = self.line_of(t, self.several(t, n.count, i > 0), String::new());
+            let line = self.line_of(t, self.several(t, n.count, i > 0), self.whose(self.economy.makers(t)));
             if *lasts < 2 {
                 return line;
             }
@@ -307,7 +310,7 @@ impl Shop<'_> {
 
     fn work(&self, r: &wusel_chains::Recipe) -> Bit {
         let made = |(i, y): (usize, &wusel_chains::Yield)| {
-            let line = self.line_of(&y.item, self.several(&y.item, y.count, i > 0 && r.choice), String::new());
+            let line = self.line_of(&y.item, self.several(&y.item, y.count, i > 0 && r.choice), self.whose(self.economy.users(&y.item)));
             let chance = if y.chance < 100 { self.n("chain-chance", y.chance) } else { String::new() };
             Line { count: chance.into(), ..line }
         };
@@ -355,6 +358,33 @@ impl Shop<'_> {
         let of = |c: &&wusel_chains::Chain| c.strands.iter().flatten().any(|s| self.economy.houses[s.house].name == h.name);
         let topics: Vec<String> = self.economy.chains.iter().filter(of).map(|c| self.topic(c.topic)).collect();
         Tale { pic: self.house_picture(h), sign: None, name: self.house_name(h).into(), note: topics.join(" · ").into(), bits }
+    }
+
+    /// For the small window in a match ([`Menu::house_sheet`]).
+    fn brief_tale(&self, h: &House) -> Tale {
+        let mut bits: Vec<Bit> = h.recipes.iter().map(|r| self.work(r)).collect();
+        if bits.is_empty() {
+            let about = self.known.names.get(&format!("about:building:{}", h.name));
+            bits.extend(about.map(|t| Bit::Text(t.as_str().into())));
+            bits.extend(self.facts(h).into_iter().map(|f| Bit::Text(f.into())));
+        }
+        Tale { pic: self.house_picture(h), name: self.house_name(h).into(), bits, ..Tale::default() }
+    }
+
+    /// The names of these houses, at most three of them; none if it is not a small window.
+    fn whose<'h>(&self, houses: impl Iterator<Item = &'h House>) -> String {
+        let mut names: Vec<String> = Vec::new();
+        for h in houses.filter(|_| self.brief) {
+            let name = self.house_name(h);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if names.len() > 3 {
+            names.truncate(2);
+            names.push("…".into());
+        }
+        names.join(", ")
     }
 
     fn facts(&self, h: &House) -> Vec<String> {
@@ -491,6 +521,42 @@ impl Menu {
         }
     }
 
+    /// Beside `at`, a building's window in the match (in pixels): what this house needs and makes, and
+    /// one button to all chains. Those at once where there is nothing to say about it.
+    pub fn open_house(&mut self, ui: &mut Ui, house: &str, at: Rect) {
+        let of = format!("house:{house}");
+        if self.house_sheet(&of).is_none() {
+            let tribe = self.world.chains.tribes.first().copied();
+            return self.open_chains(ui, tribe, Some(house));
+        }
+        self.open(ui, BESIDE);
+        self.over(ui, None, Place::Beside(at), Over::House(of));
+    }
+
+    /// Only what somebody in the middle of a match asks: who brings what, what is made of it, how
+    /// long that takes and who gets it.
+    pub(crate) fn house_sheet(&self, subject: &str) -> Option<Page> {
+        let shop = Shop { brief: true, ..self.own_shop()? };
+        let mut t = match (subject.strip_prefix("house:"), thing_of(subject)) {
+            (Some(h), _) => shop.brief_tale(shop.economy.house(h)?),
+            (_, Some(t)) => shop.thing_tale(&t),
+            _ => return None,
+        };
+        let name = std::mem::take(&mut t.name);
+        let mut p = Page::new("house", "house", &name);
+        let look = (t.pic.take(), t.sign.take());
+        if look != (None, None) {
+            let node = move |_: &Room| match look {
+                (Some(p), _) => whole(p, 100.0).width(Len::Units(100.0)).height(Len::Units(72.0)),
+                (None, s) => sign(s.unwrap_or(Sign::House), 56.0),
+            };
+            p = p.with("head", Body::Own(Rc::new(node)));
+        }
+        let all = Items::new("house-act", vec![self.small("all-chains", "all-chains", None)]);
+        let first = t.first().unwrap_or_else(|| id("all-chains"));
+        Some(p.with("story", Body::Own(Rc::new(move |room: &Room| chain::tale(&t, room)))).with("act", Body::Items(all)).first(first))
+    }
+
     /// The house of the player's own tribe that is called this: what it is here.
     pub(crate) fn house_called(&self, name: &str) -> Option<String> {
         let shop = self.own_shop()?;
@@ -503,7 +569,7 @@ impl Menu {
     fn own_shop(&self) -> Option<Shop<'_>> {
         let tribe = self.world.chains.tribes.first().copied()?;
         let known = self.economy_of(tribe)?;
-        Some(Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default() })
+        Some(Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default(), brief: false })
     }
 
     /// The houses and goods of the player's own tribe that these words are about: what they are here,
@@ -541,7 +607,7 @@ impl Menu {
             None => p = p.with("story", self.empty("chains-coming", "chains-coming-text")),
             Some((_, None)) => p = p.with("story", self.empty("chains-none", "chains-none-text")),
             Some((known, Some(economy))) => {
-                let shop = Shop { menu: self, tribe, known, economy, led: RefCell::default() };
+                let shop = Shop { menu: self, tribe, known, economy, led: RefCell::default(), brief: false };
                 let text = shown.list.text.trim();
                 let all = if text.is_empty() { shop.sections() } else { shop.found(text) };
                 if all.is_empty() {
@@ -580,7 +646,7 @@ impl Menu {
     fn first_line(&self) -> Option<Id> {
         let tribe = self.chain_tribe()?;
         let known = self.economy_of(tribe)?;
-        let shop = Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default() };
+        let shop = Shop { menu: self, tribe, known, economy: known.economy.as_deref()?, led: RefCell::default(), brief: false };
         shop.tale("").first()
     }
 

@@ -9,7 +9,34 @@ use wusel_game::ids::building;
 use wusel_input::lookup::Asked;
 
 /// Where the "?" stands: at the panel, below the two buttons left of the small map.
-pub(super) const PLACE: [f32; 4] = [9.0, 84.0, 24.0, 24.0];
+pub(super) const PLACE: [f32; 4] = [7.0, 84.0, 27.0, 27.0];
+
+/// The round piece of metal behind a "?", like those the panels of the game have, with its shadow.
+/// `on`: the pointer is on it.
+pub(super) fn round(side: u32, on: bool) -> Vec<u8> {
+    let half = side as f32 / 2.0;
+    let r = half - 1.5;
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for n in 0..side * side {
+        let (x, y) = ((n % side) as f32 + 0.5 - half, (n / side) as f32 + 0.5 - half);
+        let far = |x: f32, y: f32| (x * x + y * y).sqrt();
+        // a pixel at an edge belongs to both sides
+        let inside = |r: f32, d: f32| (r - d + 0.5).clamp(0.0, 1.0);
+        let d = far(x + 0.75, y + 0.75);
+        // the light comes from above on the left; the rim is round, what it holds is hollow
+        let light = -(x + y) / (r * 1.42);
+        let rim = 150.0 + 85.0 * light;
+        let hollow = 62.0 - 24.0 * light + if on { 34.0 } else { 0.0 };
+        let within = inside(r - 3.0, d);
+        let grey = hollow * within + rim * (1.0 - within);
+        let [red, green, blue] = [grey, grey * 0.99, grey * 1.03].map(|v| v.clamp(0.0, 255.0));
+        let (body, shadow) = (inside(r, d), inside(r, far(x - 0.75, y - 0.75)) * 0.75);
+        let seen = body + shadow * (1.0 - body);
+        let over = |v: f32| if seen > 0.0 { (v * body / seen) as u8 } else { 0 };
+        out.extend([over(red), over(green), over(blue), (seen * 255.0) as u8]);
+    }
+    out
+}
 
 impl Ui {
     /// The button, if the options have one.
@@ -31,6 +58,14 @@ impl Ui {
         // (a label is about 20 high and hangs below the pointer)
         let at = (right + 6.0, (py + 48.0).min(corner.1).max(0.0));
         if at.0 + w <= self.screen.0 as f32 { at } else { corner }
+    }
+
+    /// Where the panel of the chosen building is; nothing there: it is not open.
+    pub fn of_house(&self) -> [f32; 4] {
+        let ours = |e: &&Extra| matches!(e.local, Some(Local::Chains(Some(_))));
+        let Some([bx, by, ..]) = self.extras.iter().find(ours).map(|e| e.rect) else { return [0.0; 4] };
+        let all = self.open.iter().filter_map(|d| self.container(d.container)).map(|c| [c.x, c.y, c.width, c.height].map(f32::from));
+        all.filter(|[x, y, w, h]| bx >= *x && bx < x + w && by >= *y && by < y + h).last().unwrap_or_default()
     }
 
     /// What our own buttons are called that are no more than a sign.

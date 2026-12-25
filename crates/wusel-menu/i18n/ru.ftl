@@ -894,6 +894,7 @@ page-ask-reset-all = Вернуть все значения этой игры, �
 
 page-chains = Производство
 page-chains-help = Что делает каждое здание, что ему для этого нужно и где его место.
+page-all-chains = Все цепочки
 page-chains-tribe-help = У каждого народа свои здания и свои цепочки.
 page-chains-coming = Минутку …
 page-chains-coming-text = Читаем здания этого народа.

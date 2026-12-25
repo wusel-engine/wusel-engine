@@ -885,6 +885,7 @@ page-ask-reset-all = Alle Werte dieses Spiels wie im Original?
 
 page-chains = Warenketten
 page-chains-help = Was jedes Gebäude herstellt, was es dafür braucht und wohin es gehört.
+page-all-chains = Alle Warenketten
 page-chains-tribe-help = Jedes Volk hat eigene Gebäude und eigene Warenketten.
 page-chains-coming = Einen Moment …
 page-chains-coming-text = Die Gebäude dieses Volkes werden gelesen.

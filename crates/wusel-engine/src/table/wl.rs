@@ -136,7 +136,7 @@ impl Screen {
                 Out::Load(path)
             }
             wl::Out::Settings => Out::Settings,
-            wl::Out::Chains { player, house, area } => Out::Chains { player, house, area },
+            wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
             wl::Out::Help(asked) => Out::Help(asked),
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,

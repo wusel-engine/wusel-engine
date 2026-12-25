@@ -877,6 +877,7 @@ page-ask-reset-all = 把这款游戏的所有数值恢复为原版？
 
 page-chains = 生产链
 page-chains-help = 每座建筑生产什么、需要什么，以及它在哪一环。
+page-all-chains = 所有生产链
 page-chains-tribe-help = 每个民族都有自己的建筑和生产链。
 page-chains-coming = 请稍候 …
 page-chains-coming-text = 正在读取这个民族的建筑。

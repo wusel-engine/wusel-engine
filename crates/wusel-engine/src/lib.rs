@@ -2299,9 +2299,9 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
-        table::Out::Chains { player, house, area } => {
+        table::Out::Chains { player, house, area, beside } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
-            let goal = home::over::chains(t.session.running(), player, house, part);
+            let goal = home::over::chains(t.session.running(), player, house, part, beside);
             return home::over::open(r, goal);
         }
         table::Out::Help(asked) => {
@@ -2379,9 +2379,9 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
-        table::Out::Chains { player, house, area } => {
+        table::Out::Chains { player, house, area, beside } => {
             let part = home::over::share(area, (r.config.width, r.config.height));
-            let goal = home::over::chains(sc.session.running(), player, house, part);
+            let goal = home::over::chains(sc.session.running(), player, house, part, beside);
             if !home::over::ask(r, goal) {
                 return;
             }
@@ -3368,7 +3368,8 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
         ui::UiEvent::Chains(house) => {
             let Some(sc) = r.scene.as_ref() else { return false };
             let house = house.and_then(ui::rule_name);
-            let goal = home::over::chains(sc.session.running(), sc.player, house, r.part);
+            let beside = sc.ui.of_house().map(|v| v * r.scale);
+            let goal = home::over::chains(sc.session.running(), sc.player, house, r.part, beside);
             home::over::open(r, goal);
         }
         ui::UiEvent::Help => {

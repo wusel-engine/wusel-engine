@@ -73,6 +73,9 @@ pub const KINDS: [&str; 35] = [
     "welcome", "loading", "result", "minds", "mind", "help",
 ];
 
+/// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
+pub const BESIDE: &str = "beside";
+
 /// A page whose content comes from outside, such as the editor for computer
 /// players: it stands among the others (`Menu::insert`), with the same way
 /// back, the same sheets and the same skins.
@@ -132,6 +135,8 @@ pub(crate) enum Over {
     /// All places at once.
     Everybody,
     Behind(String),
+    /// What a house needs and makes, or all about a good (`house:MILL`), beside its window in a match.
+    House(String),
     Ask(Question, Then),
 }
 
@@ -437,6 +442,7 @@ impl Menu {
             "presets" => self.presets(),
             "numbers" => self.numbers(),
             "chains" => self.chains(),
+            BESIDE => Page::new(BESIDE, BESIDE, ""),
             "help" => self.help_page(),
             "controls" => self.controls(),
             "files" => self.files(),
@@ -489,6 +495,7 @@ impl Menu {
             Over::Seat(_) => id("seat"),
             Over::Everybody => id("everybody"),
             Over::Behind(_) => id("behind"),
+            Over::House(_) => id("house"),
             Over::Ask(..) => id("message"),
         };
         let sheet = Sheet { id: name, seat, over };
@@ -509,6 +516,7 @@ impl Menu {
             Over::Seat(place) => self.place_sheet(*place)?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
+            Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
@@ -594,6 +602,18 @@ impl Menu {
                     self.close(ui, sheet);
                     self.answered(ui, q, then, a);
                     self.refresh(ui);
+                }
+            }
+            // (nothing is below it but the match)
+            Over::House(_) if closes => self.back(ui),
+            Over::House(of) => {
+                if let (What::Press, Some(to)) = (&e.what, name.strip_prefix("go:")) {
+                    *of = crate::pages::chains::plain(to).into();
+                    self.refresh(ui);
+                } else if e.what == What::Press && name == "all-chains" {
+                    let of = of.clone();
+                    self.back(ui);
+                    self.to_chains(ui, &of);
                 }
             }
             _ if closes => self.close(ui, sheet),

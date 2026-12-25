@@ -1003,7 +1003,10 @@ impl Table {
             Action::Chains(house) => {
                 let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];
-                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area });
+                // (the page of a building lies in the lower part of the panel)
+                let (wide, high) = (place.ui.panel_width() as f32, place.area.h as f32);
+                let beside = [place.area.x as f32, place.area.y as f32 + high * 0.25, wide, high * 0.75];
+                self.out.push(Out::Chains { player: me.unwrap_or(0), house: house.map(|b| b.kind.name().to_owned()), area, beside });
             }
             Action::Help => {
                 let asked = self.asked(state, i);

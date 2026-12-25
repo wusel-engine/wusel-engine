@@ -594,7 +594,10 @@ impl Place {
                 let player = self.seat.player.unwrap_or(0);
                 let house = house.map(|b| a.state.data.buildings[b.index()].object.name.clone());
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
-                self.out.push(Out::Chains { player, house, area });
+                let top = self.windows.iter().rfind(|w| !w.topic.is_menu()).map(|w| w.id);
+                let at = self.seen.iter().find(|s| Some(s.id) == top).map(|s| s.rect).unwrap_or_default();
+                let beside = [self.area.x as f32 + at.x * self.k, self.area.y as f32 + at.y * self.k, at.w * self.k, at.h * self.k];
+                self.out.push(Out::Chains { player, house, area, beside });
             }
             Act::Help => {
                 let asked = crate::told::asked(self, a);

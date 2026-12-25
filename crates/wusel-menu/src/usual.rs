@@ -37,6 +37,12 @@ impl Skin for Usual {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        // (beside a window of the match every look has only its sheet and its buttons)
+        match &*page.kind {
+            crate::menu::BESIDE => return Some(space()),
+            "house" => return Some(house(page, room)),
+            _ => {}
+        }
         // (with the largest letters a long help leaves so little that no look has room for its own frame)
         let bare = page.told.is_some() && room.h < 400.0;
         if !bare && let Some(n) = self.0.arrange(page, room) {
@@ -53,7 +59,7 @@ impl Skin for Usual {
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
-        if ["land", "choosing"].contains(&&*page.kind) {
+        if ["land", "choosing", crate::menu::BESIDE].contains(&&*page.kind) {
             return Backdrop::Clear;
         }
         self.0.backdrop(page)
@@ -954,6 +960,20 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
         out.push(skin::part(&h.body, room));
     }
     out
+}
+
+/// What a house needs and makes: small, beside its window in a match.
+fn house(page: &Page, room: &Room) -> Node {
+    let part = |slot: &str| page.part(slot).map(|b| skin::part(b, room));
+    let close = icon_button(BACK, Sign::Cross, page.back.as_deref().unwrap_or_default()).key(Action::Back);
+    let name = head(&page.title).lines(2).wide();
+    let mut kids = vec![row(part("head").into_iter().chain([name, close]).collect()).gap(14.0)];
+    // (what does not fit is moved, the way on is always there)
+    kids.extend(part("story").map(|n| n.height(Len::Fit).most(0.0, (room.h - 330.0).max(160.0))));
+    if let Some(Body::Items(l)) = page.part("act") {
+        kids.push(turning(l.items.iter().map(|i| button(i, true).wide()).collect()).gap(14.0));
+    }
+    column(kids).gap(12.0).width(Len::Units((room.w - 60.0).min(700.0)))
 }
 
 fn sheet(page: &Page, room: &Room) -> Node {

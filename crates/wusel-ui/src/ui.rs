@@ -59,6 +59,8 @@ pub enum Place {
     Bottom,
     /// Next to this, like an open list.
     At(Id),
+    /// Next to something the application draws there (`Backdrop::Clear`), in pixels of the window.
+    Beside(Rect),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1215,6 +1217,15 @@ impl Ui {
                 let above = r.y - gap - h >= area.y;
                 let y = if below || !above { r.bottom() + gap } else { r.y - gap - h };
                 Rect::new(r.x.min(area.right() - w).max(area.x), y.min(area.bottom() - h).max(area.y), w, h)
+            }
+            Place::Beside(r) => {
+                let gap = self.m.px(12.0);
+                let x = match (r.right() + gap, r.x - gap - w) {
+                    (right, _) if right + w <= area.right() => right,
+                    (_, left) if left >= area.x => left,
+                    _ => (area.right() - w).max(area.x),
+                };
+                Rect::new(x, r.y.min(area.bottom() - h).max(area.y), w, h)
             }
         }
     }
@@ -3404,7 +3415,8 @@ impl Ui {
                     state = State::default();
                 }
             }
-            if sheet && self.layers[l].owner.is_none() {
+            let beside = matches!(self.layers[l].sheet, Some(Place::Beside(_)));
+            if sheet && !beside && self.layers[l].owner.is_none() {
                 let dim = faded(self.th.dim, state.alpha);
                 self.out.fill(screen, 0.0, dim);
             }

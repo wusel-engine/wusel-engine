@@ -170,15 +170,15 @@ impl Snap {
 /// The way to the chains in a building's panel, near the arrow to the next one: above it where
 /// the switch to stop the work is missing, else below it, left of what the original has there.
 pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
-    const SIZE: (i32, i32) = (24, 22);
+    const SIZE: (i32, i32) = (28, 28);
     let free = |x: i32, y: i32| {
         c.controls.iter().all(|k| {
             let (kx, ky) = (i32::from(k.x), i32::from(k.y));
             kx > x + SIZE.0 || kx + i32::from(k.width) < x || ky > y + SIZE.1 || ky + i32::from(k.height) < y
         })
     };
-    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 2 - SIZE.0, i32::from(next.y));
-    let (above, below) = (top - SIZE.1 - 3, top + i32::from(next.height) + 6);
+    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 1 - SIZE.0, i32::from(next.y));
+    let (above, below) = (top - SIZE.1 - 1, top + i32::from(next.height) + 3);
     let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
     [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
 }

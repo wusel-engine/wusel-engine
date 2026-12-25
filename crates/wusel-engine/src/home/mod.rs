@@ -525,10 +525,13 @@ impl Home {
                 }
                 self.menu.open_help(&mut self.ui);
             }
-            over::Goal::Chains { all, house, .. } => {
+            over::Goal::Chains { all, house, beside: [x, y, w, h], .. } => {
                 let tribe = all.tribes.first().copied();
                 self.menu.world.chains = *all;
-                self.menu.open_chains(&mut self.ui, tribe, house.as_deref());
+                match house.as_deref().filter(|_| w > 0.0) {
+                    Some(house) => self.menu.open_house(&mut self.ui, house, Rect::new(x, y, w, h)),
+                    None => self.menu.open_chains(&mut self.ui, tribe, house.as_deref()),
+                }
             }
         }
     }
@@ -804,7 +807,7 @@ impl Home {
     fn fit(&mut self) {
         let s = wusel_menu::first::screen(self.menu.page(), screen(self.size));
         // (as long as it is open it keeps its size)
-        let much = ["chains", "help"].contains(&self.menu.page());
+        let much = ["chains", "help", BESIDE].contains(&self.menu.page());
         self.near = much.then(|| self.near.unwrap_or_else(wusel_input::devices::is_near));
         self.ui.set_screen(if self.near == Some(true) { s.nearby() } else { s });
     }
@@ -1147,7 +1150,11 @@ impl Home {
         if !own && behind {
             let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
             // (whoever reads does not need the match behind it)
-            let dark = if self.under.part { 255 } else { 120 };
+            let dark = match self.menu.page() {
+                BESIDE => 0,
+                _ if self.under.part => 255,
+                _ => 120,
+            };
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
         }
         if own {

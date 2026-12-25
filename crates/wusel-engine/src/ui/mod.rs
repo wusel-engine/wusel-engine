@@ -377,6 +377,8 @@ pub struct Ui {
     ai_names: Vec<String>,
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
+    /// What is behind a "?", and the same with the pointer on it.
+    round: [Option<SpriteRef>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
@@ -580,6 +582,7 @@ impl Ui {
             history: Default::default(),
             ai_names: load_ai_names(),
             extras: Vec::new(),
+            round: [None; 2],
             trade_pick: None,
             trade_refused: None,
             shaman_cast: None,
@@ -1562,6 +1565,12 @@ impl Ui {
                         batch.push_rect(&white, side, color);
                     }
                 }
+            } else if matches!(e.local, Some(Local::Help | Local::Chains(Some(_)))) {
+                let on = usize::from(e.contains(px, py));
+                // (drawn in twice the size: the interface may be shown larger)
+                const SIDE: u32 = 56;
+                let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &told::round(SIDE, on == 1), [0.0; 2]));
+                batch.push_rect(&round, e.rect, [255; 4]);
             } else if e.clickable() || e.on {
                 let hover = e.clickable() && e.contains(px, py);
                 let c = if e.on {

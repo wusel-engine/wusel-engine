@@ -200,7 +200,7 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
-            s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s3::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
             s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,

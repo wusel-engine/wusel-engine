@@ -242,7 +242,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
-            s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s2::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
             s2::Out::Help(asked) => Out::Help(asked),
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,

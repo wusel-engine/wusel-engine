@@ -886,6 +886,7 @@ page-ask-reset-all = ¿Dejar todos los valores de este juego como en el original
 
 page-chains = Cadenas de producción
 page-chains-help = Qué fabrica cada edificio, qué necesita para ello y cuál es su sitio.
+page-all-chains = Todas las cadenas
 page-chains-tribe-help = Cada pueblo tiene sus propios edificios y sus propias cadenas.
 page-chains-coming = Un momento …
 page-chains-coming-text = Se están leyendo los edificios de este pueblo.

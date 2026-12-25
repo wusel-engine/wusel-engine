@@ -23,8 +23,9 @@ use wusel_menu::world::Chains;
 pub enum Goal {
     Settings,
     /// What the tribes of the match make of what, and the house they asked about. `part`: of a
-    /// split screen, theirs who asked.
-    Chains { all: Box<Chains>, house: Option<String>, part: Share },
+    /// split screen, theirs who asked. `beside`: where in the window (in pixels) the panel is that
+    /// tells of this house; then only a small window beside it does.
+    Chains { all: Box<Chains>, house: Option<String>, part: Share, beside: [f32; 4] },
     Help(Box<Help>),
 }
 
@@ -172,8 +173,8 @@ pub(super) fn first_game(s: &Session) -> Option<GameId> {
 
 /// The chains of goods, for this player (counted from 1) and from this house, in this part of
 /// the window.
-pub(crate) fn chains(m: &Match, player: u8, house: Option<String>, part: Share) -> Goal {
-    Goal::Chains { all: super::chains::of_match(m, player).into(), house, part }
+pub(crate) fn chains(m: &Match, player: u8, house: Option<String>, part: Share, beside: [f32; 4]) -> Goal {
+    Goal::Chains { all: super::chains::of_match(m, player).into(), house, part, beside }
 }
 
 /// All help for whoever asked, in this part of the window.
@@ -247,9 +248,12 @@ pub(crate) fn look(r: &mut Running) {
         _ => return,
     };
     o.coming = None;
-    let goal = o.goal.take().unwrap_or(Goal::Settings);
+    let mut goal = o.goal.take().unwrap_or(Goal::Settings);
     unsay(r);
-    let [.., w, h] = theirs(r);
+    let [left, top, w, h] = theirs(r);
+    if let Goal::Chains { beside, .. } = &mut goal {
+        (beside[0], beside[1]) = (beside[0] - left as f32, beside[1] - top as f32);
+    }
     let size = (w, h);
     let givers = may_give_up(r);
     match Home::with(&r.gpu, r.format, size, false, ready) {

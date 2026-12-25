@@ -886,6 +886,7 @@ page-ask-reset-all = Remettre toutes les valeurs de ce jeu comme dans l’origin
 
 page-chains = Chaînes de production
 page-chains-help = Ce que fabrique chaque bâtiment, ce qu’il lui faut et sa place dans la chaîne.
+page-all-chains = Toutes les chaînes
 page-chains-tribe-help = Chaque peuple a ses propres bâtiments et ses propres chaînes.
 page-chains-coming = Un instant …
 page-chains-coming-text = Lecture des bâtiments de ce peuple.

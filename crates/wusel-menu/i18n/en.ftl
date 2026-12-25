@@ -886,6 +886,7 @@ page-ask-reset-all = All numbers of this game as in the original?
 
 page-chains = Production chains
 page-chains-help = What every building makes, what it needs for that, and where it belongs.
+page-all-chains = All chains
 page-chains-tribe-help = Every tribe has its own buildings and its own chains.
 page-chains-coming = One moment …
 page-chains-coming-text = The buildings of this tribe are being read.

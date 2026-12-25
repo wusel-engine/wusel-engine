@@ -3,7 +3,7 @@
 //! What is chosen on each page, and the pieces several pages use.
 
 mod campaigns;
-mod chains;
+pub(crate) mod chains;
 mod editor;
 mod everybody;
 mod files;

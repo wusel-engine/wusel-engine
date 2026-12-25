@@ -27,7 +27,7 @@
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages or in a frame on this one |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
-//! | `chains <file> [house] [n/of]` | the same with the chains of goods, at this house; in the nth part of a split screen for so many |
+//! | `chains <file> [house] [beside] [n/of]` | the same with the chains of goods, at this house (or only this house in the small window beside a panel); in the nth part of a split screen for so many |
 //! | `help <file> [n/of]` | the same with the page of all help, about what is on the screen now |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
@@ -445,9 +445,12 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let part = part.and_then(|(n, of)| crate::split::rects(of, size.0, size.1).get(n.wrapping_sub(1)).copied());
                 let part = part.unwrap_or([0, 0, size.0, size.1]);
                 let asked = h.is_done() || h.below.is_none();
+                // (as if they asked at a panel on the left)
+                let high = size.1 as f32;
+                let beside = if house.contains(&"beside") { [0.0, high * 0.25, high * 0.195, high * 0.5] } else { [0.0; 4] };
                 if what == "chains" && asked {
                     let all = super::chains::of_match(on.session().running(), 1);
-                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(on.session()));
+                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE, beside }, super::over::first_game(on.session()));
                 } else if what == "help" && asked {
                     let help = on.help(&gpu, format, size)?;
                     h.menu.world.options = super::gather::options();
@@ -463,7 +466,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.menu.world.options = super::gather::options();
                     h.over_match(Goal::Settings, super::over::first_game(on.session()));
                 }
+                // (in a match it is prepared in this look; here it changes to it)
                 frames(&mut h, (part[2], part[3]), &mut begun, |_| true)?;
+                frames(&mut h, (part[2], part[3]), &mut begun, |h| !h.is_drawing())?;
                 h.take_fresh(&gpu, PATIENCE);
                 if let On::Table(t) = on {
                     t.finish(&gpu);

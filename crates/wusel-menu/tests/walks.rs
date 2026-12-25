@@ -2051,6 +2051,45 @@ fn from_a_house_in_a_match() {
     assert!(d.reads("Melter"));
 }
 
+/// The same in a small window beside the building's own: only this house, and one way to all.
+#[test]
+fn beside_a_house_in_a_match() {
+    for screen in [HD, HD.nearby(), Screen::new(1280.0, 720.0)] {
+        let mut d = Desk::new("paper", "en", screen, sample::full());
+        let tribe = Tribe { game: GameId::S3, number: 0 };
+        let economy = wusel_chains::usual(&wusel_match::Rulebook::default(), tribe);
+        d.menu.world.chains.learn(wusel_menu::world::Known { tribe, economy: economy.map(Into::into), names: Default::default() });
+        d.menu.world.chains.tribes = vec![tribe];
+        let before = d.menu.page().to_string();
+        let panel = wusel_ui::geom::Rect::new(0.0, 200.0, 210.0, 400.0);
+        let open = |d: &mut Desk| {
+            d.menu.open_house(&mut d.ui, "MILL", panel);
+            d.wait(0.5);
+            assert!(d.ui.is_open("house"));
+        };
+        open(&mut d);
+        // the corn and who brings it, the flour and who gets it
+        for word in ["Mill", "arm", "Flour", "Baker"] {
+            assert!(d.texts().iter().any(|t| t.contains(word)), "{word}: {:?}", d.texts());
+        }
+        assert!(d.at("search").is_none() && d.at("house:SAWMILL").is_none(), "nothing else");
+        let (x, _) = d.at("go:thing:good:FLOUR").expect("what it makes");
+        assert!(x > panel.x + panel.w, "beside the panel, not over it: {x}");
+        // a good leads on in the same window
+        d.click("go:thing:good:FLOUR");
+        assert!(d.reads("Made by") && d.ui.is_open("house"));
+        d.click_at((screen.w - 5.0, screen.h - 5.0), 0.0);
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), before, "a click beside it closes it");
+        open(&mut d);
+        d.click("all-chains");
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "chains");
+        assert!(!d.ui.is_open("house"));
+        assert_eq!(d.ui.focused(0).unwrap().id, "house:MILL".into());
+    }
+}
+
 // ---- all help over a match ----
 
 /// As the client opens it: with what the match knows of its tribes.

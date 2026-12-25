@@ -898,6 +898,14 @@ impl Table {
         asked
     }
 
+    /// Where the window in front of theirs lies, in pixels of the whole window.
+    fn front(&self, state: &State, i: usize) -> [f32; 4] {
+        let place = &self.places[i];
+        let at = told::front(&place.ui, &self.shared.answers(state, place.viewpoint(&self.shared)));
+        let k = place.ui.scale() as f32;
+        [place.area.x as f32 + at.x as f32 * k, place.area.y as f32 + at.y as f32 * k, at.w as f32 * k, at.h as f32 * k]
+    }
+
     fn act(&mut self, state: &State, i: usize, action: Action) {
         if action.is_command() {
             return self.order(state, i, action);
@@ -924,7 +932,8 @@ impl Table {
             Action::Chains(house) => {
                 let (player, area) = (place.seat.player.unwrap_or(0), place.area);
                 let area = [area.x, area.y, area.w, area.h];
-                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area });
+                let beside = self.front(state, i);
+                self.out.push(Out::Chains { player, house: house.map(|b| format!("{b:?}")), area, beside });
             }
             Action::Help => {
                 let asked = self.asked(state, i);
