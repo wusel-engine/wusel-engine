@@ -80,7 +80,6 @@ fn set_order(g: &mut Game, order: &str) -> anyhow::Result<()> {
         "original" => (false, 0),
         "plus" => (true, 0),
         "balanced" => (false, 1),
-        "turns" => (false, 2),
         _ => anyhow::bail!("{order}?"),
     };
     Ok(())

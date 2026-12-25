@@ -108,9 +108,11 @@ fn transport_plus_clears_the_coal_jam() {
         return;
     };
     let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }).unwrap();
-    eprintln!("coal for twelve smelters in 300 ticks: original {vanilla}, Transport+ {plus}");
-    // (there are 96 pieces, Transport+ has them all on their way)
+    let balanced = coal_after(Tweaks { transport_order: 1, ..Tweaks::default() }).unwrap();
+    eprintln!("coal for twelve smelters in 300 ticks: original {vanilla}, Transport+ {plus}, balanced {balanced}");
+    // (there are 96 pieces, both have them all on their way)
     assert!(plus >= vanilla * 3 / 2, "Transport+ moves more coal: {plus} vs {vanilla}");
+    assert!(balanced >= vanilla * 3 / 2, "so does the balanced order: {balanced} vs {vanilla}");
 }
 
 #[test]
@@ -160,14 +162,15 @@ fn boards_and_stones(order: u8, first: Option<&str>) -> Option<(u32, u32)> {
     Some((sent(gd("BOARD")), sent(gd("STONE"))))
 }
 
-/// The case behind the option: whoever is free takes the first good of the list, until nobody
-/// wants any more of it.
+/// With few carriers and many sites nobody waits until all boards are there before the first stone
+/// comes: neither with Transport+, where the goods take turns, nor in the balanced order.
 #[test]
 fn boards_and_stones_come_side_by_side() {
-    let Some((boards, stones)) = boards_and_stones(0, None) else { return };
-    let (b, s) = boards_and_stones(1, None).unwrap();
-    println!("boards and stones after two minutes: {boards} and {stones} with Transport+, {b} and {s} balanced");
-    assert!(s > stones && s * 4 > b && b * 4 > s);
+    for (order, name) in ["Transport+", "balanced"].into_iter().enumerate() {
+        let Some((boards, stones)) = boards_and_stones(order as u8, None) else { return };
+        println!("boards and stones after two minutes, {name}: {boards} and {stones}");
+        assert!(stones * 4 > boards && boards * 4 > stones && boards + stones > 10, "{name}: {boards} and {stones}");
+    }
 }
 
 #[test]

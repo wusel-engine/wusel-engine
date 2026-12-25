@@ -1,5 +1,5 @@
-//! The balanced order of transports (`Tweaks::transport_order`), and the goods in turns: see
-//! `wusel_haul`.
+//! Passes that go on as long as there are carriers, see `wusel_haul`: the balanced order of
+//! transports (`Tweaks::transport_order`), and the goods in turns (`Tweaks::transport_plus`).
 //!
 //! Everything a settlement has to carry in one pass is laid side by side: what the houses and
 //! sites ask for, and what lies in the way where it was made and could go to a storage.
@@ -115,7 +115,7 @@ impl Game {
 
     /// A carrier found no way to a pile that is there: nobody else is sent for now.
     pub(crate) fn no_way_for_goods(&mut self, run: &JobRun, carrying: u8) {
-        if self.tweaks.transport_order != 1 {
+        if self.tweaks.transport_order == 0 {
             return;
         }
         let pile = if carrying == 0 { run.source } else { run.dest };
@@ -176,8 +176,10 @@ impl Game {
         wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
     }
 
-    /// The pass of the original (one piece of each good in the player's order, of coal two), again
-    /// and again until there are no carriers left or nobody can get anything.
+    /// Transport+: the pass of the original (one piece of each good in the player's order, of coal
+    /// two) again and again, until there are no carriers left or nobody can get anything. (In the
+    /// original each part of the land has one such round every 16 ticks: 105 pieces of coal in a
+    /// minute at most and 52 of any other good, however many carriers stand idle.)
     fn region_in_turns(&mut self, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
         let order = &self.players[usize::from(owner) - 1].transport;
         let list: Vec<(u8, u32)> = order.iter().map(|&g| (g, if g == good::COAL { 2 } else { 1 })).collect();

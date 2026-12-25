@@ -379,8 +379,8 @@ pub struct Game {
 /// network snapshots carry them. All zero is the original game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tweaks {
-    /// The transport pass starts every transport it can, not just one per
-    /// good and eco-sector (the original's goods jam, coal above all).
+    /// The transport pass goes round again as long as there are carriers, not just once: one piece
+    /// per good (the original's goods jam, coal above all), see `haul.rs`.
     pub transport_plus: bool,
     /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
     pub settler_limit: u8,
