@@ -14,7 +14,7 @@ use super::{Clock, Film, Screen, Shelf};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wusel_match::ai::Crew;
 use wusel_match::cheats::Trick;
 use wusel_match::{Match, Order, Rulebook};
@@ -25,6 +25,10 @@ const LINES: usize = 12;
 /// computer players remember.
 const ASIDE: usize = 4;
 const MINDS: usize = 8;
+/// A copy of a very large match takes long enough to be seen as a jolt. Then there are fewer of
+/// them: one part in so many of the time, but one after so many seconds at the latest.
+const SHARE: u32 = 1000;
+const RAREST: u32 = 180;
 
 /// Orders of a tick, with the players who gave them.
 type Orders = Vec<(u8, Order)>;
@@ -43,8 +47,10 @@ pub struct Past {
     jumped: bool,
     /// Packs a state.
     packer: Option<JoinHandle<()>>,
-    /// Ticks between two states.
+    /// Ticks between two states, at least.
     stride: u32,
+    /// The next one not before this tick.
+    next: u32,
 }
 
 /// One way the match went.
@@ -87,6 +93,12 @@ pub struct Way {
     pub now: bool,
 }
 
+/// Ticks until the next copy, after one that took `cost`; `stride` ticks are [`STRIDE`] seconds.
+fn rest(cost: Duration, stride: u32) -> u32 {
+    let seconds = (cost * SHARE).as_secs().clamp(STRIDE.into(), RAREST.into()) as u32;
+    seconds * stride / STRIDE
+}
+
 impl Past {
     /// `game` begins now, or goes on with a savegame. `room`: bytes for states.
     pub fn new(game: &Match, crew: &Crew, room: usize) -> Past {
@@ -95,7 +107,7 @@ impl Past {
         let minds = BTreeMap::from([(at, Arc::new(crew.to_bytes()))]);
         let line = Line { number: 0, film: Arc::new(film), shelf: Shelf::sparse(room), minds, parted: at };
         let stride = (STRIDE * 1000 / game.tick_ms().max(1)).max(1);
-        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, turned: None, jumped: false, packer: None, stride }
+        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, turned: None, jumped: false, packer: None, stride, next: at }
     }
 
     fn line(&self) -> &Line {
@@ -115,10 +127,14 @@ impl Past {
             return;
         }
         line.remember(tick, crew, room);
-        // (one that is still being packed is as good)
-        if self.packer.as_ref().is_none_or(JoinHandle::is_finished) {
+        // (one that is still being packed is as good; `next` may belong to a line that went further)
+        let due = tick >= self.next || self.next - tick > RAREST * self.stride / STRIDE;
+        if due && self.packer.as_ref().is_none_or(JoinHandle::is_finished) {
             let shelf = line.shelf.clone();
-            self.pack(game.clone(), shelf);
+            let begun = Instant::now();
+            let copy = game.clone();
+            self.next = tick + rest(begun.elapsed(), self.stride);
+            self.pack(copy, shelf);
         }
     }
 
@@ -400,5 +416,16 @@ impl Line {
         let mut game = super::film::nearest(&self.film, &self.shelf, tick, None, book)?;
         while game.tick() < tick && self.film.step(&mut game) {}
         Ok(game)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_copies_are_rare() {
+        let after = |ms| rest(Duration::from_millis(ms), 140) / 14;
+        assert_eq!([0, 9, 45, 343].map(after), [10, 10, 45, 180]);
     }
 }
