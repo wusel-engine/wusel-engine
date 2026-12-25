@@ -969,6 +969,7 @@ fn every_option_can_be_reached() {
         kind: OptKind::Switch,
         presets: o.in_presets().then_some([0, 0, 0]),
         value: 0,
+        lacks: None,
         rule: false,
         lobby: false,
         restart: false,
