@@ -364,7 +364,7 @@ fn behind_button(slot: &str, parts: &[&Part]) -> Node {
         match &p.body {
             Body::Items(l) => names.extend(l.items.iter().take(3).map(|i| &*i.name)),
             Body::Pick(k) => names.push(&k.name),
-            Body::Options(o) => names.extend(o.iter().take(2).map(|e| &*e.name)),
+            Body::Options(o) => names.extend(o.iter().filter(|e| e.leads).chain(o.iter().filter(|e| !e.leads)).take(2).map(|e| &*e.name)),
             Body::Search { hint, .. } => names.push(hint),
             Body::Story { title, .. } => names.push(title),
             _ => {}
@@ -384,7 +384,7 @@ fn rules_button(slot: &str, all: &[Entry]) -> Node {
         _ if e.changed => Some(e.name.to_string()),
         _ => None,
     };
-    let mut names: Vec<String> = all.iter().filter_map(set).collect();
+    let mut names: Vec<String> = leading(all).into_iter().chain(all.iter().filter(|e| !e.leads).filter_map(set)).collect();
     if names.is_empty() {
         names = all.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
     }
