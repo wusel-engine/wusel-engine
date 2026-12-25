@@ -134,7 +134,7 @@ impl Menu {
         let all = duel::soldiers(tribe);
         for s in &all {
             let v = shown.men.get(&s.kind).copied().unwrap_or(0).into();
-            let value = Value::Slider { v, from: 0.0, to: 100.0, step: 1.0, unit: "".into() };
+            let value = Value::Slider { v, from: 0.0, to: 100.0, step: 1.0, unit: "×".into() };
             main.push(Entry::new(self.id(&format!("men:{}", s.kind)), &self.soldier_name(tribe, &all, s), &self.t("duel-men-help"), value));
         }
         if duel::has_strength(tribe.game) {
