@@ -703,6 +703,7 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     fn draw_band(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, [x, y, w, h]: [f32; 4], band: &Band) {
         const HIGH: f32 = 7.0;
+        const LONG: f32 = 72.0;
         let (device, queue) = gpu;
         self.text.draw(device, queue, &mut cache.atlas, batch, &band.n.to_string(), SMALL, [x + 3.0, y, 12.0, h], Align::Left, true, false);
         if let Some(who) = band.who {
@@ -710,7 +711,7 @@ impl Ui {
             crate::guise::into_frame(batch, &picture, [x + 15.0, y + 1.0, 24.0, h - 2.0]);
         }
         self.text.draw(device, queue, &mut cache.atlas, batch, &band.count.to_string(), NUMBER, [x + 42.0, y, 26.0, h], Align::Left, true, false);
-        let bar = [x + 66.0, y + ((h - HIGH) / 2.0).round(), w - 70.0, HIGH];
+        let bar = [x + 66.0, y + ((h - HIGH) / 2.0).round(), (w - 70.0).min(LONG), HIGH];
         let full = ((bar[2] - 2.0) * band.percent.min(100) as f32 / 100.0).round();
         batch.push_rect(white, bar, [20, 14, 8, 255]);
         let within = |from: f32, wide: f32| [bar[0] + 1.0 + from, bar[1] + 1.0, wide, HIGH - 2.0];
