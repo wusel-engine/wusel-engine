@@ -184,13 +184,14 @@ const TABLE: &[Line] = {
         (A(Slower), "NumpadSubtract, '-'", "", "", "PadNorth+PadLeftBumper"),
         (A(NormalSpeed), "", "NumpadMultiply", "", ""),
         (A(Chat), "Enter, NumpadEnter", "", "", ""),
+        (A(TeamChat), "", "Shift+Enter", "", ""),
         (A(Ping), "", "KeyJ", "", "PadNorth+PadSouth"),
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
         (A(QuickSave), "F5, Ctrl+KeyS", "", "", ""),
         (A(QuickLoad), "Ctrl+KeyL", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
-        (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
+        (O(Own::SkipMinute), "F9", "F12", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
         (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
         (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
@@ -378,7 +379,7 @@ impl Keys {
             (false, _) => "",
         };
         bindings.set(Context::Global, Action::Fullscreen, &read(full));
-        bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen" } else { "" }));
+        bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen, Ctrl+F12" } else { "" }));
         bindings
     }
 
@@ -677,7 +678,10 @@ mod tests {
             (Key::KeyI, NONE, o(Own::Page(2, 0))),
             (Key::KeyW, NONE, o(Own::Page(0, 1))),
             (Key::Enter, ALT, A::Fullscreen),
-            (Key::F12, NONE, A::Screenshot),
+            (Key::F9, NONE, o(Own::SkipMinute)),
+            (Key::F12, NONE, o(Own::SkipMinute)),
+            (Key::F12, CTRL, A::Screenshot),
+            (Key::PrintScreen, NONE, A::Screenshot),
             (Key::F12, SHIFT, o(Own::Settings)),
         ] {
             let labels = Labels::default();

@@ -6,6 +6,7 @@
 //! somebody presses something ([`act`]).
 
 mod act;
+pub(crate) mod after;
 pub mod bench;
 pub(crate) mod chains;
 mod choosing;
@@ -89,6 +90,8 @@ pub enum Act {
     Pointer(f32, f32),
     /// This player has had enough of the match below.
     GiveUp(u8),
+    /// The match below has ended: away from it, or stay.
+    Ended { leave: bool },
     Quit,
 }
 
@@ -552,6 +555,11 @@ impl Home {
                 self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
                 self.open("options");
             }
+            over::Goal::After => {
+                // (there is nothing on the first page then)
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_after_match(&mut self.ui);
+            }
             over::Goal::Chains { all, house, .. } => {
                 let tribe = all.tribes.first().copied();
                 self.menu.world.chains = *all;
@@ -566,7 +574,8 @@ impl Home {
 
     /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
-        self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
+        // (after a match only an answer ends it)
+        self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
 
     /// The first page, and nothing going on.
@@ -945,6 +954,7 @@ impl Home {
                 changed = true;
             }
         }
+        crate::updater::look_again();
         let update = gather::update();
         if update != self.menu.world.update {
             self.menu.world.news = gather::news(&update);
@@ -977,7 +987,7 @@ impl Home {
         }
         let w = &mut self.menu.world;
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
-        (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        (w.lobby.chat, w.lobby.may_chat) = (room.said(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
         match online::provider().caps().address {
             true => w.lobby.address = code,

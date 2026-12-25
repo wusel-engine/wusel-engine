@@ -16,7 +16,7 @@ use crate::options::{on, value};
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
-use crate::session::Session;
+use crate::session::{Hearers, Session};
 use crate::signals::{self, Button, Eye, Finger, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
@@ -94,6 +94,8 @@ pub enum Out {
     /// Somebody uses the bar of a replay with a controller ([`Table::before`]).
     Bar(usize, Act),
     Say(String),
+    /// … that is for some only, from this player (counted from 1).
+    Tell(u8, Hearers, String),
     Pause(bool),
     /// Times normal.
     Speed(f32),
@@ -351,6 +353,8 @@ pub struct Play {
     looked: Option<u8>,
     /// What they come back to.
     kept: Option<Kept>,
+    /// The match has ended for the people here, and they see the whole land.
+    all: bool,
     /// They want to play on from here.
     play_on: bool,
     format: wgpu::TextureFormat,
@@ -430,6 +434,7 @@ impl Play {
             view: (vec![0], false),
             looked: None,
             kept: None,
+            all: false,
             play_on: false,
             format,
             signals: Signals::default(),
@@ -829,8 +834,8 @@ impl Play {
     }
 
     fn show(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
-        for (who, text) in &self.session.chat()[self.said.min(self.session.chat().len())..] {
-            self.table.message(&format!("{who}: {text}"));
+        for line in &self.session.chat()[self.said.min(self.session.chat().len())..] {
+            self.table.message(&format!("{}: {}", self.session.sender(line), line.text));
         }
         self.said = self.session.chat().len();
         let banner = self.session.banner();
@@ -873,6 +878,11 @@ impl Play {
                     }
                 }
                 Out::Say(text) => self.session.say(&text),
+                Out::Tell(player, to, text) => {
+                    if let Err(why) = self.session.say_to(player, to, &text) {
+                        self.table.message(&why);
+                    }
+                }
                 other => left.push(other),
             }
         }
@@ -907,6 +917,8 @@ impl Play {
             return;
         }
         let before = std::mem::replace(&mut self.view, view);
+        // (it is told anew, `show_all`)
+        self.all = false;
         self.tell_mode();
         let (players, open): (Vec<Option<u8>>, bool) = (self.view.0.iter().map(|v| (*v > 0).then_some(*v)).collect(), self.view.1);
         if let Session::Replay(v) = &mut self.session {
@@ -941,6 +953,16 @@ impl Play {
                 self.table.show_place(x, y);
             }
         }
+    }
+
+    /// The people here see the whole land, or not any more. `m`: the match, if somebody else runs it.
+    pub fn show_all(&mut self, gpu: &Gpu, m: Option<&Match>, on: bool) {
+        if on == self.all || self.looked.is_some() || self.kept.is_some() || self.session.is_replay() {
+            return;
+        }
+        self.all = on;
+        let players: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
+        self.table.watch(gpu, m.unwrap_or_else(|| self.session.running()), &players, on);
     }
 
     /// The first person looks at this player with the debug view; `None`: at their own again.
@@ -1151,6 +1173,11 @@ impl Play {
         self.record();
         true
     }
+}
+
+/// The player of somebody at the screen, counted from 1; 0: watches.
+fn player_at(people: &[Seat], seat: usize) -> u8 {
+    people.get(seat).and_then(|s| s.player).unwrap_or(0)
 }
 
 /// The people of the match by player, as far as they are known.

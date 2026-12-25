@@ -11,7 +11,7 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
 use wusel_game::game::{Command, Game};
 use wusel_match::setup::MapData;
 use wusel_match::Match;
-use wusel_net::lockstep::{GuestSession, Host};
+use wusel_net::lockstep::{GuestSession, Host, Line};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 
 #[test]
@@ -203,7 +203,7 @@ fn lobby_then_synchronized_start() {
     let st = guests[1].lobby.clone().expect("lobby state");
     eprintln!("lobby: {:?}", st);
     assert_eq!(st.players(), [1, 2, 3]);
-    assert_eq!(guests[1].chat.last().map(|c| c.1.as_str()), Some("hi"));
+    assert_eq!(guests[1].chat.last().map(|c| c.text.as_str()), Some("hi"));
     let viking = guests[0].player;
     assert_eq!(st.at(viking).next().unwrap().name, "guest2");
     // everybody told the host which games they have
@@ -521,12 +521,26 @@ fn chat_and_pause() {
     host.say("hi all");
     run(&mut host, &mut gs, 500);
     for g in &gs {
-        let texts: Vec<&str> = g.chat.iter().map(|c| c.1.as_str()).collect();
+        let texts: Vec<&str> = g.chat.iter().map(|c| c.text.as_str()).collect();
         assert!(
             texts.contains(&"hello") && texts.contains(&"hi all"),
             "{texts:?}"
         );
     }
+    // to some only: whoever is not meant does not even get it
+    let last = |chat: &[Line]| chat.last().map(|l| (l.by, l.text.clone(), l.to.clone()));
+    host.say_to(1, &[2], "to alice");
+    run(&mut host, &mut gs, 500);
+    assert_eq!(last(&gs[0].chat), Some((1, "to alice".into(), vec![2])));
+    assert_eq!(last(&host.chat), last(&gs[0].chat));
+    assert_eq!(last(&gs[1].chat).unwrap().0, 0);
+    assert!(gs[0].say_to(2, &[3], "to bob"));
+    assert!(gs[0].say_to(3, &[1], "in the name of somebody else"));
+    run(&mut host, &mut gs, 500);
+    let whispered = Some((2, "to bob".to_string(), vec![3]));
+    assert!(last(&gs[0].chat) == whispered && last(&gs[1].chat) == whispered);
+    assert_eq!(gs[1].chat.last().unwrap().from, "player 2");
+    assert_eq!(last(&host.chat).unwrap().1, "to alice");
     // bob pauses
     gs[1].request_pause(true);
     run(&mut host, &mut gs, 500);
@@ -548,7 +562,7 @@ fn chat_and_pause() {
         host.chat
             .iter()
             .chain(gs.iter().flat_map(|g| &g.chat))
-            .all(|c| c.1 != "spam"),
+            .all(|c| c.text != "spam"),
         "chat in a public room"
     );
 }

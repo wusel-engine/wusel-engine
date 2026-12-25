@@ -24,6 +24,9 @@ pub struct PlayerSample {
     pub losses: u32,
     pub buildings_lost: u32,
     pub goods: Vec<u32>,
+    /// Of the local player: what was planned for nothing, and all that was ever made.
+    pub free: Vec<u32>,
+    pub made: Vec<u32>,
 }
 
 #[derive(Clone)]
@@ -85,6 +88,7 @@ impl Ui {
         use wusel_game::military::{warrior_type, wt};
         let n = g.players.len();
         let land = g.land_shares();
+        let own = |player: u8| player == self.player && crate::options::on("ware_pages");
         (0..n)
             .map(|p| {
                 let pl = p as u8 + 1;
@@ -105,6 +109,8 @@ impl Ui {
                     losses: mp.map_or(0, |m| m.losses),
                     buildings_lost: mp.map_or(0, |m| m.towers_lost),
                     goods: s.goods.get(p).cloned().unwrap_or_default(),
+                    free: if own(pl) { (0..wusel_game::ids::good::COUNT as u8).map(|good| g.free_goods(pl, good)).collect() } else { Vec::new() },
+                    made: if own(pl) { g.players[p].produced.clone() } else { Vec::new() },
                 }
             })
             .collect()

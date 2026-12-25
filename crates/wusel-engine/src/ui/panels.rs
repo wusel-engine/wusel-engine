@@ -3,7 +3,7 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
-use super::tables;
+use super::{tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
@@ -83,6 +83,8 @@ pub(super) struct Snap {
     /// Selected units: positions, and the wounded ones.
     pub units_pos: Vec<(Id, wusel_game::grid::Pos)>,
     pub wounded: Vec<Id>,
+    /// Selected specialists, those of each line about what they do.
+    pub alike: Vec<Vec<Id>>,
     /// Tower menu: (control, kind 0 sword / 1 bow, index), wishes.
     pub tower_slots: Vec<(u16, u8, u8)>,
     pub tower_wish: [u8; 2],
@@ -347,6 +349,7 @@ impl Ui {
     pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
         self.player = player;
         self.messages_frame();
+        self.news_frame(g);
         self.extras.clear();
         self.script.tick = g.tick;
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
@@ -396,7 +399,8 @@ impl Ui {
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         let full = open.iter().any(|c| matches!(c, 28 | 75 | 76));
         let stats = self.stats(g, full);
-        self.fill_glance(&stats);
+        self.count_free(g);
+        self.fill_glance(g, &stats);
         // count labels
         let binds: Vec<(usize, u16, String)> = self
             .bindings
@@ -449,7 +453,7 @@ impl Ui {
                 tables::OVERVIEW => self.fill_overview(g, &stats, player),
                 30 => self.fill_specialists(g, &stats, player),
                 32 => self.fill_basic(g, player),
-                27 => self.fill_targets(g),
+                wares::PAGE => self.fill_wares(g),
                 25 => self.fill_priority(g, &ps.transport),
                 26 => self.fill_distribution(g, &ps.supply),
                 47 => self.fill_tools(),
@@ -1072,7 +1076,6 @@ impl Ui {
         if g.dark_playable(self.player) {
             self.update_dark_house(g, id, c);
         } else {
-            self.update_target(g, id, c);
             self.update_reason(g, id, c);
         }
     }
@@ -2020,7 +2023,7 @@ impl Ui {
     }
 
     /// Statistics pages 28/75/76: the history chart.
-    fn fill_statistics(&mut self, c: usize, g: &Game, _s: &Stats) {
+    fn fill_statistics(&mut self, c: usize, g: &Game, s: &Stats) {
         let Some((ids, rows)) = Self::stat_ids(c) else {
             return;
         };
@@ -2099,7 +2102,12 @@ impl Ui {
         self.set_text(c, ids.times[0], "0".into());
         // chart
         let cursor = self.sel.stat_cursor.min(15) as usize;
-        if let Some((graph, at, biggest)) = self.graph(c, mode, &shown, self.sel.stat_max, cursor) {
+        let mine = s.goods.get(usize::from(self.player.saturating_sub(1))).map_or(&[][..], |all| all);
+        let own = c == wares::HISTORY && self.fill_ware(g, mine);
+        if own {
+            // (it says all numbers itself)
+            self.set_text(c, ids.value, String::new());
+        } else if let Some((graph, at, biggest)) = self.graph(c, mode, &shown, self.sel.stat_max, cursor) {
             if self.sel.stat_rescale {
                 self.sel.stat_rescale = false;
                 self.sel.stat_max = (biggest as f32).max(10.0);
@@ -2180,7 +2188,7 @@ impl Ui {
                 if c == 76 && k.kind == 2 {
                     if let Some(&g) = self.tip_good.get(&k.tooltip) {
                         self.sel.stat_good = g;
-                        self.sel.stat_rescale = g != wusel_game::ids::good::LOG;
+                        self.sel.stat_rescale = g != wusel_game::ids::good::LOG || crate::options::on("ware_pages");
                     }
                 } else if let Some([_, toggle0, _]) = rows {
                     if (toggle0..toggle0 + 8).contains(&k.id) {
@@ -2327,6 +2335,7 @@ impl Ui {
                     (1191, 914), (1192, 916), (1193, 781), (1187, 917),
                 ] {
                     let t = self.text_id(text);
+                    self.fit_beside_picture(39, id, &t);
                     self.set_text(39, id, t);
                 }
                 let mask = crate::settings::get().msg_mask;
@@ -2335,6 +2344,20 @@ impl Ui {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Words in a line with a picture at its end get letters that end before it.
+    fn fit_beside_picture(&mut self, c: usize, id: u16, text: &str) {
+        let Some(cont) = self.container(c) else { return };
+        let Some(k) = cont.controls.iter().find(|k| k.id == id) else { return };
+        let beside = |p: &&Control| p.kind == 6 && p.height > 10 && p.x > k.x && p.y.abs_diff(k.y) < 10;
+        let Some(room) = cont.controls.iter().filter(beside).map(|p| p.x - k.x).min() else { return };
+        let (room, usual) = (f32::from(room) - 3.0, k.font);
+        // (the usual bold ones, a little smaller, and not bold)
+        let fits = [usual, 11, 9].into_iter().find(|&f| self.text.line_width(text, f) <= room).unwrap_or(9);
+        if let Some(k) = self.ctl(c, id) {
+            k.font = (fits != usual).then_some(fits);
         }
     }
 
