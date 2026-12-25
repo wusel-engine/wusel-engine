@@ -1059,6 +1059,7 @@ impl Game {
         if b.site.is_some() {
             self.delete_stakes(id);
         }
+        self.falls.push(crate::game::Fall { at, btype: b.btype, big: info.big, destroyed: !by_player });
         // whoever brings something here or was to fetch something is free where he is
         let own: Vec<Id> = b.site.iter().flat_map(|s| s.piles).chain(b.piles.iter().copied()).filter(|&p| p != 0).collect();
         self.carriers_let_go(&own);

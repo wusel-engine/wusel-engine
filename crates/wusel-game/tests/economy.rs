@@ -1499,6 +1499,29 @@ fn nobody_goes_on_to_a_house_that_is_gone() {
     all_free_where_they_are(&mut g, second, fetches, Command::Demolish { id: second }, "somebody fetches boards");
 }
 
+/// Those who look on hear of every house that falls, once: a big or a small one, pulled down or
+/// destroyed.
+#[test]
+fn a_falling_house_is_seen_once() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
+    for (name, big) in [("SAWMILL", true), ("WOODCUTTERHUT", false)] {
+        for destroyed in [false, true] {
+            let id = place(&mut g, 1, name);
+            let at = g.entities.get(id).unwrap().pos;
+            g.step(&[]);
+            assert!(g.falls.is_empty());
+            if destroyed {
+                g.burn_building(id);
+            } else {
+                cmd(&mut g, Command::Demolish { id });
+            }
+            assert_eq!(g.falls, [wusel_game::game::Fall { at, btype: bt(name), big, destroyed }]);
+            g.step(&[]);
+            assert!(g.falls.is_empty());
+        }
+    }
+}
+
 /// The carrier who was to fetch the tool for a house stays a carrier, and the tool is there for
 /// others.
 #[test]

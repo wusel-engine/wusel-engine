@@ -304,6 +304,16 @@ pub struct PlayerState {
     pub targets: Vec<u8>,
 }
 
+/// A house or site that is gone: pulled down by its owner, or destroyed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fall {
+    pub at: Pos,
+    pub btype: u16,
+    /// It took much ground.
+    pub big: bool,
+    pub destroyed: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Game {
     pub tick: u32,
@@ -355,6 +365,9 @@ pub struct Game {
     /// of its worker's list names, or [`crate::ids::HERD`].
     #[serde(skip)]
     pub stirs: Vec<(Id, i32)>,
+    /// Houses that fell in this tick, for those who look on.
+    #[serde(skip)]
+    pub falls: Vec<Fall>,
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
@@ -585,6 +598,7 @@ impl Game {
             work_offset: (0, 0),
             notices: Vec::new(),
             stirs: Vec::new(),
+            falls: Vec::new(),
             waits: Default::default(),
             prof: None,
             veh: Default::default(),
@@ -1164,6 +1178,7 @@ impl Game {
         self.ai.units_moved();
         self.notices.clear();
         self.stirs.clear();
+        self.falls.clear();
         for (p, c) in commands {
             self.apply(*p, c);
         }

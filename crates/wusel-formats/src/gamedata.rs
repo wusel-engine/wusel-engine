@@ -352,6 +352,8 @@ pub struct Patch {
 pub struct BuildingInfo {
     pub id: i32,
     pub hotspot: (i32, i32),
+    /// It takes much ground: another cloud of dust when it falls.
+    pub big: bool,
     pub stone: i32,
     pub boards: i32,
     pub gold: i32,
@@ -604,6 +606,8 @@ impl GameData {
                 let info = BuildingInfo {
                     id,
                     hotspot: (int(b, "iHotSpotX"), int(b, "iHotSpotY")),
+                    big: child(b, "bitBoundingRect")
+                        .is_some_and(|r| (int(r, "maxX") - int(r, "minX")) * (int(r, "maxY") - int(r, "minY")) >= 90),
                     stone,
                     boards,
                     gold,
