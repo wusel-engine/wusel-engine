@@ -360,6 +360,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("small_repairs", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sites_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("healed_leave", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("houses_heal", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("cheats_ask", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

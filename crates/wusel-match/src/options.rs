@@ -382,6 +382,8 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         trade_both_ways: v("trade_both_ways") != 0,
         small_repairs: v("small_repairs") != 0,
         sites_first: v("sites_first") != 0,
+        healed_leave: v("healed_leave") != 0,
+        houses_heal: v("houses_heal") != 0,
         // (matches from before format 9 only)
         beaten_command: false,
         agreed: Agreed {
@@ -435,6 +437,8 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("trade_both_ways", t.trade_both_ways.into()),
         ("small_repairs", t.small_repairs.into()),
         ("sites_first", t.sites_first.into()),
+        ("healed_leave", t.healed_leave.into()),
+        ("houses_heal", t.houses_heal.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),

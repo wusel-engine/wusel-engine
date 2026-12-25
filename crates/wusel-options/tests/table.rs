@@ -90,6 +90,8 @@ fn shared_or_personal() {
         "trade_both_ways",
         "small_repairs",
         "sites_first",
+        "healed_leave",
+        "houses_heal",
         "first_fog",
         "more_tribes",
         "open_map",

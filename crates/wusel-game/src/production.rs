@@ -486,6 +486,19 @@ impl Game {
         }
     }
 
+    /// Where somebody new comes out of the door of a house: on its cell, if nobody stands there.
+    /// In the original he waits until it is free, so that a soldier who stands guard there keeps
+    /// the priests in for ever; with `Tweaks::small_repairs` he steps out beside it.
+    fn way_out(&self, door: Pos) -> Option<Pos> {
+        let free = |c: &Pos| self.world.inside(*c) && self.world.free(*c);
+        if free(&door) || !self.tweaks.small_repairs || !self.world.inside(door) {
+            return Some(door).filter(free);
+        }
+        let sector = self.tiling().sector(&self.world, door);
+        let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| door.offset(e.dx as i32, e.dy as i32));
+        near.into_iter().find(|c| free(c) && self.tiling().sector(&self.world, *c) == sector)
+    }
+
     /// Big temple: releases up to 10 priests, one per rest period.
     pub(crate) fn update_big_temple(&mut self, id: Id, b: &Building, info: &BuildingInfo) {
         let pd = info.production_delay as u16;
@@ -500,12 +513,10 @@ impl Game {
                 let Some((owner, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
                     return;
                 };
-                let door = at.offset(info.door.0, info.door.1);
+                let out = self.way_out(at.offset(info.door.0, info.door.1));
                 if b.working
                     && b.to_release > 0
-                    && self.world.inside(door)
-                    && self.world.free(door)
-                    && self.spawn_settler(owner, settler::PRIEST, door).is_some()
+                    && out.is_some_and(|c| self.spawn_settler(owner, settler::PRIEST, c).is_some())
                 {
                     self.entities.building_mut(id).unwrap().to_release -= 1;
                 }

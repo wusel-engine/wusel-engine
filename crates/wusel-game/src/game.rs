@@ -417,7 +417,8 @@ pub struct Tweaks {
     /// ground of a house is flat when the levelling is over; what remains of a house lies beside
     /// its place; a stopped site that gets priority goes on; barracks take the carrier nearest
     /// to their door; a shot at what is gone by then costs nothing; machines attack a house
-    /// wherever the order points at it; lookout towers report machines, too.
+    /// wherever the order points at it; lookout towers report machines, too; a tree somebody was
+    /// felling stands again when he goes; priests step out beside a crowded door.
     pub small_repairs: bool,
     /// Building sites get their goods before finished buildings. (In the original they ask with
     /// a high number, too, but that of nearly every other building is higher by an overflow.)
@@ -425,6 +426,11 @@ pub struct Tweaks {
     /// Which goods are carried first when there are not enough carriers: 0 as in the original,
     /// 1 balanced (`haul.rs`).
     pub transport_order: u8,
+    /// Whoever was cured at a healer's hut goes where its working area was moved to, and makes room
+    /// for the next one. (In the original he stays, and the area says where the healer looks.)
+    pub healed_leave: bool,
+    /// Damaged houses get better by themselves, not only towers.
+    pub houses_heal: bool,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
     /// What the players have agreed on (`agreed.rs`).

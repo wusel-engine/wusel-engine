@@ -944,6 +944,10 @@ impl Game {
     /// the job (`true`); otherwise the hut looks at the next 30 places of
     /// its working area every 31 ticks and calls the first idle wounded one,
     /// and then gives him ten rounds to come.
+    ///
+    /// With `Tweaks::healed_leave` the area that was moved is where the healed go
+    /// ([`Self::healer_done`]). The hut then looks around itself as well, and cures who waits
+    /// beside its flag, too, when the crowd lets him no nearer.
     pub(crate) fn healer_update(&mut self, id: Id) -> (bool, u32) {
         const LOOK: u32 = 31;
         let Some(e) = self.entities.get(id) else {
@@ -969,8 +973,13 @@ impl Game {
                             < g.max_hp(e.tribe, g.entities.settler(o).map_or(0, |s| s.stype))
                 })
         };
-        let o = self.occupant(flag);
-        if o >= 7 && wounded(self, o) {
+        let leave = self.tweaks.healed_leave;
+        let beside = crate::grid::DIRS.into_iter().filter(|_| leave).map(|(dx, dy)| flag.offset(dx, dy));
+        let patient = std::iter::once(flag).chain(beside).map(|c| (c, self.occupant(c))).find(|&(c, o)| {
+            // (beside the flag: only whoever has nothing else to do)
+            o >= 7 && wounded(self, o) && (c == flag || self.unit_pushable(o))
+        });
+        if let Some((_, o)) = patient {
             if let Some(b) = self.entities.building_mut(id) {
                 (b.counter, b.credits) = (o, 0);
             }
@@ -986,11 +995,14 @@ impl Game {
         let radius = info.working_area_radius.clamp(1, 30) as usize;
         let sp = Spiral::get();
         let n = sp.up_to(radius).len();
-        let mut cursor = b.search[0].0 as usize % n;
+        // (around the hut first, then where the area was moved to)
+        let round = if leave && b.work_center != (0, 0) { 2 * n } else { n };
+        let mut cursor = b.search[0].0 as usize % round;
         let mut called = false;
         for _ in 0..30 {
-            let s = sp.entries[cursor];
-            cursor = (cursor + 1) % n;
+            let s = sp.entries[cursor % n];
+            let center = if cursor + n < round { at } else { center };
+            cursor = (cursor + 1) % round;
             let o = self.occupant(center.offset(s.dx as i32, s.dy as i32));
             if o >= 7 && wounded(self, o) && self.unit_pushable(o) {
                 let u = self.unit_mut(o).unwrap();
@@ -1010,10 +1022,12 @@ impl Game {
         (false, if called { 14 } else { LOOK })
     }
 
-    /// The healer of `hut` has conjured: his patient is well again.
+    /// The healer of `hut` has conjured: his patient is well again. With `Tweaks::healed_leave`
+    /// a soldier of the hut's owner makes room for the next one and goes to the area it was given.
     pub(crate) fn healer_done(&mut self, hut: Id) {
         let Some(b) = self.entities.building_mut(hut) else { return };
         let patient = std::mem::take(&mut b.counter);
+        let area = b.work_center;
         if self.unit(patient).is_none() {
             return;
         }
@@ -1021,6 +1035,15 @@ impl Game {
         let max = self.max_hp(e.tribe, self.entities.settler(patient).map_or(0, |s| s.stype));
         if let Some(e) = self.entities.get_mut(patient).filter(|e| e.health > 0) {
             e.health = max;
+        }
+        let owner = |g: &Self, id: Id| g.entities.get(id).map(|e| e.owner);
+        if self.tweaks.healed_leave && area != (0, 0) && owner(self, patient) == owner(self, hut) && self.unit_pushable(patient) {
+            let to = self.entities.get(hut).and_then(|h| self.free_cell_near(h.pos.offset(area.0, area.1)));
+            if let Some(u) = self.unit_mut(patient).filter(|_| to.is_some()) {
+                u.dest = to;
+                u.mode = Mode::Forced;
+                self.heed(patient);
+            }
         }
     }
 
