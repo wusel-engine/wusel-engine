@@ -234,25 +234,21 @@ fn ring(dialog: &Image) -> Image {
     out
 }
 
-/// Stone, ivy at its sides, golden lines above and below.
-fn ground(room: &Room, bar: f32) -> Ground {
-    let mut b = Ground::new(room, (6.0, 6.0));
+/// Stone, ivy at its sides, golden lines above and, where the buttons begin, below.
+fn ground(b: &mut Ground, low: f32) {
     let (w, h) = (b.w, b.h);
     b.repeated("iii.stone", (0.0, w), TILE as f32, 0.0, h);
     b.stretched("iii.left", 0.0, 0.0, LEFT as f32, h);
     b.stretched("iii.right", w - RIGHT as f32, 0.0, RIGHT as f32, h);
-    let low = b.low_line(bar);
     for y in [7.0, low] {
         b.stretched("iii.line", 9.0, y, w - 19.0, 9.0);
     }
-    b
 }
 
 impl Ground {
-    /// Where the line above the buttons is: they are so high, in units.
-    fn low_line(&self, bar: f32) -> f32 {
-        let cut = if self.low { 6.0 } else { 0.0 };
-        self.h - cut - bar / self.z - 14.0
+    /// Where the screen of this room ends.
+    fn end(&self, room: &Room) -> f32 {
+        (room.screen.y + room.screen.h - self.y) / self.z
     }
 }
 
@@ -265,8 +261,11 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     }
     // the buttons below: as high as in the game, or as a finger needs
     let bar = (36.0 * room.screen.h / 600.0).clamp(50.0, 68.0).max(room.finger);
-    let mut b = ground(room, bar);
+    let mut b = Ground::new(room, (6.0, 6.0));
     let z = b.z;
+    // (the stone goes on behind the help, the lower line does not)
+    let line = b.end(&board::above_the_help(page, room)) - bar / z - 14.0;
+    ground(&mut b, line);
     let quiet = board::is_quiet(page);
     if quiet {
         b.piece("iii.relief", (b.w - 566.0) / 2.0, (b.h - 424.0) / 2.0 + 10.0, 566.0, 424.0);
@@ -283,7 +282,6 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let name = column(vec![title(&page.title).lines(1).centered()]).align(Align::Stretch, Align::Center);
     b.put(name, x + 8.0, y - 2.0, words - 16.0, high + 4.0);
 
-    let line = b.low_line(bar);
     // (a wide screen has room for more of the ivy)
     let edge = 24.0 + ((b.w - 900.0) * 0.25).clamp(0.0, 34.0);
     let (left, right) = ((b.x + edge * z).max(0.0), (b.x + (b.w - edge) * z).min(room.w));

@@ -229,5 +229,8 @@ sound.key = s4-press
 look.stone = quiet
 look.stone.pad_x = 0
 look.stone.pad_y = 0
+# (behind the help: below the rocks it is dark)
+look.below = quiet
+look.below.fill = 14110cff
 look.version = quiet
 look.version.ink = fefe00

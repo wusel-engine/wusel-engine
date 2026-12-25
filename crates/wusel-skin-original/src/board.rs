@@ -365,6 +365,16 @@ pub fn is_quiet(page: &Page) -> bool {
     !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot))
 }
 
+/// The room of a page whose help has the lower edge for itself ([`Page::told`]): what frames the page
+/// ends above that.
+pub fn above_the_help(page: &Page, room: &Room) -> Room {
+    let mut r = *room;
+    if page.told.is_some() {
+        r.screen.h = r.screen.h.min(r.h - r.screen.y);
+    }
+    r
+}
+
 /// Sheets lie over a page, and some pages over a land.
 pub fn has_a_ground(page: &Page) -> bool {
     !matches!(&*page.kind, "choose" | "seat" | "message" | "behind" | "land" | "choosing")
