@@ -247,7 +247,7 @@ fn line(l: &Line, tight: bool) -> Node {
     }
     let names = column(names).gap(0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
-    let (high, gap) = if tight { (32.0, 7.0) } else { (38.0, 10.0) };
+    let (high, gap) = if tight { (28.0, 7.0) } else { (38.0, 10.0) };
     let kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };
     let n = row(kids).gap(gap);
     if l.id.is_none() { n } else { press(l.id, n).plate(Plate::Row).help(&l.what.name) }

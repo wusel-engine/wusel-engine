@@ -368,12 +368,12 @@ impl Menu {
         let of = |o: &Opt| {
             let own = p.own.get(&o.key).copied();
             let v = match () {
-                _ if same => own.unwrap_or_else(|| now.value(o)),
+                _ if same => own.unwrap_or_else(|| self.usual_rule(now, o)),
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
                 // another preset counts now, but this belongs to the match
-                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| now.value(o)),
-                _ => now.value(o),
+                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| self.usual_rule(now, o)),
+                _ => self.usual_rule(now, o),
             };
             (o.key.clone(), o.kind.limit(v))
         };
@@ -608,10 +608,7 @@ impl Menu {
     pub(crate) fn set_rules(&mut self) {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
-        // (who has guests wants to see them at the table, whatever the preset says)
-        let guests = self.world.has_guests();
-        let value = |o: &Opt| if guests && o.key == "more_tribes" { 1 } else { p.value(o) };
-        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), value(o))).collect();
+        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), self.usual_rule(p, o))).collect();
         self.change(|s| {
             s.set_options(rules);
             s.starts_as_optioned();
