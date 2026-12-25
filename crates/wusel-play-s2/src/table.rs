@@ -1380,7 +1380,8 @@ impl Table {
             }
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        self.sharpen.put(gpu, target, first, parts);
+        let zoom = self.places.iter().map(|p| p.eye.zoom * p.ui.scale() as f32).fold(1.0, f32::max);
+        self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Prepares the world of a seat's view.
