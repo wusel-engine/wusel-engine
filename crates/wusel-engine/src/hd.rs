@@ -325,7 +325,10 @@ impl Hd {
         if !(self.asked.is_empty() && self.arrived.is_empty()) {
             let small = self.asked.iter().filter(|k| !k.full).count();
             let (asked, busy, arrived) = (self.asked.len(), self.taken.len(), self.arrived.len());
-            log::trace!("HD graphics: {asked} animations missing ({small} small), {busy} being loaded, {arrived} arrived");
+            let mb = store.bytes() >> 20;
+            log::trace!(
+                "HD graphics: {asked} animations missing ({small} small), {busy} being loaded, {arrived} arrived, {mb} MB on the card"
+            );
         }
         self.asked.clear();
         self.shared.wake.notify_all();
