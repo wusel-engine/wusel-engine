@@ -622,9 +622,9 @@ impl Ui {
                     s.vehicle = (cart && drawn.is_none()).then_some(seen);
                 }
             } else if n == "GUI_VEHICLE_FOUNDATION_TT" {
-                // morph into a foundation cart: crossed out unless possible; a click with
-                // goods missing gets the warning
-                let possible = !matches!(g.foundation_morph_check(id), Err(None));
+                // morph into a foundation cart: crossed out on foreign land and while goods
+                // are missing; a click then says which
+                let possible = g.foundation_morph_check(id).is_ok();
                 if let Some(s) = self.ctl(c, k.id) {
                     s.hidden = !cart;
                     s.image = (!possible).then_some(NO_FOUNDATION);
