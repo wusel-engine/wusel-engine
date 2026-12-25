@@ -625,6 +625,7 @@ impl Menu {
                 let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);
                 let q = Question { text, ..self.question("ask-beside", "", &["no", "beside-yes"]) };
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::KeepBeside])));
+            }
             (What::Press, "to-replay") => {
                 let q = self.question("to-replay", "ask-to-replay", &["no", "to-replay"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ToReplay])));
