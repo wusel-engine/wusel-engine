@@ -440,13 +440,14 @@ impl Menu {
         // where one goes on from here
         // (a building leads there itself: not two buttons with one name)
         let chains = self.help_tribe().filter(|_| !at_chains).map(|_| self.small("chains", "chains", None));
+        let report = || self.small("report", "report", Some(Sign::Flag));
         let more: Vec<Item> = match at {
             _ if finding => Vec::new(),
-            "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "manual", None))).collect(),
+            "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "manual", None))).chain([report()]).collect(),
             "keys" => vec![self.small("controls", "help-set-keys", None)],
             "match" => vec![self.small("options", "help-set-options", None)],
             "numbers" => chains.into_iter().collect(),
-            _ => Vec::new(),
+            _ => vec![report()],
         };
         if !more.is_empty() {
             p = p.with("more", Body::Items(Items::new("help-more", more)));
@@ -508,6 +509,7 @@ impl Menu {
                 clear(&mut self.at.help);
                 self.at.help.list.text = t.clone();
             }
+            (What::Press, "report") => self.out(Out::AskReport),
             (What::Press, "manual") => self.out(Out::Manual(self.world.over.unwrap_or(GameId::S4))),
             (What::Press, _) if name.starts_with("look:") => {
                 let l = &mut self.at.help.list;

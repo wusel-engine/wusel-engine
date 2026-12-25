@@ -59,7 +59,7 @@ action-match-zoom-in = Приблизить
 action-match-zoom-out = Отдалить
 action-match-zoom-reset = Обычный масштаб
 action-match-switch-look = Другая графика и обратно
-action-match-chains = Производственные цепочки
+action-match-chains = Товарные цепочки
 
 # Match: orders
 action-match-select = Выбрать, обвести рамкой
