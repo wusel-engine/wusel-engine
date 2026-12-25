@@ -945,6 +945,26 @@ fn place_mine(g: &mut Game, name: &str, kind: u8) -> Option<Id> {
     g.place_finished_building(1, bt(name), at)
 }
 
+/// The Romans' ore carts are painted where they come out of the house; the other peoples' miners
+/// walk out of the door.
+#[test]
+fn ore_carts_come_out_of_the_mine() {
+    for (tribe, from_the_house) in [(0, true), (1, false)] {
+        let Some(mut g) = game("Map/Campaign/viking01.map") else { return };
+        g.players[0].tribe = tribe;
+        let mine = place_mine(&mut g, "COALMINE", 1).unwrap();
+        give(&mut g, 1, gd("PICKAXE"), 1);
+        give(&mut g, 1, gd("BREAD"), 8);
+        let working = |g: &Game| matches!(g.entities.building(mine).unwrap().role, RoleState::Working);
+        run_until(&mut g, 4000, working).expect("the miner works");
+        let house = g.entities.get(mine).unwrap().pos;
+        let miner = g.entities.building(mine).unwrap().worker;
+        let miner = g.entities.settler(miner).unwrap();
+        let begin = if from_the_house { miner.vpos.unwrap() } else { miner.from };
+        assert_eq!(begin == house, from_the_house, "people {tribe}: {begin:?}, house {house:?}");
+    }
+}
+
 #[test]
 fn supply_distribution_shares_bread() {
     let Some(mut g) = game("Map/Campaign/viking01.map") else {

@@ -750,8 +750,12 @@ impl Game {
                     self.world.flags[i] |= crate::world::flag::WORK;
                     run.reserved = true;
                 }
+                // his way begins at the door; the Romans' miners take none: their carts are painted
+                // where they roll out of the house
+                let carts = info.house_kind == house::MINE && crate::folk::kin(self.tribe_of(owner)) == 0;
+                let begin = if carts { at } else { at.offset(info.door.0, info.door.1) };
                 if let Some(s) = self.entities.settler_mut(worker) {
-                    s.vpos = Some(at.offset(info.door.0, info.door.1));
+                    s.vpos = Some(begin);
                 }
                 // the worker steps out of the door
                 if let Some(e) = self.entities.get(worker) {
