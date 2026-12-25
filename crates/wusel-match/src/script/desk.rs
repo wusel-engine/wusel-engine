@@ -40,22 +40,8 @@ pub(super) struct Desk<'a> {
     pub asked: Option<Wait>,
 }
 
-/// Written in Lua, because it calls back and waits. `wait` is captured: a script may have a
-/// variable of that name.
-pub(super) const PRELUDE: (&str, &str) = (
-    "wusel",
-    "local wait = wait
-function wait_until(ready, seconds)
-  local n = 0
-  while true do
-    local answer = ready()
-    if answer then return answer end
-    if seconds and n >= seconds then return nil end
-    wait(1)
-    n = n + 1
-  end
-end",
-);
+/// Written in Lua, because it calls back and waits.
+pub(super) const PRELUDE: (&str, &str) = ("wusel", include_str!("prelude.lua"));
 
 /// Longer than any match, in milliseconds.
 const LONGEST: f64 = 1e12;

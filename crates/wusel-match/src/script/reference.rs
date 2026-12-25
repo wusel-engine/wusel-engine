@@ -24,7 +24,7 @@ const KINDS: [(Of, &str, &str); 13] = [
     (Of::Clock, "Clock", "What `clock{…}` answers with."),
     (Of::Goal, "Goal", "What `goal{…}` answers with."),
     (Of::Score, "Score", "What `score{…}` answers with."),
-    (Of::Job, "Handler", "What `on`, `once`, `every`, `after` and `start` answer with."),
+    (Of::Job, "Handler", "What `on`, `once`, `every`, `after`, `start` and `rule` answer with."),
 ];
 
 fn rows(of: Of) -> impl Iterator<Item = &'static Row> {
@@ -65,7 +65,7 @@ pub fn answers(r: &Row) -> &'static str {
         (Of::Global, "place") => "Place",
         (Of::Global, "area") => "Area",
         (Of::Global, "named") => "Building|Unit",
-        (Of::Global, "on" | "once" | "every" | "after" | "start") => "Handler",
+        (Of::Global, "on" | "once" | "every" | "after" | "start" | "rule") => "Handler",
         (Of::Global, "wait_for") => "Event?",
         (Of::Global, "wait_until") => "any",
         (Of::Global, "wait_for_goals") => "boolean",
@@ -169,6 +169,25 @@ fn sentence(r: &Row) -> String {
     format!("- **`{}`**{answer}: {}  \n  `{}`\n", written(r), r.says, r.example)
 }
 
+/// What stands in the braces of `rule`.
+const RULES: &str = "
+## Rules
+
+`rule{ name = …, on = …, when = { … }, does = { … }, pause = …, times = … }` is \"when … then …\" without functions. Only `does` must be there.
+
+What can stand in `when`:
+
+- `{ \"soldiers\", player(1), \"<\", 10 }`: how many of something somebody has, compared with a number. An area may stand behind who it is: `{ \"soldiers\", player(1), area(\"hill\"), \">=\", 5 }`. The signs are `<` `>` `<=` `>=` `==` `~=`; without one it is enough that there is something.
+- `{ \"alive\", player(2) }`, `{ \"level\", captain, \">\", 1 }`, `{ \"allowed\", player(1), \"castle\" }`: everything else that somebody is or can be asked.
+- `{ \"time\", \">\", 20 }`: minutes of the match.
+- `{ \"chance\", 30 }`: 30 percent. The dice are thrown when all the rest is true; if they say no, the rule rests as well.
+- `{ \"any\", {…}, {…} }`: one of these; `{ \"not\", {…} }`: none of these; `{ \"all\", {…}, {…} }`: all of these.
+
+What can stand in `does`: `{ \"give\", player(1), \"board\", 5 }` is `player(1):give(\"board\", 5)`, and so on with everything that can be called. `{ \"wait\", 10 }` waits 10 seconds before the rest.
+
+A rule with `on = \"building_lost\"`, or `on = { \"building_lost\", what = \"towers\" }`, does not look once a second but when that happens. There a text can stand for who it is: `{ \"give\", \"player\", \"board\", 5 }` gives it to the `player` of the event. Everywhere a function can stand, too; it gets the event.
+";
+
 /// The page for the wiki.
 pub fn wiki() -> String {
     let mut p = String::from(
@@ -188,6 +207,7 @@ pub fn wiki() -> String {
         let has: Vec<_> = e.fields().iter().map(|f| format!("`{f}`")).collect();
         let _ = writeln!(p, "| `{}` | {} | {} |", e.name(), has.join(" "), e.says());
     }
+    p += RULES;
     let list = |of: &[&str]| of.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
     let _ = write!(
         p,

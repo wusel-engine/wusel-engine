@@ -30,7 +30,7 @@ pub enum Of {
     Clock,
     Goal,
     Score,
-    /// What `on`, `every`, `after` and `start` answer with.
+    /// What `on`, `every`, `after`, `start` and `rule` answer with.
     Job,
 }
 
@@ -103,6 +103,7 @@ pub(super) enum Run {
 const IN_GOAL: &[&str] = &["text", "count", "of", "players", "hidden"];
 const IN_CLOCK: &[&str] = &["text", "seconds", "paused", "players"];
 const IN_SCORE: &[&str] = &["text", "count", "hidden"];
+const IN_RULE: &[&str] = &["name", "on", "when", "does", "pause", "times"];
 const IN_QUESTION: &[&str] = &["text", "who", "answers", "seconds", "otherwise"];
 
 pub struct Row {
@@ -128,6 +129,7 @@ impl Row {
             (Of::Global, "goal") => IN_GOAL,
             (Of::Global, "clock") => IN_CLOCK,
             (Of::Global, "score") => IN_SCORE,
+            (Of::Global, "rule") => IN_RULE,
             (Of::Global, "map") => head::known(Kind::Map),
             (Of::Global, "mode") => head::known(Kind::Mode),
             (Of::Global, "text") => &["en", "de", "es", "fr", "ru"],
@@ -227,6 +229,7 @@ rows! {
             let n = d.start(lua, function, Purpose::Free, Wait::Ready(None))?;
             Ok(vec![object((class::JOB, n.into()))])
         });
+        "rule" ("{ when = …, does = … }") Other "When all in `when` is true, all in `does` happens. It looks once a second, or with `on` when that event happens, rests for `pause` minutes (1 if nothing is said) and does it at most `times` times." "rule{ when = { { \"soldiers\", player(1), \"<\", 10 } }, does = { { \"give\", player(1), \"swordsman\", 5 } }, pause = 10, times = 3 }" There;
         "text" ("{ en = …, de = … }") Other "A text in several languages; everybody sees their own. Called with braces it fills the gaps." "local hello = text{ en = \"Welcome, {who}!\" }  player(1):say(hello{ who = player(1) })" Do(|d, lua, _, a| {
             let t = a.table(0)?;
             d.say_of(lua, a.get(0))?;

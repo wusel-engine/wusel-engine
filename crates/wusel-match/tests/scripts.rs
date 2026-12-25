@@ -186,6 +186,46 @@ fn only_bows() {
     });
 }
 
+/// "When … then …" as data: what is looked at, how often it happens, and what is said when it is
+/// written wrong.
+#[test]
+fn rules_say_when_and_then() {
+    const TEXT: &str = r#"
+local a, b = player(1), player(2)
+local gold = a:count("gold")
+rule{ name = "gold", when = { { "gold", a, "<", gold + 5 } }, does = { { "give", a, "gold", 3 } }, pause = 0.1 }
+rule{ does = function() print("twice") end, pause = 0, times = 2 }
+rule{ when = { { "time", ">", 0.05 }, { "any", { "alive", "==", 3 }, { "alive", b } }, { "not", { "number", a, ">", 1 } }, { "chance", 100 } }, does = { function() print("three") end }, times = 1 }
+rule{ when = { "chance", 0 }, does = function() print("never") end, pause = 0 }
+rule{ when = { { "count", a, "gold", ">=", function() return gold + 6 end }, { "all" } }, does = { function() print("rich") end, { "wait", 2 }, function() print("still") end }, times = 1 }
+rule{ on = "clock_over", does = { function(e) print(e.event) end }, times = 1 }
+clock{ text = "Peace", seconds = 12 }
+clock{ text = "Peace", seconds = 12 }
+rule{ on = { "player_lost", player = b }, when = { { "number", "player", "==", 2 } }, does = { { "win", a }, function() print("won") end } }
+rule{ name = "wrong", does = { { "giv", a, "gold" } }, times = 1 }
+rule{ when = { "gulden", a }, does = { "win", a }, times = 1 }:stop()
+for _, wrong in ipairs{ { whne = 1, does = print }, { when = { "gold", a } }, { does = { "give" } }, { does = { "win", "player" } }, { does = print, pause = "x" }, { on = "clock_ovre", does = print } } do
+  local fine, why = pcall(rule, wrong)
+  print(fine, why)
+end
+wait(18)
+b:lose()
+"#;
+    in_all(|games, c| {
+        let m = twice(&c, |m| m.begin_scripts(start(vec![mode("rules", TEXT)])).unwrap(), 24);
+        let all = log(&m);
+        let at = |second: u32, text: &str| all.iter().filter(|l| **l == format!("{second}: {text}")).count();
+        let made: Vec<&str> = all.iter().filter_map(|l| l.strip_prefix("0: false\t")).collect();
+        let wanted = ["`whne`", "`does`", "\"give\" needs", "no `on`", "`pause`", "clock_over"];
+        assert!(made.len() == wanted.len() && made.iter().zip(wanted).all(|(m, w)| m.contains(w)), "{games:?}: {made:#?}");
+        assert_eq!([at(1, "twice"), at(2, "twice"), at(3, "twice")], [1, 1, 0], "{games:?}: {all:#?}");
+        assert_eq!([at(4, "three"), at(7, "rich"), at(9, "still"), at(12, "clock_over")], [1, 1, 1, 1], "{games:?}: {all:#?}");
+        let wrong: Vec<&String> = all.iter().filter(|l| l.starts_with("ERROR")).collect();
+        assert!(wrong.len() == 1 && wrong[0].contains("rule \"wrong\"") && wrong[0].contains("`giv`"), "{games:?}: {wrong:?}");
+        assert!(!all.iter().any(|l| l.ends_with("never")) && has_won(&m, 1), "{games:?}: {all:#?}");
+    });
+}
+
 /// Somebody is asked, answers, and the script goes on with it; nobody can answer for others.
 #[test]
 fn people_are_asked() {
