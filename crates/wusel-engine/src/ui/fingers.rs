@@ -77,7 +77,7 @@ impl Ui {
         let ground = self.container(PANEL).map(|c| c.background);
         let ground = ground.zip(sets.get(self.set)).and_then(|(n, gfx)| self.image(device, queue, cache, gfx, n, 0));
         // (what is on it belongs to the panels: see [`super::told`])
-        if let (Some(s), Some(at)) = (&ground, self.question.filter(|_| crate::options::may_ask_for_help())) {
+        if let (Some(s), Some(at)) = (&ground, self.help_at.filter(|_| crate::options::may_ask_for_help())) {
             plate(batch, s, at.map(|v| v as f32), [255; 4]);
         }
         for b in std::mem::take(&mut self.fingers) {
