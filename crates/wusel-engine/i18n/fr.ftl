@@ -1000,6 +1000,8 @@ ui-give-up = Abandonner
 peace-left = Paix : { $time }
 peace-ends = Encore une minute de paix !
 peace-over = La paix est finie !
+# while a match goes some minutes ahead: how many are left
+minutes-ahead = +{ $n } min
 gave-up = { $name } a abandonné.
 gave-up-yourself = Tu as abandonné. Tu peux continuer à regarder.
 ui-chains = Chaînes de production
