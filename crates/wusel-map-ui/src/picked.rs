@@ -8,13 +8,13 @@ use crate::{
     desk::{Desk, Doing},
     hand::{Areas, Kit, PILE, areas, resource_key},
     look,
-    marks::{Pencil, rim},
+    marks::{Pencil, outline},
     pages::Sheet,
 };
 use std::{rc::Rc, sync::Arc};
 use wusel_input::feel;
 use wusel_map::{
-    brush::{Brush, Edge, Shape},
+    brush::{Brush, Edge},
     doc::{Layer, Resource, Thing, ThingKind, blocked},
     grid::hex,
     houses::{self, Houses, Obstacle, Wish},
@@ -414,13 +414,11 @@ impl Desk {
         let plan = houses::tribes(doc, owner).into_iter().find_map(|t| h.plan(doc.ground(), t, &shown));
         let floor = |at: usize| plan.iter().flat_map(|p| &p.floor).filter_map(|d| g.at(g.hex(at) + *d)).collect::<Vec<_>>();
         let twins = if instead.is_some() { Vec::new() } else { self.ed.images().of(&g, at) };
-        let round = Brush { shape: Shape::Hexagon, ..Brush::default() };
-        let reach = plan.as_ref().map_or(0, |p| p.reach).clamp(0, 100) as u16;
         let site = Site {
             floor: floor(at),
             others: twins.into_iter().skip(1).flat_map(|t| floor(t.0)).collect(),
             door: plan.as_ref().and_then(|p| g.at(g.hex(at) + p.door)),
-            land: if reach > 0 { rim(&g, &round, reach, at) } else { Vec::new() },
+            land: plan.as_ref().map_or_else(Vec::new, |p| outline(&g, &p.land, at)),
             owner,
             done,
             key,

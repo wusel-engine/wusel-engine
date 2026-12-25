@@ -14,10 +14,11 @@ use crate::{
     look::{is_light, owner_color, resource_color},
     picked::Site,
 };
+use std::collections::HashSet;
 use wusel_map::{
     brush::Brush,
     doc::{Document, Game, Layer, Resource, blocked},
-    grid::{Grid, Images, Rows, hex},
+    grid::{DIRS, Grid, Hex, Images, Rows, hex},
     sites::{Rules, site},
 };
 
@@ -74,6 +75,16 @@ impl Show {
 /// Colours for lands next to each other.
 const LANDS: [[u8; 3]; 8] =
     [[90, 200, 110], [240, 170, 50], [90, 150, 250], [230, 90, 160], [160, 230, 60], [170, 110, 240], [60, 220, 220], [240, 110, 70]];
+
+/// The points at the edge of some land around a point, in order around it.
+pub fn outline(grid: &Grid, land: &[Hex], at: usize) -> Vec<usize> {
+    let inside: HashSet<Hex> = land.iter().copied().collect();
+    let edge = land.iter().filter(|h| DIRS.iter().any(|d| !inside.contains(&(**h + *d))));
+    let mut out: Vec<(usize, f32)> =
+        edge.filter_map(|h| Some((grid.at(grid.hex(at) + *h)?, (h.b as f32).atan2(h.a as f32 - h.b as f32 / 2.0)))).collect();
+    out.sort_by(|a, b| a.1.total_cmp(&b.1));
+    out.into_iter().map(|p| p.0).collect()
+}
 
 /// The points at the edge of what a brush covers around a point.
 pub fn rim(grid: &Grid, brush: &Brush, radius: u16, at: usize) -> Vec<usize> {
