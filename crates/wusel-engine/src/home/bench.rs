@@ -6,7 +6,7 @@
 use super::{Act, Begin, Home, controls, fonts, ground, maps_to_read, screen};
 use crate::online::HostMap;
 use crate::session::Session;
-use crate::{options, platform, replay, table};
+use crate::{options, platform, table};
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -112,7 +112,9 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
         // a good and who makes it can have the same name: buildings first
         for kind in ["BUILDING_", "SETTLER_", "GOOD_"] {
             for (name, title) in t.iter().filter_map(|(n, t)| Some((n.strip_prefix(kind)?, t))) {
-                out.entry(format!("s4:{}", name.to_ascii_lowercase())).or_insert_with(|| title.clone());
+                let name = name.to_ascii_lowercase();
+                let title = if kind == "SETTLER_" { with_level(&name, title) } else { title.clone() };
+                out.entry(format!("s4:{name}")).or_insert(title);
             }
         }
     }
@@ -120,7 +122,9 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
         use wusel_formats_s3::map::types;
         let mut add = |kind, n: u8, key: Option<String>| {
             if let Some(title) = key.and_then(|k| t.get(&k)) {
-                out.entry(names::thing(Game::S3, kind, n.into())).or_insert_with(|| title.clone());
+                let name = names::thing(Game::S3, kind, n.into());
+                let title = if kind == ThingKind::Settler { with_level(&name, title) } else { title.clone() };
+                out.entry(name).or_insert(title);
             }
         };
         for n in 0..=u8::MAX {
@@ -141,6 +145,14 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
         }
     }
     out
+}
+
+/// The games call a soldier the same at every level: `swordsman_02` is one of level 2.
+fn with_level(name: &str, title: &str) -> String {
+    match name.rsplit_once('_').and_then(|n| n.1.parse::<u16>().ok()) {
+        Some(level) if !title.contains(char::is_numeric) => tr!("own-soldier", name = title, level = level),
+        _ => title.to_owned(),
+    }
 }
 
 /// The same with Widelands, whose files are read when somebody first asks: they tell the names
@@ -545,6 +557,14 @@ impl Home {
 mod tests {
     use super::*;
     use wusel_map::check::{self, Severity};
+
+    #[test]
+    fn soldiers_have_their_level_in_the_name() {
+        let two = with_level("swordsman_02", "Swordsman");
+        assert!(two.starts_with("Swordsman") && two.contains('2'), "{two}");
+        assert_eq!(with_level("swordsman_2", "Swordsman 2"), "Swordsman 2");
+        assert_eq!(with_level("priest", "Priest"), "Priest");
+    }
 
     #[test]
     fn new_maps_of_all_kinds() {
