@@ -283,6 +283,14 @@ pub(crate) fn button(i: &Item, low: bool) -> Node {
     held(i, n).help(help)
 }
 
+/// A name of two lines that gets the room both of them need: two such buttons have no room beside
+/// each other in a narrow column.
+fn with_room(mut n: Node) -> Node {
+    n.roomy |= matches!(&n.kind, Kind::Text(t) if t.lines > 1);
+    n.kids = n.kids.into_iter().map(with_room).collect();
+    n
+}
+
 /// The first button over the others.
 fn buttons(l: &Items, low: bool) -> Node {
     let (small, main): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.rank == Rank::Small);
@@ -772,7 +780,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     let button = act.is_some_and(|p| !matches!(p.body, Body::Own(_)));
     let has_side = !side.is_empty() || only.is_some() || tale.is_some() || (button && !wide_table);
     if let (Some(all), true) = (&more, low || (has_side && !wide_table)) {
-        side.push(grid(190.0, 2, all.clone()).gap(10.0));
+        side.push(grid(190.0, 2, all.iter().cloned().map(with_room).collect()).gap(10.0));
     } else if let Some(all) = more {
         foot.push(turning(all).gap(10.0));
     }
