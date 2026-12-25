@@ -382,5 +382,6 @@
  "Production chains: every tribe shows its own animals, and the times of The Settlers IV are those of a match.": "Производственные цепочки: у каждого народа показаны его собственные животные, а время в The Settlers IV такое же, как в партии.",
  "Numbers have a decimal comma where your language writes one.": "В числах стоит десятичная запятая, если так принято в вашем языке.",
  "Settlers IV: on the graphics page of the side panel \"Production chains\" no longer covers \"HD graphics\"": "The Settlers IV: на странице графики боковой панели «Производство» больше не закрывает «HD-графику».",
- "Phones and tablets: the \"?\" in a match is as large as a finger.": "Телефоны и планшеты: кнопка «?» в партии — размером с палец."
+ "Phones and tablets: the \"?\" in a match is as large as a finger.": "Телефоны и планшеты: кнопка «?» в партии — размером с палец.",
+ "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "«Создать игру» на странице «Играть с другими» сразу открывает её для остальных, даже если карта ещё не была выбрана."
 }

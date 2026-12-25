@@ -382,5 +382,6 @@
  "Production chains: every tribe shows its own animals, and the times of The Settlers IV are those of a match.": "生产链：每个民族显示自己的牲畜，《工人物语4》的耗时与对局中一致。",
  "Numbers have a decimal comma where your language writes one.": "在使用小数逗号的语言中，数字会用逗号分隔小数。",
  "Settlers IV: on the graphics page of the side panel \"Production chains\" no longer covers \"HD graphics\"": "工人物语4：在侧边栏的画面页上，“生产链”不再遮住“高清画面”。",
- "Phones and tablets: the \"?\" in a match is as large as a finger.": "手机和平板：对局中的“?”按钮与手指一样大。"
+ "Phones and tablets: the \"?\" in a match is as large as a finger.": "手机和平板：对局中的“?”按钮与手指一样大。",
+ "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "在“联机游戏”中选择“创建游戏”后，即使之前没有选过地图，游戏也会立即对其他人开放。"
 }
