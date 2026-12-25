@@ -362,10 +362,10 @@ mod tests {
         other.show(e.doc(), &whole);
         assert!(after == picture(&mut other, e.doc()), "another picture after opening again");
 
-        // everything the lists offer has a picture
+        // everything the lists offer has a picture (what turns to the water: the first of its kind)
         let offered = look::stocks(Game::S4, 0).into_iter().flat_map(|s| s.mix.into_iter().map(|m| m.0));
         let things = look::KINDS.iter().flat_map(|k| look::things(Game::S4, k.0));
-        let without: Vec<String> = offered.chain(things).filter(|n| canvas.picture(n).is_none()).collect();
+        let without: Vec<String> = offered.chain(things).filter(|n| canvas.picture(&wusel_map::houses::turned(n)[0]).is_none()).collect();
         assert!(without.is_empty(), "{without:?}");
     }
 

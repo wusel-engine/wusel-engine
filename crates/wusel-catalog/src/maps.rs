@@ -2,11 +2,12 @@
 
 //! The maps for free play, and what a list shows about them.
 
-use crate::{Language, Text, files::Files, fold, texts::S4Texts};
+use crate::{Language, Text, files::Files, fold, format::is_own, texts::S4Texts};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use wusel_match::GameId;
+use wusel_map::doc::{Document, TextKind};
+use wusel_match::{GameId, setup::MapData};
 
 /// The kind of land that covers most of a map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -160,7 +161,14 @@ pub struct Description {
 /// game. `None` if the map has none or cannot be read.
 pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Option<Description> {
     let path = map.path()?;
+    let german = language == Language::German;
+    let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
     let d = match map.source.as_str() {
+        "s4" if is_own(path) => match MapData::open(map.game, path).ok()? {
+            MapData::S4(file) => s4_description(&file, german, texts),
+            _ => return None,
+        },
+        _ if is_own(path) => drawn_description(&wusel_map::file::load(path).ok()?, language),
         "s3" => {
             let file = wusel_formats_s3::map::MapFile::open(path).ok()?;
             let text = |t: Option<String>| crate::texts::tidy(&t.unwrap_or_default());
@@ -172,12 +180,21 @@ pub fn describe(map: &MapEntry, folder: Option<&Path>, language: Language) -> Op
         }
         "s4" => {
             let file = wusel_formats::map::MapFile::open(path).ok()?;
-            let texts = || Some(S4Texts::open(&mut Files::new(folder?), language));
-            s4_description(&file, language == Language::German, texts)
+            s4_description(&file, german, texts)
         }
         _ => return None,
     };
     (d != Description::default()).then_some(d)
+}
+
+/// The texts of a map of the editor: in the player's language, else for everybody, else any.
+fn drawn_description(doc: &Document, language: Language) -> Description {
+    let of = |kind: TextKind| {
+        let all = || doc.info().texts.iter().filter(|t| t.kind == kind && !t.text.trim().is_empty());
+        let found = [language.tag(), "*", "en"].into_iter().find_map(|l| all().find(|t| t.language == l));
+        crate::texts::tidy(found.or_else(|| all().next()).map_or("", |t| &t.text))
+    };
+    Description { title: String::new(), text: of(TextKind::Description), tips: of(TextKind::Tips) }
 }
 
 /// What a map of Widelands says about itself: a folder, or one packed as a file.

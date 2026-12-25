@@ -147,6 +147,30 @@ fn against_the_computer_on_widelands() {
     play(Game::Widelands, "second castle", &[("players", "2"), ("style", "valleys"), ("symmetry", "half_turn")], 1200);
 }
 
+/// Whoever saves a map in the editor can play it as it is: it is the same match as with the file
+/// written for the original game.
+#[test]
+fn the_editors_own_file() {
+    for game in [Game::S1, Game::S2, Game::S3, Game::S4, Game::Widelands] {
+        let Some(book) = book(game) else { continue };
+        let doc = made(game, "as it is", &[("players", "2")]);
+        let written = file(&doc, "as-it-is");
+        let own = written.with_extension("wuselmap");
+        wusel_map::file::save(&doc, &own).unwrap();
+        let (mut a, players) = begin(&own, game, &book);
+        let (mut b, _) = begin(&written, game, &book);
+        assert_eq!(a.state_hash(), b.state_hash(), "{game:?}: at the beginning");
+        for _ in 0..200 {
+            a.step(&[]);
+            b.step(&[]);
+        }
+        assert_eq!((a.state_hash(), at_home(&a)), (b.state_hash(), players), "{game:?}");
+        for other in [GameId::S2, GameId::S3].into_iter().filter(|g| *g != id(game)) {
+            assert!(MapData::open(other, &own).is_err(), "{game:?} as {other:?}");
+        }
+    }
+}
+
 /// A guest who has nothing but the match the host sends sees the same.
 fn network(game: Game) {
     let Some(book) = book(game) else { return };

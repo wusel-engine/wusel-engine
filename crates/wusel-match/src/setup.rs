@@ -393,8 +393,13 @@ impl MapData {
     /// (`wusel-catalog`).
     pub fn open(game: GameId, path: &Path) -> Result<MapData, String> {
         let text = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        if game != GameId::S1 && path.extension().is_some_and(|e| e.eq_ignore_ascii_case(wusel_map::file::EXTENSION)) {
+            let map = wusel_map::file::load(path).map_err(|e| text(&e)).and_then(MapData::drawn)?;
+            return if map.game() == game { Ok(map) } else { Err(text(&"the land of another game")) };
+        }
         Ok(match game {
-            GameId::S4 => MapData::S4(Box::new(MapFile::open(path).map_err(|e| text(&e))?)),
+            // (or a random map by its name)
+            GameId::S4 => MapData::S4(Box::new(wusel_game::randmap::open_map(path).map_err(|e| text(&e))?)),
             GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
             GameId::S3 => MapData::S3(Box::new(S3Map::open(path).map_err(|e| text(&e))?)),
             GameId::Wl => {
@@ -403,6 +408,24 @@ impl MapData {
                 MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
             }
             GameId::S1 => MapData::S1(Box::new(FirstWorld::open(path).map_err(|e| text(&e))?)),
+        })
+    }
+
+    /// A map of the editor. It is played like the file its own game would get, so that it is the
+    /// same match with either of them.
+    pub fn drawn(doc: Document) -> Result<MapData, String> {
+        let text = |e: &dyn std::fmt::Display| e.to_string();
+        let file = || wusel_map::formats::for_playing(&doc).map_err(|e| text(&e));
+        Ok(match doc.ground() {
+            Ground::S4 => MapData::S4(Box::new(MapFile::parse(file()?).map_err(|e| text(&e))?)),
+            Ground::S2 => MapData::S2(Box::new(S2Map::parse(&file()?).map_err(|e| text(&e))?)),
+            Ground::S3 => MapData::S3(Box::new(S3Map::parse(file()?).map_err(|e| text(&e))?)),
+            Ground::Widelands => {
+                let mut files = wusel_formats_wl::Files::new();
+                files.mount_zip("map", file()?).map_err(|e| text(&e))?;
+                MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
+            }
+            Ground::S1 => MapData::S1(Box::new(FirstWorld::Drawn(doc))),
         })
     }
 

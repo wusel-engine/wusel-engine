@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use wusel_game::rules::Rules;
 use wusel_match::repeat::Repeat;
-use wusel_match::setup::{Device, FirstWorld, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
+use wusel_match::setup::{Device, MapData, Problem, Setup, Tribe, Wish, is_campaign_map};
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
@@ -336,28 +336,12 @@ pub fn is_repeated() -> bool {
 
 impl HostMap {
     pub fn open(path: &Path) -> Result<HostMap> {
-        let game = wusel_catalog::format_of(path, &wusel_catalog::FORMATS).map_or(GameId::S4, |f| f.game);
-        let data = match game {
-            // (random maps have no file)
-            GameId::S4 => {
-                let map = wusel_game::randmap::open_map(path).with_context(|| format!("loading {}", path.display()))?;
-                MapData::S4(Box::new(map))
-            }
-            _ => MapData::open(game, path).map_err(anyhow::Error::msg)?,
-        };
-        // the maps of Settlers II know their name, the files are just numbered
-        let own = match &data {
-            MapData::S1(world) => match &**world {
-                FirstWorld::Numbered(world) => wusel_catalog::worlds::title(world),
-                FirstWorld::Drawn(doc) => doc.info().title.trim().to_string(),
-            },
-            MapData::S2(m) => m.header.title.trim().to_string(),
-            _ => String::new(),
-        };
-        let title = match own.as_str() {
-            "" => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-            own => own.to_string(),
-        };
+        // (random maps of Settlers IV have no file)
+        let format = wusel_catalog::format_of(path, &wusel_catalog::FORMATS);
+        let data = MapData::open(format.map_or(GameId::S4, |f| f.game), path).map_err(anyhow::Error::msg)?;
+        // some maps know their name, others have only that of the file
+        let own = format.and_then(|f| (f.head)(path).ok()?.name);
+        let title = own.unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
         Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title, large: Arc::default() })
     }
 

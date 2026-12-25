@@ -1,4 +1,5 @@
 {
+ "Maps saved in the map editor are listed under \"Free play\" for every game, with picture, description and players, and play as they are. Before, only those of The Settlers I and files for the original games were.": "在地图编辑器中保存的地图，现在每个游戏的都会出现在“自由游戏”中，带有图片、说明和玩家数，并可直接游玩。以前只有《The Settlers I》的地图和为原版游戏导出的文件才会列出。",
  "Map editor: press the same place once more to get to what else is there, such as the goods under a settler or the ground under a building.": "地图编辑器：再次点击同一位置，即可选中那里的其他东西，例如居民脚下的货物或建筑下的地面。",
  "Map editor: a tool for buildings, settlers or goods takes away only its own kind. Before, everything at the place went with it.": "地图编辑器：建筑、居民或货物的工具现在只会移除同类的东西。以前该位置上的所有东西都会一起消失。",
  "Map editor: a click shows what is there (ground, height, plants, ore, people, buildings, whose land) and lets you change it; the held right button moves the map. Only a tool you have taken changes the land, and Escape or a right click puts it away. Options: \"Map editor: select with the left button\"; Vanilla keeps the way of the original editors.": "地图编辑器：单击即可查看那里有什么（地面、高度、植物、矿藏、人物、建筑、土地归属）并进行修改；按住右键可移动地图。只有拿起工具后才会改变地形，按 Escape 或单击右键即可放下工具。选项：“地图编辑器：左键选择”；Vanilla 保留原版编辑器的操作方式。",

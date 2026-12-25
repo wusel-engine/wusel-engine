@@ -130,31 +130,25 @@ mod tests {
     use wusel_map::doc::{Document, Game, Player};
     use wusel_map::edit::Editor;
 
-    /// In the list are only those that can be played: files of the editor for other games are
-    /// work that somebody has begun.
     #[test]
     fn worlds_of_the_editor() {
         let folder = std::env::temp_dir().join(format!("wusel-worlds-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        for game in [Game::S1, Game::S2] {
-            let mut e = Editor::new(Document::new(game, 0, 64, 96).unwrap());
-            e.edit_info("test", |i| {
-                i.title = " Hills ".into();
-                i.players = vec![Player { start: Some((10, 21)), ..Player::default() }, Player::default()];
-            });
-            let path = folder.join(format!("{game:?}.wuselmap"));
-            wusel_map::file::save(e.doc(), &path).unwrap();
-            let format = crate::format_of(&path, &crate::FORMATS);
-            assert_eq!(format.map(|f| f.game), (game == Game::S1).then_some(GameId::S1));
-            let Some(f) = format else { continue };
-            let h = (f.head)(&path).unwrap();
-            assert_eq!((h.name.as_deref(), h.width, h.height, h.players), (Some("Hills"), 64, 96, 2));
-            let g = (f.ground)(&path, true).unwrap();
-            assert_eq!((g.width, g.cells.len(), g.starts.len()), (128, 64 * 96 * 2, 1));
-            // eleven to the left of where the leaning rows have it: 63 as there are 64
-            assert_eq!((g.starts[0].x, g.starts[0].y), (63.0 * 2.0 + 0.5, 21.0));
-            assert_eq!(g.land(), Land::Green);
-        }
+        let mut e = Editor::new(Document::new(Game::S1, 0, 64, 96).unwrap());
+        e.edit_info("test", |i| {
+            i.title = " Hills ".into();
+            i.players = vec![Player { start: Some((10, 21)), ..Player::default() }, Player::default()];
+        });
+        let path = folder.join("hills.wuselmap");
+        wusel_map::file::save(e.doc(), &path).unwrap();
+        let f = crate::format_of(&path, &crate::FORMATS).unwrap();
+        let h = (f.head)(&path).unwrap();
+        assert_eq!((f.game, h.name.as_deref(), h.width, h.height, h.players), (GameId::S1, Some("Hills"), 64, 96, 2));
+        let g = (f.ground)(&path, true).unwrap();
+        assert_eq!((g.width, g.cells.len(), g.starts.len()), (128, 64 * 96 * 2, 1));
+        // eleven to the left of where the leaning rows have it: 63 as there are 64
+        assert_eq!((g.starts[0].x, g.starts[0].y), (63.0 * 2.0 + 0.5, 21.0));
+        assert_eq!(g.land(), Land::Green);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

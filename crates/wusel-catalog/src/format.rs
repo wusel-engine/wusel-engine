@@ -10,7 +10,7 @@ use std::path::Path;
 use wusel_formats::{crypt::AraCrypt, map as s4};
 use wusel_formats_s2::{map as s2, terrain};
 use wusel_formats_s3::map as s3;
-use wusel_map::file;
+use wusel_map::{doc::Game, file};
 use wusel_match::GameId;
 use wusel_match::setup::MapData;
 
@@ -50,7 +50,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 6] = [
+pub static FORMATS: [Format; 10] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -87,16 +87,26 @@ pub static FORMATS: [Format; 6] = [
         head: crate::worlds::head,
         ground: crate::worlds::ground,
     },
-    // (for the other games the editor writes their own files; for this one there are none)
-    Format {
-        game: GameId::S1,
-        source: "s1",
-        endings: &[file::EXTENSION],
-        fits: |b| file::peek(b).is_ok_and(|h| h.ground == wusel_map::doc::Game::S1),
-        head: crate::worlds::drawn_head,
-        ground: crate::worlds::ground,
-    },
+    drawn(GameId::S1, "s1", |b| is_drawn(b, Game::S1), crate::worlds::ground),
+    drawn(GameId::S2, "s2", |b| is_drawn(b, Game::S2), |p, _| ground_of(&MapData::open(GameId::S2, p)?)),
+    drawn(GameId::S3, "s3", |b| is_drawn(b, Game::S3), |p, _| ground_of(&MapData::open(GameId::S3, p)?)),
+    drawn(GameId::S4, "s4", |b| is_drawn(b, Game::S4), |p, _| ground_of(&MapData::open(GameId::S4, p)?)),
+    drawn(GameId::Wl, "wl", |b| is_drawn(b, Game::Widelands), |p, _| ground_of(&MapData::open(GameId::Wl, p)?)),
 ];
+
+/// The files of the map editor, which has one kind for the maps of all games.
+const fn drawn(game: GameId, source: &'static str, fits: fn(&[u8]) -> bool, ground: fn(&Path, bool) -> Result<Ground, String>) -> Format {
+    Format { game, source, endings: &[file::EXTENSION], fits, head: crate::worlds::drawn_head, ground }
+}
+
+fn is_drawn(b: &[u8], ground: Game) -> bool {
+    file::peek(b).is_ok_and(|h| h.ground == ground)
+}
+
+/// Whether it is such a file.
+pub(crate) fn is_own(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(file::EXTENSION))
+}
 
 /// III and IV share their endings; the version number tells them apart.
 fn is_s3(b: &[u8]) -> bool {
