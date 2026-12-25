@@ -34,11 +34,11 @@
 //! use wusel_options::{Game, Preset, find, text};
 //!
 //! let mut mine = Preset::own("My rules", 1); // made from Vanilla+
-//! mine.set(find("endless_fish").unwrap(), 1);
+//! mine.set(find("cheap_weapons").unwrap(), 1);
 //! let line = mine.to_text("0.3.700");
 //!
 //! let (theirs, report) = text::from_text(&format!("try this: {line}")).unwrap();
-//! assert_eq!(theirs.value(find("endless_fish").unwrap()), 1);
+//! assert_eq!(theirs.value(find("cheap_weapons").unwrap()), 1);
 //! assert!(report.unknown.is_empty() && report.missing.is_empty());
 //! assert!(!theirs.has_rules_of(&Preset::builtin(1), &[Game::S2]));
 //! assert!(theirs.has_rules_of(&Preset::builtin(1), &[Game::S4]));
@@ -50,7 +50,7 @@ pub mod store;
 pub mod table;
 pub mod text;
 
-pub use preset::{BUILTIN, DEFAULT, Difference, Preset, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, working, working_id};
+pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 pub use table::{OPTIONS, SHORT};

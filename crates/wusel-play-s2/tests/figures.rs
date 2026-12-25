@@ -3,8 +3,7 @@
 //! Whatever the rules do, there is something to draw for it. The worlds need
 //! no files; that the pictures exist is only tested with the game.
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;

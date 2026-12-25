@@ -2,8 +2,7 @@
 
 //! What people do with the pages, step by step.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, screens};
 use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
@@ -314,6 +313,138 @@ fn a_guest_wishes_and_the_host_decides() {
     d.click("answer:2");
     assert_eq!(d.menu.page(), "start");
     assert!(d.asked(|o| *o == Out::Door(Door::Here)) == 1 && d.menu.world.setup.is_none(), "{:?}", d.client.done);
+}
+
+/// A room of two, and the guest is ready.
+fn both_ready() -> World {
+    let mut w = sample::room_world();
+    let have = w.have();
+    let s = w.setup.as_mut().unwrap();
+    s.remove_machine(2);
+    s.machines.iter_mut().for_each(|m| m.games = have.clone());
+    s.starts = Default::default();
+    s.options.clear();
+    assert!(s.apply(1, Wish::Ready { local: 0, on: true }));
+    assert_eq!(s.problems(), []);
+    w
+}
+
+/// Whoever clicks on "Start" starts, also with others in the room, and so does one press on a controller.
+#[test]
+fn one_press_starts_a_room() {
+    let mut d = desk(both_ready());
+    d.show("free");
+    let at = d.at("begin").unwrap();
+    d.click_at(at, 0.05);
+    d.frame();
+    assert!(started(&d).is_some(), "a mouse: {:?}", d.client.done);
+    let mut d = desk(both_ready());
+    d.show("free");
+    d.push(1, B::West);
+    d.frame();
+    assert!(started(&d).is_some(), "a controller: {:?}", d.client.done);
+    let mut d = desk(both_ready());
+    d.show("free");
+    let at = d.at("begin").unwrap();
+    d.tap_at(at, 0.05);
+    d.frame();
+    assert!(started(&d).is_some(), "a finger: {:?}", d.client.done);
+    // not before the guest is ready
+    let mut w = both_ready();
+    w.setup.as_mut().unwrap().apply(1, Wish::Ready { local: 0, on: false });
+    let mut d = desk(w);
+    d.show("free");
+    d.click("begin");
+    assert!(started(&d).is_none() && d.menu.page() == "free");
+}
+
+/// Where the same button joins and goes on it has to be held, and says so. A mouse cannot know.
+#[test]
+fn going_on_from_the_people() {
+    let mut d = desk(sample::full());
+    d.show("people");
+    d.push(1, B::West);
+    d.wait(0.2);
+    assert_eq!(d.menu.page(), "people");
+    let told: Vec<String> = d.ui.floating().iter().map(|t| t.text.to_string()).collect();
+    assert!(told.iter().any(|t| t == "Hold to confirm: On to the match"), "{told:?}");
+    d.hold(1, B::West, 1.0);
+    assert_ne!(d.menu.page(), "people");
+    let mut d = desk(sample::full());
+    d.show("people");
+    let at = d.at("begin").unwrap();
+    d.click_at(at, 0.05);
+    d.frame();
+    assert_ne!(d.menu.page(), "people");
+}
+
+/// What a closed row of rules says on the page of a match.
+fn rules_said(d: &Desk) -> String {
+    let page = d.menu.shown();
+    let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+    wusel_ui::page::leading(all).expect("one of them stands for all")
+}
+
+/// Everybody in a room reads the same name for the host's rules, each in their language.
+#[test]
+fn guests_read_what_the_rules_are_called() {
+    let mut d = desk(sample::room_world());
+    d.show("free");
+    assert_eq!(rules_said(&d), "Rules: Friday evening");
+    let said_to_a_guest = |d: &Desk, language: &str| {
+        let mut w = sample::room_world();
+        (w.machine, w.setup) = (1, d.menu.world.setup.clone());
+        let mut g = Desk::new("paper", language, HD, w);
+        g.show("free");
+        rules_said(&g)
+    };
+    // only for this match
+    let old = setup(&d).clone();
+    d.say("opt:settlers", What::Slide(12000.0));
+    assert_eq!(rules_said(&d), "Rules: Friday evening, changed");
+    assert_eq!(said_to_a_guest(&d, "de"), "Regeln: Friday evening, geändert");
+    d.say("opt:settlers", What::Slide(4000.0));
+    assert_eq!(said_to_a_guest(&d, "en"), "Rules: Friday evening");
+    // a built-in one, chosen while they are there
+    let vanilla = |d: &Desk| d.menu.world.presets[d.menu.world.preset].id == "vanilla";
+    let n = (0..9).find(|n| {
+        d.say("rules-preset", What::Choose(*n));
+        vanilla(&d)
+    });
+    assert!(n.is_some());
+    assert_eq!((rules_said(&d), said_to_a_guest(&d, "de")), ("Rules: Vanilla".into(), "Regeln: Vanilla".into()));
+    // the host's release does not say it: then the first value says what it is about
+    d.menu.world.setup = Some(old);
+    d.menu.world.setup.as_mut().unwrap().called = Default::default();
+    assert_eq!(said_to_a_guest(&d, "en"), "Goods at the start: Medium");
+    // it comes from somebody else: no line breaks, not too long, nothing unknown
+    d.menu.world.setup.as_mut().unwrap().called = wusel_match::setup::RulesName { id: "of-later".into(), name: "a\nb".repeat(40), changed: false };
+    let said = said_to_a_guest(&d, "en");
+    assert!(said.starts_with("Rules: abab") && said.len() < 50, "{said}");
+}
+
+/// The first start names a preset in the language of that day.
+#[test]
+fn the_preset_of_the_first_start_speaks_every_language() {
+    let all = [("en", words::ENGLISH), ("de", words::GERMAN)].into_iter().chain(words::OTHERS);
+    for (language, file) in all {
+        let name = words::find(file, "page-manner-old", &[]).unwrap();
+        assert_eq!(wusel_options::originals(&name), Some(""), "add the {language} one to ORIGINALS, and keep the old one: {name}");
+    }
+    let mut w = sample::full();
+    for (n, name) in ["The original ones", "Celles d’origine 2", "The original ones, but slower"].into_iter().enumerate() {
+        w.presets.push(Preset { id: format!("own-first-{n}"), name: name.into(), ..Preset::default() });
+    }
+    w.preset = w.presets.len() - 3;
+    let mut d = Desk::new("paper", "de", HD, w);
+    d.show("free");
+    assert_eq!(rules_said(&d), "Regeln: Die originalen");
+    d.show("presets");
+    for name in ["Die originalen", "Die originalen 2", "The original ones, but slower"] {
+        let page = d.menu.shown();
+        let there = page.parts.iter().any(|p| matches!(&p.body, Body::Items(l) if l.items.iter().any(|i| i.name.trim() == name)));
+        assert!(there, "{name}");
+    }
 }
 
 #[test]
@@ -1985,4 +2116,54 @@ fn giving_up_asks_first() {
     d.say("search", What::Text("hints".into()));
     d.wait(0.3);
     assert_eq!(d.at("give-up:1"), None);
+}
+
+/// Nobody is sent away from a match that has ended: they are asked, look at the numbers and are
+/// asked again, and only their answer ends it.
+#[test]
+fn nobody_is_sent_away_after_a_match() {
+    use wusel_menu::world::Ended;
+    let after = |won: bool, mission: bool| {
+        let mut d = desk(sample::full());
+        d.menu.world.ended = Some(Ended { mission, numbers: "Land: 88".into() });
+        if let Some(r) = &mut d.menu.world.result {
+            (r.won, r.text) = (Some(won), String::new());
+        }
+        d.menu.refresh(&mut d.ui);
+        d.menu.ask_after_match(&mut d.ui);
+        d.wait(0.5);
+        d
+    };
+    let left = |d: &Desk| [false, true].map(|leave| d.asked(|o| *o == Out::Ended { leave }));
+
+    let mut d = after(false, false);
+    assert!(["Defeat", "1:28:41", "Land: 88", "no more orders"].iter().all(|t| d.reads(t)), "{:?}", d.texts());
+    assert!(!d.reads("Campaigns"), "the match is to be seen behind it: {:?}", d.texts());
+    d.click("answer:1");
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), left(&d)), ("result", [0, 0]));
+    assert!(d.reads("Houses"));
+    assert!([d.at("next"), d.at("again"), d.at("watch"), d.at("start")].iter().all(Option::is_none));
+    // back is the question again, and back from there is to stay
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert!(d.menu.page() == "start" && d.reads("Defeat"));
+    assert_eq!(left(&d), [0, 0]);
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!(left(&d), [1, 0]);
+
+    let mut d = after(true, false);
+    assert!(d.reads("Victory") && d.reads("Play on") && d.reads("as long as you like"), "{:?}", d.texts());
+    d.click("answer:0");
+    assert_eq!(left(&d), [1, 0]);
+    let mut d = after(true, false);
+    d.click("answer:2");
+    assert_eq!(left(&d), [0, 1]);
+    let mut d = after(true, true);
+    d.click("answer:1");
+    d.wait(0.5);
+    assert!(d.reads("To the campaign"));
+    d.click("away");
+    assert_eq!(left(&d), [0, 1]);
 }

@@ -11,11 +11,14 @@ use wusel_s2::commands::Command;
 use wusel_s2::data::BuildingType;
 use wusel_s2::statistics::Stat;
 
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
+
 /// A minute has so many frames.
 pub const MINUTE: u32 = 1200;
 
 /// Microseconds for all players in a tick, more without optimization.
-pub const THINKING: u128 = if cfg!(debug_assertions) { 20_000 } else { 1000 };
+pub const THINKING: u128 = if SLOW { 20_000 } else { 1000 };
 
 /// The time this thread has had a processor, where the system tells: others may want it, too.
 fn clock() -> std::time::Duration {

@@ -12,6 +12,7 @@ use crate::{
     kinds::{Arm, GOODS, House, machine},
     layout::Sheet,
     look::{Pic, Thing},
+    paint::{RED, WHITE, YELLOW},
     words::{Word, good_name},
 };
 use wusel_formats_s3::contents::{Building, PictureRef, ui};
@@ -169,11 +170,30 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
             }
             _ => {}
         }
-        if let Some(note) = note(cx, h).filter(|_| cx.options.reasons) {
+        if cx.options.reasons && (h.why.is_some() || h.runs.is_some()) {
             let at = if shift { rect(0, 204, 157, 32) } else { rect(0, 28, 157, 32) };
-            s.group(at.x, at.y, at.w, at.h).add(text(rect(2, 0, at.w - 4, at.h), note).wrap());
+            let g = s.group(at.x, at.y, at.w, at.h);
+            let note = note(cx, h);
+            // (mines have the original's own bar)
+            let runs = h.runs.filter(|r| r[0] + r[1] > 0 && !matches!(inside, Inside::Mine { .. }));
+            if let Some([made, nothing]) = runs {
+                let percent = u32::from(made) * 100 / (u32::from(made) + u32::from(nothing));
+                let said = |word: Word, a: u32, b: u32| cx.word(word).replace("{a}", &a.to_string()).replace("{b}", &b.to_string());
+                let color = match percent {
+                    0..30 => RED,
+                    30..70 => YELLOW,
+                    _ => WHITE,
+                };
+                let more = format!("{} {}", said(Word::LastRuns, made.into(), nothing.into()), note.clone().unwrap_or_default());
+                g.add(text(rect(2, 0, at.w - 4, 16), said(Word::Efficiency, percent, 0)).color(color).tip(more.trim()));
+                g.items.extend(note.map(|note| text(rect(2, 16, at.w - 4, 16), note)));
+            } else if let Some(note) = note {
+                g.add(text(rect(2, 0, at.w - 4, at.h), note).wrap());
+            }
         }
-        if let Some((good, _)) = h.makes {
+        // (only what is set is said here: the page about goods is the place to set it)
+        let is_set = |good: &Good| cx.game.target(Some(h.id), *good).is_some_and(|t| t != 0);
+        if let Some(good) = h.makes.as_ref().map(|m| m.0).filter(is_set) {
             let y = if matches!(inside, Inside::Mine { .. }) { 189 } else { 213 };
             target_row(cx, s, y, Some(h.id), good);
         }
@@ -193,13 +213,9 @@ fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
     }
 }
 
-/// Why nobody works here, or how the last pieces of work went.
+/// Why nobody works here.
 fn note(cx: &Ctx, h: &HouseInfo) -> Option<String> {
-    let Some(why) = &h.why else {
-        let [made, nothing] = h.runs?;
-        let words = cx.word(Word::LastRuns);
-        return Some(words.replace("{a}", &made.to_string()).replace("{b}", &nothing.to_string()));
-    };
+    let why = h.why.as_ref()?;
     let list = |word: Word, goods: &[Good]| {
         let names: Vec<_> = goods.iter().map(|&g| good_name(g, cx.look.language)).collect();
         format!("{}: {}", cx.word(word), names.join(", "))

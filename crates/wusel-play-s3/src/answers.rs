@@ -136,11 +136,15 @@ pub struct ClientInfo {
     pub goal: Vec<Vec<String>>,
     /// What a bar over the land counts for the people here; `None`: there is none.
     pub counters: Option<Vec<ui::Counted>>,
+    /// Numbers that are ready to be taken for it.
+    pub counter_sets: Vec<ui::CounterSet>,
+    /// The words for "keep those of now", if the client can.
+    pub counter_keeper: Option<String>,
 }
 
 impl Default for ClientInfo {
     fn default() -> Self {
-        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None }
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None, goal: Vec::new(), counters: None, counter_sets: Vec::new(), counter_keeper: None }
     }
 }
 
@@ -536,10 +540,16 @@ impl ui::Game for Answers<'_> {
                 C::Diggers => counts.idle[1],
                 C::Builders => counts.idle[2],
                 C::Workers => counts.idle[3],
+                C::Soldiers => counts.soldiers,
+                C::Strength => counts.strength,
             };
-            Some(ui::Counter { what, n, shown: chosen.contains(&what) })
+            Some(ui::Counter { what, n, shown: chosen.iter().position(|c| *c == what) })
         };
         Some(C::all().filter_map(count).collect())
+    }
+
+    fn counter_sets(&self) -> (Vec<ui::CounterSet>, Option<String>) {
+        (self.client.counter_sets.clone(), self.client.counter_keeper.clone())
     }
 
     fn stock(&self, good: Good) -> u32 {

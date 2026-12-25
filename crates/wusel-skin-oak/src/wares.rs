@@ -217,6 +217,12 @@ fn board_room(i: &Item, w: f32) -> (f32, f32) {
     (room.max(60.0), if main { 40.0 } else { 28.0 })
 }
 
+/// Whether the whole name stands on a board `w` wide, on two lines at most.
+pub fn has_room(i: &Item, w: f32) -> bool {
+    let (room, size) = board_room(i, w);
+    short(&i.name, size, room, 2) == *i.name
+}
+
 /// How high a board has to be for its words.
 pub fn board_h(i: &Item, w: f32) -> f32 {
     let (room, size) = board_room(i, w);
@@ -704,7 +710,7 @@ pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
                 Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
                 _ => None,
             });
-            (Sign::Gear, first.or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
+            (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),
         Body::Items(l) => {
