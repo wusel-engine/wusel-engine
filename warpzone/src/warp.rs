@@ -287,8 +287,8 @@ fn launch_json(l: &Launch) -> Value {
 
 fn launch_from_json(v: &Value, data: &Path) -> Option<Launch> {
     let map = v.get("map")?.as_str()?;
-    let random = wusel_game::randmap::key_of_name(map).and_then(wusel_game::randmap::Params::from_key);
-    let map = if random.is_some() {
+    let random = wusel_match::setup::random::is_name(Path::new(map));
+    let map = if random {
         // a random map: generated from its name, no file
         PathBuf::from(map)
     } else if Path::new(map).is_absolute() {
@@ -296,7 +296,7 @@ fn launch_from_json(v: &Value, data: &Path) -> Option<Launch> {
     } else {
         data.join(map)
     };
-    if random.is_none() && !map.is_file() {
+    if !random && !map.is_file() {
         log::info!("warp: map {} not found", map.display());
         return None;
     }
@@ -436,7 +436,7 @@ fn first_online() -> Online {
     let p = wusel_game::randmap::Params { seed, size: 512, players: 4, ..Default::default() };
     let computer = Some(Computer::new(S4_OWN, 2));
     Online {
-        map: Some(PathBuf::from(wusel_game::randmap::name_of(&p))),
+        map: Some(wusel_match::setup::random::path_of(&p)),
         seats: vec![(1, None), (1, None), (2, computer.clone()), (2, computer)],
         resources: 2,
         tribe: None,
@@ -465,7 +465,7 @@ fn online_from_json(o: &Value, data: Option<&Path>) -> Option<Online> {
         return None;
     }
     let map = o["map"].as_str().map(|m| {
-        if wusel_game::randmap::key_of_name(m).is_some() || Path::new(m).is_absolute() {
+        if wusel_match::setup::random::is_name(Path::new(m)) || Path::new(m).is_absolute() {
             PathBuf::from(m)
         } else {
             data.map_or_else(|| PathBuf::from(m), |d| d.join(m))
@@ -528,6 +528,20 @@ mod tests {
         assert_eq!(l.mode, Some(1));
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
         assert!(wusel_engine::launch_game(&wusel_engine::spmenu::Launch { slots: Some(slots), ..l }, rules).is_ok());
+    }
+
+    /// A map that is made from a key has no file, only its name.
+    #[test]
+    fn a_random_map_is_found_again() {
+        crate::test_platform();
+        let Some(d) = wusel_formats::install::find() else {
+            return;
+        };
+        let l = wusel_engine::spmenu::SpMenu::random_free_game(&d).expect("a solo map with conflict mode");
+        let map = first_online().map.unwrap();
+        assert!(map.extension().is_some_and(|e| e == "s4world"), "{}", map.display());
+        let found = launch_from_json(&launch_json(&wusel_engine::spmenu::Launch { map: map.clone(), ..l }), &d);
+        assert_eq!(found.map(|l| l.map), Some(map));
     }
 
     /// The launcher's Warp: `--warpzone-warp --warpzone-handoff <file>

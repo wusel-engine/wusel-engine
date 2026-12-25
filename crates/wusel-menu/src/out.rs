@@ -5,6 +5,7 @@
 use crate::world::{Door, Mark, Mind, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use wusel_mapkeys::MapKey;
 use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
@@ -33,6 +34,9 @@ pub enum Out {
     Mission { campaign: String, mission: String, difficulty: Option<Difficulty> },
     /// Read this map and answer with `Menu::map_opened`.
     OpenMap { game: GameId, path: PathBuf, name: String },
+    /// The same with a random map of an original: there is no file. `teams`: into so many the
+    /// players are divided ([`MapKey::teams`]), 0 for none.
+    OpenKey { key: MapKey, teams: u8 },
     /// The same with a campaign's mission, to play it with others
     /// (`Setup::set_campaign`).
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
@@ -107,6 +111,9 @@ pub enum Out {
     /// Make a preview; the state goes to `World::generator`. Comes after every
     /// change: only the newest counts.
     Generate(Recipe),
+    /// The same for a map the original's generator makes of this key; it goes to
+    /// `World::generator`, too. Played on with `OpenKey`.
+    MakeKey(MapKey),
     /// Other settings by chance, except those kept (by id): answer with
     /// `Menu::recipe`.
     Surprise(Recipe, BTreeSet<String>),

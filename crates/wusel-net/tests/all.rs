@@ -9,6 +9,7 @@ mod mixed;
 mod numbers;
 mod other_games;
 mod past;
+mod random;
 mod releases;
 mod show;
 mod starts;

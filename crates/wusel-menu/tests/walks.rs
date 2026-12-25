@@ -1382,16 +1382,27 @@ fn a_random_map() {
     let first = last(&d);
     d.say("dial:water", What::Slide(70.0));
     assert_eq!(last(&d).values["water"], Setting::Number(70));
-    d.say("dial:water", What::More);
+    // at first there are the basics only, the rest is one press away
+    let tabs = |d: &Desk| if let Some(Body::Pick(p)) = d.menu.shown().part("tabs") { p.names.len() } else { 0 };
+    assert_eq!(tabs(&d), 2);
+    assert!(d.reads("Teams") && !d.reads("Mountains") && !d.reads("Surprise me") && !d.reads("Changed under"));
+    d.say("group", What::Choose(1));
+    assert!(tabs(&d) > 3 && d.reads("Mountains") && !d.reads("Teams"));
+    d.say("dial:mountains", What::Slide(55.0));
+    d.say("dial:mountains", What::More);
+    assert!(d.reads("Mountains (kept)"));
     for _ in 0..5 {
         d.click("surprise");
-        assert_eq!(last(&d).values["water"], Setting::Number(70), "it was kept");
+        assert_eq!(last(&d).values["mountains"], Setting::Number(55), "it was kept");
     }
     assert_ne!(last(&d).seed, first.seed);
+    d.say("group", What::Choose(0));
+    assert_eq!(tabs(&d), 2);
+    assert!(d.reads("Changed under"), "whoever sees only the basics knows that there is more");
     d.click("copy");
     let (code, recipe) = (d.client.clipboard.clone(), last(&d));
     assert!(code.starts_with("WuselMap2-"));
-    for _ in 0..6 {
+    for _ in 0..7 {
         d.click("undo");
     }
     assert_eq!(last(&d), first);
@@ -1399,9 +1410,11 @@ fn a_random_map() {
     d.click("paste");
     d.click("answer:1");
     assert_eq!(last(&d), recipe);
+    d.say("group", What::Choose(1));
     d.click("sketch");
     let drawn = Recipe { sketch: Some("land".into()), ..recipe.clone() };
     assert_eq!(last(&d), drawn);
+    d.say("group", What::Choose(0));
     d.say("dial:water", What::Slide(30.0));
     d.click("reseed");
     assert_eq!(last(&d).sketch, drawn.sketch, "another map from the same sketch");
@@ -1414,6 +1427,116 @@ fn a_random_map() {
     d.click("take");
     assert_eq!(d.menu.page(), "free");
     assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
+}
+
+/// The maps Settlers IV itself makes: everything is in the key.
+#[test]
+fn a_map_from_a_key() {
+    let mut d = desk(sample::full());
+    d.show("generator");
+    d.click("map-key");
+    assert_eq!(d.menu.page(), "map-key");
+    let last = |d: &Desk| {
+        let key = |o: &Out| if let Out::MakeKey(k) = o { Some(*k) } else { None };
+        d.client.done.iter().rev().find_map(key).expect("there is a picture at once")
+    };
+    let first = last(&d);
+    assert_eq!(first, wusel_mapkeys::Key { seed: first.seed(), ..Default::default() }.into(), "begins as the original does");
+    assert!(d.reads(&first.title()));
+    d.say("key-size", What::Choose(12));
+    d.say("key-land", What::Choose(8));
+    d.say("key-minerals", What::Choose(2));
+    d.say("key-mirror", What::Choose(1));
+    d.say("key-players", What::Choose(5));
+    d.say("key-seed", What::Text("520375".into()));
+    assert_eq!(last(&d).to_string(), "LSGN5SF0");
+    d.click("copy");
+    assert_eq!(d.client.clipboard, "LSGN5SF0", "the original takes it, too");
+    // something else can be typed, but not be played on
+    d.say("key-text", What::Text("LSGN".into()));
+    assert!(d.reads("no key of a map"));
+    d.click("take");
+    assert_eq!(d.menu.page(), "map-key");
+    d.say("key-text", What::Text("rd_lsg0u650".into()));
+    assert_eq!((last(&d).seed(), last(&d).players()), (170_944, 6));
+    d.click("reseed");
+    assert_ne!(last(&d).seed(), 170_944);
+    d.client.clipboard = "Try this: RD_LSGN5SF0!".into();
+    d.click("paste");
+    assert_eq!(last(&d).to_string(), "LSGN5SF0");
+    let asked = |d: &Desk| d.asked(|o| matches!(o, Out::Generate(_)));
+    let before = asked(&d);
+    d.push(1, B::East);
+    assert_eq!((d.menu.page(), asked(&d)), ("generator", before + 1), "our own map is seen again");
+    d.click("map-key");
+    assert_eq!(last(&d).to_string(), "LSGN5SF0", "and the other one, too");
+    // (teams change nothing of the map)
+    let pictures = d.asked(|o| matches!(o, Out::MakeKey(_)));
+    d.say("key-teams", What::Choose(1));
+    assert_eq!(d.asked(|o| matches!(o, Out::MakeKey(_))), pictures);
+    d.click("take");
+    assert_eq!((d.menu.page(), asked(&d)), ("free", before + 1));
+    let path: PathBuf = "RD_LSGN5SF0.s4world".into();
+    let key: wusel_mapkeys::MapKey = "LSGN5SF0".parse().unwrap();
+    assert_eq!(d.asked(|o| *o == Out::OpenKey { key, teams: 2 }), 1);
+    let setup = d.menu.world.setup.as_ref().unwrap();
+    assert_eq!((setup.map.name.as_str(), setup.places.len()), ("RD_LSGN5SF0", 6));
+    assert_eq!(setup.places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 2, 1, 2, 1, 2], "as the original deals them out");
+    assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
+}
+
+/// Settlers III has two settings of its own; seed and players are ours.
+#[test]
+fn a_map_like_those_of_settlers_iii() {
+    use wusel_mapkeys::{MapKey, Mirror, s3::Key};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    d.click("map-key");
+    d.say("key-seed", What::Text("77".into()));
+    let last = |d: &Desk| {
+        let key = |o: &Out| if let Out::MakeKey(k) = o { Some(*k) } else { None };
+        d.client.done.iter().rev().find_map(key).expect("there is a picture at once")
+    };
+    let four = last(&d);
+    assert!(matches!(four, MapKey::S4(_)));
+    d.say("game", What::Choose(0));
+    let MapKey::S3(first) = last(&d) else { panic!("{:?}", last(&d)) };
+    assert_eq!(first, Key { seed: first.seed, ..Key::default() }, "begins as the original does");
+    assert!(d.reads(&last(&d).title()));
+    d.say("key-seed", What::Text("520375".into()));
+    d.say("key-players", What::Choose(5));
+    // (from here on everybody has an opposite)
+    d.say("key-mirror", What::Choose(3));
+    d.say("key-size", What::Choose(1));
+    let key = Key { seed: 520_375, size: 448, mirror: Mirror::Both, players: 8 };
+    assert_eq!(last(&d), key.into());
+    d.click("copy");
+    assert_eq!(d.client.clipboard, format!("RD_{key}"));
+    d.say("game", What::Choose(1));
+    assert_eq!(last(&d), four, "every game keeps its key");
+    d.click("paste");
+    assert_eq!(last(&d), key.into(), "a key brings its game with it");
+    d.say("key-text", What::Text(Key { seed: 9, ..key }.to_string().to_lowercase()));
+    assert_eq!(last(&d), Key { seed: 9, ..key }.into());
+    d.click("take");
+    assert_eq!(d.menu.page(), "free");
+    let path = MapKey::S3(Key { seed: 9, ..key }).path();
+    assert_eq!(d.asked(|o| *o == Out::OpenKey { key: Key { seed: 9, ..key }.into(), teams: 0 }), 1);
+    let setup = d.menu.world.setup.as_ref().unwrap();
+    assert_eq!(setup.places.len(), 8);
+    assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
+}
+
+/// A key is known wherever a text of ours is.
+#[test]
+fn a_key_is_pasted_anywhere() {
+    let mut d = desk(sample::full());
+    d.show("presets");
+    d.client.clipboard = " LSGN5SF0\n".into();
+    d.click("paste");
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "map-key");
+    assert!(d.reads("RD_LSGN5SF0"));
 }
 
 /// The page with the small pictures: one press changes the map, and the list of numbers grows.
