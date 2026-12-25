@@ -126,6 +126,14 @@ impl Menu {
         self.at.starts = Starts::default();
     }
 
+    pub(crate) fn areas_drawn(&self) -> bool {
+        self.at.starts.own
+    }
+
+    pub(crate) fn areas_are_drawn(&mut self, own: bool) {
+        self.at.starts.own = own;
+    }
+
     /// The land that `Out::Land` asked for.
     pub fn land(&mut self, ui: &mut Ui, land: Result<Land, String>) {
         match land {

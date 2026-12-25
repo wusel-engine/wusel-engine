@@ -161,7 +161,9 @@ fn everybody_chooses() {
     // and the match begins
     let mut m = meadow();
     m.start(&all.iter().map(|p| p.map(|(x, y)| Pt::new(x, y))).collect::<Vec<_>>()).unwrap();
-    let host = r.lobby.start(m, 0);
+    let mut host = r.lobby.start(m, 0);
+    // (it is packed, and goes to everybody with the next picture)
+    host.poll();
     r.hub.borrow_mut().advance(1);
     for g in &mut r.guests {
         g.poll();

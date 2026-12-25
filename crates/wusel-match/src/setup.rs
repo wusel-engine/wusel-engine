@@ -9,7 +9,7 @@
 
 pub mod random;
 
-use crate::ai::{self, Computer};
+use crate::ai::{self, Computer, Temper};
 use crate::mixed::{Mixed, PartS2, PartS3};
 use crate::repeat::{Repeat, most_players};
 use crate::starts::{Node, Starts};
@@ -121,6 +121,9 @@ pub struct Place {
     pub at: Option<Node>,
     /// Whose pictures it has; `None`: those of its own tribe ([`crate::guise`]).
     pub guise: Option<Tribe>,
+    /// Of the computer player here.
+    #[serde(default)]
+    pub temper: Temper,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -648,6 +651,7 @@ impl Setup {
                 closed: false,
                 at: None,
                 guise: None,
+                temper: Temper::Usual,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
@@ -677,7 +681,7 @@ impl Setup {
     }
 
     /// A computer player who cannot play the tribe here makes room for one who can.
-    fn check_computer(&self, p: &mut Place) {
+    pub(crate) fn check_computer(&self, p: &mut Place) {
         let Some(old) = &p.computer else { return };
         let game = self.rules();
         let can = ai::find(old).is_some_and(|a| match p.tribe {
@@ -750,7 +754,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -1034,6 +1038,37 @@ impl Setup {
         true
     }
 
+    /// How quick the computer player of a place is to go to war; usual if it knows no other way.
+    pub fn temper(&self, player: u8) -> Temper {
+        let place = self.place(player).filter(|p| p.computer.as_ref().and_then(ai::find).is_some_and(|a| a.has_tempers()));
+        place.map_or(Temper::Usual, |p| p.temper)
+    }
+
+    /// Host: the temper of a place. It stays with the place whoever plays there. False if the
+    /// computer player there has only its own.
+    pub fn set_temper(&mut self, player: u8, temper: Temper) -> bool {
+        if let Some(p) = self.place_mut(player) {
+            p.temper = temper;
+        }
+        self.temper(player) == temper
+    }
+
+    /// The temper of all computer players here, `None` if they differ. Without any: of all places.
+    pub fn temper_of_all(&self) -> Option<Temper> {
+        let there = self.computer_places();
+        let mut all: Vec<Temper> = there.iter().map(|n| self.temper(*n)).collect();
+        if there.is_empty() {
+            all = self.places.iter().map(|p| p.temper).collect();
+        }
+        all.dedup();
+        (all.len() < 2).then(|| all.first().copied().unwrap_or_default())
+    }
+
+    /// Host: the same temper for every computer player, also those that come later.
+    pub fn set_temper_of_all(&mut self, temper: Temper) {
+        self.places.iter_mut().for_each(|p| p.temper = temper);
+    }
+
     /// Who the host can choose for this place, every one at all its levels:
     /// those that can play the place's tribe, or one of the match's if the
     /// map leaves it open.
@@ -1044,8 +1079,9 @@ impl Setup {
         let mut found = Vec::new();
         let all = ai::all();
         let mut all: Vec<_> = all.iter().map(|a| a.about()).filter(|a| a.tribes.iter().any(fits)).collect();
-        // whoever plays the match's own game comes first
-        all.sort_by_key(|a| !a.tribes.iter().any(|t| t.game == self.rules()));
+        // whoever plays the match's own game comes first, and before all others the one that is
+        // like the original's
+        all.sort_by_key(|a| (!a.tribes.iter().any(|t| t.game == self.rules()), !a.original));
         for ai in all {
             found.extend((1..=ai.levels.len() as u8).map(|level| Computer::new(&ai.id, level)));
         }
@@ -1370,6 +1406,7 @@ impl Setup {
                 }
             }
         }
+        m.set_tempers((1..=s.places.len() as u8).map(|n| s.temper(n)).collect());
         Ok(m)
     }
 
@@ -1814,7 +1851,7 @@ pub fn is_campaign_map(path: &Path) -> bool {
     path.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("campaign"))
 }
 
-fn name(s: &str) -> String {
+pub(crate) fn name(s: &str) -> String {
     let s: String = s.chars().filter(|c| !c.is_control()).take(NAME).collect();
     s.trim().to_string()
 }

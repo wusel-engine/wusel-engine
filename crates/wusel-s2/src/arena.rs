@@ -6,6 +6,7 @@
 
 use crate::object::Object;
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ObjId {
@@ -28,7 +29,7 @@ impl ObjId {
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Arena {
-    slots: Vec<Option<(u32, Object)>>,
+    slots: Pieces<Option<(u32, Object)>, 16>,
     free: Vec<u32>,
     last: u32,
 }
@@ -51,7 +52,7 @@ impl Arena {
     pub fn remove(&mut self, id: ObjId) -> Option<Object> {
         self.get(id)?;
         self.free.push(id.slot);
-        self.slots[id.slot()].take().map(|(_, object)| object)
+        self.slots.get_mut(id.slot())?.take().map(|(_, object)| object)
     }
 
     pub fn get(&self, id: ObjId) -> Option<&Object> {

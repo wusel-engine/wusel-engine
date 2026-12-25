@@ -28,6 +28,7 @@ use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
 use std::time::Duration;
 use wusel_input::action::Action;
+use wusel_match::live::Live;
 use wusel_match::setup::{Keeper, Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
@@ -35,12 +36,16 @@ use crate::again::Choice;
 use crate::along::Along;
 use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
 
+pub mod behind;
+
+use behind::{Behind, Pack, Tick};
+
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
 /// Ticks per second, rounded.
 pub const TICK_RATE: u32 = 1000 / MS_PER_TICK;
 /// Keyframes every two minutes of game time (whole game states: megabytes
-/// on large maps, a fraction of a second to pack).
+/// on large maps, seconds to pack with very many players, see [`behind`]).
 pub const KEYFRAME_TICKS: u64 = TICK_RATE as u64 * 120;
 
 static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -74,19 +79,19 @@ pub fn recording() -> bool {
 
 /// The simulation a viewer runs.
 pub struct Sim {
-    pub game: Match,
+    pub game: Live,
     pub rules: Rulebook,
 }
 
 impl Sim {
     /// A simulation from a keyframe's state.
     pub fn from_state(state: &[u8], rules: Rulebook) -> Result<Sim> {
-        Ok(Sim { game: read_state(state, &rules)?, rules })
+        Ok(Sim { game: read_state(state, &rules)?.into(), rules })
     }
 
     /// Replace the state with a keyframe's.
     pub fn restore(&mut self, state: &[u8]) -> Result<()> {
-        self.game = read_state(state, &self.rules)?;
+        self.game = read_state(state, &self.rules)?.into();
         Ok(())
     }
 
@@ -535,13 +540,18 @@ impl Store for FileStore {
             path = name(n);
         }
         let file = std::fs::File::create(&path).with_context(|| format!("recording {}", path.display()))?;
-        let mut w = FileWriter { out: std::io::BufWriter::new(file), path, start: game.tick() as u64, last: game.tick() as u64 };
-        w.out.write_all(MAGIC)?;
+        let mut out = std::io::BufWriter::new(file);
+        out.write_all(MAGIC)?;
         let h = serde_json::to_vec(&header)?;
-        w.out.write_all(&(h.len() as u32).to_le_bytes())?;
-        w.out.write_all(&h)?;
-        w.keyframe(game)?;
-        Ok(Box::new(w))
+        out.write_all(&(h.len() as u32).to_le_bytes())?;
+        out.write_all(&h)?;
+        let start = u64::from(game.tick());
+        let behind = Behind::new(game, move |game| {
+            let mut pack = FilePack { out, start, last: start };
+            pack.keyframe(start, game)?;
+            Ok(pack)
+        })?;
+        Ok(Box::new(FileWriter { behind, path }))
     }
 
     fn list(&self) -> Vec<Entry> {
@@ -573,57 +583,17 @@ impl Store for FileStore {
 }
 
 struct FileWriter {
-    out: std::io::BufWriter<std::fs::File>,
+    behind: Behind,
     path: PathBuf,
-    start: u64,
-    last: u64,
-}
-
-impl FileWriter {
-    fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
-        self.out.write_all(&[kind])?;
-        self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
-        self.out.write_all(payload)?;
-        Ok(())
-    }
-
-    fn keyframe(&mut self, game: &Match) -> Result<()> {
-        let state = game.to_bytes();
-        let mut p = (game.tick() as u64).to_le_bytes().to_vec();
-        p.extend(miniz_oxide::deflate::compress_to_vec(&state, 6));
-        self.record(KEYFRAME, &p)?;
-        self.out.flush()?;
-        Ok(())
-    }
 }
 
 impl Writer for FileWriter {
     fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
-        let t = game.tick() as u64;
-        self.last = t;
-        if !cmds.is_empty() {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(tick_bytes(cmds));
-            self.record(COMMANDS, &p)?;
-        }
-        if t % TICK_RATE as u64 == 0 {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(game.quick_hash().to_le_bytes());
-            self.record(CHECKSUM, &p)?;
-        }
-        if t > self.start && (t - self.start) % KEYFRAME_TICKS == 0 {
-            self.keyframe(game)?;
-        }
-        Ok(())
+        self.behind.tick(cmds, game)
     }
 
     fn finish(&mut self) -> Result<u64> {
-        // the last tick, so the length is known without commands at the end
-        let mut p = self.last.to_le_bytes().to_vec();
-        p.extend(0u64.to_le_bytes());
-        self.record(0, &p)?;
-        self.out.flush()?;
-        Ok(self.last - self.start)
+        self.behind.finish()
     }
 
     fn path(&self) -> &Path {
@@ -632,6 +602,55 @@ impl Writer for FileWriter {
 
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
+    }
+}
+
+struct FilePack {
+    out: std::io::BufWriter<std::fs::File>,
+    start: u64,
+    last: u64,
+}
+
+impl FilePack {
+    fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
+        self.out.write_all(&[kind])?;
+        self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
+        self.out.write_all(payload)?;
+        Ok(())
+    }
+
+    /// Something about a tick.
+    fn at(&mut self, kind: u8, tick: u64, what: &[u8]) -> Result<()> {
+        self.record(kind, &[&tick.to_le_bytes()[..], what].concat())
+    }
+
+    fn keyframe(&mut self, tick: u64, game: &Match) -> Result<()> {
+        self.at(KEYFRAME, tick, &miniz_oxide::deflate::compress_to_vec(&game.to_bytes(), 6))?;
+        self.out.flush()?;
+        Ok(())
+    }
+}
+
+impl Pack for FilePack {
+    fn tick(&mut self, t: Tick) -> Result<()> {
+        self.last = t.tick;
+        if !t.orders.is_empty() {
+            self.at(COMMANDS, t.tick, &t.orders)?;
+        }
+        if let Some(c) = t.checksum {
+            self.at(CHECKSUM, t.tick, &c.to_le_bytes())?;
+        }
+        if let Some(game) = &t.state {
+            self.keyframe(t.tick, game)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<u64> {
+        // the last tick, so the length is known without commands at the end
+        self.at(0, self.last, &0u64.to_le_bytes())?;
+        self.out.flush()?;
+        Ok(self.last - self.start)
     }
 }
 
@@ -787,7 +806,12 @@ pub struct Viewer {
     waited: f32,
     /// The others are gone: why, and for how many more milliseconds that is said.
     left: Option<(String, f32)>,
+    /// The speed that somebody chooses is there again the next time.
+    keeps: bool,
 }
+
+/// What [`crate::remembered`] calls it.
+const SPEED: &str = "replay_speed";
 
 /// So long a frame may calculate.
 const FRAME: Duration = Duration::from_millis(40);
@@ -845,7 +869,16 @@ impl Viewer {
             jumped: false,
             waited: 0.0,
             left: None,
+            keeps: false,
         }
+    }
+
+    /// At the speed that was chosen last. (Whoever watches with others begins at the usual one.)
+    pub fn as_last_time(&mut self) {
+        if let Some(speed) = crate::remembered::get(SPEED).as_f64().filter(|s| *s > 0.0) {
+            self.set_speed(speed as f32);
+        }
+        self.keeps = true;
     }
 
     pub fn is_live(&self) -> bool {
@@ -864,14 +897,14 @@ impl Viewer {
     }
 
     /// The match as it is shown.
-    pub fn game(&self) -> &Match {
+    pub fn game(&self) -> &Live {
         match &self.way {
             Way::Film { screen, .. } => &screen.game,
             Way::Live { sim, .. } => &sim.game,
         }
     }
 
-    pub fn game_mut(&mut self) -> &mut Match {
+    pub fn game_mut(&mut self) -> &mut Live {
         match &mut self.way {
             Way::Film { screen, .. } => &mut screen.game,
             Way::Live { sim, .. } => &mut sim.game,
@@ -980,9 +1013,10 @@ impl Viewer {
                 } else {
                     // (as fast as this machine can)
                     clock.waits = mine.is_none();
-                    let most = mine.unwrap_or(clock.tick()) + clock.ticks_in(1000.0) as u32 + 4;
+                    let most = mine.unwrap_or(clock.tick()) + clock.close();
                     clock.run(ms, most);
                 }
+                screen.is_watched = crate::session::is_watched();
                 self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;
                 self.waited = if screen.at().is_none() || clock.waits && self.room.is_some() { self.waited + ms } else { 0.0 };
                 let there = screen.at() == Some(clock.tick()) && !clock.is_over();
@@ -1038,6 +1072,9 @@ impl Viewer {
             Ask::Speed(speed) => clock.set_speed(speed),
             Ask::Go(tick) => clock.go(tick),
             Ask::Take(_) => return false,
+        }
+        if self.keeps && matches!(ask, Ask::Speed(_)) {
+            crate::remembered::set(SPEED, self.speed().into());
         }
         true
     }

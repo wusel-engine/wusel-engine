@@ -4739,6 +4739,7 @@ dependencies = [
  "wusel-skin-toybox",
  "wusel-skin-village",
  "wusel-sound",
+ "wusel-threads",
  "wusel-ui",
  "wusel-ui-s2",
  "wusel-ui-s3",
@@ -4833,10 +4834,12 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-formats",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-script",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -4851,6 +4854,10 @@ dependencies = [
  "pollster",
  "wgpu",
 ]
+
+[[package]]
+name = "wusel-haul"
+version = "0.5.0"
 
 [[package]]
 name = "wusel-input"
@@ -5028,6 +5035,7 @@ dependencies = [
  "wusel-s3",
  "wusel-share",
  "wusel-stats",
+ "wusel-threads",
  "wusel-wl",
 ]
 
@@ -5109,6 +5117,7 @@ dependencies = [
  "wusel-rules",
  "wusel-s2",
  "wusel-s3",
+ "wusel-threads",
  "wusel-wl",
 ]
 
@@ -5234,6 +5243,7 @@ dependencies = [
  "wusel-layout",
  "wusel-players",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -5245,9 +5255,11 @@ dependencies = [
  "serde-reflection",
  "thiserror 2.0.21",
  "wusel-formats-s3",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-stats",
+ "wusel-threads",
 ]
 
 [[package]]
@@ -5367,6 +5379,15 @@ version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "wusel-threads"
+version = "0.5.0"
+dependencies = [
+ "bincode",
+ "log",
+ "serde",
 ]
 
 [[package]]
@@ -5519,6 +5540,7 @@ dependencies = [
  "wusel-layout",
  "wusel-lua",
  "wusel-s2",
+ "wusel-threads",
 ]
 
 [[package]]
