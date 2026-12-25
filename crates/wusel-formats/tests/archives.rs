@@ -60,6 +60,8 @@ fn one_program() {
 
 #[test]
 fn once_for_all() {
+    // (its name in this program, whether the file is one of its own or a part of it)
+    let one = module_path!().split_once("::").map_or("one_program".into(), |(_, m)| format!("{m}::one_program"));
     let base = std::env::temp_dir().join(format!("wusel-gold-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     for round in 0..10 {
@@ -69,13 +71,14 @@ fn once_for_all() {
         std::fs::write(root.join("Gfx.lib"), archive("Gfx")).unwrap();
         let program = || {
             let mut c = Command::new(std::env::current_exe().unwrap());
-            c.args(["--exact", "one_program"]).env("WUSEL_TEST_GOLD", &root).env("WUSEL_HOME", &home);
+            c.args(["--exact", &one]).env("WUSEL_TEST_GOLD", &root).env("WUSEL_HOME", &home);
             c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()
         };
         let programs: Vec<_> = (0..4).map(|_| program()).collect();
         for p in programs {
             let out = p.wait_with_output().unwrap();
-            assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
         }
         // nothing is left but the one folder
         let left: Vec<_> = std::fs::read_dir(home.join("lib-cache")).unwrap().flatten().map(|e| e.file_name()).collect();

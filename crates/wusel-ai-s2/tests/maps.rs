@@ -3,8 +3,7 @@
 //! The computer players on maps of the original game. `WUSEL_DATA_S2` names the folder of
 //! the game, or several as in `PATH`; without it these tests do nothing.
 
-mod common;
-
+use crate::common;
 use common::{MINUTE, THINKING, Table};
 use std::path::{Path, PathBuf};
 use wusel_match::ai::{Cheat, Computer};
