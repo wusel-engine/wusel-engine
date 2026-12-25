@@ -40,7 +40,7 @@ fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
     let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Body).tone(Tone::Is(CREAM));
     // a long name is put on two lines, so that neighbours keep apart (on the signpost there are
     // others below)
-    let most = if i.id == id("news") { 200.0 } else if i.id == id("chains") { 380.0 } else { 300.0 };
+    let most = if i.id == id("news") { 200.0 } else { 300.0 };
     let two = match w {
         Board::Small if wide(&i.name, 30.0) > 190.0 => halved(&i.name, 30.0),
         Board::Dark if wide(&i.name, 27.0) > most => halved(&i.name, 27.0),
@@ -128,13 +128,19 @@ pub fn arrange(scene: &Rc<Scene>, page: &Page, room: &Room) -> Option<Node> {
         // the match that runs behind the pages of other looks; until it has begun, a painting
         kids.push((id("continue").at(1), live(full("village.painting"))));
     }
+    // what is hardly ever needed has its house as well, if there is one
+    kids.extend(page.aside.iter().filter(|i| l.place(i.id).is_some_and(|p| p.at.is_some())).map(|i| (i.id, board(i, l, room.finger, large))));
     if !rest.is_empty() {
         // a post with many signs leads to them
         l.place(id("more"))?;
         let word = page.parts.iter().find(|p| p.slot == "more").map(|_| "…").unwrap_or("…");
         let more = Item { rank: Rank::Small, ..Item::new("behind:more", word) };
         let names: Vec<&str> = rest.iter().map(|i| &*i.name).collect();
-        let more = Item { help: names.join(" · ").into(), ..more };
+        let more = match &rest[..] {
+            // (one alone can stand there itself)
+            [one] => one.clone(),
+            _ => Item { help: names.join(" · ").into(), ..more },
+        };
         let mut b = board(&more, l, room.finger, large);
         // its ways are those of the place `more`
         if let Some(press) = b.kids.first_mut() {

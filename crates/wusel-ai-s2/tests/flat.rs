@@ -7,7 +7,7 @@ use crate::common;
 use common::{MINUTE, THINKING, Table};
 use std::sync::Once;
 use wusel_ai_s2::aijh::{Mind, Style};
-use wusel_match::ai::{Brain, Cheat, Computer, Crew, Seat};
+use wusel_match::ai::{Brain, Cheat, Computer, Crew, Seat, Temper};
 use wusel_match::{Match, Order, Rulebook};
 use wusel_s2::State;
 use wusel_s2::commands::Command;
@@ -205,6 +205,23 @@ fn eight_think_fast() {
     assert!(average.as_micros() < THINKING, "{average:?}");
 }
 
+#[test]
+fn the_peaceful_one_never_attacks() {
+    let mut m = a_match(6, [computer(4, false), computer(4, false)]).m;
+    m.set_tempers(vec![Temper::Peaceful, Temper::Aggressive]);
+    let mut crew = Crew::default();
+    let mut attacks = [0; 2];
+    while m.tick() < 90 * MINUTE && attacks[1] == 0 {
+        let orders = crew.think(&m);
+        for (player, _) in orders.iter().filter(|o| matches!(o.1, Order::S2(Command::Attack { .. }))) {
+            attacks[usize::from(*player) - 1] += 1;
+        }
+        m.step(&orders);
+    }
+    assert_eq!(attacks[0], 0);
+    assert!(attacks[1] > 0, "the aggressive one attacked nobody in {} minutes", m.tick() / MINUTE);
+}
+
 /// Player-made computer players and scripts let it do the work and decide the rest.
 #[test]
 fn others_can_steer_it() {
@@ -212,7 +229,7 @@ fn others_can_steer_it() {
     // It is nobody's seat for the others.
     m.set_computer(1, None);
     let mut others = Crew::default();
-    let seat = Seat { player: 1, level: 4, sees_all: false, seed: 9 };
+    let seat = Seat { player: 1, level: 4, sees_all: false, seed: 9, temper: Temper::Usual };
     let mut mind = Mind::new(seat, &m, None, Style::default());
     mind.steer.peace = true;
     mind.steer.buildings = vec![(B::Well, 4), (B::LookoutTower, 1)];

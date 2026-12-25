@@ -260,7 +260,8 @@ fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
 
 /// A replay that nobody else watches yet.
 pub(super) fn watched(path: &Path, seats: Vec<table::Seat>) -> Result<Begin> {
-    let v = replay::Viewer::open(path)?;
+    let mut v = replay::Viewer::open(path)?;
+    v.as_last_time();
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
     Ok(Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })

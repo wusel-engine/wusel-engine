@@ -2,11 +2,14 @@
   "games": ["s4"],
   "character": { "attack": 50, "defence": 40, "expansion": 100, "economy": 70, "risk": 45, "patience": 60, "magic": 40 },
   "plan": [
-    { "key": 1, "name": "Out", "minutes": 10, "want": [
-      { "what": "woodcutter", "count": 5 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 5 }, { "what": "forester", "count": 2 }, { "what": "land", "count": 300 } ] },
-    { "key": 2, "name": "Further", "minutes": 12, "want": [
-      { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "home", "count": 2 }, { "what": "land", "count": 500 } ] },
-    { "key": 3, "name": "Everything", "character": { "attack": 70 }, "want": [ { "what": "weaponsmith", "count": 3 }, { "what": "iron-smelter", "count": 2 }, { "what": "coal-mine", "count": 4 }, { "what": "iron-mine", "count": 3 } ] }
+    { "key": 1, "name": "Out", "minutes": 9, "want": [
+      { "what": "woodcutter", "count": 5 }, { "what": "forester", "count": 4 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 4 }, { "what": "fisher", "count": 1 }, { "what": "home", "count": 1 }, { "what": "land", "count": 200 } ] },
+    { "key": 2, "name": "Further", "minutes": 15, "want": [
+      { "what": "stone-mine", "count": 1 }, { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "fisher", "count": 2 }, { "what": "farm", "count": 1 }, { "what": "well", "count": 1 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "home", "count": 2 }, { "what": "land", "count": 350 } ] },
+    { "key": 3, "name": "Gold and faith", "minutes": 18, "character": { "attack": 70 }, "want": [
+      { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "toolsmith", "count": 1 }, { "what": "stone-mine", "count": 2 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "iron-smelter", "count": 2 }, { "what": "weaponsmith", "count": 2 }, { "what": "drink", "count": 1 }, { "what": "temple-small", "count": 1 }, { "what": "temple-big", "count": 1 }, { "what": "land", "count": 500 } ] },
+    { "key": 4, "name": "Everything", "want": [
+      { "what": "siege-workshop", "count": 1 }, { "what": "ammo-maker", "count": 1 }, { "what": "healer", "count": 1 }, { "what": "drink", "count": 2 }, { "what": "barracks", "count": 2 }, { "what": "weaponsmith", "count": 4 }, { "what": "farm", "count": 4 }, { "what": "bakery", "count": 2 }, { "what": "well", "count": 2 }, { "what": "iron-mine", "count": 3 }, { "what": "gold-mine", "count": 2 }, { "what": "home-big", "count": 1 }, { "what": "statue", "count": 2 } ] }
   ],
   "rules": [
     { "name": "Enough stone for towers", "when": [ { "ask": "stock", "of": "stone", "is": "below", "than": 10 } ], "then": [ { "do": "first", "of": "stone" }, { "do": "build", "of": "stonecutter", "n": 1 } ], "pause": 6 },
