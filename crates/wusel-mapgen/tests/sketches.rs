@@ -3,9 +3,7 @@
 //! Maps made from sketches: playable like all others, the same every time,
 //! and still what somebody has drawn.
 
-#[path = "../examples/sketches/sheets.rs"]
-mod sheets;
-
+use crate::sheets;
 use sheets::{FLAGS, Pen, SHEETS};
 use wusel_map::{
     check::{Fault, Severity, check},

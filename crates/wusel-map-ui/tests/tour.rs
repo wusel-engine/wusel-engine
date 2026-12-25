@@ -7,10 +7,7 @@
 //! The buildings of Settlers III follow the rules of a match. Those of Settlers IV need its files
 //! for that; without them everybody can build anywhere.
 
-#[path = "../examples/pictures/person.rs"]
-#[allow(dead_code)]
-mod person;
-
+use crate::person;
 use person::{Person, screens, skin, terrain};
 use std::{path::PathBuf, sync::Arc};
 use wusel_input::{device::MouseButton, key::Key};

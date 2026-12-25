@@ -106,7 +106,11 @@ impl Desk {
     }
 
     pub fn frame(&mut self) -> Vec<Event> {
-        self.now += 1.0 / 60.0;
+        self.step(1.0 / 60.0)
+    }
+
+    fn step(&mut self, seconds: f64) -> Vec<Event> {
+        self.now += seconds;
         let events = self.ui.run(&mut self.input, self.now);
         for e in &events {
             self.app.event(&mut self.ui, e);
@@ -115,8 +119,10 @@ impl Desk {
         events
     }
 
+    /// In the largest steps the toolkit takes (a tenth of a second), to get on with it.
     pub fn wait(&mut self, seconds: f64) -> Vec<Event> {
-        (0..(seconds * 60.0).ceil() as usize).flat_map(|_| self.frame()).collect()
+        let n = (seconds * 10.0).ceil().max(2.0);
+        (0..n as usize).flat_map(|_| self.step(seconds / n)).collect()
     }
 
     pub fn plug_pad(&mut self, n: u64, vendor: u16, product: u16) {

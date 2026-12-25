@@ -7,11 +7,9 @@
 //! map in front. If this test fails after a change to a step, the step needs
 //! a new version (see `steps.rs`), not a new sum. To add lines for a new
 //! version of the generator:
-//! `cargo test --test codes -- --ignored --nocapture more_codes`.
+//! `cargo test --test all codes:: -- --ignored --nocapture more_codes`.
 
-#[path = "../examples/sketches/sheets.rs"]
-mod sheets;
-
+use crate::sheets;
 use serde_json::{Value, json};
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::GAMES;

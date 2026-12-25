@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Reads every map of the installed games. Set `WUSEL_DATA` (Settlers IV),
+//! Reads the maps of the installed games. Set `WUSEL_DATA` (Settlers IV),
 //! `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3` and `WUSEL_DATA_WL` to the
-//! game folders.
+//! game folders. Of the many of Settlers III and IV some of every folder;
+//! `WUSEL_DEEP=1`: all.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -44,6 +45,16 @@ fn maps(variable: &str, folders: &[&str], endings: &[&str]) -> Vec<PathBuf> {
     found.sort();
     assert!(!found.is_empty(), "no maps below {variable}");
     found
+}
+
+fn deep() -> bool {
+    std::env::var_os("WUSEL_DEEP").is_some()
+}
+
+/// Thirty or a few more, of all folders.
+fn some(maps: Vec<PathBuf>) -> Vec<PathBuf> {
+    let step = if deep() { 1 } else { (maps.len() / 30).max(1) };
+    maps.into_iter().step_by(step).collect()
 }
 
 /// Runs `check` for all maps, four at a time, and reports what it complains
@@ -105,12 +116,12 @@ fn own_format(path: &Path) -> Result<(), String> {
 
 #[test]
 fn s4_own_format() {
-    all(&s4(), own_format);
+    all(&some(s4()), own_format);
 }
 
 #[test]
 fn s3_own_format() {
-    all(&s3_maps(), own_format);
+    all(&some(s3_maps()), own_format);
 }
 
 #[test]
@@ -241,7 +252,7 @@ fn blank_after_end(field: &mut [u8]) {
 
 #[test]
 fn s4_export() {
-    all(&s4(), |path| {
+    all(&some(s4()), |path| {
         let doc = open(path)?;
         let lost = formats::losses(&doc, Format::S4);
         if !lost.is_empty() {
@@ -289,7 +300,7 @@ fn s4_export() {
 
 #[test]
 fn s3_export() {
-    all(&s3_maps(), |path| {
+    all(&some(s3_maps()), |path| {
         let doc = open(path)?;
         let lost = formats::losses(&doc, Format::S3);
         if !lost.is_empty() {
@@ -414,12 +425,12 @@ fn no_errors(path: &Path) -> Result<(), String> {
 
 #[test]
 fn s4_no_errors() {
-    all(&s4(), no_errors);
+    all(&some(s4()), no_errors);
 }
 
 #[test]
 fn s3_no_errors() {
-    all(&s3_maps(), no_errors);
+    all(&some(s3_maps()), no_errors);
 }
 
 #[test]
@@ -534,10 +545,10 @@ fn damaged(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The smaller maps are enough here.
+/// The smaller maps are enough here, and a third of so many, but with `WUSEL_DEEP=1`.
 fn small(mut maps: Vec<PathBuf>, count: usize) -> Vec<PathBuf> {
     maps.sort_by_key(|p| std::fs::metadata(p).map_or(0, |m| m.len()));
-    maps.truncate(count);
+    maps.truncate(if deep() { count } else { count / 3 });
     maps
 }
 

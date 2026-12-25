@@ -2,8 +2,7 @@
 //! What this look has on the card, with its large pictures read as in the
 //! program: not more than a phone can spare.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, screens};
 use std::{
     rc::Rc,
