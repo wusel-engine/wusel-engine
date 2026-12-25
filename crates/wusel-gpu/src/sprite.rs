@@ -407,14 +407,14 @@ impl Batch {
     }
 
     /// Queue the part `cut` (x, y, width, height, in the original's pixels) of `s` stretched
-    /// over the rectangle `r`.
+    /// over the rectangle `r`. With a negative width or height it is mirrored.
     pub fn push_part(&mut self, s: &SpriteRef, cut: [f32; 4], r: [f32; 4], tint: [u8; 4]) {
         if r[2] <= 0.0 || r[3] <= 0.0 {
             return;
         }
         let d = s.drawn();
-        let u = |x: f32| d.uv[0] + (d.uv[2] - d.uv[0]) * (x - d.offset[0]) / d.size[0];
-        let v = |y: f32| d.uv[1] + (d.uv[3] - d.uv[1]) * (y - d.offset[1]) / d.size[1];
+        let u = |x: f32| d.uv[0] + (d.uv[2] - d.uv[0]) * ((x - d.offset[0]) / d.size[0]).clamp(0.0, 1.0);
+        let v = |y: f32| d.uv[1] + (d.uv[3] - d.uv[1]) * ((y - d.offset[1]) / d.size[1]).clamp(0.0, 1.0);
         let uv = [u(cut[0]), v(cut[1]), u(cut[0] + cut[2]), v(cut[1] + cut[3])];
         self.items.push(d.instance([r[0], r[1]], [r[2], r[3]], uv, linear(tint)));
     }

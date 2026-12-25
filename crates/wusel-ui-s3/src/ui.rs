@@ -58,6 +58,8 @@ pub struct Reply {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Held {
     Item(Rect),
+    /// One of the numbers of the bar over the land.
+    Number(usize),
     Map,
     /// Selecting: where it began.
     Select { from: (i32, i32), moved: bool },
@@ -346,8 +348,9 @@ impl Ui {
         out
     }
 
+    /// (The list of what can be counted needs all of a small view.)
     fn strip_shown(&self) -> bool {
-        self.small && self.page.is_none()
+        self.small && self.page.is_none() && !self.counting
     }
 
     fn strip_area(&self, count: i32) -> Rect {
@@ -724,6 +727,10 @@ impl Ui {
             self.held = Some(Held::Select { from: at, moved: false });
             return true;
         }
+        if let Some(number) = self.glance(game).and_then(|g| g.number(x, y)) {
+            self.held = Some(Held::Number(number));
+            return true;
+        }
         self.held = Some(Held::Panel);
         let items = self.shown(game).items;
         let Some(item) = self.item_at(game, &items, self.pointer).map(|i| &items[i]).filter(|i| i.is_live()) else {
@@ -797,6 +804,20 @@ impl Ui {
                 let item = self.item_at(game, &items, self.pointer).map(|i| &items[i]);
                 if let Some(item) = item.filter(|i| i.at == place && i.is_live() && i.kind.is_button()) {
                     self.press(game, item.act.clone(), out);
+                }
+            }
+            Held::Number(from) => {
+                let (x, y) = self.own(at);
+                let glance = self.glance(game);
+                match glance.as_ref().and_then(|g| g.number(x, y)) {
+                    Some(to) if to == from => self.press(game, Act::Counting, out),
+                    // (pulled to another place)
+                    Some(to) => {
+                        let mut all = glance.map(|g| g.shown).unwrap_or_default();
+                        wusel_gpu::rows::put(&mut all, from, to);
+                        out.push(Action::CountAll(all));
+                    }
+                    None => {}
                 }
             }
             Held::Order { far, .. } if far <= CLICK => {
@@ -980,6 +1001,7 @@ impl Ui {
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,
             Act::Counting => self.counting = !self.counting,
+            Act::Targets => self.state.targets = !self.state.targets,
             Act::Ranks => (self.state.ranks, self.fold) = (!self.state.ranks, 0),
             Act::Write => self.write(game.settings().hears),
             Act::Letter(c) => self.typed(c),
@@ -1263,19 +1285,32 @@ impl Ui {
 
     // --- Painting ---
 
-    /// The pointer: placing something, choosing the place of a miracle, or
-    /// the usual arrow.
-    pub fn cursor(&self) -> PictureRef {
-        let sequence = match self.state.mode {
-            Some(Mode::Build(_)) => 13,
-            Some(Mode::Miracle(_)) => 16,
-            _ => 14,
-        };
-        PictureRef::settler(4, sequence, 0)
+    /// The pointer. The original has the computer's own arrow, also while a house is placed; only
+    /// the place of a miracle is chosen with a picture.
+    pub fn cursor(&self) -> Pic {
+        match self.state.mode {
+            Some(Mode::Miracle(_)) => Pic::File(PictureRef::settler(4, 16, 0)),
+            _ => Pic::Arrow(self.options.pointer_size.clamp(10, 1000) as u16),
+        }
     }
 
-    /// Everything of one frame, in the interface's own pixels: enlarge it by
-    /// [`Self::scale`].
+    /// The pointer above everything else, in the pixels of the screen: it is not enlarged with the
+    /// interface.
+    pub fn paint_pointer(&self) -> Vec<Draw> {
+        let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) else { return Vec::new() };
+        let mut p = Painter::new(&self.look, Size::Small);
+        match self.cursor() {
+            arrow @ Pic::Arrow(_) => p.pic(arrow, at.0, at.1, [255; 4]),
+            pic => {
+                let s = self.look.size(pic);
+                p.pointer(pic, (-s.ox, -s.oy), at, self.options.pointer_size);
+            }
+        }
+        p.out
+    }
+
+    /// Everything of one frame but the pointer ([`Self::paint_pointer`]), in the interface's own
+    /// pixels: enlarge it by [`Self::scale`].
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let shown = self.shown(game);
         let mut p = Painter::new(&self.look, shown.size);
@@ -1314,6 +1349,9 @@ impl Ui {
                 self.paint_map(game, &mut p, item.at);
             }
         }
+        if let (Some(Held::Number(from)), Some(at), Some(glance)) = (self.held, self.pointer, self.glance(game)) {
+            glance.paint_pull(&mut p, from, self.own(at));
+        }
         if let Some(i) = chosen {
             item::draw_ring(&mut p, shown.items[i].at, self.adjust);
         }
@@ -1332,9 +1370,6 @@ impl Ui {
             if let Some((i, at)) = hint {
                 self.paint_hint(&mut p, &shown.items[i].tip, at);
             }
-        }
-        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
-            p.pointer(Pic::File(self.cursor()), (0, 0), self.own(at), self.options.pointer_size);
         }
         p.out
     }
@@ -1409,7 +1444,7 @@ impl Ui {
     /// Where the map is seen beside the interface.
     fn free(&self) -> Rect {
         if self.small {
-            let below = if self.page.is_none() { STRIP } else { 0 };
+            let below = if self.strip_shown() { STRIP } else { 0 };
             return rect(0, 0, self.size.0, self.size.1 - below);
         }
         let p = panel(self.panel);

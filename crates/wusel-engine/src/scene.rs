@@ -2,6 +2,7 @@
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
+use crate::disguise;
 use crate::guise::{self, Brush, Spot, Whose};
 use crate::landscape::{self, LandscapeMesh, LandscapePipeline};
 use crate::objects::{self, Sets, SpriteCache};
@@ -413,7 +414,8 @@ fn building_overlays(
     });
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
-    // slot direction; the door guard stands on the map instead
+    // slot direction; bowmen move while they shoot or throw stones; the door
+    // guard stands on the map instead
     if let (true, None, Some(t)) = (military, people, tower) {
         if let Some(gfx) = sets.get(20 + u32::from(wusel_game::folk::kin(e.tribe))) {
             for (i, &sid) in t.slots.iter().enumerate() {
@@ -424,11 +426,18 @@ fn building_overlays(
                     continue;
                 };
                 let Kind::Settler(st) = &se.kind else { continue };
-                let dir = spot.direction.rem_euclid(6) as usize;
-                let Some(job) = objects::group_job(gfx, wusel_game::folk::moves_like(st.stype) as usize, dir) else {
-                    continue;
+                let shooting = (st.anim > 0).then_some((usize::from(st.anim), usize::from(st.dir)));
+                let (job, dir, frame) = match shooting.filter(|&(job, dir)| gfx.first_frame(job, dir).is_some()) {
+                    Some((job, dir)) => (job, dir, g.tick.saturating_sub(st.anim_start) as usize % gfx.frame_count(job, dir).max(1)),
+                    None => {
+                        let dir = spot.direction.rem_euclid(6) as usize;
+                        let Some(job) = objects::group_job(gfx, wusel_game::folk::moves_like(st.stype) as usize, dir) else {
+                            continue;
+                        };
+                        (job, dir, 0)
+                    }
                 };
-                let Some(image) = gfx.frame(job, dir, 0) else { continue };
+                let Some(image) = gfx.frame(job, dir, frame) else { continue };
                 if let Some(sp) =
                     sprites.get(&gpu.device, &gpu.queue, gfx, image, e.owner.saturating_sub(1))
                 {
@@ -863,6 +872,8 @@ pub struct Scene {
     shown_open: bool,
     /// What somebody comes back to who looks at another player.
     pub(crate) looked: Option<crate::look::Kept>,
+    /// The whole map is shown, to nobody who plays: see [`Scene::viewer`].
+    pub(crate) outside: bool,
     /// See [`Scene::watch_only`].
     bare: bool,
     /// Only the interface is drawn (`options::hides_world`).
@@ -1125,6 +1136,7 @@ impl Scene {
             rec_started: false,
             rec_resyncs: 0,
             ext: None,
+            outside: false,
             shown_view: 0,
             shown_open: false,
             looked: None,
@@ -1138,6 +1150,7 @@ impl Scene {
         };
         if s.session.is_replay() {
             // a replay shows the whole map
+            s.outside = true;
             s.mil.fog_on = false;
             s.mil.fog = None;
         }
@@ -1232,6 +1245,15 @@ impl Scene {
         if self.session.game().entities.building(id).is_some() {
             self.clear_selection();
             self.ui.show_building(id);
+        }
+    }
+
+    /// To a place, and the page of the building there if it is still one of ours.
+    pub fn visit(&mut self, at: Pos, house: Option<Id>) {
+        self.center_on(at);
+        let ours = |id: &Id| self.session.game().entities.get(*id).is_some_and(|e| e.alive && e.owner == self.player);
+        if let Some(id) = house.filter(ours) {
+            self.select(id);
         }
     }
 
@@ -1405,6 +1427,7 @@ impl Scene {
     /// the interface.
     pub fn watch_only(&mut self) {
         self.bare = true;
+        self.outside = true;
         self.mil.fog_on = false;
         self.mil.fog = None;
         self.world_version = u64::MAX;
@@ -1480,6 +1503,7 @@ impl Scene {
     /// sight, centred on their settlement.
     pub fn set_view(&mut self, view: u8) {
         self.shown_view = view;
+        self.outside = view == 0;
         self.player = view.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
@@ -1678,6 +1702,7 @@ impl Scene {
         let mut out = Vec::new();
         let mil = &self.mil;
         let player = self.player;
+        let viewer = self.viewer();
         let selected_building = match self.ui.context {
             crate::ui::Context::Building { id } => Some(id),
             _ => None,
@@ -1722,16 +1747,20 @@ impl Scene {
                     if !s.visible {
                         continue;
                     }
-                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(e.tribe, s.stype))) else {
+                    // enemies see somebody else in a disguised saboteur or thief
+                    let role = disguise::role(g, e, s, viewer);
+                    let (colour, tribe, stype, carrying) =
+                        role.map_or((e.owner, e.tribe, s.stype, s.carrying), |r| (r.owner, r.tribe, r.stype, r.carrying));
+                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(tribe, stype))) else {
                         continue;
                     };
                     let dir = s.dir as usize;
                     let pastime = pastime(g, e, s, tick_f as u32);
-                    let (anim, anim_start) = pastime.unwrap_or((s.anim, s.anim_start));
+                    let (anim, anim_start) = pastime.unwrap_or((role.map_or(s.anim, |r| r.anim), s.anim_start));
                     let job = if anim > 0 && gfx.first_frame(anim as usize, dir).is_some() {
                         Some(anim as usize)
                     } else {
-                        objects::group_job(gfx, wusel_game::folk::moves_like(s.stype) as usize, dir)
+                        objects::group_job(gfx, wusel_game::folk::moves_like(stype) as usize, dir)
                     };
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
@@ -1747,17 +1776,13 @@ impl Scene {
                     let age = (tick_f - anim_start as f32).max(0.0) as usize;
                     let frame = if moving {
                         walk_frame(age, frames)
+                    } else if role.is_some_and(|r| r.busy) {
+                        let own = g.rules().frames(e.tribe, i32::from(s.anim), i32::from(s.dir)).max(1) as usize;
+                        disguise::in_the_middle(age % own, own, frames)
                     } else if anim_job {
                         age % frames
                     } else {
                         0
-                    };
-                    // a disguised enemy thief/saboteur looks like one of
-                    // ours
-                    let colour = if e.owner != player && g.is_disguised(e.id) {
-                        player
-                    } else {
-                        e.owner
                     };
                     let target = s.vpos.unwrap_or(e.pos);
                     let a = hpos(s.from);
@@ -1771,10 +1796,10 @@ impl Scene {
                     let order = (e.pos.y as u32 * 4 + 1, e.pos.x as u32);
                     if let Some(people) = whose.get(colour) {
                         let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, puts_down(g, e.tribe, s));
-                        let pose = wusel_looks::s3_for_s4::pose(s.stype, anim, s.carrying, people, m);
+                        let pose = wusel_looks::s3_for_s4::pose(stype, anim, carrying, people, m);
                         let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
                         let mut draws = Vec::new();
-                        let ours = wusel_looks::s3_for_s4::figures::settler(s.stype, anim, s.carrying, s.dir, people, m);
+                        let ours = wusel_looks::s3_for_s4::figures::settler(stype, anim, carrying, s.dir, people, m);
                         let brush = Brush::new(&mut self.sprites, gpu, &mut draws);
                         let known = brush.is_some_and(|mut b| match (ours, pose) {
                             (Some(shot), _) => b.figure(spot, &shot, 1.0),
@@ -2204,7 +2229,7 @@ impl Scene {
             let Some(look) = crate::mil_view::missile_look(m.missile) else {
                 continue; // Thor's hammer: only the effect at the target
             };
-            let fl = crate::mil_view::Flight::new(&look, hpos(m.from), hpos(m.to));
+            let fl = m.flight(&look, hpos);
             // war machines and warships keep the simulation's flight time
             // (their hit lands then): the path is stretched over it
             let t = if matches!(m.kind, 8 | 10) && m.ticks > 1 {
@@ -2831,7 +2856,11 @@ impl Scene {
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
-                self.ui.push_warning(name, at, kind);
+                let g = self.session.game();
+                let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
+                let house = g.entities.iter().find(here).map(|e| (e.id, e.uid));
+                let spot = crate::ui::news::Spot { at, house, what, tick: g.tick };
+                self.ui.push_warning(name, kind, spot);
             } else if let Some(text) = crate::warnings::own_words(what) {
                 self.ui.push_message(text, None, true);
             }
@@ -3039,6 +3068,7 @@ impl Scene {
         let shown = crate::minimap::Shown {
             game: self.session.game(),
             me: self.player,
+            viewer: self.viewer(),
             fog: self.mil.fog.as_ref(),
             mask: self.ui.minimap_mask,
             numbered: self.numbered(),
@@ -3074,6 +3104,20 @@ impl Scene {
         self.mark_signals(gpu);
         crate::fps::lap(4);
         self.ui.draw_fingers(&gpu.device, &gpu.queue, &mut self.sprites, &mut self.sets, &mut self.ui_batch);
+        let (me, session) = (self.player, &self.session);
+        let writer = |who: &str| {
+            let mut others = session.player_names().into_iter();
+            others.find(|(_, name)| name == who).map(|(p, _)| p).or_else(|| (crate::platform::get().player_name() == who).then_some(me))
+        };
+        let may_chat = session.is_multiplayer() && session.chat_allowed();
+        let line = |l: &wusel_net::lockstep::Line| (session.sender(l), writer(&l.from), l.text.clone());
+        let to = self.net.hearers(session).filter(|_| may_chat);
+        let known = self.ui.heard();
+        let new: Vec<_> = session.chat().iter().skip(known).map(line).collect();
+        self.ui.hear(session.chat().len(), new, self.net.input.as_deref(), may_chat.then_some(to));
+        if let Some(why) = self.net.refused.take() {
+            self.ui.push_state(why);
+        }
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
@@ -3115,8 +3159,14 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
+        let heard = self.net.shown(&self.session);
+        if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
+            self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
+        }
+        let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
         self.net.draw(
             &self.session,
+            (!self.ui.has_chat()).then_some(&heard),
             &mut self.ui.text,
             &gpu.device,
             &gpu.queue,

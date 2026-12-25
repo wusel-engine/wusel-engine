@@ -7,7 +7,8 @@
 //! {
 //!   "name": "My rules", "description": "…", "author": "…", "base": "vanilla-plus",
 //!   "values": { "endless_fish": true, "ship_speed": "fast", "fire_duration": 50 },
-//!   "numbers": { "s4": { "2/woodcutter.cost.boards": 3 } }
+//!   "numbers": { "s4": { "2/woodcutter.cost.boards": 3 } },
+//!   "pinned": { "s4": "carriers,board" }
 //! }
 //! ```
 //!
@@ -24,6 +25,8 @@ use std::collections::BTreeMap;
 
 /// The word for the value 0.
 const ORIGINAL: &str = "original";
+/// By game: the numbers that its interface shows all the time.
+const PINNED: &str = "pinned";
 /// No preset is as long as this; whatever lies in the folder is not read then.
 pub(crate) const LONGEST: u64 = 4 << 20;
 
@@ -151,6 +154,20 @@ impl Preset {
         self.kept.other = all;
     }
 
+    /// The numbers that the interface of a game (`s4`) shows all the time, by its own names for them
+    /// with commas between; nothing if the preset has none.
+    pub fn pinned(&self, game: &str) -> Option<&str> {
+        self.kept.other.get(PINNED)?.get(game)?.as_str()
+    }
+
+    pub fn set_pinned(&mut self, game: &str, all: &str) {
+        let pinned = self.kept.other.entry(PINNED).or_insert_with(|| json!({}));
+        if !pinned.is_object() {
+            *pinned = json!({});
+        }
+        pinned[game] = all.into();
+    }
+
     /// The value of an option as texts and files have it.
     pub fn written(&self, o: &Opt) -> Value {
         write(o, self.value(o))
@@ -246,6 +263,8 @@ pub(crate) fn read(table: &'static [Opt], data: &Value, missing: Missing) -> Opt
             }
             ("values", Value::Object(all)) => values = Some(all),
             ("numbers", Value::Object(all)) => numbers = Some(all),
+            // (what is in it only the interface of that game knows)
+            (PINNED, Value::Object(_)) => _ = kept.other.insert(key.clone(), v.clone()),
             _ => {
                 report.unknown.push(entry(key, v));
                 kept.other.insert(key.clone(), v.clone());

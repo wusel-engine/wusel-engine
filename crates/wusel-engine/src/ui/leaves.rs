@@ -123,6 +123,9 @@ impl Ui {
     /// lower as their two buttons do, over the players it turns to the others, `steps` times.
     /// False if it does nothing there (then it is for the map).
     pub fn wheel(&mut self, (x, y): (f32, f32), up: bool, steps: u32) -> bool {
+        if self.news_wheel((x, y), up, steps) {
+            return true;
+        }
         for page in [28, 75, 76] {
             let Some(c) = self.container(page).filter(|_| self.is_open(page)) else { continue };
             let chart = c.controls.iter().find(|k| k.kind == 9);
