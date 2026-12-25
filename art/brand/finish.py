@@ -2,7 +2,8 @@
 """The finished pictures from the large renders: the README's banner, the pictures a launcher and a web page want.
 
     finish.py site SITE.png OUT_FOLDER              banner.webp social.jpg wide.png
-    finish.py place PLACE.png NAME2.png OUT_FOLDER  capsule.png (upright, the name in two rows in the sky)
+    finish.py place PLACE.png NAME2.png OUT_FOLDER  capsule.png as it was first: a piece of the banner's scene
+    finish.py tile TILE.png NAME2.png OUT.png       capsule.png: the upright tile from a scene of its own, 600x900
     finish.py handheld PLACE.png NAME1.png OUT.png  packaging/portmaster/screenshot.png, the name in one row
     finish.py strip STRIP.png OUT_FOLDER [FILE]     hero.png (wide, without the name), or card.jpg (with it)
     finish.py logo NAME2.png OUT_FOLDER             logo.png (the name alone, free)
@@ -94,17 +95,25 @@ def under(render, size, x, low, more, horizon):
     return shine(sky(pic, horizon), soft=a.height / 90).resize(size, Image.LANCZOS)
 
 
-def signed(pic, n, y):
+def signed(pic, n, y, k=1):
     """With the name `n` in the middle, from the row `y` on."""
     layer = Image.new("RGBA", pic.size, (0, 0, 0, 0))
     layer.alpha_composite(n, ((pic.width - n.width) // 2, y))
-    pic.alpha_composite(shadow(layer, 3, 8, 10, .8))
+    pic.alpha_composite(shadow(layer, 3 * k, 8 * k, 10 * k, .8))
     pic.alpha_composite(layer)
     return pic
 
 
 def place(render, name, out):
     packed(signed(under(render, (600, 900), 842, 738, 222, .46), rows(name, 500, 14), 34), out + "/capsule.png")
+
+
+def tile(render, name, out):
+    pic = sky(Image.open(render), .40)
+    pic = shine(pic, soft=pic.height / 90)
+    k = pic.width / 600
+    pic = signed(pic, rows(name, round(470 * k), round(13 * k)), round(26 * k), k)
+    packed(pic.resize((600, 900), Image.LANCZOS), out)
 
 
 def handheld(render, name1, out):
@@ -122,9 +131,9 @@ def strip(render, out, to="hero.png"):
 
 
 def logo(name, out):
-    n = cut(Image.open(name).convert("RGBA"))
-    n.save(out + "/logo.png", optimize=True)
+    wide = cut(Image.open(name).convert("RGBA")).width      # (the rows as close together as on the tile)
+    rows(name, wide, round(wide * .028)).save(out + "/logo.png", optimize=True)
 
 
 if __name__ == "__main__":
-    dict(site=site, place=place, strip=strip, logo=logo, handheld=handheld)[sys.argv[1]](*sys.argv[2:])
+    dict(site=site, place=place, tile=tile, strip=strip, logo=logo, handheld=handheld)[sys.argv[1]](*sys.argv[2:])

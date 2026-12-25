@@ -90,7 +90,8 @@ fn lacks(game: GameId, folder: &Path) -> Vec<&'static str> {
     // name as people see it, and where it may be
     let whole: &[(&'static str, &[&str])] = match game {
         GameId::S1 => &[],
-        GameId::S2 => &[("WORLDS", &["WORLDS"]), ("DATA/MISSIONS", &["DATA/MISSIONS"]), ("LOCA", &["LOCA", "DATA/TXT"])],
+        // (WORLDS is for the player's own maps: an installation can do without)
+        GameId::S2 => &[("DATA/MISSIONS", &["DATA/MISSIONS"]), ("LOCA", &["LOCA", "DATA/TXT"])],
         GameId::S3 => &[("SND", &["SND"])],
         // (the Gold Edition has the rest in an archive)
         GameId::S4 => &[
