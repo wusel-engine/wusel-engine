@@ -66,7 +66,7 @@ impl HostVis {
 pub const WATCHERS: usize = 32;
 
 /// A game in the list of games to join.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RoomEntry {
     pub id: String,
     pub name: String,
@@ -86,6 +86,9 @@ pub struct RoomEntry {
     pub watchable: bool,
     /// They do not play: they watch a replay together.
     pub replay: bool,
+    /// Who is in it, the host first, and when their accounts were made (Unix time; 0: not known).
+    /// Empty where there are no accounts.
+    pub people: Vec<(String, i64)>,
 }
 
 impl RoomEntry {
@@ -258,6 +261,8 @@ pub mod friends {
         pub other_game: Option<String>,
         /// The game they are in, if we may join it.
         pub room: Option<FriendRoom>,
+        /// When their account was made (Unix time; 0: not known yet).
+        pub since: i64,
     }
 
     #[derive(Clone, Debug, PartialEq)]
@@ -293,6 +298,8 @@ pub mod friends {
         pub outgoing: Vec<(i64, String)>,
         /// Our friend code (others add us with it).
         pub code: Option<String>,
+        /// When the accounts of those who ask us were made, by name (Unix time).
+        pub since: std::collections::BTreeMap<String, i64>,
     }
 }
 

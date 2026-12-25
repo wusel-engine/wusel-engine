@@ -487,6 +487,11 @@ distribution:
   version can join. `Online::join_lobby` may return a `release::Other` as its
   error: the menu then shows the way. `Rules::word` is one word for the rules of a
   match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
+- a service with accounts can say how old they are: `Transport::since` for the
+  people of a room, `RoomEntry::people` and `friends::Friend::since` for its lists. The
+  menus write "since December 2026" beside the names; 0 is "not known" and writes
+  nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
+  number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
@@ -529,9 +534,9 @@ new paragraph there.
 
 **Nothing waits for macOS.** A release goes out without it if it is late or does not build;
 the job `macos-later` adds the package and its line in `SHA256SUMS`, and the updater takes the
-newest release that has one until then. On warpzone.gg it is added in the same way as soon as
-`warpzone/Cargo.toml` pins Warpzone 0.3.89 or newer. `macos-check.yml` starts the newest release
-on a Mac if GitHub has one after all.
+newest release that has one until then. The version on warpzone.gg gets it in the same way
+(`add-to-warpzone.sh`). `macos-check.yml` starts the newest release on a Mac if GitHub has one
+after all.
 
 ## Tests
 

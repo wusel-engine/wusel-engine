@@ -47,6 +47,16 @@ impl Menu {
         Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running])
     }
 
+    /// "Kim (since December 2026)": with whom one plays.
+    pub(super) fn known_since(&self, name: &str, since: &str) -> String {
+        if since.is_empty() { name.into() } else { self.tw("name-since", &[("name", name), ("month", since)]) }
+    }
+
+    /// (Not in the line itself: a narrow list leaves out what stands beside a name if it is too long.)
+    fn account_since(&self, since: &str) -> String {
+        if since.is_empty() { String::new() } else { self.tw("account-since", &[("month", since)]) }
+    }
+
     /// Why nobody here can join it.
     fn room_problem(&self, r: &Room) -> Option<String> {
         let missing: Vec<_> = r.games.iter().copied().filter(|g| !self.world.installed(tag(*g))).collect();
@@ -78,9 +88,10 @@ impl Menu {
     fn friend_items(&self) -> Items {
         self.kept("friend-list", &self.at.online.friends, || {
             let o = &self.world.online;
+            let since = |name: &String| o.since.get(name).map_or_else(String::new, |s| self.account_since(s));
             let mut all = Vec::new();
             for (id, name) in &o.incoming {
-                let item = Item { sign: Some(Sign::Star), note: self.t("friend-asks").into(), ..Item::new(self.id(&format!("request:{id}")), name) };
+                let item = Item { sign: Some(Sign::Star), note: self.t("friend-asks").into(), help: since(name).into(), ..Item::new(self.id(&format!("request:{id}")), name) };
                 all.push(item);
             }
             for f in &o.friends {
@@ -91,7 +102,7 @@ impl Menu {
                     Presence::Here => (self.t("friend-here"), Some(Sign::Person)),
                     Presence::In(r) => (self.tw("friend-in", &[("map", &r.map)]), Some(Sign::Flag)),
                 };
-                all.push(Item { sign, note: note.into(), ..Item::new(self.id(&format!("friend:{}", f.id)), &f.name) });
+                all.push(Item { sign, note: note.into(), help: self.account_since(&f.since).into(), ..Item::new(self.id(&format!("friend:{}", f.id)), &f.name) });
             }
             for (id, name) in &o.outgoing {
                 all.push(Item { note: self.t("friend-asked").into(), ..Item::new(self.id(&format!("request:{id}")), name) });
@@ -108,6 +119,10 @@ impl Menu {
             games.join(", "),
             self.tw("version", &[("version", &r.version)]),
         ];
+        if !r.people.is_empty() {
+            let all: Vec<String> = r.people.iter().map(|(name, since)| self.known_since(name, since)).collect();
+            lines.insert(2, all.join(", "));
+        }
         if r.replay {
             lines.push(self.t("room-replay-text"));
         }

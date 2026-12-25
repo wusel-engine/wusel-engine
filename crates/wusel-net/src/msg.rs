@@ -541,7 +541,7 @@ mod forms {
     fn setup() -> Setup {
         let map = Map { game: GameId::S4, name: "Map".into(), checksum: u64::MAX };
         let mut s = Setup::new(map, vec![Some(Tribe { game: GameId::S4, number: 1 }), None, None], "Host", vec![GameId::S4]);
-        s.machines[0].memory = 1;
+        (s.machines[0].memory, s.machines[0].since) = (1, 9);
         s.add_machine(1, "Guest");
         s.apply(1, Wish::Files { games: vec![GameId::S2] });
         s.apply(0, Wish::Join { local: 0, name: "Host".into(), device: Device::Mouse });

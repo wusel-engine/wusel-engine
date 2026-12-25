@@ -381,6 +381,9 @@ impl<T: Transport> HostLobby<T> {
     /// Tell everybody the setup now, except what is a secret.
     fn tell(&mut self) {
         (self.news, self.told) = (false, Some(Instant::now()));
+        if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == HOST) {
+            m.since = self.transport.since(None);
+        }
         // (nearly always all may see the same)
         let mut last: Option<(Setup, Vec<u8>)> = None;
         for (peer, machine) in self.guests.clone() {
@@ -417,6 +420,9 @@ impl<T: Transport> HostLobby<T> {
                     let name = name_of(&self.transport, peer).unwrap_or_else(|| format!("player {peer}"));
                     let machine = self.next_machine;
                     self.setup.add_machine(machine, &name);
+                    if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == machine) {
+                        m.since = self.transport.since(Some(peer));
+                    }
                     self.setup.apply(machine, Wish::Join { local: 0, name, device: Device::default() });
                     if !self.watching && self.setup.show.is_none() && self.setup.players_of(machine) == [0] {
                         self.setup.remove_machine(machine);

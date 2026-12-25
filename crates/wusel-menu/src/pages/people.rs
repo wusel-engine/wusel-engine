@@ -119,7 +119,8 @@ impl Menu {
             Stand::Lost => self.t("stand-lost"),
         };
         let told: Vec<&str> = h.people.iter().map(|p| &**p).chain([&*stand]).filter(|t| !t.is_empty()).collect();
-        let name = Cell::Press { id: h.id, name: h.label().into(), help: told.join(", ").into() };
+        let since = self.world.lobby.since.iter().find(|s| s.0 == number).map_or("", |s| s.1.as_str());
+        let name = Cell::Press { id: h.id, name: self.known_since(&h.label(), since).into(), help: told.join(", ").into() };
         let stands = if stand.is_empty() { Cell::Empty } else { Cell::Note(stand.into()) };
         let note = |t: String| if t.is_empty() { Cell::Empty } else { Cell::Note(t.into()) };
         // tribe, colour and team of somebody

@@ -445,6 +445,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         running: false,
         replay: r.replay,
         needs: r.other().map(|o| releases::needs(&o.release.version, false)),
+        people: r.people.iter().map(|(name, since)| (name.clone(), dates::month(*since))).collect(),
     };
     to.rooms = b.rooms.iter().map(room).collect();
     to.state = match &b.error {
@@ -456,6 +457,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
     let friend = |f: &online::friends::Friend| Friend {
         id: f.name.clone(),
         name: f.name.clone(),
+        since: dates::month(f.since),
         state: match (&f.room, &f.other_game) {
             (Some(r), _) => Presence::In(Room {
                 id: r.id.clone(),
@@ -476,6 +478,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         },
     };
     let request = |r: &(i64, String)| (r.0.to_string(), r.1.clone());
+    to.since = f.since.iter().map(|(name, t)| (name.clone(), dates::month(*t))).filter(|s| !s.1.is_empty()).collect();
     to.friends = f.friends.iter().map(friend).collect();
     to.incoming = f.incoming.iter().map(request).collect();
     to.outgoing = f.outgoing.iter().map(request).collect();

@@ -144,6 +144,9 @@ pub struct Machine {
     /// The same for what holds several games in one match together.
     #[serde(default)]
     pub unmixed: bool,
+    /// When the account of its first person was made (Unix time); 0: not known, or it has none.
+    #[serde(default)]
+    pub since: i64,
 }
 
 /// How somebody plays (shown next to the name).

@@ -381,6 +381,9 @@ save-date = { $day } { $month } { $time }
 save-months = janv févr mars avr mai juin juil août sept oct nov déc
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }/{ $month }/{ $year }
+# the month in which an account was made, as it stands after "since" (page-name-since of the menu)
+since-months = janvier février mars avril mai juin juillet août septembre octobre novembre décembre
+since-month = { $month } { $year }
 opt-menu = Menu principal
 opt-menu-desc = Le menu de tous les jeux, dans l'un de plusieurs styles, ou le menu original de The Settlers IV. Avec le menu original, seul The Settlers IV peut être lancé.
 opt-menu-living = Carte vivante
