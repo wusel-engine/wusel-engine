@@ -3175,7 +3175,7 @@ fn reports(d: &Desk) -> Vec<(bool, String, Vec<&'static str>)> {
 /// The picture has to be taken before the page is there: every way to it only asks the client.
 #[test]
 fn every_way_to_a_report_asks_first() {
-    for (page, over) in [("extras", false), ("options", true)] {
+    for (page, over) in [("extras", false), ("options", true), ("help", true)] {
         let mut d = desk(sample::full());
         if over {
             d.menu.world.over = Some(GameId::S4);
