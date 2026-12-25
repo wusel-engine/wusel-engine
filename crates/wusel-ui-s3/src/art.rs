@@ -1,6 +1,7 @@
 //! Pictures and texts from the player's own copy of the game.
 
 use crate::{
+    fingers,
     game::Color,
     geom::Rect,
     kinds::House,
@@ -142,6 +143,8 @@ impl Art {
                 let link = ui::MINIMAP_BUILDINGS.normal.sized(size as u8);
                 magnifier(plain(self.graphics.picture(link).ok()?))
             }
+            Pic::Slab => mirrored(&plain(self.graphics.picture(fingers::STONE).ok()?), fingers::FACE)?,
+            Pic::Symbol(symbol, side) => fingers::image(symbol, side, |link| Some(plain(self.graphics.picture(link).ok()?))),
             Pic::Arrow(percent) => {
                 let arrow = crate::look::arrow(percent);
                 Picture { width: arrow.size.0, height: arrow.size.1, rgba: arrow.rgba, ..Picture::default() }

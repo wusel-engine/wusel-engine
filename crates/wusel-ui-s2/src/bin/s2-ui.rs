@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use std::{path::PathBuf, sync::Arc};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_gpu::{Gpu, shot};
+use wusel_players::fingers;
 use wusel_ui_s2::{
     Options, Seat, Ui,
     art::Art,
@@ -44,6 +45,17 @@ struct Args {
     /// Everything the addons bring.
     addons: bool,
     nation: Nation,
+    /// So wide are the buttons for fingers, in the interface's pixels; 0: none.
+    fingers: i32,
+}
+
+/// All buttons for fingers beside each other, one pressed and one switched on.
+fn all_fingers(side: i32) -> Vec<fingers::Button> {
+    let one = |(n, symbol): (i32, fingers::Symbol)| {
+        let at = [20 + n * (side + side / 8), 60, side, side];
+        fingers::Button { key: fingers::Key::Zoom, symbol, at, held: n == 4, lit: n == 2, name: format!("{symbol:?}") }
+    };
+    (0..).zip(fingers::Symbol::ALL).map(one).collect()
 }
 
 fn args() -> Result<Args> {
@@ -63,6 +75,7 @@ fn args() -> Result<Args> {
         players: 4,
         addons: false,
         nation: Nation::Romans,
+        fingers: 0,
     };
     let mut args = std::env::args().skip(1);
     while let Some(name) = args.next() {
@@ -81,6 +94,7 @@ fn args() -> Result<Args> {
             "--scale" => a.scale = Some(v.parse()?),
             "--shot" => a.shot = v.into(),
             "--type" => a.typed = v,
+            "--fingers" => a.fingers = v.parse()?,
             "--split" => a.split = v.parse::<u32>()?.clamp(1, 12),
             "--page" => a.page = v.parse()?,
             "--players" => a.players = v.parse()?,
@@ -165,6 +179,9 @@ fn main() -> Result<()> {
             ui.border = views.len() == 1;
             ui.show_pointer = a.pointer.is_some();
             ui.tick(&demo, 1);
+            if a.fingers > 0 {
+                ui.fingers = all_fingers(a.fingers);
+            }
             for w in windows {
                 ui.open(&demo, *w);
             }

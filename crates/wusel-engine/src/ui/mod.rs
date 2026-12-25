@@ -11,6 +11,7 @@ mod bars;
 mod crush;
 mod dark;
 mod edges;
+pub mod fingers;
 mod fifty;
 #[cfg(test)]
 mod fits;
@@ -408,6 +409,9 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// The buttons they have, and our own pictures on them in the sizes so far.
+    pub fingers: Vec<crate::fingers::Button>,
+    finger_pictures: Vec<(crate::fingers::Symbol, u32, SpriteRef)>,
     /// Nobody plays here: a replay, or a match of others.
     pub watches: bool,
     /// Volumes before muting with the on/off toggles.
@@ -648,6 +652,8 @@ impl Ui {
             audio: None,
             audio_cur: crate::audio::Settings::default(),
             touch: false,
+            fingers: Vec::new(),
+            finger_pictures: Vec::new(),
             audio_saved: (100, 100),
             player: 1,
             players: 0,
