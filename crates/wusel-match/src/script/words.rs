@@ -8,6 +8,7 @@
 //!
 //! **Names are for ever**, and never get another meaning. `iron-mine` is `iron_mine`.
 
+use super::names_wl::{self, InWl};
 use crate::GameId;
 use crate::words::{self as common, Text};
 use std::collections::HashMap;
@@ -53,6 +54,7 @@ pub struct What {
     pub s4: In4,
     pub s3: In3,
     pub s2: In2,
+    pub wl: InWl,
 }
 
 fn join<T: PartialEq + Copy>(to: &mut Vec<T>, more: &[T]) {
@@ -79,6 +81,10 @@ impl What {
         join(&mut self.s2.houses, &other.s2.houses);
         join(&mut self.s2.people, &other.s2.people);
         self.s2.ships |= other.s2.ships;
+        join(&mut self.wl.goods, &other.wl.goods);
+        join(&mut self.wl.houses, &other.wl.houses);
+        join(&mut self.wl.people, &other.wl.people);
+        self.wl.ships |= other.wl.ships;
     }
 
     pub fn is_in(&self, game: GameId) -> bool {
@@ -86,20 +92,21 @@ impl What {
             GameId::S4 => self.land || self.s4 != In4::default(),
             GameId::S3 => self.land || self.s3 != In3::default(),
             GameId::S2 | GameId::S1 => self.land || self.s2 != In2::default(),
-            GameId::Wl => self.land,
+            GameId::Wl => self.land || self.wl != InWl::default(),
         }
     }
 
     pub fn has_goods(&self) -> bool {
-        !self.s4.goods.is_empty() || !self.s3.goods.is_empty() || !self.s2.goods.is_empty()
+        !self.s4.goods.is_empty() || !self.s3.goods.is_empty() || !self.s2.goods.is_empty() || !self.wl.goods.is_empty()
     }
 
     pub fn has_houses(&self) -> bool {
-        !self.s4.houses.is_empty() || !self.s3.houses.is_empty() || !self.s2.houses.is_empty()
+        !self.s4.houses.is_empty() || !self.s3.houses.is_empty() || !self.s2.houses.is_empty() || !self.wl.houses.is_empty()
     }
 
     pub fn has_units(&self) -> bool {
-        !self.s4.people.is_empty() || !self.s4.vehicles.is_empty() || !self.s3.people.is_empty() || self.s2.has_units()
+        let in_wl = self.wl.ships || !self.wl.people.is_empty();
+        !self.s4.people.is_empty() || !self.s4.vehicles.is_empty() || !self.s3.people.is_empty() || self.s2.has_units() || in_wl
     }
 
     pub fn has_spells(&self) -> bool {
@@ -289,7 +296,7 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
             s4: In4 { houses, ..In4::default() },
             s3: In3 { houses: find(HOUSES_3, &name), ..In3::default() },
             s2: In2 { houses: houses2, ..In2::default() },
-            land: false,
+            ..What::default()
         };
         all.push(Word { is_group: name == "drink", name, text: Some(&thing.text), what });
     }
@@ -302,7 +309,7 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
             s4: In4 { goods, ..In4::default() },
             s3: In3 { goods: goods3, ..In3::default() },
             s2: In2 { goods: goods2, ..In2::default() },
-            land: false,
+            ..What::default()
         };
         all.push(Word { name, text: Some(&thing.text), is_group: false, what });
     }
@@ -312,7 +319,7 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
             s4: In4 { goods: s4.to_vec(), ..In4::default() },
             s3: In3 { goods: s3.to_vec(), ..In3::default() },
             s2: In2 { goods: goods2, ..In2::default() },
-            land: false,
+            ..What::default()
         };
         all.push(Word { name: (*name).into(), text: Some(text), is_group: false, what });
     }
@@ -320,8 +327,11 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
         let s4 = In4 { people: people.to_vec(), vehicles: vehicles.to_vec(), ..In4::default() };
         let people2 = PEOPLE_2.iter().find(|x| x.0 == *name).map_or(Vec::new(), |x| x.1.to_vec());
         let s2 = In2 { people: people2, ships: *name == "trade_ship", ..In2::default() };
-        let what = What { s4, s3: In3 { people: s3.to_vec(), ..In3::default() }, s2, land: false };
+        let what = What { s4, s3: In3 { people: s3.to_vec(), ..In3::default() }, s2, ..What::default() };
         all.push(Word { name: (*name).into(), text: Some(text), is_group: false, what });
+    }
+    for w in &mut all {
+        w.what.wl = names_wl::of(&w.name);
     }
     // what a single game calls its things
     let mut own: Vec<(String, What)> = Vec::new();
@@ -375,8 +385,9 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
         put(format!("s2:{}{worker}", snake(&name)), in2(In2 { people: vec![job], ..In2::default() }));
     }
     put("s2:ship".into(), in2(In2 { ships: true, ..In2::default() }));
+    own.extend(names_wl::all());
     all.extend(own.into_iter().map(|(name, what)| Word { name, text: None, is_group: false, what }));
-    all.extend(groups());
+    all.extend(groups().into_iter().map(|w| Word { what: What { wl: names_wl::of(&w.name), ..w.what }, ..w }));
     let by_name = all.iter().enumerate().map(|(i, w)| (w.name.clone(), i)).collect();
     Words { all, by_name }
 });
@@ -409,19 +420,19 @@ fn groups() -> Vec<Word> {
         s4: In4 { goods: s4, ..In4::default() },
         s3: In3 { goods: s3.to_vec(), ..In3::default() },
         s2: In2 { goods: s2, ..In2::default() },
-        land: false,
+        ..What::default()
     };
     let build = |s4: Vec<u16>, s3, s2: Vec<House2>| What {
         s4: In4 { houses: s4, ..In4::default() },
         s3: In3 { houses: s3, ..In3::default() },
         s2: In2 { houses: s2, ..In2::default() },
-        land: false,
+        ..What::default()
     };
     let units = |s4: Vec<u16>, vehicles: &[u8], s3, s2: Vec<Job>, ships| What {
         s4: In4 { people: s4, vehicles: vehicles.to_vec(), ..In4::default() },
         s3: In3 { people: s3, ..In3::default() },
         s2: In2 { people: s2, ships, ..In2::default() },
-        land: false,
+        ..What::default()
     };
     let houses2 = |f: fn(House2) -> bool| houses_2().into_iter().filter(|&b| f(b)).collect::<Vec<_>>();
     let works2 = |j: &Job| !SOLDIERS.contains(j) && !matches!(j, Job::Helper | Job::Planner | Job::Builder | Job::Geologist | Job::Scout | Job::PackDonkey);
@@ -482,6 +493,10 @@ pub enum Thing {
     House2(House2),
     Unit2(Job),
     Ship2,
+    GoodWl(&'static str),
+    HouseWl(&'static str),
+    UnitWl(&'static str),
+    ShipWl,
 }
 
 /// The name that all games have for it if there is one, else that of its own game.
@@ -525,7 +540,9 @@ fn things(w: &What) -> Vec<Thing> {
     let s3 = s3.chain(w.s3.people.iter().map(|&x| Thing::Unit3(x))).chain(w.s3.spells.iter().map(|&x| Thing::Spell3(x)));
     let s2 = w.s2.goods.iter().map(|&x| Thing::Good2(x)).chain(w.s2.houses.iter().map(|&x| Thing::House2(x)));
     let s2 = s2.chain(w.s2.people.iter().map(|&x| Thing::Unit2(x))).chain(w.s2.ships.then_some(Thing::Ship2));
-    s4.chain(s3).chain(s2).collect()
+    let wl = w.wl.goods.iter().map(|&x| Thing::GoodWl(x)).chain(w.wl.houses.iter().map(|&x| Thing::HouseWl(x)));
+    let wl = wl.chain(w.wl.people.iter().map(|&x| Thing::UnitWl(x))).chain(w.wl.ships.then_some(Thing::ShipWl));
+    s4.chain(s3).chain(s2).chain(wl).collect()
 }
 
 /// In a language; a word without texts as it is written.
@@ -585,7 +602,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), count);
-        assert!(all().iter().all(|w| [GameId::S2, GameId::S3, GameId::S4].iter().any(|g| w.what.is_in(*g))));
+        assert!(all().iter().all(|w| [GameId::S2, GameId::S3, GameId::S4, GameId::Wl].iter().any(|g| w.what.is_in(*g))));
         let in3 = HOUSES_3.iter().map(|x| x.0).chain(GOODS_3.iter().map(|x| x.0)).collect::<Vec<_>>();
         let in2 = HOUSES_2.iter().map(|x| x.0).chain(GOODS_2.iter().map(|x| x.0)).chain(PEOPLE_2.iter().map(|x| x.0)).collect();
         for table in [in3, HOUSES_4.iter().map(|x| x.0).collect(), in2] {
@@ -621,6 +638,15 @@ mod tests {
             (Thing::Unit2(Job::Woodcutter), "s2:woodcutter_worker"),
             (Thing::Good2(Good2::ShieldRomans), "shield"),
             (Thing::Ship2, "trade_ship"),
+            (Thing::HouseWl("barbarians_lumberjacks_hut"), "woodcutter"),
+            (Thing::HouseWl("empire_tower"), "watchtower"),
+            (Thing::HouseWl("empire_barrier"), "wl:empire_barrier"),
+            (Thing::HouseWl("amazons_furnace"), "gold_smelter"),
+            (Thing::UnitWl("atlanteans_soldier"), "swordsman"),
+            (Thing::UnitWl("atlanteans_horse"), "donkey"),
+            (Thing::GoodWl("planks"), "board"),
+            (Thing::GoodWl("trident_long"), "wl:trident_long"),
+            (Thing::ShipWl, "trade_ship"),
         ] {
             assert_eq!(name_of(thing), name);
         }

@@ -756,6 +756,7 @@ impl Table {
                 self.out.extend(best.map(Out::Sound));
             }
             Note::Land { .. } => self.land_changed = true,
+            Note::Deed(_) => {}
             Note::Wish(wish) => {
                 let one = matches!(wish, wusel_wl::script::screen::Wish::Speed(_) | wusel_wl::script::screen::Wish::Keep { .. });
                 for i in 0..self.places.len() {

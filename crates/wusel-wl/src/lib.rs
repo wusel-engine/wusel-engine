@@ -26,6 +26,7 @@
 //! | [`ferry`] | `Ferry`, `FerryFleet`, `Waterway` |
 //! | [`market`] | `Market`, `TradeAgreement`, the carriers of a caravan |
 //! | [`script`] | the Lua interface, win conditions |
+//! | [`scripted`] | what the engine's own scripts can do; not in Widelands |
 //! | [`player`], [`order`], [`start`] | `Player`, the player commands, the starting conditions |
 //! | [`from_s2`] | `S2MapLoader` |
 //!
@@ -62,6 +63,7 @@ pub mod production;
 pub mod road;
 pub mod save_layout;
 pub mod script;
+pub mod scripted;
 pub mod ship;
 pub mod site;
 pub mod soldier;

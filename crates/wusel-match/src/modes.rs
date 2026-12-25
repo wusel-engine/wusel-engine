@@ -78,7 +78,7 @@ impl Mode {
 
     /// Whether it can be played in this game.
     pub fn plays(&self, game: GameId) -> bool {
-        script::knows(game) && (self.head.games.is_empty() || self.head.games.contains(&game))
+        self.head.games.is_empty() || self.head.games.contains(&game)
     }
 
     fn source(&self, kind: Kind) -> Source {

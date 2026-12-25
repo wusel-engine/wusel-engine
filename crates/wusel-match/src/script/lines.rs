@@ -42,6 +42,7 @@ impl Scripts {
         let notices: Vec<_> = m.s3_news(m.tick().saturating_sub(1)).copied().collect();
         news.extend(shared.collect(m, &notices, now));
         news.extend(shared.of_s2(m, m.s2_news(m.tick().saturating_sub(1)), now));
+        news.extend(shared.of_wl(m, m.wl_news(m.tick().saturating_sub(1)), now));
         // (who has left cannot answer any more, and a computer player never could)
         let is_silent = |p: u8| m.computer(p).is_some() || m.defeated(p);
         let silent: Vec<u8> = shared.people.iter().copied().filter(|&p| is_silent(p)).collect();
@@ -93,6 +94,8 @@ impl Scripts {
         shared.pending.extend(mine);
         let mine = shared.of_s2(m, done.s2.iter(), now);
         shared.pending.extend(mine);
+        let mine = shared.of_wl(m, done.wl.iter(), now);
+        shared.pending.extend(mine);
         common.notes
     }
 
@@ -114,6 +117,8 @@ impl Scripts {
         let done = m.script_notices();
         self.shared.pending = self.shared.collect(m, &done.s3, 0);
         let mine = self.shared.of_s2(m, done.s2.iter(), 0);
+        self.shared.pending.extend(mine);
+        let mine = self.shared.of_wl(m, done.wl.iter(), 0);
         self.shared.pending.extend(mine);
         Ok(())
     }

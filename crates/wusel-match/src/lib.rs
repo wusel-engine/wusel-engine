@@ -882,10 +882,7 @@ impl Match {
             Part::S4(g) => g.defeated(player),
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.defeated),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.lost),
-            Part::Wl(g) => {
-                let ending = g.script.as_ref().and_then(|s| s.ending(player));
-                self.plays(player) && ending.map_or_else(|| g.defeated(player), |e| !e.won)
-            }
+            Part::Wl(g) => self.plays(player) && g.is_out(player),
             // (each game is told about the players of the others)
             Part::Mixed(m) => match (m.s2(), m.s3()) {
                 (Some(g), _) if m.plays_s2(player) => g.players.get(at).is_some_and(|p| p.defeated),

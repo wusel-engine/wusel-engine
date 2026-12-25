@@ -5,10 +5,11 @@
 //! tick, so nothing turns in a circle within one.
 
 use super::in_s2::{self, at2};
+use super::in_wl::{self, at_wl};
 use super::objects::{House, Unit};
 use super::state::{Area, At, Fight, Handle, Measure, Shared};
 use super::words::{self, Thing, find};
-use crate::{GameId, Match, Part};
+use crate::{GameId, Match};
 use serde::{Deserialize, Serialize};
 use wusel_game::grid::Pos as Pos4;
 use wusel_game::happened::{Happened, Named};
@@ -19,6 +20,8 @@ use wusel_s2::notes::{Message, Note as Note2};
 use wusel_s3::geo::Pos as Pos3;
 use wusel_s3::kinds::Resource;
 use wusel_s3::notify::Notice;
+use wusel_wl::Note as NoteWl;
+use wusel_wl::scripted::Deed;
 
 macro_rules! kinds {
     ($($kind:ident $name:literal [$($field:literal)*] $says:literal,)*) => {
@@ -150,6 +153,10 @@ pub(super) fn means(word: &str, own: &str) -> bool {
         || meet(&a.s2.houses, &b.s2.houses)
         || meet(&a.s2.people, &b.s2.people)
         || a.s2.ships && b.s2.ships
+        || meet(&a.wl.goods, &b.wl.goods)
+        || meet(&a.wl.houses, &b.wl.houses)
+        || meet(&a.wl.people, &b.wl.people)
+        || a.wl.ships && b.wl.ships
 }
 
 pub(super) fn at4(p: Pos4) -> Option<At> {
@@ -220,7 +227,7 @@ impl Shared {
         let same = |b: &super::state::Both| match house {
             House::S4(id, uid) => b.s4 == Some((id, uid)),
             House::S3(id) => b.s3 == Some(id),
-            House::S2(_) => false,
+            House::S2(_) | House::Wl(_) => false,
         };
         if let Some((n, _)) = self.towers.iter().find(|(_, b)| same(b)) {
             return Some(*n);
@@ -232,7 +239,7 @@ impl Shared {
         let both = match house {
             House::S4(id, uid) => super::state::Both { s4: Some((id, uid)), s3: None },
             House::S3(id) => super::state::Both { s4: None, s3: Some(id) },
-            House::S2(_) => return None,
+            House::S2(_) | House::Wl(_) => return None,
         };
         self.towers.insert(self.next_tower, both);
         Some(self.next_tower)
@@ -428,6 +435,51 @@ impl Shared {
         all
     }
 
+    /// The news of Widelands.
+    pub(super) fn of_wl<'a>(&mut self, m: &'a Match, notes: impl Iterator<Item = &'a NoteWl>, now: u64) -> Vec<Event> {
+        use EventKind as K;
+        let Some(g) = m.wl() else { return Vec::new() };
+        let own = |thing: Thing| words::own_name(thing).to_owned();
+        let kind_of = |b| own(in_wl::house_thing(&g.data, b));
+        let trade_of = |w| own(in_wl::worker_thing(&g.data, w));
+        let house = |at| in_wl::house_at(g, at).map(|id| House::Wl(id).handle());
+        let new = |kind, player: u8, at| Event { player, at: Some(at_wl(at)), ..Event::new(kind) };
+        let mut all = Vec::new();
+        for n in notes {
+            let NoteWl::Deed(deed) = n else { continue };
+            all.push(match *deed {
+                Deed::Placed { player, at, kind } => Event { what: kind_of(kind), thing: house(at), ..new(K::BuildingPlaced, player, at) },
+                Deed::Finished { player, at, kind } => Event { what: kind_of(kind), thing: house(at), ..new(K::BuildingFinished, player, at) },
+                Deed::Gone { player, at, kind, by } => Event { what: kind_of(kind), other: by, ..new(K::BuildingLost, player, at) },
+                Deed::Taken { player, from, at, kind } => Event { what: kind_of(kind), thing: house(at), other: from, ..new(K::BuildingTaken, player, at) },
+                Deed::Made { player, at, kind } => Event { what: trade_of(kind), ..new(K::UnitMade, player, at) },
+                Deed::Died { player, at, kind, by } => Event { what: trade_of(kind), other: by, ..new(K::UnitDied, player, at) },
+                Deed::Attacked { player, at, by } if self.is_new_fight(m.measure(), player, by, at_wl(at), now) => {
+                    Event { other: by, ..new(K::Attacked, player, at) }
+                }
+                Deed::Found { player, at, what } => {
+                    let what = match g.data.resources[what.index()].name.as_str() {
+                        "resource_coal" => "coal",
+                        "resource_iron" => "iron_ore",
+                        "resource_gold" => "gold_ore",
+                        "resource_stones" => "stone",
+                        "resource_water" => "water",
+                        "resource_fish" => "fish",
+                        _ => "",
+                    };
+                    Event { what: what.into(), ..new(K::Found, player, at) }
+                }
+                Deed::ShipBuilt { player, ship } => {
+                    let unit = Unit::Wl(ship);
+                    let Some(at) = m.unit(unit).map(|i| i.at) else { continue };
+                    Event { player, at: Some(at), what: own(Thing::ShipWl), thing: Some(unit.handle()), ..Event::new(K::ShipFinished) }
+                }
+                Deed::Attacked { .. } => continue,
+            });
+        }
+        all
+    }
+
     /// Who is out since the last look, and whether the match is.
     pub(super) fn look_for_losers(&mut self, m: &Match) -> Vec<Event> {
         let mut all = Vec::new();
@@ -446,7 +498,7 @@ impl Shared {
                 all.push(Event { player, at: m.start_of(player), ..Event::new(EventKind::PlayerLost) });
             }
         }
-        if !self.over && m.is_decided() && !matches!(m.part, Part::Wl(_)) {
+        if !self.over && m.is_decided() {
             self.over = true;
             all.push(Event::new(EventKind::MatchOver));
         }

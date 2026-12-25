@@ -20,14 +20,16 @@ pub mod events;
 pub mod head;
 pub mod hints;
 mod in_s2;
+mod in_wl;
 pub mod lines;
+pub mod names_wl;
 mod objects;
 pub mod reference;
 pub mod state;
 pub mod texts;
 pub mod words;
 
-use crate::{GameId, Match, Order, Part, add_news, later};
+use crate::{GameId, Match, Order, Part, WlNote, add_news, later};
 use desk::PRELUDE;
 use objects::class;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -66,17 +68,11 @@ pub struct Start {
 /// Bytes of a script with all its languages.
 pub const LONGEST: usize = 1 << 20;
 
-/// The games in which scripts run.
-pub fn knows(game: GameId) -> bool {
-    !matches!(game, GameId::Wl)
-}
-
-/// The first of the games of a match in which scripts do not run: on one map The Settlers II goes
-/// only with the first game.
+/// The first of the games of a match in which scripts do not run: they know every game, but on
+/// one map The Settlers II goes only with the first game.
 pub fn not_among(games: &[GameId]) -> Option<GameId> {
     let is_old = |g: &GameId| matches!(g, GameId::S1 | GameId::S2);
-    let stranger = games.iter().find(|g| !knows(**g));
-    stranger.or_else(|| games.iter().find(|g| is_old(g)).filter(|_| !games.iter().all(is_old))).copied()
+    games.iter().find(|g| is_old(g)).filter(|_| !games.iter().all(is_old)).copied()
 }
 
 /// The script that belongs to a map: `<map>.lua` in the same folder. (Beside maps of the other
@@ -119,8 +115,7 @@ impl Match {
         }
         let games = self.games();
         if let Some(g) = not_among(&games) {
-            let others = if games.len() > 1 { " beside other games" } else { "" };
-            return Err(format!("scripts do not know {}{others} yet", g.title()));
+            return Err(format!("scripts do not know {} beside other games yet", g.title()));
         }
         let mut teams: Vec<Vec<u8>> = Vec::new();
         for p in (1..=self.players()).filter(|&p| self.plays(p)) {
@@ -183,6 +178,7 @@ impl Match {
     /// What scripts have made the rules say (Settlers IV keeps it itself). The screens hear it, too.
     fn script_notices(&mut self) -> Said {
         let s2 = if let Part::S2(g) = &mut self.part { g.take_notes() } else { Vec::new() };
+        let wl = if let Part::Wl(g) = &mut self.part { g.take_notes() } else { Vec::new() };
         let s3 = match &mut self.part {
             Part::S3(g) => g.take_notices(),
             Part::Mixed(m) => m.s3.as_mut().map(|(g, _)| g.take_notices()).unwrap_or_default(),
@@ -191,13 +187,15 @@ impl Match {
         let tick = self.tick();
         add_news(&mut self.s3_news, tick, s3.clone());
         add_news(&mut self.s2_news, tick, s2.clone());
-        Said { s3, s2 }
+        add_news(&mut self.wl_news, tick, wl.clone());
+        Said { s3, s2, wl }
     }
 }
 
 struct Said {
     s3: Vec<Notice>,
     s2: Vec<Note2>,
+    wl: Vec<WlNote>,
 }
 
 impl One {

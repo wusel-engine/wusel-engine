@@ -11,6 +11,7 @@ use crate::bob::Task;
 use crate::building::{Former, Settings, Use};
 use crate::economy::Purpose;
 use crate::ground::{Dir, Pt};
+use crate::scripted::Deed;
 use crate::state::{Class, Note, State};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, Sound, WareId, Wares};
@@ -379,6 +380,7 @@ impl State {
                     }
                 }
                 self.apply_settings(new, &s.settings);
+                self.note_deed(Deed::Finished { player: owner, at, kind: s.becomes });
             }
             Use::Construction(s) if s.done > 0 => {}
             Use::Dismantling(s) if s.done < s.steps => {}

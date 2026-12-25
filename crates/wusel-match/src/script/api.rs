@@ -43,8 +43,8 @@ impl Of {
             class::LIST => Of::List,
             class::PLACE => Of::Place,
             class::AREA => Of::Area,
-            class::HOUSE4 | class::HOUSE3 | class::HOUSE2 | class::TOWER => Of::Building,
-            class::UNIT4 | class::UNIT3 | class::UNIT2 => Of::Unit,
+            class::HOUSE4 | class::HOUSE3 | class::HOUSE2 | class::HOUSE_WL | class::TOWER => Of::Building,
+            class::UNIT4 | class::UNIT3 | class::UNIT2 | class::UNIT_WL => Of::Unit,
             class::CLOCK => Of::Clock,
             class::GOAL => Of::Goal,
             class::SCORE => Of::Score,
@@ -283,7 +283,7 @@ rows! {
     }
     Player {
         "number" ("") Number "From 1." "print(player(1).number)" Read(|_, _, h| Ok((h.1 as i64).into()));
-        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\", \"nubian\", \"japanese\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
+        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\", \"nubian\", \"japanese\", \"barbarians\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
         "game" ("") Other "The game whose rules the player plays by, like \"s4\"." "print(player(1).game)" Read(|d, _, h| Ok(game_word(d.m.game_of(h.1 as u8)).into()));
         "team" ("") Other "The player's team at the beginning." "player(1).team:say(\"Hello!\")" Read(|d, _, h| {
             let n = d.shared.teams.iter().position(|t| t.contains(&(h.1 as u8)));
