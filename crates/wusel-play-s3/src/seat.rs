@@ -14,11 +14,13 @@ use crate::out::Out;
 use crate::selection::{Class, GROUPS, Selection, middle, near};
 use crate::shared::Shared;
 use crate::sounds::Listened;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, rings};
+use wusel_s3::kinds::MovableKind;
 use wusel_s3::movable::Movable;
 use wusel_s3::state::State;
 use wusel_ui_s3::game::{Action, ChatLine, Counted, Hearers, Pick, Spot, Task, Work, Words};
@@ -699,6 +701,35 @@ impl Place {
         self.me.eye.to_view(self.corner.0)
     }
 
+    /// What a click does here, for pointers that show it. The original's never does.
+    pub fn sign(&self, a: Around) -> Sign {
+        match self.held {
+            Some(Held::Map { .. }) => return Sign::Scroll,
+            Some(Held::Page(_) | Held::List { .. }) => return Sign::Arrow,
+            _ => {}
+        }
+        let first = self.me.selection.movables().iter().find_map(|&id| a.state.movables.get(id));
+        if self.ui.mode().is_none() && first.is_none() || self.item(a).0 {
+            return Sign::Arrow;
+        }
+        match self.ui.mode() {
+            Some(Aim::Build(_)) => return Sign::Build,
+            Some(Aim::WorkArea(_)) => return Sign::Area,
+            Some(Aim::Miracle(_)) => return Sign::Magic,
+            Some(Aim::Dock(_)) => return Sign::Ship,
+            Some(Aim::TradePlace { .. }) => return Sign::Trade,
+            None => {}
+        }
+        match first.map(|m| m.kind) {
+            Some(k) if k.is_soldier() => Sign::Attack,
+            Some(MovableKind::Pioneer) => Sign::Dig,
+            Some(MovableKind::Geologist) => Sign::Geologist,
+            Some(MovableKind::Thief) => Sign::Steal,
+            Some(k) if k.is_ship() => Sign::Ship,
+            _ => Sign::Move,
+        }
+    }
+
     /// The control below the pointer, and whether a page is there at all.
     fn item(&self, a: Around) -> (bool, Option<Item>) {
         self.item_at(a, self.local())
@@ -991,7 +1022,7 @@ impl Place {
     }
 
     /// Units of a kind for the pages about specialists.
-    pub fn choose_kind(&mut self, a: Around, kind: wusel_s3::kinds::MovableKind, reach: wusel_ui_s3::game::Reach) {
+    pub fn choose_kind(&mut self, a: Around, kind: MovableKind, reach: wusel_ui_s3::game::Reach) {
         use wusel_ui_s3::game::Reach;
         let all = self.own(a.state).filter(|m| m.kind == kind || m.kind.arm().is_some() && m.kind.arm() == kind.arm());
         match reach {

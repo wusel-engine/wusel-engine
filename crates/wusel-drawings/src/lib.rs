@@ -15,6 +15,7 @@
 //!
 //! [`field`] has plants that belong to a building, [`land`] what else grows and lies on the land,
 //! [`people`] figures that move: people, carts and ships.
+//! [`pointers`] the pointers of the mouse, for all games.
 //! [`folk`] the trades of Widelands, their work outside and its pack animals for The Settlers II, [`wares`] its wares.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
@@ -34,6 +35,8 @@ pub mod land;
 mod land_table;
 pub mod people;
 mod people_table;
+pub mod pointers;
+mod pointers_table;
 pub mod sheet;
 pub mod small;
 mod small_table;

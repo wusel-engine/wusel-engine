@@ -666,8 +666,12 @@ fn the_pointer() {
             assert_eq!(to, rect(701, 503, size(12), size(19)), "enlarged {scale} times");
         }
         ui.show_pointer = false;
-        assert!(ui.paint_pointer().is_empty());
+        assert!(ui.paint_pointer().is_empty() && !ui.has_pointer());
     }
+    // somebody else paints it
+    let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], Options { pointer_size: 0, ..Options::vanilla() });
+    point(&mut demo, &mut ui, (701, 503));
+    assert!(ui.paint_pointer().is_empty() && ui.has_pointer());
 }
 
 #[test]

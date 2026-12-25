@@ -14,6 +14,7 @@ use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::WorldView;
 use wusel_looks::guise::Guise;
@@ -387,6 +388,10 @@ impl Table for Screen {
         self.table.holds_pointer()
     }
 
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        self.table.pointers()
+    }
+
     fn is_typing(&self) -> bool {
         self.table.is_typing()
     }
@@ -474,7 +479,7 @@ fn options() -> wl::Options {
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
         sharpen: crate::options::sharpen(false),
-        pointer_size: crate::cursor::percent() as f32 / 100.0,
+        pointer_size: crate::cursor::percent_of(GameId::Wl) as f32 / 100.0,
         ..wl::Options::vanilla()
     }
 }

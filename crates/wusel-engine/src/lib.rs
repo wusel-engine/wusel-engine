@@ -2722,9 +2722,15 @@ fn run_all() -> Result<()> {
             if let Some([x, y]) = args.center {
                 t.show_place(x as u16, y as u16);
             }
+            if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
+                let (x, y) = h.split_once(',').unwrap_or(("0", "0"));
+                let position = winit::dpi::PhysicalPosition::new(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                t.window_event(&WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
+            }
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
                 t.render(&gpu, view, (w, h));
+                cursor::Cursors::default().paint_all(&gpu, format, view, (w, h), &t.pointers());
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
@@ -3130,7 +3136,7 @@ fn run_all() -> Result<()> {
             if cursor::painted() {
                 let id = Some(cursor::choose(&scene, Default::default()));
                 let mut pointer = cursor::Cursors::default();
-                pointer.choose(cursor::Look { shown: id.map(cursor::Shown::Four), percent: cursor::percent(), painted: true });
+                pointer.choose(cursor::Look::new(id.and_then(cursor::in_scene), true));
                 pointer.paint(&gpu, format, view, (w, h), scene.cursor);
             }
         });
@@ -3328,12 +3334,7 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
-    // the pages in the look of a game have its pointer; that of Settlers III is the system's arrow
-    let of_pages = over.or(r.home.as_ref()).and_then(|h| h.pointer()).and_then(|g| match g {
-        wusel_match::GameId::S4 => Some(cursor::Shown::Four(cursor::res::ARROW)),
-        wusel_match::GameId::S3 => None,
-        g => Some(cursor::Shown::Of(g)),
-    });
+    let of_pages = cursor::on_pages(over.or(r.home.as_ref()).and_then(|h| h.pointer()));
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     let painted = !elsewhere && cursor::painted();
     let hidden = elsewhere || painted || r.hold.from().is_some();
@@ -3358,11 +3359,18 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     if let Some(sc) = r.scene.as_mut() {
         sc.scrolling = id == Some(cursor::res::SCROLL);
     }
-    r.cursors.show(el, &r.window, cursor::Look { shown: id.map(cursor::Shown::Four).or(of_pages), percent: cursor::percent(), painted });
+    r.cursors.show(el, &r.window, cursor::Look::new(id.map_or(of_pages, cursor::in_scene), painted));
 }
 
 /// The pointer over the finished picture, if it is ours to paint.
 fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
+    let covered = home::over::is_open(r) || r.home.is_some() || r.video.is_some();
+    if !covered {
+        // those of the people at the screen of a game that leaves them to us
+        let mut all = r.table.as_ref().map_or_else(Vec::new, |t| t.pointers());
+        all.extend(r.beside.as_ref().map_or_else(Vec::new, |b| b.play.pointers()));
+        r.cursors.paint_all(&r.gpu, r.format, frame, (r.config.width, r.config.height), &all);
+    }
     if let Some((x, y)) = r.hold.from() {
         // (the tables of the other games paint what is theirs)
         let ours = r.scene.is_some() && !home::over::is_open(r) && r.beside.as_ref().is_none_or(|b| b.play.holds_pointer().is_none());

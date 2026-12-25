@@ -26,6 +26,7 @@ use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use wusel_drawings::pointers::Sign;
 use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::ahead::Patience;
 use wusel_gpu::{Gpu, Other, WorldView};
@@ -1442,6 +1443,13 @@ impl Table {
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the pointers of the people are in the window and what they say, for somebody who paints them
+    /// (`pointer_size` of the interface is 0 then).
+    pub fn pointers(&self, state: &State) -> Vec<(Sign, (f32, f32))> {
+        let a = around!(self, state);
+        self.places.iter().filter(|p| p.ui.has_pointer()).map(|p| (p.sign(a), p.drags_map().unwrap_or(p.pointer))).collect()
     }
 
     /// Where the hand with the window's mouse began to drag the map, if it does: the pointer

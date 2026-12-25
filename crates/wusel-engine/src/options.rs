@@ -72,9 +72,27 @@ pub fn offered(o: &Opt) -> bool {
     }
 }
 
+/// So many of its choices there are on this machine.
+pub fn choices(o: &Opt) -> usize {
+    match (o.kind, o.key) {
+        (Kind::Choice(_), "pointer") if crate::hd::folder().is_none() => 3,
+        (Kind::Choice(words), _) => words.len(),
+        _ => 0,
+    }
+}
+
+/// What a choice comes to on this machine: a preset may want one that is not here, which is as the
+/// first then, the original's.
+pub fn there(o: &Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Choice(_) if v as usize >= choices(o) => 0,
+        _ => v,
+    }
+}
+
 /// The value as shown.
 pub fn label(o: &Opt, v: i32) -> String {
-    let v = o.clean(v);
+    let v = there(o, o.clean(v));
     match o.kind {
         Kind::Switch => tr!(if v != 0 { "sp-on" } else { "sp-off" }),
         Kind::Choice(words) => tr!(words[v as usize].1),
