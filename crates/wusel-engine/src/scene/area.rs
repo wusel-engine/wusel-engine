@@ -31,9 +31,21 @@ fn pearls(g: &Game, id: Id) -> Vec<(Pos, usize)> {
 }
 
 impl Scene {
-    /// The rings of the building whose working area is being chosen.
+    /// The own building whose page is open.
+    fn own_house_shown(&self) -> Option<Id> {
+        let own = |id: &Id| self.session.game().entities.get(*id).is_some_and(|e| e.owner == self.player);
+        self.ui.building_shown().filter(own)
+    }
+
+    /// The rings of the building whose working area is being chosen; with the option `work_area`
+    /// of any that is chosen, or never.
     pub(super) fn work_area_rings(&mut self, gpu: &Gpu, out: &mut Vec<Draw>) {
-        let Some(id) = self.ui.work_area else { return };
+        let id = match crate::options::value("work_area") {
+            1 => None,
+            2 => self.ui.work_area.or_else(|| self.own_house_shown()),
+            _ => self.ui.work_area,
+        };
+        let Some(id) = id else { return };
         let g = self.session.game();
         let Some(gfx) = self.sets.get(7) else { return };
         for (p, picture) in pearls(g, id) {

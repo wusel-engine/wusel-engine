@@ -360,6 +360,9 @@ pub struct Game {
     /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
     #[serde(skip)]
     pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
+    /// Since when a building waits for a good and when it asked last, in ticks; only in the
+    /// balanced order of transports (haul.rs).
+    pub(crate) waits: BTreeMap<(Id, u8), (u32, u32)>,
     /// Vehicles, ships, workshops and trade (vehicle.rs).
     #[serde(default)]
     pub veh: crate::vehicle::VehicleState,
@@ -388,8 +391,8 @@ pub struct Game {
 /// network snapshots carry them. All zero is the original game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tweaks {
-    /// The transport pass starts every transport it can, not just one per
-    /// good and eco-sector (the original's goods jam, coal above all).
+    /// The transport pass goes round again as long as there are carriers, not just once: one piece
+    /// per good (the original's goods jam, coal above all), see `haul.rs`.
     pub transport_plus: bool,
     /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
     pub settler_limit: u8,
@@ -421,6 +424,19 @@ pub struct Tweaks {
     /// Market places and ports call bearers for their own goods while others bring goods to
     /// them, and keep room for what comes. (The original's wait until nobody comes any more.)
     pub trade_both_ways: bool,
+    /// Small mistakes of the original put right: a site that was stopped after its last material
+    /// was used up is finished; builders on their way turn back when nothing is left to do; the
+    /// ground of a house is flat when the levelling is over; what remains of a house lies beside
+    /// its place; a stopped site that gets priority goes on; barracks take the carrier nearest
+    /// to their door; a shot at what is gone by then costs nothing; machines attack a house
+    /// wherever the order points at it; lookout towers report machines, too.
+    pub small_repairs: bool,
+    /// Building sites get their goods before finished buildings. (In the original they ask with
+    /// a high number, too, but that of nearly every other building is higher by an overflow.)
+    pub sites_first: bool,
+    /// Which goods are carried first when there are not enough carriers: 0 as in the original,
+    /// 1 balanced (`haul.rs`).
+    pub transport_order: u8,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
     /// A script decides who wins and who is out, not the usual rule
@@ -578,6 +594,7 @@ impl Game {
             notices: Vec::new(),
             happened: Vec::new(),
             culprit: 0,
+            waits: Default::default(),
             prof: None,
             veh: Default::default(),
             dark: Default::default(),
@@ -1248,7 +1265,7 @@ impl Game {
         if !e.alive {
             return;
         }
-        if self.prof.is_some() {
+        if self.prof.is_some() && crate::path::STATS_ON.load(std::sync::atomic::Ordering::Relaxed) {
             let l = match &e.kind {
                 Kind::Settler(s) => {
                     let a = format!("{:?}", s.activity);

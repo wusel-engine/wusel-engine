@@ -10,6 +10,7 @@
 //!   mismatch the host streams a compressed snapshot and the guest resumes
 //!   from it. Late joiners and reconnects use the same path.
 
+pub mod again;
 pub mod lobby;
 pub mod lockstep;
 pub mod msg;

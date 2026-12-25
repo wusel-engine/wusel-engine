@@ -1,0 +1,13 @@
+[package]
+name = "wusel-threads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A few threads that wait for work: the same piece of work for many things at once, and one thing in the background"
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+log.workspace = true
+
+[dev-dependencies]
+bincode = "1"

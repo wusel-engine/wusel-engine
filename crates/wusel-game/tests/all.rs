@@ -19,6 +19,7 @@ mod known;
 mod military;
 mod numbers;
 mod pathing;
+mod repairs;
 mod script;
 mod shore;
 mod sweep;

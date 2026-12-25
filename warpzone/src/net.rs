@@ -3,6 +3,7 @@
 //! blocks (the menu runs it on a background thread). The server comes from
 //! WARPZONE_SERVER, the player name from WUSEL_NAME.
 
+use wusel_engine::platform;
 use wusel_engine::session::Session;
 use anyhow::{Context, Result, bail};
 use wusel_match::setup::Setup;
@@ -140,6 +141,8 @@ pub fn host_show(mut setup: Setup, vis: HostVis) -> Result<HostLobby<DynLink>> {
 
 /// In a room's metadata: people watch a replay there.
 pub const REPLAY: &str = "replay";
+/// … and the rules of the match allow cheats.
+pub const CHEATS: &str = "cheats";
 
 /// This player's name there.
 fn open_room(
@@ -183,6 +186,12 @@ pub fn about(title: &str, game: GameId) -> BTreeMap<String, String> {
 /// Whose map a room plays. (Rooms of older versions do not say it.)
 pub fn game_of(metadata: &std::collections::BTreeMap<String, String>) -> GameId {
     metadata.get("game").and_then(|g| GameId::from_number(g.parse().ok()?)).unwrap_or_default()
+}
+
+/// Who is in a room, the host first, and when their accounts were made (0: the server is older).
+fn people(r: &warpzone_protocol::api::RoomInfo) -> Vec<(String, i64)> {
+    let others = r.members.iter().chain(&r.local_players).filter(|n| **n != r.host);
+    std::iter::once(&r.host).chain(others).map(|n| (n.clone(), r.since.get(n).copied().unwrap_or(0))).collect()
 }
 
 fn start_join(target: &Target, t: &mut WzTransport) {
@@ -277,7 +286,7 @@ pub fn host(map_path: &std::path::Path) -> Result<(Session, u32)> {
     let me = t.client.account();
     let mut host = Host::new(Box::new(t) as DynLink, game, 1, (2..=players).collect());
     if let Some(me) = me {
-        host.name = me.username;
+        host.name = platform::known_as(&me.username);
         host.identity = Some(me.id.to_string());
     }
     host.texture_set = map.texture_set();
@@ -327,6 +336,7 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
             bail!("timed out waiting for the game state");
         }
         g.poll();
+        wusel_engine::online::fit_rules(&mut g);
         if let Some(other) = &g.other {
             return Err(anyhow::Error::new(other.clone()));
         }
@@ -363,9 +373,12 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
     let me = t.client.account();
     let id = me.as_ref().map(|a| a.id.to_string());
     let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, id.as_deref());
-    host.crew = saved.crew;
+    host.game.set_crew(saved.crew);
+    if saved.desk.again {
+        host.set_options(wusel_engine::options::session_rules_again(&host.game));
+    }
     if let Some(me) = me {
-        host.name = me.username;
+        host.name = platform::known_as(&me.username);
     }
     log::info!(
         "resuming {} as player {} (paused until everybody is back, or P)",
@@ -373,34 +386,6 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
         host.player
     );
     Ok((Session::Host(Box::new(host)), texture_set))
-}
-
-/// Play on from a replay online: host `game` in a code room; `open` are
-/// the seats for the players who join with the code. It starts paused and
-/// runs once they are all in.
-pub fn host_replay(r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
-    let mut t = transport()?;
-    login(&mut t)?;
-    let (spectators, spectator_delay_s) = spectators_for(HostVis::Private);
-    t.spectator_delay_s = spectator_delay_s;
-    crate::release::play(&mut t.client, &r.game.games());
-    t.client.host(HostOptions {
-        max_players: room_for(r.open.len() + 1),
-        visibility: Visibility::Unlisted,
-        entry: Entry::Code,
-        metadata: about("", r.game.games()[0]),
-        spectators,
-        spectator_delay_s,
-        ..Default::default()
-    });
-    let me = t.client.account();
-    let mut host = Host::from_replay(Box::new(t) as DynLink, r.game, r.me, r.open, r.texture_set as u8);
-    if let Some(me) = me {
-        host.name = me.username;
-        host.identity = Some(me.id.to_string());
-    }
-    log::info!("playing on from a replay as player {}: waiting for the others", r.me);
-    Ok((Session::Host(Box::new(host)), r.texture_set))
 }
 
 /// Watch a running game as a spectator: join the room as one and wait for
@@ -558,6 +543,8 @@ pub fn browser() -> Browser {
                                         friends: r.visibility == Visibility::Friends,
                                         watchable: r.spectators != Spectators::Nobody,
                                         replay: r.metadata.contains_key(REPLAY),
+                                        cheats: r.metadata.contains_key(CHEATS),
+                                        people: people(r),
                                     })
                                     .collect();
                                 raw = rooms;
@@ -678,7 +665,7 @@ pub fn ranked(
             .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
         let map_path = &pool[pick as usize % pool.len()];
         let map = HostMap::open(map_path)?;
-        let mut lobby = map.lobby(Box::new(t), &me.username)?;
+        let mut lobby = map.lobby(Box::new(t), &platform::known_as(&me.username))?;
         // chance has made this player the host: rated matches have the original numbers
         lobby.setup.changes.clear();
         // … and nothing that lies beside the map on this machine, nor what that would have changed
@@ -703,7 +690,7 @@ pub fn ranked(
         let texture_set = map.texture_set();
         let mut host = lobby.start(game, texture_set);
         host.set_options(wusel_engine::options::session_rules(&host.game));
-        host.name = me.username;
+        host.name = platform::known_as(&me.username);
         host.identity = Some(me.id.to_string());
         log::info!("ranked match on {}", map_path.display());
         Ok((Session::Host(Box::new(host)), texture_set as u32))
@@ -738,6 +725,7 @@ pub fn ranked(
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game");
             anyhow::ensure!(g.kicked.is_none(), "the host closed the match");
             g.poll();
+            wusel_engine::online::fit_rules(&mut g);
             std::thread::sleep(Duration::from_millis(10));
         }
         let ts = g.texture_set as u32;
@@ -782,9 +770,6 @@ impl Online for WarpzoneOnline {
     }
     fn host_resume(&self, path: &std::path::Path, book: Rulebook) -> Result<(Session, u32)> {
         host_resume(path, book)
-    }
-    fn host_replay(&self, r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
-        host_replay(r)
     }
     fn spectate(&self, target: &Target) -> Result<(Session, u32)> {
         spectate(target)

@@ -76,12 +76,9 @@ pub(super) const METHODS: &[(&str, Function)] = &[
         if !s.ground.size.contains(p) {
             return wrong("this place is not on the map");
         }
-        let there = s.ground.port_spaces.iter().position(|q| *q == p);
-        match (there, a.get(3).truthy()) {
-            (None, true) => s.ground.port_spaces.push(p),
-            (Some(i), false) => {
-                s.ground.port_spaces.remove(i);
-            }
+        match (s.ground.port_spaces.contains(p), a.get(3).truthy()) {
+            (false, true) => s.ground.port_spaces.push(p),
+            (true, false) => s.ground.port_spaces.remove(p),
             _ => {}
         }
         s.ground.recalc(p, 2);
@@ -135,7 +132,7 @@ impl State {
             "small" => size >= caps::SMALL,
             "medium" => size >= caps::MEDIUM,
             "big" => size == caps::BIG,
-            "port" => c & caps::PORT != 0 && self.ground.port_spaces.contains(&p),
+            "port" => c & caps::PORT != 0 && self.ground.port_spaces.contains(p),
             "mine" => c & caps::MINE != 0,
             "flag" => c & caps::FLAG != 0,
             other => return wrong(format!("Unknown caps queried: {other}!")),
@@ -173,7 +170,7 @@ impl State {
             walk(*p, 9);
         }
         if self.seafaring {
-            for p in &g.port_spaces {
+            for p in g.port_spaces.iter() {
                 walk(*p, 5);
             }
         }
@@ -188,7 +185,7 @@ impl State {
             "allows_seafaring" => self.seafaring.into(),
             "number_of_port_spaces" => int(self.ground.port_spaces.len() as i64),
             "port_spaces" => {
-                let all: Vec<Value> = self.ground.port_spaces.clone().iter().map(|p| table(lua, [("x".into(), int(p.x)), ("y".into(), int(p.y))])).collect();
+                let all: Vec<Value> = self.ground.port_spaces.iter().map(|p| table(lua, [("x".into(), int(p.x)), ("y".into(), int(p.y))])).collect();
                 list(lua, all)
             }
             "player_slots" => list(lua, (1..self.players.len()).map(|p| object(class::SLOT, p as u64))),

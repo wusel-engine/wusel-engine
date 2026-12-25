@@ -80,7 +80,7 @@ fn whole(d: &mut Desk) -> Vec<String> {
     d.wait(0.5);
     out.extend(d.ui.problems());
     let screen = d.ui.screen();
-    let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+    let least = screen.least();
     out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least).map(|t| format!("small text: {:?} {}", t.text, t.size)));
     out.dedup();
     out
@@ -145,6 +145,10 @@ fn a_walk_by_chance() {
             n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let b = [B::Down, B::Right, B::Up, B::Left, B::South, B::South, B::Down, B::North, B::RightBumper, B::East][(n >> 33) as usize % 10];
             d.push(1, b);
+            // (the menu of an original game never has this look)
+            if d.menu.world.only.is_some() {
+                break;
+            }
             if step % 12 == 11 {
                 d.wait(0.5);
                 out.extend(d.ui.problems().into_iter().map(|p| format!("then on {}: {p}", d.menu.page())));
@@ -181,4 +185,24 @@ fn a_page_takes_less_than_a_millisecond() {
         }
     }
     assert!(slow.is_empty(), "{slow:?}");
+}
+
+/// While somebody turns the settings of a new map all of it is seen.
+#[test]
+fn a_new_map_stays_in_sight() {
+    let mut wrong = Vec::new();
+    for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for language in ["en", "de"] {
+            let mut d = Desk::new(false, language, Screen::new(w, h), sample::maps_world());
+            for page in sample::MAP_PAGES {
+                sample::open_maps(&mut d.menu, &mut d.ui, page);
+                d.wait(1.0);
+                let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
+                if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.09) {
+                    wrong.push(format!("{page:?} {w} × {h} {language}: {seen:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

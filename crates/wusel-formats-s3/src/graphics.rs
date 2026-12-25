@@ -19,11 +19,36 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+/// Where other graphics were handed over, see [`use_pack`].
+static PACK: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Names the folder that [`pack`] answers with from now on: graphics made by
+/// players, `Siedler3_….dat` like the game's own.
+pub fn use_pack(folder: Option<PathBuf>) {
+    *PACK.lock().unwrap_or_else(PoisonError::into_inner) = folder;
+}
+
+pub fn pack() -> Option<PathBuf> {
+    PACK.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 pub struct Graphics {
     folder: PathBuf,
     files: HashMap<u8, PathBuf>,
+    /// Drawn in place of the game's own.
+    others: HashMap<u8, PathBuf>,
     edition: Option<Edition>,
     loaded: Mutex<HashMap<u8, Arc<DatFile>>>,
+}
+
+/// The files by their numbers.
+fn numbered(folder: &Path) -> Result<HashMap<u8, PathBuf>> {
+    Ok(dat_files(folder)?.into_iter().filter_map(|p| Some((file_number(&p)?, p))).collect())
+}
+
+fn same_numbers(a: &DatFile, b: &DatFile) -> bool {
+    let of = |f: &DatFile| (f.settler_count(), f.gui_count(), f.landscape_count());
+    of(a) == of(b)
 }
 
 /// All `.dat` files of a folder, one per name in case both colour formats are
@@ -50,16 +75,23 @@ fn dat_files(folder: &Path) -> Result<Vec<PathBuf>> {
 impl Graphics {
     /// Looks for the files; reads none of them yet.
     pub fn open(folder: &Path) -> Result<Self> {
-        let files = dat_files(folder)?
-            .into_iter()
-            .filter_map(|p| Some((file_number(&p)?, p)))
-            .collect();
         Ok(Self {
             folder: folder.to_owned(),
-            files,
+            files: numbered(folder)?,
+            others: HashMap::new(),
             edition: None,
             loaded: Mutex::default(),
         })
+    }
+
+    /// Draws what this folder has in place of the game's own files. One that
+    /// cannot be read, or that this copy of the game has nothing for, is left
+    /// out.
+    pub fn with_pack(mut self, folder: &Path) -> Self {
+        self.others = numbered(folder).unwrap_or_default();
+        self.others.retain(|n, _| self.files.contains_key(n));
+        self.loaded = Mutex::default();
+        self
     }
 
     /// Uses the numbering of an edition, see [`Graphics::detect_edition`].
@@ -108,7 +140,14 @@ impl Graphics {
             .path(number)
             .ok_or_else(|| Error::NotFound(format!("graphics file {number:02}")))?;
         let mapping = self.edition.and_then(|e| e.file(number));
-        let file = Arc::new(DatFile::open(path)?.with_mapping(mapping));
+        let own = DatFile::open(path)?;
+        let other = self.others.get(&number).and_then(|p| DatFile::open(p).ok());
+        let file = Arc::new(match other {
+            // made from this edition's files, else from those of the Gold Edition
+            Some(other) if same_numbers(&other, &own) => other.with_mapping(mapping),
+            Some(other) => other,
+            None => own.with_mapping(mapping),
+        });
         loaded.insert(number, file.clone());
         Ok(file)
     }

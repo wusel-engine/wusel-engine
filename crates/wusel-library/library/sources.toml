@@ -1,5 +1,8 @@
-# Where maps come from. An entry gets an address for downloading only if
-# permission is "licence" or "yes" and downloads is not false.
+# Where maps come from that can be loaded with one press. An entry gets an
+# address only if permission is "licence" or "yes" and downloads is not false;
+# without one it is not on the list. What the program only links to, because
+# nobody states a licence, stands in known-sources.toml; two of these are here
+# as well, for tests of our readers.
 #
 #   licence     its short name, "not-stated", or the words of the site
 #   permission  "licence", "yes", "open" (nobody asked yet, or no answer), "no"
@@ -56,33 +59,7 @@ hosts = ["raw.githubusercontent.com"]
 # "version 2 or any later version" the program of today.
 licence = "GPL-2.0"
 permission = "licence"
-downloads = false
 question = """
-The licence allows it (does "or any later version" count for old add-ons, too?).
-Open: is it fine for the project if another game loads
-add-ons file by file from this repository (never from its add-on server), and
-should such downloads be counted or credited in some way?"""
-
-[siedler-maps]
-name = "siedler-maps.de"
-page = "https://www.siedler-maps.de/"
-hosts = []
-licence = "not-stated"
-permission = "open"
-question = "May players load maps from inside the game? The site's robots.txt closes all downloads to programs."
-
-[rttr-campaigns]
-name = "RttR_Campaigns"
-page = "https://github.com/Spikeone/RttR_Campaigns"
-hosts = []
-licence = "not-stated"
-permission = "open"
-question = "Who made which campaign, and may they be loaded from inside the game?"
-
-[jnsoftware]
-name = "jnsoftware.de"
-page = "http://www.jnsoftware.de/Siedler2/"
-hosts = []
-licence = "not-stated"
-permission = "open"
-question = "May the campaign be loaded from inside the game?"
+The licence allows it. To be asked, out of courtesy: may such downloads (file by
+file from this repository, never from the add-on server) be counted or credited
+in some way?"""

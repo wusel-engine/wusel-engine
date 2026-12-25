@@ -186,7 +186,7 @@ impl Beside {
 
     /// One frame, after the match has moved on. What comes back is for the client.
     pub fn frame(&mut self, scene: &mut Scene, dt: f32, size: (u32, u32), area: [u32; 4]) -> Vec<Out> {
-        let lead = Lead { paused: scene.paused(), speed: scene.game_speed().into(), acc: scene.acc_ms(), area };
+        let lead = Lead { paused: scene.paused(), speed: scene.game_speed(), pace: scene.pace, acc: scene.acc_ms(), area };
         self.with(scene, |play, _| play.frame_beside(dt, size, lead))
     }
 
@@ -330,6 +330,9 @@ impl Screen {
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
         let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        if let Session::Replay(v) = &mut scene.session {
+            v.sit(seats.iter().take(views.len() + 1).map(|s| s.name.clone()).collect());
+        }
         Ok(Screen { scene, views, beside, bar })
     }
 
@@ -358,6 +361,8 @@ impl Screen {
     }
 
     pub fn render(&mut self, gpu: &crate::gpu::Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
+        let rects = layout(self.views.len() + 1, self.beside.as_ref(), w, h).views;
+        stretch(std::iter::once(&mut self.scene).chain(self.views.iter_mut().map(|v| &mut v.scene)), &rects);
         render(gpu, target, w, h, &mut self.scene, &mut self.views, self.beside.as_mut());
         if let Some(bar) = &mut self.bar {
             bar.render(gpu, target, (w, h));
@@ -383,7 +388,7 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
 /// can wait for.
 pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
     if primary.ahead.is_none() {
-        return advance(primary, views, beside, ms);
+        return primary.advance_frame(ms, &mut followers(views, beside));
     }
     let until = std::time::Instant::now() + crate::ahead::SLICE;
     let mut mils = followers(views, beside);
@@ -394,6 +399,13 @@ pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>
         for (_, mil) in mils {
             mil.sounds.clear();
         }
+    }
+}
+
+/// Tells the views how large their pixels are in the window; `rects`: where they are there.
+pub fn stretch<'a>(scenes: impl Iterator<Item = &'a mut Scene>, rects: &[[u32; 4]]) {
+    for (sc, rect) in scenes.zip(rects) {
+        sc.stretched = crate::upscale::factor(rect[3]);
     }
 }
 

@@ -9,7 +9,9 @@ mod wl;
 pub(crate) use s2::{guise, styles};
 pub(crate) use wl::kept;
 
+use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
+use crate::fingers::{Button, Finger, Fingers, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
@@ -17,14 +19,16 @@ use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
 use crate::session::{Hearers, Session};
-use crate::signals::{self, Button, Eye, Finger, Paint, Signals};
+use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use wusel_input::action::Context;
 use wusel_input::mapper::Act;
+use wusel_input::speed::{self, Pace, RANGE};
 use wusel_match::ai::Thought;
+use wusel_match::cheats::Trick;
 use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
@@ -76,6 +80,10 @@ pub(crate) fn site_colors() -> Option<wusel_players::sites::Palette> {
 pub struct Mode {
     pub paused: bool,
     pub speed: f32,
+    /// What the machine reaches of that, if it is less.
+    pub reached: Option<f32>,
+    /// So many minutes it still goes ahead.
+    pub ahead: Option<u32>,
     /// Others play along: no saving over it, no speed.
     pub network: bool,
     /// Free text is allowed in this game, and somebody can read it.
@@ -117,8 +125,6 @@ pub enum Out {
     Screenshot,
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
-    /// Somebody who watched wants to play from here ([`crate::replay::Viewer::resumed`]).
-    PlayOn,
     Leave,
 }
 
@@ -195,6 +201,11 @@ pub trait Table {
     /// A small sign at the top as long as there is something to say, `true`: as a warning.
     fn sign(&mut self, _text: Option<(String, bool)>) {}
 
+    /// Its view shows the speed itself.
+    fn tells_speed(&self) -> bool {
+        false
+    }
+
     /// Without the world: only the interface is drawn.
     fn blind(&mut self, on: bool);
     fn mute(&mut self, on: bool);
@@ -220,6 +231,19 @@ pub trait Table {
     fn covered(&self, _seat: usize) -> u32 {
         0
     }
+    /// So many pixels at the left and right, and at the top of a seat's view, are under a frame.
+    fn margin(&self, _seat: usize) -> [u32; 2] {
+        [0; 2]
+    }
+    /// A window or something else of the interface is at a point of a seat's view.
+    fn is_covered(&self, m: &Match, seat: usize, x: f32, y: f32) -> bool {
+        self.node_at(m, seat, x, y).is_none()
+    }
+    /// So wide are the buttons for fingers at least that fit a seat's interface.
+    fn least_finger(&self, seat: usize) -> f32;
+    /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
+    /// window: the interface draws them as its own.
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
     /// On the small maps of a seat.
     fn mark(&mut self, _seat: usize, _marks: Vec<Mark>) {}
     /// A line for a seat that leads there.
@@ -306,24 +330,26 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize
     }
 }
 
-/// Skipping time may take so long of each frame.
-const SKIPPING: Duration = Duration::from_millis(25);
 const NOBODY: Seat = Seat { player: None, name: String::new(), device: String::new() };
 
 /// A match with the people at this screen.
 pub struct Play {
     pub session: Session,
     pub seats: Vec<Seat>,
+    game: GameId,
     table: Box<dyn Table>,
     /// Settlers IV, if it is played on its land.
     backdrop: Option<Backdrop>,
     /// And the pictures of its ground.
-    texture_set: u32,
+    pub(crate) texture_set: u32,
     /// Milliseconds since the last tick.
     acc: f32,
     speed: f32,
-    /// Milliseconds of the match that are to pass as fast as possible.
-    skip: f32,
+    pace: Pace,
+    /// The moment the match runs to as fast as it can.
+    ahead: Option<Ahead>,
+    /// Somebody pressed a key meanwhile.
+    pressed: bool,
     paused: bool,
     /// Chat lines shown so far.
     said: usize,
@@ -332,7 +358,7 @@ pub struct Play {
     listened: Option<u32>,
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
-    title: String,
+    pub(crate) title: String,
     /// The minute, and the number of savegames, for which the table has a name for a new one.
     named: Option<(u64, u32)>,
     /// Campaign and mission, for savegames.
@@ -345,25 +371,25 @@ pub struct Play {
     /// The options it knows, see [`crate::options::version`].
     options: u32,
     /// The bar of somebody who watches a replay or somebody else's match.
-    playback: Option<Playback>,
+    pub(crate) playback: Option<Playback>,
     /// What the table shows: a player instead of the own ones, or those that the people here follow
     /// in a replay, and whether without fog ([`crate::look`]).
     view: (Vec<u8>, bool),
     /// The first person looks at this player instead of their own.
     looked: Option<u8>,
+    /// Whose panels somebody has who watches: this player's, also with the whole map (0: nobody's yet).
+    panels: u8,
     /// What they come back to.
     kept: Option<Kept>,
     /// The match has ended for the people here, and they see the whole land.
     all: bool,
-    /// They want to play on from here.
-    play_on: bool,
     format: wgpu::TextureFormat,
     signals: Signals,
     ear: crate::told::Ear,
     /// Made when somebody gives the first one.
     signs: Option<Paint>,
-    /// For the fingers of every seat.
-    buttons: Vec<Button>,
+    /// The buttons for them of every seat.
+    fingers: Vec<Fingers>,
     /// There are some on the small maps.
     marked: bool,
 }
@@ -379,6 +405,7 @@ struct Kept {
 pub struct Lead {
     pub paused: bool,
     pub speed: f32,
+    pub pace: Pace,
     /// Milliseconds since the last tick.
     pub acc: f32,
     /// The part of the window that is the table's.
@@ -403,7 +430,8 @@ impl Play {
         let seats = if seats.is_empty() { local_seats(&session) } else { seats };
         let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
         play.session = session;
-        if let Session::Replay(v) = &play.session {
+        if let Session::Replay(v) = &mut play.session {
+            v.sit(play.seats.iter().map(|s| s.name.clone()).collect());
             // (the seats begin with it, `seen_as`)
             (play.playback, play.view) = (Some(Playback::new(gpu, format)), (vec![v.view(); play.seats.len()], v.open));
         }
@@ -424,7 +452,7 @@ impl Play {
         let (title, replay, autosave) = (title.to_owned(), None, None);
         Ok(Self {
             session: crate::among::placeholder()?,
-            seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
+            seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
             said: session.chat().len(),
             listened: None,
             resyncs: session.resyncs(),
@@ -434,14 +462,14 @@ impl Play {
             playback: None,
             view: (vec![0], false),
             looked: None,
+            panels: 0,
             kept: None,
             all: false,
-            play_on: false,
             format,
             signals: Signals::default(),
             ear: Default::default(),
             signs: None,
-            buttons: Vec::new(),
+            fingers: Vec::new(),
             marked: false,
         })
     }
@@ -517,8 +545,9 @@ impl Play {
     }
 
     fn desk(&mut self) -> Desk {
-        let people = self.seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))).collect();
-        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone() }
+        let m = self.session.running();
+        let people = self.seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))).collect();
+        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone(), again: self.session.is_again() }
     }
 
     /// Write a savegame. That of a network game can be hosted again by
@@ -589,12 +618,12 @@ impl Play {
         if !self.is_kept() {
             return;
         }
-        let (m, crew) = (self.session.running().clone(), self.session.crew_memory());
+        let kept = self.session.kept();
         let desk = self.desk();
         let ground = self.texture_set;
-        let path = savegame::path_of("autosave", &m);
+        let path = savegame::path_of(&savegame::slot("autosave"), &kept.game);
         let write = move || {
-            let done = savegame::save_with(&path, &m, &crew, ground, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ground, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() {
                 crate::platform::get().saved(&path);
@@ -618,8 +647,11 @@ impl Play {
 
     pub fn window_event(&mut self, event: &WindowEvent) {
         if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session)
-            && p.window_event(v, event, self.table.is_typing(), &mut self.play_on)
+            && p.window_event(v, event, self.table.is_typing())
         {
+            return;
+        }
+        if self.ahead.is_some() && self.stops(event) {
             return;
         }
         if let WindowEvent::Touch(t) = event {
@@ -631,33 +663,66 @@ impl Play {
         self.table.window_event(event);
     }
 
-    /// The signals' button takes some of what fingers do; the rest is for the table.
+    /// While the match goes ahead a click only stops it; of a key, [`Play::frame`] sees whether it
+    /// wants still more.
+    fn stops(&mut self, event: &WindowEvent) -> bool {
+        use winit::event::{ElementState::Pressed, TouchPhase};
+        use winit::keyboard::{Key, NamedKey as N};
+        match event {
+            WindowEvent::MouseInput { state: Pressed, .. } => self.ahead = None,
+            WindowEvent::Touch(t) if t.phase == TouchPhase::Started => self.ahead = None,
+            WindowEvent::KeyboardInput { event: e, .. } => {
+                let held = matches!(e.logical_key, Key::Named(N::Shift | N::Control | N::Alt | N::AltGraph | N::Super));
+                self.pressed |= e.state == Pressed && !held;
+            }
+            _ => {}
+        }
+        self.ahead.is_none()
+    }
+
+    /// The buttons over the land take some of what fingers do; the rest is for the table.
     fn finger(&mut self, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
         const SLOP: f32 = 14.0;
-        self.buttons.resize_with(self.seats.len(), Default::default);
-        let views = self.table.views();
+        self.lay_fingers();
         let (x, y) = (t.location.x as f32, t.location.y as f32);
-        let within = |[left, top, w, h]: [f32; 4]| x >= left && x < left + w && y >= top && y < top + h;
-        for (i, view) in views.iter().take(self.seats.len()).enumerate() {
-            let area = view.area.map(|v| v as f32);
-            if !self.has_button(i) || t.phase == winit::event::TouchPhase::Started && !within(area) {
+        let begins = t.phase == winit::event::TouchPhase::Started;
+        for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
+            let [left, top, w, h] = view.area.map(|v| v as f32);
+            let within = x >= left && x < left + w && y >= top && y < top + h;
+            // (windows lie over the buttons)
+            if begins && (!within || self.table.is_covered(self.session.running(), i, x, y)) {
                 continue;
             }
-            let open = self.open_land(i, area);
-            match self.buttons[i].finger(t, open, SLOP * signals::scale(area[3])) {
+            match self.fingers[i].finger(t, SLOP * signals::scale(h)) {
                 Finger::Taken => return Vec::new(),
                 Finger::Pass(all) if all.len() > 1 => return all,
                 Finger::Pass(_) => {}
+                // (these games have nothing but signals)
+                Finger::Press(_) => return Vec::new(),
                 Finger::Show(signal, [x, y], all) => {
-                    let at = self.node_at(i, x, y);
-                    let Some(at) = at else { return all };
-                    self.buttons[i].disarm();
+                    let Some(at) = self.node_at(i, x, y) else { return all };
+                    self.fingers[i].disarm();
                     self.point(i, signal, at.into());
                     return Vec::new();
                 }
             }
         }
         vec![*t]
+    }
+
+    /// Which buttons everybody's fingers have now, and where.
+    fn lay_fingers(&mut self) {
+        self.fingers.resize_with(self.seats.len(), Default::default);
+        let density = crate::home::folders::density();
+        for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
+            let there = There { signals: self.has_button(i), ..There::default() };
+            let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
+            let [side, top] = self.table.margin(i).map(|v| v as f32);
+            let land = [x + side, y + top, w - 2.0 * side, h - top];
+            let least = self.table.least_finger(i);
+            let all = self.fingers[i].lay(there, land, density, least).to_vec();
+            self.table.set_fingers(i, all);
+        }
     }
 
     pub fn views(&self) -> Vec<WorldView> {
@@ -685,8 +750,7 @@ impl Play {
         }
         let Some(player) = self.seats.get(seat).and_then(|s| s.player) else { return false };
         let m = self.session.running();
-        true
-            && names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
+        names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
     }
 
     /// The part of a seat's view that no panel covers.
@@ -702,8 +766,8 @@ impl Play {
     /// The bar of who watches: before the frame.
     fn watch(&mut self, dt: f32, size: (u32, u32)) {
         let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) else { return };
-        self.play_on |= p.frame(v, dt, size);
-        self.table.before((0..self.seats.len()).map(|i| p.contexts(i)).collect());
+        p.frame(v, dt, size);
+        self.table.before((0..self.seats.len()).map(|i| p.contexts(v, i)).collect());
         self.tell_mode();
         self.look_along(dt);
     }
@@ -745,15 +809,54 @@ impl Play {
 
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
-        let until = Instant::now() + SKIPPING;
-        self.pass(if self.paused { 0.0 } else { ms * self.speed });
-        let tick = self.session.running().tick_ms() as f32;
-        while self.skip > 0.0 && Instant::now() < until {
-            self.skip -= tick;
-            self.pass(tick);
+        let until = Instant::now() + if self.ahead.is_some() { ahead::SLICE } else { ahead::slice(ms) };
+        if self.ahead.is_some() {
+            while self.step_ahead() && Instant::now() < until {}
+        } else {
+            let tick = self.session.running().tick_ms() as f32;
+            let speed = self.speed();
+            let mut left = if self.paused { 0.0 } else { ms * speed };
+            loop {
+                let part = if speed > 1.0 { left.min(tick) } else { left };
+                self.pass(part);
+                left -= part;
+                // (what the machine cannot do in time is left out)
+                if left <= 0.0 || Instant::now() >= until {
+                    break;
+                }
+            }
         }
+        let m = self.session.running();
+        let speed = if self.paused || self.ahead.is_some() { 0.0 } else { self.speed() };
+        self.pace.look(Instant::now(), m.tick(), m.tick_ms(), speed);
+        self.tell_mode();
         self.autosave();
         self.look_up();
+    }
+
+    /// Times the usual speed; with others, as the host wants it.
+    fn speed(&self) -> f32 {
+        if self.session.is_multiplayer() { crate::options::match_speed() } else { self.speed }
+    }
+
+    /// One tick on the way to the moment it was sent to.
+    fn step_ahead(&mut self) -> bool {
+        let m = self.session.running();
+        let (now, tick) = (m.tick(), m.tick_ms());
+        if self.paused || self.ahead.is_none_or(|a| now >= a.to(tick)) {
+            self.ahead = None;
+            return false;
+        }
+        self.pass(tick as f32);
+        if self.session.running().tick() == now {
+            self.ahead = None;
+        }
+        self.ahead.is_some()
+    }
+
+    /// It is on the way to a later moment: there are few pictures then.
+    pub fn goes_ahead(&self) -> bool {
+        self.ahead.is_some()
     }
 
     /// The host has sent the match anew, or a replay is somewhere else in time.
@@ -792,10 +895,9 @@ impl Play {
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         self.watch(dt, size);
         self.advance(dt * 1000.0);
-        let mut left = Vec::new();
-        if std::mem::take(&mut self.play_on) {
-            left.push(Out::PlayOn);
-        }
+        // (somebody else may have paused it, or it has begun by itself)
+        self.tell_mode();
+        let (mut left, mut more) = (Vec::new(), false);
         for out in self.show(dt, size) {
             match out {
                 Out::Pause(on) => self.pause(on),
@@ -811,16 +913,21 @@ impl Play {
                     }
                 }
                 Out::Speed(speed) if !self.session.is_multiplayer() => {
-                    self.speed = speed.clamp(0.25, 16.0);
+                    self.speed = speed.clamp(RANGE.0, RANGE.1);
                     self.tell_mode();
                 }
                 Out::Skip(ms) if !self.session.is_multiplayer() => {
                     self.pause(false);
-                    self.skip += ms;
+                    self.ahead = Some(Ahead::more(self.ahead, self.session.running().tick(), ms as u64));
+                    more = true;
                 }
                 Out::Speed(_) | Out::Skip(_) => {}
                 other => left.push(other),
             }
+        }
+        // (any key that does not want still more of it stops it)
+        if std::mem::take(&mut self.pressed) && !more {
+            self.ahead = None;
         }
         left
     }
@@ -829,7 +936,7 @@ impl Play {
     /// to pause and the like as well.
     pub fn frame_beside(&mut self, dt: f32, size: (u32, u32), lead: Lead) -> Vec<Out> {
         self.look_up();
-        (self.paused, self.speed, self.acc) = (lead.paused, lead.speed, lead.acc);
+        (self.paused, self.speed, self.pace, self.acc) = (lead.paused, lead.speed, lead.pace, lead.acc);
         self.tell_mode();
         self.table.keep_to(lead.area);
         self.show(dt, size)
@@ -846,7 +953,13 @@ impl Play {
             self.banner = banner;
         }
         let peace = self.session.running().peace();
-        self.table.sign(peace.map(|p| (crate::ui::peace::text(p), p.warns())));
+        let mut signs: Vec<String> = peace.map(crate::ui::peace::text).into_iter().collect();
+        if let Some(Mode { ahead: Some(n), .. }) = self.mode {
+            signs.push(tr!("minutes-ahead", n = n));
+        } else if let Some(m) = self.mode.filter(|m| m.speed != 1.0 && !m.watches && !self.table.tells_speed()) {
+            signs.push(tr!("game-speed", speed = speed::said(m.speed, m.reached).as_str()));
+        }
+        self.table.sign((!signs.is_empty()).then(|| (signs.join("   "), peace.is_some_and(|p| p.warns()))));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = Some((now.as_secs() / 60, savegame::written()));
         if self.named != now {
@@ -859,6 +972,7 @@ impl Play {
             self.listened = Some(tick);
             self.table.thoughts(&self.session.thoughts());
         }
+        self.lay_fingers();
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
@@ -870,7 +984,7 @@ impl Play {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
                 Out::Bar(seat, act) => {
                     if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) {
-                        self.play_on |= p.pad(v, seat, &act);
+                        p.pad(v, seat, &act);
                     }
                 }
                 // (whoever looks at another player plays for nobody)
@@ -913,7 +1027,16 @@ impl Play {
     /// The table shows whom it is to show, if that is somebody else now.
     pub fn follow_view(&mut self, gpu: &Gpu) {
         let view = match &self.session {
-            Session::Replay(v) => ((0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect(), v.open),
+            Session::Replay(v) => {
+                let mut all: Vec<u8> = (0..self.seats.len()).map(|i| v.views.get(i).copied().unwrap_or(0)).collect();
+                let mut open = v.open;
+                // (whoever sees the whole map has the panels of whom they looked at last)
+                if let [one] = &mut all[..] {
+                    open |= *one == 0 && self.panels > 0;
+                    if *one > 0 { self.panels = *one } else { *one = self.panels }
+                }
+                (all, open)
+            }
             _ => (vec![self.looked.unwrap_or(0)], self.looked.is_some()),
         };
         if view == self.view {
@@ -958,6 +1081,18 @@ impl Play {
         }
     }
 
+    /// The game whose table this is; that of Settlers II is the one of Settlers I, too.
+    pub fn game(&self) -> GameId {
+        self.game
+    }
+
+    /// It has the match of a replay again, and shows it as if somebody chose the view just now.
+    pub(crate) fn look_anew(&mut self) {
+        (self.view, self.panels) = ((Vec::new(), false), 0);
+        (self.mode, self.said, self.resyncs) = (None, self.session.chat().len(), self.session.resyncs());
+        self.jumped();
+    }
+
     /// The people here see the whole land, or not any more. `m`: the match, if somebody else runs it.
     pub fn show_all(&mut self, gpu: &Gpu, m: Option<&Match>, on: bool) {
         if on == self.all || self.looked.is_some() || self.kept.is_some() || self.session.is_replay() {
@@ -966,6 +1101,28 @@ impl Play {
         self.all = on;
         let players: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
         self.table.watch(gpu, m.unwrap_or_else(|| self.session.running()), &players, on);
+    }
+
+    /// Whoever plays alone goes on as this player, with the cheats on: at a table of their game.
+    pub fn play_as(&mut self, gpu: &Gpu, player: u8) -> Result<()> {
+        let m = self.session.running();
+        let [seat] = &self.seats[..] else { anyhow::bail!("several people play here") };
+        if !matches!(self.session, Session::Local { .. }) || !m.plays(player) || seat.player == Some(player) {
+            return Ok(());
+        }
+        // (a name for the player is not that of whoever plays it now)
+        let seats = vec![Seat { player: Some(player), ..seat.clone() }];
+        let table = open(gpu, self.format, m, &seats, &names(&self.session, &seats))?;
+        let game = game_at(m, &seats).unwrap_or_default();
+        self.backdrop = Backdrop::of(self.format, m, self.texture_set, game);
+        self.session.play_as(player);
+        self.session.command(player, Order::Cheat(Trick::Switch(true)));
+        (self.table, self.seats, self.options) = (table, seats, crate::options::version());
+        (self.looked, self.kept, self.all, self.mode, self.listened, self.named) = (None, None, false, None, None, None);
+        self.view = (vec![0], false);
+        self.attach();
+        self.tell_mode();
+        Ok(())
     }
 
     /// The first person looks at this player with the debug view; `None`: at their own again.
@@ -1095,11 +1252,9 @@ impl Play {
     }
 
     fn draw_signals(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32)) {
-        let with_button = (0..self.seats.len()).any(|i| self.has_button(i));
-        if self.signals.is_empty() && !with_button {
+        if self.signals.is_empty() {
             return;
         }
-        self.buttons.resize_with(self.seats.len(), Default::default);
         let m = self.session.running();
         let eye = |(i, (view, seat)): (usize, (WorldView, &Seat))| {
             let area = view.area.map(|v| v as f32);
@@ -1107,11 +1262,11 @@ impl Play {
                 let at = seat.player.map_or(s.shown.at, |p| m.place_for(p, s.shown.at));
                 Some(signals::in_window(&view.camera, area, self.table.spot(i, at.into())?))
             };
-            Eye { viewer: seat.player, open: self.open_land(i, area), button: self.has_button(i), height: area[3], spots: self.signals.of(m, seat.player).map(spot).collect() }
+            Eye { viewer: seat.player, open: self.open_land(i, area), height: area[3], spots: self.signals.of(m, seat.player).map(spot).collect() }
         };
         let eyes: Vec<Eye> = self.table.views().into_iter().zip(&self.seats).enumerate().map(eye).collect();
         let paint = self.signs.get_or_insert_with(|| Paint::new(gpu, self.format));
-        paint.draw(gpu, target, size, &self.signals, &self.buttons, m, &eyes);
+        paint.draw(gpu, target, size, &self.signals, m, &eyes);
     }
 
     /// The next picture has everything the options say, however long it takes.
@@ -1142,7 +1297,8 @@ impl Play {
         } else if let Session::Replay(v) = &mut self.session {
             v.set_paused(on);
         } else {
-            (self.paused, self.skip) = (on, if on { 0.0 } else { self.skip });
+            self.paused = on;
+            self.ahead = self.ahead.filter(|_| !on);
         }
         self.tell_mode();
     }
@@ -1152,8 +1308,10 @@ impl Play {
             paused: self.paused(),
             speed: match &self.session {
                 Session::Replay(v) => v.speed(),
-                _ => self.speed,
+                _ => self.speed(),
             },
+            reached: self.pace.short(),
+            ahead: self.ahead.map(|a| a.left(self.session.running().tick(), self.session.running().tick_ms()).0),
             network: self.session.is_shared(),
             chat: self.session.chat_allowed(),
             watches: self.session.is_replay() || self.looked.is_some(),
@@ -1192,6 +1350,7 @@ impl Play {
             return false;
         }
         self.acc = 0.0;
+        self.ahead = None;
         self.autosave = None;
         self.looked = None;
         self.table.reset(self.session.running());
@@ -1209,13 +1368,14 @@ fn player_at(people: &[Seat], seat: usize) -> u8 {
 /// The people of the match by player, as far as they are known.
 pub fn names(session: &Session, seats: &[Seat]) -> BTreeMap<u8, String> {
     let mut names: BTreeMap<u8, String> = session.player_names().into_iter().collect();
-    names.extend(seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))));
+    let m = session.running();
+    names.extend(seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))));
     names
 }
 
 /// The people a savegame goes on with.
 pub fn seats_of(saved: &savegame::Loaded) -> Vec<Seat> {
-    let own = || crate::platform::get().player_name();
+    let own = || crate::platform::own_name();
     let seat = |(player, name): (u8, String)| Seat { player: Some(player), name: if name.is_empty() { own() } else { name }, device: String::new() };
     saved.people().into_iter().map(seat).collect()
 }
@@ -1223,7 +1383,7 @@ pub fn seats_of(saved: &savegame::Loaded) -> Vec<Seat> {
 /// The people of this machine: those of the savegame, else as the session
 /// knows them.
 pub fn people(session: &Session) -> Vec<Seat> {
-    let own = || crate::platform::get().player_name();
+    let own = || crate::platform::own_name();
     let seat = |(player, name): &(u8, String)| Seat { player: Some(*player), name: if name.is_empty() { own() } else { name.clone() }, device: String::new() };
     match session {
         Session::Local { desk, .. } if !desk.people.is_empty() => desk.people.iter().map(seat).collect(),
@@ -1234,7 +1394,7 @@ pub fn people(session: &Session) -> Vec<Seat> {
 /// The people of this machine, as the session knows them.
 fn local_seats(session: &Session) -> Vec<Seat> {
     let names = session.player_names();
-    let own = crate::platform::get().player_name();
+    let own = crate::platform::own_name();
     let seat = |player: u8| Seat {
         player: (player > 0).then_some(player),
         name: names.get(&player).cloned().unwrap_or_else(|| own.clone()),

@@ -45,6 +45,7 @@ pub mod camera;
 pub mod client;
 pub mod desk;
 mod dress;
+pub mod fingers;
 pub mod guide;
 pub mod keys;
 pub mod node;

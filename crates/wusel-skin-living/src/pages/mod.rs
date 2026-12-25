@@ -109,9 +109,10 @@ fn about(text: &str, size: f32) -> f32 {
 }
 
 /// The way back, the name of the page, and what there is to say about it, in
-/// about so much room.
-fn heading(page: &Page, wide: f32) -> Node {
-    let mut names = vec![title(&page.title)];
+/// about so much room. `flat`: both together are no higher than the name alone.
+fn heading(page: &Page, wide: f32, flat: bool) -> Node {
+    let name = if flat && !page.note.is_empty() { head(&page.title) } else { title(&page.title) };
+    let mut names = vec![name];
     if !page.note.is_empty() {
         let long = about(&page.note, 25.0) > wide - 130.0;
         names.push(note(&page.note).lines(if long { 2 } else { 1 }));
@@ -315,7 +316,10 @@ fn asleep() -> Node {
 
 /// A line of the options, on the same trail.
 fn entry(e: &Entry) -> Node {
-    let mut n = wusel_ui::skin::entry(e);
+    on_trail(wusel_ui::skin::entry(e))
+}
+
+fn on_trail(mut n: Node) -> Node {
     if n.plate == Some(Plate::Row) {
         n.pad.right = -24.0;
     } else {
@@ -326,6 +330,11 @@ fn entry(e: &Entry) -> Node {
 
 fn options(slot: Id, all: &[Entry]) -> Node {
     scroll(slot, column(all.iter().map(entry).collect()).gap(4.0))
+}
+
+/// The same as wide as the page, with what each of them does where there is room.
+fn options_wide(slot: Id, all: &[Entry], room: &Room) -> Node {
+    scroll(slot, column(wusel_ui::skin::entries_in(all, room, room.w * 0.8, on_trail)).gap(4.0))
 }
 
 /// People as a table without lines: what stands in a row belongs together.
@@ -376,9 +385,8 @@ fn behind_button(slot: &str, parts: &[&Part]) -> Node {
     press(behind(slot), dots).plate(Plate::Quiet).help(&names.join(", "))
 }
 
-/// A button for lines of options there is no room for: what is set there, or
-/// else what can be set.
-fn rules_button(slot: &str, all: &[Entry]) -> Node {
+/// What is set in lines of options there is no room for, or else what can be set.
+fn rules_words(all: &[Entry]) -> String {
     let set = |e: &Entry| match &e.value {
         Value::Choice { names, at } if e.changed => names.get(*at).map(|n| format!("{}: {n}", e.name)),
         _ if e.changed => Some(e.name.to_string()),
@@ -390,7 +398,12 @@ fn rules_button(slot: &str, all: &[Entry]) -> Node {
     }
     let more = if names.len() > 3 { " …" } else { "" };
     names.truncate(3);
-    let text = names.join(", ") + more;
+    names.join(", ") + more
+}
+
+/// A button for lines of options there is no room for.
+fn rules_button(slot: &str, all: &[Entry]) -> Node {
+    let text = rules_words(all);
     press(behind(slot), row(vec![label(&text).lines(2).wide(), sign(Sign::Down, 24.0)]).gap(10.0)).plate(Plate::Quiet).help(&text)
 }
 
