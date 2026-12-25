@@ -44,7 +44,7 @@ impl SpriteCache {
         // (until then they cost next to nothing: the store begins small, and
         // the threads sleep)
         let wanted = crate::options::on("hd_graphics") || crate::options::may_change_pictures() || crate::options::may_switch_pictures();
-        match wanted.then(|| crate::hd::Hd::new(gfx, form)).flatten() {
+        match wanted.then(|| crate::hd::Hd::new(gfx, form, crate::options::on("hd_graphics"))).flatten() {
             Some(hd) => {
                 let card = gpu.adapter.get_info().device_type;
                 let budget = crate::hd::budget(crate::options::value("hd_memory"), card);

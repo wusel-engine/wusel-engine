@@ -48,7 +48,7 @@ use wusel_s3::state::State;
 use wusel_sound::ear;
 use wusel_sound::s3::Event as SoundEvent;
 use wusel_ui_s3::art::Art;
-use wusel_ui_s3::game::{Action, Click, Counted, Go as How, Hearers, Setting, Spot, Words};
+use wusel_ui_s3::game::{Action, Click, Go as How, Hearers, Setting, Spot, Words};
 use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
@@ -506,7 +506,7 @@ impl Table {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
             camera: p.me.eye.camera(),
-            player: p.me.seat.player,
+            player: self.shared.viewers[p.me.viewer].player,
         };
         self.places.iter().map(one).collect()
     }
@@ -970,9 +970,17 @@ impl Table {
                 if let Some(chosen) = &mut self.shared.client.counters {
                     chosen.retain(|c| *c != what);
                     chosen.extend(shown.then_some(what));
-                    let all = Counted::all().filter(|c| chosen.contains(c)).collect();
+                    self.out.push(Out::Counters(chosen.clone()));
+                }
+            }
+            Action::CountAll(all) => {
+                if let Some(chosen) = &mut self.shared.client.counters {
+                    chosen.clone_from(&all);
                     self.out.push(Out::Counters(all));
                 }
+            }
+            Action::KeepCounters => {
+                self.out.extend(self.shared.client.counters.clone().map(Out::KeepCounters));
             }
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
@@ -1269,7 +1277,8 @@ impl Table {
             waiting = later;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        self.sharpen.put(gpu, target, first, parts);
+        let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
+        self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.
@@ -1390,6 +1399,7 @@ impl Table {
         draws.extend(above.out);
         let (origin, scale) = ((place.area.x, place.area.y), place.ui.scale());
         self.renderer.add(&gpu.device, &gpu.queue, &draws, origin, scale);
+        self.renderer.add(&gpu.device, &gpu.queue, &place.ui.paint_pointer(), origin, 1);
     }
 
     /// The table paints the pointers itself; the system's own is hidden.

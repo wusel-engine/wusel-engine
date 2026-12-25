@@ -4,10 +4,11 @@
 //! together with the client's match, settings, savegames and sound. Players
 //! count from 1 in a match, from 0 there.
 
-use super::{Land, Mode, Out, Seat, Table, Volumes};
+use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
@@ -222,15 +223,15 @@ impl Screen {
                 Cheat::Headquarters(at) => Trick::Headquarters { at: [at.x, at.y] },
             })),
             s2::Out::Say { seat, text, team } => {
-                if team {
-                    // everybody would read it
-                    self.table.message(&tr!("chat-no-team"));
-                    return None;
-                }
                 // several people at one screen have one line to the others
-                match self.people.get(seat).filter(|_| self.people.len() > 1) {
-                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
-                    None => Out::Say(text),
+                let text = match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => format!("{}: {text}", who.name),
+                    None => text,
+                };
+                if team {
+                    Out::Tell(player_at(&self.people, seat), Hearers::Allies, text)
+                } else {
+                    Out::Say(text)
                 }
             }
             s2::Out::Pause(on) => Out::Pause(on),
@@ -655,7 +656,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),

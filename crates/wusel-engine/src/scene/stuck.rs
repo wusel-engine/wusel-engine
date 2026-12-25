@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use crate::ui::news::{About, Spot};
 use wusel_game::entity::{Id, Kind, Site};
 use wusel_game::game::{Game, TICKS_PER_SECOND};
 use wusel_game::grid::Pos;
@@ -27,14 +28,31 @@ pub enum Why {
     Unknown,
 }
 
-/// What changes as long as somebody works on a site.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct State {
+/// How far a site is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Work {
     stage: u8,
     to_level: u32,
     done: u32,
     consumed: [u8; 3],
-    here: [u8; 3],
+}
+
+impl Work {
+    pub fn of(site: &Site) -> Self {
+        Self { stage: site.stage, to_level: site.level_left, done: site.work_done, consumed: site.consumed }
+    }
+}
+
+/// What changes as long as somebody works on a site: that, and what lies there.
+type State = (Work, [u8; 3]);
+
+/// A site that has stood still for long enough.
+pub struct Stuck {
+    pub at: Pos,
+    /// Its id, and what tells it from a later one with the same.
+    pub house: (Id, u32),
+    pub why: Why,
+    pub work: Work,
 }
 
 struct Seen {
@@ -66,7 +84,7 @@ fn why(site: &Site, here: [u8; 3], coming: [u8; 3]) -> Why {
 impl Sites {
     /// The sites of `player` that have stood still for long enough by now, once each until
     /// something happens there.
-    pub fn look(&mut self, g: &Game, player: u8) -> Vec<(Pos, Why)> {
+    pub fn look(&mut self, g: &Game, player: u8) -> Vec<Stuck> {
         // (a match can be wound back)
         if (self.looked..self.looked + LOOK).contains(&g.tick) && self.looked > 0 {
             return Vec::new();
@@ -78,12 +96,13 @@ impl Sites {
             let Some(site) = b.site.as_ref().filter(|_| b.working) else { continue };
             let pile = |of: fn(&wusel_game::entity::Pile) -> u8| site.piles.map(|p| g.entities.pile(p).map_or(0, of));
             let here = pile(|p| p.amount);
-            let state = State { stage: site.stage, to_level: site.level_left, done: site.work_done, consumed: site.consumed, here };
+            let work = Work::of(site);
+            let state = (work, here);
             let before = self.seen.remove(&e.id).filter(|s| s.uid == e.uid && s.state == state && s.since <= g.tick);
             let mut now = before.unwrap_or(Seen { uid: e.uid, state, since: g.tick, told: false });
             if !now.told && g.tick - now.since >= LONG {
                 now.told = true;
-                stuck.push((e.pos, why(site, here, pile(|p| p.coming))));
+                stuck.push(Stuck { at: e.pos, house: (e.id, e.uid), why: why(site, here, pile(|p| p.coming)), work });
             }
             seen.insert(e.id, now);
         }
@@ -98,14 +117,16 @@ impl super::Scene {
         if !crate::options::on("message_kinds") || self.viewer() != Some(self.player) {
             return;
         }
-        for (at, why) in self.stuck.look(self.session.game(), self.player) {
+        let tick = self.session.game().tick;
+        for Stuck { at, house, why, work } in self.stuck.look(self.session.game(), self.player) {
             let text = match why {
                 Why::Missing(good) => tr!("ui-site-missing", good = &self.ui.name_of_good(good)),
                 Why::Nobody => tr!("ui-site-nobody"),
                 Why::Unknown => tr!("ui-site-still"),
             };
             if crate::warnings::Wishes::now().lets(crate::warnings::kind::SITE) {
-                self.ui.push_kind(text, at, crate::warnings::kind::SITE);
+                let spot = Spot { at, house: Some(house), what: About::Site(work), tick };
+                self.ui.push_kind(text, crate::warnings::kind::SITE, spot);
             }
         }
     }

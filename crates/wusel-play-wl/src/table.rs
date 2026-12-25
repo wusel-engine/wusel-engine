@@ -856,7 +856,8 @@ impl Table {
             load = wgpu::LoadOp::Load;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        self.sharpen.put(gpu, target, first, parts);
+        let zoom = self.places.iter().map(|p| p.eye.zoom * p.k).fold(1.0, f32::max);
+        self.sharpen.put(gpu, target, first, parts, zoom);
         if self.bare {
             return self.go_on_dressing(gpu, state);
         }

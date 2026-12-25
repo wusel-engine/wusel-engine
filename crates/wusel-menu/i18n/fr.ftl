@@ -400,6 +400,7 @@ page-people = Qui joue ici ?
 page-people-count = { $n } sur cet écran
 page-people-ready = Prêts : { $ready } sur { $n }
 page-people-done = À la partie
+page-hold-to = Maintiens pour confirmer : { $name }
 page-people-leave = Quitter
 page-people-leave-help = Celui qui appuie ici quitte la partie.
 page-press-to-join = Appuie sur un bouton pour jouer
@@ -1005,6 +1006,12 @@ page-defeat = Défaite
 page-next-mission = Mission suivante
 page-again = Rejouer
 page-to-start = Au menu
+page-statistics = Statistiques
+page-look-on = Regarder
+page-play-on = Continuer à jouer
+page-to-campaign = À la campagne
+page-lost-text = Tu peux rester et regarder, mais tu ne donnes plus d’ordres.
+page-won-text = Tu peux continuer à jouer aussi longtemps que tu veux.
 
 # Thanks
 
@@ -1017,7 +1024,8 @@ page-credit-jsettlers-fork = Le JSettlers avec lequel nous avons travaillé.
 page-credit-widelands = Le lecteur de ses peuples, mondes et cartes vient d’eux. Et c’est un merveilleux jeu libre.
 page-credit-monosettlers = Ses joueurs ordinateur jouent à The Settlers III dans notre moteur, et certaines de nos nouvelles cartes sont formées à sa manière.
 page-credit-settlers-ts = De Thomas Zeugner. Il nous a ouvert les fichiers de Settlers IV.
-page-credit-settlers-united = Garde Settlers III et IV en vie avec des corrections, un salon et les graphismes HD que notre moteur sait dessiner.
+page-credit-settlers-united = Garde Settlers III et IV en vie avec des corrections et un salon.
+page-credit-hd-patch = De WizzardMaker, Cydra et ceux qui les ont aidés : chaque colon, maison et arbre de Settlers IV en haute résolution. Si vous l’avez, notre moteur le dessine.
 page-credit-players-wiki = Des années de comptages et de mesures par des joueurs de Settlers IV ; nous vérifions nos règles sur leurs chiffres.
 page-credit-freeserf = A montré au monde comment marche le premier Settlers.
 page-credit-portmaster = Amène des jeux sur consoles portables.
