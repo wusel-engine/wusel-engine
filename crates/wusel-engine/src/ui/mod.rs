@@ -421,7 +421,7 @@ pub struct Ui {
     /// The buttons they have, and our own pictures on them in the sizes so far.
     pub fingers: Vec<crate::fingers::Button>,
     /// Where the "?" is for them.
-    pub question: Option<crate::fingers::Area>,
+    pub help_at: Option<crate::fingers::Area>,
     finger_pictures: Vec<(crate::fingers::Symbol, u32, SpriteRef)>,
     /// Nobody plays here: a replay, or a match of others.
     pub watches: bool,
@@ -668,7 +668,7 @@ impl Ui {
             audio_cur: crate::audio::Settings::default(),
             touch: false,
             fingers: Vec::new(),
-            question: None,
+            help_at: None,
             finger_pictures: Vec::new(),
             audio_saved: (100, 100),
             player: 1,
