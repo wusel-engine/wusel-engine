@@ -146,6 +146,21 @@ impl Image {
     pub fn half_scale(&self) -> bool {
         self.flags & 0x10 != 0
     }
+
+    /// Pictures with see-through pixels were painted for screens that mix the colours' values as
+    /// they are shown. For one that mixes light their alpha has to be another: dark smoke would
+    /// hardly be seen, white smoke would be too dense. Exact over a ground of middling brightness.
+    pub fn mixed_as_light(&mut self) {
+        let light = |v: f32| v.powf(2.2);
+        const GROUND: f32 = 0.4;
+        for p in self.rgba.chunks_exact_mut(4).filter(|p| (1..255).contains(&p[3])) {
+            let (seen, a) = ((p[0] as f32 * 0.3 + p[1] as f32 * 0.6 + p[2] as f32 * 0.1) / 255.0, p[3] as f32 / 255.0);
+            if (seen - GROUND).abs() > 0.02 {
+                let mixed = light(GROUND + (seen - GROUND) * a);
+                p[3] = (255.0 * (mixed - light(GROUND)) / (light(seen) - light(GROUND))).round().clamp(1.0, 255.0) as u8;
+            }
+        }
+    }
 }
 
 /// What a set's palette index refers to.
@@ -277,6 +292,11 @@ impl GfxFile {
             pal,
             pal_index: PalIndex::PerJob(index("pi2")?),
         })
+    }
+
+    /// Whether its pictures are partly see-through ([`Self::open_smooth`]).
+    pub fn is_smooth(&self) -> bool {
+        matches!(self.pal.format, PixelFormat::Rgba4444)
     }
 
     /// The file from the header of image `i` on.

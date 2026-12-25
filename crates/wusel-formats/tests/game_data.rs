@@ -60,6 +60,16 @@ fn smoke_is_see_through() {
             let (a, b) = (smooth.image(i).unwrap(), whole.image(i).unwrap());
             assert_eq!((a.width, a.height, a.left, a.top), (b.width, b.height, b.left, b.top));
             assert!(a.rgba.chunks(4).any(|p| (1..255).contains(&p[3])), "picture {i} of {job}");
+            assert!(smooth.is_smooth() && !whole.is_smooth());
+            // for light: dark smoke hides more of what is behind it, white smoke less
+            let mut lit = a.clone();
+            lit.mixed_as_light();
+            for (p, l) in a.rgba.chunks(4).zip(lit.rgba.chunks(4)) {
+                let bright = p[..3].iter().map(|&c| u32::from(c)).sum::<u32>() / 3;
+                assert!(p[..3] == l[..3] && (p[3] > 0) == (l[3] > 0), "{p:?} {l:?}");
+                assert!(bright > 60 || l[3] >= p[3], "{p:?} {l:?}");
+                assert!(bright < 200 || l[3] <= p[3], "{p:?} {l:?}");
+            }
         }
     }
     assert!(smooth.image(smooth.len()).is_err());

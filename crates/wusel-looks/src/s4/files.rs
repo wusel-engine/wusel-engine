@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use wusel_formats::gamedata::{GameData, trigger};
-use wusel_formats::gfx::{GfxFile, HEADER, Palettes, PixelFormat};
+use wusel_formats::gfx::{GfxFile, HEADER};
 
 /// Graphics sets by their numbers.
 pub mod set {
@@ -121,14 +121,8 @@ impl Files {
     pub fn set(&self, number: u8) -> Option<&Set> {
         let slot = self.sets.get(number as usize)?;
         let open = || {
-            let mut gfx = GfxFile::open(&self.gfx, number as u32).ok()?;
-            if number == set::EFFECTS_SMOOTH {
-                // The palette file with transparency instead of the opaque one.
-                let path = wusel_formats::install::resolve(&self.gfx.join("4.p24"));
-                let data = std::fs::read(path).ok()?;
-                gfx.pal = Palettes { data, format: PixelFormat::Rgba4444 };
-            }
-            Some(Set::new(gfx))
+            let open = if number == set::EFFECTS_SMOOTH { GfxFile::open_smooth } else { GfxFile::open };
+            Some(Set::new(open(&self.gfx, number as u32).ok()?))
         };
         slot.get_or_init(open).as_ref()
     }
