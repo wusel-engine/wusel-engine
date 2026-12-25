@@ -716,6 +716,8 @@ pub struct Generator {
     pub picture: u64,
     /// What came out: name and value, ready to read.
     pub facts: Vec<(String, String)>,
+    /// What could not be done as it was asked for, a line for each.
+    pub notes: Vec<String>,
     /// How equal the start places are, 0 to 100.
     pub fairness: Option<u8>,
 }
