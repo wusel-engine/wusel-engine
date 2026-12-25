@@ -331,6 +331,8 @@
  "New maps can be far larger: up to 4096 × 4096 points (Settlers II and Widelands: 2048 × 2048) in the map editor and the map generator, which tell how much memory a match on them takes": "Новые карты могут быть намного больше: до 4096 × 4096 точек (The Settlers II и Widelands: 2048 × 2048) в редакторе и генераторе карт; оба показывают, сколько памяти займёт партия",
  "The map editor no longer freezes on maps with more than a million points": "Редактор карт больше не зависает на картах, где больше миллиона точек",
  "New icon and banner: a house on a gear wheel, and a building site.": "Новый значок и новая заставка: дом на шестерне и стройка.",
+ "The setup is a small window of its own with pictures: three ways to choose from, the games it has found and one large button. While it installs, the settlers put up the name letter by letter.": "Установщик теперь — небольшое отдельное окно с картинками: три варианта на выбор, найденные игры и одна большая кнопка. Пока он устанавливает, поселенцы ставят название буква за буквой.",
+ "A new icon: a house on a gear wheel.": "Новый значок: дом на шестерне.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Небольшие исправления и улучшения внутри движка, в этот раз ничего нового не видно.",
  "Small fixes and improvements.": "Небольшие исправления и улучшения.",
  "0.4.357": [

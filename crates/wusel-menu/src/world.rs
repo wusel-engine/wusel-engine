@@ -203,8 +203,17 @@ pub struct Installing {
     pub passing: bool,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
+    /// It is done; the player has not said yet how to go on.
+    pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+}
+
+/// How the program has left this computer behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    There,
+    Gone,
 }
 
 /// Where everything of the player's is kept.

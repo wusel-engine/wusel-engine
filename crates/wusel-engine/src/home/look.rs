@@ -17,6 +17,9 @@ use wusel_skin_toybox::Toybox;
 use wusel_skin_village::Village;
 use wusel_ui::skin::{Plain, Skin};
 
+/// Its number in the option `menu`.
+const VILLAGE: i32 = 4;
+
 /// Which look it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Which {
@@ -85,7 +88,8 @@ pub(super) fn host() -> Option<GameId> {
 impl Asked {
     /// Cheap enough for every picture.
     pub fn now(under: Under) -> Asked {
-        let option = options::value("menu");
+        // (the setup is made for this one, whatever the program looks like later)
+        let option = if crate::setup::wanted() { VILLAGE } else { options::value("menu") };
         let plain = Asked { option, game: None, language: "", folk: if option == 6 { folk_of(&played()) } else { "" }, guests: false, fine: false, under };
         if option != 0 && !under.part {
             return plain;
@@ -150,7 +154,7 @@ impl Which {
             Which::Ours(1) => Rc::new(Living::new()),
             Which::Ours(2) => Rc::new(Storybook::new(unit)),
             Which::Ours(3) => Rc::new(Toybox::new("Wusel Engine", unit)),
-            Which::Ours(4) => Rc::new(Village::new()),
+            Which::Ours(VILLAGE) => Rc::new(Village::new()),
             Which::Ours(5) => Rc::new(Oak::new()),
             Which::Stone(_) => Rc::new(Stone::new(&played())),
             Which::Original(g, language, fine) => {

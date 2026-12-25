@@ -239,6 +239,9 @@ pub struct Home {
     moving: Option<beside::Moving>,
     /// The program is being installed or removed.
     working: Option<installing::Work>,
+    /// The program that was installed, and where it keeps its things.
+    installed: Option<PathBuf>,
+    installed_home: Option<PathBuf>,
     /// Copies of the games are being made or deleted.
     owning: Option<own::Work>,
     /// The window is there, with sound and devices.
@@ -297,9 +300,17 @@ fn screen((w, h): (u32, u32)) -> Screen {
     match folders::scale() {
         _ if folders::phone() => s.touched(folders::density()),
         0.0 => s,
+        scale if crate::setup::wanted() => {
+            // (its window is as small on a large screen as on a small one, and its letters as the system wants them)
+            let s = s.at_desk(scale);
+            s.zoomed(size * (SETUP_UNIT * scale / s.unit()).max(1.0))
+        }
         scale => s.at_desk(scale),
     }
 }
+
+/// Points of the system for a unit of the setup, at least.
+const SETUP_UNIT: f32 = 0.62;
 
 /// What [`remembered`] calls the memory of the pages.
 const MENU: &str = "menu";
@@ -500,6 +511,8 @@ impl Home {
             taken: Default::default(),
             moving: None,
             working: None,
+            installed: None,
+            installed_home: None,
             owning: None,
             awake: false,
             lively: 0.0,
@@ -528,8 +541,6 @@ impl Home {
         let w = &self.menu.world;
         match () {
             _ if w.installing.is_some() => "setup",
-            // (after it, everybody sees which of the games are found)
-            _ if crate::setup::is_done() => "files",
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",

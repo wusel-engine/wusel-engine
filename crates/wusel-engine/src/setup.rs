@@ -218,12 +218,18 @@ fn variable(name: &str) -> Option<PathBuf> {
 /// Puts the program there; the program. The settings that were chosen here come along.
 pub fn install(wish: &Wish, tell: &dyn Fn(f32)) -> Result<PathBuf, Trouble> {
     let program = wusel_setup::install(wish, VERSION, tell)?;
-    hand_on(&if wish.portable { wish.folder.join(home::PORTABLE) } else { home::usual() });
+    hand_on(&data_of(wish));
     log::info!("installed in {}", wish.folder.display());
     Ok(program)
 }
 
-fn hand_on(to: &Path) {
+/// Where the program that is installed like this keeps its things.
+pub fn data_of(wish: &Wish) -> PathBuf {
+    if wish.portable { wish.folder.join(home::PORTABLE) } else { home::usual() }
+}
+
+/// What was chosen here goes to where the program will look for it. It can be done again.
+pub fn hand_on(to: &Path) {
     let Some(before) = BEFORE.get() else { return };
     let now = crate::paths::text_of(&crate::paths::user_dir().join("settings.cfg"));
     if !now.is_empty() {

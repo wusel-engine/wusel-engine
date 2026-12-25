@@ -331,6 +331,8 @@
  "New maps can be far larger: up to 4096 × 4096 points (Settlers II and Widelands: 2048 × 2048) in the map editor and the map generator, which tell how much memory a match on them takes": "Los mapas nuevos pueden ser mucho más grandes: hasta 4096 × 4096 puntos (The Settlers II y Widelands: 2048 × 2048) en el editor y en el generador de mapas, que indican cuánta memoria necesita una partida en ellos",
  "The map editor no longer freezes on maps with more than a million points": "El editor de mapas ya no se queda bloqueado en mapas de más de un millón de puntos",
  "New icon and banner: a house on a gear wheel, and a building site.": "Nuevo icono y nueva portada: una casa sobre una rueda dentada y una obra en construcción.",
+ "The setup is a small window of its own with pictures: three ways to choose from, the games it has found and one large button. While it installs, the settlers put up the name letter by letter.": "El instalador es una pequeña ventana propia con imágenes: tres formas para elegir, los juegos encontrados y un botón grande. Mientras instala, los colonos levantan el nombre letra a letra.",
+ "A new icon: a house on a gear wheel.": "Un icono nuevo: una casa sobre una rueda dentada.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Pequeñas correcciones y mejoras dentro del motor; esta vez no hay nada nuevo que ver.",
  "Small fixes and improvements.": "Pequeñas correcciones y mejoras.",
  "0.4.357": [

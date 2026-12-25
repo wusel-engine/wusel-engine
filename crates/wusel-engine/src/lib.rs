@@ -1059,12 +1059,21 @@ struct App {
     error: Option<anyhow::Error>,
 }
 
-/// A window with our picture. (Linux looks it up by this name in the menu, macOS and Android have it
+/// Our picture, for systems that show the one of the window.
+#[cfg(target_os = "linux")]
+fn icon() -> Option<winit::window::Icon> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("../../../packaging/icon.png"))).read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let of = reader.next_frame(&mut rgba).ok()?;
+    winit::window::Icon::from_rgba(rgba, of.width, of.height).ok()
+}
+
+/// A window with our picture. (Wayland looks it up by this name in the menu, macOS and Android have it
 /// from the package.)
 fn own_attributes() -> winit::window::WindowAttributes {
     let window = Window::default_attributes();
     #[cfg(target_os = "linux")]
-    let window = winit::platform::wayland::WindowAttributesExtWayland::with_name(window, wusel_setup::NAME, "wusel-engine");
+    let window = winit::platform::wayland::WindowAttributesExtWayland::with_name(window, wusel_setup::NAME, "wusel-engine").with_window_icon(icon());
     #[cfg(windows)]
     let window = {
         use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
@@ -1074,6 +1083,9 @@ fn own_attributes() -> winit::window::WindowAttributes {
     };
     window
 }
+
+/// The window of the setup, in points of the system.
+const SETUP: (f64, f64) = (1140.0, 760.0);
 
 /// A window that fits on the screen with its frame and the system's bar, however small that is.
 fn fitting((w, h): (u32, u32), screen: winit::dpi::PhysicalSize<u32>) -> (u32, u32) {
@@ -1085,8 +1097,14 @@ fn fitting((w, h): (u32, u32), screen: winit::dpi::PhysicalSize<u32>) -> (u32, u
 
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
-        let maximized = !self.args.sized && !cfg!(target_os = "android");
+        // (a setup is a window of its own among the others)
+        let small = setup::wanted() && !self.args.sized;
+        let maximized = !self.args.sized && !small && !cfg!(target_os = "android");
         let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        if small {
+            let k = screen.as_ref().map_or(1.0, |s| s.scale_factor());
+            self.args.size = ((SETUP.0 * k) as u32, (SETUP.1 * k) as u32);
+        }
         if let Some(screen) = &screen
             && !self.args.fullscreen
             && !cfg!(target_os = "android")
@@ -1108,7 +1126,7 @@ impl App {
                             .fullscreen
                             .then_some(winit::window::Fullscreen::Borderless(None)),
                     )
-                    .with_resizable(options::on("resizable_window") || maximized || cfg!(target_os = "android"))
+                    .with_resizable(options::on("resizable_window") || maximized || small || cfg!(target_os = "android"))
                     // the platform may keep the window hidden at first
                     .with_visible(!platform::get().start_hidden()),
             )?,
