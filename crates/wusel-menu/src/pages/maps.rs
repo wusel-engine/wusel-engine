@@ -24,7 +24,7 @@ pub struct Maps {
 }
 
 /// The filters, with the number of their choices, "all" included.
-const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
+pub(crate) const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
 
 fn key(m: &MapEntry) -> String {
     match m.path() {

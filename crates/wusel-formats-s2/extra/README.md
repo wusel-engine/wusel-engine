@@ -1,7 +1,7 @@
 # Pictures from Return to the Roots
 
 `rttr.lst` holds pictures for buildings, goods and plants that only the addons of
-[Return to the Roots](https://www.rttr.info) have. They are taken unchanged from
+[Return to the Roots](https://www.siedler25.org/) have. They are taken unchanged from
 <https://github.com/Return-To-The-Roots/s25client> (commit ae98f3f488e6, folder
 `data/RTTR/assets`), whose `.reuse/dep5` states for them:
 

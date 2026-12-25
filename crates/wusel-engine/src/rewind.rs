@@ -10,8 +10,8 @@ use crate::replay::{Control, Step, clock};
 use crate::session::Session;
 use wusel_input::action::{Action, Context};
 use wusel_match::{GameId, Match};
-use wusel_match::ai::Crew;
-use wusel_net::show::{Live, Past, Way};
+use wusel_match::live::Live;
+use wusel_net::show::{Past, Present, Way};
 
 /// Megabytes for what was: of a machine that does not tell how many it has, and at most.
 const LEAST: usize = 64;
@@ -31,25 +31,27 @@ pub struct Turn {
 }
 
 impl Turn {
-    pub fn new(game: &Match, crew: &Crew) -> Turn {
+    pub fn new(game: &Live) -> Turn {
         // (half of what the machine has is what a match may take)
         let room = (wusel_map::memory::here() as usize / 16).clamp(LEAST, MOST);
-        Turn { past: Past::new(game, crew, room << 20), open: false, ways: false, ahead: 0, moments: Moments::default() }
+        let mut past = Past::new(game, room << 20);
+        past.is_watched = crate::session::is_watched();
+        Turn { past, open: false, ways: false, ahead: 0, moments: Moments::default() }
     }
 }
 
 /// The bar of such a match.
 pub struct Hand<'a> {
     turn: &'a mut Turn,
-    live: Live<'a>,
+    live: Present<'a>,
     /// Who sits here.
     me: u8,
     paused: &'a mut bool,
 }
 
 impl Hand<'_> {
-    fn both(&mut self) -> (&mut Past, Live<'_>) {
-        (&mut self.turn.past, Live { game: self.live.game, crew: self.live.crew, pending: self.live.pending })
+    fn both(&mut self) -> (&mut Past, Present<'_>) {
+        (&mut self.turn.past, Present { game: self.live.game, pending: self.live.pending, begun: self.live.begun })
     }
 
     /// Milliseconds of a tick.
@@ -88,10 +90,10 @@ impl Session {
     /// Before every frame in a window: what is played is kept, so that somebody can go back in
     /// it, if the player wants it so.
     pub fn keep_past(&mut self) {
-        let Session::Local { game, crew, past, .. } = self else { return };
+        let Session::Local { game, past, .. } = self else { return };
         let taught = game.s4().is_some_and(|g| g.script.setup.tutorial);
         if crate::options::on("turn_back") && !taught {
-            past.get_or_insert_with(|| Box::new(Turn::new(game, crew))).moments.tend(game);
+            past.get_or_insert_with(|| Box::new(Turn::new(game))).moments.tend(game);
         } else if past.as_ref().is_some_and(|t| !t.past.is_back()) {
             *past = None;
         }
@@ -102,8 +104,8 @@ impl Session {
     pub fn timeline<'a>(&'a mut self, paused: &'a mut bool) -> Option<Box<dyn Timeline + 'a>> {
         match self {
             Session::Replay(v) => Some(Box::new(crate::home::playback::Watched(v))),
-            Session::Local { game, crew, pending, me, past: Some(turn), .. } => {
-                Some(Box::new(Hand { turn, live: Live { game, crew, pending }, me: *me, paused }))
+            Session::Local { game, pending, begun, me, past: Some(turn), .. } => {
+                Some(Box::new(Hand { turn, live: Present { game, pending, begun }, me: *me, paused }))
             }
             _ => None,
         }
@@ -120,8 +122,8 @@ impl Session {
 
     /// Back to the match as it is played.
     pub fn leave_past(&mut self) {
-        if let Session::Local { game, crew, pending, past: Some(turn), .. } = self {
-            turn.past.leave(Live { game, crew, pending });
+        if let Session::Local { game, pending, begun, past: Some(turn), .. } = self {
+            turn.past.leave(Present { game, pending, begun });
         }
     }
 
@@ -389,8 +391,8 @@ mod tests {
         let mut rec = Recorder::start_with(&store, &game, false, 2, "back", &[(1, Some("Tester".into()), false)], false).unwrap();
         let (tick_ms, mut acc, mut paused) = (game.tick_ms() as f32, 0.0, false);
         let mut session = Session::local(game, 1);
-        let Session::Local { game, crew, past, .. } = &mut session else { unreachable!() };
-        *past = Some(Box::new(Turn::new(game, crew)));
+        let Session::Local { game, past, .. } = &mut session else { unreachable!() };
+        *past = Some(Box::new(Turn::new(game)));
         let mut hashes = vec![0];
         let wander = |on| Order::from(Command::Wander { player: 1, on });
         for t in 0..600 {

@@ -2,7 +2,7 @@
 //!
 //! A computer player is a player like any other: it looks at the match and
 //! gives the orders a person could give. It runs on one machine only, the
-//! host's, and its orders travel to the others like everybody's. So it may
+//! host's ([`crew`](crate::crew)), and its orders travel to the others like everybody's. So it may
 //! think as it likes (floating point, threads, scripts, other programs), it can
 //! never make two machines differ, replays need nothing of it, and only the
 //! host has to have it.
@@ -65,7 +65,7 @@
 use crate::setup::Tribe;
 use crate::{GameId, Match, Order};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+pub use crate::crew::Crew;
 use std::sync::{Arc, OnceLock, RwLock};
 use wusel_game::game::Command as S4Command;
 use wusel_s2::data::BuildingType as S2Building;
@@ -153,6 +153,45 @@ impl Gift {
     pub fn limited(self) -> Gift {
         let (least, most) = Gift::SECONDS;
         Gift { amount: self.amount.clamp(1, Gift::most(self.cheat).max(1)), seconds: self.seconds.clamp(least, most), ..self }
+    }
+}
+
+/// How quick a computer player is to go to war. Whoever arranges a match chooses it for every seat
+/// ([`crate::setup::Place::temper`]), and it stays the same for the whole match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+pub enum Temper {
+    /// As that computer player plays by itself.
+    #[default]
+    Usual,
+    /// Defends itself, but never attacks first.
+    Peaceful,
+    /// Attacks early and often.
+    Aggressive,
+}
+
+impl Temper {
+    pub const ALL: [Temper; 3] = [Temper::Peaceful, Temper::Usual, Temper::Aggressive];
+
+    /// For texts and files, for ever.
+    pub fn name(self) -> &'static str {
+        match self {
+            Temper::Usual => "usual",
+            Temper::Peaceful => "peaceful",
+            Temper::Aggressive => "aggressive",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Temper> {
+        Temper::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    /// Of how it was before: `peaceful`, `usual` or `aggressive`.
+    pub fn of<T>(self, peaceful: T, usual: T, aggressive: T) -> T {
+        match self {
+            Temper::Usual => usual,
+            Temper::Peaceful => peaceful,
+            Temper::Aggressive => aggressive,
+        }
     }
 }
 
@@ -307,13 +346,14 @@ pub struct Seat {
     /// Different for every match and seat, the same when a match is started
     /// again or loaded.
     pub seed: u64,
+    pub temper: Temper,
 }
 
 impl Seat {
     /// `of_match`: a number that all seats of a match share.
     pub fn of(player: u8, computer: &Computer, of_match: u64) -> Seat {
         let seed = (of_match ^ u64::from(player)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed }
+        Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed, temper: Temper::Usual }
     }
 }
 
@@ -324,6 +364,11 @@ pub trait Ai: Send + Sync {
     /// [`set_maker`]'s function; empty: it is part of the program.
     fn recipe(&self) -> String {
         String::new()
+    }
+
+    /// Whether it keeps to a [`Temper`] other than its own.
+    fn has_tempers(&self) -> bool {
+        false
     }
 
     /// What it gets if it has a cheat of [`Cheat::GIFTS`], where that is not the usual.
@@ -358,6 +403,9 @@ pub trait Brain: Send {
     /// long. The orders count as the player's own; the rules check them as
     /// they check everybody's. What has happened: [`Match::s2_news`],
     /// [`Match::s3_news`].
+    ///
+    /// All players of a match think at the same time, each on any thread. So whoever wants to
+    /// play a match again as it was asks for nothing but its own notes and the match.
     fn think(&mut self, m: &Match) -> Vec<Order>;
 
     /// What it wants to find again when a savegame is loaded. It has to do
@@ -474,109 +522,6 @@ pub fn opponent(tribe: Tribe, better: u8) -> Option<Computer> {
     Some(Computer::new(&about.id, level as u8))
 }
 
-/// The computer players that this machine runs: all of a match if it is the
-/// host's or the only one, else none.
-#[derive(Default)]
-pub struct Crew {
-    seats: BTreeMap<u8, (Computer, Box<dyn Brain>)>,
-    kept: Kept,
-}
-
-/// What a savegame has of a crew.
-#[derive(Default, Clone, Serialize, Deserialize)]
-struct Kept {
-    /// By player, until they sit down.
-    memories: BTreeMap<u8, (Computer, Vec<u8>)>,
-    /// The orders of the last tick, which have not run yet.
-    orders: Vec<(u8, Order)>,
-    /// Of the match, from its state when the first of them sat down.
-    seed: Option<u64>,
-}
-
-impl Crew {
-    /// After every tick: what all of them order, with the player who does.
-    pub fn think(&mut self, m: &Match) -> Vec<(u8, Order)> {
-        let mut orders = Vec::new();
-        if self.seats.is_empty() {
-            // just loaded: they wait since the game was saved
-            orders.append(&mut self.kept.orders);
-        }
-        for player in 1..=m.players() {
-            let Some(computer) = m.guest_computer(player).filter(|_| !m.defeated(player)) else {
-                self.seats.remove(&player);
-                continue;
-            };
-            if self.seats.get(&player).is_none_or(|(sits, _)| sits != computer) {
-                let brain = self.sit_down(player, computer, m);
-                self.seats.insert(player, (computer.clone(), brain));
-            }
-            if let Some((_, brain)) = self.seats.get_mut(&player) {
-                orders.extend(brain.think(m).into_iter().map(|o| (issuer(player, &o), o)));
-            }
-        }
-        self.kept.orders.clone_from(&orders);
-        orders
-    }
-
-    /// Just loaded: what they wanted of the next tick, for whoever gives these orders at once.
-    /// (Else they come a tick later, with the next ones.)
-    pub fn take_orders(&mut self) -> Vec<(u8, Order)> {
-        std::mem::take(&mut self.kept.orders)
-    }
-
-    /// Just loaded: everybody sits down now, before the next tick, with what they remember.
-    pub fn wake(&mut self, m: &Match) {
-        for player in 1..=m.players() {
-            if let Some(computer) = m.guest_computer(player).filter(|_| !m.defeated(player)) {
-                let brain = self.sit_down(player, computer, m);
-                self.seats.insert(player, (computer.clone(), brain));
-            }
-        }
-    }
-
-    fn sit_down(&mut self, player: u8, computer: &Computer, m: &Match) -> Box<dyn Brain> {
-        let memory = self.kept.memories.remove(&player).filter(|(of, _)| of == computer).map(|(_, bytes)| bytes);
-        let of_match = *self.kept.seed.get_or_insert_with(|| m.state_hash());
-        let seat = Seat::of(player, computer, of_match);
-        if let Some(ai) = find(computer) {
-            return ai.begin(seat, m, memory.as_deref());
-        }
-        // The new host after a change may lack the old one's.
-        let other = stand_in(m.tribe(player)).filter(|c| c.ai != S4_OWN);
-        log::warn!("player {player}: no computer player \"{}\" here, {other:?} plays instead", computer.ai);
-        match other.and_then(|c| Some((get(&c.ai)?, c.level))) {
-            Some((ai, level)) => ai.begin(Seat { level, ..seat }, m, None),
-            None => Box::new(Asleep),
-        }
-    }
-
-    /// What the brains have on their minds, by player.
-    pub fn thoughts(&self) -> Vec<(u8, Vec<Thought>)> {
-        self.seats.iter().map(|(&player, (_, brain))| (player, brain.thoughts())).collect()
-    }
-
-    /// What the brain of one player tells about its plans ([`Brain::plans`]); `None`: it does not
-    /// think here.
-    pub fn plans(&self, player: u8, m: &Match) -> Option<Vec<String>> {
-        self.seats.get(&player).map(|(_, brain)| brain.plans(m))
-    }
-
-    /// What the brains want to keep, for a savegame.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut kept = self.kept.clone();
-        kept.memories.extend(self.seats.iter().map(|(&player, (computer, brain))| (player, (computer.clone(), brain.memory()))));
-        bincode::serialize(&(env!("CARGO_PKG_VERSION"), kept)).unwrap_or_default()
-    }
-
-    /// The crew of a savegame. A damaged one begins without memories, and so does that of another
-    /// version: what a computer player notes down may have changed. It looks at the map and goes on.
-    pub fn from_bytes(mut b: &[u8]) -> Crew {
-        let version = bincode::deserialize_from::<_, String>(&mut b).unwrap_or_default();
-        let kept = if version == env!("CARGO_PKG_VERSION") { bincode::deserialize(b).unwrap_or_default() } else { Kept::default() };
-        Crew { seats: BTreeMap::new(), kept }
-    }
-}
-
 /// Who gives an order of a brain: its player. Only the game itself can steer the computer player
 /// that is part of the rules; a brain may for its own seat.
 pub fn issuer(seat: u8, order: &Order) -> u8 {
@@ -587,7 +532,7 @@ pub fn issuer(seat: u8, order: &Order) -> u8 {
 }
 
 /// Plays nothing: nobody here can play the tribe.
-struct Asleep;
+pub(crate) struct Asleep;
 
 impl Brain for Asleep {
     fn think(&mut self, _m: &Match) -> Vec<Order> {
@@ -617,6 +562,11 @@ impl S4Own {
 impl Ai for S4Own {
     fn about(&self) -> &About {
         &self.0
+    }
+
+    /// (the rules know it: [`Match::set_tempers`])
+    fn has_tempers(&self) -> bool {
+        true
     }
 
     /// Never called: the rules run it.

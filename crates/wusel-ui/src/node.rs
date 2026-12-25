@@ -154,10 +154,29 @@ pub enum Sign {
     /// To a later moment.
     After,
     Eye,
+    /// How strong somebody is: one, two or three marks, in colours of their own.
+    Easy,
+    Fair,
+    Hard,
+}
+
+impl Sign {
+    /// The colour of a sign that is not painted like the letters around it.
+    pub fn color(self) -> Option<[u8; 3]> {
+        match self {
+            Sign::Easy => Some([246, 206, 52]),
+            Sign::Fair => Some([240, 138, 32]),
+            Sign::Hard => Some([214, 44, 36]),
+            _ => None,
+        }
+    }
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 50] = [
+pub const SIGNS: [(Sign, &str); 53] = [
+    (Sign::Easy, "easy"),
+    (Sign::Fair, "fair"),
+    (Sign::Hard, "hard"),
     (Sign::Wait, "wait"),
     (Sign::Moon, "moon"),
     (Sign::Left, "left"),
@@ -490,6 +509,9 @@ pub struct Node {
     pub seat: Option<usize>,
     /// In a row that has not enough room this is left out.
     pub spare: bool,
+    /// Of a row that turns: it does only where the least of what is inside has no room beside each
+    /// other. Long texts have several lines before.
+    pub late: bool,
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
@@ -589,6 +611,7 @@ impl Node {
             first: false,
             seat: None,
             spare: false,
+            late: false,
             whole: false,
             brief: false,
             tight: false,
@@ -795,6 +818,12 @@ impl Node {
     #[inline]
     pub fn spare(mut self) -> Node {
         self.spare = true;
+        self
+    }
+
+    #[inline]
+    pub fn late(mut self) -> Node {
+        self.late = true;
         self
     }
 

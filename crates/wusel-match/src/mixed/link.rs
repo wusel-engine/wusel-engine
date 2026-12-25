@@ -28,6 +28,7 @@ use wusel_s2::guests::Nature;
 use wusel_s2::notes::Note;
 use wusel_s2::object::{Blocking, Kind};
 use wusel_s2::settings::Control;
+use wusel_threads::pieces::Pieces;
 
 /// The whole map is looked through once in so many ticks (0.8 seconds).
 const SCAN: u16 = 16;
@@ -104,9 +105,9 @@ pub struct Link {
     pub pairs: Vec<Pair>,
     /// Trees and blocks of stone on each node as both games had them last: 0 nothing,
     /// 1 a tree, 2 and more: so many blocks and one.
-    nature: Vec<u8>,
+    nature: Pieces<u8>,
     /// Nodes on which a building of Settlers II blocks the cells.
-    blocked: Vec<bool>,
+    blocked: Pieces<bool>,
     /// The land has been compared up to this state of Settlers IV. Not saved: comparing
     /// twice changes nothing.
     #[serde(skip)]
@@ -116,12 +117,12 @@ pub struct Link {
 impl Link {
     pub fn new(grid: &Grid) -> Self {
         let nodes = grid.size().count();
-        Self { pairs: Vec::new(), nature: vec![0; nodes], blocked: vec![false; nodes], land: None }
+        Self { pairs: Vec::new(), nature: Pieces::of(0, nodes), blocked: Pieces::of(false, nodes), land: None }
     }
 
     /// In a match without Settlers II.
     pub fn none() -> Self {
-        Self { pairs: Vec::new(), nature: Vec::new(), blocked: Vec::new(), land: None }
+        Self { pairs: Vec::new(), nature: Pieces::default(), blocked: Pieces::default(), land: None }
     }
 
     /// Before the match begins: all trees and stones of the map.
@@ -376,7 +377,7 @@ impl Link {
                 continue;
             }
             let i = size.index(p);
-            self.nature[i] = Self::nature_of(grid, s2, s4, p, self.nature[i]);
+            self.nature.set(i, Self::nature_of(grid, s2, s4, p, self.nature[i]));
         }
     }
 

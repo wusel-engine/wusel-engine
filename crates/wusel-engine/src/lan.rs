@@ -159,7 +159,7 @@ impl Online for Lan {
         let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: saved.game.games()[0], max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
         let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, Some(&id));
-        host.crew = saved.crew;
+        host.game.set_crew(saved.crew);
         if saved.desk.again {
             host.set_options(crate::options::session_rules_again(&host.game));
         }

@@ -5,6 +5,7 @@
 use crate::grid::Pos;
 use crate::walk::Walker;
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 pub type Id = u32;
 
@@ -324,7 +325,7 @@ impl Pile {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "Stored")]
 pub struct Entities {
-    slots: Vec<Option<Entity>>,
+    slots: Pieces<Option<Entity>, 16>,
     lowest_free: usize,
     next_uid: u32,
     /// One past the highest slot ever used (bounds iteration).
@@ -339,7 +340,7 @@ pub struct Entities {
 #[derive(Deserialize)]
 #[serde(rename = "Entities")]
 struct Stored {
-    slots: Vec<Option<Entity>>,
+    slots: Pieces<Option<Entity>, 16>,
     lowest_free: usize,
     next_uid: u32,
     high: usize,
@@ -359,7 +360,7 @@ impl From<Stored> for Entities {
 impl Default for Entities {
     fn default() -> Self {
         Self {
-            slots: vec![None; USUAL],
+            slots: Pieces::of(None, USUAL),
             lowest_free: 7,
             next_uid: 1,
             high: 7,
@@ -404,15 +405,15 @@ impl Entities {
     /// What `owner` has, in id order (as [`Entities::iter`] would find it).
     pub fn of(&self, owner: u8) -> impl Iterator<Item = &Entity> {
         let noted = self.owned.get(usize::from(owner)).map_or(&[][..], |l| l);
-        let nobody = if owner == 0 { &self.slots[..self.high] } else { &[] };
-        noted.iter().filter_map(|&id| self.get(id)).chain(nobody.iter().flatten().filter(|e| e.owner == 0))
+        let nobody = self.slots.iter().take(if owner == 0 { self.high } else { 0 });
+        noted.iter().filter_map(|&id| self.get(id)).chain(nobody.flatten().filter(|e| e.owner == 0))
     }
 
     pub fn create(&mut self, owner: u8, tribe: u8, pos: Pos, kind: Kind) -> Option<Id> {
         let free = (self.lowest_free..self.slots.len()).find(|&i| self.slots[i].is_none());
         let id = free.unwrap_or(self.slots.len());
         if id == self.slots.len() {
-            self.slots.resize_with(id + USUAL / 4, || None);
+            (0..USUAL / 4).for_each(|_| self.slots.push(None));
         }
         self.lowest_free = id + 1;
         self.high = self.high.max(id + 1);
@@ -450,7 +451,7 @@ impl Entities {
 
     /// All entities in id order.
     pub fn iter(&self) -> impl Iterator<Item = &Entity> {
-        self.slots[..self.high].iter().flatten()
+        self.slots.iter().take(self.high).flatten()
     }
 
     pub fn settler(&self, id: Id) -> Option<&Settler> {

@@ -5,8 +5,10 @@
 
 use super::Table;
 use crate::seat::Around;
+use wusel_players::fingers::Button;
 use wusel_players::marks::Mark;
 use wusel_s2::State;
+use wusel_ui_s2::fingers;
 use wusel_view_s2::scene::Edges;
 use wusel_view_s2::view;
 
@@ -57,6 +59,28 @@ impl Table {
     }
     /// Somebody plays here with their fingers.
     pub fn touched(&self, seat: usize) -> bool {
-        self.places.get(seat).is_some_and(|p| p.touch)
+        self.places.get(seat).is_some_and(|p| p.touch && !p.waiting)
+    }
+
+    /// So wide are the buttons for fingers at least that fit the interface of a seat, in pixels of
+    /// the window.
+    pub fn least_finger(&self, seat: usize) -> f32 {
+        self.places.get(seat).map_or(0, |p| fingers::LEAST as u32 * p.ui.scale()) as f32
+    }
+
+    /// So many pixels of the window at the left and right, and at the top of a seat's view, are under
+    /// its frame.
+    pub fn margin(&self, seat: usize) -> [u32; 2] {
+        self.places.get(seat).map_or([0; 2], |p| {
+            let (side, top) = p.ui.margin();
+            [side, top].map(|v| v as u32 * p.ui.scale())
+        })
+    }
+
+    /// The buttons for the fingers of a seat, with their places in the window.
+    pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        let Some(place) = self.places.get_mut(seat) else { return };
+        let (at, k) = ([place.area.x, place.area.y], place.ui.scale());
+        place.ui.fingers = all.into_iter().map(|b| b.within(at, k)).collect();
     }
 }

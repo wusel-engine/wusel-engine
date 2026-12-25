@@ -91,7 +91,7 @@ pub fn land_for_s3(mixed: &Mixed, fog: Option<&Fog>) -> Among3 {
         _ => UNEXPLORED,
     };
     Among3 {
-        heights: mixed.s4.world.height.clone(),
+        heights: mixed.s4.world.height.to_vec(),
         step: landscape::HEIGHT_PX / THIRD.pixel,
         rows: Rows(landscape::TILE_H / THIRD.pixel),
         seen: fog.map(|f| f.shown.iter().map(sees).collect()),

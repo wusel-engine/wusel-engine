@@ -10,6 +10,7 @@ pub(crate) use s2::{guise, styles};
 pub(crate) use wl::kept;
 
 use crate::among::Backdrop;
+use crate::fingers::{Button, Finger, Fingers, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
@@ -17,7 +18,7 @@ use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
 use crate::session::{Hearers, Session};
-use crate::signals::{self, Button, Eye, Finger, Paint, Signals};
+use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -218,6 +219,19 @@ pub trait Table {
     fn covered(&self, _seat: usize) -> u32 {
         0
     }
+    /// So many pixels at the left and right, and at the top of a seat's view, are under a frame.
+    fn margin(&self, _seat: usize) -> [u32; 2] {
+        [0; 2]
+    }
+    /// A window or something else of the interface is at a point of a seat's view.
+    fn is_covered(&self, m: &Match, seat: usize, x: f32, y: f32) -> bool {
+        self.node_at(m, seat, x, y).is_none()
+    }
+    /// So wide are the buttons for fingers at least that fit a seat's interface.
+    fn least_finger(&self, seat: usize) -> f32;
+    /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
+    /// window: the interface draws them as its own.
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
     /// On the small maps of a seat.
     fn mark(&mut self, _seat: usize, _marks: Vec<Mark>) {}
     /// A line for a seat that leads there.
@@ -361,8 +375,8 @@ pub struct Play {
     signals: Signals,
     /// Made when somebody gives the first one.
     signs: Option<Paint>,
-    /// For the fingers of every seat.
-    buttons: Vec<Button>,
+    /// The buttons for them of every seat.
+    fingers: Vec<Fingers>,
     /// There are some on the small maps.
     marked: bool,
 }
@@ -442,7 +456,7 @@ impl Play {
             format,
             signals: Signals::default(),
             signs: None,
-            buttons: Vec::new(),
+            fingers: Vec::new(),
             marked: false,
         })
     }
@@ -593,12 +607,12 @@ impl Play {
         if !self.is_kept() {
             return;
         }
-        let (m, crew) = (self.session.running().clone(), self.session.crew_memory());
+        let kept = self.session.kept();
         let desk = self.desk();
         let ground = self.texture_set;
-        let path = savegame::path_of("autosave", &m);
+        let path = savegame::path_of("autosave", &kept.game);
         let write = move || {
-            let done = savegame::save_with(&path, &m, &crew, ground, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ground, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() {
                 crate::platform::get().saved(&path);
@@ -635,33 +649,49 @@ impl Play {
         self.table.window_event(event);
     }
 
-    /// The signals' button takes some of what fingers do; the rest is for the table.
+    /// The buttons over the land take some of what fingers do; the rest is for the table.
     fn finger(&mut self, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
         const SLOP: f32 = 14.0;
-        self.buttons.resize_with(self.seats.len(), Default::default);
-        let views = self.table.views();
+        self.lay_fingers();
         let (x, y) = (t.location.x as f32, t.location.y as f32);
-        let within = |[left, top, w, h]: [f32; 4]| x >= left && x < left + w && y >= top && y < top + h;
-        for (i, view) in views.iter().take(self.seats.len()).enumerate() {
-            let area = view.area.map(|v| v as f32);
-            if !self.has_button(i) || t.phase == winit::event::TouchPhase::Started && !within(area) {
+        let begins = t.phase == winit::event::TouchPhase::Started;
+        for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
+            let [left, top, w, h] = view.area.map(|v| v as f32);
+            let within = x >= left && x < left + w && y >= top && y < top + h;
+            // (windows lie over the buttons)
+            if begins && (!within || self.table.is_covered(self.session.running(), i, x, y)) {
                 continue;
             }
-            let open = self.open_land(i, area);
-            match self.buttons[i].finger(t, open, SLOP * signals::scale(area[3])) {
+            match self.fingers[i].finger(t, SLOP * signals::scale(h)) {
                 Finger::Taken => return Vec::new(),
                 Finger::Pass(all) if all.len() > 1 => return all,
                 Finger::Pass(_) => {}
+                // (these games have nothing but signals)
+                Finger::Press(_) => return Vec::new(),
                 Finger::Show(signal, [x, y], all) => {
-                    let at = self.node_at(i, x, y);
-                    let Some(at) = at else { return all };
-                    self.buttons[i].disarm();
+                    let Some(at) = self.node_at(i, x, y) else { return all };
+                    self.fingers[i].disarm();
                     self.point(i, signal, at.into());
                     return Vec::new();
                 }
             }
         }
         vec![*t]
+    }
+
+    /// Which buttons everybody's fingers have now, and where.
+    fn lay_fingers(&mut self) {
+        self.fingers.resize_with(self.seats.len(), Default::default);
+        let density = crate::home::folders::density();
+        for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
+            let there = There { signals: self.has_button(i), ..There::default() };
+            let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
+            let [side, top] = self.table.margin(i).map(|v| v as f32);
+            let land = [x + side, y + top, w - 2.0 * side, h - top];
+            let least = self.table.least_finger(i);
+            let all = self.fingers[i].lay(there, land, density, least).to_vec();
+            self.table.set_fingers(i, all);
+        }
     }
 
     pub fn views(&self) -> Vec<WorldView> {
@@ -689,8 +719,7 @@ impl Play {
         }
         let Some(player) = self.seats.get(seat).and_then(|s| s.player) else { return false };
         let m = self.session.running();
-        true
-            && names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
+        names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
     }
 
     /// The part of a seat's view that no panel covers.
@@ -885,6 +914,7 @@ impl Play {
             self.listened = Some(tick);
             self.table.thoughts(&self.session.thoughts());
         }
+        self.lay_fingers();
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
@@ -1123,11 +1153,9 @@ impl Play {
     }
 
     fn draw_signals(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32)) {
-        let with_button = (0..self.seats.len()).any(|i| self.has_button(i));
-        if self.signals.is_empty() && !with_button {
+        if self.signals.is_empty() {
             return;
         }
-        self.buttons.resize_with(self.seats.len(), Default::default);
         let m = self.session.running();
         let eye = |(i, (view, seat)): (usize, (WorldView, &Seat))| {
             let area = view.area.map(|v| v as f32);
@@ -1135,11 +1163,11 @@ impl Play {
                 let at = seat.player.map_or(s.shown.at, |p| m.place_for(p, s.shown.at));
                 Some(signals::in_window(&view.camera, area, self.table.spot(i, at.into())?))
             };
-            Eye { viewer: seat.player, open: self.open_land(i, area), button: self.has_button(i), height: area[3], spots: self.signals.of(m, seat.player).map(spot).collect() }
+            Eye { viewer: seat.player, open: self.open_land(i, area), height: area[3], spots: self.signals.of(m, seat.player).map(spot).collect() }
         };
         let eyes: Vec<Eye> = self.table.views().into_iter().zip(&self.seats).enumerate().map(eye).collect();
         let paint = self.signs.get_or_insert_with(|| Paint::new(gpu, self.format));
-        paint.draw(gpu, target, size, &self.signals, &self.buttons, m, &eyes);
+        paint.draw(gpu, target, size, &self.signals, m, &eyes);
     }
 
     /// The next picture has everything the options say, however long it takes.
