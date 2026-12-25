@@ -333,8 +333,8 @@ fn geologist_at_work(mut g: Game, apart: i32) {
     assert!(placed >= 4, "{placed} signs");
     // a sign shows what lies under itself, and there is as much room between two of them as agreed
     let sign = |c: Pos| g.world.inside(c) && wusel_game::specialists::is_sign(g.world.deco[g.world.idx(c)]);
-    // the first one above himself or, by the option, where he was sent to
-    assert!(sign(if g.tweaks.sign_room == 0 { m.offset(0, -1) } else { m }), "the first sign");
+    // (by the option the first one is where he was sent to)
+    assert!(g.tweaks.sign_room == 0 || sign(m), "the first sign");
     let all: Vec<Pos> = cells_near(m, 40).filter(|&s| sign(s)).collect();
     for &s in &all {
         assert_eq!(
@@ -344,6 +344,36 @@ fn geologist_at_work(mut g: Game, apart: i32) {
     }
     let nearest = all.iter().flat_map(|a| all.iter().filter(move |b| *b != a).map(|b| a.dist(*b))).min();
     assert_eq!(nearest, Some(apart));
+}
+
+/// On bare rock his signs stand where the original's geologist puts them (seen there, a man sent
+/// to the middle of a rock).
+#[test]
+fn geologist_goes_on_as_in_the_original() {
+    let Some(mut g) = game(VIKING) else { return };
+    let start = g.players[0].start;
+    let sector = g.tiling().sector(&g.world, start);
+    let clear = |c: Pos| {
+        let w = &g.world;
+        w.inside(c) && w.flags[w.idx(c)] == 0 && w.deco[w.idx(c)] == 0 && w.pile[w.idx(c)] == 0 && w.map_obj[w.idx(c)] == 0 && g.tiling().sector(w, c) == sector
+    };
+    let Some(m) = cells_near(start, 60).find(|&c| cells_near(c, 8).all(clear)) else {
+        panic!("no meadow for the rock")
+    };
+    for c in cells_near(m, 8) {
+        let i = g.world.idx(c);
+        g.world.ground[i] = 32;
+    }
+    let geo = spawn(&mut g, 1, wusel_game::specialists::GEOLOGIST, m.offset(-6, 0));
+    g.step(&[(1, Command::MoveSpecialists { player: 1, ids: vec![geo], to: m })]);
+    let mut seen = Vec::new();
+    run_until(&mut g, 3000, |g| {
+        let new = |c: &Pos| wusel_game::specialists::is_sign(g.world.deco[g.world.idx(*c)]) && !seen.contains(&(c.x - m.x, c.y - m.y));
+        let new: Vec<_> = cells_near(m, 8).filter(new).map(|c| (c.x - m.x, c.y - m.y)).collect();
+        seen.extend(new);
+        seen.len() >= 8
+    });
+    assert_eq!(seen, [(1, -1), (0, 0), (-2, -1), (-1, 1), (1, 2), (3, 2), (5, 3), (4, 4)]);
 }
 
 #[test]

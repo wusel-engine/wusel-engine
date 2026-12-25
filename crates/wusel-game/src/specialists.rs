@@ -452,8 +452,8 @@ impl Game {
         }
     }
 
-    /// Geologist, pioneer and gardener choose their next cell: the one they were sent to first, if
-    /// they can work there, later the nearest both to it and to themselves. They look outwards
+    /// Pioneer and gardener choose their next cell: the one they were sent to first, if they can
+    /// work there, later (and a geologist always) the nearest both to it and to themselves. They look outwards
     /// around where they stand, a block of the spiral per tick, until they find something or have
     /// seen `radius`; then the order is done.
     fn next_cell(&mut self, id: Id, stype: u16, sp: &Spec, radius: i32) {
@@ -471,7 +471,10 @@ impl Game {
             PIONEER => g.pioneer_cell_ok(id, c),
             _ => g.gardener_cell_ok(id, c),
         };
-        let mut found = (sp.done == 0 && sp.from == 0 && ok(self, sp.order)).then_some(sp.order);
+        // (a geologist finds no room where somebody stands, himself included; by the option for the
+        // room between signs his first one stands just where he is sent to)
+        let here = stype != GEOLOGIST || self.tweaks.sign_room != 0;
+        let mut found = (here && sp.done == 0 && sp.from == 0 && ok(self, sp.order)).then_some(sp.order);
         let far = Spiral::get().up_to(radius.clamp(1, crate::grid::SPIRAL_MAX_RING) as usize);
         let from = sp.from as usize;
         if found.is_none() {
@@ -620,7 +623,7 @@ impl Game {
             let i = w.idx(p);
             w.ground[i] >> 4 == 2
                 && w.flags[i] & TAKEN == 0
-                && (w.map_obj[i] == 0 || w.map_obj[i] == id)
+                && (w.map_obj[i] == 0 || w.map_obj[i] == id && self.tweaks.sign_room != 0)
                 && w.pile[i] == 0
                 // (close together he stands between the signs that are there)
                 && (close && p == c && is_sign(w.deco[i]) || w.deco[i] == 0 && w.flags[i] & flag::DECO == 0)

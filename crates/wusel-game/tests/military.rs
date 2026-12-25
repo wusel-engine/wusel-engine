@@ -398,7 +398,8 @@ fn barracks_produce_soldiers() {
                 .iter()
                 .all(|&u| g.unit(u).is_some_and(|x| x.recruit.is_none()))
     });
-    let types: Vec<u16> = units_of(&g, player)
+    let all = units_of(&g, player);
+    let types: Vec<u16> = all
         .iter()
         .filter_map(|&u| g.entities.settler(u).map(|s| s.stype))
         .collect();
@@ -411,6 +412,11 @@ fn barracks_produce_soldiers() {
     assert!(types.contains(&33));
     assert!(types.contains(&44));
     assert_eq!(g.mil.players[0].recruit, [0; 10]);
+    // they gather at the flag, not around the middle of the house
+    let flag = g.building_info(g.players[0].tribe, bt::BARRACKS).unwrap().flag;
+    let flag = at.offset(flag.0, flag.1);
+    let going: Vec<i32> = all.iter().filter_map(|&u| g.unit(u)?.dest).map(|d| d.dist(flag)).collect();
+    assert!(!going.is_empty() && going.iter().all(|d| *d <= 4), "{going:?} cells from the flag");
     // goods were consumed: 2 swords + 1 bow + 1 sword for the leader, 1 + 3 gold
     let left = |g: &Game, good: u8| -> u8 {
         g.entities

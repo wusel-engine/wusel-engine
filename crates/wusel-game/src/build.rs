@@ -80,10 +80,12 @@ impl Game {
 
     /// Where the middle of a new building's working area is, seen from the building.
     pub fn first_work_center(&self, player: u8, btype: u16) -> Option<(i32, i32)> {
-        let (x, y) = self.building_info(self.tribe_of(player), btype)?.working_pos;
-        // (the farms people play with have their mushrooms all around them)
+        let info = self.building_info(self.tribe_of(player), btype)?;
+        // (the farms people play with have their mushrooms all around them; new soldiers gather at
+        // the flag of their barracks, which have no other place for it)
         let around = btype == crate::dark::set::FARM && self.dark_playable(player);
-        Some(if around { (0, 0) } else { (x as i32, y as i32) })
+        let own = (info.working_pos.0.into(), info.working_pos.1.into());
+        Some(if around { (0, 0) } else if btype == crate::military::bt::BARRACKS { info.flag } else { own })
     }
 
     /// The house that stands on `p` with any part of it.
