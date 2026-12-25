@@ -30,9 +30,19 @@ impl Sharpen {
         self.pass.is_some()
     }
 
-    /// These parts (x, y, width, height) of the land, sharper, into `frame`.
-    pub fn put(&self, gpu: &Gpu, frame: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>, parts: impl IntoIterator<Item = [u32; 4]>) {
+    /// These parts (x, y, width, height) of the land, sharper, into `frame`. `dot`: how large one
+    /// dot of the pictures is on the screen, in pixels. Neighbours of an enlarged picture are that
+    /// far apart; pixels next to each other would be nearly the same.
+    pub fn put(
+        &self,
+        gpu: &Gpu,
+        frame: &wgpu::TextureView,
+        load: wgpu::LoadOp<wgpu::Color>,
+        parts: impl IntoIterator<Item = [u32; 4]>,
+        dot: f32,
+    ) {
         let Some((_, sharper)) = &self.pass else { return };
+        sharper.reach(gpu, dot.max(1.0));
         let (w, h) = (frame.texture().width(), frame.texture().height());
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
@@ -63,15 +73,16 @@ impl Sharpen {
 mod tests {
     use super::*;
 
-    /// A soft edge between grey and white, as bytes of an sRGB picture.
-    fn drawn(percent: i32) -> Option<Vec<u8>> {
+    /// A soft edge between grey and white, each shade `dot` pixels wide, as bytes of an sRGB
+    /// picture: the first pixel of each shade.
+    fn drawn(percent: i32, dot: u32) -> Option<Vec<u8>> {
         let gpu = Gpu::new(None, Gpu::instance(None)).ok()?;
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         std::fs::create_dir_all(&dir).ok()?;
-        let path = dir.join(format!("sharpen-{percent}.png"));
+        let path = dir.join(format!("sharpen-{percent}-{dot}.png"));
         let shades = [60u8, 60, 60, 60, 100, 180, 220, 220, 220, 220];
-        crate::shot::render_to_png(&gpu, format, (10, 4), &path, |frame, w, h| {
+        crate::shot::render_to_png(&gpu, format, (10 * dot, 4), &path, |frame, w, h| {
             let mut sharpen = Sharpen::default();
             let land = sharpen.land(&gpu, frame, percent);
             let pass = |enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, load, draw: &dyn Fn(&mut wgpu::RenderPass)| {
@@ -90,36 +101,41 @@ mod tests {
             for (x, &shade) in shades.iter().enumerate() {
                 let light = ((f64::from(shade) / 255.0 + 0.055) / 1.055).powf(2.4);
                 let mut paint = Upscale::new(&gpu, format);
-                let dot = paint.target(&gpu, (1, 1));
+                let one = paint.target(&gpu, (1, 1));
                 let mut enc = gpu.device.create_command_encoder(&Default::default());
-                pass(&mut enc, &dot, wgpu::LoadOp::Clear(wgpu::Color { r: light, g: light, b: light, a: 1.0 }), &|_| {});
+                pass(&mut enc, &one, wgpu::LoadOp::Clear(wgpu::Color { r: light, g: light, b: light, a: 1.0 }), &|_| {});
                 pass(&mut enc, &land, wgpu::LoadOp::Load, &|pass| {
-                    pass.set_viewport(x as f32, 0.0, 1.0, h as f32, 0.0, 1.0);
+                    pass.set_viewport(x as f32 * dot as f32, 0.0, dot as f32, h as f32, 0.0, 1.0);
                     paint.draw(pass);
                 });
                 gpu.queue.submit([enc.finish()]);
             }
-            sharpen.put(&gpu, frame, wgpu::LoadOp::Clear(wgpu::Color::BLACK), [[0, 0, w, h]]);
+            sharpen.put(&gpu, frame, wgpu::LoadOp::Clear(wgpu::Color::BLACK), [[0, 0, w, h]], dot as f32);
         })
         .unwrap();
         let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).ok()?)).read_info().ok()?;
         let mut all = vec![0; reader.output_buffer_size()];
         reader.next_frame(&mut all).ok()?;
-        Some(all[..40].chunks(4).map(|p| p[0]).collect())
+        Some(all[..40 * dot as usize].chunks(4 * dot as usize).map(|p| p[0]).collect())
     }
 
     #[test]
     fn edges_get_steeper_without_a_rim() {
-        let (Some(light), Some(strong)) = (drawn(40), drawn(90)) else {
+        let (Some(light), Some(strong)) = (drawn(40, 1), drawn(150, 1)) else {
             eprintln!("no graphics adapter: skipped");
             return;
         };
         // even places stay as they are, the step in the middle grows, and nothing leaves its range by much
         for row in [&light, &strong] {
             assert!(row[0].abs_diff(60) <= 1 && row[9].abs_diff(220) <= 1, "{row:?}");
-            assert!(row.iter().all(|&v| (35..=240).contains(&v)), "{row:?}");
+            assert!(row.iter().all(|&v| (30..=250).contains(&v)), "{row:?}");
         }
         let step = |row: &[u8]| i32::from(row[5]) - i32::from(row[4]);
         assert!(step(&light) > 84 && step(&strong) > step(&light), "{light:?} {strong:?}");
+        // enlarged, each dot changes as much
+        for (percent, row) in [(40, &light), (150, &strong)] {
+            let large = drawn(percent, 5).unwrap();
+            assert!(large.iter().zip(row).all(|(a, b)| a.abs_diff(*b) <= 1), "{large:?} {row:?}");
+        }
     }
 }
