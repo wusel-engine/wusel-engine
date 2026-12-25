@@ -357,7 +357,7 @@ impl Home {
     /// For the settings over a match ([`Home::over_match`]): whoever waits for them does
     /// not wait for campaigns and savegames, too.
     /// In the menu of the original games they are those of this one.
-    pub fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
+    pub(super) fn prepare_settings(size: (u32, u32), under: Under) -> Prepared {
         Self::prepare_with(size, under, Self::settings)
     }
 
