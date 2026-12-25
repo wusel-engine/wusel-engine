@@ -289,7 +289,7 @@ impl Menu {
             return self.forget_map();
         }
         let path = r.plan.as_ref().and_then(|p| p.path.as_ref());
-        let here = r.plan.as_ref().is_some_and(|p| self.key_of(p).is_some()) || path.is_some_and(|p| self.world.maps.iter().any(|m| m.path() == Some(p)));
+        let here = r.plan.as_ref().is_some_and(|p| self.key_of_plan(p).is_some()) || path.is_some_and(|p| self.world.maps.iter().any(|m| m.path() == Some(p)));
         if !here && !self.world.maps_done {
             // the list is still being read
             let name = r.plan.as_ref().and_then(|p| p.setup.as_ref()).map_or(String::new(), |s| s.map.name.clone());
@@ -331,13 +331,13 @@ impl Menu {
     }
 
     /// The random map of an original on which it is: everything about it is in its name.
-    fn key_of(&self, p: &Plan) -> Option<MapKey> {
+    fn key_of_plan(&self, p: &Plan) -> Option<MapKey> {
         MapKey::from_path(Path::new(&p.file)).filter(|k| self.key_games().contains(&key::game_of(k)))
     }
 
     /// Where the map of a match is that was arranged another time, or somewhere else.
     pub(crate) fn map_of(&self, p: &Plan) -> Where {
-        if let Some(key) = self.key_of(p) {
+        if let Some(key) = self.key_of_plan(p) {
             return Where::At(key.path());
         }
         let maps = || self.world.maps.iter().filter(|m| m.game == p.game() && m.needs.is_none());
