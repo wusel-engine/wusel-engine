@@ -330,6 +330,7 @@
  "No more limits from the memory of old computers: as many settlers as your land feeds in Settlers I and IV, and in Settlers IV every selected unit follows an order. The preset Vanilla keeps the numbers of the originals (option \"Settler limit\")": "不再受旧电脑内存的限制：在 The Settlers I 和 IV 中，你的土地能养活多少定居者就有多少；在 The Settlers IV 中，所有选中的单位都会执行命令。预设 Vanilla 保留原作的数值（选项“定居者上限”）",
  "New maps can be far larger: up to 4096 × 4096 points (Settlers II and Widelands: 2048 × 2048) in the map editor and the map generator, which tell how much memory a match on them takes": "新地图可以大得多：在地图编辑器和地图生成器中最大可达 4096 × 4096 个点（The Settlers II 和 Widelands：2048 × 2048），并会显示在其上进行一局所需的内存",
  "The map editor no longer freezes on maps with more than a million points": "地图编辑器在超过一百万个点的地图上不再卡死",
+ "New icon and banner: a house on a gear wheel, and a building site.": "全新的图标和横幅：齿轮上的小屋，以及一处热闹的工地。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
