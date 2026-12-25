@@ -62,6 +62,15 @@ const ASK_CRUSH: Kind = Kind::Choice(&[
     ("never", "opt-ask-never"),
 ]);
 
+/// With how many goods a new match begins until somebody chooses. The first: as its map says, which
+/// is what the original does.
+const USUAL_GOODS: Kind = Kind::Choice(&[
+    ("map", "opt-usual-goods-map"),
+    ("few", "opt-usual-goods-few"),
+    ("medium", "opt-usual-goods-medium"),
+    ("many", "opt-usual-goods-many"),
+]);
+
 /// Whose pictures are drawn. A game that has none of these shows its own.
 const LOOK: Kind =
     Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
@@ -439,6 +448,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only what a new match proposes: the match has it in `peace_time`)
     local("random_peace", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
+    // (and so does this: the match has them in its setup)
+    local("usual_goods", C::Gameplay, &[S4], USUAL_GOODS, [0, 3, 3]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),

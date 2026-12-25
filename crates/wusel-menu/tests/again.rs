@@ -404,6 +404,71 @@ fn peace_on_a_random_map() {
     assert_eq!((d.menu.page(), peace(&d)), ("free", 0));
 }
 
+/// A new match of Settlers IV begins with as many goods as the preset says, until somebody chooses.
+#[test]
+fn goods_at_the_start() {
+    let with_option = |mut w: World| {
+        let like = w.options.iter().find(|o| o.key == "start_secret").unwrap().clone();
+        let words = ["map", "few", "medium", "many"].map(|n| Named::is(n, n)).to_vec();
+        w.options.push(Opt { key: "usual_goods".into(), kind: OptKind::Choice(words), presets: Some([0, 3, 3]), games: vec![GameId::S4], rule: false, lobby: false, ..like });
+        w
+    };
+    let on_a_map = |d: &mut Desk, game: GameId| {
+        let mut maps = d.menu.world.maps.iter().filter(|m| m.game == game && m.players >= 2 && m.needs.is_none() && !m.coop);
+        let path = maps.next().and_then(|m| m.path()).unwrap().to_path_buf();
+        d.show("maps");
+        d.say(&format!("map:{}", path.display()), What::Press);
+        d.say("take", What::Press);
+        assert_eq!(d.menu.page(), "free");
+        setup(d).goods
+    };
+    let preset = |d: &mut Desk, id: &str| {
+        d.say("rules-preset", What::Press);
+        d.say(&format!("preset:{id}"), What::Press);
+        assert_eq!((d.menu.page(), &*d.menu.world.presets[d.menu.world.preset].id), ("free", id));
+    };
+    let again = |d: &Desk| {
+        let mut d = desk(with_option(later(d)));
+        d.show("free");
+        d
+    };
+    let mut d = desk(World { preset: 0, ..with_option(fresh()) });
+    let of_map = on_a_map(&mut d, GameId::S4);
+    assert_ne!(of_map, 3, "Vanilla: what the map says");
+    let of_other = on_a_map(&mut d, GameId::S3);
+    for (id, wanted) in [("vanilla-plus", 3), ("recommended", 3), ("vanilla", of_map)] {
+        // (whoever has not chosen gets what the other preset says)
+        on_a_map(&mut d, GameId::S4);
+        preset(&mut d, id);
+        assert_eq!(setup(&d).goods, wanted, "{id}");
+        d = again(&d);
+        assert_eq!(setup(&d).goods, wanted, "{id} after a restart");
+        assert_eq!(on_a_map(&mut d, GameId::S3), of_other, "another game");
+    }
+    // somebody chooses: that stays, with another preset and after a restart
+    preset(&mut d, "recommended");
+    assert_eq!(on_a_map(&mut d, GameId::S4), 3);
+    for own in [0, 1] {
+        d.say("goods", What::Choose(own));
+        for id in ["vanilla-plus", "vanilla", "recommended"] {
+            preset(&mut d, id);
+            assert_eq!(setup(&d).goods, own as u8 + 1, "{id}");
+        }
+        d = again(&d);
+        assert_eq!(setup(&d).goods, own as u8 + 1);
+    }
+    // a match from before this was known: what is not the map's number was chosen
+    for (goods, wanted) in [(of_map, 3), (1, 1)] {
+        let mut w = with_option(later(&d));
+        let plan = w.memory.now.as_mut().unwrap();
+        plan.goods_chosen = None;
+        plan.setup.as_mut().unwrap().goods = goods;
+        let mut d = desk(w);
+        d.show("free");
+        assert_eq!(setup(&d).goods, wanted, "{goods}");
+    }
+}
+
 /// The random maps of the originals have no file and stand in no list.
 #[test]
 fn a_map_from_a_key() {

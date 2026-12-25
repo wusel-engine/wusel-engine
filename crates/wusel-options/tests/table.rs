@@ -136,6 +136,8 @@ fn shared_or_personal() {
         "menus_tidy",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
+        // the same with the goods at the start
+        "usual_goods",
         "menu_match",
         "menu_hour",
         "resizable_window",
