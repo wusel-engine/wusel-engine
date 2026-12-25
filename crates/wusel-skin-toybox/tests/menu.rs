@@ -6,6 +6,7 @@ use crate::real;
 use real::{Desk, LANGUAGES, Watched, fonts, scenes, sizes};
 use std::rc::Rc;
 use wusel_input::device::PadButton as B;
+use wusel_menu::sample;
 use wusel_ui::{node::id, screen::Screen, text::Fonts};
 
 thread_local! {
@@ -70,4 +71,32 @@ fn every_page_with_a_controller() {
 #[test]
 fn every_page_with_a_mouse() {
     everywhere(|language, screen, scene| if language == "de" { desk(language, screen, scene, false).wrong() } else { Vec::new() });
+}
+
+/// While somebody turns the settings of a new map all of it is seen.
+#[test]
+fn a_new_map_stays_in_sight() {
+    let mut wrong = Vec::new();
+    for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for language in ["en", "de"] {
+            let (skin, fonts) = KEPT.with(|k| k.clone());
+            let mut d = Desk::new(skin, fonts, language, Screen::new(w, h), sample::maps_world());
+            for page in sample::MAP_PAGES {
+                sample::open_maps(&mut d.menu, &mut d.ui, page);
+                d.wait(0.5);
+                // what the client would draw
+                for pic in d.ui.take_wanted() {
+                    if d.menu.picture(pic).is_some() {
+                        d.ui.picture(pic, 640.0, 400.0);
+                    }
+                }
+                d.wait(0.5);
+                let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
+                if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.1) {
+                    wrong.push(format!("{page:?} {w} × {h} {language}: {seen:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

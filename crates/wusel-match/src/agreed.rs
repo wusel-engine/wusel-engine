@@ -66,6 +66,13 @@ impl Match {
         self.s2().is_none_or(|s| s.shows_statistics(viewer, other))
     }
 
+    /// Whoever has lost only looks on. The rules of the other games say so themselves; in Widelands
+    /// a script may end the match for somebody who still has houses. (Its story goes on.)
+    pub fn is_too_late(&self, player: u8, order: &Order) -> bool {
+        let Order::Wl(order) = order else { return false };
+        !matches!(order, WlOrder::Screen(_) | WlOrder::Read(_)) && self.plays(player) && self.defeated(player)
+    }
+
     /// With this order `player` gives up. `None`: they cannot, or no longer.
     pub fn giving_up(&self, player: u8) -> Option<Order> {
         if !self.plays(player) || self.computer(player).is_some() || self.defeated(player) || self.won(player) {

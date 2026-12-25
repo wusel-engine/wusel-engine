@@ -279,7 +279,8 @@ impl DebugView {
         }
         let title = look::title(session, looks.at).filter(|_| looks.may);
         let mut lines: Vec<String> = title.iter().chain(&self.lines).cloned().collect();
-        if let Some(about) = under.and_then(|u| about(m, &u)) {
+        // (in a match against others that would tell what the fog and disguises hide)
+        if let Some(about) = under.filter(|_| look::may(session)).and_then(|u| about(m, &u)) {
             lines.push(String::new());
             lines.extend(about);
         }

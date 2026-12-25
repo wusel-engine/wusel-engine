@@ -6,11 +6,13 @@
 //! somebody presses something ([`act`]).
 
 mod act;
+pub(crate) mod after;
 pub mod bench;
 pub(crate) mod chains;
 mod choosing;
 pub mod controls;
 mod drawn;
+mod first_day;
 pub mod folders;
 mod gather;
 mod generator;
@@ -89,6 +91,8 @@ pub enum Act {
     Pointer(f32, f32),
     /// This player has had enough of the match below.
     GiveUp(u8),
+    /// The match below has ended: away from it, or stay.
+    Ended { leave: bool },
     Quit,
 }
 
@@ -382,7 +386,8 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            short: short(folders::phone()),
+            short: few(wusel_options::SHORT, folders::phone()),
+            topics: few(wusel_options::TOPICS, folders::phone()),
             update: gather::update(),
             ..World::default()
         };
@@ -398,6 +403,7 @@ impl Home {
             World {
                 power: gather::power(),
                 first: !settings::first_launch_done(),
+                first_day: first_day::offered(),
                 campaigns: gather::campaigns(language),
                 progress: progress(),
                 numbers: gather::numbers(language),
@@ -552,6 +558,11 @@ impl Home {
                 self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
                 self.open("options");
             }
+            over::Goal::After => {
+                // (there is nothing on the first page then)
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_after_match(&mut self.ui);
+            }
             over::Goal::Chains { all, house, .. } => {
                 let tribe = all.tribes.first().copied();
                 self.menu.world.chains = *all;
@@ -566,7 +577,8 @@ impl Home {
 
     /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
-        self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
+        // (after a match only an answer ends it)
+        self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
 
     /// The first page, and nothing going on.
@@ -721,7 +733,7 @@ impl Home {
         }
         for pic in self.ui.take_wanted() {
             match self.menu.picture(pic) {
-                Some(Picture::Generated(_)) => self.generated_picture(pic),
+                Some(Picture::Generated(n)) => self.generated_picture(pic, n),
                 Some(Picture::Symmetry(game, choice)) => self.symmetry_picture(pic, &game, &choice),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
                 Some(Picture::Land(_)) => {
@@ -1194,12 +1206,12 @@ impl Home {
     }
 }
 
-/// The options of the first page that mean something on this machine: a phone has no edge to push the
-/// mouse against, and a desk nothing to press with a finger.
-fn short(phone: bool) -> Vec<(String, Vec<String>)> {
-    let here = |k: &&&str| if phone { !["fullscreen", "wasd_scroll", "edge_scroll"].contains(*k) } else { **k != "touch_buttons" };
+/// The options of the first page, or of the pages about one thing, that mean something on this machine:
+/// a phone has no letters to hold and no edge to push the mouse against.
+fn few(all: &[(&str, &[&str])], phone: bool) -> Vec<(String, Vec<String>)> {
+    let here = |k: &&&str| !phone || !["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"].contains(*k);
     let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
-    wusel_options::SHORT.iter().map(part).collect()
+    all.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.
