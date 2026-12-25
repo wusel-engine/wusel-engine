@@ -296,8 +296,8 @@ fn other_limits_rise_with_the_settlers() {
             g.step(&[(1, Command::SitePriority { id })]);
         }
         let first = sites.iter().filter(|&&id| g.entities.building(id).is_some_and(|b| b.priority)).count();
-        for _ in 0..1200 {
-            let p = g.free_cell_near(start.offset(0, 6)).unwrap();
+        let free: Vec<Pos> = near.iter().copied().filter(|&p| g.world.free(p)).take(1200).collect();
+        for &p in &free {
             g.spawn_settler(1, 1, p).unwrap();
         }
         g.step(&[(1, Command::SetMinCarriers { player: 1, count: 1100 })]);
