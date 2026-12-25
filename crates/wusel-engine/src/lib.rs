@@ -3065,6 +3065,26 @@ fn run_all() -> Result<()> {
                 shot::render_to_png(&gpu, format, args.size, &p, |view, w, h| {
                     scene.render(&gpu, view, w, h)
                 })?;
+                if let Some(list) = std::env::var("WUSEL_DEBUG_CLICKS_DRAWN").ok().filter(|_| k == 0) {
+                    // clicks after the first picture, on what has its place only when it is drawn;
+                    // "hX,Y": the pointer rests there
+                    for item in list.split(';') {
+                        let (rests, at) = item.strip_prefix('h').map_or((false, item), |at| (true, at));
+                        let Some((x, y)) = at.split_once(',') else { continue };
+                        let (x, y) = (x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                        if rests {
+                            scene.cursor = (x, y);
+                            scene.ui.mouse_move(x, y);
+                            scene.ui.label.at_once();
+                            continue;
+                        }
+                        let ev = scene.ui.click(x, y);
+                        debug_ui_event(&mut scene, ev);
+                        let ev = scene.ui.mouse_up(x, y);
+                        debug_ui_event(&mut scene, ev);
+                        scene.ui_frame();
+                    }
+                }
                 scene.advance(every * wusel_game::game::MS_PER_TICK as f32);
             }
             return Ok(());
