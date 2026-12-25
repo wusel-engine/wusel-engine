@@ -130,6 +130,9 @@ pub enum Out {
     Volumes(Volumes),
     Fullscreen,
     Screenshot,
+    /// Something for the makers of the program, from this player (counted from 1).
+    /// `area`: as above.
+    Report { player: Option<u8>, area: [u32; 4] },
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
     Leave,
@@ -611,6 +614,11 @@ impl Play {
             Ok(r) => self.replay = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
+    }
+
+    /// Where the match is being recorded.
+    pub(crate) fn recording(&self) -> Option<PathBuf> {
+        self.replay.as_ref().map(|r| r.path.clone())
     }
 
     /// Every few minutes, as the player has set it, when playing alone.

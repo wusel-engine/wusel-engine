@@ -550,7 +550,15 @@ distribution:
   nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
   number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
-  (empty: none).
+  (empty: none);
+- what people write themselves on the page "Report a problem or an idea" (`report/`: the words,
+  a picture, the match, the log, details of the device, each only if they want it) goes to
+  `Platform::send_report`, or to the feedback API of a Warpzone server at `WUSEL_REPORT_URL`
+  (`https://…/api/v1`, at build time). A build with neither writes a file and says where it is.
+  `sends_reports` tells the page which of the two it is. Reports wait in `reports/` beside the
+  savegames while there is no connection. Nothing in them may name anybody or say where they
+  live: a new part goes through `report::private` and into the test `what_is_left_out_is_nowhere`.
+  `wusel-engine --replay <folder with the files of a report>` shows its match as it was then.
 
 `warpzone/` is the one such platform in this repository (crate `wusel-warpzone`, program
 `wusel-engine-wz`, `warpzone/android/` its APK). It fills `Platform` with the rooms of

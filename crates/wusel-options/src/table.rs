@@ -225,6 +225,7 @@ pub const OPTIONS: &[Opt] = &[
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("explain_beside", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(

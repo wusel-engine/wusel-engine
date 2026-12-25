@@ -1013,6 +1013,10 @@ impl Table {
             Action::Quit => self.out.push(Out::Leave),
             Action::SwitchLook => self.out.push(Out::SwitchLook),
             Action::AllSettings => self.out.push(Out::Settings),
+            Action::Report => {
+                let area = [place.area.x, place.area.y, place.area.w, place.area.h];
+                self.out.push(Out::Report { player: me, area });
+            }
             Action::Chains(house) => {
                 let house = house.and_then(|id| state.buildings.get(orders::building_id(id)));
                 let area = [place.area.x, place.area.y, place.area.w, place.area.h];

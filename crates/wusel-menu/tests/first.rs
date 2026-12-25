@@ -8,7 +8,10 @@ use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
 use wusel_input::device::PadButton as B;
-use wusel_menu::{Menu, sample, words};
+use wusel_menu::{
+    Menu, sample, words,
+    world::{Installing, Settled},
+};
 use wusel_ui::{node::Id, page::Body, screen::Screen, ui::What};
 
 fn sit(look: &str, language: &str, screen: Screen, state: &str, root: bool) -> Desk {
@@ -150,4 +153,67 @@ fn from_the_options() {
         // the letters are as they were
         assert_eq!(d.ui.screen(), phone);
     }
+}
+
+/// The setup in every state. It wears the village itself, but the page is there in all looks.
+#[test]
+fn the_setup_in_every_look() {
+    type Is = (&'static str, bool, fn(&mut Installing));
+    let states: [Is; 8] = [
+        ("new", false, |_| {}),
+        ("more", true, |_| {}),
+        ("failed", false, |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
+        ("there", false, |s| s.installed = Some("0.5.900".into())),
+        ("there, more", true, |s| s.installed = Some("0.5.900".into())),
+        ("under way", false, |s| s.part = Some(0.55)),
+        ("done", false, |s| s.done = Some(Settled::There)),
+        ("gone", false, |s| s.done = Some(Settled::Gone)),
+    ];
+    let one = |(size, screen): (&'static str, Screen)| {
+        let mut out = Vec::new();
+        for (look, language) in LOOKS.iter().flat_map(|l| LANGUAGES.map(|s| (*l, s))) {
+            for (state, more, change) in states {
+                let mut world = sample::full();
+                change(world.installing.get_or_insert_default());
+                let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, world);
+                wear(&mut d, look, language);
+                d.plug_pad(1);
+                d.show("setup");
+                // (each of the ways has a text of its own)
+                for way in 0..if d.menu.shown().part("main").is_some() { 3 } else { 1 } {
+                    let ways: Vec<Id> = if let Some(Body::Items(l)) = d.menu.shown().part("main") { l.items.iter().map(|i| i.id).collect() } else { Vec::new() };
+                    if let Some(id) = ways.get(way) {
+                        d.say(&d.menu.name_of(*id).to_string(), What::Press);
+                    }
+                    if more {
+                        d.say("setup-more", What::Press);
+                    }
+                    d.wait(0.5);
+                    // (there is no setup on a phone, so nobody measures its letters)
+                    let mut wrong = d.ui.problems();
+                    // (a long folder goes on in the next line, wherever that is)
+                    wrong.retain(|p| !(p.starts_with("text does not fit") && p.contains("AppData")));
+                    wrong.extend(d.ui.rect(Id::from("all of it")).map(|r| format!("there is too much of it {r:?}")));
+                    out.extend(wrong.into_iter().map(|p| (look, p, format!("{size}, {state} {way}, {language}"))));
+                    if more {
+                        d.say("setup-more", What::Press);
+                        d.wait(0.2);
+                    }
+                }
+            }
+        }
+        out
+    };
+    let wrong: Vec<(&str, String, String)> = std::thread::scope(|s| {
+        let all: Vec<_> = screens().into_iter().map(|a| s.spawn(move || one(a))).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    // (the same mistake is in many states)
+    let mut by = std::collections::BTreeMap::<(&str, String), Vec<String>>::new();
+    for (look, what, place) in &wrong {
+        let (what, rest) = what.split_at(what.find([':', '{', '"']).unwrap_or(what.len()));
+        by.entry((*look, what.into())).or_default().push(format!("{place}{rest}"));
+    }
+    let lines: Vec<String> = by.iter().map(|((look, what), at)| format!("{look}: {what}: {} times\n    {}", at.len(), at[..at.len().min(30)].join("\n    "))).collect();
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines.join("\n"));
 }

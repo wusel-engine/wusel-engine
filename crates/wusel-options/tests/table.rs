@@ -151,6 +151,7 @@ fn shared_or_personal() {
         "chains_button",
         "help_button",
         "explain_beside",
+        "report_button",
         "touch_buttons",
         "replays",
         "repeat_build",

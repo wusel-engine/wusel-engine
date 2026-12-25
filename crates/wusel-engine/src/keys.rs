@@ -272,7 +272,7 @@ impl Rules {
     fn off(self, id: &str) -> bool {
         match id {
             "global.fullscreen" => !self.fullscreen,
-            "global.screenshot" => !self.more,
+            "global.screenshot" | "global.report" => !self.more,
             "match.faster" | "match.slower" | "match.normal_speed" => !self.speed,
             "match.switch_look" => !self.look,
             "match.chains" => !self.chains,
@@ -381,6 +381,7 @@ impl Keys {
         };
         bindings.set(Context::Global, Action::Fullscreen, &read(full));
         bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen, Ctrl+F12" } else { "" }));
+        bindings.set(Context::Global, Action::Report, &read(if rules.more { "Ctrl+F11" } else { "" }));
         bindings
     }
 
@@ -682,6 +683,7 @@ mod tests {
             (Key::F9, NONE, o(Own::SkipMinute)),
             (Key::F12, NONE, o(Own::SkipMinute)),
             (Key::F12, CTRL, A::Screenshot),
+            (Key::F11, CTRL, A::Report),
             (Key::PrintScreen, NONE, A::Screenshot),
             (Key::F12, SHIFT, o(Own::Settings)),
         ] {

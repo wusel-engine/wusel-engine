@@ -240,6 +240,7 @@ impl Menu {
         add(alone, "people", Some(Sign::Person));
         add(w.games.iter().any(|x| x.tag == tag(g) && x.intro), "intro", None);
         add(!in_main("manual") && w.games.iter().any(|x| x.tag == tag(g) && x.manual), "manual", None);
+        more.push(self.small("report", "report", Some(Sign::Flag)));
         if !in_main("credits") {
             more.push(self.small("credits", "original-credits", None));
         }

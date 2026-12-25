@@ -126,6 +126,7 @@ pub const TABLE: &[Function] = &[
         .named(&["match.s2_skip_minute", "match.s3_skip_minute", "match.s4_skip_minute", "match.wl_skip_minute"]),
     f("global.fullscreen", "F11, Alt+Enter", "", "PadView"),
     f("global.screenshot", "PrintScreen, Ctrl+F12", "", ""),
+    f("global.report", "Ctrl+F11", "", ""),
     // together
     f("match.chat", "Enter, NumpadEnter", "", ""),
     f("match.team_chat", "Shift+Enter", "", ""),
