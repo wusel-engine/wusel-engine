@@ -192,6 +192,7 @@ fn shared_or_personal() {
         "smooth_pixels",
         "sharpen",
         "free_zoom",
+        "zoom_to_pointer",
         "window_comfort",
         "quick_orders",
         "road_preview",
