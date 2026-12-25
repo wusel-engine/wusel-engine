@@ -177,17 +177,23 @@ fn the_setup_is_seen_whole() {
                         out.push(format!("no {button}"));
                     }
                     out.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in \"{}\"", t.text)));
-                    wrong.extend(out.into_iter().map(|p| format!("{size}, {state}, {language}: {p}")));
+                    wrong.extend(out.into_iter().map(|p| (p, format!("{size}, {state}, {language}"))));
                 }
             }
         }
         wrong
     };
-    let wrong: Vec<String> = std::thread::scope(|s| {
+    let wrong: Vec<(String, String)> = std::thread::scope(|s| {
         let all: Vec<_> = all.into_iter().map(|a| s.spawn(move || one(a))).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(400).cloned().collect::<Vec<_>>().join("\n"));
+    // (the same mistake is in many states)
+    let mut by = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for (what, place) in &wrong {
+        by.entry(what).or_default().push(place);
+    }
+    let lines: Vec<String> = by.iter().map(|(what, at)| format!("{what}: {} times, {}", at.len(), at[..at.len().min(4)].join("; "))).collect();
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines.join("\n"));
 }
 
 /// Whatever is pressed, on pages and sheets.

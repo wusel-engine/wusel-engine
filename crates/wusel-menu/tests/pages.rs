@@ -317,6 +317,8 @@ fn the_table_says_all_slots_and_ids() {
         ("help", "category"),
         ("help", "device"),
         ("help", "main"),
+        // (behind "More")
+        ("setup", "rules"),
     ];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();

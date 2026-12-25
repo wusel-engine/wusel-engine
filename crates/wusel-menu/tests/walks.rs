@@ -2110,7 +2110,7 @@ fn the_program_sets_itself_up() {
     d.menu.open(&mut d.ui, "setup");
     // at first there is only what everybody wants to know: the ways, the games, one large button
     let page = d.menu.shown();
-    assert!(page.part("rules").is_none() && page.part("main").is_some() && page.part("games").is_some());
+    assert!(page.part("rules").is_none() && page.part("main").is_some() && page.aside.len() == 5);
     d.say("setup-game:s1", What::Press);
     assert!(d.client.done.iter().any(|o| matches!(o, Out::ChooseFolder(t) if t == "s1")));
     d.say("setup-more", What::Press);

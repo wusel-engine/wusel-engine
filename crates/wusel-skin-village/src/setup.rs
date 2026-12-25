@@ -57,7 +57,7 @@ const GAP: f32 = 14.0;
 pub fn first(page: &Page) -> Vec<String> {
     let under_way = page.part("main").is_none() && page.part("rules").is_none();
     let ways = WAYS.into_iter().filter(|w| items(page, "main").iter().any(|i| i.id == id(w.0))).map(|w| w.1);
-    let heads = page.part("games").map(|_| HEADS);
+    let heads = Some(HEADS).filter(|_| !page.aside.is_empty());
     [SITE, GROUND].into_iter().chain([PLACE, WALKER].into_iter().filter(|_| under_way)).chain(ways).chain(heads).map(String::from).collect()
 }
 
@@ -104,6 +104,9 @@ enum Shows {
     Nothing,
 }
 
+/// A card that is narrower has no room for its words.
+const NARROW: f32 = 250.0;
+
 fn way_words(w: f32, shows: Shows) -> f32 {
     w - 30.0 - if shows == Shows::Beside { 118.0 + 22.0 } else { 0.0 }
 }
@@ -137,6 +140,8 @@ fn way(i: &Item, chosen: bool, shows: Shows, w: f32) -> Node {
 const SHORT: [&str; 5] = ["I", "II", "III", "IV", "Widelands"];
 /// A game's button without its words.
 const GAME: f32 = 68.0 + 30.0 + 2.0 * 8.0 + 2.0 * 22.0;
+/// Where not even the head and its mark have room side by side.
+const TINY: f32 = 134.0;
 
 /// A game: its head in colours if it is here, in stone if not. `w`: how wide it is.
 fn game(i: &Item, w: f32) -> Node {
@@ -153,6 +158,8 @@ fn game(i: &Item, w: f32) -> Node {
         let said = if i.sign == Some(Sign::Cross) { said.tone(Tone::Warn) } else { said };
         let names = column(vec![label(name).brief(), said]).gap(0.0).wide();
         row([head, names].into_iter().chain(mark).collect()).gap(8.0)
+    } else if w < TINY {
+        stack([head].into_iter().chain(mark.map(|m| m.anchor(1.0, 1.0))).collect()).width(Len::Units(76.0))
     } else {
         row([head].into_iter().chain(mark).collect()).gap(4.0)
     };
@@ -163,12 +170,12 @@ fn game(i: &Item, w: f32) -> Node {
 
 /// The buttons at the lower edge: what can be done besides, a word about what somebody is at, and
 /// the one that everybody is looking for.
-fn foot(page: &Page, w: f32, high: f32) -> Node {
+fn foot(page: &Page, room: &Room, w: f32, high: f32) -> Node {
     let mut kids = Vec::new();
     let small = |i: &Item| {
         let mut all: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
         all.push(label(&i.name));
-        held(i, press(i.id, row(all).gap(10.0)).plate(Plate::Button).height(Len::Units(72.0)))
+        held(i, press(i.id, row(all).gap(10.0)).plate(Plate::Button).height(Len::Units(room.finger.max(72.0))))
     };
     let (first, more): (Vec<&Item>, Vec<&Item>) = items(page, "act").iter().partition(|i| i.rank == Rank::Main);
     kids.extend(items(page, "more").iter().chain(more).map(small));
@@ -183,6 +190,11 @@ fn foot(page: &Page, w: f32, high: f32) -> Node {
     row(kids).gap(18.0).align(Align::Center, Align::Start).height(Len::Units(high))
 }
 
+/// So much has room on the paper where there is no scene.
+fn most(room: &Room) -> f32 {
+    room.h - 2.0 * PAD.1 - 22.0
+}
+
 /// Everything on the paper, below as much of the scene as is left.
 fn on_paper(room: &Room, inside: Node, high: f32, built: f32, centred: bool) -> Node {
     let (left, screen) = (room.h - high - 2.0 * PAD.1 - 12.0, room.screen);
@@ -190,7 +202,7 @@ fn on_paper(room: &Room, inside: Node, high: f32, built: f32, centred: bool) -> 
     let whole_name = screen.w / SHAPE * LETTERS;
     let scene_h = if left < whole_name.max(110.0) { 0.0 } else { left.min(screen.w / SHAPE).min(room.h * 0.62) };
     let paper = column(vec![inside.fill()]).plate(Plate::Bar);
-    let paper = if centred && scene_h == 0.0 { paper.wide().height(Len::Units((high + 2.0 * PAD.1).min(room.h - 24.0))) } else { paper.fill() };
+    let paper = if centred && scene_h == 0.0 { paper.wide().height(Len::Units((high + 2.0 * PAD.1).min(room.h - 20.0))) } else { paper.fill() };
     let below = column(vec![paper]).fill().pad(0.0, 0.0).align(Align::Center, Align::Center);
     let top = if scene_h > 0.0 { scene_h - OVER } else { 6.0 };
     let below = Node { pad: wusel_ui::geom::Sides { left: SIDE, right: SIDE, top, bottom: 8.0 }, ..below };
@@ -242,50 +254,60 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
         return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, if away { 1.0 - part } else { part } * 0.95, true);
     }
 
-    let button = if room.h < 620.0 { 80.0 } else { 96.0 };
+    let button = room.finger.max(if room.h < 620.0 { 80.0 } else { 96.0 });
+    let most = most(room);
     // the title goes on two lines where it has to
     let title_h = f32::from(lines_of(&title, 40.0, w).min(2)) * 45.0;
     let mut story = vec![head(&title).lines(2)];
     story.extend((!text.is_empty()).then(|| rich(&text)));
     let mut kids = vec![column(story).gap(2.0).wide()];
     let mut need = title_h + high(&text, w) + 2.0 + button + GAP;
-    let games = items(page, "games");
+    let games = &page.aside;
     let ways = items(page, "main");
 
     if let Some(Body::Options(rules)) = page.part("rules") {
-        kids = vec![scroll("setup-rules", column(kids.into_iter().chain(skin::entries(rules, room, w)).collect()).gap(6.0)).fill(), foot(page, w, button)];
-        need += rules.len() as f32 * 74.0 + 12.0;
-        return on_paper(room, column(kids).gap(GAP), need.min(room.h - 40.0), 1.0, false);
+        kids = vec![scroll("setup-rules", column(kids.into_iter().chain(skin::entries(rules, room, w)).collect()).gap(6.0)).fill(), foot(page, room, w, button)];
+        need += rules.len() as f32 * (room.finger.max(68.0) + 6.0) + 12.0;
+        return on_paper(room, column(kids).gap(GAP), need.min(most), 1.0, false);
     }
     if ways.is_empty() && games.is_empty() {
-        kids.push(foot(page, w, button));
+        kids.push(foot(page, room, w, button));
         return on_paper(room, column(kids).gap(GAP).align(Align::Stretch, Align::Between), need, 0.0, true);
     }
 
-    let games_h = if games.is_empty() { 0.0 } else { 86.0 };
+    let games_h = if games.is_empty() { 0.0 } else { room.finger.max(86.0) };
     need += games_h + if games.is_empty() { 0.0 } else { GAP };
     let chosen = if let Some(Body::Items(l)) = page.part("main") { l.chosen } else { None };
     let mut ways_h = 0.0;
     if !ways.is_empty() {
         let one = (w - GAP * (ways.len() - 1) as f32) / ways.len() as f32;
-        let all = |shows| ways.iter().map(|i| way_h(i, one, shows)).fold(0.0, f32::max);
+        // (where their names have no room side by side they stand one below the other)
+        let list = ways.iter().any(|i| one < NARROW.max(word(&i.name, 30.0).max(word(&i.note, 27.0)) + 30.0));
+        let one = if list { w } else { one };
+        let high = |i: &Item, shows| way_h(i, one, shows).max(room.finger);
+        let all = |shows| if list { ways.iter().map(|i| high(i, shows) + GAP).sum::<f32>() - GAP } else { ways.iter().map(|i| high(i, shows)).fold(0.0, f32::max) };
         // the scene is wanted, too: at least a third of the window
         let fits = |shows: &Shows| need + GAP + all(*shows) + 2.0 * PAD.1 + room.h * 0.30 < room.h;
         let beside = if one > 330.0 { Shows::Beside } else { Shows::Nothing };
-        let shows = [200.0, 180.0, 160.0, 140.0, 120.0, 100.0].map(Shows::Above).into_iter().chain([beside]).find(fits).unwrap_or(beside);
+        let above = [200.0, 180.0, 160.0, 140.0, 120.0, 100.0].map(Shows::Above).into_iter().filter(|_| !list);
+        let shows = above.chain([beside]).find(fits).unwrap_or(beside);
         ways_h = all(shows);
         need += ways_h + GAP;
-        let cards = ways.iter().enumerate().map(|(n, i)| way(i, chosen == Some(n), shows, one)).collect();
-        kids.push(row(cards).gap(GAP).align(Align::Stretch, Align::Start).wide().height(Len::Units(ways_h)).group());
+        let cards = ways.iter().enumerate().map(|(n, i)| (i, way(i, chosen == Some(n), shows, one)));
+        kids.push(if list {
+            column(cards.map(|(i, c)| c.height(Len::Units(high(i, shows)))).collect()).gap(GAP).wide().group()
+        } else {
+            row(cards.map(|c| c.1).collect()).gap(GAP).align(Align::Stretch, Align::Start).wide().height(Len::Units(ways_h)).group()
+        });
     }
     if !games.is_empty() {
         kids.push(row(games.iter().map(|i| game(i, (w - 4.0 * 10.0) / 5.0)).collect()).gap(10.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(games_h)).group());
     }
-    let foot = foot(page, w, button);
+    let foot = foot(page, room, w, button);
     // (whatever happens, the large button is to be seen)
-    let kids = if need > room.h - 40.0 { vec![scroll("setup-all", column(kids).gap(GAP)).fill(), foot] } else { kids.into_iter().chain([foot]).collect() };
+    let kids = if need > most { vec![scroll("setup-all", column(kids).gap(GAP)).fill(), foot] } else { kids.into_iter().chain([foot]).collect() };
     let all = column(kids).gap(GAP).align(Align::Stretch, Align::Between);
-    on_paper(room, all, need.min(room.h - 40.0), 1.0, ways_h == 0.0)
+    on_paper(room, all, need.min(most), 1.0, ways_h == 0.0)
 }
 
 fn text_line(s: &str) -> Node {

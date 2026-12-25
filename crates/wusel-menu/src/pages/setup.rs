@@ -46,8 +46,9 @@ impl Menu {
         (ways, self.at.setup.0.unwrap_or((s.removing && s.installed.is_some()) as usize).min(2))
     }
 
-    /// The games: what was found is ticked, for the others one can say where they are.
-    fn setup_games(&self) -> Body {
+    /// The games, for looks that have a place for them (the pages `files` and `welcome` follow anyway):
+    /// what was found is ticked, for the others one can say where they are.
+    fn setup_games(&self) -> Vec<Item> {
         let item = |t: &&str| {
             let g = self.game_files(t);
             let name = self.t(&format!("game-{t}"));
@@ -63,7 +64,7 @@ impl Menu {
                 _ => Item { note: self.t("setup-browse").into(), help: self.t("setup-browse-desc").into(), sign: Some(Sign::Search), ..item },
             }
         };
-        Body::Items(Items::new("setup-games", TAGS.iter().map(item).collect()))
+        TAGS.iter().map(item).collect()
     }
 
     /// It has begun, or is done.
@@ -78,8 +79,8 @@ impl Menu {
                     let mut text = plain(&self.t(if self.world.have().is_empty() { "setup-done-none" } else { "setup-done-text" }));
                     text += &s.failed.as_ref().map(|why| format!("\n*{}*", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
                     let play = self.main("setup-play", "setup-play", Some(Sign::Play));
+                    let page = Page { aside: self.setup_games(), ..page };
                     page.with("story", Body::Story { title: self.t("setup-done").into(), text: text.into(), pic: None })
-                        .with("games", self.setup_games())
                         .with("act", act(vec![play, close(Rank::Small)]))
                         .first("setup-play")
                 }
@@ -142,9 +143,9 @@ impl Menu {
             _ if s.passing => self.t("setup-passing"),
             _ => self.t("setup-text"),
         };
+        let page = Page { aside: self.setup_games(), ..page };
         page.with("story", Body::Story { title: self.t(title).into(), text: format!("{failed}{}", plain(&hello)).into(), pic: None })
             .with("main", Body::Items(items))
-            .with("games", self.setup_games())
             .with("act", act)
             .with("more", more("setup-more", Sign::Gear))
             .with("help", Body::Explain(2))
