@@ -1431,6 +1431,12 @@ impl Table {
         self.settle(state, seat);
     }
 
+    /// The small map of a seat over the land, or its next size.
+    pub fn enlarge_map(&mut self, state: &State, seat: usize) {
+        let place = &mut self.places[seat];
+        place.ui.enlarge_map(&place.me.answers(&self.shared, state));
+    }
+
     /// Begins to place a building. `false`: the seat's player cannot.
     pub fn begin_building(&mut self, state: &State, seat: usize, kind: BuildingKind) -> bool {
         let done = self.places[seat].choose_house(around!(self, state), names::house(kind));
