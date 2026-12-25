@@ -28,13 +28,13 @@ const WALKER: &str = "village.setup-walk";
 const HEADS: &str = "village.setup-games";
 
 /// Width by height of the scene.
-const SHAPE: f32 = 1920.0 / 620.0;
+const SHAPE: f32 = 1920.0 / 800.0;
 /// The middle of the letters, from top to bottom.
-const NAME: f32 = 0.62;
+const NAME: f32 = 0.70;
 /// How high the letters are with what stands on them.
-const LETTERS: f32 = 0.42;
+const LETTERS: f32 = 0.34;
 /// Where each letter ends, from left to right.
-const ENDS: [f32; 11] = [0.173, 0.240, 0.300, 0.359, 0.461, 0.531, 0.609, 0.673, 0.712, 0.805, 1.0];
+const ENDS: [f32; 11] = [0.176, 0.2437, 0.304, 0.3667, 0.4688, 0.540, 0.618, 0.6854, 0.728, 0.8125, 1.0];
 
 /// What is on each card.
 const WAYS: [(&str, &str); 5] = [
