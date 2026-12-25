@@ -2820,10 +2820,21 @@ fn run_all() -> Result<()> {
             scene.net.local_paused = true;
         }
         if let Ok(m) = std::env::var("WUSEL_DEBUG_MESSAGE") {
-            // messages ('|'-separated) with a map position (icon / window)
+            // messages ('|'-separated) with a map position (icon / window); "!…": an attack;
+            // "2>Anna>…": what this player says
             let at = scene.game().players.first().map(|p| p.start);
             for m in m.split('|') {
-                scene.ui.push_message(m.to_string(), at, false);
+                let said: Vec<&str> = m.splitn(3, '>').collect();
+                if let (&[by, who, text], Some(tick)) = (&said[..], at.map(|_| scene.game().tick)) {
+                    scene.ui.script.tick = tick;
+                    scene.ui.stage(who, by.parse().unwrap_or(1), text);
+                } else if let (Some(text), Some(at)) = (m.strip_prefix('!'), at) {
+                    let what = crate::ui::news::About::Event(wusel_game::notices::Notice::Attacked);
+                    let spot = crate::ui::news::Spot { at, house: None, what, tick: scene.game().tick };
+                    scene.ui.push_kind(text.to_string(), crate::warnings::kind::BATTLE, spot);
+                } else {
+                    scene.ui.push_message(m.to_string(), at, false);
+                }
             }
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS") {
@@ -2983,9 +2994,18 @@ fn run_all() -> Result<()> {
                         continue;
                     }
                     if let Some(n) = item.strip_prefix('g').and_then(|n| n.parse().ok()) {
-                        // "gN": the selected become group N
+                        // "gN": the selected become group N (then "t4": it is so)
                         scene.press_group(n, true);
                         scene.ui_frame();
+                        continue;
+                    }
+                    if let Some(b) = item.strip_prefix('b') {
+                        // "bX,Y,X2,Y2": a box around others
+                        let v: Vec<f32> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                        if let Ok(v) = <[f32; 4]>::try_from(v) {
+                            scene.select_units_in(v, args.size, false);
+                            scene.ui_frame();
+                        }
                         continue;
                     }
                     let (x, y) = item.split_once(',').unwrap_or(("0", "0"));
@@ -3062,6 +3082,26 @@ fn run_all() -> Result<()> {
                 shot::render_to_png(&gpu, format, args.size, &p, |view, w, h| {
                     scene.render(&gpu, view, w, h)
                 })?;
+                if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS_DRAWN") {
+                    // "x,y;x,y|hX,Y": clicks after the first picture, after the second … on what has
+                    // its place only when it is drawn; "hX,Y": the pointer rests there
+                    for item in list.split('|').nth(k).unwrap_or_default().split(';') {
+                        let (rests, at) = item.strip_prefix('h').map_or((false, item), |at| (true, at));
+                        let Some((x, y)) = at.split_once(',') else { continue };
+                        let (x, y) = (x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                        if rests {
+                            scene.cursor = (x, y);
+                            scene.ui.mouse_move(x, y);
+                            scene.ui.label.at_once();
+                            continue;
+                        }
+                        let ev = scene.ui.click(x, y);
+                        debug_ui_event(&mut scene, ev);
+                        let ev = scene.ui.mouse_up(x, y);
+                        debug_ui_event(&mut scene, ev);
+                        scene.ui_frame();
+                    }
+                }
                 scene.advance(every * wusel_game::game::MS_PER_TICK as f32);
             }
             return Ok(());

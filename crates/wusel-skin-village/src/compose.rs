@@ -4,7 +4,11 @@
 //! what is told lies on paper beside it. A page nobody has thought of yet is
 //! laid out by the same rules.
 
-use crate::{measure::*, pieces::*, rooms::LOW, rooms::cover};
+use crate::{
+    measure::*,
+    pieces::*,
+    rooms::{END, LOW, cover},
+};
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_ui::{node::*, page::*, screen::Room, skin, theme::Plate};
@@ -35,6 +39,8 @@ pub struct Stand {
     pub low: f32,
 }
 
+/// All boards together are never wider.
+const WIDEST: f32 = 2200.0;
 /// Between two boards.
 const GAP: f32 = 26.0;
 /// Above and below what is on a board.
@@ -63,9 +69,9 @@ impl Stand {
             (16.0, 16.0, t + 18.0, 16.0)
         } else if rack {
             let left = (room.w * 0.27).clamp(470.0, 560.0);
-            // on very wide windows the land outside is seen: the boards end in the room
-            let end = cover(room).point((1925.0, 0.0)).0;
-            (left, (room.w - end).max(36.0), of_1080(room, BEAM.1) + 18.0, 40.0)
+            // (nobody reads lines from one end of a very wide window to the other)
+            let rest = (room.w - left - 36.0 - WIDEST).max(0.0) / 2.0;
+            (left + rest, 36.0 + rest, of_1080(room, BEAM.1) + 18.0, 40.0)
         } else {
             let x = 36.0 + (room.w.min(1920.0) - 1600.0).max(0.0) * 0.31 + (room.w - 1920.0).max(0.0) * 0.1;
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
@@ -272,9 +278,12 @@ impl<'a> Maker<'a> {
         self.stand.rack && !self.stand.side && (self.drawer() || self.tabs().is_none_or(|(_, k)| self.racked(k))) && names + w + 6.0 + self.bolts() < self.room.w
     }
 
-    /// From the bolts of the beam to the right edge. (In a very wide window the landscape goes on beyond them.)
+    /// From the bolts of the beam to the right edge. (In a wide window it goes on beyond them and
+    /// their like on the other side of the wall: they are in nobody's way there.)
     fn bolts(&self) -> f32 {
-        (self.room.w - cover(self.room).point((1836.0, 0.0)).0).max(84.0)
+        let c = cover(self.room);
+        let past = self.room.w - c.point((1836.0, 0.0)).0;
+        if past > 2.0 * (END - 1836.0) * c.k + 60.0 { 84.0 } else { past.max(84.0) }
     }
 
     /// Words at the right end of the beam, light on the dark wood.
