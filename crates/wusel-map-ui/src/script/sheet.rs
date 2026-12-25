@@ -7,6 +7,7 @@
 //! one width: most letters take one, those of Chinese and the like two.
 
 use std::ops::Range;
+use wusel_ui::text::cells;
 
 /// How far a block goes in.
 pub const STEP: usize = 2;
@@ -62,16 +63,6 @@ pub struct Sheet {
     room: (usize, usize),
     /// Counts the changes.
     turn: u64,
-}
-
-/// How many cells a letter takes.
-pub fn cells_of(c: char) -> usize {
-    match c {
-        '\t' => STEP,
-        '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{a4cf}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{fe30}'..='\u{fe6f}' | '\u{ff00}'..='\u{ff60}' | '\u{ffe0}'..='\u{ffe6}' => 2,
-        '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' => 0,
-        _ => 1,
-    }
 }
 
 fn is_letter(c: char) -> bool {
@@ -138,7 +129,7 @@ impl Sheet {
     pub fn spot(&self, at: usize) -> (usize, usize) {
         let n = self.line_of(at);
         let line = self.line_at(n);
-        (n, self.text[line.start..at.clamp(line.start, line.end)].chars().map(cells_of).sum())
+        (n, self.text[line.start..at.clamp(line.start, line.end)].chars().map(cells).sum())
     }
 
     /// The byte at a cell; the nearest one if there is none.
@@ -146,7 +137,7 @@ impl Sheet {
         let line = self.line_at(line);
         let mut there = 0;
         for (i, c) in self.text[line.clone()].char_indices() {
-            let wide = cells_of(c);
+            let wide = cells(c);
             // (the second half of a letter belongs to the next place)
             if wide > 0 && there + wide.div_ceil(2) > cell {
                 return line.start + i;
@@ -170,7 +161,16 @@ impl Sheet {
         (self.top, self.left)
     }
 
-    /// There is room for so many lines and cells.
+    /// Lines and cells there is room for.
+    pub fn room(&self) -> (usize, usize) {
+        self.room
+    }
+
+    /// Whether there are steps back and forth.
+    pub fn steps(&self) -> (bool, bool) {
+        (!self.back.is_empty(), !self.forth.is_empty())
+    }
+
     pub fn set_room(&mut self, lines: usize, cells: usize) {
         let room = (lines.max(1), cells.max(4));
         if room != self.room {
@@ -189,14 +189,14 @@ impl Sheet {
     /// Moves what is seen until the caret is in it.
     fn follow(&mut self) {
         let (line, cell) = self.spot(self.caret);
-        let (lines, cells) = self.room;
+        let (lines, wide) = self.room;
         self.top = self.top.clamp((line + 1).saturating_sub(lines), line);
         // (a few cells beside it, or nobody sees what stands there)
-        let beside = 4.min(cells / 4);
+        let beside = 4.min(wide / 4);
         if cell < self.left + beside {
             self.left = cell.saturating_sub(beside);
-        } else if cell + beside >= self.left + cells {
-            self.left = cell + beside + 1 - cells;
+        } else if cell + beside >= self.left + wide {
+            self.left = cell + beside + 1 - wide;
         }
     }
 

@@ -850,7 +850,7 @@ impl Table {
             }
             input::Out::Text(text) => place.typed(a, &text),
             input::Out::Hints(hints) => place.hints = hints,
-            input::Out::Heard(_) => {}
+            input::Out::Heard(_) | input::Out::Key { .. } => {}
             input::Out::Seat(event) => {
                 match event {
                     SeatEvent::Joined(_) | SeatEvent::Returned(_) => {

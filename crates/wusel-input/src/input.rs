@@ -9,6 +9,7 @@ use crate::{
     devices::{Devices, Rumble},
     feel::{Pointer, PointerFeel, Rect},
     hints::{HintTracker, Hints, Using},
+    key::{Key, Mods},
     mapper::{Act, Mapper, POINTER, PadFeel, swap_confirm},
     seat::{KeyboardMouse, MAX_SEATS, SeatEvent, Seats},
     touch::{Gesture, Touch},
@@ -34,6 +35,9 @@ pub enum Out {
     Pointer { x: f32, y: f32, warp: bool },
     /// Typed, while `Context::Text` is active.
     Text(String),
+    /// While somebody writes a long text ([`Input::writes`]): a key went down, or is held.
+    /// `ch`: what it types on this keyboard.
+    Key { key: Key, ch: Option<char>, mods: Mods },
     /// Other button pictures from now on.
     Hints(Hints),
     Seat(SeatEvent),
@@ -63,6 +67,9 @@ pub struct Input {
     /// The game can put the system's pointer somewhere (not on Wayland, and
     /// phones have none).
     pub can_warp: bool,
+    /// Somebody writes a text of many lines: keys come as [`Out::Key`] and do nothing else, but
+    /// for F1 to F24.
+    pub writes: bool,
     players: Vec<Player>,
     phone: bool,
     /// Which player the shared pointer is with.
@@ -95,6 +102,7 @@ impl Input {
             actions: Actions::new(),
             feel: PointerFeel::default(),
             can_warp: true,
+            writes: false,
             players: (0..MAX_SEATS).map(|_| player()).collect(),
             phone: touch,
             shared: None,
@@ -352,6 +360,17 @@ impl Input {
             if press {
                 return;
             }
+        }
+        // (what goes up was pressed before, and the mapper waits for it)
+        if self.writes
+            && let EventKind::Key { key, ch, down: true, .. } = e.kind
+            && !(Key::F1..=Key::F24).contains(&key)
+        {
+            let mods = Mods::ALL.iter().filter(|m| self.devices.holds(m.0)).fold(Mods::NONE, |all, m| all.with(m.0));
+            if !key.is_modifier() {
+                out.push((seat, Out::Key { key, ch, mods }));
+            }
+            return;
         }
         let mut place = |p: &mut Player, x: f32, y: f32| {
             p.pointer.place(x, y);
