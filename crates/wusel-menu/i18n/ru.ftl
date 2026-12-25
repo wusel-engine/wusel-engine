@@ -913,6 +913,7 @@ page-chain-trade = Торговля и склады
 page-chain-homes = Жильё и лечение
 page-chain-land = Земля и башни
 page-chain-rest = Всё остальное
+page-chain-ornaments = Декоративные здания
 page-chain-goods = Все товары
 page-chain-houses = Здания
 page-chain-or = или

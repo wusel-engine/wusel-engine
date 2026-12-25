@@ -905,6 +905,7 @@ page-chain-trade = Trade and storage
 page-chain-homes = Homes and healing
 page-chain-land = Land and towers
 page-chain-rest = Everything else
+page-chain-ornaments = Ornaments
 page-chain-goods = All goods
 page-chain-houses = Buildings
 page-chain-or = or

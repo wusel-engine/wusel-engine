@@ -446,6 +446,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let part = part.and_then(|(n, of)| crate::split::rects(of, size.0, size.1).get(n.wrapping_sub(1)).copied());
                 let part = part.unwrap_or([0, 0, size.0, size.1]);
                 let asked = h.is_done() || h.below.is_none();
+                if asked {
+                    // (over a match the pages begin with this one, too)
+                    h.open("start");
+                }
                 // (as if they asked at a panel on the left)
                 let high = size.1 as f32;
                 let beside = if house.contains(&"beside") { [0.0, high * 0.25, high * 0.195, high * 0.5] } else { [0.0; 4] };

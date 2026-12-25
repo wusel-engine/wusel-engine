@@ -11,7 +11,7 @@ use crate::{
     world::{Known, Picture, badge, tag},
 };
 use std::{cell::RefCell, rc::Rc};
-use wusel_chains::{Economy, Fact, Ground, House, How, Item as Thing, Nature, Need, Size, Step, Topic};
+use wusel_chains::{Chain, Economy, Fact, Ground, House, How, Item as Thing, Nature, Need, Size, Step, Topic};
 use wusel_match::{
     GameId,
     setup::{DARK_TRIBE, Tribe},
@@ -221,15 +221,18 @@ impl Shop<'_> {
                     _ => strands.push(s.iter().map(|step| self.cell(step, &mut ids)).collect()),
                 }
             }
-            out.push(Section { title: self.topic(c.topic).into(), strands, alone });
+            out.push(Section { title: self.topic(c).into(), strands, alone });
         }
         let goods = self.goods(self.economy.goods().into_iter(), &mut ids);
         out.push(Section { title: self.t("chain-goods").into(), alone: goods, ..Section::default() });
         out
     }
 
-    fn topic(&self, t: Topic) -> String {
-        self.t(&format!("chain-{}", t.word()))
+    fn topic(&self, c: &Chain) -> String {
+        // (where nothing but these is left, they are called what they are)
+        let gives_strength = |s: &Step| self.economy.houses[s.house].facts.iter().any(|f| matches!(f, Fact::Strength(_)));
+        let ornaments = c.topic == Topic::Rest && c.strands.iter().flatten().all(gives_strength);
+        self.t(&format!("chain-{}", if ornaments { "ornaments" } else { c.topic.word() }))
     }
 
     fn goods<'a>(&self, goods: impl Iterator<Item = &'a str>, ids: &mut Ids) -> Vec<Card> {
@@ -355,8 +358,8 @@ impl Shop<'_> {
             bits.push(Bit::Head(self.t("chain-facts").into()));
             bits.extend(facts.into_iter().map(|f| Bit::Text(f.into())));
         }
-        let of = |c: &&wusel_chains::Chain| c.strands.iter().flatten().any(|s| self.economy.houses[s.house].name == h.name);
-        let topics: Vec<String> = self.economy.chains.iter().filter(of).map(|c| self.topic(c.topic)).collect();
+        let of = |c: &&Chain| c.strands.iter().flatten().any(|s| self.economy.houses[s.house].name == h.name);
+        let topics: Vec<String> = self.economy.chains.iter().filter(of).map(|c| self.topic(c)).collect();
         Tale { pic: self.house_picture(h), sign: None, name: self.house_name(h).into(), note: topics.join(" · ").into(), bits }
     }
 

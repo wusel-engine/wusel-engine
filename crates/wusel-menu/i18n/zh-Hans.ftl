@@ -896,6 +896,7 @@ page-chain-trade = 贸易与仓储
 page-chain-homes = 住房与治疗
 page-chain-land = 领土与塔楼
 page-chain-rest = 其他
+page-chain-ornaments = 装饰建筑
 page-chain-goods = 所有货物
 page-chain-houses = 建筑
 page-chain-or = 或
