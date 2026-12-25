@@ -114,7 +114,7 @@ impl Played {
     /// What F1 asks for, by whoever is the first at this screen.
     fn help(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Result<Goal> {
         let sheet = shot::Sheet::new(gpu, format, size);
-        let mut goal = match self {
+        let mut goal = match &mut self.on {
             On::Table(t) => {
                 hit::at_table(t, "F1", (size.0 as f32 / 2.0, size.1 as f32 / 2.0))?;
                 let wish = |o| if let table::Out::Help(asked) = o { Some(asked) } else { None };
@@ -530,7 +530,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     let all = super::chains::of_match(p.on.session().running(), 1);
                     h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE, beside }, super::over::first_game(p.on.session()));
                 } else if what == "help" && asked {
-                    let help = p.on.help(&gpu, format, size)?;
+                    let help = p.help(&gpu, format, size)?;
                     h.menu.world.options = super::gather::options();
                     let Goal::Help(mut help) = help else { bail!("no help") };
                     h.menu.world.lookup = help.question.take().map(|q| Box::new(q.read()));
