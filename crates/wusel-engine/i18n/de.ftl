@@ -1234,6 +1234,7 @@ gen-note-instead = { $name }: { $now }
 gen-note-other-version = Mit einer anderen Version gemacht: Die Karte kann anders aussehen.
 gen-note-larger = Die Karte wurde größer ({ $from } → { $to }), damit alle Platz haben.
 gen-note-no-room = Kein Platz war für: { $what }
+gen-note-large = Eine so große Karte braucht eine Weile, bis sie fertig ist, und eine Partie darauf etwa { $need } GB Speicher.
 gen-note-players = Eine Kartendatei dieses Spiels fasst nur { $n } Spieler.
 gen-no-game = Die Dateien des Spiels, für das diese Karte ist, fehlen.
 

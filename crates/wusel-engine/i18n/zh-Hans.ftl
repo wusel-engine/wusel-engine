@@ -1234,6 +1234,7 @@ gen-note-instead = { $name }：{ $now }
 gen-note-other-version = 由其他版本生成：地图可能有所不同。
 gen-note-larger = 地图已变大（{ $from } → { $to }），以便容纳所有玩家。
 gen-note-no-room = 没有空间放置：{ $what }
+gen-note-large = 这么大的地图需要一些时间生成，在上面对局约需 { $need } GB 内存。
 gen-note-players = 此游戏的地图文件只能容纳 { $n } 名玩家。
 gen-no-game = 缺少此地图所属游戏的文件。
 

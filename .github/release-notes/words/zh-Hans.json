@@ -1,4 +1,5 @@
 {
+ "Random maps can have up to 2048 × 2048 fields. The page says how much memory a match on such a map takes.": "随机地图最大可达 2048 × 2048 格。页面会显示在这样的地图上对局需要多少内存。",
  "The random maps of The Settlers IV itself: the same settings and the same map key give the same map as in the original.": "工人物语4自己的随机地图：相同的设置和相同的地图密钥会生成与原版相同的地图。",
  "New: random maps like those of Settlers III, with a key to pass on, on the page \"The original's random map\" beside those of Settlers IV": "新增：与工人物语3类似的随机地图，带有可分享的密钥，位于“原版随机地图”页面，与工人物语4的随机地图并列。",
  "The page for random maps shows the few important settings first, the rest is behind \"More\", and the map is always in sight.": "随机地图页面先显示少数重要设置，其余在“更多”中，地图始终可见。",

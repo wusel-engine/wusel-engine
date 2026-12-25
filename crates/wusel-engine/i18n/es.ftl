@@ -1235,6 +1235,7 @@ gen-note-instead = { $name }: { $now }
 gen-note-other-version = Hecho con otra versión: el mapa puede verse distinto.
 gen-note-larger = El mapa se ha agrandado ({ $from } → { $to }) para que quepan todos.
 gen-note-no-room = No había sitio para: { $what }
+gen-note-large = Un mapa tan grande tarda un rato en hacerse, y una partida en él necesita unos { $need } GB de memoria.
 gen-note-players = Un archivo de mapa de este juego solo admite { $n } jugadores.
 gen-no-game = Faltan los archivos del juego para el que es este mapa.
 
