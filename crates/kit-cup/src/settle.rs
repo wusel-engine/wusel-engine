@@ -1,11 +1,13 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What the results make of the cup: who the sides of every duel are, and how it ended.
 
 use crate::{Cup, Duel, No, Part, Source, Who, table::Row};
+use serde::{Deserialize, Serialize};
 
 /// Who is on one side of a duel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     /// Not known yet.
     #[default]
@@ -15,7 +17,8 @@ pub enum Side {
     Is(Who),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum End {
     /// Its sides are not known yet.
     #[default]
@@ -43,7 +46,7 @@ impl End {
 }
 
 /// How a duel stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Stand {
     pub sides: [Side; 2],
     pub end: End,

@@ -1,9 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Whole cups of every kind and size, played by people of whom it is known how strong they are.
 
 use std::collections::{HashMap, HashSet};
-use wusel_cup::*;
+use kit_cup::*;
 
 /// Chance for the tests.
 pub struct Dice(pub u64);
@@ -57,7 +57,7 @@ pub fn play(c: &mut Cup, mut who: impl FnMut(&Cup, No) -> Option<u8>) {
         // (all that can go on at the same time, one game of each)
         for no in ready {
             let winner = who(c, no);
-            c.report(no, Game { winner, ..Game::default() }).unwrap();
+            c.report(no, Game { winner, ..Game::default() }, 0).unwrap();
             steps += 1;
             assert!(steps < 100_000, "it never ends");
         }
@@ -268,7 +268,7 @@ fn it_goes_on_without_those_who_do_not_come() {
                         1 => c.give_up(no, [false, true]).unwrap(),
                         2 if run % 2 == 0 => c.give_up(no, [true, true]).unwrap(),
                         3 => c.leave(dice.below(n as u64) as Who).unwrap(),
-                        _ => c.report(no, won(dice.below(2) as u8)).unwrap(),
+                        _ => c.report(no, won(dice.below(2) as u8), 0).unwrap(),
                     }
                     steps += 1;
                     assert!(steps < 50_000);
@@ -288,19 +288,19 @@ fn whoever_is_late_has_lost() {
     assert_eq!(ready.len(), 2);
     assert!(c.late(10_000).is_empty(), "nobody was called yet");
     c.call(ready[0], 1000).unwrap();
-    c.come(ready[0], 0, true).unwrap();
+    c.come(ready[0], 0, true, 1010).unwrap();
     assert!(c.late(1299).is_empty());
     assert_eq!(c.late(1300), vec![(ready[0], [false, true])]);
     let first = c.who(ready[0], 0);
     c.give_up(ready[0], [false, true]).unwrap();
     assert_eq!(c.now(ready[0]).winner(), first.map_or(Side::Open, Side::Is));
     assert!(c.late(99_999).is_empty());
-    assert_eq!(c.report(ready[0], won(0)), Err(Refused::NotNow));
+    assert_eq!(c.report(ready[0], won(0), 0), Err(Refused::NotNow));
 }
 
 #[test]
 fn only_those_who_said_they_are_there_are_drawn() {
-    let mut c = Cup::new("Cup", Rules { check: true, ..Rules::default() }, 5);
+    let mut c = Cup::new("Cup", Rules { check: 60, ..Rules::default() }, 5);
     for n in 0..6 {
         c.sign_up(Entry { here: n != 2, ..Entry::one(&format!("P{n}"), "") }).unwrap();
     }
@@ -318,22 +318,22 @@ fn a_wrong_result_can_be_put_right() {
     let mut c = cup(Rules { best: Best::of(1), third: false, ..Rules::default() }, 8, 1);
     // seeds 1-8, 4-5, 2-7, 3-6
     for no in 0..4 {
-        c.report(no, won(0)).unwrap();
+        c.report(no, won(0), 0).unwrap();
     }
-    c.report(4, won(0)).unwrap();
-    c.report(5, won(0)).unwrap();
-    c.report(6, won(0)).unwrap();
+    c.report(4, won(0), 0).unwrap();
+    c.report(5, won(0), 0).unwrap();
+    c.report(6, won(0), 0).unwrap();
     assert!(c.is_over());
     let before = c.clone();
     // the first duel was won by the other one: what came of it was played by somebody else
     assert_eq!(c.would_clear(0, vec![won(1)], [false; 2]), vec![4, 6]);
     assert_eq!(c.would_clear(0, vec![won(0)], [false; 2]), Vec::<No>::new());
     assert_eq!(c, before, "asking changes nothing");
-    c.correct(0, vec![won(1)], [false; 2]).unwrap();
+    c.correct(0, vec![won(1)], [false; 2], 0).unwrap();
     assert_eq!(c.ready(), vec![4]);
     assert_eq!(c.who(4, 0), Some(7));
     assert!(c.duel(5).unwrap().has_begun(), "the other half stays");
-    assert_eq!(c.correct(6, vec![won(1)], [false; 2]), Err(Refused::NotNow));
+    assert_eq!(c.correct(6, vec![won(1)], [false; 2], 0), Err(Refused::NotNow));
 }
 
 #[test]
@@ -341,31 +341,32 @@ fn a_corrected_round_of_a_swiss_table_is_paired_anew_unless_the_next_one_has_beg
     let rules = || Rules { format: Format::Swiss { rounds: 3, top: 0 }, best: Best::of(1), ..Rules::default() };
     let mut c = cup(rules(), 8, 1);
     for no in 0..4 {
-        c.report(no, won(0)).unwrap();
+        c.report(no, won(0), 0).unwrap();
     }
     let pairs = |c: &Cup| (4..8).map(|n| (c.who(n, 0), c.who(n, 1))).collect::<Vec<_>>();
     let first = pairs(&c);
-    c.correct(0, vec![won(1)], [false; 2]).unwrap();
+    c.correct(0, vec![won(1)], [false; 2], 0).unwrap();
     let second = pairs(&c);
     assert_ne!(first, second);
-    c.report(4, won(0)).unwrap();
-    c.correct(0, vec![won(0)], [false; 2]).unwrap();
+    c.report(4, won(0), 0).unwrap();
+    c.correct(0, vec![won(0)], [false; 2], 0).unwrap();
     assert_eq!(pairs(&c), second, "nobody loses a duel that has begun");
 }
 
 #[test]
 fn both_sides_say_who_has_won() {
     let mut c = cup(Rules { best: Best::of(3), ..Rules::default() }, 2, 1);
-    assert_eq!(c.say(0, 0, Some(0)), Ok(false));
-    assert_eq!(c.say(0, 1, Some(0)), Ok(true));
+    assert_eq!(c.say(0, 0, Some(0), 0), Ok(false));
+    assert_eq!(c.say(0, 1, Some(0), 0), Ok(true));
     assert_eq!(c.duel(0).unwrap().score(), [1, 0]);
-    assert_eq!(c.say(0, 0, Some(0)), Ok(false));
-    assert_eq!(c.say(0, 1, Some(1)), Err(Refused::Different));
+    assert_eq!(c.say(0, 0, Some(0), 0), Ok(false));
+    assert_eq!(c.say(0, 1, Some(1), 0), Ok(false));
+    assert!(c.duel(0).unwrap().is_disputed());
     assert_eq!(c.duel(0).unwrap().score(), [1, 0]);
     // the second thought counts
-    assert_eq!(c.say(0, 1, Some(0)), Ok(true));
+    assert_eq!(c.say(0, 1, Some(0), 0), Ok(true));
     assert!(c.is_over());
-    assert_eq!(c.say(0, 0, Some(0)), Err(Refused::NotNow));
+    assert_eq!(c.say(0, 0, Some(0), 0), Err(Refused::NotNow));
 }
 
 #[test]
@@ -399,7 +400,7 @@ fn a_cup_is_text_and_nonsense_is_no_cup() {
             for _ in 0..n {
                 if let Some(no) = c.ready().first().copied() {
                     c.call(no, 5).unwrap();
-                    c.report(no, won(dice.below(2) as u8)).unwrap();
+                    c.report(no, won(dice.below(2) as u8), 0).unwrap();
                 }
             }
             let text = serde_json::to_string(&c).unwrap();
@@ -417,7 +418,7 @@ fn a_cup_is_text_and_nonsense_is_no_cup() {
                 if let Ok(mut c) = serde_json::from_slice::<Cup>(&b) {
                     let (_, _, _) = (c.places(), c.ready(), c.board(board::Shape::Mirror));
                     for no in c.ready() {
-                        let _ = c.report(no, won(0));
+                        let _ = c.report(no, won(0), 0);
                     }
                     let _ = c.progress();
                 }

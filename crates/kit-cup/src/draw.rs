@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The draw: every duel of a cup exists from its beginning, with where its two sides come from.
 //! A duel only looks back at duels before it in the list.

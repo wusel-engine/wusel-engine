@@ -1,11 +1,14 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Where everything is in the picture of a bracket: columns and rows, for whoever draws it.
+//! Where everything is in the picture of a bracket, for whoever draws it: a [`Board`] has columns
+//! and rows, and [`Board::lay`] makes boxes and lines of them in any size.
 
 use crate::{Cup, No, Part, Source};
+use serde::{Deserialize, Serialize};
 
 /// How a bracket lies there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Shape {
     /// From left to right.
     #[default]
@@ -16,7 +19,8 @@ pub enum Shape {
 }
 
 /// What a round or a duel is called.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Title {
     /// A round of a table, from 1.
     Round(u8),
@@ -37,7 +41,7 @@ pub enum Title {
 }
 
 /// The middle of a duel.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Spot {
     pub no: No,
     pub x: f32,
@@ -45,7 +49,7 @@ pub struct Spot {
 }
 
 /// The winner of `from` goes on to a side of `to`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Line {
     pub from: No,
     pub to: No,
@@ -53,7 +57,7 @@ pub struct Line {
 }
 
 /// What stands above a column, at `y` above its first duel.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Head {
     pub title: Title,
     pub part: Part,
@@ -63,7 +67,7 @@ pub struct Head {
 }
 
 /// Columns are 1 wide and duels 1 high, with their middle at a spot; the first of both is at 0.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Board {
     pub wide: f32,
     pub high: f32,
@@ -72,9 +76,82 @@ pub struct Board {
     pub heads: Vec<Head>,
 }
 
+/// How large everything is, in whatever unit the picture has.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Size {
+    /// The box of a duel.
+    pub wide: f32,
+    pub high: f32,
+    /// Between two columns, where the lines turn, and between two boxes above each other.
+    pub across: f32,
+    pub down: f32,
+    /// Height of the name of a round, which stands right above its first box. At most what is free
+    /// there: half a box and one and a half times `down`.
+    pub head: f32,
+}
+
+impl Default for Size {
+    fn default() -> Size {
+        Size { wide: 220.0, high: 60.0, across: 48.0, down: 24.0, head: 32.0 }
+    }
+}
+
+/// The upper left corner and the size.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct Box {
+    pub x: f32,
+    pub y: f32,
+    pub wide: f32,
+    pub high: f32,
+}
+
+/// A bracket in a size.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Laid {
+    pub wide: f32,
+    pub high: f32,
+    pub boxes: Vec<(No, Box)>,
+    /// From the side of one box to the side of another one, straight or with two corners. They end
+    /// at the half of the box where the winner will stand.
+    pub lines: Vec<(Line, Vec<(f32, f32)>)>,
+    pub heads: Vec<(Head, Box)>,
+}
+
 impl Board {
     pub fn spot(&self, no: No) -> Option<&Spot> {
         self.spots.iter().find(|s| s.no == no)
+    }
+
+    /// Boxes, lines and names of rounds in this size.
+    pub fn lay(&self, size: &Size) -> Laid {
+        if self.spots.is_empty() {
+            return Laid::default();
+        }
+        let (step, row) = (size.wide + size.across, size.high + size.down);
+        let head = size.head.min(row / 2.0 + size.down);
+        let at = |x: f32, y: f32| Box { x: x * step, y: head + y * row, wide: size.wide, high: size.high };
+        let boxes: Vec<(No, Box)> = self.spots.iter().map(|s| (s.no, at(s.x, s.y))).collect();
+        let of = |no: No| boxes.iter().find(|b| b.0 == no).map(|b| b.1);
+        let way = |l: &Line| {
+            let (a, b) = (of(l.from)?, of(l.to)?);
+            // (to the right, or in the other half of a mirrored bracket to the left)
+            let (x, end, turn) = if a.x < b.x { (a.x + a.wide, b.x, b.x - size.across / 2.0) } else { (a.x, b.x + b.wide, b.x + b.wide + size.across / 2.0) };
+            let from = a.y + a.high / 2.0;
+            // (one that comes alone from this side and lies at the same height is straight)
+            let beside = |o: &Line| of(o.from).is_some_and(|o| (o.x < b.x) == (a.x < b.x));
+            let only = !self.lines.iter().any(|o| o.to == l.to && o.side != l.side && beside(o));
+            let to = b.y + b.high * if only && (from - b.y - b.high / 2.0).abs() < 0.01 { 0.5 } else { [0.25, 0.75][usize::from(l.side.min(1))] };
+            let all = if from == to { vec![(x, from), (end, to)] } else { vec![(x, from), (turn, from), (turn, to), (end, to)] };
+            Some((*l, all))
+        };
+        Laid {
+            wide: self.wide * step - size.across,
+            high: head + self.high * row - size.down,
+            lines: self.lines.iter().filter_map(way).collect(),
+            heads: self.heads.iter().map(|h| (*h, at(h.x, h.y))).map(|(h, b)| (h, Box { y: b.y - head, high: head, ..b })).collect(),
+            boxes,
+        }
     }
 }
 
@@ -99,9 +176,17 @@ impl Cup {
         self.empty().get(usize::from(no)).is_some_and(|e| *e == [false; 2])
     }
 
+    /// All duels that are played.
+    pub fn real(&self) -> Vec<No> {
+        self.empty().iter().enumerate().filter(|(_, e)| **e == [false; 2]).map(|(n, _)| n as No).collect()
+    }
+
     /// Which duel a side of a bracket really comes from, and whether as its winner. `None`: from the
     /// draw or a table.
     pub fn comes_from(&self, no: No, side: u8) -> Option<(No, bool)> {
+        if self.duel(no)?.part.is_table() {
+            return None;
+        }
         self.from(&self.empty(), no, side)
     }
 
@@ -122,11 +207,13 @@ impl Cup {
 
     pub fn title(&self, no: No) -> Title {
         let Some(d) = self.duel(no) else { return Title::Round(1) };
+        if d.part.is_table() {
+            return Title::Round(d.round + 1);
+        }
         let rounds = |p: Part| self.duels.iter().filter(|d| d.part == p).map(|d| d.round + 1).max().unwrap_or(0);
         let double = rounds(Part::Final) > 0;
         let left = rounds(d.part) - d.round;
         match d.part {
-            Part::Group(_) | Part::Swiss => Title::Round(d.round + 1),
             Part::Third => Title::Third,
             Part::Final if d.round == 0 => Title::Final,
             Part::Final => Title::Decider,
@@ -134,7 +221,7 @@ impl Cup {
             Part::Lower => Title::Lower(self.seen_round(d.part, d.round)),
             Part::Upper if double && left == 1 => Title::UpperFinal,
             Part::Upper if double => Title::Upper(d.round + 1),
-            Part::Upper => match left {
+            _ => match left {
                 1 => Title::Final,
                 2 => Title::Semi,
                 3 => Title::Quarter,

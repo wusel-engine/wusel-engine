@@ -1,11 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Tables, and who has come in which place.
 
 use crate::{Cup, End, Part, Side, Who};
+use serde::{Deserialize, Serialize};
 
 /// Somebody in a table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Row {
     pub who: Who,
     /// Two for every duel won (also without playing), one if nobody has.
@@ -21,7 +22,7 @@ pub struct Row {
 
 /// Where somebody has come in, from one place to another: whoever loses in the same round shares
 /// them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Place {
     pub who: Who,
     pub from: u16,

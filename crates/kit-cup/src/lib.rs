@@ -1,32 +1,24 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Tournaments, called cups here: who plays whom, what a result means for everybody after it, who
-//! chooses which map, and where everything is in the picture of the bracket. No game, no network,
-//! no clock and no drawing: whoever keeps a cup tells it what has happened and what time it is.
-//!
-//! A [`Cup`] begins with [`Rules`] and with people who sign up ([`Cup::sign_up`]). [`Cup::begin`]
-//! draws it: from then on every [`Duel`] is there, also those whose sides are not known yet, and a
-//! duel keeps its number for good. A duel has one game or several ([`Best`]); [`Cup::report`] says
-//! who won one. [`Cup::now`] is how a duel stands. What a result changes later is worked out anew
-//! every time, so a wrong one can be put right ([`Cup::correct`]).
-//!
-//! The same cup is the same everywhere: it is whole numbers and one number of chance, and as text
-//! (serde) it is what a host saves and what the others of a room get. What comes from outside is
-//! checked when it is read.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 pub mod board;
 pub mod choose;
 mod draw;
+mod event;
 mod lot;
 pub mod rules;
 mod settle;
 mod table;
+mod view;
 
+pub use event::{Event, Noted};
 pub use lot::mix;
 pub use rules::{Best, Format, MOST, Problem, Rules, Seeding};
 pub use settle::{End, Side, Stand};
 pub use table::{Place, Row};
+pub use view::{Page, Seen, View};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +26,19 @@ use serde::{Deserialize, Serialize};
 pub type Who = u16;
 /// A duel: its place in [`Cup::duels`].
 pub type No = u16;
+
+/// Of the text of a cup. Whatever is only added needs no new one: it is left out by those who do not
+/// know it, and has a value where it is missing.
+pub const VERSION: u32 = 1;
+
+/// So many can have signed up, with those who left and those who wait.
+const SIGNED: usize = 1024;
+/// So many people has a side at the most, with those who only step in.
+const TEAM: usize = 16;
+/// So many games has a duel at the most, with those nobody has won.
+const GAMES: usize = 100;
+/// So many maps can be in the rules.
+const CHOICES: usize = 1000;
 
 /// Somebody of a side.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -56,7 +61,7 @@ pub struct Entry {
     pub seed: Option<u16>,
     /// Has said to be there ([`Rules::check`]).
     pub here: bool,
-    /// Plays no more.
+    /// Has left, or was not there at the beginning.
     pub out: bool,
 }
 
@@ -73,6 +78,7 @@ impl Entry {
 
 /// Where a side of a duel comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     Entry(Who),
     Winner(No),
@@ -91,6 +97,7 @@ pub enum Source {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Part {
     Group(u8),
     Swiss,
@@ -111,10 +118,12 @@ impl Part {
     }
 }
 
-/// One game of a duel.
+/// One game of a duel that is over.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Game {
+    /// What a service knows it by. One that is reported twice counts once. Empty: unknown.
+    pub id: String,
     /// Which side has won; `None`: neither.
     pub winner: Option<u8>,
     pub map: String,
@@ -152,6 +161,11 @@ pub struct Duel {
     /// When both were asked to come (seconds; 0: not yet).
     #[serde(default, skip_serializing_if = "is_null")]
     pub called: i64,
+    /// Since when somebody has to choose something, and which step of which game that is.
+    #[serde(default, skip_serializing_if = "is_null")]
+    pub asked: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<(Option<u8>, u8)>,
     /// What each side says about the next game, where nobody else knows it.
     #[serde(default, skip_serializing_if = "say_nothing")]
     pub said: [Option<Said>; 2],
@@ -191,6 +205,8 @@ impl Duel {
             gone: [false; 2],
             here: [false; 2],
             called: 0,
+            asked: 0,
+            step: None,
             said: [None; 2],
         }
     }
@@ -200,6 +216,11 @@ impl Duel {
         [0, 1].map(|n| self.games.iter().filter(|g| g.winner == Some(n)).count() as u8)
     }
 
+    /// The two sides say different things about the last game: somebody has to decide.
+    pub fn is_disputed(&self) -> bool {
+        matches!(self.said, [Some(a), Some(b)] if a != b)
+    }
+
     /// Something has happened here that belongs to these two sides.
     pub fn has_begun(&self) -> bool {
         !self.games.is_empty() || !self.picks.is_empty() || self.gone != [false; 2] || self.called != 0
@@ -207,37 +228,55 @@ impl Duel {
 
     fn clear(&mut self) {
         (self.games, self.picks, self.gone, self.here) = (Vec::new(), Vec::new(), [false; 2], [false; 2]);
-        (self.called, self.said) = (0, [None; 2]);
+        (self.called, self.asked, self.step, self.said) = (0, 0, None, [None; 2]);
     }
 }
 
 /// What was reported does not fit the cup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Refused {
     /// There is no such duel, side or person.
     Unknown,
-    /// The two sides are not known yet, or it is decided already.
+    /// The two sides are not known yet, it is decided already, or it is not the time for it.
     NotNow,
     /// The cup has begun (or has not).
     Begun,
     /// There is no room for more.
     Full,
-    /// The two sides say different things: somebody has to decide.
-    Different,
+    /// Takes part already.
+    Twice,
     /// That cannot be chosen (now, or by them).
     Choice,
     Rules(Problem),
 }
 
-/// A tournament.
+/// What somebody can do now with a whole cup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    /// Sign up, and leave again.
+    SignUp,
+    /// The same, and those who take part say that they are there.
+    Check,
+    Running,
+    Over,
+}
+
+/// A tournament. As text it is what a server keeps, and what it serves ([`Cup::page`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Stored")]
 pub struct Cup {
+    /// [`VERSION`]
+    pub version: u32,
     pub name: String,
     pub rules: Rules,
     pub entries: Vec<Entry>,
     /// Chance of this cup.
     pub seed: u64,
+    /// When it begins (seconds). 0: when somebody says so.
+    #[serde(default)]
+    pub starts: i64,
     /// How everybody was put into the draw, the best first. Empty: it has not begun.
     pub order: Vec<Who>,
     pub duels: Vec<Duel>,
@@ -250,6 +289,8 @@ pub struct Cup {
 #[derive(Deserialize)]
 struct Stored {
     #[serde(default)]
+    version: u32,
+    #[serde(default)]
     name: String,
     #[serde(default)]
     rules: Rules,
@@ -257,6 +298,8 @@ struct Stored {
     entries: Vec<Entry>,
     #[serde(default)]
     seed: u64,
+    #[serde(default)]
+    starts: i64,
     #[serde(default)]
     order: Vec<Who>,
     #[serde(default)]
@@ -267,9 +310,15 @@ impl TryFrom<Stored> for Cup {
     type Error = &'static str;
 
     fn try_from(s: Stored) -> Result<Cup, &'static str> {
+        if s.version > VERSION {
+            return Err("a cup of a newer version");
+        }
         let people = s.entries.len();
-        if people > MOST || s.order.len() > people || s.duels.len() > MOST * MOST * 2 {
+        if people > SIGNED || s.order.len() > people.min(MOST) || s.duels.len() > MOST * MOST * 2 || s.entries.iter().any(|e| e.people.len() > TEAM) {
             return Err("too many take part in this cup");
+        }
+        if [&s.rules.maps, &s.rules.factions].iter().any(|l| l.len() > CHOICES) || s.rules.before.len() + s.rules.each.len() > CHOICES {
+            return Err("too much to choose from");
         }
         if s.order.iter().any(|w| usize::from(*w) >= people) || !s.order.is_empty() && s.rules.problem(s.order.len()).is_some() {
             return Err("a cup with rules that cannot be");
@@ -282,7 +331,7 @@ impl TryFrom<Stored> for Cup {
                 _ => true,
             };
             let picks = d.picks.iter().all(|p| p.side.is_none_or(|s| s < 2));
-            let games = d.games.iter().all(|g| g.winner.is_none_or(|s| s < 2)) && d.games.len() <= 100;
+            let games = d.games.iter().all(|g| g.winner.is_none_or(|s| s < 2)) && d.games.len() <= GAMES;
             if !d.sides.iter().all(fits) || !d.only.is_none_or(|o| before(o.0) && o.1 < 2) || !picks || !games || d.best % 2 == 0 {
                 return Err("a cup whose duels do not fit together");
             }
@@ -293,7 +342,8 @@ impl TryFrom<Stored> for Cup {
         if table.iter().enumerate().any(|(k, (n, d))| *n != table[0].0 + k || usize::from(d.round) * wide + usize::from(d.spot) != k) {
             return Err("a cup whose rounds do not fit together");
         }
-        let mut cup = Cup { name: s.name, rules: s.rules, entries: s.entries, seed: s.seed, order: s.order, duels: s.duels, stands: Vec::new() };
+        let Stored { version: _, name, rules, entries, seed, starts, order, duels } = s;
+        let mut cup = Cup { version: VERSION, name, rules, entries, seed, starts, order, duels, stands: Vec::new() };
         cup.settle();
         Ok(cup)
     }
@@ -301,44 +351,76 @@ impl TryFrom<Stored> for Cup {
 
 impl Cup {
     pub fn new(name: &str, rules: Rules, seed: u64) -> Cup {
-        Cup { name: name.into(), rules, entries: Vec::new(), seed, order: Vec::new(), duels: Vec::new(), stands: Vec::new() }
+        let name = name.into();
+        Cup { version: VERSION, name, rules, entries: Vec::new(), seed, starts: 0, order: Vec::new(), duels: Vec::new(), stands: Vec::new() }
     }
 
     pub fn has_begun(&self) -> bool {
         !self.order.is_empty()
     }
 
+    pub fn phase(&self, now: i64) -> Phase {
+        match () {
+            _ if self.is_over() => Phase::Over,
+            _ if self.has_begun() => Phase::Running,
+            _ if self.checks(now) => Phase::Check,
+            _ => Phase::SignUp,
+        }
+    }
+
+    fn checks(&self, now: i64) -> bool {
+        self.rules.check > 0 && (self.starts == 0 || now >= self.starts.saturating_sub(i64::from(self.rules.check)))
+    }
+
+    /// Whoever signs up gets a number and keeps it. Somebody who has left and comes again gets a
+    /// new one, after all others.
     pub fn sign_up(&mut self, e: Entry) -> Result<Who, Refused> {
         if self.has_begun() {
             return Err(Refused::Begun);
         }
-        if self.entries.len() >= MOST {
+        let known = |o: &Entry| o.people.iter().any(|p| !p.id.is_empty() && e.people.iter().any(|q| q.id == p.id));
+        if self.entries.iter().any(|o| !o.out && known(o)) {
+            return Err(Refused::Twice);
+        }
+        if self.entries.len() >= SIGNED || e.people.len() > TEAM {
             return Err(Refused::Full);
         }
-        self.entries.push(e);
+        self.entries.push(Entry { out: false, ..e });
         Ok((self.entries.len() - 1) as Who)
     }
 
-    /// Before the beginning somebody is simply not there any more, and the numbers of those behind
-    /// change; later they have lost whatever they have not played yet.
+    /// Before the beginning somebody does not take part any more; later they have lost whatever
+    /// they have not played yet.
     pub fn leave(&mut self, who: Who) -> Result<(), Refused> {
-        let at = usize::from(who);
-        if at >= self.entries.len() {
-            return Err(Refused::Unknown);
-        }
-        if self.has_begun() {
-            self.entries[at].out = true;
-            self.settle();
-        } else {
-            self.entries.remove(at);
-        }
+        self.entries.get_mut(usize::from(who)).ok_or(Refused::Unknown)?.out = true;
+        self.settle();
         Ok(())
     }
 
-    /// Those who would be in the draw now.
+    /// Somebody says before the beginning that they are there, or that they are not after all.
+    pub fn here(&mut self, who: Who, here: bool, now: i64) -> Result<(), Refused> {
+        match self.phase(now) {
+            Phase::Check => {}
+            Phase::SignUp => return Err(Refused::NotNow),
+            _ => return Err(Refused::Begun),
+        }
+        let e = self.entries.get_mut(usize::from(who)).filter(|e| !e.out).ok_or(Refused::Unknown)?;
+        e.here = here;
+        Ok(())
+    }
+
+    /// Those who would be in the draw now, in the order in which they came: not more than
+    /// [`Rules::most`].
     pub fn there(&self) -> Vec<Who> {
-        let there = |e: &Entry| !e.out && (e.here || !self.rules.check);
-        (0..self.entries.len()).filter(|n| there(&self.entries[*n])).map(|n| n as Who).collect()
+        let there = |e: &Entry| !e.out && (e.here || self.rules.check == 0);
+        let all = (0..self.entries.len()).filter(|n| there(&self.entries[*n]));
+        all.take(usize::from(self.rules.most).min(MOST)).map(|n| n as Who).collect()
+    }
+
+    /// Those who have signed up when all places were taken, in their order.
+    pub fn waiting(&self) -> Vec<Who> {
+        let all = (0..self.entries.len()).filter(|n| !self.has_begun() && !self.entries[*n].out);
+        all.skip(usize::from(self.rules.most).min(MOST)).map(|n| n as Who).collect()
     }
 
     /// The draw. Whoever is not there is out.
@@ -395,20 +477,26 @@ impl Cup {
         }
     }
 
-    /// Both sides are asked to come.
+    /// Both sides are asked to come. From now on whoever is not there is waited for
+    /// ([`Rules::wait`]).
     pub fn call(&mut self, no: No, now: i64) -> Result<(), Refused> {
         let at = self.can_play(no)?;
         if self.duels[at].called == 0 {
             self.duels[at].called = now.max(1);
         }
-        self.chance(no);
+        self.chance(no, now);
         Ok(())
     }
 
     /// A side is there, or has gone away again.
-    pub fn come(&mut self, no: No, side: u8, here: bool) -> Result<(), Refused> {
+    pub fn come(&mut self, no: No, side: u8, here: bool, now: i64) -> Result<(), Refused> {
         let at = self.can_play(no)?;
-        *self.duels[at].here.get_mut(usize::from(side)).ok_or(Refused::Unknown)? = here;
+        let d = &mut self.duels[at];
+        let before = d.here;
+        *d.here.get_mut(usize::from(side)).ok_or(Refused::Unknown)? = here;
+        if before != d.here && d.here == [true; 2] && d.asked != 0 && d.games.is_empty() {
+            d.asked = now.max(1);
+        }
         Ok(())
     }
 
@@ -417,7 +505,7 @@ impl Cup {
         let wait = i64::from(self.rules.wait);
         let late = |n: &usize| {
             let d = &self.duels[*n];
-            wait > 0 && d.called > 0 && now - d.called >= wait && d.games.is_empty() && d.here != [true; 2] && self.can_play(*n as No).is_ok()
+            wait > 0 && d.called > 0 && now.saturating_sub(d.called) >= wait && d.games.is_empty() && d.here != [true; 2] && self.can_play(*n as No).is_ok()
         };
         (0..self.duels.len()).filter(late).map(|n| (n as No, self.duels[n].here.map(|h| !h))).collect()
     }
@@ -432,10 +520,16 @@ impl Cup {
     }
 
     /// A game is over. Without a map it was played on the one that was chosen for it.
-    pub fn report(&mut self, no: No, mut game: Game) -> Result<(), Refused> {
+    pub fn report(&mut self, no: No, mut game: Game, now: i64) -> Result<(), Refused> {
+        if self.duel(no).is_some_and(|d| d.games.iter().any(|g| !g.id.is_empty() && g.id == game.id)) {
+            return Ok(());
+        }
         let at = self.can_play(no)?;
         if game.winner.is_some_and(|w| w > 1) {
             return Err(Refused::Unknown);
+        }
+        if self.duels[at].games.len() >= GAMES {
+            return Err(Refused::Full);
         }
         if game.map.is_empty() {
             game.map = self.deal(no).map.unwrap_or_default();
@@ -443,30 +537,29 @@ impl Cup {
         self.duels[at].games.push(game);
         self.duels[at].said = [None; 2];
         self.settle();
-        self.chance(no);
+        self.chance(no, now);
         Ok(())
     }
 
     /// What one side says about the game that is over. It counts when the other one says the same
-    /// (`true`); if not, somebody has to decide with [`Cup::report`].
-    pub fn say(&mut self, no: No, side: u8, winner: Option<u8>) -> Result<bool, Refused> {
+    /// (`true`); if not ([`Duel::is_disputed`]), somebody has to decide with [`Cup::report`].
+    pub fn say(&mut self, no: No, side: u8, winner: Option<u8>, now: i64) -> Result<bool, Refused> {
         let at = self.can_play(no)?;
         if side > 1 || winner.is_some_and(|w| w > 1) {
             return Err(Refused::Unknown);
         }
         self.duels[at].said[usize::from(side)] = Some(Said { winner });
         match self.duels[at].said {
-            [Some(a), Some(b)] if a == b => self.report(no, Game { winner, ..Game::default() }).map(|()| true),
-            [Some(_), Some(_)] => Err(Refused::Different),
+            [Some(a), Some(b)] if a == b => self.report(no, Game { winner, ..Game::default() }, now).map(|()| true),
             _ => Ok(false),
         }
     }
 
     /// Put a result right. Whatever later duels have already played with somebody who does not
     /// belong there now is gone: ask [`Cup::would_clear`] before.
-    pub fn correct(&mut self, no: No, games: Vec<Game>, gone: [bool; 2]) -> Result<(), Refused> {
+    pub fn correct(&mut self, no: No, games: Vec<Game>, gone: [bool; 2], now: i64) -> Result<(), Refused> {
         let at = usize::from(no);
-        if at >= self.duels.len() || games.iter().any(|g| g.winner.is_some_and(|w| w > 1)) {
+        if at >= self.duels.len() || games.len() > GAMES || games.iter().any(|g| g.winner.is_some_and(|w| w > 1)) {
             return Err(Refused::Unknown);
         }
         if !matches!(self.now(no).sides, [Side::Is(_), Side::Is(_)]) {
@@ -474,13 +567,16 @@ impl Cup {
         }
         (self.duels[at].games, self.duels[at].gone, self.duels[at].said) = (games, gone, [None; 2]);
         self.settle();
+        if self.can_play(no).is_ok() {
+            self.chance(no, now);
+        }
         Ok(())
     }
 
     /// Duels that would have to be played again after this correction.
     pub fn would_clear(&self, no: No, games: Vec<Game>, gone: [bool; 2]) -> Vec<No> {
         let mut then = self.clone();
-        if then.correct(no, games, gone).is_err() {
+        if then.correct(no, games, gone, 0).is_err() {
             return Vec::new();
         }
         let begun = |c: &Cup, n: usize| c.duels[n].has_begun();

@@ -1,9 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The picture of the bracket: nothing over each other, everything there, lines where somebody goes.
 
 use crate::play::{Dice, cup, formats, play};
-use wusel_cup::{
+use kit_cup::{
     board::{Shape, Title},
     *,
 };

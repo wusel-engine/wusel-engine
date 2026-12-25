@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Choosing before a game: who takes maps, tribes and places out or picks them, in which order.
+//! Choosing before a game: who takes maps, factions and places out or picks them, in which order.
 //! [`Way`] says how maps are found; [`Rules::before`] and [`Rules::each`] are steps of one's own,
 //! once for a duel and before each of its games.
 
@@ -8,23 +8,27 @@ use crate::{Cup, Duel, No, Refused, lot::Lot, rules::*};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum What {
     Map,
-    Tribe,
+    /// What a side plays with: a faction, a character, a deck.
+    Faction,
     /// Where on the map a side begins.
     Place,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Act {
     /// Nobody can have it any more: for this game, or before a duel for all of them.
     Ban,
-    /// A map: before a duel for its next game that has none yet. A tribe or a place: one's own.
+    /// A map: before a duel for its next game that has none yet. A faction or a place: one's own.
     Pick,
 }
 
 /// Whose turn it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Turn {
     /// The better side by the draw, or by lot.
     First,
@@ -70,7 +74,7 @@ pub struct Pick {
 }
 
 /// What has to be chosen now.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Open {
     pub game: Option<u8>,
     pub step: u8,
@@ -82,10 +86,10 @@ pub struct Open {
 }
 
 /// What counts in the next game.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Deal {
     pub map: Option<String>,
-    pub tribes: [Option<String>; 2],
+    pub factions: [Option<String>; 2],
     /// Nobody may have these.
     pub banned: Vec<String>,
     /// From 1.
@@ -94,6 +98,7 @@ pub struct Deal {
 
 /// How the maps of a duel are found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Way {
     /// By chance, for all duels of a round the same; none twice as long as there are others.
     #[default]
@@ -147,10 +152,10 @@ impl Rules {
             Way::Own => !some(What::Map) || bans(What::Map) < self.maps.len(),
             _ => !self.maps.is_empty() && !some(What::Map),
         };
-        let tribes = !some(What::Tribe) || bans(What::Tribe) < self.tribes.len();
+        let factions = !some(What::Faction) || bans(What::Faction) < self.factions.len();
         // (places are those of a map: nobody can choose one before it is known, and each has their own)
         let place = |s: &Step| s.what != What::Place || (s.act == Act::Pick && s.turn != Turn::Both && self.places >= 2);
-        maps && tribes && self.each.iter().all(place) && !self.before.iter().any(|s| s.what == What::Place)
+        maps && factions && self.each.iter().all(place) && !self.before.iter().any(|s| s.what == What::Place)
     }
 }
 
@@ -210,13 +215,13 @@ impl Cup {
                 let picks = d.picks.iter().filter(|p| p.what == What::Map && (p.act == Act::Pick || counts(p))).map(|p| p.name.as_str());
                 picks.chain(d.games.iter().map(|g| g.map.as_str())).collect()
             }
-            // both may have the same tribe
-            What::Tribe => d.picks.iter().filter(counts).filter(|p| p.act == Act::Ban).map(|p| p.name.as_str()).collect(),
+            // both may have the same faction
+            What::Faction => d.picks.iter().filter(counts).filter(|p| p.act == Act::Ban).map(|p| p.name.as_str()).collect(),
             What::Place => d.picks.iter().filter(counts).filter(|p| usize::from(p.step) != n).map(|p| p.name.as_str()).collect(),
         };
         let all: Vec<String> = match step.what {
             What::Map => self.rules.maps.clone(),
-            What::Tribe => self.rules.tribes.clone(),
+            What::Faction => self.rules.factions.clone(),
             What::Place => (1..=self.rules.places).map(|n| n.to_string()).collect(),
         };
         let left: Vec<String> = all.iter().filter(|m| !taken.contains(&m.as_str())).cloned().collect();
@@ -226,18 +231,19 @@ impl Cup {
     }
 
     /// Somebody chooses. What is left to chance is done at once.
-    pub fn choose(&mut self, no: No, side: u8, name: &str) -> Result<(), Refused> {
+    pub fn choose(&mut self, no: No, side: u8, name: &str, now: i64) -> Result<(), Refused> {
         let open = self.open(no).ok_or(Refused::NotNow)?;
         if side > 1 || !open.sides[usize::from(side)] || self.is_lot(no, &open) || !open.from.iter().any(|m| m == name) {
             return Err(Refused::Choice);
         }
         self.add(no, &open, Some(side), name.into(), false);
-        self.chance(no);
+        self.duels[usize::from(no)].here[usize::from(side)] = true;
+        self.chance(no, now);
         Ok(())
     }
 
     /// Chance chooses for whoever is too slow.
-    pub fn choose_for(&mut self, no: No) {
+    pub fn choose_for(&mut self, no: No, now: i64) {
         if let Some(open) = self.open(no).filter(|o| !self.is_lot(no, o)) {
             for side in 0..2 {
                 if open.sides[usize::from(side)]
@@ -247,15 +253,31 @@ impl Cup {
                 }
             }
         }
-        self.chance(no);
+        self.chance(no, now);
     }
 
-    /// All steps that nobody has to say anything about. To be called when a duel is called and after
-    /// each of its games.
-    pub fn chance(&mut self, no: No) {
+    /// Duels in which somebody has thought for longer than the rules allow ([`Rules::think`]). The
+    /// time begins when both sides are there.
+    pub fn slow(&self, now: i64) -> Vec<No> {
+        let think = i64::from(self.rules.think);
+        let slow = |n: &No| {
+            let d = &self.duels[usize::from(*n)];
+            let both = d.here == [true; 2] || !d.games.is_empty();
+            think > 0 && d.asked > 0 && both && now.saturating_sub(d.asked) >= think && self.open(*n).is_some()
+        };
+        (0..self.duels.len() as No).filter(slow).collect()
+    }
+
+    /// All steps that nobody has to say anything about, and the next one is asked from now on.
+    pub(crate) fn chance(&mut self, no: No, now: i64) {
         while let Some(open) = self.open(no).filter(|o| self.is_lot(no, o)) {
             let Some(name) = self.by_lot(no, &open, 0) else { break };
             self.add(no, &open, None, name, false);
+        }
+        let asked = self.open(no).map(|o| (o.game, o.step));
+        let d = &mut self.duels[usize::from(no)];
+        if d.called != 0 && asked != d.step {
+            (d.step, d.asked) = (asked, if asked.is_some() { now.max(1) } else { 0 });
         }
     }
 
@@ -298,8 +320,8 @@ impl Cup {
                 }
             }
         }
-        let banned = d.picks.iter().filter(here).filter(|p| p.act == Act::Ban && p.what == What::Tribe).map(|p| p.name.clone()).collect();
-        Deal { map, tribes: [0, 1].map(|s| of(s, What::Tribe)), banned, places }
+        let banned = d.picks.iter().filter(here).filter(|p| p.act == Act::Ban && p.what == What::Faction).map(|p| p.name.clone()).collect();
+        Deal { map, factions: [0, 1].map(|s| of(s, What::Faction)), banned, places }
     }
 
     /// Every duel of a round has the same maps, and the next round begins with another one.

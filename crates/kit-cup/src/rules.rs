@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! What somebody who makes a cup decides.
 
@@ -10,6 +10,7 @@ pub const MOST: usize = 128;
 
 /// Who plays whom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Format {
     /// Whoever loses is out.
     Single,
@@ -27,6 +28,7 @@ pub enum Format {
 
 /// In which order people are put into the draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Seeding {
     /// By [`Entry::seed`](crate::Entry::seed), so that the best meet late. Whoever has none comes
     /// after them, by lot.
@@ -69,15 +71,18 @@ pub struct Rules {
     pub wait: u32,
     /// So many seconds for each step of choosing; then it is chance. 0: no limit.
     pub think: u32,
-    /// Only those who have said they are there are put into the draw.
-    pub check: bool,
+    /// Only those are drawn who say that they are there, in the last so many seconds before the
+    /// beginning ([`Cup::here`](crate::Cup::here)). 0: nobody has to.
+    pub check: u32,
+    /// So many can take part; whoever signs up later waits for somebody to leave.
+    pub most: u16,
     /// Numbers of a match are shown when all of its duel is over.
     pub quiet: bool,
     /// What is played on.
     pub maps: Vec<String>,
-    /// What can be chosen, if tribes are part of the choosing.
-    pub tribes: Vec<String>,
-    /// So many places have the maps.
+    /// What a side can play with (factions, characters, decks), if that is part of the choosing.
+    pub factions: Vec<String>,
+    /// So many places to begin have the maps.
     pub places: u8,
     /// How the maps are found.
     pub way: Way,
@@ -97,10 +102,11 @@ impl Default for Rules {
             seeding: Seeding::Seeds,
             wait: 600,
             think: 60,
-            check: false,
+            check: 0,
+            most: MOST as u16,
             quiet: false,
             maps: Vec::new(),
-            tribes: Vec::new(),
+            factions: Vec::new(),
             places: 2,
             way: Way::Chance,
             before: Vec::new(),
@@ -110,7 +116,8 @@ impl Default for Rules {
 }
 
 /// Why a cup cannot begin with these rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Problem {
     /// Fewer than two, or more than [`MOST`].
     People,
