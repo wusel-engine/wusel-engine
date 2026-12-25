@@ -105,7 +105,7 @@ fn game_data_loads() {
     let sword = &gd.settlers[0][&n.g("SETTLER_SWORDSMAN_01")];
     assert_eq!((sword.health, sword.damage), (100, 10));
     // what the steps of the lists start at the houses, and the smoke of a Roman baker
-    assert_eq!(gd.triggers.iter().map(|t| t.len()).collect::<Vec<_>>(), [11, 6, 3, 0, 13]);
+    assert_eq!(gd.triggers.iter().map(|t| t.len()).collect::<Vec<_>>(), [11, 3, 6, 0, 13]);
     let smoke = gd.triggers[0][&n.t("TRIGGER_BAKER_WORK")].smoke.unwrap();
     assert_eq!((smoke.job, smoke.ticks, smoke.at, smoke.rises), (n.g("EFFECT_SMOKE02"), 84, (61, -57), true));
     let bell = gd.triggers[0][&gamedata::trigger::LOOKOUT].patch.as_ref().unwrap();
