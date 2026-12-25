@@ -510,6 +510,7 @@ fn page_of(v: &Viewer, now: &Shown) -> Page {
             value: Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() },
             changed: false,
             off: chooses || now.steers.is_err(),
+            leads: false,
         };
         let from = v.begins_at();
         let mark = |m: &Moment| Some((u64::from(m.second).checked_sub(from)? as f32, v.color(m.player)));

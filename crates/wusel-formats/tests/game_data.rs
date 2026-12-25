@@ -44,6 +44,21 @@ fn sprites_decode() {
     );
 }
 
+/// The arms of the players: a set without jobs has a palette for every picture.
+#[test]
+fn arms_have_their_own_colours() {
+    let Some(d) = data() else { return };
+    let g = GfxFile::open(&d.join("Gfx"), 1).unwrap();
+    let share = |image: usize, like: fn(&[u8]) -> bool| {
+        let img = g.image(image).unwrap();
+        let seen: Vec<&[u8]> = img.rgba.chunks(4).filter(|p| p[3] == 255).collect();
+        seen.iter().filter(|p| like(p)).count() as f32 / seen.len() as f32
+    };
+    // the third is a hand on blue, the sixth an animal on red
+    assert!(share(4, |p| p[2] > 180 && p[0] < 130) > 0.5);
+    assert!(share(10, |p| p[0] > 130 && p[1] < 90 && p[2] < 90) > 0.4);
+}
+
 #[test]
 fn game_data_loads() {
     use wusel_formats::gamedata::GameData;

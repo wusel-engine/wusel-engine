@@ -632,6 +632,12 @@ impl Menu {
             self.seated(e.seat, Seated::from(s));
             return self.refresh(ui);
         }
+        if e.what == What::Short {
+            if let Some(i) = self.shown().item(e.id) {
+                ui.notify(&self.tw("hold-to", &[("name", &i.name)]), 3.0);
+            }
+            return;
+        }
         let name = self.name_of(e.id);
         if let Some(n) = self.sheets.iter().position(|s| s.id == e.page) {
             return self.sheet_event(ui, n, e, &name);

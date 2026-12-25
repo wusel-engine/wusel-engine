@@ -37,7 +37,7 @@
 //! | `until plays`, `until watches` | the replay has become a match that goes on, or that a replay again |
 //! | `back` | a match that goes on from a replay: back to that |
 //! | `with <n>` | on a replay: wait until so many others watch, too |
-//! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
+//! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent to whom the lines are for |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
@@ -423,7 +423,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                     On::Scene(s) => {
                         s.scene.net.input = None;
-                        s.scene.session.say(rest);
+                        let (me, to) = (s.scene.session.player(), s.scene.net.to.clone());
+                        s.scene.net.refused = s.scene.session.say_to(me, to, rest).err();
                     }
                     On::Table(_) => bail!("only in Settlers IV"),
                 }
