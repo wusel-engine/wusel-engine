@@ -273,7 +273,8 @@ fn another_computer_player_and_its_tribes() {
     d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
     assert!(!d.reads("only a temper of its own"));
-    choose(&mut d, "temper", 0);
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: wusel_ui::node::id("seat"), id: "temper".into(), index: 0, what: What::Choose(0) });
+    d.wait(0.1);
     assert_eq!(d.menu.world.setup.as_ref().unwrap().temper(2), Temper::Peaceful);
     assert!(who(&d, 2).contains("peaceful"), "{}", who(&d, 2));
     d.click("cheat:sight");
