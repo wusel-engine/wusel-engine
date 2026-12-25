@@ -218,6 +218,7 @@ fn main() -> Result<()> {
         let (demo, ui) = view(&a, &look, pages[i as usize % pages.len()], one)?;
         let origin = (i % columns * one.0, i / columns * one.1);
         renderer.add(&gpu.device, &gpu.queue, &ui.paint(&demo), origin, ui.scale());
+        renderer.add(&gpu.device, &gpu.queue, &ui.paint_pointer(), origin, 1);
     }
     renderer.prepare(&gpu.device, &gpu.queue, whole.0, whole.1);
     shot::render_to_png(&gpu, format, whole, &a.shot, |view, _, _| {
