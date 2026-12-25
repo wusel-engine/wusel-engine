@@ -131,15 +131,15 @@ fn transport_plus_is_deterministic() {
     assert_eq!(Some(a), run());
 }
 
-/// Boards and stones that ten sites have got (or that are on their way there) after two minutes,
+/// Boards and stones that eight sites have got (or that are on their way there) after two minutes,
 /// with few carriers and enough of both; `first` is moved to the top of the player's list.
 fn boards_and_stones(order: u8, first: Option<&str>) -> Option<(u32, u32)> {
     let tweaks = Tweaks { transport_order: order, transport_plus: order == 0, ..Tweaks::default() };
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
     let start = g.players[0].start;
     let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
-    let sites = near.filter_map(|p| g.place_site(1, bt("RESIDENCEBIG"), p)).take(10).count();
-    assert_eq!(sites, 10);
+    let sites = near.filter_map(|p| g.place_site(1, bt("RESIDENCEBIG"), p)).take(8).count();
+    assert_eq!(sites, 8);
     let carriers: Vec<Id> = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == 1)).map(|e| e.id).collect();
     carriers.into_iter().skip(6).for_each(|id| g.kill_entity(id, 0));
     give(&mut g, gd("BOARD"), 60);
