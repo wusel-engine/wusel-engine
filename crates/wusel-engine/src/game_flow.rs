@@ -9,10 +9,7 @@ use wusel_game::entity::Kind;
 use wusel_game::grid::Pos;
 use wusel_game::script::ScriptOutput;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
-/// Seconds the win/loss banner shows before the result screen.
-const END_DELAY: Duration = Duration::from_secs(8);
+use std::time::Instant;
 
 /// What is being played.
 #[derive(Clone, Debug, Default)]
@@ -26,7 +23,6 @@ pub struct GameInfo {
 
 pub struct End {
     pub won: bool,
-    pub at: Instant,
     /// The script's win/lose text name.
     pub message: Option<String>,
 }
@@ -35,12 +31,14 @@ pub struct End {
 pub struct Flow {
     pub info: GameInfo,
     pub ended: Option<End>,
-    /// `Tutorial.Exit()` or the banner was clicked.
+    /// `Tutorial.Exit()`, the banner was clicked, or whoever was asked wants to go.
     pub exit: bool,
+    /// They have been told how it ended (`home::after`): no page has to say it again.
+    pub told: bool,
     /// The player has lost and knows it, but others at this screen play on.
     out: bool,
     /// The platform knows that this match was won: once is enough, whoever goes back in it.
-    told: bool,
+    known: bool,
     /// Tick of the next autosave.
     next_autosave: Option<u32>,
     pub(crate) cheats: crate::cheats::Seen,
@@ -354,7 +352,7 @@ impl Scene {
         };
         self.ui.script.banner = Some(text);
         self.audio.gui_sound(4);
-        if won && self.counts() && !std::mem::replace(&mut self.flow.told, true) {
+        if won && self.counts() && !std::mem::replace(&mut self.flow.known, true) {
             let g = self.session.game();
             let me = self.own_player();
             let foes: Vec<u8> = (1..=g.players.len() as u8).filter(|&p| g.alliance(p) != g.alliance(me)).collect();
@@ -372,7 +370,6 @@ impl Scene {
         }
         self.flow.ended = Some(End {
             won,
-            at: Instant::now(),
             message,
         });
     }
@@ -411,11 +408,9 @@ impl Scene {
         }
     }
 
-    /// The game is over and the result screen should come up.
+    /// The game is over, and the people want to go. Nobody is sent away by the end alone.
     pub fn finished(&self) -> bool {
-        // (whoever has the bar of the time open may want to go back from here)
-        let over = |e: &End| e.at.elapsed() >= END_DELAY && !self.session.is_turning();
-        self.flow.exit || self.flow.ended.as_ref().is_some_and(over)
+        self.flow.exit
     }
 
     /// Result for the end-of-game screen (`None` = no result, e.g. a
@@ -442,7 +437,9 @@ impl Scene {
 
     /// Autosave is due (single-player games, every N game minutes).
     pub fn autosave_due(&mut self) -> bool {
-        if self.session.is_multiplayer() || self.flow.ended.is_some() || self.session.is_back() {
+        // (whoever has won may play on)
+        let lost = self.flow.ended.as_ref().is_some_and(|e| !e.won);
+        if self.session.is_multiplayer() || lost || self.session.is_back() {
             return false;
         }
         let m = crate::settings::get().autosave_minutes;

@@ -18,7 +18,7 @@ use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::{HOST, HostLobby};
-use wusel_net::lockstep::GuestSession;
+use wusel_net::lockstep::{GuestSession, Line};
 use wusel_net::msg::Stand;
 use wusel_net::release::Other;
 use wusel_net::show::{self, Ask, Clock, Eye, Film, Now, Point, Shelf, Who};
@@ -60,12 +60,16 @@ impl Room {
         matches!(self, Room::Host { .. })
     }
 
-    /// Who and what, the newest last.
-    pub fn chat(&self) -> &[(String, String)] {
+    pub fn chat(&self) -> &[Line] {
         match self {
             Room::Host { lobby, .. } => &lobby.chat,
             Room::Guest(g) => &g.chat,
         }
+    }
+
+    /// Who and what, the newest last.
+    pub fn said(&self) -> Vec<(String, String)> {
+        self.chat().iter().map(|l| (l.from.clone(), l.text.clone())).collect()
     }
 
     /// Free text is allowed only where the service says so.
@@ -243,6 +247,14 @@ impl Room {
     /// This machine is allowed to steer.
     pub fn may_steer(&self) -> bool {
         self.is_host() || self.setup().and_then(|s| s.show.as_ref()).is_some_and(|s| !s.host_steers)
+    }
+
+    /// A match can go on from the replay. (A host of an older release does not know how.)
+    pub fn plays_on(&self) -> bool {
+        match self {
+            Room::Host { .. } => true,
+            Room::Guest(g) => g.host_release.as_ref().is_none_or(|r| r.protocol >= wusel_net::show::PROTOCOL),
+        }
     }
 
     /// One of the people here wants something. False if they may not.

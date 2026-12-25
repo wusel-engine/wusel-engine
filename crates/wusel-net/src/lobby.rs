@@ -10,7 +10,7 @@
 //! 3. When [`HostLobby::chosen`] says so, the host calls [`HostLobby::settle`], makes the match
 //!    with `Setup::begin` and starts it as usual.
 
-use crate::lockstep::{GuestSession, Host};
+use crate::lockstep::{GuestSession, Host, Line};
 use crate::msg::{Joiner, Msg, Stand, compress, decompress, frames, pack};
 use crate::release::{Other, Release, Why};
 use crate::show::{self, Film, Shelf, To};
@@ -127,7 +127,7 @@ pub struct HostLobby<T: Transport> {
     guests: BTreeMap<PeerId, u32>,
     next_machine: u32,
     joiner: Joiner,
-    pub chat: Vec<(String, String)>,
+    pub chat: Vec<Line>,
     /// Guests may stay without a place and watch.
     pub watching: bool,
     /// Where people can begin on the map of the setup. Every `Wish::Start` is
@@ -400,7 +400,7 @@ impl<T: Transport> HostLobby<T> {
             return;
         }
         let from = self.name();
-        self.chat.push((from.clone(), text.to_string()));
+        self.chat.push(Line::for_all(from.clone(), text.to_string()));
         self.broadcast(&Msg::Chat { from, text: text.to_string() });
     }
 
@@ -476,7 +476,7 @@ impl<T: Transport> HostLobby<T> {
                         }
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
                             let from = self.setup.person(machine, 0).map(|p| p.name.clone()).unwrap_or_default();
-                            self.chat.push((from.clone(), text.clone()));
+                            self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         _ => {}
@@ -546,7 +546,7 @@ impl<T: Transport> HostLobby<T> {
             self.tell();
         }
         let players = self.setup.players_of(HOST);
-        let room = self.show.take().map(|show| Self::room(show, self.setup.clone(), self.guests.clone(), self.next_machine, self.releases));
+        let room = self.show.take().map(|show| Self::room(show, self.setup.clone(), self.guests.clone(), self.next_machine, self.releases.clone()));
         let mut host = Host::with_players(self.transport, game, players, Vec::new());
         host.release = self.release;
         host.texture_set = texture_set;
@@ -555,6 +555,7 @@ impl<T: Transport> HostLobby<T> {
             let players = self.setup.players_of(machine);
             if players.iter().any(|&p| p > 0) {
                 host.add_guest(peer, players);
+                host.speaks(peer, self.releases.get(&machine).map_or(0, |r| r.protocol));
             } else {
                 host.refuse(peer, "no place in the match");
             }

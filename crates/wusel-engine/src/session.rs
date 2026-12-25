@@ -6,13 +6,24 @@ use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
 use wusel_match::cheats::{Said, Trick};
 use wusel_match::{GameId, Match, Order};
-use wusel_net::lockstep::{GuestSession, Host};
+use wusel_net::lockstep::{GuestSession, Host, Line};
 use wusel_net::show::Live;
 use wusel_net::transport::{DynLink, LinkEvent};
 use std::time::{Duration, Instant};
 
 /// So long a frame may calculate to get to another time.
 const FRAME: Duration = Duration::from_millis(25);
+
+/// Whom a chat line is for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Hearers {
+    #[default]
+    All,
+    Allies,
+    /// Players, counted from 1.
+    One(u8),
+    These(Vec<u8>),
+}
 
 pub enum Session {
     Local {
@@ -25,7 +36,7 @@ pub enum Session {
         /// What the savegame had for the screen, until that takes it.
         desk: Desk,
         /// What they have written to themselves.
-        chat: Vec<(String, String)>,
+        chat: Vec<Line>,
         /// What was played of it, to go back in ([`crate::rewind`]).
         past: Option<Box<crate::rewind::Turn>>,
     },
@@ -237,8 +248,12 @@ impl Session {
     /// Issue a command as player `issuer` (0 = debug/system, local only). Of somebody who looks
     /// at what was: the match goes on from there.
     pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
+        let cmd = cmd.into();
+        if self.running().is_too_late(issuer, &cmd) {
+            return;
+        }
         match self {
-            Session::Local { pending, past, .. } => match (cmd.into(), past.as_mut().filter(|t| t.past.is_back())) {
+            Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
                 // (nothing happens in the match by these)
                 (Order::Signal { .. }, Some(_)) => {}
                 (look @ Order::Cheat(Trick::Look), Some(turn)) => _ = turn.past.hold(issuer, look),
@@ -552,11 +567,100 @@ impl Session {
             Said::Chat => {}
         }
         match self {
-            Session::Local { chat, .. } => chat.push((crate::platform::get().player_name(), text.to_owned())),
+            Session::Local { chat, .. } => {
+                chat.push(Line { from: crate::platform::get().player_name(), text: text.to_owned(), ..Line::default() })
+            }
             Session::Replay(_) => {}
             Session::Host(h) => h.say(text),
             Session::Guest(g) => g.say(text),
         }
+    }
+
+    /// A chat line of player `me` at this machine for some only. `Err`: nothing was sent, and why.
+    pub fn say_to(&mut self, me: u8, to: Hearers, text: &str) -> Result<(), String> {
+        let allies = |s: &Session| -> Vec<u8> {
+            let m = s.running();
+            (1..=m.players()).filter(|&p| p != me && m.are_allies(me, p)).collect()
+        };
+        let to = match to {
+            Hearers::All => {
+                self.say(text);
+                return Ok(());
+            }
+            Hearers::Allies => allies(self),
+            // (who has left does not read it)
+            Hearers::One(p) => self.player_names().contains_key(&p).then_some(p).into_iter().collect(),
+            Hearers::These(all) => all.into_iter().filter(|p| *p != me).collect(),
+        };
+        if me == 0 || to.is_empty() {
+            return Err(tr!("chat-nobody"));
+        }
+        match self {
+            Session::Local { .. } | Session::Replay(_) => {}
+            Session::Host(h) => h.say_to(me, &to, text),
+            Session::Guest(g) => {
+                if !g.say_to(me, &to, text) {
+                    return Err(tr!("chat-no-team"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whom player `me` can write to: everybody, the allies, and each of the others alone.
+    pub fn hearers(&self, me: u8) -> Vec<Hearers> {
+        let mut all = vec![Hearers::All];
+        if !self.is_multiplayer() || !self.chat_allowed() {
+            return all;
+        }
+        let here = self.players_here();
+        let mut others: Vec<u8> = self.player_names().into_keys().filter(|p| !here.contains(p)).collect();
+        others.sort_unstable();
+        if others.iter().any(|&p| self.running().are_allies(me, p)) {
+            all.push(Hearers::Allies);
+        }
+        // (with one other person it is the same as everybody)
+        if others.len() > 1 {
+            all.extend(others.into_iter().map(Hearers::One));
+        }
+        all
+    }
+
+    /// The players of the people at this machine.
+    fn players_here(&self) -> Vec<u8> {
+        match self {
+            Session::Local { me, .. } => vec![*me],
+            Session::Replay(_) => Vec::new(),
+            Session::Host(h) => h.players.clone(),
+            Session::Guest(g) => g.players.clone(),
+        }
+    }
+
+    /// How [`Self::hearers`] are called.
+    pub fn hearers_name(&self, to: &Hearers) -> String {
+        match to {
+            Hearers::All => tr!("chat-to-all"),
+            Hearers::Allies => tr!("chat-to-allies"),
+            // (whoever has left has no name any more)
+            Hearers::One(p) => tr!("chat-to-one", name = self.player_names().remove(p).unwrap_or_else(|| p.to_string()).as_str()),
+            Hearers::These(all) => tr!("chat-to-one", name = tr!("chat-some", n = all.len()).as_str()),
+        }
+    }
+
+    /// Who said a line, and to whom if not to everybody.
+    pub fn sender(&self, line: &Line) -> String {
+        if line.to.is_empty() {
+            return line.from.clone();
+        }
+        let m = self.running();
+        let known = self.player_names();
+        let to = match line.to[..] {
+            [one] if self.players_here().contains(&one) => tr!("chat-you"),
+            [one] if known.contains_key(&one) => known[&one].clone(),
+            _ if line.to.iter().all(|&p| m.are_allies(line.by, p)) => tr!("chat-allies"),
+            _ => tr!("chat-some", n = line.to.len()),
+        };
+        tr!("chat-from-to", from = line.from.as_str(), to = to.as_str())
     }
 
     /// Free-text chat runs only in private rooms. Settlers IV has the line for whoever plays
@@ -573,8 +677,8 @@ impl Session {
         }
     }
 
-    /// Chat so far: (sender, text).
-    pub fn chat(&self) -> &[(String, String)] {
+    /// Chat so far.
+    pub fn chat(&self) -> &[Line] {
         match self {
             Session::Local { chat, .. } => chat,
             Session::Replay(v) => v.room.as_ref().map_or(&[], |r| r.chat()),

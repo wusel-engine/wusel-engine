@@ -597,13 +597,34 @@ fn modes() {
         let cheap = crate::kinds::Miracle { people, guest: None, number: 0 };
         press(&mut demo, &mut ui, &format!("Text {}", cheap.text()));
         assert_eq!(ui.mode(), Some(Mode::Miracle(cheap)));
-        assert_ne!(ui.cursor(), PictureRef::settler(4, 14, 0));
+        assert_eq!(ui.cursor(), Pic::File(PictureRef::settler(4, 16, 0)));
         let done = click(&mut demo, &mut ui, (500, 300), Button::Left);
         assert_eq!(done, [Action::Miracle { miracle: cheap, at: spot }]);
         // Those that cost too much cannot be chosen.
         let dear = format!("Text {}", crate::kinds::Miracle { people, guest: None, number: 7 }.text());
         let items = ui.shown(&demo).items;
         assert!(items.iter().all(|i| i.tip != dear || !i.is_live()));
+    }
+}
+
+/// The pointer stays as large as it is while the interface is enlarged, and its tip is where the
+/// mouse is.
+#[test]
+fn the_pointer() {
+    let look = Arc::new(Look::plain());
+    for pointer_size in [100, 150, 300] {
+        let options = Options { pointer_size, ..Options::vanilla() };
+        let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], options);
+        let size = |of: i32| of * pointer_size / 100;
+        for scale in 1..=3 {
+            ui.resize(1920, 1080, Seat::Desk, Some(scale));
+            point(&mut demo, &mut ui, (701, 503));
+            let drawn = ui.paint_pointer();
+            let [Draw::Quad { pic: Pic::Arrow(_), to, .. }] = drawn[..] else { panic!("{drawn:?}") };
+            assert_eq!(to, rect(701, 503, size(12), size(19)), "enlarged {scale} times");
+        }
+        ui.show_pointer = false;
+        assert!(ui.paint_pointer().is_empty());
     }
 }
 
@@ -855,6 +876,71 @@ fn choosing_what_is_counted() {
         press(&mut demo, &mut ui, choose);
         send(&mut demo, &mut ui, Event::Key(Key::Back));
         assert!(!ui.counting && ui.page() != Some(Page::Quit), "{what}");
+    }
+}
+
+/// Ready numbers are one press away, those of now can be kept, and pulling changes their order.
+#[test]
+fn ready_numbers_and_their_order() {
+    for view in VIEWS {
+        let (mut demo, mut ui) = counting(view);
+        let what = format!("{view:?}");
+        let choose = Word::WhatToCount.get(ui.look.language);
+        press(&mut demo, &mut ui, choose);
+        let (sets, keep) = demo.counter_sets();
+        let done = press(&mut demo, &mut ui, &sets[1].name);
+        assert_eq!(done, [Action::CountAll(sets[1].all.clone())], "{what}");
+        assert_eq!(demo.counted.as_ref(), Some(&sets[1].all));
+        check(&what, &demo, &ui, false);
+        assert_eq!(press(&mut demo, &mut ui, &keep.unwrap()), [Action::KeepCounters], "{what}");
+        let places: Vec<Rect> = {
+            let items = ui.shown(&demo).items;
+            items.iter().filter(|i| matches!(i.kind, Kind::Count { on: None, .. })).map(|i| i.at).collect()
+        };
+        assert_eq!(places.len(), 3, "{what}");
+        let [first, _, last] = [0, 1, 2].map(|i| middle(&ui, places[i]));
+        point(&mut demo, &mut ui, first);
+        send(&mut demo, &mut ui, Event::Pressed(Button::Left));
+        point(&mut demo, &mut ui, last);
+        ui.paint(&demo);
+        let done = send(&mut demo, &mut ui, Event::Released(Button::Left));
+        let all = &sets[1].all;
+        assert_eq!(done, [Action::CountAll(vec![all[1], all[2], all[0]])], "{what}");
+        assert!(ui.counting, "that was no press");
+    }
+}
+
+/// How much shall lie in stock is one quiet line until somebody presses it.
+#[test]
+fn what_shall_lie_in_stock() {
+    for look in &looks() {
+        for view in VIEWS {
+            let (mut demo, mut ui) = open(look, People::Roman, "stock", view, Options::all());
+            let what = format!("{view:?} {}", look.language as u8);
+            demo.has_targets = true;
+            // (in small views the page has several parts)
+            let has_line = |ui: &Ui, demo: &Demo| ui.shown(demo).items.iter().any(|i| i.act == Act::Targets);
+            ui.fold = (0..ui.shown(&demo).folds).find(|&fold| {
+                ui.fold = fold;
+                has_line(&ui, &demo)
+            }).unwrap_or_else(|| panic!("{what}: no line"));
+            demo.has_targets = false;
+            let without = ui.shown(&demo).items.len();
+            demo.has_targets = true;
+            let shown = ui.shown(&demo);
+            let (size, items) = (shown.size, shown.items);
+            assert_eq!(items.len(), without + 1, "{what}");
+            check(&what, &demo, &ui, false);
+            let line = items.iter().find(|i| i.act == Act::Targets).unwrap_or_else(|| panic!("{what}: no line"));
+            assert!(!line.tip.is_empty());
+            let Kind::Button(b) = &line.kind else { panic!("{what}: not to be pressed") };
+            let (_, words) = item::line(look, Font::Title, size, &b.label, item::label_width(line.at, b.plain), line.at.h);
+            assert!(words.iter().all(|w| !w.ends_with("...")), "{what}: {words:?}");
+            let at = middle(&ui, line.at);
+            click(&mut demo, &mut ui, at, Button::Left);
+            assert!(ui.shown(&demo).items.len() > without + 2, "{what}: nothing to change it with");
+            check(&what, &demo, &ui, false);
+        }
     }
 }
 

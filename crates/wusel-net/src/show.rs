@@ -42,8 +42,9 @@ use wusel_match::signals::Signal;
 /// tick (the film itself has the first one).
 pub const FILM: u32 = 0;
 
-/// The oldest protocol that knows of this.
-pub const PROTOCOL: u32 = 20;
+/// The oldest protocol that can be in such a room. (20 can watch, but a match that goes on from there
+/// would leave its people behind.)
+pub const PROTOCOL: u32 = 21;
 
 /// What host and guests tell each other ([`crate::msg::Msg::Show`]). New kinds go to the end.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
