@@ -830,11 +830,11 @@ page-take-over = Take over
 
 page-numbers = All values
 page-numbers-help = Costs, times and strength of every building and unit.
-page-numbers-none = No numbers yet
+page-numbers-none = No values yet
 page-numbers-none-text = They are read from the files of your games.
 page-numbers-unchanged = Nothing changed yet
 page-numbers-unchanged-text = Everything is as in the original.
-page-numbers-tribe-help = Change a number for all tribes or for one.
+page-numbers-tribe-help = Change a value for all tribes or for one.
 page-all-tribes = All tribes
 page-filter-changed = Only changed ones
 page-changed-count = { $n } changed
@@ -845,14 +845,14 @@ page-spell = Magic
 page-general = General
 page-number-help = In the original: { $value }.
 page-number-help-based = With the options in use: { $value }.
-page-number-in-pieces = Counted one by one.
+page-number-in-pieces = In pieces.
 page-number-in-seconds = In seconds.
-page-number-in-percent = In per cent.
+page-number-in-percent = In percent.
 page-number-in-points = In points.
 page-number-in-fields = In fields of the map.
 page-number-open = Press to see each tribe.
 page-number-close = Press to see one line again.
-page-number-for-all = Sets the same number for every tribe.
+page-number-for-all = Sets the same value for every tribe.
 page-number-all-tribes = The same for all tribes.
 page-number-range = From { $from } to { $to }.
 page-number-now = Now
@@ -868,12 +868,12 @@ page-numbers-part-work = Speed and work
 page-numbers-part-people = Settlers and the start
 page-numbers-part-magic = Magic
 page-several = Several at once
-page-several-help = Changes the same number of everything the list shows.
+page-several-help = Changes the same value of everything the list shows.
 page-several-title = Several at once ({ $n })
 page-several-costs = All costs
-page-several-what = Which number
+page-several-what = Which value
 page-several-what-help = It changes in everything the list shows now.
-page-several-much = To this part
+page-several-much = Change to
 page-several-much-help = 100 % leaves it as it is, 150 % is half as much again, 50 % is half.
 page-several-list = This will change
 page-several-nothing = Nothing changes yet.
@@ -881,8 +881,8 @@ page-several-do = Change them
 page-original = Original
 page-hint-type = Type a number
 page-reset-subject = Reset this one
-page-reset-all = Reset all numbers
-page-ask-reset-all = All numbers of this game as in the original?
+page-reset-all = Reset all values
+page-ask-reset-all = All values of this game as in the original?
 
 # A balance of one's own, step by step
 page-balance = A balance of your own
@@ -916,7 +916,7 @@ page-balance-of-food = Harvest, meals, ore
 page-balance-of-work = How fast everything goes
 page-balance-of-people = Houses, beds, what a match begins with
 page-balance-of-magic = Mana, spells, promotions
-page-balance-of-options = Rules beyond the numbers
+page-balance-of-options = Rules beyond the values
 
 # Chains of goods
 

@@ -371,7 +371,7 @@ mod tests {
         let stats = stats(GameId::S3, &Rulebook::default());
         let words = words(GameId::S3, &stats, &[], Language::English);
         let help = |subject| words.help(stats.iter().find(|s| s.subject == subject && s.field == "mana").unwrap()).unwrap();
-        assert!(help(Subject::Building).starts_with("So much mana the temple gives"));
+        assert!(help(Subject::Building).starts_with("How much mana the temple gives"));
         assert!(help(Subject::Spell).starts_with("What it takes"));
     }
 
