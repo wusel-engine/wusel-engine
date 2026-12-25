@@ -440,7 +440,7 @@ impl Ui {
     }
 
     /// The buttons that are always there, if they are.
-    pub(crate) fn bar(&self, game: &dyn Game) -> Vec<Item> {
+    pub fn bar(&self, game: &dyn Game) -> Vec<Item> {
         if self.bar_shown() { self.bar_items(game) } else { Vec::new() }
     }
 

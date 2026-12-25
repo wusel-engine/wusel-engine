@@ -149,6 +149,7 @@ fn shared_or_personal() {
         "keys",
         "wasd_scroll",
         "game_speed",
+        "after_match",
         "split_screen",
         "frame_log",
         "debug_view",
@@ -184,6 +185,10 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         "counters",
+        "to_the_edges",
+        "message_list",
+        "chat_see_through",
+        "ware_pages",
         // one could look into every house
         "house_signs",
         // the circles are in the lists of numbers

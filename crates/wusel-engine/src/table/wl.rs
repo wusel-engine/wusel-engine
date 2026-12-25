@@ -3,10 +3,11 @@
 //! Widelands at this screen: what `wusel-play-wl` shows and asks for, put
 //! together with the client's match, settings and savegames.
 
-use super::{Land, Mode, Out, Seat, Table};
+use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::gpu::Gpu;
 use crate::options::{may_ask_for_help, may_open_chains, may_switch_pictures, on, value};
 use crate::savegame;
+use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
@@ -112,15 +113,15 @@ impl Screen {
             wl::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
             wl::Out::Before { seat, act } => Out::Bar(seat, act),
             wl::Out::Say { seat, text, team } => {
-                if team {
-                    // everybody would read it
-                    self.table.message(&tr!("chat-no-team"));
-                    return None;
-                }
                 // several people at one screen have one line to the others
-                match self.people.get(seat).filter(|_| self.people.len() > 1) {
-                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
-                    None => Out::Say(text),
+                let text = match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => format!("{}: {text}", who.name),
+                    None => text,
+                };
+                if team {
+                    Out::Tell(player_at(&self.people, seat), Hearers::Allies, text)
+                } else {
+                    Out::Say(text)
                 }
             }
             wl::Out::Pause(on) => Out::Pause(on),

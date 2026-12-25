@@ -329,11 +329,11 @@ fn contents(b: &Body) -> String {
         Body::Items(l) => some(l.items.iter().map(|i| i.name.clone()).collect()),
         Body::Pick(k) => k.names.get(k.at).map_or(String::new(), |n| if k.name.is_empty() { n.to_string() } else { format!("{}: {n}", k.name) }),
         Body::Options(o) => {
-            let set = o.iter().filter(|e| e.changed).map(|e| match &e.value {
+            let set = o.iter().filter(|e| e.changed && !e.leads).map(|e| match &e.value {
                 Value::Choice { names, at } => names.get(*at).map_or(e.name.clone(), |n| format!("{}: {n}", e.name).into()),
                 _ => e.name.clone(),
             });
-            let set: Vec<Rc<str>> = set.collect();
+            let set: Vec<Rc<str>> = leading(o).map(Rc::from).into_iter().chain(set).collect();
             some(if set.is_empty() { o.iter().map(|e| e.name.clone()).collect() } else { set })
         }
         Body::Search { hint, .. } => hint.to_string(),
@@ -698,7 +698,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
 
     let mut act = parts.take("act");
     let mut more = parts.take("more");
-    let help = parts.take("help");
+    // (whoever has a controller reads in the story what the hint would say)
+    let help = parts.take("help").filter(|_| room.is_fine() || &*page.kind != "chains");
     let tale = parts.take("story").map(|p| aside(p, room, low));
     let mut side = Vec::new();
     let mut foot = Vec::new();

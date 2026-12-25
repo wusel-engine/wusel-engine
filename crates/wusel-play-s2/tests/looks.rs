@@ -364,7 +364,8 @@ fn all_help() {
     let state = desk.state.clone();
     desk.table.open(&state, 0, Window::House(Point { x: HOMES[0].x, y: HOMES[0].y }));
     desk.wait(0.5);
-    let at = desk.at_control(0, |act: &Act| matches!(act, Act::Game(Action::Help)));
+    let button = |act: &Act| matches!(act, Act::Game(Action::Help));
+    let at = desk.find_in_bar(0, button).expect("no button for it");
     desk.click(at);
     let all = asked(&mut desk);
     assert_eq!(all.len(), 1);
@@ -377,7 +378,7 @@ fn all_help() {
     desk.wait(0.1);
     desk.key(Key::F1);
     assert_eq!(asked(&mut desk), []);
-    assert!(desk.find_control(0, |act: &Act| matches!(act, Act::Game(Action::Help))).is_none());
+    assert!(desk.find_in_bar(0, button).is_none());
 }
 
 /// Whoever plays alone can skip a minute, with the key that does it in every game.
