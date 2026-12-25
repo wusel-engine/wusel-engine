@@ -25,6 +25,9 @@ pub struct Screen {
     jump: u32,
     /// It went another way here than when it was recorded, so many times.
     pub differs: usize,
+    /// Somebody looks at it in a window: a tick that is not ready yet comes with a later picture.
+    /// Otherwise every tick comes when it is due, however long that takes.
+    pub is_watched: bool,
 }
 
 /// What has changed on the screen.
@@ -41,7 +44,7 @@ impl Screen {
     pub fn new(film: Arc<Film>, shelf: Shelf, book: Rulebook, ahead: bool) -> Result<Screen, String> {
         let game = Live::from(film.begin(&book)?);
         let reel = Reel::new(film.clone(), shelf.clone(), book, game.tick_ms(), ahead);
-        Ok(Screen { game, film, shelf, reel, ms_per_tick: 1.0, jump: 0, differs: 0 })
+        Ok(Screen { game, film, shelf, reel, ms_per_tick: 1.0, jump: 0, differs: 0, is_watched: false })
     }
 
     pub fn film(&self) -> &Arc<Film> {
@@ -120,7 +123,9 @@ impl Screen {
                 self.reel.go(goal);
             }
             // (the picture does not wait for another thread, it stands for a moment longer)
-            Step::Run(ticks) if self.game.is_slow() && ticks <= clock.close() && clock.ticks_in(PICTURE_MS) < 1.0 => {
+            Step::Run(ticks)
+                if self.is_watched && self.game.is_slow() && ticks <= clock.close() && clock.ticks_in(PICTURE_MS) < 1.0 =>
+            {
                 if !self.game.is_busy() && self.step() {
                     moved.ticks = 1;
                     on_tick(&self.game);

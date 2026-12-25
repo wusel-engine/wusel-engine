@@ -469,6 +469,7 @@ fn long_ticks_do_not_hold_up_the_picture() {
     wusel_threads::pool::set(4);
     let (film, shelf, hashes) = film(1200);
     let mut screen = Screen::new(film.clone(), shelf, Rulebook::default(), true).unwrap();
+    screen.is_watched = true;
     let mut clock = Clock::new(film.start, film.end, screen.game.tick_ms());
     let (begin, mut jumps, mut in_a_row) = (Instant::now(), 0, 0);
     while !clock.is_over() || screen.at() != Some(film.end) {

@@ -25,6 +25,10 @@ pub fn set_watched(on: bool) {
     WATCHED.store(on, Ordering::Relaxed);
 }
 
+pub(crate) fn is_watched() -> bool {
+    WATCHED.load(Ordering::Relaxed)
+}
+
 /// So long may ticks take before the next picture, if there are several.
 const LIMIT: Duration = Duration::from_millis(40);
 
@@ -39,7 +43,7 @@ pub(crate) struct Pace {
 impl Pace {
     /// `ms`: so much of the match's time goes by until the picture.
     pub(crate) fn new(ms: f32, tick_ms: f32) -> Pace {
-        Pace { begun: Instant::now(), watched: WATCHED.load(Ordering::Relaxed), calm: ms < tick_ms }
+        Pace { begun: Instant::now(), watched: is_watched(), calm: ms < tick_ms }
     }
 
     /// Whether another tick is run, after `ran` of them.

@@ -1003,6 +1003,7 @@ impl Viewer {
                     let most = mine.unwrap_or(clock.tick()) + clock.close();
                     clock.run(ms, most);
                 }
+                screen.is_watched = crate::session::is_watched();
                 self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;
                 self.waited = if screen.at().is_none() || clock.waits && self.room.is_some() { self.waited + ms } else { 0.0 };
                 let there = screen.at() == Some(clock.tick()) && !clock.is_over();
