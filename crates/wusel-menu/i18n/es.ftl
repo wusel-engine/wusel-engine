@@ -66,6 +66,7 @@ page-options = Opciones
 page-options-help = Imagen, sonido, controles y reglas.
 page-honours = Logros
 page-extra = Más
+page-extras = Más
 page-credits = Gracias
 page-credits-help = A quién le debe todo este motor.
 page-quit = Salir

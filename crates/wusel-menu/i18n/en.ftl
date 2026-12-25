@@ -66,6 +66,7 @@ page-options = Options
 page-options-help = Pictures, sound, controls and rules.
 page-honours = Achievements
 page-extra = More
+page-extras = More
 page-credits = Thanks
 page-credits-help = Whose work this engine is built on.
 page-quit = Quit

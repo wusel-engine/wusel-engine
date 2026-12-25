@@ -1,4 +1,8 @@
 {
+ "\"Everything as on the first day\" in the options resets settings and keys, and whatever else you tick; all of it is kept in a folder and can be brought back.": "选项中的“一切如第一天”会重置设置和按键，以及你勾选的其他内容；这些都会保存在一个文件夹中，可以恢复。",
+ "Choosing a preset is simpler: Vanilla, Recommended and \"My own\" (whatever you changed) come first, and all others are behind \"All presets\".": "选择预设更简单了：Vanilla、推荐和“我的预设”（你改动的内容）排在最前，其他的都在“所有预设”里。",
+ "The first page of the options has only the essentials; all others are still under \"Everything\" and in the search. Scrolling with W, A, S and D is off until you switch it on.": "选项的第一页只保留常用项；其余的仍在“全部”中，也可以搜索到。用 W、A、S、D 滚动默认关闭，需要时再打开。",
+ "The start page has only what you need to play. Replays, the map editor, computer players and the rest are under \"More\".": "开始页面只保留游戏所需的内容。录像、地图编辑器、电脑玩家等都在“更多”里。",
  "Two new looks for the menu: \"The carpenter's work\", carved boards above a valley, and \"Carved in stone\", a temple front with reliefs in the style of the people you played last (seven styles). Options, Main menu.": "菜单新增两种外观：“橡木”，山谷之上的雕花木板；“石刻”，神庙正面配有你最近使用的部族风格的浮雕（七种风格）。选项，主菜单。",
  "Joining a match: the loading page no longer stays on the screen while the match already runs": "加入对局时，对局已经开始后加载页面不再停留在屏幕上。",
  "A match or replay that needs another release says which one, and one press fetches and starts it. Your own release, settings and savegames stay as they are.": "需要其他版本的对局或录像会说明是哪个版本，按一下即可下载并启动。你自己的版本、设置和存档保持不变。",

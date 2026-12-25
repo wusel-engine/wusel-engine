@@ -66,6 +66,7 @@ page-options = 选项
 page-options-help = 画面、声音、操作和规则。
 page-honours = 成就
 page-extra = 更多
+page-extras = 更多
 page-credits = 致谢
 page-credits-help = 这个引擎要感谢的人。
 page-quit = 退出

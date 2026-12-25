@@ -66,6 +66,7 @@ page-options = Настройки
 page-options-help = Изображение, звук, управление и правила.
 page-honours = Достижения
 page-extra = Ещё
+page-extras = Ещё
 page-credits = Спасибо
 page-credits-help = Кому этот движок обязан всем.
 page-quit = Выход

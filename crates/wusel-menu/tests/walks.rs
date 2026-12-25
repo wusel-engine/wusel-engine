@@ -885,6 +885,34 @@ fn a_free_place_if_somebody_wants_it() {
     assert_eq!(places(&d), d.menu.world.can.people);
 }
 
+/// The start page has what everybody needs, all else is behind one button, and every way has a sign.
+#[test]
+fn the_start_page_is_short() {
+    let mut d = desk(sample::full());
+    d.show("start");
+    let items = |d: &Desk, slot: &str| if let Some(Body::Items(l)) = d.menu.shown().part(slot) { l.items.to_vec() } else { panic!("no {slot}") };
+    let names = |d: &Desk, all: &[wusel_ui::page::Item]| all.iter().map(|i| d.menu.name_of(i.id).to_string()).collect::<Vec<_>>();
+    let few = items(&d, "more");
+    // (`quit` only where a program can be left)
+    let without = |all: Vec<String>| all.into_iter().filter(|n| n != "quit").collect::<Vec<_>>();
+    assert_eq!(without(names(&d, &few)), ["online", "saves", "options", "extras"]);
+    let aside = d.menu.shown().aside;
+    d.click("extras");
+    let rest = items(&d, "main");
+    assert_eq!((d.menu.page(), names(&d, &rest)), ("extras", names(&d, &aside)));
+    for name in ["replays", "editor", "chains", "credits"] {
+        assert!(names(&d, &rest).iter().any(|n| n == name), "{name}");
+    }
+    assert!(few.iter().chain(&rest).all(|i| i.sign.is_some()));
+    // each leads somewhere, and back again
+    for name in names(&d, &rest).into_iter().filter(|n| n != "extra") {
+        d.click(&name);
+        assert_eq!(d.menu.page(), name);
+        d.click("back");
+        assert_eq!(d.menu.page(), "extras", "back from {name}");
+    }
+}
+
 /// Only the options of the game somebody is in; those of the others if they are asked for.
 #[test]
 fn options_of_one_game() {
@@ -1561,6 +1589,7 @@ fn the_focus_stays() {
 #[test]
 fn computer_players_of_ones_own() {
     let mut d = desk(sample::full());
+    d.click("extras");
     d.click("minds");
     assert_eq!(d.menu.page(), "minds");
     d.click("share");
@@ -1985,6 +2014,7 @@ fn guests_look_on() {
 #[test]
 fn from_house_to_house() {
     let mut d = desk(sample::full());
+    d.click("extras");
     d.click("chains");
     d.wait(0.5);
     assert_eq!(d.menu.page(), "chains");

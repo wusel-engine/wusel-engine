@@ -65,6 +65,7 @@ page-options = Einstellungen
 page-options-help = Bild, Ton, Steuerung und Regeln.
 page-honours = Erfolge
 page-extra = Mehr
+page-extras = Mehr
 page-credits = Dank
 page-credits-help = Wem diese Engine alles verdankt.
 page-quit = Beenden

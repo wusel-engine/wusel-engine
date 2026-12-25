@@ -67,8 +67,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 35] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 36] = [
+    "start", "extras", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind",
 ];
@@ -408,6 +408,7 @@ impl Menu {
     fn build(&self, kind: &str) -> Page {
         let p = match kind {
             "start" => self.start(),
+            "extras" => self.extras(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
@@ -689,7 +690,7 @@ impl Menu {
             return;
         }
         match kind {
-            "start" => self.on_start(ui, e, name),
+            "start" | "extras" => self.on_start(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
