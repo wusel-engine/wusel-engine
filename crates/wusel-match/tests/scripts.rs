@@ -29,6 +29,8 @@ const KING: &str = include_str!("scripts/king_of_the_hill.lua");
 const WAVES: &str = include_str!("scripts/waves.lua");
 const BRIDGE: &str = include_str!("scripts/the_bridge.lua");
 const CUP: &str = include_str!("scripts/cup.lua");
+const PAYDAY: &str = include_str!("scripts/payday.lua");
+const WINTER: &str = include_str!("scripts/winter.lua");
 
 /// Two computer players on land that is large enough for both.
 fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
@@ -353,6 +355,29 @@ robbers:buildings():remove()
         assert!(m.scripts().unwrap().all().flat_map(|s| s.goals()).filter(|(_, g)| g.state == GoalState::Done).count() == 3, "{games:?}");
         let said: Vec<String> = notes.iter().filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|_| String::new())) } else { None }).collect();
         assert_eq!(said, ["Dann nimm unser letztes Gold, aber beeil dich.", "Wir wissen jetzt, wo ihre Burg steht!"], "{games:?}");
+        assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
+    });
+}
+
+/// The first ones that somebody who begins with it reads.
+#[test]
+fn examples() {
+    in_all(|games, c| {
+        let mut m = c.begin(3);
+        let gold = counts(&m, "gold");
+        m.begin_scripts(start(vec![mode("payday", &quick(PAYDAY, 1))])).unwrap();
+        run(&mut m, 25);
+        let now = counts(&m, "gold");
+        assert_eq!([now[0] - gold[0], now[1] - gold[1]], [10, 10], "{games:?}: {:?}", log(&m));
+
+        let mut m = c.begin(3);
+        m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("winter", &quick(WINTER, 1)) }, mode("help", "wait(20)\nplayer(1):give(\"board\", 30)")])).unwrap();
+        run(&mut m, 23);
+        let (question, _) = m.scripts().unwrap().all().flat_map(|s| s.questions()).next().map(|(n, q)| (n, q.clone())).expect("the neighbours ask");
+        let (boards, soldiers) = (counts(&m, "board")[0], counts(&m, "swordsman")[0]);
+        m.step(&[(1, Order::Answer { script: 0, question, choice: 0 })]);
+        assert_eq!((counts(&m, "board")[0], counts(&m, "swordsman")[0]), (boards - 10, soldiers + 5), "{games:?}: {:?}", log(&m));
+        assert!(until(&mut m, 5, |m| has_won(m, 1)), "{games:?}: {:?}", log(&m));
         assert!(log(&m).iter().all(|l| !l.starts_with("ERROR")), "{games:?}: {:?}", log(&m));
     });
 }
