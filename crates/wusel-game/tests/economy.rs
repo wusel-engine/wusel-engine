@@ -969,6 +969,20 @@ fn place_mine(g: &mut Game, name: &str, kind: u8) -> Option<Id> {
     g.place_finished_building(1, bt(name), at)
 }
 
+/// A click means the nearest house that fits, up to five steps from its own place.
+#[test]
+fn the_nearest_house_around_a_click() {
+    let Some(mut g) = game("Map/Campaign/viking01.map") else { return };
+    let mine = place_mine(&mut g, "COALMINE", 1).unwrap();
+    let at = g.entities.get(mine).unwrap().pos;
+    let only = |id: Id| id == mine;
+    for (roof, found) in [(at, true), (at.offset(-2, -5), true), (at.offset(0, 5), true), (at.offset(-3, -6), false)] {
+        assert_eq!(g.nearest_house(roof, 5, only).is_some(), found, "{roof:?}, mine {at:?}");
+    }
+    assert_eq!(g.nearest_house(at, 5, |_| true), Some(mine));
+    assert_eq!(g.nearest_house(at, 5, |_| false), None);
+}
+
 /// The Romans' ore carts are painted where they come out of the house; the other peoples' miners
 /// walk out of the door.
 #[test]

@@ -20,8 +20,8 @@ use crate::ui::zoom::Reach;
 
 /// Cells around a click with Shift, and with Alt, that are searched for others of the kind.
 const ALIKE: [i32; 2] = [31, 80];
-/// Rings around the click in which a target for trade is looked for.
-const TRADE_REACH: i32 = 5;
+/// Rings around the click in which a house is looked for.
+const HOUSE_REACH: i32 = 5;
 /// The second press of a number is quicker than this.
 const TWICE: Duration = Duration::from_millis(430);
 
@@ -346,7 +346,7 @@ impl Scene {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {
                 // selected
-            } else if let Some(id) = self.building_at(at).filter(|&id| self.is_own_building(id)) {
+            } else if let Some(id) = self.own_house_at(at) {
                 self.select(id);
             } else if !held.ctrl {
                 self.set_selection(Vec::new());
@@ -379,11 +379,14 @@ impl Scene {
     fn trade_target_at(&self, from: Id, at: Pos) -> Option<Id> {
         let g = self.session.game();
         let fits = |id: Id| g.trade_possible(from, id);
-        let near = || {
-            let all = g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Building(_)) && e.pos.dist(at) <= TRADE_REACH);
-            all.filter(|e| fits(e.id)).min_by_key(|e| (e.pos.dist(at), e.id)).map(|e| e.id)
-        };
-        self.building_at(at).filter(|&id| fits(id)).or_else(near)
+        self.building_at(at).filter(|&id| fits(id)).or_else(|| g.nearest_house(at, HOUSE_REACH, fits))
+    }
+
+    /// The player's own house a click means: the one that stands there, else the nearest one
+    /// around. A roof is painted far above the ground its house stands on.
+    fn own_house_at(&self, at: Pos) -> Option<Id> {
+        let own = |id: Id| self.is_own_building(id);
+        self.building_at(at).filter(|&id| own(id)).or_else(|| self.session.game().nearest_house(at, HOUSE_REACH, own))
     }
 
     // ---- the right button ----

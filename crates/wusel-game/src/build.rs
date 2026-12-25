@@ -103,6 +103,12 @@ impl Game {
         })
     }
 
+    /// The nearest house around `p` that `fits`, its own place not farther than `reach`.
+    pub fn nearest_house(&self, p: Pos, reach: i32, fits: impl Fn(Id) -> bool) -> Option<Id> {
+        let near = self.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Building(_)) && e.pos.dist(p) <= reach);
+        near.filter(|e| fits(e.id)).min_by_key(|e| (e.pos.dist(p), e.id)).map(|e| e.id)
+    }
+
     /// Whether `btype` can be built at `at` for `player`. "A port" (32) and "a shipyard" (31)
     /// get the direction the shore asks for; one of the eight kinds of each is taken as it is.
     pub fn check_build(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
