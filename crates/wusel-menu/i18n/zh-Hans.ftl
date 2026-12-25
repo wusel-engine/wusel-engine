@@ -938,6 +938,10 @@ page-chain-tool-of = 适用工具的建筑
 page-chain-builds = 用来建造房屋。
 
 # All help over a match
+page-book = 玩法说明
+page-book-help = 每款游戏的玩法：货物与运输、食物与矿井、士兵、贸易等等。
+page-book-see = 相关内容
+page-book-language = zh-Hans
 page-help = 帮助
 page-help-none = 暂无内容
 page-help-none-text = 此页面在对局中可用。

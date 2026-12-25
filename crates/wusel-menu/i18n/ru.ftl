@@ -955,6 +955,10 @@ page-chain-tool-of = Инструмент для
 page-chain-builds = Из этого строят здания.
 
 # All help over a match
+page-book = Как всё устроено
+page-book-help = Как устроена каждая игра: товары и перевозка, еда и шахты, солдаты, торговля и многое другое.
+page-book-see = Ещё об этом
+page-book-language = ru
 page-help = Справка
 page-help-none = Пока смотреть нечего
 page-help-none-text = Эта страница доступна во время игры.

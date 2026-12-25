@@ -238,6 +238,8 @@ pub(crate) struct Line {
 pub(crate) enum Bit {
     Head(Rc<str>),
     Text(Rc<str>),
+    /// One of several points.
+    Point(Rc<str>),
     Lines(Vec<Line>),
     /// A name and what stands for it.
     Pair(Rc<str>, Rc<str>),
@@ -317,6 +319,7 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         kids.push(match b {
             Bit::Head(h) => note(h).tone(Tone::Accent),
             Bit::Text(t) => text(t),
+            Bit::Point(t) => row(vec![text("•").width(Len::Units(12.0)), text(t).wide()]).gap(4.0).align(Align::Start, Align::Start),
             Bit::Lines(all) => beside(all),
             Bit::Pair(name, value) => row(vec![note(name).lines(3).width(Len::Fill(1.2)), label(value).lines(4).right().width(Len::Fill(1.0))]).gap(14.0),
             Bit::Work { from, to, note: n } => {

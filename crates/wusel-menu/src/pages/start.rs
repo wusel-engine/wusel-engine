@@ -61,6 +61,9 @@ impl Menu {
         if !w.have().is_empty() {
             more.push(self.small("chains", "chains", None));
         }
+        if self.has_book() {
+            more.push(self.small("book", "book", None));
+        }
         more.push(self.small("options", "options", Some(Sign::Gear)));
         if !w.honours.is_empty() {
             more.push(self.small("honours", "honours", Some(Sign::Star)));

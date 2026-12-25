@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 35] = [
+pub const KINDS: [&str; 36] = [
     "start", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind", "help",
+    "welcome", "loading", "result", "minds", "mind", "help", "book",
 ];
 
 /// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
@@ -320,6 +320,7 @@ impl Menu {
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
             "chains" => self.ask_economy(),
+            "book" => self.ask_houses(),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
             "people" => {
@@ -444,6 +445,7 @@ impl Menu {
             "chains" => self.chains(),
             BESIDE => Page::new(BESIDE, BESIDE, ""),
             "help" => self.help_page(),
+            "book" => self.book_page(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -703,8 +705,9 @@ impl Menu {
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
             let changed = match kind {
-                "chains" => self.look_at_chains(ui.points(seat), name),
-                "help" => self.look_at_help(ui.points(seat), name),
+                "chains" => self.look_by_steps("chains", ui.points(seat), &["house:", "thing:"], name),
+                "help" => self.look_by_steps("help", ui.points(seat), &["look:"], name),
+                "book" => self.look_by_steps("book", ui.points(seat), &["book:"], name),
                 _ => self.look(kind, name),
             };
             if changed || chosen {
@@ -744,6 +747,7 @@ impl Menu {
             "numbers" => self.on_numbers(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
             "help" => self.on_help(ui, e, name),
+            "book" => self.on_book(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),

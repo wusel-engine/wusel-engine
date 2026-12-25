@@ -2090,6 +2090,28 @@ fn beside_a_house_in_a_match() {
     }
 }
 
+// ---- how the games work ----
+
+/// From the menu; one chapter leads to another, and the search finds what is in them.
+#[test]
+fn chapter_by_chapter() {
+    let mut d = desk(sample::full());
+    d.click("book");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "book");
+    assert!(d.reads("The first ten minutes"), "{:?}", d.texts());
+    d.click("book:s4.mines");
+    assert!(d.reads("Coal and stone: bread"), "{:?}", d.texts());
+    d.click("go:book:s4.food");
+    assert!(d.reads("How many of each") && !d.reads("Coal and stone: bread"), "{:?}", d.texts());
+    assert_eq!(d.ui.focused(0).unwrap().id, "book:s4.food".into());
+    d.say("search", What::Text("geologists".into()));
+    // (what is called that would come first)
+    assert!(d.row("book:s4.special").is_some() && d.row("book:s4.ships").is_none());
+    d.say("search", What::Text("nothing is called that".into()));
+    assert!(d.reads("Nothing found"));
+}
+
 // ---- all help over a match ----
 
 /// As the client opens it: with what the match knows of its tribes.
@@ -2144,6 +2166,16 @@ fn one_search_for_all_help() {
     assert!(d.row("look:key:s4:control-0").is_some() && d.row("look:house:SAWMILL").is_none(), "{:?}", d.texts());
     d.say("search", What::Text("tears down".into()));
     assert!(d.row("look:seen:2").is_some(), "{:?}", d.texts());
+    d.say("search", What::Text("mushroom farm".into()));
+    d.click("look:book:s4.dark");
+    assert!(d.reads("Against it"), "{:?}", d.texts());
+    d.click("to-book");
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "book");
+    assert!(d.reads("Against it"), "{:?}", d.texts());
+    d.say("", What::Back);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "help");
     d.say("search", What::Text("nothing is called that".into()));
     assert!(d.reads("Nothing found"));
 }

@@ -234,6 +234,7 @@ impl Menu {
         add(can.community, "library", None);
         add(can.minds, "minds", Some(Sign::Computer));
         add(!w.have().is_empty(), "chains", None);
+        add(self.has_book(), "book", None);
         add(!w.honours.is_empty(), "honours", Some(Sign::Star));
         // alone nobody needs to see who is here
         let alone = w.people.len() < 2 && !w.together();

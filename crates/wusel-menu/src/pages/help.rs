@@ -7,6 +7,7 @@
 
 use super::List;
 use crate::{
+    book,
     chain::{Bit, TALE, Tale, tale},
     menu::{Menu, Over},
     out::Out,
@@ -59,6 +60,7 @@ const CHANGED: &str = "look:changed:";
 const NUMBER: &str = "look:number:";
 const TABLE: &str = "look:table:";
 const LOG: &str = "look:log:";
+const BOOK: &str = "look:book:";
 
 /// The beginning of a text, for one line.
 fn short(text: &str) -> &str {
@@ -227,6 +229,8 @@ impl Menu {
             };
             out.push(row);
         }
+        let chapters = self.chapter_hits(&l.game, text).into_iter();
+        out.extend(chapters.map(|(c, w)| Item { id: self.id(&format!("{BOOK}{}", c.id)), ..self.book_row(c, w) }));
         let fields = |row: &str| {
             let (game, of) = row.strip_prefix(NUMBER)?.split_once(':')?;
             let (n, _) = l.numbers.iter().find(|n| n.0.tag == game)?;
@@ -314,6 +318,9 @@ impl Menu {
         if let Some(chain) = self.look_chain(l, row) {
             return self.chain_tale(&chain).unwrap_or_default();
         }
+        if let Some(chapter) = of(BOOK) {
+            return self.chapter_tale(chapter).unwrap_or_default();
+        }
         if let Some(c) = of(KEY).and_then(|k| self.world.controls.iter().find(|c| c.id == k)) {
             let keys = [("keyboard", &c.words[0]), ("controller", &c.words[1])];
             let bits = pairs(keys.iter().filter(|k| !k.1.is_empty()).map(|(name, k)| (self.t(name), k.to_string())).collect());
@@ -374,6 +381,8 @@ impl Menu {
     fn look_leads(&self, l: &Lookup, row: &str) -> Option<(&'static str, &'static str, Sign)> {
         if self.look_chain(l, row).is_some() {
             Some(("to-chains", "chains", Sign::House))
+        } else if row.starts_with(BOOK) {
+            Some(("to-book", "book", Sign::Right))
         } else if row.starts_with(KEY) {
             Some(("to-controls", "controls", Sign::Keyboard))
         } else if row.starts_with(RULE) {
@@ -437,12 +446,13 @@ impl Menu {
         }
         // where one goes on from here
         let chains = self.help_tribe().map(|_| self.small("chains", "chains", None));
+        let chains = chains.into_iter().chain(self.has_book().then(|| self.small("book", "book", None)));
         let more: Vec<Item> = match at {
             _ if finding => Vec::new(),
-            "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "manual", None))).collect(),
+            "here" => chains.chain(l.manual.then(|| self.small("manual", "manual", None))).collect(),
             "keys" => vec![self.small("controls", "help-set-keys", None)],
             "match" => vec![self.small("options", "help-set-options", None)],
-            "numbers" => chains.into_iter().collect(),
+            "numbers" => chains.collect(),
             _ => Vec::new(),
         };
         if !more.is_empty() {
@@ -451,17 +461,10 @@ impl Menu {
         p.with("search", self.search("search", &shown.list.text, "search"))
     }
 
-    /// With a controller what somebody is at is what they mean; whoever points has to choose it.
-    pub(crate) fn look_at_help(&mut self, points: bool, name: &str) -> bool {
-        if points {
-            return false;
-        }
-        let l = &mut self.at.help.list;
-        if !name.starts_with("look:") && !l.seen.is_empty() {
-            l.chosen = std::mem::take(&mut l.seen);
-            return false;
-        }
-        self.look("help", name)
+    /// What is shown is a chapter of the book.
+    fn at_chapter(&self) -> bool {
+        let items = self.lists.borrow().get("look-list").cloned();
+        items.and_then(|items| self.seen_row(&items, &self.at.help.list)).is_some_and(|r| r.starts_with(BOOK))
     }
 
     /// Where this row leads to.
@@ -471,9 +474,20 @@ impl Menu {
         } else if let Some(key) = row.strip_prefix(RULE) {
             self.at.options.text = self.world.options.iter().find(|o| o.key == key).map_or(String::new(), |o| self.option_name(o));
             self.open(ui, "options");
+        } else if let Some(chapter) = row.strip_prefix(BOOK) {
+            self.open_book(ui, Some(chapter));
         } else if let Some(chain) = self.world.lookup.as_deref().and_then(|l| self.look_chain(l, row)) {
             self.to_chains(ui, &chain);
         }
+    }
+
+    /// The chapter about the building that is shown or was open in the match.
+    fn chapter_here(&self) -> Option<&'static str> {
+        let l = self.world.lookup.as_deref()?;
+        let row = self.lists.borrow().get("look-list").cloned().and_then(|items| self.seen_row(&items, &self.at.help.list));
+        let shown = row.and_then(|r| Some(self.look_chain(l, &r)?.strip_prefix("house:")?.to_owned()));
+        let about = |house: &String| book::about(&l.game, house).map(|c| c.id);
+        shown.as_ref().and_then(about).or_else(|| l.house.as_ref().and_then(about))
     }
 
     fn to_controls(&mut self, ui: &mut Ui, seat: usize, key: &str) {
@@ -516,7 +530,7 @@ impl Menu {
                     self.follow_row(ui, e.seat, name);
                 }
             }
-            (What::Press, "to-chains" | "to-controls" | "to-options") => {
+            (What::Press, "to-chains" | "to-book" | "to-controls" | "to-options") => {
                 let items = self.lists.borrow().get("look-list").cloned();
                 let row = items.and_then(|items| self.seen_row(&items, &self.at.help.list));
                 if let Some(row) = row {
@@ -524,7 +538,15 @@ impl Menu {
                 }
             }
             (What::Press, _) if name.starts_with("key:") => self.to_controls(ui, e.seat, &name[4..]),
-            (What::Press, _) if name.starts_with("go:") => self.to_chains(ui, &name[3..]),
+            (What::Press, "book") => {
+                let chapter = self.chapter_here();
+                self.open_book(ui, chapter);
+            }
+            // (the text of a chapter leads on in the book)
+            (What::Press, _) if name.starts_with("go:") => match self.at_chapter() {
+                true => self.follow_book(ui, e, &name[3..]),
+                false => self.to_chains(ui, &name[3..]),
+            },
             (What::Press, "chains") => {
                 let tribe = self.help_tribe();
                 self.open_chains(ui, tribe, None);
