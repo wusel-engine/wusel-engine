@@ -72,8 +72,10 @@ files skip themselves without them. Where they are: `WUSEL_DATA` (Settlers IV), 
   picture. `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine` walks through the menu (steps:
   `wusel-engine/src/home/script.rs`). `WUSEL_HOME=<folder>` keeps your own settings out of it.
 - **For testing**: `--no-world` leaves out the land and everybody on it. The option `debug_view`
-  shows times, memory, checksums and what is under the pointer. `--repeat 2x3` plays the map that
-  often side by side (`2x3m`: mirrored), `WUSEL_MEMORY=<MB>` tries it with less memory.
+  shows times, memory and checksums. Alone, or where the rules allow cheats, it also shows what is
+  under the pointer, the other players without fog and what a computer player plans.
+  `--repeat 2x3` plays the map that often side by side (`2x3m`: mirrored), `WUSEL_MEMORY=<MB>`
+  tries it with less memory.
 - **What is in the files**: `s1-inspect`, `s2-inspect`, `s3-inspect`, `wl-inspect`, `hd-inspect`,
   `wusel-tool`; `wusel-map` converts and checks maps.
 - **A game without the client**: `s2-sim` and `s3-sim` run maps without a window, `s2-play` and
