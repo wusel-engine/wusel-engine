@@ -2198,6 +2198,7 @@ fn beside_a_house_in_a_match() {
             d.menu.open_house(&mut d.ui, "MILL", panel);
             d.wait(0.5);
             assert!(d.ui.is_open("house"));
+            assert_eq!(d.menu.page(), wusel_menu::BESIDE, "nothing but the match is below it");
         };
         open(&mut d);
         // the corn and who brings it, the flour and who gets it

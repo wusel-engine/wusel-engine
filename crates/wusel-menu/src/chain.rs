@@ -285,7 +285,6 @@ fn line(l: &Line, tight: bool) -> Node {
 }
 
 pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
-    let high = if room.h < 820.0 { 110.0 } else { 190.0 };
     let mut kids: Vec<Node> = Vec::new();
     let mut names = vec![head(&t.name).lines(2)];
     if !t.note.is_empty() {
@@ -296,17 +295,11 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     let fine = room.is_fine();
     if t.name.is_empty() {
         // (both are on the sheet already)
-    } else if fine || room.h < 700.0 {
-        // every line counts: the picture beside the name, not above it
-        let look = t.pic.map(|p| whole(p, 105.0).width(Len::Units(105.0)).height(Len::Units(70.0))).or(t.sign.map(|s| sign(s, 56.0)));
-        kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
     } else {
-        match (t.pic, t.sign) {
-            (Some(p), _) => kids.push(whole(p, high * 1.5).height(Len::Units(high)).wide()),
-            (None, Some(s)) => kids.push(sign(s, high * 0.6).own(Align::Center)),
-            _ => {}
-        }
-        kids.push(names);
+        // every line counts: the picture beside the name, not above it
+        let high = if fine || room.h < 700.0 { 70.0 } else { 100.0 };
+        let look = t.pic.map(|p| whole(p, high * 1.5).width(Len::Units(high * 1.5)).height(Len::Units(high))).or(t.sign.map(|s| sign(s, high * 0.8)));
+        kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
     }
     // (where it is narrow, a third of the page is all it has)
     let tight = fine || room.w < 1200.0;

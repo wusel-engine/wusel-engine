@@ -264,7 +264,7 @@ impl Menu {
 
     /// Go to a page. One that is open already is gone back to.
     pub fn open(&mut self, ui: &mut Ui, kind: &str) {
-        let Some(kind) = KINDS.into_iter().find(|k| *k == kind) else { return };
+        let Some(kind) = KINDS.into_iter().chain([BESIDE]).find(|k| *k == kind) else { return };
         if kind == "start" {
             self.at.single = false;
         }

@@ -698,7 +698,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
 
     let mut act = parts.take("act");
     let mut more = parts.take("more");
-    let help = parts.take("help");
+    // (whoever has a controller reads in the story what the hint would say)
+    let help = parts.take("help").filter(|_| room.is_fine() || &*page.kind != "chains");
     let tale = parts.take("story").map(|p| aside(p, room, low));
     let mut side = Vec::new();
     let mut foot = Vec::new();

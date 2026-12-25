@@ -116,7 +116,7 @@ const TABLE: &[Line] = {
         (O(Own::SoldierNumbers), "'x'", "", None, "", ""),
         (O(Own::Objectives), "'t'", "", None, "", ""),
         (O(Own::Players), "'d'", "", Some("'o'"), "", ""),
-        (O(Own::Help), "F1", "", None, "PadRightTrigger+PadLeftStick", ""),
+        (O(Own::Help), "F1", "", None, "PadLeftTrigger+PadLeft", ""),
         (O(Own::NewsPlace), "'g'", "", None, "", ""),
         (O(Own::Quit), "Ctrl+'q'", "", None, "", ""),
         (O(Own::SkipMinute), "", "F9", None, "", ""),
