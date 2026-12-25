@@ -17,4 +17,5 @@ wusel-players = { path = "../wusel-players" }
 
 [[bin]]
 name = "s3-inspect"
+test = false
 required-features = ["inspect"]

@@ -18,7 +18,7 @@ use super::pictures::{Paint, Picture};
 use super::place::Place;
 use super::play::walk_frame;
 use super::{S4Look, number, on_node, put};
-use crate::equals::{Equal, Tribe, good_s4, job_s4};
+use crate::equals::{Equal, Tribe, good_s4, job_s4, load};
 use crate::look::*;
 use wusel_drawings::people::{self, Move};
 use wusel_formats::defines::{self, SETTLER_JOB_PARTS_ANIMATIONS as ANIMATIONS};
@@ -333,7 +333,9 @@ impl S4Look {
 
 /// Scouts and officers, whom Settlers IV does not have. They walk, stand and fight.
 fn own_figure(who: Figure, what: &SettlerInfo, out: &mut Parts) -> Option<()> {
-    let walk = who.strip(Move::Walk, what.direction as u32)?;
+    let direction = what.direction as u32;
+    let loaded = what.carrying.and_then(load).and_then(|good| who.strip(Move::Carry(good), direction));
+    let walk = loaded.or_else(|| who.strip(Move::Walk, direction))?;
     let frame = match what.pose {
         Pose::Walk { cycle } => walk_frame(cycle * CYCLES, walk.count),
         Pose::Fight { left, act, progress } => {

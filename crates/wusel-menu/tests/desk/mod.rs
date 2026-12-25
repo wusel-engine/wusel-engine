@@ -9,7 +9,13 @@ mod paper;
 #[path = "../../../../crates/wusel-ui/examples/pages/pictures.rs"]
 pub mod pictures;
 
-use std::{rc::Rc, sync::LazyLock};
+use std::{
+    rc::Rc,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+};
 use wusel_input::{
     action::Actions,
     bindings::Bindings,
@@ -27,9 +33,10 @@ use wusel_menu::{
     world::World,
 };
 use wusel_ui::{
-    node::Id,
-    page::Body,
     draw::Pic,
+    node::Id,
+    packed::Picture,
+    page::Body,
     screen::Screen,
     skin::{Plain, Skin},
     text::Fonts,
@@ -47,9 +54,17 @@ pub fn skin(name: &str) -> Rc<dyn Skin> {
     KEPT.with(|k| k.1[(name != "paper") as usize].clone())
 }
 
+/// For tests that want the pictures of the paper too (before the first desk). Without it only
+/// their sizes are known there: to unpack them for every page took a quarter of the time.
+pub static WITH_PICTURES: AtomicBool = AtomicBool::new(false);
+
 fn load_skin(name: &str) -> Rc<dyn Skin> {
     if name == "paper" {
-        return Rc::new(Usual(Rc::new(paper::Paper::new()), None));
+        let paper = paper::Paper::new();
+        let blind = cfg!(test) && !WITH_PICTURES.load(Relaxed);
+        let sizes: Vec<_> = if blind { paper.packed().into_iter().map(|(pic, p)| (pic, p.size())).collect() } else { Vec::new() };
+        let kept = move || sizes.iter().map(|(pic, (w, h))| (*pic, Picture::kept(*w, *h, Vec::new()).expect("a size"))).collect();
+        return Rc::new(Usual(Rc::new(paper), if blind { Some(Box::new(kept)) } else { None }));
     }
     let night = include_str!("../../../../crates/wusel-ui/examples/pages/night.theme");
     Rc::new(Usual(Rc::new(Plain::read(night, Vec::new()).expect("the theme of the toolkit")), None))

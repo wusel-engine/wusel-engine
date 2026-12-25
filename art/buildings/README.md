@@ -22,6 +22,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
 | `iv.py` | Renders them; one file for each kind: `stores4.py` storehouse, `gems4.py` gems mine, `labs4.py` laboratory (all for the Romans, Vikings, Mayans and Trojans), `powder4.py` ammunition maker of the Vikings, `vines4.py` vine grower of the Romans; what only The Settlers II knows, for all four: `heads4.py` headquarters, `guards4.py` guard hut, `cata4.py` emplacement of a catapult (its machine is a figure, `../people/engines.py`) |
+| `trades4.py`, `skins4.py`, `wine4.py` | The trades that fans added to The Settlers II, for the tribes of The Settlers IV: skinner, tannery and leather works, winery and vineyard (that of the Romans is in `vines4.py`). `trades4.py` has their parts: hides in frames and over poles, vats and basins of tan, leather armour, presses, vines, a small house for each tribe |
 | `small4.py`, `places4.py` | Make their pictures small, with light and contrast for each; where flag, door, piles and work are, and which cells of the map they cover, read off the model |
 | `kit3.py` | Materials and parts for the peoples of The Settlers III: walls of blocks, slabs and plaster, tiled and shingled roofs, hoists, skins, horns |
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the Egyptians and Amazons, built with `kit3.py` |
@@ -31,6 +32,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `works3.py` | For The Settlers III: makers of ammunition (Romans, Egyptians, Amazons), vine grower (Romans), barley farm (Egyptians), sulfur mines (Romans, Egyptians) |
 | `last3.py` | For The Settlers III: gems mines (Romans, Asians), laboratories (Romans, Egyptians, Asians), the hunter's hut of the Asians |
 | `heads3.py`, `guards3.py`, `cata3.py` | What only The Settlers II knows, for all four peoples of The Settlers III: headquarters, guard hut, emplacement of a catapult (its machine is a figure, `../people/engines3.py`) |
+| `trades3.py` | The same trades as in `trades4.py` for the peoples of The Settlers III: skinner, tannery, leather works, winery and vineyard (that of the Romans is `vine_roman` in `works3.py`) |
 | `places3.py` | Where flag, door, goods and machine are at them |
 | `fields3.py` | The plants of the two growers: vines and barley, six stages each |
 | `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
@@ -121,6 +123,35 @@ clear bodies, walls in the light and few large things helped the Egyptians and t
 with a tower in front, then 7.3): best is the plainest, one house of large pale stones under one roof. It is still the weakest of these twelve.
 Shown nine houses of a people and nine names, a judge put every name to the right picture, for all four peoples.
 
+The five trades that fans added to The Settlers II, two of ours among ten of the tribe's own houses, three judges, for the tribes of The
+Settlers IV (`skins4.py`, `wine4.py`). Small huts stand low on such sheets: the Mayans' own woodcutter came to 8.5, the Romans' fisher to 12:
+
+| | Romans | Vikings | Mayans | Trojans |
+|---|---|---|---|---|
+| Skinner | 6.0 | 3.7 | 7.7 | 7.3 |
+| Tannery | 4.3 | 2.0 | 5.7 | 6.0 |
+| Leather works | 3.0 | 4.3 | 7.0 | 4.7 |
+| Winery | 2.0 | 2.0 | 2.7 | 2.3 |
+| Vineyard | (`vines4.py`) | 7.0 | 4.7 | 5.3 |
+
+The Mayans' skinner took four designs (10.3 and 9.3 before) and their leather works two (9.7): broad roofs of straw over thin frames read badly, a
+block or a round hall of stone with a painted band and a shed of red boards beside it read well. The Trojans' vineyard went from 8.3 to 5.3
+with tiles instead of dark reed. Shown our trades and three of a tribe's own houses, a judge put every trade to the right picture, for all four.
+
+The same trades for the peoples of The Settlers III (`trades3.py`), whose own fisher, forester and coal mine came to 10 to 12 on these sheets, the
+tower to 7 to 9:
+
+| | Romans | Egyptians | Asians | Amazons |
+|---|---|---|---|---|
+| Skinner | 7.3 | 7.7 | 6.3 | 7.3 |
+| Tannery | 5.0 | 6.7 | 1.7 | 6.0 |
+| Leather works | 3.7 | 5.0 | 6.7 | 7.0 |
+| Winery | 1.7 | 6.3 | 5.7 | 5.0 |
+| Vineyard | (`works3.py`) | 4.3 | 6.3 | 5.3 |
+
+The Amazons' vineyard and leather works were drawn twice (9.7 and 8.7 before): a round terrace with one ring of vines instead of a loose grid,
+one armour instead of two. Shown our trades and three of a people's own houses, a judge put every name to the right picture, for all four peoples.
+
 The houses of `viking2.py`, each among eleven of the Vikings' original houses drawn at random, three judges:
 citadel, deep mine, tavern, inn and big inn 1.0, market and micro brewery 1.3, helm smithy and ferry yard 1.7, war mill and arena 2.0,
 lime kiln and weaving mill 2.3, reed yard, training camp and gamekeeper 2.7, charcoal burner, barracks and scout's hut 3.0.
@@ -148,7 +179,7 @@ hackberries 6.7, stink trees 7.0, strawberries and blackroot 7.7, cassava 9.3 (t
 number of 6 or more judged anew except strawberries and blackroot). Judges put flat plants behind trees: on the same sheets the game's own trees
 came to 2.9, its bushes and rushes to 7.8, its fields to 9.2. Shown 17 pictures and their names, a judge put every name to the right picture.
 
-`iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata` and so on.
+`iv.py` renders those of The Settlers IV too: `roman4-head`, `roman4-guard`, `roman4-cata`, `viking4-tannery` and so on.
 
 `pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
 from what the model covers. The crate keeps the numbers of each building in a file beside its pictures, and

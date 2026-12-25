@@ -2,9 +2,7 @@
 
 //! The bar over the land of whoever watches a replay (`watch.rs`), as the client fills it.
 
-mod desk;
-
-use desk::{SKINS, alone, screens};
+use crate::desk::{SKINS, alone, screens};
 use wusel_ui::{
     node::{Id, Sign, id},
     page::{Body, Cell, Entry, Item, Items, Page, People, Person, Value},
@@ -76,8 +74,13 @@ const STEPS: [(&str, Option<Sign>, &str); 9] = [
     ("+1 min", None, ""),
 ];
 
+/// The most people who have a button each: those for fingers are large, and phones small.
+fn many(screen: &Screen) -> u8 {
+    if screen.touch { 10 } else { 20 }
+}
+
 /// What it can look like, and whether the land is what people look at then.
-fn all() -> Vec<(&'static str, bool, Page)> {
+fn all(screen: &Screen) -> Vec<(&'static str, bool, Page)> {
     let news = || Body::Story { title: "".into(), text: "Someone with a long name has gone to 1:06:40".into(), pic: None };
     let watch = |count| state(page("").with("play", buttons("play", &PLAY)).with("whose", people("whose", count)), false);
     let more = buttons("more", &[("Play on", Some(Sign::Pad), ""), ("People", Some(Sign::Person), "12")]);
@@ -87,7 +90,7 @@ fn all() -> Vec<(&'static str, bool, Page)> {
     let choose = page("Play on from here: who plays which settlement?").with("play", buttons("play", &[("Ready", None, ""), ("Back", None, "")]));
     vec![
         ("alone", true, watch(4).with("more", buttons("more", &[("Play on", Some(Sign::Pad), "")]))),
-        ("many players", true, watch(20).with("more", more.clone()).with("news", news())),
+        ("many players", true, watch(many(screen)).with("more", more.clone()).with("news", news())),
         ("a running match", true, page("").with("whose", people("whose", 8)).with("state", Body::Story { title: "0:12".into(), text: "1×".into(), pic: None })),
         ("who is there", false, Page { title: "Choose somebody to see what they see".into(), ..watch(4) }.with("more", more).with("seats", list).with("news", news())),
         ("back in a match", true, back("").with("more", buttons("more", &[("", Some(Sign::Layers), "12"), ("Volver al presente", None, "")]))),
@@ -102,7 +105,7 @@ fn nothing_is_cut_or_covered() {
     let mut wrong = Vec::new();
     for (name, screen) in views() {
         for skin in SKINS {
-            for (what, _, page) in all() {
+            for (what, _, page) in all(&screen) {
                 let ui = alone(skin, "en", screen, page);
                 wrong.extend(ui.problems().into_iter().map(|p| format!("{what}, {name}, {skin}: {p}")));
             }
@@ -115,7 +118,7 @@ fn nothing_is_cut_or_covered() {
 #[test]
 fn the_land_is_free() {
     for (name, screen) in views() {
-        for (what, looks, page) in all() {
+        for (what, looks, page) in all(&screen) {
             let ui = alone("night", "en", screen, page);
             let all = ui.panels();
             assert_eq!(all.len(), 1, "{what}, {name}");
@@ -134,8 +137,8 @@ fn the_land_is_free() {
 fn everything_can_be_reached() {
     let has = |ui: &Ui, id: Id| ui.rect(id).is_some_and(|r| r.w > 20.0 && r.h > 10.0);
     for (name, screen) in views() {
-        let ui = alone("night", "en", screen, all().remove(1).2);
-        for n in 0..=20 {
+        let ui = alone("night", "en", screen, all(&screen).remove(1).2);
+        for n in 0..=many(&screen) as usize {
             assert!(has(&ui, id("whose").at(n)), "{name}: player {n}");
         }
         assert!((0..PLAY.len()).all(|n| has(&ui, id("play").at(n))) && has(&ui, TIME) && has(&ui, id("more").at(1)), "{name}");

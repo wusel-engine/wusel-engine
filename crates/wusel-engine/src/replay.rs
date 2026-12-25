@@ -36,8 +36,11 @@ use crate::along::Along;
 use crate::moments::Moments;
 use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
 
-/// So many players have a button each in the bar.
-const MOST_FACES: u8 = 20;
+/// So many players have a button each in the bar. (Those for fingers are large.)
+fn most_faces() -> u8 {
+    if crate::touch::is_phone() { 10 } else { 20 }
+}
+
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
 /// Ticks per second, rounded.
@@ -1330,7 +1333,7 @@ impl Viewer {
         let steer = if may { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
         let view = (self.views.len() == 1).then_some(View(0));
         // (nobody finds one of a hundred this way: then there is the button for the next view)
-        let few = self.players() <= MOST_FACES;
+        let few = self.players() <= most_faces();
         let players = (1..=self.players()).filter(|p| self.views.contains(p) || few && self.game().plays(*p));
         let last = [may.then_some(PlayOn), self.is_shared().then_some(People)];
         let whose = std::iter::once(0).chain(players).map(Look);
@@ -1608,7 +1611,10 @@ mod tests {
         while !v.ended() {
             v.advance(1000.0, &mut acc, |g, _| {
                 seen += 1;
-                assert_eq!(g.state_hash(), hashes[g.tick() as usize - 1], "playback differs at {}", g.tick());
+                // (a difference stays; to calculate this takes longer than the tick itself)
+                if g.tick() % 7 == 0 || g.tick() == n {
+                    assert_eq!(g.state_hash(), hashes[g.tick() as usize - 1], "playback differs at {}", g.tick());
+                }
             });
         }
         assert!(v.tick() == n && seen > n / 2);

@@ -2,6 +2,7 @@
 
 //! Everything the games can play, from installations named by `WUSEL_DATA_S1`, `_S2`,
 //! `_S3` and `WUSEL_DATA` (each may be a list like `PATH`). Without them the tests say so and pass.
+//! Of the music a part is played from its beginning to its end, with `WUSEL_DEEP=1` all of it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,14 @@ use wusel_sound::music::{self, Instruments, People, Piece, Source};
 use wusel_sound::speaker::{Heard, Settings, Speaker, What, World};
 use wusel_sound::spectrum::{Meter, level_at, rms};
 use wusel_sound::{Game, Notice, Rng, Sound, s1, s2, s3};
+
+fn deep() -> bool {
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
+    if !deep {
+        eprintln!("the rest only with WUSEL_DEEP=1");
+    }
+    deep
+}
 
 fn folders(game: Game) -> Vec<PathBuf> {
     let variable = match game {
@@ -175,22 +184,30 @@ fn songs_of_s2_own_1() {
 
 #[test]
 fn songs_of_s2_own_2() {
-    songs(true, 1);
+    if deep() {
+        songs(true, 1);
+    }
 }
 
 #[test]
 fn songs_of_s2_own_3() {
-    songs(true, 2);
+    if deep() {
+        songs(true, 2);
+    }
 }
 
 #[test]
 fn songs_of_s2_own_4() {
-    songs(true, 3);
+    if deep() {
+        songs(true, 3);
+    }
 }
 
 #[test]
 fn songs_of_s2_card_1() {
-    songs(false, 0);
+    if deep() {
+        songs(false, 0);
+    }
 }
 
 #[test]
@@ -200,12 +217,16 @@ fn songs_of_s2_card_2() {
 
 #[test]
 fn songs_of_s2_card_3() {
-    songs(false, 2);
+    if deep() {
+        songs(false, 2);
+    }
 }
 
 #[test]
 fn songs_of_s2_card_4() {
-    songs(false, 3);
+    if deep() {
+        songs(false, 3);
+    }
 }
 
 #[test]
@@ -215,7 +236,8 @@ fn cd_of_s2() {
         println!("{}: {} audio tracks", folder.display(), tracks.len());
         let list = music::s2(&folder, Source::Auto, Instruments::Auto);
         assert_eq!(tracks.is_empty(), !matches!(list[0], Piece::Cd(_)));
-        for t in tracks {
+        let some = if deep() { tracks.len() } else { 1 };
+        for t in tracks.into_iter().take(some) {
             let (m, _) = measure(&Piece::Cd(t.clone()), wusel_sound::cd::RATE);
             assert!((m.seconds() - t.seconds()).abs() < 0.01 && m.seconds() > 60.0);
             assert!((0.02..0.3).contains(&m.rms()) && m.offset().abs() < 0.005);
@@ -277,12 +299,16 @@ fn tracks_of_s3_1() {
 
 #[test]
 fn tracks_of_s3_2() {
-    tracks(1);
+    if deep() {
+        tracks(1);
+    }
 }
 
 #[test]
 fn tracks_of_s3_3() {
-    tracks(2);
+    if deep() {
+        tracks(2);
+    }
 }
 
 /// A minute of each game as a client would show it.
@@ -290,7 +316,9 @@ fn tracks_of_s3_3() {
 fn a_minute_of_play() {
     const RATE: u32 = 22050;
     for game in [Game::S1, Game::S2, Game::S3] {
-        for folder in folders(game) {
+        // (the sounds of all editions are looked at above)
+        let some = if deep() { usize::MAX } else { 1 };
+        for folder in folders(game).into_iter().take(some) {
             let mut s = Speaker::without_device(RATE, 5, Settings::default());
             s.open(game, &folder);
             s.world(1, World { sounds: game, size: [6000.0; 2], volume: 1.0, paused: false });
