@@ -6,9 +6,9 @@
 
 use super::desk::{Answer, Desk, fields, object, player};
 use super::head;
-use super::objects::{Unit, class};
+use super::objects::{Made, Unit, Why, class};
 use super::state::{Area, Clock, Goal, GoalState, Handle, Handler, Kind, Purpose, Question, Raid, Score, Setting, Target, Timer, Wait};
-use super::words;
+use super::words::{self, What};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use wusel_lua::{Args, Error, Lua, Result, Value};
@@ -43,8 +43,8 @@ impl Of {
             class::LIST => Of::List,
             class::PLACE => Of::Place,
             class::AREA => Of::Area,
-            class::HOUSE4 | class::HOUSE3 | class::TOWER => Of::Building,
-            class::UNIT4 | class::UNIT3 => Of::Unit,
+            class::HOUSE4 | class::HOUSE3 | class::HOUSE2 | class::TOWER => Of::Building,
+            class::UNIT4 | class::UNIT3 | class::UNIT2 => Of::Unit,
             class::CLOCK => Of::Clock,
             class::GOAL => Of::Goal,
             class::SCORE => Of::Score,
@@ -283,7 +283,7 @@ rows! {
     }
     Player {
         "number" ("") Number "From 1." "print(player(1).number)" Read(|_, _, h| Ok((h.1 as i64).into()));
-        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
+        "tribe" ("") Other "\"roman\", \"viking\", \"mayan\", \"trojan\", \"dark\", \"egyptian\", \"asian\", \"amazon\", \"nubian\", \"japanese\" and so on." "print(player(1).tribe)" Read(|d, _, h| Ok(d.m.tribe_word(h.1 as u8).into()));
         "game" ("") Other "The game whose rules the player plays by, like \"s4\"." "print(player(1).game)" Read(|d, _, h| Ok(game_word(d.m.game_of(h.1 as u8)).into()));
         "team" ("") Other "The player's team at the beginning." "player(1).team:say(\"Hello!\")" Read(|d, _, h| {
             let n = d.shared.teams.iter().position(|t| t.contains(&(h.1 as u8)));
@@ -324,7 +324,7 @@ rows! {
             let took = d.m.take(p, &what, most);
             d.answer(p, "take", took.map(|n| i64::from(n).into()))
         });
-        "create" ("whom, how many?, where?, { level = … }?") List "New people, ships or machines. Answers a list that takes orders." "player(1):create(\"swordsman\", 10, player(1).start, { level = 2 })" Do(create);
+        "create" ("whom, how many?, where?, { level = … }?") List "New people, ships or machines. Answers a list that takes orders. In The Settlers II nobody commands people: the list is empty, and they wait in a storehouse." "player(1):create(\"swordsman\", 10, player(1).start, { level = 2 })" Do(create);
         "build" ("what, where, { site = true }?") Other "A finished building, or a building site, as near as there is room. Answers it." "player(1):build(\"tower\", player(1).start)" Do(|d, lua, me, a| {
             let (p, what) = (one(me), d.single(lua, a.get(0))?);
             if !what.has_houses() {
@@ -340,7 +340,7 @@ rows! {
         });
         "forbid" ("what") Nothing "The player may not build or have it from now on. What is there stays." "players:forbid(\"soldiers\")" Do(|d, lua, me, a| forbid(d, lua, me, a, true));
         "allow" ("what") Nothing "Takes a `forbid` back." "players:allow(\"bowman\")" Do(|d, lua, me, a| forbid(d, lua, me, a, false));
-        "peace" ("with whom, on?") Nothing "A treaty between players, where there are treaties (Settlers III)." "player(1):peace(player(2))" Do(|d, lua, me, a| {
+        "peace" ("with whom, on?") Nothing "A treaty between players, where there are treaties (Settlers II and III)." "player(1):peace(player(2))" Do(|d, lua, me, a| {
             let (p, on) = (one(me), a.0.len() < 2 || a.get(1).truthy());
             for other in d.players_of(lua, a.get(0))? {
                 if other != p
@@ -411,7 +411,7 @@ rows! {
         "distance" ("to where") Other "How far it is, in points of the map." "print(player(1).start:distance(player(2).start))" Do(|d, lua, me, a| {
             let from = handle(&me[0]).map(|h| super::desk::place_at(h.1));
             let to = d.at(lua, a.get(0))?;
-            Ok(vec![from.zip(to).map_or(Value::Nil, |(a, b)| i64::from(super::objects::distance(a, b)).into())])
+            Ok(vec![from.zip(to).map_or(Value::Nil, |(a, b)| i64::from(d.m.measure().distance(a, b)).into())])
         });
     }
     Area {
@@ -419,7 +419,7 @@ rows! {
         "radius" ("") Number "From the middle to its edge." "print(area(player(1).start, 9).radius)" Read(|_, _, h| Ok(i64::from(super::desk::area_at(h.1).radius).into()));
         "has" ("thing") Truth "Whether a place, a building or somebody is in it." "print(area(player(1).start, 9):has(player(1).start))" Do(|d, lua, me, a| {
             let at = d.at(lua, a.get(0))?;
-            Ok(vec![at.is_some_and(|p| area_of(me).has(p)).into()])
+            Ok(vec![at.is_some_and(|p| d.m.measure().has(area_of(me), p)).into()])
         });
         "count" ("what, whose?") Number "How many there are in it, of everybody or of some players." "print(area(player(1).start, 20):count(\"soldiers\", player(2)))" Do(|d, lua, me, a| {
             let (what, who) = (d.what(lua, a.get(0))?, d.whose(lua, a.get(1))?);
@@ -487,7 +487,7 @@ rows! {
         "kind" ("") Other "What it is." "print(player(1):units()[1].kind)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| words::name_of(i.thing).into())));
         "player" ("") Other "Whose it is." "print(player(1):units()[1].player == player(1))" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| player(i.player))));
         "place" ("") Other "Where it is." "player(1):look(player(1):units()[1].place)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| super::desk::place(i.at))));
-        "level" ("") Number "Of soldiers: 1 to 3." "print(player(1):units(\"soldiers\")[1].level)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| i64::from(i.level).into())));
+        "level" ("") Number "Of soldiers: 1 to 3, in The Settlers II to 5." "print(player(1):units(\"soldiers\")[1].level)" Read(|d, _, h| Ok(d.unit(h).map_or(Value::Nil, |i| i64::from(i.level).into())));
         "health" ("") Number "In percent." "print(player(1):units(\"soldiers\")[1].health)" Read(|d, _, h| Ok(d.unit(h).map_or(0, |i| i64::from(i.health)).into()));
         "alive" ("") Truth "Whether it still lives." "print(player(1):units()[1].alive)" Read(|d, _, h| Ok(d.unit(h).is_some().into()));
         "is" ("what") Truth "Whether it is one of these." "print(player(1):units()[1]:is(\"soldiers\"))" Do(|d, lua, me, a| {
@@ -758,15 +758,21 @@ fn give(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
         let given = d.m.give(p, &what, count, at);
         return d.answer(p, "give", given.map(|n| i64::from(n).into()));
     }
-    let all = create(d, lua, me, a)?;
-    match all.first() {
-        Some(Value::Table(t)) => Ok(vec![(lua.table(*t).len() as i64).into()]),
-        _ => Ok(all),
-    }
+    let made = make(d, lua, a, p, what)?.map(|made| (made.count as i64).into());
+    d.answer(p, "give", made)
 }
 
 fn create(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
     let (p, what) = (one(me), d.single(lua, a.get(0))?);
+    let made = make(d, lua, a, p, what)?.map(|made| {
+        let all = made.units.into_iter().map(Unit::handle).map(object).collect();
+        d.list(lua, all)
+    });
+    d.answer(p, "create", made)
+}
+
+/// New people, ships or machines, or why there are none.
+fn make(d: &mut Desk, lua: &mut Lua, a: &Args, p: u8, what: &What) -> Result<std::result::Result<Made, Why>> {
     if !what.has_units() {
         return Err(Error::new("only people, ships and machines can be created; there are `give` and `build`, too"));
     }
@@ -776,16 +782,13 @@ fn create(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
     let count = d.room_for_people(count);
     lua.charge(500 + count as u64 * 100);
     let Some(at) = at.or_else(|| d.m.home(p)) else {
-        return d.answer(p, "create", Err("there is no place for them".into()));
+        return Ok(Err("there is no place for them".into()));
     };
-    let made = d.m.create_units(p, &what, level, count, at);
-    let made = made.map(|all| {
-        let all: Vec<Handle> = all.into_iter().map(Unit::handle).collect();
-        d.shared.made.extend(&all);
-        let all = all.into_iter().map(object).collect();
-        d.list(lua, all)
-    });
-    d.answer(p, "create", made)
+    let made = d.m.create_units(p, what, level, count, at);
+    if let Ok(made) = &made {
+        d.shared.made.extend(made.units.iter().map(|u| u.handle()));
+    }
+    Ok(made)
 }
 
 fn forbid(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args, on: bool) -> Answer {

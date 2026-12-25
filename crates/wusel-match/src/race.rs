@@ -242,7 +242,8 @@ impl Match {
             Part::S4(g) => g.winner().is_some(),
             Part::Mixed(m) => m.s4.winner().is_some(),
             Part::S3(g) => g.read().is_none_or(|r| r.is_over()),
-            Part::S2(_) | Part::Wl(_) => true,
+            Part::S2(g) => g.decided,
+            Part::Wl(_) => true,
         }
     }
 
@@ -252,7 +253,8 @@ impl Match {
             Part::S3(g) => g.read().is_some_and(|r| r.same_team(a - 1, b - 1)),
             Part::S4(g) => a == b || g.alliance(a) == g.alliance(b),
             Part::Mixed(m) => a == b || m.s4.alliance(a) == m.s4.alliance(b),
-            Part::S2(_) | Part::Wl(_) => a == b,
+            Part::S2(g) => g.is_ally(a - 1, b - 1),
+            Part::Wl(_) => a == b,
         }
     }
 
@@ -433,7 +435,8 @@ impl Match {
                     g.decide(winners.iter().map(|p| usize::from(*p) - 1).collect());
                 }
             }
-            Part::S2(_) | Part::Wl(_) => {}
+            Part::S2(g) => g.decide(winners.iter().map(|p| usize::from(*p) - 1).collect()),
+            Part::Wl(_) => {}
         }
     }
 }

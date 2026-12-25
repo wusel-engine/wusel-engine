@@ -20,6 +20,15 @@ impl std::fmt::Debug for ObjId {
 }
 
 impl ObjId {
+    /// As one number, for whoever keeps ids of several games. It never changes.
+    pub fn to_bits(self) -> u64 {
+        u64::from(self.number) << 32 | u64::from(self.slot)
+    }
+
+    pub fn from_bits(bits: u64) -> Self {
+        Self { number: (bits >> 32) as u32, slot: bits as u32 }
+    }
+
     /// Index for scratch tables with one entry per object.
     pub fn slot(self) -> usize {
         self.slot as usize

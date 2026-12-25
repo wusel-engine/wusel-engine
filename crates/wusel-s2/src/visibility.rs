@@ -203,7 +203,7 @@ impl State {
     }
 
     /// Something that could see this node may be gone; `except` counts as gone already.
-    fn recalc_visibility(&mut self, p: Pt, player: u8, except: Option<ObjId>) {
+    pub(crate) fn recalc_visibility(&mut self, p: Pt, player: u8, except: Option<ObjId>) {
         if !self.sees(p, player) {
             // Only what is seen now can be lost from sight, and new sight is always set
             // directly; but look again, sight may have been missed.

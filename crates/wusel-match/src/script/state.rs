@@ -22,12 +22,40 @@ pub struct Area {
     pub radius: u16,
 }
 
-impl Area {
-    /// A circle as it looks on the screen: Settlers III and IV have the same grid.
-    pub fn has(&self, p: At) -> bool {
-        let far = |i: usize| i64::from(p[i]) - i64::from(self.at[i]);
-        let (dx, dy, r) = (far(0), far(1), i64::from(self.radius));
-        dx * dx - dx * dy + dy * dy <= r * r
+/// How far places of a match are from each other, in points of its map.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Measure {
+    /// As it looks on the screen: Settlers III and IV have the same grid.
+    #[default]
+    Slanted,
+    /// Steps on the maps of The Settlers II, which go on at the other side.
+    Steps(wusel_s2::geometry::Size),
+}
+
+impl Measure {
+    fn square(a: At, b: At) -> u64 {
+        let far = |i: usize| i64::from(b[i]) - i64::from(a[i]);
+        let (dx, dy) = (far(0), far(1));
+        (dx * dx - dx * dy + dy * dy) as u64
+    }
+
+    pub fn distance(self, a: At, b: At) -> u32 {
+        let pt = super::in_s2::pos2;
+        match self {
+            Measure::Slanted => {
+                let square = Measure::square(a, b);
+                let root = square.isqrt();
+                (root + u64::from(root * root < square)) as u32
+            }
+            Measure::Steps(size) => size.distance(pt(a), pt(b)),
+        }
+    }
+
+    pub fn has(self, area: Area, p: At) -> bool {
+        match self {
+            Measure::Slanted => Measure::square(area.at, p) <= u64::from(area.radius).pow(2),
+            Measure::Steps(_) => self.distance(area.at, p) <= area.radius.into(),
+        }
     }
 }
 

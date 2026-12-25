@@ -13,6 +13,7 @@ use crate::words::{self as common, Text};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use wusel_formats::defines;
+use wusel_s2::data::{BuildingType as House2, Good as Good2, Job, SOLDIERS};
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
 use wusel_s3::magic::Spell;
 
@@ -35,12 +36,23 @@ pub struct In3 {
     pub spells: Vec<Spell>,
 }
 
+/// In The Settlers II, and in the first game, which has less of everything.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct In2 {
+    pub goods: Vec<Good2>,
+    pub houses: Vec<House2>,
+    /// Soldiers begin with the lowest rank.
+    pub people: Vec<Job>,
+    pub ships: bool,
+}
+
 /// Everything that is meant with a word, or with several.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct What {
     pub land: bool,
     pub s4: In4,
     pub s3: In3,
+    pub s2: In2,
 }
 
 fn join<T: PartialEq + Copy>(to: &mut Vec<T>, more: &[T]) {
@@ -63,30 +75,41 @@ impl What {
         join(&mut self.s3.houses, &other.s3.houses);
         join(&mut self.s3.people, &other.s3.people);
         join(&mut self.s3.spells, &other.s3.spells);
+        join(&mut self.s2.goods, &other.s2.goods);
+        join(&mut self.s2.houses, &other.s2.houses);
+        join(&mut self.s2.people, &other.s2.people);
+        self.s2.ships |= other.s2.ships;
     }
 
     pub fn is_in(&self, game: GameId) -> bool {
         match game {
             GameId::S4 => self.land || self.s4 != In4::default(),
             GameId::S3 => self.land || self.s3 != In3::default(),
-            _ => self.land,
+            GameId::S2 | GameId::S1 => self.land || self.s2 != In2::default(),
+            GameId::Wl => self.land,
         }
     }
 
     pub fn has_goods(&self) -> bool {
-        !self.s4.goods.is_empty() || !self.s3.goods.is_empty()
+        !self.s4.goods.is_empty() || !self.s3.goods.is_empty() || !self.s2.goods.is_empty()
     }
 
     pub fn has_houses(&self) -> bool {
-        !self.s4.houses.is_empty() || !self.s3.houses.is_empty()
+        !self.s4.houses.is_empty() || !self.s3.houses.is_empty() || !self.s2.houses.is_empty()
     }
 
     pub fn has_units(&self) -> bool {
-        !self.s4.people.is_empty() || !self.s4.vehicles.is_empty() || !self.s3.people.is_empty()
+        !self.s4.people.is_empty() || !self.s4.vehicles.is_empty() || !self.s3.people.is_empty() || self.s2.has_units()
     }
 
     pub fn has_spells(&self) -> bool {
         !self.s4.spells.is_empty() || !self.s3.spells.is_empty()
+    }
+}
+
+impl In2 {
+    pub fn has_units(&self) -> bool {
+        self.ships || !self.people.is_empty()
     }
 }
 
@@ -127,6 +150,20 @@ const HOUSES_3: &[(&str, &[BuildingKind])] = &[
 const HOUSES_4: &[(&str, &[u16])] = &[
     ("drink", &[35, 36, 37, 38, 39, 81, 82]), ("donkey_farm", &[13]), ("harbour", &[32, 52, 53, 54, 55, 56, 57, 78, 79]),
     ("shipyard", &[31, 58, 59, 60, 61, 62, 63, 76, 77]), ("statue", &[64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75]),
+];
+
+/// More for The Settlers II than [`common::Thing::s2`] says: what comes nearest there.
+const HOUSES_2: &[(&str, &[House2])] = &[("tower", &[House2::Watchtower]), ("castle", &[House2::Fortress])];
+
+const GOODS_2: &[(&str, Good2)] = &[("fishing_rod", Good2::RodAndLine), ("animal", Good2::Ham)];
+
+const PEOPLE_2: &[(&str, &[Job])] = &[
+    ("carrier", &[Job::Helper]),
+    ("digger", &[Job::Planner]),
+    ("builder", &[Job::Builder]),
+    ("swordsman", &SOLDIERS),
+    ("geologist", &[Job::Geologist]),
+    ("donkey", &[Job::PackDonkey]),
 ];
 
 const GOODS_3: &[(&str, Good)] = &[
@@ -244,23 +281,46 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
         let name = plain(thing.name);
         let more = HOUSES_4.iter().find(|x| x.0 == name).map(|x| x.1.to_vec());
         let houses = more.unwrap_or_else(|| Vec::from_iter((thing.s4 != 0).then_some(thing.s4)));
-        let what = What { s4: In4 { houses, ..In4::default() }, s3: In3 { houses: find(HOUSES_3, &name), ..In3::default() }, land: false };
+        let houses2 = match thing.s2 {
+            common::Two::Building(b) => vec![b],
+            _ => HOUSES_2.iter().find(|x| x.0 == name).map_or(Vec::new(), |x| x.1.to_vec()),
+        };
+        let what = What {
+            s4: In4 { houses, ..In4::default() },
+            s3: In3 { houses: find(HOUSES_3, &name), ..In3::default() },
+            s2: In2 { houses: houses2, ..In2::default() },
+            land: false,
+        };
         all.push(Word { is_group: name == "drink", name, text: Some(&thing.text), what });
     }
     for thing in &common::GOODS {
         let name = plain(thing.name);
         let goods = Vec::from_iter((thing.s4 != 0).then_some(thing.s4 as u8));
         let goods3 = GOODS_3.iter().filter(|x| x.0 == name).map(|x| x.1).collect();
-        let what = What { s4: In4 { goods, ..In4::default() }, s3: In3 { goods: goods3, ..In3::default() }, land: false };
+        let goods2 = Vec::from_iter(if let common::Two::Good(g) = thing.s2 { Some(g) } else { None });
+        let what = What {
+            s4: In4 { goods, ..In4::default() },
+            s3: In3 { goods: goods3, ..In3::default() },
+            s2: In2 { goods: goods2, ..In2::default() },
+            land: false,
+        };
         all.push(Word { name, text: Some(&thing.text), is_group: false, what });
     }
     for (name, s4, s3, text) in MORE_GOODS {
-        let what = What { s4: In4 { goods: s4.to_vec(), ..In4::default() }, s3: In3 { goods: s3.to_vec(), ..In3::default() }, land: false };
+        let goods2 = GOODS_2.iter().filter(|x| x.0 == *name).map(|x| x.1).collect();
+        let what = What {
+            s4: In4 { goods: s4.to_vec(), ..In4::default() },
+            s3: In3 { goods: s3.to_vec(), ..In3::default() },
+            s2: In2 { goods: goods2, ..In2::default() },
+            land: false,
+        };
         all.push(Word { name: (*name).into(), text: Some(text), is_group: false, what });
     }
     for Unit(name, people, vehicles, s3, text) in UNITS {
         let s4 = In4 { people: people.to_vec(), vehicles: vehicles.to_vec(), ..In4::default() };
-        let what = What { s4, s3: In3 { people: s3.to_vec(), ..In3::default() }, land: false };
+        let people2 = PEOPLE_2.iter().find(|x| x.0 == *name).map_or(Vec::new(), |x| x.1.to_vec());
+        let s2 = In2 { people: people2, ships: *name == "trade_ship", ..In2::default() };
+        let what = What { s4, s3: In3 { people: s3.to_vec(), ..In3::default() }, s2, land: false };
         all.push(Word { name: (*name).into(), text: Some(text), is_group: false, what });
     }
     // what a single game calls its things
@@ -302,6 +362,19 @@ static WORDS: LazyLock<Words> = LazyLock::new(|| {
     for &spell in Spell::ALL {
         put(format!("s3:spell_{}", snake(&format!("{spell:?}"))), in3(In3 { spells: vec![spell], ..In3::default() }));
     }
+    let in2 = |s2: In2| What { s2, ..What::default() };
+    for good in goods_2() {
+        put(format!("s2:{}", snake(&format!("{good:?}"))), in2(In2 { goods: vec![good], ..In2::default() }));
+    }
+    for house in houses_2() {
+        put(format!("s2:{}", snake(&format!("{house:?}"))), in2(In2 { houses: vec![house], ..In2::default() }));
+    }
+    for job in people_2() {
+        let name = format!("{job:?}");
+        let worker = if houses_2().iter().any(|h| format!("{h:?}") == name) { "_worker" } else { "" };
+        put(format!("s2:{}{worker}", snake(&name)), in2(In2 { people: vec![job], ..In2::default() }));
+    }
+    put("s2:ship".into(), in2(In2 { ships: true, ..In2::default() }));
     all.extend(own.into_iter().map(|(name, what)| Word { name, text: None, is_group: false, what }));
     all.extend(groups());
     let by_name = all.iter().enumerate().map(|(i, w)| (w.name.clone(), i)).collect();
@@ -313,35 +386,63 @@ fn is_somebody(stype: u16) -> bool {
     !(57..=59).contains(&stype)
 }
 
+/// Every good once: all shields are the same, and a bucket without water is nothing.
+fn goods_2() -> Vec<Good2> {
+    Good2::ALL.into_iter().filter(|g| g.counted() == *g && *g != Good2::WaterEmpty).collect()
+}
+
+fn houses_2() -> Vec<House2> {
+    House2::ALL.into_iter().filter(|b| *b != House2::Unused).collect()
+}
+
+/// (Somebody with a boat counts as a carrier and a boat.)
+fn people_2() -> Vec<Job> {
+    Job::ALL.into_iter().filter(|j| *j != Job::BoatCarrier).collect()
+}
+
 fn groups() -> Vec<Word> {
     let all4 = |last: u16| (1..=last).collect::<Vec<u16>>();
     let people = |f: fn(u16) -> bool| all4(66).into_iter().filter(|&t| is_somebody(t) && f(t)).collect::<Vec<u16>>();
     let kinds = |f: fn(MovableKind) -> bool| MovableKind::ALL.iter().copied().filter(|&k| f(k)).collect::<Vec<_>>();
     let houses = |f: fn(BuildingKind) -> bool| BuildingKind::ALL.iter().copied().filter(|&k| f(k)).collect::<Vec<_>>();
-    let goods = |s4: Vec<u8>, s3: &[Good]| What { s4: In4 { goods: s4, ..In4::default() }, s3: In3 { goods: s3.to_vec(), ..In3::default() }, land: false };
-    let build = |s4: Vec<u16>, s3| What { s4: In4 { houses: s4, ..In4::default() }, s3: In3 { houses: s3, ..In3::default() }, land: false };
-    let units = |s4: Vec<u16>, vehicles: &[u8], s3| What {
-        s4: In4 { people: s4, vehicles: vehicles.to_vec(), ..In4::default() },
-        s3: In3 { people: s3, ..In3::default() },
+    let goods = |s4: Vec<u8>, s3: &[Good], s2: Vec<Good2>| What {
+        s4: In4 { goods: s4, ..In4::default() },
+        s3: In3 { goods: s3.to_vec(), ..In3::default() },
+        s2: In2 { goods: s2, ..In2::default() },
         land: false,
     };
+    let build = |s4: Vec<u16>, s3, s2: Vec<House2>| What {
+        s4: In4 { houses: s4, ..In4::default() },
+        s3: In3 { houses: s3, ..In3::default() },
+        s2: In2 { houses: s2, ..In2::default() },
+        land: false,
+    };
+    let units = |s4: Vec<u16>, vehicles: &[u8], s3, s2: Vec<Job>, ships| What {
+        s4: In4 { people: s4, vehicles: vehicles.to_vec(), ..In4::default() },
+        s3: In3 { people: s3, ..In3::default() },
+        s2: In2 { people: s2, ships, ..In2::default() },
+        land: false,
+    };
+    let houses2 = |f: fn(House2) -> bool| houses_2().into_iter().filter(|&b| f(b)).collect::<Vec<_>>();
+    let works2 = |j: &Job| !SOLDIERS.contains(j) && !matches!(j, Job::Helper | Job::Planner | Job::Builder | Job::Geologist | Job::Scout | Job::PackDonkey);
+    let is_mine2 = |b: House2| matches!(b, House2::GraniteMine | House2::CoalMine | House2::IronMine | House2::GoldMine);
     // (diggers and builders are workers as little as carriers: every carrier can be one)
     let works = |k: MovableKind| k.needs_own_ground() && !matches!(k, M::Bearer | M::Digger | M::Bricklayer);
-    let spells = What { s4: In4 { spells: (0..8).collect(), ..In4::default() }, s3: In3 { spells: Spell::ALL.to_vec(), ..In3::default() }, land: false };
+    let spells = What { s4: In4 { spells: (0..8).collect(), ..In4::default() }, s3: In3 { spells: Spell::ALL.to_vec(), ..In3::default() }, ..What::default() };
     let list = [
         ("land", What { land: true, ..What::default() }),
-        ("goods", goods((1..=42).collect(), Good::droppable())),
-        ("food", goods(vec![9, 11, 24], &[Good::Bread, Good::Fish, Good::Meat])),
-        ("weapons", goods(vec![34, 8, 3, 5, 6, 38], &Good::ALL_WEAPONS)),
-        ("tools", goods(vec![4, 18, 25, 27, 28, 29, 31], &Good::TOOLS)),
-        ("buildings", build(all4(82), BuildingKind::ALL.to_vec())),
-        ("towers", build(vec![46, 47, 48], houses(BuildingKind::is_military))),
-        ("mines", build((14..=18).collect(), houses(BuildingKind::is_mine))),
-        ("units", units(people(|_| true), &[1, 2, 3, 4, 5], MovableKind::ALL.to_vec())),
-        ("soldiers", units(people(|t| matches!(t, 29..=44 | 61..=63)), &[], kinds(MovableKind::is_soldier))),
-        ("workers", units(people(|t| matches!(t, 4..=28 | 53 | 64 | 65)), &[], kinds(works))),
-        ("ships", units(vec![], &[1, 2, 3], kinds(MovableKind::is_ship))),
-        ("vehicles", units(vec![], &[4, 5], kinds(MovableKind::is_machine))),
+        ("goods", goods((1..=42).collect(), Good::droppable(), goods_2())),
+        ("food", goods(vec![9, 11, 24], &[Good::Bread, Good::Fish, Good::Meat], vec![Good2::Bread, Good2::Fish, Good2::Meat])),
+        ("weapons", goods(vec![34, 8, 3, 5, 6, 38], &Good::ALL_WEAPONS, vec![Good2::Sword, Good2::ShieldRomans])),
+        ("tools", goods(vec![4, 18, 25, 27, 28, 29, 31], &Good::TOOLS, goods_2().into_iter().filter(|g| g.is_tool() && !matches!(g, Good2::Water | Good2::Boat)).collect())),
+        ("buildings", build(all4(82), BuildingKind::ALL.to_vec(), houses_2())),
+        ("towers", build(vec![46, 47, 48], houses(BuildingKind::is_military), houses2(House2::is_military))),
+        ("mines", build((14..=18).collect(), houses(BuildingKind::is_mine), houses2(is_mine2))),
+        ("units", units(people(|_| true), &[1, 2, 3, 4, 5], MovableKind::ALL.to_vec(), people_2(), true)),
+        ("soldiers", units(people(|t| matches!(t, 29..=44 | 61..=63)), &[], kinds(MovableKind::is_soldier), SOLDIERS.to_vec(), false)),
+        ("workers", units(people(|t| matches!(t, 4..=28 | 53 | 64 | 65)), &[], kinds(works), people_2().into_iter().filter(works2).collect(), false)),
+        ("ships", units(vec![], &[1, 2, 3], kinds(MovableKind::is_ship), vec![], true)),
+        ("vehicles", units(vec![], &[4, 5], kinds(MovableKind::is_machine), vec![], false)),
         ("spells", spells),
     ];
     list.into_iter().map(|(name, what)| Word { name: name.into(), text: None, is_group: true, what }).collect()
@@ -377,6 +478,10 @@ pub enum Thing {
     House3(BuildingKind),
     Unit3(MovableKind),
     Spell3(Spell),
+    Good2(Good2),
+    House2(House2),
+    Unit2(Job),
+    Ship2,
 }
 
 /// The name that all games have for it if there is one, else that of its own game.
@@ -418,7 +523,9 @@ fn things(w: &What) -> Vec<Thing> {
     let s4 = s4.chain(w.s4.spells.iter().map(|&x| Thing::Spell4(x)));
     let s3 = w.s3.goods.iter().map(|&x| Thing::Good3(x)).chain(w.s3.houses.iter().map(|&x| Thing::House3(x)));
     let s3 = s3.chain(w.s3.people.iter().map(|&x| Thing::Unit3(x))).chain(w.s3.spells.iter().map(|&x| Thing::Spell3(x)));
-    s4.chain(s3).collect()
+    let s2 = w.s2.goods.iter().map(|&x| Thing::Good2(x)).chain(w.s2.houses.iter().map(|&x| Thing::House2(x)));
+    let s2 = s2.chain(w.s2.people.iter().map(|&x| Thing::Unit2(x))).chain(w.s2.ships.then_some(Thing::Ship2));
+    s4.chain(s3).chain(s2).collect()
 }
 
 /// In a language; a word without texts as it is written.
@@ -478,18 +585,11 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), count);
-        // what is in neither game yet belongs to those before them
-        for w in all().iter().filter(|w| !w.is_in_any()) {
-            assert!(common::BUILDINGS.iter().chain(&common::GOODS).any(|t| plain(t.name) == w.name && t.s2 != common::Two::No), "{}", w.name);
-        }
-        for table in [HOUSES_3.iter().map(|x| x.0).collect::<Vec<_>>(), HOUSES_4.iter().map(|x| x.0).collect(), GOODS_3.iter().map(|x| x.0).collect()] {
+        assert!(all().iter().all(|w| [GameId::S2, GameId::S3, GameId::S4].iter().any(|g| w.what.is_in(*g))));
+        let in3 = HOUSES_3.iter().map(|x| x.0).chain(GOODS_3.iter().map(|x| x.0)).collect::<Vec<_>>();
+        let in2 = HOUSES_2.iter().map(|x| x.0).chain(GOODS_2.iter().map(|x| x.0)).chain(PEOPLE_2.iter().map(|x| x.0)).collect();
+        for table in [in3, HOUSES_4.iter().map(|x| x.0).collect(), in2] {
             assert!(table.iter().all(|n| find(n).is_some_and(|w| w.text.is_some())), "{table:?}");
-        }
-    }
-
-    impl Word {
-        fn is_in_any(&self) -> bool {
-            self.what.is_in(GameId::S4) || self.what.is_in(GameId::S3)
         }
     }
 
@@ -514,6 +614,13 @@ mod tests {
             (Thing::Unit3(MovableKind::Bowman3), "bowman"),
             (Thing::Unit3(MovableKind::Stonecutter), "s3:stonecutter_worker"),
             (Thing::Spell3(Spell::RomanEye), "s3:spell_roman_eye"),
+            (Thing::House2(House2::Barracks), "hut"),
+            (Thing::House2(House2::Watchtower), "watchtower"),
+            (Thing::House2(House2::Headquarters), "s2:headquarters"),
+            (Thing::Unit2(Job::General), "swordsman"),
+            (Thing::Unit2(Job::Woodcutter), "s2:woodcutter_worker"),
+            (Thing::Good2(Good2::ShieldRomans), "shield"),
+            (Thing::Ship2, "trade_ship"),
         ] {
             assert_eq!(name_of(thing), name);
         }

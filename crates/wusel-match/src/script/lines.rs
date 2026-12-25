@@ -6,7 +6,7 @@
 
 use super::desk::{self, Common, Desk, object, player};
 use super::events::{Event, EventKind};
-use super::objects::{House, Unit, class, distance};
+use super::objects::{House, Unit, class};
 use super::state::{Area, At, GoalState, Handle, Note, One, Own, Purpose, Raid, Scripts, Shared, Target, Wait, Watch};
 use super::words::{self, find};
 use crate::Match;
@@ -41,6 +41,7 @@ impl Scripts {
         shared.match_towers(m);
         let notices: Vec<_> = m.s3_news(m.tick().saturating_sub(1)).copied().collect();
         news.extend(shared.collect(m, &notices, now));
+        news.extend(shared.of_s2(m, m.s2_news(m.tick().saturating_sub(1)), now));
         // (who has left cannot answer any more, and a computer player never could)
         let is_silent = |p: u8| m.computer(p).is_some() || m.defeated(p);
         let silent: Vec<u8> = shared.people.iter().copied().filter(|&p| is_silent(p)).collect();
@@ -88,7 +89,9 @@ impl Scripts {
         shared.debt += used.saturating_sub(steps);
         // what they did themselves is news of the next tick
         let done = m.script_notices();
-        let mine = shared.collect(m, &done, now);
+        let mine = shared.collect(m, &done.s3, now);
+        shared.pending.extend(mine);
+        let mine = shared.of_s2(m, done.s2.iter(), now);
         shared.pending.extend(mine);
         common.notes
     }
@@ -109,7 +112,9 @@ impl Scripts {
         self.shared.greeting = common.notes;
         self.shared.match_towers(m);
         let done = m.script_notices();
-        self.shared.pending = self.shared.collect(m, &done, 0);
+        self.shared.pending = self.shared.collect(m, &done.s3, 0);
+        let mine = self.shared.of_s2(m, done.s2.iter(), 0);
+        self.shared.pending.extend(mine);
         Ok(())
     }
 }
@@ -330,7 +335,8 @@ impl One {
 
     /// Everybody who listens hears of it, each with a table of their own.
     fn tell(&mut self, m: &Match, shared: &mut Shared, common: &mut Common, now: u64, e: &Event) {
-        let waiting: Vec<u32> = self.own.lines.iter().filter(|(_, l)| matches!(&l.wait, Wait::Event { kind, filter, .. } if *kind == e.kind && filter.fits(e))).map(|(n, _)| *n).collect();
+        let measure = m.measure();
+        let waiting: Vec<u32> = self.own.lines.iter().filter(|(_, l)| matches!(&l.wait, Wait::Event { kind, filter, .. } if *kind == e.kind && filter.fits(e, measure))).map(|(n, _)| *n).collect();
         for n in waiting {
             let told = as_table(&mut self.lua, &self.own, shared, m, e);
             let told = self.lua.keep(told);
@@ -338,7 +344,7 @@ impl One {
                 l.wait = Wait::Ready(Some(told));
             }
         }
-        let handlers: Vec<u32> = self.own.handlers.iter().filter(|(_, h)| h.kind == e.kind && h.filter.fits(e)).map(|(n, _)| *n).collect();
+        let handlers: Vec<u32> = self.own.handlers.iter().filter(|(_, h)| h.kind == e.kind && h.filter.fits(e, measure)).map(|(n, _)| *n).collect();
         for n in handlers {
             let Some(h) = self.own.handlers.get(&n) else { continue };
             let (function, once) = (self.lua.kept(h.function).clone(), h.once);
@@ -437,7 +443,7 @@ impl Shared {
             if of(EventKind::AreaEntered) || of(EventKind::AreaLeft) {
                 let own_name = |h: Handle| Unit::of(h).and_then(|u| m.unit(u)).map_or("", |i| words::own_name(i.thing)).to_owned();
                 let told = |kind, h: Handle, player, at| Event { player, at: Some(at), what: own_name(h), thing: Some(h), area: Some(area), ..Event::new(kind) };
-                for &(h, player, at) in people.iter().filter(|(_, _, at)| area.has(*at)) {
+                for &(h, player, at) in people.iter().filter(|(_, _, at)| m.measure().has(area, *at)) {
                     if !old.inside.contains(&h) && !is_new {
                         news.push(told(EventKind::AreaEntered, h, player, at));
                     }
@@ -507,7 +513,7 @@ impl Shared {
         if let Some(to) = raid.to.filter(|to| doors.contains(to)) {
             return Some(to);
         }
-        let near = |all: Vec<At>| all.into_iter().min_by_key(|&p| (distance(from, p), p));
+        let near = |all: Vec<At>| all.into_iter().min_by_key(|&p| (m.measure().distance(from, p), p));
         near(doors).or_else(|| {
             let people = players.iter().flat_map(|&p| m.units(p, &soldiers.what, None)).filter_map(|u| m.unit(u)).map(|i| i.at);
             near(people.filter(|&p| m.can_go(raid.player, from, p)).collect())

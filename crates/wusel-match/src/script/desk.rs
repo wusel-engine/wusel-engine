@@ -297,7 +297,7 @@ impl Desk<'_> {
         let more = fields(lua, v, &["level"])?;
         let Some((_, level)) = more.first() else { return Ok(1) };
         let level = level.integer().ok_or_else(|| Error::new("`level` is a whole number"))?;
-        Ok(level.clamp(1, 3) as u8)
+        Ok(level.clamp(1, 5) as u8)
     }
 
     /// `None`: it is gone, or nothing was said.

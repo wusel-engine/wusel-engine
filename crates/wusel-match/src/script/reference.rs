@@ -194,15 +194,15 @@ pub fn wiki() -> String {
         list(head::known(Kind::Map)),
         list(head::IN_SETTING),
     );
-    p += "\n## Goods, buildings, people\n\nEvery word is understood in both games if there is a tick for both. `iron-mine` and `Iron mine` are the same as `iron_mine`.\n";
+    p += "\n## Goods, buildings, people\n\nA tick says which games have it; a script can use every word in all of them. The first game has what The Settlers II has, but less of it. `iron-mine` and `Iron mine` are the same as `iron_mine`.\n";
     let kinds: [(&str, fn(&words::What) -> bool); 4] =
         [("Goods", words::What::has_goods), ("Buildings", words::What::has_houses), ("People, ships, machines", words::What::has_units), ("Spells", words::What::has_spells)];
     for (title, fits) in kinds {
-        let _ = write!(p, "\n### {title}\n\n| Word | | Settlers III | Settlers IV |\n|---|---|---|---|\n");
+        let _ = write!(p, "\n### {title}\n\n| Word | | II | III | IV |\n|---|---|---|---|---|\n");
         for w in words::all().iter().filter(|w| fits(&w.what)) {
             let tick = |game| if w.what.is_in(game) { "✓" } else { "" };
             let several = if w.is_group { ", several" } else { "" };
-            let _ = writeln!(p, "| `{}` | {}{several} | {} | {} |", w.name, words::say(&w.name, "en"), tick(GameId::S3), tick(GameId::S4));
+            let _ = writeln!(p, "| `{}` | {}{several} | {} | {} | {} |", w.name, words::say(&w.name, "en"), tick(GameId::S2), tick(GameId::S3), tick(GameId::S4));
         }
     }
     let _ = write!(p, "\n`land` counts points of land. `has` also knows {}.\n", list(&words::ABILITIES));

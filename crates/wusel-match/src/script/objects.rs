@@ -5,7 +5,8 @@
 //! they play; the echo of a building or of somebody in the other games is never seen here.
 
 use super::events::{at3, at4};
-use super::state::{Area, At, Handle, Shared};
+use super::in_s2;
+use super::state::{Area, At, Handle, Measure, Shared};
 use super::words::{Thing, What};
 use crate::{GameId, Match, Part};
 use std::borrow::Cow;
@@ -13,6 +14,8 @@ use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos as Pos4;
 use wusel_game::military::bt;
+use wusel_s2::State as S2;
+use wusel_s2::arena::ObjId;
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::Pos as Pos3;
 use wusel_s3::kinds::{Good, HEALTH_UNIT, MovableKind};
@@ -40,6 +43,9 @@ pub(super) mod class {
     pub const SCORE: u32 = 14;
     /// Everything that can be stopped.
     pub const JOB: u32 = 15;
+    pub const HOUSE2: u32 = 16;
+    /// Only ships.
+    pub const UNIT2: u32 = 17;
 }
 
 /// A building in the game that knows it.
@@ -48,6 +54,7 @@ pub(super) enum House {
     /// Its number, and the one that is never used again.
     S4(Id, u32),
     S3(BuildingId),
+    S2(ObjId),
 }
 
 /// Somebody, a ship or a machine.
@@ -55,6 +62,7 @@ pub(super) enum House {
 pub(super) enum Unit {
     S4(Id, u32),
     S3(MovableId),
+    S2(ObjId),
 }
 
 fn pack(id: Id, uid: u32) -> u64 {
@@ -70,6 +78,7 @@ impl House {
         match self {
             House::S4(id, uid) => (class::HOUSE4, pack(id, uid)),
             House::S3(id) => (class::HOUSE3, id.0.into()),
+            House::S2(id) => (class::HOUSE2, id.to_bits()),
         }
     }
 
@@ -83,6 +92,7 @@ impl Unit {
         match self {
             Unit::S4(id, uid) => (class::UNIT4, pack(id, uid)),
             Unit::S3(id) => (class::UNIT3, id.0.into()),
+            Unit::S2(id) => (class::UNIT2, id.to_bits()),
         }
     }
 
@@ -90,6 +100,7 @@ impl Unit {
         match h.0 {
             class::UNIT4 => Some(Unit::S4(unpack(h.1).0, unpack(h.1).1)),
             class::UNIT3 => Some(Unit::S3(MovableId(h.1 as u32))),
+            class::UNIT2 => Some(Unit::S2(ObjId::from_bits(h.1))),
             _ => None,
         }
     }
@@ -138,15 +149,20 @@ pub(super) fn pos3(p: At) -> Pos3 {
 /// Why something cannot be done here. It is no mistake of the script.
 pub(super) type Why = Cow<'static, str>;
 
-/// Points of the map in between, in the measure of [`Area::has`].
-pub(super) fn distance(a: At, b: At) -> u32 {
-    let far = |i: usize| i64::from(a[i]) - i64::from(b[i]);
-    let square = (far(0) * far(0) - far(0) * far(1) + far(1) * far(1)) as u64;
-    let root = square.isqrt();
-    (root + u64::from(root * root < square)) as u32
+/// New people. Not everywhere can one be told from the others.
+#[derive(Default)]
+pub(super) struct Made {
+    pub units: Vec<Unit>,
+    pub count: usize,
 }
 
-fn not_here<T>() -> Result<T, Why> {
+impl From<Vec<Unit>> for Made {
+    fn from(units: Vec<Unit>) -> Made {
+        Made { count: units.len(), units }
+    }
+}
+
+pub(super) fn not_here<T>() -> Result<T, Why> {
     Err("this game does not have it".into())
 }
 
@@ -156,6 +172,7 @@ impl Shared {
         match h.0 {
             class::HOUSE4 => Some(House::S4(unpack(h.1).0, unpack(h.1).1)),
             class::HOUSE3 => Some(House::S3(BuildingId(h.1 as u32))),
+            class::HOUSE2 => Some(House::S2(ObjId::from_bits(h.1))),
             class::TOWER => {
                 let both = self.towers.get(&u32::try_from(h.1).ok()?)?;
                 let in4 = both.s4.map(|(id, uid)| House::S4(id, uid)).filter(|&t| m.is_there(t));
@@ -183,6 +200,24 @@ impl Match {
         self.s3().filter(|_| player > 0 && self.game_of(player) == GameId::S3)
     }
 
+    /// The Settlers II, or the first game by the same rules.
+    fn plays2(&self, player: u8) -> Option<&S2> {
+        self.s2().filter(|_| player > 0 && matches!(self.game_of(player), GameId::S2 | GameId::S1))
+    }
+
+    fn s2_mut(&mut self) -> Option<&mut S2> {
+        if let Part::S2(g) = &mut self.part { Some(g) } else { None }
+    }
+
+    /// How far places are from each other.
+    pub(super) fn measure(&self) -> Measure {
+        if let Part::S2(g) = &self.part { Measure::Steps(g.world.size()) } else { Measure::Slanted }
+    }
+
+    fn is_near(&self, area: Option<Area>, at: Option<At>) -> bool {
+        area.is_none_or(|a| at.is_some_and(|p| self.measure().has(a, p)))
+    }
+
     fn s3_mut(&mut self) -> Option<&mut S3> {
         match &mut self.part {
             Part::S3(g) => Some(g),
@@ -205,6 +240,7 @@ impl Match {
                 let b = self.s3()?.buildings.get(id)?;
                 Some(HouseInfo { player: b.player + 1, thing: Thing::House3(b.kind), at: at3(b.pos)?, finished: b.is_finished() })
             }
+            House::S2(id) => in_s2::house(self.s2()?, id),
         }
     }
 
@@ -216,6 +252,7 @@ impl Match {
         self.house(house).is_some_and(|i| match i.thing {
             Thing::House4(t) => bt::is_tower(t) && i.finished,
             Thing::House3(k) => k.is_military() && i.finished,
+            Thing::House2(b) => b.is_military() && i.finished,
             _ => false,
         })
     }
@@ -230,6 +267,11 @@ impl Match {
                 at4(pos4(i.at).offset(info.door.0, info.door.1))
             }
             House::S3(id) => at3(self.s3()?.buildings.get(id)?.door()),
+            // (its flag)
+            House::S2(id) => {
+                self.house(house)?;
+                Some(in_s2::at2(self.s2()?.flag_place(id)))
+            }
         }
     }
 
@@ -267,12 +309,13 @@ impl Match {
                 let health = (i64::from(m.health.max(0)) * 100 / i64::from(full)).clamp(0, 100) as u8;
                 Some(UnitInfo { player: m.player + 1, thing: Thing::Unit3(m.kind), at: at3(m.pos)?, level: m.kind.level() + 1, health })
             }
+            Unit::S2(id) => in_s2::ship(self.s2()?, id),
         }
     }
 
     /// Buildings of a player, the oldest first. `finished`: no building sites.
     pub(super) fn houses(&self, player: u8, what: &What, area: Option<Area>, finished: bool) -> Vec<House> {
-        let near = |at: Option<At>| area.is_none_or(|a| at.is_some_and(|p| a.has(p)));
+        let near = |at: Option<At>| self.is_near(area, at);
         if let Some(g) = self.plays4(player).filter(|_| !what.s4.houses.is_empty()) {
             let mut all: Vec<(u32, Id)> = Vec::new();
             for e in g.entities.of(player).filter(|e| e.alive) {
@@ -291,12 +334,15 @@ impl Match {
             let own = g.buildings.iter().filter(|b| b.player + 1 == player && what.s3.houses.contains(&b.kind));
             return own.filter(|b| (b.is_finished() || !finished) && near(at3(b.pos))).map(|b| House::S3(b.id)).collect();
         }
+        if let Some(g) = self.plays2(player).filter(|_| !what.s2.houses.is_empty()) {
+            return in_s2::houses(g, player, &what.s2, finished, |p| near(Some(p))).into_iter().map(House::S2).collect();
+        }
         Vec::new()
     }
 
     /// The same for people, ships and machines.
     pub(super) fn units(&self, player: u8, what: &What, area: Option<Area>) -> Vec<Unit> {
-        let near = |at: Option<At>| area.is_none_or(|a| at.is_some_and(|p| a.has(p)));
+        let near = |at: Option<At>| self.is_near(area, at);
         if let Some(g) = self.plays4(player).filter(|_| !what.s4.people.is_empty() || !what.s4.vehicles.is_empty()) {
             let mut all: Vec<(u32, Id)> = Vec::new();
             for e in g.entities.of(player).filter(|e| e.alive) {
@@ -316,12 +362,15 @@ impl Match {
             let own = g.movables.iter().filter(|m| m.player + 1 == player && what.s3.people.contains(&m.kind));
             return own.filter(|m| near(at3(m.pos))).map(|m| Unit::S3(m.id)).collect();
         }
+        if let Some(g) = self.plays2(player).filter(|_| what.s2.ships) {
+            return in_s2::ships(g, player, |p| near(Some(p))).into_iter().map(Unit::S2).collect();
+        }
         Vec::new()
     }
 
     /// Goods of a player that lie on the map.
     fn stock(&self, player: u8, what: &What, area: Option<Area>) -> i64 {
-        let near = |at: Option<At>| area.is_none_or(|a| at.is_some_and(|p| a.has(p)));
+        let near = |at: Option<At>| self.is_near(area, at);
         if let Some(g) = self.plays4(player).filter(|_| !what.s4.goods.is_empty()) {
             let of = |e: &wusel_game::entity::Entity| match &e.kind {
                 Kind::Pile(p) if e.alive && what.s4.goods.contains(&p.good) && near(at4(e.pos)) => i64::from(p.amount),
@@ -336,22 +385,26 @@ impl Match {
             let own = offers.filter(|o| what.s3.goods.contains(&o.good) && r.g.owner(o.at) == Some(player - 1) && near(at3(o.at)));
             return own.map(|o| i64::from(o.amount)).sum();
         }
-        0
+        self.plays2(player).map_or(0, |g| in_s2::stock(g, player, &what.s2, area))
     }
 
     /// Points of the map that are not water: how many there are, and whose they are.
     pub(super) fn land(&self, area: Option<Area>) -> (i64, Vec<i64>) {
         let mut owned = vec![0i64; usize::from(self.players())];
-        let Some(area) = area else {
-            let (land, all) = self.dry_land();
-            return (land.into(), all.into_iter().map(i64::from).collect());
-        };
         let mut land = 0;
         let mut count = |owner: u8| {
             land += 1;
             if let Some(n) = owned.get_mut(usize::from(owner).wrapping_sub(1)) {
                 *n += 1;
             }
+        };
+        if let Part::S2(g) = &self.part {
+            in_s2::land(g, area, count);
+            return (land, owned);
+        }
+        let Some(area) = area else {
+            let (land, all) = self.dry_land();
+            return (land.into(), all.into_iter().map(i64::from).collect());
         };
         let circle = wusel_s3::geo::Circle::new(pos3(area.at), area.radius.into());
         // (the land of Settlers IV belongs to the players of all games)
@@ -375,7 +428,9 @@ impl Match {
         let land = if what.land { self.land(area).1.get(usize::from(player) - 1).copied().unwrap_or(0) } else { 0 };
         let houses = if what.has_houses() { self.houses(player, what, area, true).len() } else { 0 };
         let units = if what.has_units() { self.units(player, what, area).len() } else { 0 };
-        land + houses as i64 + units as i64 + self.stock(player, what, area)
+        // (who is no unit)
+        let people = self.plays2(player).map_or(0, |g| in_s2::people(g, player, &what.s2, area));
+        land + houses as i64 + units as i64 + people + self.stock(player, what, area)
     }
 
     /// Whether the player's people can have any of this at all.
@@ -404,14 +459,14 @@ impl Match {
                 || what.s3.goods.iter().any(|&x| has_good(x))
                 || !what.s3.spells.is_empty();
         }
-        false
+        self.plays2(player).is_some_and(|g| in_s2::can_have(g, player, &what.s2))
     }
 
     pub(super) fn has_ability(&self, player: u8, word: &str) -> bool {
         match self.game_of(player) {
             GameId::S4 => matches!(word, "ships" | "magic" | "vehicles" | "free_soldiers" | "levels" | "fog"),
             GameId::S3 => matches!(word, "ships" | "magic" | "vehicles" | "free_soldiers" | "levels" | "fog" | "treaties"),
-            _ => false,
+            _ => self.plays2(player).is_some_and(|g| in_s2::has_ability(g, player, word)),
         }
     }
 
@@ -425,6 +480,9 @@ impl Match {
                 && !what.s4.people.iter().any(|&t| g.is_forbidden_unit(player, t))
                 && !what.s4.vehicles.iter().any(|&v| g.is_forbidden_vehicle(player, v));
         }
+        if let Some(g) = self.plays2(player) {
+            return in_s2::is_allowed(g, player, &what.s2);
+        }
         self.plays3(player).and_then(|g| g.players.get(usize::from(player) - 1)).is_some_and(|p| {
             what.s3.houses.iter().all(|&b| p.may_build(b)) && what.s3.people.iter().all(|&k| p.may_have(k))
         })
@@ -434,7 +492,7 @@ impl Match {
         match (self.plays4(player), self.plays3(player)) {
             (Some(g), _) => !g.loss_rule(player.into()),
             (_, Some(g)) => g.has_tower(player - 1),
-            _ => true,
+            _ => self.plays2(player).is_none_or(|g| g.holds_on(player - 1)),
         }
     }
 
@@ -444,12 +502,15 @@ impl Match {
         match (self.plays4(player), self.plays3(player)) {
             (Some(g), _) => at4(g.players.get(at)?.start),
             (_, Some(g)) => at3(g.players.get(at)?.start),
-            _ => None,
+            _ => self.plays2(player)?.players.get(at)?.hq.map(in_s2::at2),
         }
     }
 
     /// What people and goods can stand on, as near to this as possible.
     pub(super) fn ground_near(&self, at: At) -> Option<At> {
+        if let Part::S2(g) = &self.part {
+            return in_s2::ground_near(g, at);
+        }
         let walks = |p: At| self.can_walk(p, p);
         let around = wusel_s3::geo::rings(pos3(at), 0, 15).filter_map(at3);
         around.into_iter().find(|&p| self.is_inside(p) && walks(p))
@@ -459,7 +520,7 @@ impl Match {
         match (self.s4(), self.s3()) {
             (Some(g), _) => g.world.inside(pos4(p)),
             (_, Some(g)) => g.read().is_some_and(|r| r.tile(pos3(p)).is_some()),
-            _ => false,
+            _ => self.s2().is_some_and(|g| g.world.size().contains(in_s2::pos2(p))),
         }
     }
 
@@ -476,7 +537,7 @@ impl Match {
         match (self.s4(), self.s3()) {
             (Some(g), _) => g.connects(pos4(from), pos4(to)),
             (_, Some(g)) => g.connects(pos3(from), pos3(to)),
-            _ => false,
+            _ => self.s2().is_some_and(|g| g.connects(in_s2::pos2(from), in_s2::pos2(to))),
         }
     }
 
@@ -485,12 +546,15 @@ impl Match {
         match (self.s4(), self.s3()) {
             (Some(g), _) => [g.world.w as u16, g.world.h as u16],
             (_, Some(g)) => [g.size().0 as u16, g.size().1 as u16],
-            _ => [0, 0],
+            _ => self.s2().map_or([0, 0], |g| [g.world.size().w, g.world.size().h]),
         }
     }
 
     /// About how many steps it is to go through everything a player has.
     pub(super) fn steps_through(&self, player: u8) -> u64 {
+        if let Some(g) = self.plays2(player) {
+            return 100 + in_s2::steps_through(g, player);
+        }
         let all = match (self.plays4(player), self.plays3(player)) {
             (Some(g), _) => g.entities.of(player).count(),
             (_, Some(g)) => g.movables.len() + g.buildings.len(),
@@ -502,6 +566,7 @@ impl Match {
     /// The building nearest to a place, or somebody there.
     pub(super) fn thing_at(&self, at: At) -> Option<Result<House, Unit>> {
         const NEAR: u16 = 6;
+        let distance = |a, b| self.measure().distance(a, b);
         let area = Some(Area { at, radius: NEAR });
         let players = || (1..=self.players()).filter(|&p| self.plays(p));
         let (buildings, units) = (super::words::find("buildings")?, super::words::find("units")?);
@@ -518,6 +583,7 @@ impl Match {
     /// there, unless they live on islands.
     pub(super) fn middle(&self) -> Option<At> {
         const ACROSS: u16 = 64;
+        let distance = |a, b| self.measure().distance(a, b);
         let starts: Vec<At> = (1..=self.players()).filter(|&p| self.plays(p)).filter_map(|p| self.ground_near(self.start_of(p)?)).collect();
         let [w, h] = self.extent();
         let (dx, dy) = ((w / ACROSS).max(1), (h / ACROSS).max(1));
@@ -533,6 +599,7 @@ impl Match {
     /// The nearest point at the edge of the map from which one can walk there.
     pub(super) fn edge_near(&self, at: At) -> Option<At> {
         let to = self.ground_near(at)?;
+        let distance = |a, b| self.measure().distance(a, b);
         let [w, h] = self.extent();
         // (the edge itself is closed, and often there is water before it)
         for inset in [2, 4, 8, 16, 32, 64] {
@@ -553,7 +620,10 @@ impl Match {
     // ------------------------------------------------------------ doing
 
     /// `level` from 1.
-    pub(super) fn create_units(&mut self, player: u8, what: &What, level: u8, count: usize, at: At) -> Result<Vec<Unit>, Why> {
+    pub(super) fn create_units(&mut self, player: u8, what: &What, level: u8, count: usize, at: At) -> Result<Made, Why> {
+        if let Some(g) = self.s2_mut() {
+            return in_s2::create(g, player, &what.s2, level, count, at).map(|count| Made { units: Vec::new(), count });
+        }
         let level = level.clamp(1, 3);
         match self.game_of(player) {
             GameId::S4 => {
@@ -568,14 +638,14 @@ impl Match {
                 } else {
                     return not_here();
                 };
-                Ok(made.into_iter().filter_map(|id| g.named(id)).map(|n| Unit::S4(n.id, n.uid)).collect())
+                Ok(made.into_iter().filter_map(|id| g.named(id)).map(|n| Unit::S4(n.id, n.uid)).collect::<Vec<_>>().into())
             }
             GameId::S3 => {
                 let Some(g) = self.s3_mut() else { return not_here() };
                 let Some(people) = g.players.get(usize::from(player) - 1).map(|p| p.people) else { return not_here() };
                 let Some(&kind) = what.s3.people.iter().find(|&&k| has3(people, k)) else { return not_here() };
                 let made = g.script_people(player - 1, kind.with_level(level - 1), count, pos3(at));
-                Ok(made.into_iter().map(Unit::S3).collect())
+                Ok(made.into_iter().map(Unit::S3).collect::<Vec<_>>().into())
             }
             _ => not_here(),
         }
@@ -597,13 +667,17 @@ impl Match {
                 let Some(&kind) = what.s3.houses.iter().find(|&&b| wusel_s3::data::building(people, b).is_some()) else { return not_here() };
                 g.script_building(player - 1, kind, pos3(at), ring.min(70).into(), finished).map(House::S3).ok_or(NO_ROOM.into())
             }
-            _ => not_here(),
+            GameId::S2 | GameId::S1 => {
+                let Some(g) = self.s2_mut() else { return not_here() };
+                in_s2::build(g, player, &what.s2, at, ring, finished)?.map(House::S2).ok_or(NO_ROOM.into())
+            }
+            GameId::Wl => not_here(),
         }
     }
 
     /// Answers how many went in.
     pub(super) fn man(&mut self, house: House, what: &What, level: u8, count: u32) -> u32 {
-        let level = level.clamp(1, 3);
+        let level4 = level.clamp(1, 3);
         let Some(player) = self.house(house).map(|i| i.player) else { return 0 };
         let mut inside = 0;
         for _ in 0..count.min(100) {
@@ -612,14 +686,15 @@ impl Match {
                     let Some(g) = self.s4_mut() else { break };
                     let tribe = g.tribe_of(player);
                     let Some(&first) = what.s4.people.iter().find(|&&t| has4(tribe, t)) else { break };
-                    g.script_man(id, first + u16::from(level) - 1).is_some()
+                    g.script_man(id, first + u16::from(level4) - 1).is_some()
                 }
                 House::S3(id) => {
                     let Some(g) = self.s3_mut() else { break };
                     let Some(people) = g.players.get(usize::from(player) - 1).map(|p| p.people) else { break };
                     let Some(&kind) = what.s3.people.iter().find(|&&k| has3(people, k)) else { break };
-                    g.script_man(id, kind.with_level(level - 1)).is_some()
+                    g.script_man(id, kind.with_level(level4 - 1)).is_some()
                 }
+                House::S2(id) => self.s2_mut().is_some_and(|g| in_s2::man(g, id, &what.s2, level)),
             };
             if !went {
                 break;
@@ -633,6 +708,7 @@ impl Match {
         let done = match house {
             House::S4(id, _) if self.game_of(heir) == GameId::S4 => self.s4_mut().is_some_and(|g| g.script_give_tower(id, heir)),
             House::S3(id) if self.game_of(heir) == GameId::S3 => self.s3_mut().is_some_and(|g| g.script_give_tower(id, heir - 1)),
+            House::S2(id) => self.s2_mut().is_some_and(|g| g.script_give_tower(id, heir - 1)),
             _ => return Err("only somebody who plays the same game can have it".into()),
         };
         if done { Ok(()) } else { Err("only finished towers can be given away".into()) }
@@ -643,11 +719,13 @@ impl Match {
         let is_it = |p: &&crate::mixed::TowerPair| match house {
             House::S4(id, _) => p.s4 == id,
             House::S3(id) => p.s3 == id,
+            House::S2(_) => false,
         };
         let both = self.mixed().and_then(|m| m.s3_pairs().iter().find(is_it)).map(|p| (p.s4, p.s3));
         match house {
             House::S4(id, _) => self.s4_mut().into_iter().for_each(|g| g.script_remove_building(id)),
             House::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_remove_building(id)),
+            House::S2(id) => self.s2_mut().into_iter().for_each(|g| g.script_remove_building(id)),
         }
         match (house, both) {
             (House::S4(..), Some((_, there))) => self.s3_mut().into_iter().for_each(|g| g.remove_guest_tower(there)),
@@ -660,6 +738,8 @@ impl Match {
         match unit {
             Unit::S4(id, _) => self.s4_mut().into_iter().for_each(|g| _ = g.script_remove_unit(id)),
             Unit::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_remove_unit(id)),
+            // (a ship belongs to those who sail with it)
+            Unit::S2(_) => {}
         }
     }
 
@@ -686,6 +766,7 @@ impl Match {
                 g.unit(id).is_some_and(|u| u.dest.is_none() && u.target == 0 && u.attack_until == 0 && u.building == 0 && !u.inside)
             }
             Unit::S3(id) => self.s3().and_then(|g| g.read()).is_some_and(|r| r.is_idle(id)),
+            Unit::S2(_) => false,
         }
     }
 
@@ -705,7 +786,7 @@ impl Match {
                 let Some(&good) = good else { return not_here() };
                 Ok(g.script_give(player - 1, good, amount, at.map(pos3)))
             }
-            _ => not_here(),
+            _ => self.s2_mut().map_or_else(not_here, |g| in_s2::give(g, player, &what.s2, amount, at)),
         }
     }
 
@@ -724,13 +805,17 @@ impl Match {
                     left -= self.s3_mut().map_or(0, |g| g.script_take(player - 1, good, left));
                 }
             }
-            _ => return not_here(),
+            _ => return self.s2_mut().map_or_else(not_here, |g| in_s2::take(g, player, &what.s2, most)),
         }
         Ok(most - left)
     }
 
     /// The player's first tower, or any building, or where they began.
     pub(super) fn home(&self, player: u8) -> Option<At> {
+        let castle = self.plays2(player).and_then(|g| g.players[usize::from(player) - 1].hq);
+        if castle.is_some() {
+            return castle.map(in_s2::at2);
+        }
         let towers = super::words::find("towers").map(|w| self.houses(player, &w.what, None, true)).unwrap_or_default();
         let first = towers.first().copied().or_else(|| {
             let any = super::words::find("buildings")?;
@@ -751,16 +836,21 @@ impl Match {
                     g.forbid(player - 1, &what.s3.houses, &what.s3.people, on);
                 }
             }
-            _ => {}
+            _ => self.s2_mut().into_iter().for_each(|g| g.script_forbid(player - 1, &what.s2.houses, on)),
         }
     }
 
     pub(super) fn script_peace(&mut self, on: bool) {
         self.s4_mut().into_iter().for_each(|g| g.script_peace(on));
         self.s3_mut().into_iter().for_each(|g| g.script_peace(on));
+        self.s2_mut().into_iter().for_each(|g| g.script_peace(on));
     }
 
     pub(super) fn treaty(&mut self, a: u8, b: u8, on: bool) -> Result<(), Why> {
+        if let Some(g) = self.s2_mut() {
+            g.script_treaty(a - 1, b - 1, on);
+            return Ok(());
+        }
         if self.game_of(a) != GameId::S3 || self.game_of(b) != GameId::S3 || self.mixed().is_some() {
             return Err("there are no treaties between them in this game".into());
         }
@@ -771,6 +861,8 @@ impl Match {
     pub(super) fn reveal(&mut self, player: u8, area: Area, time: Option<u32>) {
         self.s4_mut().into_iter().for_each(|g| g.script_reveal(player, pos4(area.at), area.radius.into(), time));
         self.s3_mut().into_iter().for_each(|g| g.script_reveal(player - 1, pos3(area.at), area.radius.into(), time));
+        let frames = time.map(|t| t.div_ceil(self.tick_ms()));
+        self.s2_mut().into_iter().for_each(|g| g.script_reveal(player - 1, in_s2::pos2(area.at), area.radius, frames));
     }
 
     /// The rules of the games decide nothing any more, or as usual again.
@@ -781,6 +873,7 @@ impl Match {
         if let Some(g) = self.s3_mut() {
             (g.options.players_lose, g.options.last_team_wins) = (on, on);
         }
+        self.s2_mut().into_iter().for_each(|g| g.set_usual_end(on));
         if !on {
             // (a goal from the lobby is one of the usual ends, too)
             self.race = None;
@@ -788,6 +881,10 @@ impl Match {
     }
 
     pub(super) fn script_lose(&mut self, player: u8) {
+        if let Some(g) = self.s2_mut() {
+            g.script_lose(player - 1);
+            return;
+        }
         let guest = self.game_of(player) == GameId::S3;
         match self.s3_mut().filter(|_| guest) {
             // (Settlers IV hears of it from the link)
@@ -806,9 +903,14 @@ impl Match {
                     g.apply_military(&wusel_game::game::Command::SetAlliance { player: p, alliance });
                 }
                 self.s3_mut().into_iter().for_each(|g| _ = g.script_allies(first - 1, p - 1, true));
+                self.s2_mut().into_iter().for_each(|g| g.script_allies(first - 1, p - 1));
             }
         }
-        self.decide(players);
+        // (the first of them is enough for the rules of the others: they know the teams)
+        let with_them = |p: &u8| players.contains(p) || self.plays(*p) && self.wins_with(first, *p);
+        let mut all = vec![first];
+        all.extend((1..=self.players()).filter(|p| *p != first && with_them(p)));
+        self.decide(&all);
     }
 
     /// Who has won, if somebody has.
@@ -826,7 +928,10 @@ impl Match {
         match tribe.game {
             GameId::S4 => ["roman", "viking", "mayan", "dark", "trojan"].get(usize::from(tribe.number)).copied().unwrap_or("").into(),
             GameId::S3 => wusel_s3::kinds::People::from_index(tribe.number.into()).map_or(String::new(), |p| p.name().to_lowercase()),
-            _ => String::new(),
+            GameId::S2 => ["roman", "viking", "nubian", "japanese"].get(usize::from(tribe.number)).copied().unwrap_or("").into(),
+            // (there is only one)
+            GameId::S1 => "settler".into(),
+            GameId::Wl => String::new(),
         }
     }
 }
@@ -864,15 +969,15 @@ mod tests {
     #[test]
     fn distances_and_circles_agree() {
         for (a, b) in [([50, 50], [53, 54]), ([50, 50], [47, 54]), ([9, 9], [9, 9]), ([0, 0], [500, 1])] {
-            let d = distance(a, b);
-            let has = |radius| Area { at: a, radius }.has(b);
+            let d = Measure::Slanted.distance(a, b);
+            let has = |radius| Measure::Slanted.has(Area { at: a, radius }, b);
             assert!(has(d as u16) && (d == 0 || !has(d as u16 - 1)), "{a:?} {b:?} {d}");
         }
     }
 
     #[test]
     fn handles_come_back() {
-        for u in [Unit::S4(7, 90_000), Unit::S3(MovableId(5))] {
+        for u in [Unit::S4(7, 90_000), Unit::S3(MovableId(5)), Unit::S2(ObjId::from_bits(9 << 32 | 70_000))] {
             assert_eq!(Unit::of(u.handle()), Some(u));
         }
         assert_eq!(unpack(pack(65_000, u32::MAX)), (65_000, u32::MAX));

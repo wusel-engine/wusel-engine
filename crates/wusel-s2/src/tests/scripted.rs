@@ -149,6 +149,7 @@ fn a_lookout_shows_a_part_of_the_map_for_a_while() {
     assert!(state.sees(edge, 0));
     run(&mut state, 20);
     assert!(!state.sees(at, 0) && !state.sees(edge, 0));
+    assert_eq!(state.circle(at, 100).len(), 60 * 40, "every place once");
     state.script_reveal(0, at, 1, None);
     run(&mut state, 2 * MINUTE);
     assert!(state.sees(at, 0), "for ever");

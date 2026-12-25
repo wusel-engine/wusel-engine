@@ -208,8 +208,21 @@ impl State {
     pub fn script_reveal(&mut self, player: u8, at: Pt, radius: u16, frames: Option<u32>) {
         if usize::from(player) < self.players.len() {
             let until = frames.map(|n| self.now().saturating_add(n));
+            self.lookouts.retain(|l| (l.player, l.at, l.radius) != (player, at, radius));
             self.lookouts.push(Lookout { player, at, radius, until });
-            self.make_visible_around(at, radius.into(), player);
+            for p in self.circle(at, radius.into()) {
+                self.make_visible(p, player);
+            }
+        }
+    }
+
+    /// Every place that is so near, once: a large circle would meet itself on the other side.
+    pub fn circle(&self, at: Pt, radius: u32) -> Vec<Pt> {
+        let size = self.world.size();
+        if radius * 2 < u32::from(size.w.min(size.h)) {
+            std::iter::once(at).chain(size.around(at, radius)).collect()
+        } else {
+            size.points().filter(|&p| size.distance(p, at) <= radius).collect()
         }
     }
 
@@ -221,7 +234,9 @@ impl State {
             let over: Vec<Lookout> = self.lookouts.iter().copied().filter(is_over).collect();
             self.lookouts.retain(|l| !is_over(l));
             for l in over {
-                self.recalc_visibility_around(l.at, l.radius.into(), l.player, None);
+                for p in self.circle(l.at, l.radius.into()) {
+                    self.recalc_visibility(p, l.player, None);
+                }
             }
         }
     }

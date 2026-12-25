@@ -125,6 +125,9 @@ pub enum Note {
     Mission(crate::campaign::Page),
     /// Somebody is about to build here.
     SitePlaced { player: u8, at: Pt, building: BuildingType },
+    /// An attacker has gone into a headquarters or a harbour of `player`, which nobody can take:
+    /// it is destroyed next.
+    CastleFalls { player: u8, by: u8, at: Pt },
     /// Helpers have become soldiers in the storehouse at this place.
     Recruited { player: u8, at: Pt, count: u32 },
     /// `by`: whose soldier has won the fight; nobody's: a stone hit him.
@@ -148,6 +151,7 @@ impl Note {
             | Self::ColonyFounded { player, .. }
             | Self::ShipBuilt { player, .. }
             | Self::SitePlaced { player, .. }
+            | Self::CastleFalls { player, .. }
             | Self::Recruited { player, .. }
             | Self::SoldierDied { player, .. }
             | Self::Defeated { player } => Some(player),
