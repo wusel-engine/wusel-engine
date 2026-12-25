@@ -56,7 +56,7 @@ fn there_and_gone_again() {
     let beside = ["LICENSE", "LICENSE-fonts", "NOTICE.md", "README.txt", "installed.json", "wusel-engine"];
     assert_eq!(all(&folder), beside);
     assert!(std::os::unix::fs::PermissionsExt::mode(&program.metadata().unwrap().permissions()) & 0o100 != 0);
-    let entries = [".local/share/applications/io.github.wusel_engine.desktop", ".local/share/icons/hicolor/192x192/apps/io.github.wusel_engine.png"];
+    let entries = [".local/share/applications/io.github.wusel_engine.desktop", ".local/share/icons/hicolor/256x256/apps/io.github.wusel_engine.png"];
     assert_eq!(all(&anna).iter().filter(|f| f.starts_with(".local")).collect::<Vec<_>>(), entries.iter().collect::<Vec<_>>());
     let there = installed().expect("the menu knows where");
     assert_eq!((there.folder.as_path(), there.version.as_str(), there.in_menu), (folder.as_path(), "0.5.1", true));

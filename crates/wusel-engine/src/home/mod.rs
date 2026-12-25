@@ -238,6 +238,9 @@ pub struct Home {
     moving: Option<beside::Moving>,
     /// The program is being installed or removed.
     working: Option<installing::Work>,
+    /// The program that was installed, and where it keeps its things.
+    installed: Option<PathBuf>,
+    installed_home: Option<PathBuf>,
     /// Copies of the games are being made or deleted.
     owning: Option<own::Work>,
     /// The window is there, with sound and devices.
@@ -497,6 +500,8 @@ impl Home {
             taken: Default::default(),
             moving: None,
             working: None,
+            installed: None,
+            installed_home: None,
             owning: None,
             awake: false,
             lively: 0.0,
@@ -524,8 +529,6 @@ impl Home {
         let w = &self.menu.world;
         match () {
             _ if w.installing.is_some() => "setup",
-            // (after it, everybody sees which of the games are found)
-            _ if crate::setup::is_done() => "files",
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",

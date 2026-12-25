@@ -2104,10 +2104,16 @@ fn chat() {
 
 #[test]
 fn the_program_sets_itself_up() {
-    use wusel_menu::SetupStep::*;
+    use wusel_menu::{SetupStep::*, world::Settled};
     let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
     d.menu = Menu::new(sample::full(), sample::say("en"));
     d.menu.open(&mut d.ui, "setup");
+    // at first there is only what everybody wants to know: the ways, the games, one large button
+    let page = d.menu.shown();
+    assert!(page.part("rules").is_none() && page.part("main").is_some() && page.part("games").is_some());
+    d.say("setup-game:s1", What::Press);
+    assert!(d.client.done.iter().any(|o| matches!(o, Out::ChooseFolder(t) if t == "s1")));
+    d.say("setup-more", What::Press);
     let rules = |d: &Desk| -> Vec<&str> {
         let page = d.menu.shown();
         let Some(Body::Options(all)) = page.part("rules") else { panic!("no switches") };
@@ -2120,7 +2126,9 @@ fn the_program_sets_itself_up() {
     assert_eq!(d.menu.world.installing.as_ref().and_then(|s| s.on_desktop), Some(true));
     d.say("setup-ok", What::Press);
     assert_eq!(last(&mut d), Some(Install { portable: false }));
+    d.say("setup-more", What::Press);
     d.say("setup-portable", What::Press);
+    d.say("setup-more", What::Press);
     assert_eq!(rules(&d), ["setup-folder"]);
     d.say("setup-folder", What::Press);
     assert_eq!(last(&mut d), Some(Choose { portable: true }));
@@ -2129,8 +2137,11 @@ fn the_program_sets_itself_up() {
     d.wait(0.3);
     assert!(d.reads("The whole path of a folder"));
     d.click("answer:0");
+    d.say("setup-more", What::Press);
     d.say("setup-start", What::Press);
+    d.say("setup-more", What::Press);
     assert!(rules(&d).is_empty());
+    d.say("setup-more", What::Press);
     d.say("setup-ok", What::Press);
     assert_eq!(last(&mut d), Some(Start));
     // it is there already; the savegames stay unless somebody says otherwise
@@ -2147,6 +2158,18 @@ fn the_program_sets_itself_up() {
     d.menu.world.installing.as_mut().unwrap().part = Some(0.5);
     d.say("setup-ok", What::Press);
     assert_eq!(last(&mut d), None);
+    // it is done, and one press starts it
+    let s = d.menu.world.installing.as_mut().unwrap();
+    (s.part, s.done) = (None, Some(Settled::There));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("All done!"));
+    d.click("setup-play");
+    assert_eq!(last(&mut d), Some(Play));
+    d.menu.world.installing.as_mut().unwrap().done = Some(Settled::Gone);
+    d.menu.refresh(&mut d.ui);
+    d.click("setup-close");
+    assert_eq!(last(&mut d), Some(Close));
 }
 
 #[test]
