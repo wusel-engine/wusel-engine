@@ -424,5 +424,6 @@
  "Settlers III and IV: the sign beside the small map shows it as large as there is room for, and the next press closes it; the size in between, at the edge, is gone": "《工人物语 III》和《工人物语 IV》：小地图旁的标志会把它放大到空间允许的最大尺寸，再按一次即关闭；不再有靠边的中间尺寸",
  "Settlers IV: the block in the side panel begins with boards, stones, gold, weapons and food, then carriers, beds and soldiers, and beside them the strength in attack and at home and the mana; lines keep the kinds apart, and \"+\" has more to choose from": "《工人物语 IV》：侧边栏区块开头为木板、石料、黄金、武器和食物，然后是搬运工、床位和士兵，旁边是进攻与本土战斗力以及法力；各类之间以线分隔，“+”中还有更多可选",
  "Settlers IV: the small map in the panel can be one and a half times or twice as large, everything around it moves along (option \"Size of the small map in the panel\")": "《工人物语 IV》：面板中的小地图可以放大为一倍半或两倍，周围的一切随之移动（选项“面板中小地图的大小”）",
- "Settlers IV: with the arrows for fifty at once, all arrows of the pages for trades and specialists stand equally far apart in the middle": "《工人物语 IV》：启用一次五十的箭头后，职业页和专家页上的所有箭头等距居中排列"
+ "Settlers IV: with the arrows for fifty at once, all arrows of the pages for trades and specialists stand equally far apart in the middle": "《工人物语 IV》：启用一次五十的箭头后，职业页和专家页上的所有箭头等距居中排列",
+ "Settlers IV: the name of a button and its explanation stand together in one box that looks like the panel, close to the button, always at the same place and never over it (option \"Explanations in one box\"; Vanilla: as the original)": "《工人物语 IV》：按钮的名称和说明一起显示在与面板同样外观的方框中，靠近按钮，位置始终不变，且绝不遮住按钮（选项“说明合并为一个方框”；Vanilla：与原版相同）"
 }

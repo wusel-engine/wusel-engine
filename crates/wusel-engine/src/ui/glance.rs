@@ -392,6 +392,27 @@ impl Glance {
         self.drawn.as_ref().is_some_and(|d| on(&d.area, (x, y))) || self.on_list((x, y))
     }
 
+    /// The place of the number or the button under the pointer, and what stays free around it
+    /// (`None`: it is below the panel, a part of that).
+    pub(super) fn pointed(&self, x: f32, y: f32) -> Option<([f32; 4], Option<[f32; 4]>)> {
+        let drawn = self.drawn.as_ref()?;
+        if let Some(list) = &drawn.list {
+            let buttons = drawn.buttons.iter().map(|b| &b.0);
+            if let Some(there) = list.cells.iter().chain(buttons).find(|c| on(c, (x, y))) {
+                return Some((rect(*there), Some(rect(list.area))));
+            }
+        }
+        let mut own = drawn.cells.iter().chain(drawn.groups.iter().map(|g| &g.0)).chain(&drawn.more);
+        let thing = own.find(|c| on(c, (x, y))).unwrap_or(&drawn.area);
+        Some((rect(*thing), (!drawn.below).then(|| rect(drawn.area))))
+    }
+
+    /// The list to choose from, if it is open beside the panel.
+    pub(super) fn list_beside(&self) -> Option<[f32; 4]> {
+        let drawn = self.drawn.as_ref().filter(|d| d.below)?;
+        drawn.list.as_ref().map(|l| rect(l.area))
+    }
+
     /// How far down the bar in the corner goes.
     pub fn height(&self) -> f32 {
         self.drawn.as_ref().filter(|d| !d.below).map_or(0.0, |d| (d.area[1] + d.area[3]) as f32)

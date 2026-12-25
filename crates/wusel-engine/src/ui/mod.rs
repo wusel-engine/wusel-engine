@@ -12,6 +12,7 @@ mod bars;
 mod crush;
 mod dark;
 mod edges;
+mod explain;
 pub mod fingers;
 mod fifty;
 #[cfg(test)]
@@ -418,7 +419,7 @@ pub struct Ui {
     /// The label with the name at the pointer, and the explanation in the
     /// corner with the time it was last asked for.
     pub label: crate::label::Label,
-    explained: Option<(String, std::time::Instant, (f32, f32))>,
+    explained: Option<(String, std::time::Instant)>,
     /// Explanation of what is under the pointer, where the files have none.
     about: Option<String>,
     commands: Vec<Command>,
@@ -1715,7 +1716,7 @@ impl Ui {
         self.draw_news((device, queue), cache, sets, batch, &white);
         self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
-        self.draw_tooltip(device, queue, cache, batch, &white);
+        self.draw_tooltip(device, queue, cache, sets, batch, &white);
     }
 
     /// Horizontal bars in an owner-drawn area (statistics).
@@ -1761,18 +1762,20 @@ impl Ui {
 
     /// The explanation of what is under the pointer in the bottom-right
     /// corner (the size of container 73, taller for long translations), above
-    /// the messages if they reach that far, or beside the panel, and the label
-    /// with its name at the pointer.
-    fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
+    /// the messages if they reach that far, and the label with its name at the
+    /// pointer; or both in one box.
+    fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) {
         const FONT: u8 = 6;
+        if crate::options::on("explain_beside") {
+            self.explained = None;
+            return self.draw_explanation((device, queue), cache, sets, batch);
+        }
         if let Some((_, ext, _)) = self.tip {
             let text = self.about.clone().unwrap_or_else(|| self.text_id(ext));
-            // (it does not run after the pointer)
-            let before = self.explained.take().filter(|e| e.0 == text && e.1.elapsed() < crate::label::STAYS);
-            self.explained = Some((text, std::time::Instant::now(), before.map_or(self.pointer, |e| e.2)));
+            self.explained = Some((text, std::time::Instant::now()));
         }
         let (tip, screen) = (self.tip.clone(), self.screen);
-        if let Some((text, since, about)) = self.explained.clone()
+        if let Some((text, since)) = self.explained.clone()
             && self.ext_tips
             && since.elapsed() < crate::label::STAYS
         {
@@ -1781,7 +1784,9 @@ impl Ui {
                 let line = TextRenderer::line_height(FONT);
                 let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
                 let h = h.max(lines.len() as f32 * line + 8.0);
-                let (x, y) = self.place_of_explanation(about, w, h);
+                // (above the messages, where they take the whole edge)
+                let x = screen.0 as f32 - w;
+                let y = self.messages_top_at(x + 1.0).unwrap_or(screen.1 as f32) - h;
                 // the original's dither over the view
                 batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
                 for (i, l) in lines.iter().enumerate() {

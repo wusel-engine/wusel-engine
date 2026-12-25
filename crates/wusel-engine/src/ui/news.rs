@@ -276,6 +276,17 @@ impl News {
         Some((at.map_or(0, |i| 1 + i as u64), at.and_then(|i| self.drawn[i].2.clone())))
     }
 
+    /// The place of what is under the pointer, and that of all the messages.
+    pub(super) fn pointed(&self, x: f32, y: f32) -> Option<([f32; 4], Option<[f32; 4]>)> {
+        let thing = self.drawn.iter().rfind(|d| inside(d.0, (x, y)))?.0;
+        // (the signs of the lists stand above the box)
+        let all = self.area.map(|[x, y, w, h]| {
+            let top = self.top.map_or(y, |top| top.min(y));
+            [x, top, w, y + h - top]
+        });
+        Some((thing, Some(all.unwrap_or(thing))))
+    }
+
     fn talks(&self) -> bool {
         self.talk.is_some_and(|t| t.elapsed() < TALK)
     }

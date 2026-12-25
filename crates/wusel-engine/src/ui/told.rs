@@ -113,22 +113,6 @@ impl Ui {
         false
     }
 
-    /// Where a text of this size about something in the panel stands, at which the pointer is: beside it, below the label
-    /// at the pointer, or in the corner of the original.
-    pub(super) fn place_of_explanation(&self, (px, py): (f32, f32), w: f32, h: f32) -> (f32, f32) {
-        // (above the messages, where they take the whole edge)
-        let left = self.screen.0 as f32 - w;
-        let corner = (left, self.messages_top_at(left + 1.0).unwrap_or(self.screen.1 as f32) - h);
-        if !crate::options::on("explain_beside") {
-            return corner;
-        }
-        let columns = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| px >= f32::from(c.x) && px < f32::from(c.x) + f32::from(c.width));
-        let right = columns.map(|c| f32::from(c.x) + f32::from(c.width)).fold(0.0, f32::max);
-        // (a label is about 20 high and hangs below the pointer)
-        let at = (right + 6.0, (py + 48.0).min(corner.1).max(0.0));
-        if at.0 + w <= self.screen.0 as f32 { at } else { corner }
-    }
-
     /// Where the panel of the chosen building is; nothing there: it is not open.
     pub fn of_house(&self) -> [f32; 4] {
         let ours = |e: &&Extra| matches!(e.local, Some(Local::Chains(Some(_))));
