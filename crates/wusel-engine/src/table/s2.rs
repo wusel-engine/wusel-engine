@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
+use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
 use wusel_match::{GameId, Match, Order, Why, files};
@@ -530,6 +531,10 @@ impl Table for Screen {
         self.table.holds_pointer()
     }
 
+    fn pointers(&self, _m: &Match) -> Vec<(Sign, (f32, f32))> {
+        self.table.pointers()
+    }
+
     fn is_typing(&self) -> bool {
         self.table.is_typing()
     }
@@ -680,7 +685,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             chains: may_open_chains(),
             help: may_ask_for_help(),
             report: may_report(),
-            pointer_size: crate::cursor::percent() as i32,
+            pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
             ..ui
         },
         language: language(),

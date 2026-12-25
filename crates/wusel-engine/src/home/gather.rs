@@ -128,6 +128,8 @@ pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
         Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
+        // (a preset of somebody who has more here)
+        Kind::Choice(_) => options::there(o, v),
         _ => v,
     }
 }
@@ -167,7 +169,7 @@ pub fn options() -> Vec<Opt> {
         games: o.games.iter().filter_map(|g| game_of(tag_of(*g))).collect(),
         kind: match o.kind {
             Kind::Switch => OptKind::Switch,
-            Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
+            Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Language => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
             Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
