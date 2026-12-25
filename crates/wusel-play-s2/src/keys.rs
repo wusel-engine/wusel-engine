@@ -172,7 +172,7 @@ impl Keys {
 
     /// The keys of the table above.
     fn originals(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
-        let profile = Profile { game: Game::S2, extras, pad, keyboard_alone: alone };
+        let profile = Profile { game: Game::S2, extras, pad, keyboard_alone: alone, paints: false };
         let mut bindings = Bindings::new(profile, &self.actions);
         let all: Vec<Action> =
             self.actions.list().iter().filter(|i| i.context == Context::Match).map(|i| i.action).collect();

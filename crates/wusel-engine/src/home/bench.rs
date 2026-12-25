@@ -13,15 +13,18 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 use wusel_input::defaults::{self, Profile};
 use wusel_map::doc::{Document, Game, Player, ThingKind};
 use wusel_map::edit::Editor;
 use wusel_map::rings::Grow;
 use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
-use wusel_map::{file, formats, names};
+use wusel_map::houses::{self, Houses};
+use wusel_map::{file, formats, names, wl};
 use wusel_map_ui::{Desk, Out, Trial, With, canvas, keep};
 use wusel_mapgen::{Recipe, recipe::words as seed_words};
+use wusel_match::houses::Rulers;
 use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Numbers, Picture, Recent};
@@ -52,8 +55,8 @@ pub(super) struct Draft {
     sketch: Option<Recipe>,
 }
 
-const GAMES: [(GameId, Game); 4] =
-    [(GameId::S1, Game::S1), (GameId::S2, Game::S2), (GameId::S3, Game::S3), (GameId::S4, Game::S4)];
+const GAMES: [(GameId, Game); 5] =
+    [(GameId::S1, Game::S1), (GameId::S2, Game::S2), (GameId::S3, Game::S3), (GameId::S4, Game::S4), (GameId::Wl, Game::Widelands)];
 
 fn game_id(g: Game) -> Option<GameId> {
     GAMES.iter().find(|x| x.1 == g).map(|x| x.0)
@@ -112,7 +115,9 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
         // a good and who makes it can have the same name: buildings first
         for kind in ["BUILDING_", "SETTLER_", "GOOD_"] {
             for (name, title) in t.iter().filter_map(|(n, t)| Some((n.strip_prefix(kind)?, t))) {
-                out.entry(format!("s4:{}", name.to_ascii_lowercase())).or_insert_with(|| title.clone());
+                let name = name.to_ascii_lowercase();
+                let title = if kind == "SETTLER_" { with_level(&name, title) } else { title.clone() };
+                out.entry(format!("s4:{name}")).or_insert(title);
             }
         }
     }
@@ -120,16 +125,77 @@ fn words(numbers: &[Numbers]) -> HashMap<String, String> {
         use wusel_formats_s3::map::types;
         let mut add = |kind, n: u8, key: Option<String>| {
             if let Some(title) = key.and_then(|k| t.get(&k)) {
-                out.entry(names::thing(Game::S3, kind, n.into())).or_insert_with(|| title.clone());
+                let name = names::thing(Game::S3, kind, n.into());
+                let title = if kind == ThingKind::Settler { with_level(&name, title) } else { title.clone() };
+                out.entry(name).or_insert(title);
             }
         };
         for n in 0..=u8::MAX {
-            add(ThingKind::Building, n, types::building(n).map(|b| format!("building:{}", b.name())));
+            let building = match n {
+                _ if types::MACHINE_HALLS.contains(&n) => Some("MACHINE_HALL"),
+                types::POWDER_WORKS => Some("POWDER_MAKER"),
+                _ => types::building(n).map(|b| b.name()),
+            };
+            add(ThingKind::Building, n, building.map(|b| format!("building:{b}")));
             add(ThingKind::Settler, n, types::settler(n).map(|s| format!("unit:{}", s.name())));
             add(ThingKind::Goods, n, types::good(n).map(|g| format!("good:{}", g.name())));
         }
     }
+    // (buildings that the maps have once for every side of the shore, or for every tribe)
+    for (name, all) in houses::FAMILIES {
+        if let Some(title) = all.iter().find_map(|n| out.get(*n)).cloned() {
+            out.entry(name.into()).or_insert(title);
+        }
+    }
     out
+}
+
+/// The games call a soldier the same at every level: `swordsman_02` is one of level 2.
+fn with_level(name: &str, title: &str) -> String {
+    match name.rsplit_once('_').and_then(|n| n.1.parse::<u16>().ok()) {
+        Some(level) if !title.contains(char::is_numeric) => tr!("own-soldier", name = title, level = level),
+        _ => title.to_owned(),
+    }
+}
+
+/// The same with Widelands, whose files are read when somebody first asks: they tell the names
+/// themselves, in the player's language.
+fn all_words(numbers: &[Numbers]) -> wusel_map_ui::Names {
+    let (words, world) = (words(numbers), std::cell::OnceCell::new());
+    Rc::new(move |name| {
+        if !name.starts_with("wl:") {
+            return words.get(name).cloned();
+        }
+        let world = world.get_or_init(|| files::widelands().map(|w| canvas::wl::names(&w.data)).unwrap_or_default());
+        world.get(name).cloned()
+    })
+}
+
+/// Reading the files of some games takes a moment: better now than when the editor opens.
+fn with_files(doc: Document) -> Document {
+    match doc.ground() {
+        Game::Widelands => _ = files::widelands(),
+        Game::S4 => _ = rulers().knows(Game::S4),
+        _ => {}
+    }
+    doc
+}
+
+/// What the matches say about buildings, with the files of The Settlers IV in use now.
+fn rulers() -> Arc<Rulers> {
+    static KEPT: Mutex<Option<(Option<PathBuf>, Arc<Rulers>)>> = Mutex::new(None);
+    let folder = files::folder(GameId::S4);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    match &*kept {
+        Some((of, r)) if *of == folder => r.clone(),
+        _ => {
+            let from = folder.clone();
+            let load = move || wusel_game::rules::Rules::load(&from?, true).map_err(|e| log::warn!("no rules for buildings: {e:#}")).ok();
+            let r = Arc::new(Rulers::new(move || load().map(Arc::new)));
+            *kept = Some((folder, r.clone()));
+            r
+        }
+    }
 }
 
 /// A new map: land of the wanted kind, in the sea if the game has one.
@@ -137,6 +203,9 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
     let landscape = match (game, ground) {
         (Game::S2, "winter") => 2,
         (Game::S2, "wasteland" | "dark") => 1,
+        (Game::Widelands, "wasteland" | "dark") => wl::WASTELAND,
+        (Game::Widelands, "winter") => wl::WINTER,
+        (Game::Widelands, "desert") => wl::DESERT,
         _ => 0,
     };
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
@@ -164,7 +233,8 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
         if ground == "dark" && game == Game::S4 {
             e.fill(&Tool::Dark(true), &cells, 100, 1)?;
         }
-    } else if ground == "desert"
+    } else if game == Game::S2
+        && ground == "desert"
         && let Some(t) = wusel_map_ui::look::grounds(e.doc()).into_iter().find(|t| t.name == "steppe")
     {
         // (nobody can walk in the desert itself)
@@ -186,7 +256,7 @@ fn titled(doc: Document, title: &str) -> Document {
 /// The match a map is tried in: everybody else is a computer.
 fn trial(t: Trial) -> Result<Begin> {
     let game = game_id(t.game).context("no such game")?;
-    let ending = formats::Format::for_game(t.game).map_or("map", |f| f.extension());
+    let ending = formats::Format::for_game(t.game).map_or(file::EXTENSION, |f| f.extension());
     let path = crate::paths::user_dir().join("cache").join(format!("trial.{ending}"));
     std::fs::create_dir_all(path.parent().context("no folder")?)?;
     std::fs::write(&path, &t.file)?;
@@ -201,6 +271,9 @@ fn trial(t: Trial) -> Result<Begin> {
     }
     setup.apply(0, Wish::Join { local: 0, name: name.clone(), device: Device::Mouse });
     setup.apply(0, Wish::Sit { local: 0, place });
+    for n in t.idle.iter().filter_map(|n| u8::try_from(n + 1).ok()).filter(|n| Some(*n) != place) {
+        setup.set_closed(n, true);
+    }
     for n in 1..=setup.places.len() as u8 {
         let is_free = !setup.taken(n) && setup.place(n).is_some_and(|p| !p.closed);
         if let Some(c) = setup.usual_computer(n).filter(|_| is_free) {
@@ -255,6 +328,8 @@ impl Home {
         if let Some(b) = &mut self.bench {
             b.aside = false;
             b.desk.set_devices(std::mem::take(&mut self.input.devices));
+            // (people may have been to the settings)
+            b.desk.set_controls(controls::read(), !options::on("editor_mouse"));
             b.desk.set_pointer_size(crate::cursor::percent() as f32 / 100.0);
             b.desk.wear(self.look.skin.clone());
         }
@@ -284,7 +359,7 @@ impl Home {
     pub(super) fn edit_map(&mut self, path: PathBuf) {
         let title = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         self.draft(title.clone(), Some(Picture::Map(path.clone())), move || {
-            let doc = titled(formats::open(&path)?, &title);
+            let doc = with_files(titled(formats::open(&path)?, &title));
             let own = is_own(&path) && !path.starts_with(copies());
             Ok(Draft { doc, is_loose: path.starts_with(copies()), file: own.then_some(path), sketch: None })
         });
@@ -292,7 +367,7 @@ impl Home {
 
     pub(super) fn new_map(&mut self, g: GameId, size: (u32, u32), players: u8, ground: String) {
         let size = (size.0.min(u16::MAX.into()) as u16, size.1.min(u16::MAX.into()) as u16);
-        self.draft(String::new(), None, move || Ok(Draft { doc: new_doc(game(g), size, players, &ground)?, file: None, is_loose: false, sketch: None }));
+        self.draft(String::new(), None, move || Ok(Draft { doc: with_files(new_doc(game(g), size, players, &ground)?), file: None, is_loose: false, sketch: None }));
     }
 
     /// The same, but it begins with a sketch.
@@ -306,7 +381,7 @@ impl Home {
         }
         let size = (size.0.min(u16::MAX.into()) as u16, size.1.min(u16::MAX.into()) as u16);
         self.draft(String::new(), None, move || {
-            Ok(Draft { doc: new_doc(game(g), size, players, "green")?, file: None, is_loose: false, sketch: Some(recipe) })
+            Ok(Draft { doc: with_files(new_doc(game(g), size, players, "green")?), file: None, is_loose: false, sketch: Some(recipe) })
         });
     }
 
@@ -356,6 +431,13 @@ impl Home {
     fn new_desk(&self, d: Draft) -> Desk {
         let (gpu, format) = (self.gpu.clone(), self.format);
         let land = move |doc: &Document| -> Box<dyn wusel_map_ui::Canvas> {
+            if doc.ground() == Game::Widelands {
+                // (a match has them, too)
+                match files::widelands() {
+                    Ok(w) => return Box::new(canvas::wl::Wl::new(format, w.files.clone(), w.data.clone())),
+                    Err(e) => log::warn!("no pictures for the map: {e}"),
+                }
+            }
             let root = game_id(doc.ground()).and_then(files::folder);
             if let (Game::S4, Some(root)) = (doc.ground(), &root) {
                 match ground::S4::open(&gpu, format, root, doc) {
@@ -365,17 +447,17 @@ impl Home {
             }
             canvas::open(format, doc, root.as_deref())
         };
-        let words = words(&self.menu.world.numbers);
         let with = With {
             fonts: fonts(),
             screen: screen(self.size),
             language: crate::tr::language(),
-            names: Rc::new(move |n| words.get(n).cloned()),
+            names: all_words(&self.menu.world.numbers),
             folder: folder(),
             autosaves: Some(copies()),
             author: platform::get().player_name(),
             controls: controls::read(),
-            profile: Profile::new(defaults::Game::S4),
+            profile: Profile { paints: !options::on("editor_mouse"), ..Profile::new(defaults::Game::S4) },
+            houses: Some(rulers()),
             tools: serde_json::from_value(remembered::get(TOOLS)).unwrap_or_default(),
             ..With::new(self.look.skin.clone(), format, land)
         };
@@ -460,9 +542,10 @@ impl Home {
                     self.sketched(&r);
                     return self.menu.refresh(&mut self.ui);
                 }
-                Out::Saved(_) => {}
+                // (a world of Settlers I is played from the editor's own file)
+                Out::Saved(_) if self.bench.as_ref().is_none_or(|b| b.desk.doc().ground() != Game::S1) => {}
                 // it can be played from now on
-                Out::Exported(_) => self.maps = wusel_catalog::MapList::start(maps_to_read()),
+                Out::Exported(_) | Out::Saved(_) => self.maps = wusel_catalog::MapList::start(maps_to_read()),
                 Out::Fullscreen => self.acts.push(Act::Fullscreen),
                 Out::Screenshot => self.acts.push(Act::Screenshot),
                 Out::Pointer { x, y } => self.acts.push(Act::Pointer(x, y)),
@@ -478,8 +561,16 @@ mod tests {
     use wusel_map::check::{self, Severity};
 
     #[test]
+    fn soldiers_have_their_level_in_the_name() {
+        let two = with_level("swordsman_02", "Swordsman");
+        assert!(two.starts_with("Swordsman") && two.contains('2'), "{two}");
+        assert_eq!(with_level("swordsman_2", "Swordsman 2"), "Swordsman 2");
+        assert_eq!(with_level("priest", "Priest"), "Priest");
+    }
+
+    #[test]
     fn new_maps_of_all_kinds() {
-        for game in [Game::S2, Game::S3, Game::S4] {
+        for (_, game) in GAMES {
             for ground in ["green", "desert", "winter", "swamp", "wasteland", "dark"] {
                 let doc = new_doc(game, (128, 192), 3, ground).unwrap();
                 assert_eq!((doc.size(), doc.info().players.len()), ((128, 192), 3), "{game:?} {ground}");

@@ -183,6 +183,49 @@ fn heads_of_all_formats() {
     assert_eq!(describe(by_name(&list, "Cold Island"), None, Language::French), None);
 }
 
+/// Whoever saves a map in the editor finds it in the list, whichever game it is for.
+#[test]
+fn maps_of_the_editor() {
+    use wusel_map::doc::{Document, Game, Player, Text as Words, TextKind};
+    let dir = folder("editor");
+    let all = [(Game::S1, GameId::S1), (Game::S2, GameId::S2), (Game::S3, GameId::S3), (Game::S4, GameId::S4), (Game::Widelands, GameId::Wl)];
+    for (ground, _) in all {
+        let mut e = wusel_map::edit::Editor::new(Document::new(ground, 0, 64, 64).unwrap());
+        e.edit_info("test", |i| {
+            i.title = format!("Hills of {}", ground.prefix());
+            i.author = "Somebody".into();
+            i.players = vec![Player { start: Some((20, 20)), ..Player::default() }, Player { start: Some((40, 44)), ..Player::default() }];
+            let text = |language: &str, text: &str| Words { kind: TextKind::Description, language: language.into(), text: text.into() };
+            i.texts = vec![text("*", "Two hills"), text("de", "Zwei Hügel")];
+        });
+        wusel_map::file::save(e.doc(), &dir.join(format!("{}.wuselmap", ground.prefix()))).unwrap();
+    }
+    let list = read(&dir, None);
+    assert_eq!((list.maps.len(), &list.broken[..]), (5, &[][..]));
+    for (ground, game) in all {
+        let m = by_name(&list, &format!("Hills of {}", ground.prefix()));
+        assert_eq!((m.game, m.width, m.height, m.players, m.author.as_deref(), m.own), (game, 64, 64, 2, Some("Somebody"), true));
+        assert!(m.land.is_some(), "{game:?}");
+        let path = m.path().unwrap();
+        let picture = preview(path, 100, 100).unwrap();
+        assert_eq!(picture.starts.len(), 2, "{game:?}");
+        let text = |l| describe(m, None, l).unwrap().text;
+        assert_eq!((text(Language::German), text(Language::French)), ("Zwei Hügel".into(), "Two hills".into()), "{game:?}");
+    }
+
+    // the file for the original game lies beside it: the one that was written last is listed
+    let (own, original) = (dir.join("s3.wuselmap"), dir.join("s3.map"));
+    write(&dir, "s3.map", &s3_map(10, false, 64, |_, _| 16));
+    let from = std::fs::metadata(&own).unwrap().modified().unwrap();
+    for (later, listed) in [(10, &original), (-10, &own)] {
+        let when = if later > 0 { from + std::time::Duration::from_secs(10) } else { from - std::time::Duration::from_secs(10) };
+        std::fs::File::options().write(true).open(&original).unwrap().set_modified(when).unwrap();
+        let list = read(&dir, None);
+        let of_s3: Vec<_> = list.maps.iter().filter(|m| m.game == GameId::S3).filter_map(|m| m.path()).collect();
+        assert_eq!((list.maps.len(), of_s3), (5, vec![listed.as_path()]));
+    }
+}
+
 #[test]
 fn damaged_files_are_named_and_do_no_harm() {
     let dir = folder("damaged");

@@ -173,9 +173,10 @@ action-editor-zoom-out = Verkleinern
 action-editor-zoom-reset = Normaler Zoom
 
 # Map editor
-action-editor-paint = Malen
+action-editor-paint = Auswählen / Werkzeug nutzen
 action-editor-erase = Löschen oder senken
 action-editor-paint-line = Linie ab letztem Punkt
+action-editor-drop-tool = Werkzeug weglegen
 action-editor-pick = Aus der Karte aufnehmen
 action-editor-brush-bigger = Größerer Pinsel
 action-editor-brush-smaller = Kleinerer Pinsel

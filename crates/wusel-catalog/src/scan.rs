@@ -6,6 +6,7 @@
 //! that the next start only looks at names, sizes and dates.
 
 use crate::files::Files;
+use crate::format::is_own;
 use crate::maps::{display_name, folders, random_maps};
 use crate::texts::S2Texts;
 use crate::{FORMATS, Format, Head, Land, Language, MapEntry, Text, What, format_of};
@@ -266,6 +267,7 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     for (folder, own) in &places {
         collect(folder, *own, &endings, 0, &mut seen, &mut files);
     }
+    without_copies(&mut files);
 
     let before = read_cache(request.cache.as_deref());
     let mut now: HashMap<PathBuf, Known> = HashMap::new();
@@ -340,6 +342,27 @@ fn collect(folder: &Path, own: bool, endings: &[&str], depth: usize, seen: &mut 
             collect(&path, own, endings, depth + 1, seen, out);
         }
     }
+}
+
+/// The map editor saves a map in its own file, and on request in one for the original game beside
+/// it: of the two only the one that was written last is in the list.
+fn without_copies(files: &mut Vec<File>) {
+    let own: HashMap<PathBuf, u64> = files.iter().filter(|f| is_own(&f.path)).map(|f| (f.path.with_extension(""), f.date)).collect();
+    let mut newer = HashSet::new();
+    files.retain(|f| {
+        let name = f.path.with_extension("");
+        match own.get(&name) {
+            Some(date) if !is_own(&f.path) => {
+                let is_newer = f.date > *date;
+                if is_newer {
+                    newer.insert(name);
+                }
+                is_newer
+            }
+            _ => true,
+        }
+    });
+    files.retain(|f| !is_own(&f.path) || !newer.contains(&f.path.with_extension("")));
 }
 
 fn read(f: &File, formats: &[Format]) -> Option<Known> {

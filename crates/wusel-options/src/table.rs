@@ -328,6 +328,7 @@ pub const OPTIONS: &[Opt] = &[
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
+    local("editor_mouse", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("button_hints", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),

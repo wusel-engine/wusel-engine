@@ -227,6 +227,7 @@ fn shared_or_personal() {
         "explain_refusals",
         "edge_scroll",
         "drag_land",
+        "editor_mouse",
         "pad_strategy",
         "button_hints",
         "rumble",

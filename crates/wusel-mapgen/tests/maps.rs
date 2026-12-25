@@ -6,20 +6,20 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use wusel_map::check::{Severity, check};
+use wusel_map::check::{Severity, check, start_fits};
 use wusel_map::doc::{Document, Game, Layer};
 use wusel_map::land::Lands;
 use wusel_map::terrain::layer_of;
 use wusel_map::{formats, heights, rings};
-use wusel_mapgen::settings::{GAMES, Kind, SYMMETRIES, Value, about};
+use wusel_mapgen::settings::{GAMES, Kind, SYMMETRIES, Value, WORLD, about};
 use wusel_mapgen::{Good, Map, Recipe, generate, sum};
 
 fn small(game: Game, seed: &str, players: i32) -> Recipe {
     let mut r = Recipe::new(game, seed);
     // it grows by itself for more players
-    r.set("size", if game == Game::S2 { 64 } else { 128 }).unwrap();
+    r.set("size", if game.has_triangles() { 64 } else { 128 }).unwrap();
     r.set("players", players).unwrap();
-    if game != Game::S2 {
+    if game.has_rings() {
         r.set("edge", 10).unwrap();
     }
     r
@@ -32,6 +32,12 @@ fn make(r: &Recipe) -> Map {
     let bad: Vec<String> =
         check(&map.doc).into_iter().filter(|p| p.severity == Severity::Error).map(|p| p.to_string()).collect();
     assert!(bad.is_empty(), "{bad:?}: {}", what());
+    // (in Widelands that is only a warning)
+    let grid = map.doc.grid();
+    for (x, y) in map.doc.info().players.iter().filter_map(|p| p.start) {
+        let fits = grid.index(x, y).and_then(|i| start_fits(&map.doc, i));
+        assert!(fits != Some(false), "no headquarters at {x}, {y}: {}", what());
+    }
     assert!(heights::too_steep(&map.doc).is_empty(), "too steep: {}", what());
     if let Some(table) = wusel_map::terrain::Table::of(map.doc.ground()) {
         assert!(rings::misfits(&map.doc.grid(), table, map.doc.layer(Layer::Ground)).is_empty(), "{}", what());
@@ -80,7 +86,7 @@ fn all_styles(game: Game) {
     let Some(Kind::Choice { options, .. }) = about(game).into_iter().find(|s| s.id == "style").map(|s| s.kind) else {
         panic!()
     };
-    let list: Vec<(&str, usize)> = options.iter().flat_map(|o| (0..24).map(|n| (o.0, n))).collect();
+    let list: Vec<(&str, usize)> = options.iter().filter(|o| o.0 != WORLD).flat_map(|o| (0..24).map(|n| (o.0, n))).collect();
     let unfair = AtomicUsize::new(0);
     many(&list, |&(style, n)| {
         let mut r = small(game, &format!("{style} {n}"), 2 + n as i32 % 3);
@@ -109,6 +115,16 @@ fn all_styles(game: Game) {
     let unfair = unfair.into_inner();
     // room is counted before rivers and harbours, so a few are a little off
     assert!(unfair * 100 <= list.len() * 3, "{unfair} of {} maps are not fair", list.len());
+}
+
+#[test]
+fn styles_of_settlers_1() {
+    all_styles(Game::S1);
+}
+
+#[test]
+fn styles_of_widelands() {
+    all_styles(Game::Widelands);
 }
 
 #[test]
@@ -215,6 +231,12 @@ fn limits(game: Game) {
     // (land several times: `limits_of_several_times`)
     let mut table = about(game);
     table.retain(|s| !s.id.starts_with("tiles_"));
+    // (a world of Settlers I is nothing to make here)
+    for s in &mut table {
+        if let Kind::Choice { options, .. } = &mut s.kind {
+            options.retain(|o| o.0 != WORLD);
+        }
+    }
     let mut list = Vec::new();
     for s in table.iter().filter(|s| s.id != "size" && s.id != "height") {
         for high in [false, true] {
@@ -256,6 +278,16 @@ fn limits(game: Game) {
 }
 
 #[test]
+fn limits_of_settlers_1() {
+    limits(Game::S1);
+}
+
+#[test]
+fn limits_of_widelands() {
+    limits(Game::Widelands);
+}
+
+#[test]
 fn limits_of_settlers_2() {
     limits(Game::S2);
 }
@@ -280,7 +312,7 @@ fn limits_of_several_times() {
         for s in times {
             r.set(s.id, end(&s.kind, true)).unwrap();
         }
-        let (repeat, side) = (r.repeat(), if game == Game::S2 { 64 } else { 128 });
+        let (repeat, side) = (r.repeat(), if game.has_triangles() { 64 } else { 128 });
         assert_eq!(repeat.copies(), wusel_map::doc::MAX_PLAYERS * wusel_map::doc::MAX_PLAYERS);
         // more than there are coordinates, or a land in which every copy has a place
         match wusel_map::repeat::Layout::new(game, side, side, repeat, [0; 4]) {
@@ -298,9 +330,9 @@ fn smallest_and_largest() {
     let mut list = Vec::new();
     for game in GAMES {
         for s in about(game).into_iter().filter(|s| s.id == "size") {
-            for (high, players) in [(false, 1), (false, 8), (true, if game == Game::S2 { 8 } else { 20 })] {
-                // one of the largest is enough: Settlers III and IV are alike, and it takes long
-                if !high || game == Game::S4 || deep() {
+            for (high, players) in [(false, 1), (false, 8), (true, if game.has_triangles() { 8 } else { 20 })] {
+                // one of the very largest is enough: Settlers III and IV are alike, and it takes long
+                if !high || !matches!(game, Game::S2 | Game::S3) || deep() {
                     let mut r = Recipe::new(game, "size");
                     r.set("size", end(&s.kind, high)).unwrap();
                     r.set("players", players).unwrap();
@@ -342,6 +374,9 @@ fn teams() {
         let map = make(&r);
         let lands = lands(&map.doc);
         assert_eq!(map.doc.info().setups.len(), 2);
+        for s in &map.doc.info().setups {
+            assert_eq!(s.places.iter().map(|p| p.0).min(), Some(game.first_team()), "{game:?}: {s:?}");
+        }
         for p in 0..6 {
             for q in 0..p {
                 let together = match n {
@@ -364,12 +399,12 @@ fn presets_work() {
         .into_iter()
         .flat_map(|g| wusel_mapgen::presets::presets().iter().map(move |p| (g, p.id)))
         // the largest one is tried above
-        .filter(|(g, id)| *g == Game::S2 || *id != "twelve")
+        .filter(|(g, id)| g.has_triangles() || *id != "twelve")
         .collect();
     many(&list, |&(game, id)| {
         let p = wusel_mapgen::presets::presets().iter().find(|p| p.id == id).unwrap();
         let mut r = p.recipe(game, "test");
-        if game != Game::S2 {
+        if game.has_rings() {
             // smaller, or it would take too long
             r.set("size", 256).unwrap();
         }
@@ -383,7 +418,7 @@ fn presets_work() {
 fn land_several_times() {
     for game in GAMES {
         let mut r = Recipe::new(game, "again and again");
-        r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+        r.set("size", if game.has_triangles() { 64 } else { 192 }).unwrap();
         r.set("players", 3).unwrap();
         r.set("teams", 2).unwrap();
         let one = generate(&r).unwrap();

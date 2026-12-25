@@ -20,7 +20,7 @@ resolution.
 | ![A town of Settlers II, half in its own graphics, half in those of Settlers IV](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg) | ![A rough sketch of an island and the map made from it](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg) |
 | **One town, two styles:** Settlers II in its own graphics, and with the buildings, trees and ground of Settlers IV | **Draw a rough sketch, get a real map:** the generator adds coasts, hills, woods and fair starts |
 | ![Four players of Settlers II on one screen](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg) | ![The map editor with an island of Settlers II](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg) |
-| **Four friends, one screen:** everybody with a controller or mouse of their own | **One map editor** for Settlers II, III and IV |
+| **Four friends, one screen:** everybody with a controller or mouse of their own | **One map editor** for The Settlers I to IV and Widelands |
 | ![A Roman town in Settlers III](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg) | ![Sawmills and a storage yard of Settlers IV with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) |
 | **Settlers III** with its own interface, at any resolution | **Settlers IV** with the HD patch of WizzardMaker and Cydra |
 | ![The campaigns of all games in one book](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
@@ -73,11 +73,14 @@ These are plain links: nobody pays us for them.
   people and computer players as your computer and your line can take. Repeat any
   map side by side when you start a match: a map for 4 becomes one for 16 with
   2 × 2, or it grows by itself while people join.
-- **A map editor for Settlers II, III and IV**: paint the land, plant, place players
-  and buildings, let it check whether the map is fair, and try it at once.
-- **A map generator** with many settings for Settlers I to IV. Draw a rough
-  sketch of land, water and mountains, and it makes a natural looking map of
-  it (Settlers II, III and IV).
+- **A map editor for all five games**: click on a place to see and change what is
+  there, or take a tool: paint the land, plant, place players, build towns that
+  follow the rules of a match. It checks whether the map is fair, and you can try
+  it at once. Settlers I never had one: open one of its numbered worlds and
+  change it, or draw your own.
+- **A map generator** with many settings for all five games. Draw a rough
+  sketch of land, water and mountains, set a flag where every player begins,
+  and it makes a natural looking map of it.
 - **Widelands in one click**: its free game data is downloaded inside the
   game, straight from the project's own page.
 - **Many computer players** to choose from, and an editor to build your own.

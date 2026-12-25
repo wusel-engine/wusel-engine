@@ -36,7 +36,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ai-s2`, `-s3`, `-wl` | Those for Settlers II, III and Widelands; Settlers IV has its own in `wusel-game` |
 | `wusel-mind`, `wusel-mind-ui` | Computer players that people make in the game, and the page to edit them |
 | **Maps** | |
-| `wusel-map`, `wusel-map-ui` | The map editor: document, tools, checks and files; its window |
+| `wusel-map`, `wusel-map-ui` | The map editor: document, tools, checks and files; its window (`tests/tour.rs` uses every tool in every game with real clicks). Whether a building may stand somewhere is a question to `houses::Houses`, which `wusel-match/src/houses.rs` answers with a small real match |
 | `wusel-mapgen` | Random maps for all games: the same `Recipe` makes the same map everywhere |
 | `wusel-mapkeys` | Random maps of the original games, from their keys (`LSGN5SF0` in Settlers IV). What a key gives must never change |
 | **Pictures and sound** | |

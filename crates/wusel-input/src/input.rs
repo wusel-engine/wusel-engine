@@ -164,6 +164,14 @@ impl Input {
         self.players[seat].bindings.hint(c, a, slot).map(|chord| self.printed(seat, c, chord))
     }
 
+    /// The key or mouse button for an action for somebody at a desk, who sees no pictures of
+    /// buttons while they use the mouse.
+    pub fn mouse_hint(&self, seat: usize, c: Context, a: Action) -> Option<Chord> {
+        let p = &self.players[seat];
+        let at_desk = matches!(p.hints.using(), Using::Mouse | Using::Keys);
+        at_desk.then(|| p.bindings.hint(c, a, Slot::KeysAndMouse)).flatten()
+    }
+
     /// A chord as this player has to press it: on controllers whose right
     /// button confirms, "confirm" and "back" have changed places.
     pub fn printed(&self, seat: usize, c: Context, chord: Chord) -> Chord {
