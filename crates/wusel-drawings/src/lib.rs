@@ -163,11 +163,17 @@ pub enum Kind {
     GoldSmelter,
     /// Makes tools and weapons of stone.
     StoneWorkshop,
+    /// Skins animals and stretches their hides to dry.
+    Skinner,
+    /// Makes leather of hides in vats of tan.
+    Tannery,
+    /// Makes armour of leather.
+    LeatherWorks,
 }
 
 impl Kind {
     /// The place in this list is the number of the kind: new ones go to the end.
-    pub const ALL: [Self; 75] = [
+    pub const ALL: [Self; 78] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
@@ -243,6 +249,9 @@ impl Kind {
         Self::Cook,
         Self::GoldSmelter,
         Self::StoneWorkshop,
+        Self::Skinner,
+        Self::Tannery,
+        Self::LeatherWorks,
     ];
 
     /// Its place in [`Self::ALL`].

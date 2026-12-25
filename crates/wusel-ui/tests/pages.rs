@@ -2,18 +2,7 @@
 //! toolkit itself knows about them; and their behaviour, played with
 //! simulated controllers, mice and fingers.
 
-#[path = "../examples/pages/app.rs"]
-mod app;
-#[path = "../examples/pages/desk.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../examples/pages/paper.rs"]
-mod paper;
-#[path = "../examples/pages/pictures.rs"]
-mod pictures;
-#[path = "../examples/pages/words.rs"]
-mod words;
-
+use crate::{app, desk, words};
 use app::KINDS;
 use desk::{Desk, SKINS, screens, skin};
 use wusel_input::{
@@ -25,6 +14,9 @@ use wusel_ui::{
     screen::Screen,
     ui::{Event, Grip, Place, What},
 };
+
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
 const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
 
@@ -629,7 +621,7 @@ fn a_new_page_is_quick() {
             assert!(d.ui.work.laid >= work.laid + 200 && d.ui.work.painted >= work.painted + 200, "{name} {kind}: nothing measured");
             times.sort_by(f64::total_cmp);
             println!("{name} {kind}: {} texts, fastest {:.3} ms, middle {:.3} ms", d.ui.texts().len(), times[0], times[100]);
-            assert!(cfg!(debug_assertions) || times[0] < 1.0, "{name} {kind}: {:.2} ms", times[0]);
+            assert!(SLOW || times[0] < 1.0, "{name} {kind}: {:.2} ms", times[0]);
         }
     }
 }
@@ -707,7 +699,7 @@ fn a_hundred_and_fifty_options() {
                 .collect();
             times.sort_by(f64::total_cmp);
             println!("{name}: 150 options, fastest {:.3} ms, middle {:.3} ms", times[0], times[50]);
-            assert!(cfg!(debug_assertions) || times[0] < 2.0, "{name}: {:.2} ms", times[0]);
+            assert!(SLOW || times[0] < 2.0, "{name}: {:.2} ms", times[0]);
         }
     }
 }
@@ -804,7 +796,8 @@ fn a_controller_points_at_a_picture() {
     d.pad(1, B::South, true);
     d.frame();
     d.axis(1, PadAxis::LeftX, 1.0);
-    let all = pointed(&d.wait(0.6));
+    // (picture by picture: how far it goes in how many steps is what counts here)
+    let all = pointed(&(0..36).flat_map(|_| d.frame()).collect::<Vec<_>>());
     assert!(all.len() > 5 && all.iter().all(|p| p.2 == Grip::Move) && all.last().unwrap().0 > 55, "{all:?}");
     d.axis(1, PadAxis::LeftX, 0.0);
     d.frame();

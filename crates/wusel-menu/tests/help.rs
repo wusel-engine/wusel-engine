@@ -3,9 +3,7 @@
 //! What an option does stands at the lower edge of the screen: in every look
 //! and on every screen at the same place, whole, and never over anything.
 
-mod desk;
-mod looks;
-
+use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
 use std::rc::Rc;

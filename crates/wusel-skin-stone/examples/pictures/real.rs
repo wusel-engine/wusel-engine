@@ -2,7 +2,7 @@
 //! The pages of the menu, with its made-up world, in this skin: at a desk with
 //! simulated devices and a client that answers at once.
 
-use super::desk::{Blind, FONTS, map_picture, sizes};
+use super::desk::{FONTS, blind, map_picture, sizes};
 use std::rc::Rc;
 use wusel_input::{
     action::Actions,
@@ -14,7 +14,6 @@ use wusel_input::{
     key::Key,
     draw::Image,
 };
-use wusel_skin_stone::Stone;
 use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
@@ -48,7 +47,7 @@ pub struct Desk {
 impl Desk {
     /// `skin`: to be seen; without one nobody looks.
     pub fn new(skin: Option<Rc<dyn Skin>>, language: &str, screen: Screen, world: World) -> Desk {
-        let skin = skin.unwrap_or_else(|| Rc::new(Blind(Stone::new(""))));
+        let skin = skin.unwrap_or_else(blind);
         let bindings = Bindings::new(Profile::new(Game::S4), &Actions::new());
         // (without files nobody looks: only the sizes count)
         let blind = skin.files().is_empty();
@@ -84,7 +83,11 @@ impl Desk {
     }
 
     pub fn frame(&mut self) -> Vec<Event> {
-        self.now += 1.0 / 60.0;
+        self.step(1.0 / 60.0)
+    }
+
+    fn step(&mut self, seconds: f64) -> Vec<Event> {
+        self.now += seconds;
         let events = self.ui.run(&mut self.input, self.now);
         for e in &events {
             self.menu.event(&mut self.ui, e);
@@ -100,13 +103,10 @@ impl Desk {
         events
     }
 
-    /// At a third of the usual pace, to get on with it.
+    /// In the largest steps the toolkit takes (a tenth of a second), to get on with it.
     pub fn wait(&mut self, seconds: f64) -> Vec<Event> {
-        let more = |d: &mut Self| {
-            d.now += 1.0 / 30.0;
-            d.frame()
-        };
-        (0..(seconds * 20.0).ceil() as usize).flat_map(|_| more(self)).collect()
+        let n = (seconds * 10.0).ceil().max(2.0);
+        (0..n as usize).flat_map(|_| self.step(seconds / n)).collect()
     }
 
     pub fn plug_pad(&mut self, n: u64) {

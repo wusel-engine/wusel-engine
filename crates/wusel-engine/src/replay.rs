@@ -1502,7 +1502,10 @@ mod tests {
         while !v.ended() {
             v.advance(1000.0, &mut acc, |g, _| {
                 seen += 1;
-                assert_eq!(g.state_hash(), hashes[g.tick() as usize - 1], "playback differs at {}", g.tick());
+                // (a difference stays; to calculate this takes longer than the tick itself)
+                if g.tick() % 7 == 0 || g.tick() == n {
+                    assert_eq!(g.state_hash(), hashes[g.tick() as usize - 1], "playback differs at {}", g.tick());
+                }
             });
         }
         assert!(v.tick() == n && seen > n / 2);

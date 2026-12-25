@@ -4,6 +4,11 @@ description = "A look for the menus: the carpenter's work, boards and beams of o
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 wusel-input = { path = "../wusel-input", default-features = false }
