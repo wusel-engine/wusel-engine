@@ -8,6 +8,7 @@ use wusel_ui::{
     page::*,
     screen::Room,
     skin,
+    text,
     theme::{Plate, Role},
 };
 
@@ -478,9 +479,11 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     // (what is locked has no focus, and then its control is as high as a finger)
     let t = room.finger.max(64.0) + if e.off { 16.0 } else { 0.0 };
+    // (a name that takes two lines needs more than its row has)
+    let second = |room: f32| if lines_of(&e.name, 28.0, room * 0.97) > 1 { 34.0 } else { 0.0 };
     let control = match &e.value {
         Value::Head => return 52.0,
-        Value::Press(_) => return t,
+        Value::Press(value) => return t + second((w - 80.0 - wide(value, 28.0) * 1.03).max(60.0)),
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { .. } => control_w(e, room.finger),
         // (with less than they like the name would take two lines)
@@ -492,7 +495,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 60.0 {
         return t;
     }
-    t + 58.0 + if e.changed { 46.0 } else { 0.0 }
+    t + 58.0 + second(w - 60.0) + if e.changed { 46.0 } else { 0.0 }
 }
 
 /// Room for the control of a setting, as wide as the longest of its words.
@@ -525,11 +528,12 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
         let (help, rest) = match e.help.rsplit_once(" (").filter(|b| b.1.ends_with(')')) {
             Some((says, more)) if lines(says) <= 2 => (says.to_string(), more.strip_suffix(')').unwrap_or(more)),
             _ if fits(e) => (e.help.to_string(), ""),
-            _ => (begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
+            _ => (text::begun(&e.help, |t| lines(t) <= 2).map_or_else(|| Hand::Told.short(&e.help, 26.0, words, 2), str::to_string), &*e.help),
         };
         left = left.max(if rest.is_empty() { 0 } else { Hand::Told.lines_of(rest, 28.0, w * 0.7) });
         let told = if help.is_empty() { 0 } else { lines(&help).min(2) };
-        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { 52.0 + 33.0 * f32::from(told) };
+        // (a plank that is lower would be pressed)
+        let high = if lines_of(&e.name, 28.0, words) > 1 { f32::MAX } else { (52.0 + 33.0 * f32::from(told)).max(76.0) };
         let mut names = vec![label(&e.name).lines(2)];
         names.extend((told > 0).then(|| note(&help).lines(2)));
         let mut kids = vec![column(names).gap(0.0).wide()];
@@ -549,16 +553,6 @@ pub fn settings(all: &[Entry], w: f32, roomy: bool, finger: f32) -> (Vec<(Node, 
     };
     let planks = all.iter().map(&mut plank).collect();
     (planks, left)
-}
-
-/// The whole sentences at the beginning of a text, as many as fit; else what
-/// stands before a colon. `None`: not even that.
-fn begun(text: &str, fits: impl Fn(&str) -> bool) -> Option<&str> {
-    let ends = |marks: &'static [char]| text.char_indices().filter(move |c| marks.contains(&c.1)).map(|c| (c.0, c.0 + c.1.len_utf8()));
-    // (a point between two digits or in a name is no end)
-    let whole = |at: &(usize, usize)| text[at.1..].is_empty() || text[at.1..].starts_with(' ') || !text[..at.1].ends_with('.');
-    let told = ends(&['.', '!', '?', '。', '！', '？']).filter(whole).map(|e| &text[..e.1]).take_while(|t| fits(t)).last();
-    told.or_else(|| ends(&[':', ';', '：', '；']).map(|e| &text[..e.0]).take_while(|t| fits(t)).last())
 }
 
 /// These planks in a place `h` high, where none is cut in two at its lower end.
@@ -752,7 +746,7 @@ pub fn door(slot: &str, b: &Body, (w, h): (f32, f32)) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use super::{begun, short_name, wide};
+    use super::{short_name, wide};
 
     #[test]
     fn a_long_name_keeps_what_stands_behind_it() {
@@ -768,17 +762,5 @@ mod tests {
         // (no room for both: better a name than none)
         assert!(of(150.0).starts_with("Que"), "{}", of(150.0));
         assert!(short_name("Queen Morgyn of the Rainy Isles", 28.0, 300.0).ends_with('…'));
-    }
-
-    #[test]
-    fn only_whole_sentences_are_told() {
-        let short = |n: usize| move |t: &str| t.chars().count() <= n;
-        let all = "Up to 2.5 times as large. Only on this computer: phones keep theirs.";
-        assert_eq!(begun(all, short(100)), Some(all));
-        assert_eq!(begun(all, short(60)), Some("Up to 2.5 times as large."));
-        // (the point in "2.5" is no end, and there is nothing shorter)
-        assert_eq!(begun(all, short(20)), None);
-        assert_eq!(begun("Who builds: the carpenter, the smith and the mason", short(30)), Some("Who builds"));
-        assert_eq!(begun("先画图。再盖房子。", short(5)), Some("先画图。"));
     }
 }

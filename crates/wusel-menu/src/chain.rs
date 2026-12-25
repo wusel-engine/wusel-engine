@@ -238,16 +238,21 @@ impl Tale {
     }
 }
 
-fn line(l: &Line) -> Node {
-    let what = Mini { count: 0, ..l.what.clone() };
+/// `w`: of the whole page.
+fn line(l: &Line, w: f32) -> Node {
+    // (a tall figure is as wide as it is high: it would take the room of the words)
+    let what = Mini { count: 0, tall: l.what.tall && w >= 1500.0, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
     }
-    let names = column(names).gap(0.0).wide();
+    // (two lines of a note such as "or · enough for 2" need this much)
+    let least = if l.note.is_empty() { 0.0 } else { 110.0 };
+    let names = column(names).gap(0.0).least(least, 0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
-    let kids = if has_look { vec![what.node(38.0).0, names] } else { vec![names] };
-    let n = row(kids).gap(10.0);
+    let (high, gap) = if w < 1200.0 { (32.0, 7.0) } else { (38.0, 10.0) };
+    let kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };
+    let n = row(kids).gap(gap);
     if l.id.is_none() { n } else { press(l.id, n).plate(Plate::Row).help(&l.what.name) }
 }
 
@@ -262,7 +267,7 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
     let names = column(names).gap(0.0);
     if room.h < 700.0 {
         // every line counts: the picture beside the name, not above it
-        let look = t.pic.map(|p| whole(p, 120.0).width(Len::Units(120.0)).height(Len::Units(80.0))).or(t.sign.map(|s| sign(s, 56.0)));
+        let look = t.pic.map(|p| whole(p, 105.0).width(Len::Units(105.0)).height(Len::Units(70.0))).or(t.sign.map(|s| sign(s, 56.0)));
         kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
     } else {
         match (t.pic, t.sign) {
@@ -272,8 +277,10 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         }
         kids.push(names);
     }
-    let lines = |all: &[Line]| column(all.iter().map(line).collect()).gap(4.0);
-    let beside = |all: &[Line]| grid(230.0, 3, all.iter().map(line).collect()).gap(6.0);
+    // (a third of the page is all it has)
+    let each = |all: &[Line]| all.iter().map(|l| line(l, room.w)).collect::<Vec<_>>();
+    let lines = |all: &[Line]| column(each(all)).gap(4.0);
+    let beside = |all: &[Line]| grid(230.0, 3, each(all)).gap(6.0);
     for b in &t.bits {
         kids.push(match b {
             Bit::Head(h) => note(h).tone(Tone::Accent),
@@ -285,10 +292,10 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
                     sides.push(lines(from).wide());
                 }
                 if !to.is_empty() {
-                    sides.push(sign(Sign::Right, 30.0).tone(Tone::Accent));
-                    sides.push(lines(to).wide());
+                    sides.push(row(vec![sign(Sign::Right, 30.0).tone(Tone::Accent), lines(to).wide()]).gap(8.0).wide());
                 }
-                let work = row(sides).gap(8.0);
+                // (below each other where the words have no room beside each other)
+                let work = turning(sides).late().gap(8.0);
                 if n.is_empty() { work } else { column(vec![work, note(n).lines(3)]).gap(2.0) }
             }
         });

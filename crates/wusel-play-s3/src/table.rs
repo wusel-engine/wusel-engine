@@ -627,6 +627,11 @@ impl Table {
         self.sign = text;
     }
 
+    /// The speed stands beside the clock, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        crate::overlay::has_clock(&self.shared)
+    }
+
     /// Without the world: the match goes on, and only the interface is drawn.
     pub fn blind(&mut self, on: bool) {
         self.shared.blind = on;

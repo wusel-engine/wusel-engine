@@ -128,6 +128,7 @@
 pub mod art;
 pub mod curves;
 pub mod demo;
+pub mod fingers;
 pub mod game;
 pub mod geom;
 pub mod gpu;

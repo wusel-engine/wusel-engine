@@ -14,6 +14,7 @@
 
 mod borders;
 pub mod goods;
+mod haul;
 mod manager;
 pub mod settings;
 pub mod targets;
@@ -29,6 +30,7 @@ use goods::{Offer, Queues, Request};
 use serde::{Deserialize, Serialize};
 use settings::Settings;
 use std::collections::VecDeque;
+use wusel_threads::pieces::Pieces;
 
 impl Id for PartitionId {
     fn from_number(number: u32) -> Self {
@@ -97,8 +99,8 @@ pub struct Partition {
     sum: (i64, i64),
     pub settings: Settings,
     /// By good and [`goods::OfferPriority`].
-    offers: Vec<[Vec<Key>; 2]>,
-    requests: Vec<Queues>,
+    offers: Pieces<[Vec<Key>; 2], 1>,
+    requests: Pieces<Queues, 1>,
     /// People without work, in the order they came.
     pub(crate) bearers: Vec<MovableId>,
     pub(crate) workers: Vec<MovableId>,
@@ -115,7 +117,9 @@ impl Partition {
     /// Saved by a version without the goods of the peoples from The Settlers IV.
     pub(crate) fn add_goods(&mut self) {
         self.settings.add_goods();
-        self.offers.resize(Good::DROPPABLE, [Vec::new(), Vec::new()]);
+        while self.offers.len() < Good::DROPPABLE {
+            self.offers.push([Vec::new(), Vec::new()]);
+        }
         for good in Good::droppable().iter().skip(self.requests.len()) {
             let users = self.settings.distribution(*good).map(|s| s.iter().map(|(k, _)| k));
             self.requests.push(Queues::new(users));
@@ -128,7 +132,7 @@ impl Partition {
             player,
             tiles: 0,
             sum: (0, 0),
-            offers: vec![[Vec::new(), Vec::new()]; Good::DROPPABLE],
+            offers: Pieces::of([Vec::new(), Vec::new()], Good::DROPPABLE),
             requests: Good::droppable().iter().map(queues).collect(),
             settings,
             bearers: Vec::new(),
@@ -174,7 +178,7 @@ impl Partition {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Economy {
     /// A label for every tile, row by row.
-    labels: Vec<u32>,
+    labels: Pieces<u32>,
     /// The partition of every label. When partitions join, only this changes.
     homes: Vec<PartitionId>,
     pub partitions: Arena<Partition>,
@@ -182,7 +186,7 @@ pub struct Economy {
     /// has no economy and is never joined to others.
     pub(crate) outside: Vec<PartitionId>,
     /// How many towers of the owner protect each tile.
-    guards: Vec<u8>,
+    guards: Pieces<u8>,
     pub towers: Vec<Tower>,
     pub offers: Slots<Offer>,
     pub requests: Slots<Request>,
@@ -197,11 +201,11 @@ impl Economy {
     /// `settings`: how a people begins.
     pub fn new(tiles: usize, players: &[People], settings: impl Fn(People) -> Settings) -> Self {
         let mut e = Economy {
-            labels: vec![0; tiles],
+            labels: Pieces::of(0, tiles),
             homes: Vec::new(),
             partitions: Arena::default(),
             outside: Vec::new(),
-            guards: vec![0; tiles],
+            guards: Pieces::of(0, tiles),
             towers: Vec::new(),
             offers: Slots::default(),
             requests: Slots::default(),

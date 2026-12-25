@@ -74,6 +74,7 @@ catalog-pack-new-world = Новый Свет
 catalog-pack-great = Великие походы
 catalog-mission = Миссия { $number }
 catalog-chapter = Глава { $number }
+catalog-without-script = У этой миссии есть сценарий автора, который игра пока не выполняет: вы побеждаете, победив всех остальных, и все миссии кампании открыты.
 
 ## Difficulty
 

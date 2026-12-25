@@ -7,7 +7,8 @@
 //!
 //! ```text
 //! monkey [from [to]] [--ticks n] [--seconds n] [--jobs n] [--total n] [--game s1|s2|s3|s4|mixed|wl|wl-on-s2]
-//! monkey --net …                   the same over a bad network
+//! monkey --net …                   the same over a bad network (MONKEY_PACKS_BESIDE=1: states for
+//!                                  guests are packed on another thread, a seed is not repeatable then)
 //! monkey --files …                 damaged maps, codes, savegames and messages
 //! monkey --one <seed> …            this one here, with everything it says (with --files: --case <n>)
 //! ```

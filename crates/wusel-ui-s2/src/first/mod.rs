@@ -16,7 +16,7 @@ use crate::{
     paint::Painter,
 };
 use wusel_formats_s1::content::{Building as FirstBuilding, icon, screen};
-use wusel_formats_s2::content::{Building, Good, Job};
+use wusel_formats_s2::content::{Building, Good, Job, io::ButtonColor};
 
 /// A window with its frame, and where its inside begins.
 pub const WINDOW: (i32, i32) = (144, 160);
@@ -190,6 +190,30 @@ pub fn border(p: &mut Painter, w: i32, h: i32, panel: Rect) {
                 p.pic(entry(screen::WOOD + i), start + x, panel.y);
             }
         }
+    }
+}
+
+/// So many pixels of a view are under the posts and the beam of [`border`].
+pub const FRAME: (i32, i32) = (16, 8);
+
+/// A button like those of the panel, of any size, without a picture.
+pub fn round(p: &mut Painter, at: Rect, down: bool, lit: bool) {
+    /// Of the hollow.
+    const SIDE: i32 = 32;
+    /// So far below the upper edge of the panel's boards its buttons lie.
+    const BELOW: i32 = 4;
+    /// Boards and hollow repeat with this.
+    const AGAIN: i32 = 80;
+    let shade = if down { 0xC0 } else { 0xFF };
+    let tint = [shade, shade, shade, 255];
+    let (x, y) = (at.x + (at.w - SIDE) / 2, at.y + (at.h - SIDE) / 2);
+    p.tiled(entry(screen::PANEL_GAP), at, (BELOW - (y - at.y)).rem_euclid(AGAIN), false, tint);
+    p.clip(at);
+    p.part(Pic::Hollow, false, rect(0, 0, SIDE, SIDE), x, y, tint);
+    p.unclip();
+    p.edge(at, ButtonColor::Grey, !down);
+    if lit {
+        p.golden(at.inset(1));
     }
 }
 

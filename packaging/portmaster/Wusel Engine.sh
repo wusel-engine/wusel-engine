@@ -18,7 +18,7 @@ GAMEDIR="/$directory/ports/wuselengine"
 cd "$GAMEDIR" || exit 1
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-# the player's copy of the game goes into gamedata/ (see README.md)
+# the player's games go into gamedata/, a folder for each (see README.md)
 export WUSEL_PORTMASTER=1
 export WUSEL_HOME="$GAMEDIR/conf"
 export WUSEL_DATA="$GAMEDIR/gamedata"

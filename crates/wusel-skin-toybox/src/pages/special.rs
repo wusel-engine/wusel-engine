@@ -85,10 +85,11 @@ impl Build<'_> {
         // at the foot: everything else, and who is there
         // two rows of figures where there are three of buttons, else one button
         let crowd = self.h >= 1060.0 && small.len() > 6;
+        let large = self.w >= skin::TELLS;
         let bench_w = match party {
             None => 0.0,
             Some(_) if crowd => (all.0 * 0.42).clamp(620.0, 780.0),
-            Some(_) => (all.0 * 0.27).clamp(330.0, 480.0),
+            Some(_) => (all.0 * 0.27).clamp(330.0, if large { 560.0 } else { 480.0 }),
         };
         let left = all.0 - if bench_w > 0.0 { bench_w + 24.0 } else { 0.0 };
         // no name on more than two lines, and no word cut
@@ -106,7 +107,7 @@ impl Build<'_> {
         let bench_h = match party {
             None => 0.0,
             Some(_) if crowd => 236.0,
-            Some(_) => high.max(104.0),
+            Some(_) => high.max(if large { 110.0 } else { 104.0 }),
         };
         let foot = (rows as f32 * (high + gap) - gap).max(bench_h);
         // at the head: the name of the game, and going on
@@ -308,7 +309,7 @@ impl Build<'_> {
         top.extend(opens_all(&dropped));
         let known: Vec<Option<Dress>> = l.items.iter().map(|i| Some(self.skin.tellers.of(i.id, &i.badge))).collect();
         let (items, chosen) = (l.items.clone(), l.chosen);
-        let wide = if self.w < 1000.0 { 200.0 } else { 250.0 };
+        let wide = if self.w < 1000.0 { 200.0 } else if self.w < skin::TELLS { 250.0 } else { 285.0 };
         let told = tale.is_some();
         let most = self.name_lines(l, wide - 34.0, told);
         let make = move |n: usize| tile(&items[n], chosen == Some(n), known[n], told, most);
@@ -570,6 +571,8 @@ impl Build<'_> {
         let body_h = self.h - 2.0 * my - 120.0 - noted - below;
         let side = if map.is_none() { (self.w * 0.3).min(560.0) } else { (self.w * 0.32).clamp(420.0, 620.0) };
         let mut spare = body_h;
+        // below the places, if there are only a few
+        let mut rules = None;
         if let Some(Part { body: Body::Items(l), .. }) = map {
             left.extend(l.items.iter().map(|i| self.map_card(i)));
             spare -= 270.0;
@@ -603,6 +606,7 @@ impl Build<'_> {
                 Body::Search { .. } if !low => talk.extend(search(&p.body).map(|n| Node { key: None, ..n })),
                 Body::Options(o) if spare > 330.0 => {
                     spare -= 300.0;
+                    rules = Some(left.len());
                     left.push(self.whole_entries(p.slot, o).tall());
                 }
                 Body::Options(_) if spare > high + 40.0 => {
@@ -658,8 +662,16 @@ impl Build<'_> {
             inside = column(vec![inside, grid(370.0, cols, self.train(&afar)).gap(8.0)]).gap(14.0);
         }
         inside.pad = Sides { right: 8.0, bottom: 10.0, ..Sides::default() };
-        let mut body = vec![scroll(table.id, inside).width(Len::Fill(1.0)).tall()];
+        let taken = table.rows.len().div_ceil(cols) as f32 * (self.seat_h(size) + 4.0) + 14.0;
+        let below = rules.filter(|_| afar.is_empty() && body_h - taken > 330.0).map(|n| left.remove(n));
+        let seats = scroll(table.id, inside).width(Len::Fill(1.0));
+        let mut body = vec![match below {
+            Some(rules) => column(vec![seats.height(Len::Units(taken)), rules]).gap(8.0).width(Len::Fill(1.0)).tall(),
+            None => seats.tall(),
+        }];
         if !left.is_empty() {
+            // (a map alone is not higher than it is wide)
+            let left = if left.len() == 1 && map.is_some() { left.into_iter().map(|n| n.most(0.0, side)).collect() } else { left };
             body.insert(0, column(left).gap(8.0).width(Len::Units(side)).tall());
         }
         let body = row(body).align(Align::Stretch, Align::Start).gap(20.0).fill();
@@ -677,8 +689,17 @@ impl Build<'_> {
 
     fn map_card(&self, i: &Item) -> Node {
         let g = ground(&i.badge);
+        // (in a large window the card is higher than most maps)
+        let whole = |mut n: Node| {
+            if let Kind::Picture { fit, .. } = &mut n.kind
+                && self.w >= skin::TELLS
+            {
+                *fit = Fit::Whole;
+            }
+            n
+        };
         let mut over = vec![match i.pic {
-            Some(p) => framed(p, 1.0, 1.0).fill(),
+            Some(p) => whole(framed(p, 1.0, 1.0)).fill(),
             None => solid(PLAIN.room, 18.0),
         }];
         if i.pic.is_none() {
@@ -718,12 +739,18 @@ impl Build<'_> {
         column(vec![space(), stack(kids).width(Len::Units(w)).height(Len::Units(all.1)), space()]).tall()
     }
 
+    /// How high the cards of the places are.
+    fn seat_h(&self, size: SeatSize) -> f32 {
+        let line_h = 64.0f32.max(self.finger);
+        let room_h = 66.0 + (size.lines as f32 * 36.0 + 24.0).max(line_h);
+        (room_h + size.strips as f32 * (line_h + 2.0) + 48.0).max(size.least)
+    }
+
     /// One place of a match as a card. `said`: how to sit down stands at the
     /// table already.
     fn seat(&self, p: &Person, columns: &[Column], size: SeatSize, said: bool) -> Node {
         let line_h = 64.0f32.max(self.finger);
-        let room_h = 66.0 + (size.lines as f32 * 36.0 + 24.0).max(line_h);
-        let high = Len::Units((room_h + size.strips as f32 * (line_h + 2.0) + 48.0).max(size.least));
+        let high = Len::Units(self.seat_h(size));
         let shield_of = |number: &str, ground: Tone, ink: Tone| {
             let number = note(number).centered().tone(ink).width(Len::Units(44.0)).anchor(0.5, 0.35);
             let shield = picture("toy.sign.shield", 44.0, 44.0).tone(ground);

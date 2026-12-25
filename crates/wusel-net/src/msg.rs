@@ -23,7 +23,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 20;
+pub const PROTOCOL: u32 = 22;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -168,6 +168,11 @@ pub enum Msg {
         from: String,
         to: Vec<u8>,
         text: String,
+    },
+    /// Host → guests: a match that goes on from a replay begins after so many milliseconds
+    /// (since 21).
+    Begins {
+        ms: u16,
     },
     // New kinds go here, and nowhere else: see above.
 }
@@ -495,6 +500,7 @@ mod forms {
             ("stands", Msg::Stands { chooses: true, stands: vec![(0, Stand::There), (1, Stand::Lost)] }),
             ("release", Msg::Release(release)),
             ("talk", Msg::Talk { by: 1, from: text("a"), to: vec![2, 5], text: text("b") }),
+            ("begins", Msg::Begins { ms: 3000 }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),
@@ -520,6 +526,8 @@ mod forms {
             ("show-ask-pause", Word::Ask { local: 1, ask: Ask::Pause(true) }),
             ("show-ask-speed", Word::Ask { local: 0, ask: Ask::Speed(4) }),
             ("show-ask-go", Word::Ask { local: 0, ask: Ask::Go(5000) }),
+            ("show-ask-take", Word::Ask { local: 0, ask: Ask::Take(true) }),
+            ("show-now-take", Word::Now(Now { did: Did::Take, ..now })),
             ("show-at", Word::At(Some(77))),
             ("show-eye", Word::Eye { local: 1, eye }),
             ("show-others", Word::Others(vec![Watcher { who, eye: Some(eye), behind: None }])),
@@ -533,7 +541,7 @@ mod forms {
     fn setup() -> Setup {
         let map = Map { game: GameId::S4, name: "Map".into(), checksum: u64::MAX };
         let mut s = Setup::new(map, vec![Some(Tribe { game: GameId::S4, number: 1 }), None, None], "Host", vec![GameId::S4]);
-        s.machines[0].memory = 1;
+        (s.machines[0].memory, s.machines[0].since) = (1, 9);
         s.add_machine(1, "Guest");
         s.apply(1, Wish::Files { games: vec![GameId::S2] });
         s.apply(0, Wish::Join { local: 0, name: "Host".into(), device: Device::Mouse });

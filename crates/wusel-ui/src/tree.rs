@@ -221,7 +221,7 @@ impl Tree {
 impl Tree {
     /// A button with nothing but a sign has its button picture at its corner.
     pub fn only_sign(&self, i: usize) -> bool {
-        matches!(self.items[i].kids[..], [k] if matches!(self.items[k].node.kind, Kind::Sign(..)))
+        self.items[i].node.hint_over || matches!(self.items[i].kids[..], [k] if matches!(self.items[k].node.kind, Kind::Sign(..)))
     }
 }
 
@@ -520,18 +520,25 @@ impl Lay<'_> {
                 kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max)
             }
             Kind::Grid { .. } => kids.iter().map(|k| self.least(*k)).fold(0.0, f32::max),
-            Kind::Text(_) if self.t.items[i].node.whole => 0.0,
+            Kind::Text(_) if self.t.items[i].node.whole || self.t.items[i].node.begun => 0.0,
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
                 let (whole, word) = self.fonts.widths(&x.text, x.rich, &s);
-                let w = if x.lines == 1 { whole } else { word };
+                let w = match x.lines {
+                    1 => whole,
+                    // (every line but the last is full up to the word that did not fit)
+                    n if n > 1 && self.t.items[i].node.roomy => ((whole + (n - 1) as f32 * word) / n as f32).max(word).min(whole),
+                    _ => word,
+                };
                 let w = (w * s.min / s.size).ceil() + 1.0;
                 // it moves past if there is less
                 if self.t.items[i].node.brief { w.min(m.px(60.0)) } else { w }
             }
             Kind::Hint { .. } | Kind::More { .. } => self.natural_in(i),
-            Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
+            Kind::Picture { .. } | Kind::Sign(..) => m.px(24.0),
+            // (its number is about three quarters as high)
+            Kind::Disc { .. } => m.px(35.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(60.0),
             Kind::Chart(_) | Kind::Plot(_) => m.px(240.0),
@@ -556,9 +563,10 @@ impl Lay<'_> {
             return false;
         }
         // controls may be narrower than they like (and a finger may need more than something likes)
-        let kids = self.kids(i);
+        let kids: Vec<usize> = self.kids(i).iter().copied().filter(|k| !self.t.items[*k].node.spare).collect();
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
-        let of = |s: &mut Self, k: usize| if is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
+        let late = self.t.items[i].node.late;
+        let of = |s: &mut Self, k: usize| if late || is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
         kids.iter().map(|k| of(self, *k)).sum::<f32>() + gaps > w + 0.5
     }
 
@@ -573,11 +581,14 @@ impl Lay<'_> {
         loop {
             let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
             let Some(last) = kids.iter().rposition(|k| self.t.items[*k].node.spare) else { break };
-            if kids.iter().map(|k| self.least(*k)).sum::<f32>() + gaps <= w + 0.5 {
+            let of = |s: &mut Self, k: usize| if let Len::Part(p) = s.t.items[k].node.w { s.least(k).max(p * w) } else { s.least(k) };
+            if kids.iter().map(|k| of(self, *k)).sum::<f32>() + gaps <= w + 0.5 {
                 break;
             }
             self.t.items[kids.remove(last)].gone = true;
         }
+        // where the one that fills the row was left out, the others take its room
+        let fills = kids.len() == self.t.items[i].kids.len() || kids.iter().any(|k| matches!(self.t.items[*k].node.w, Len::Fill(_)));
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
         let mut of = Vec::with_capacity(kids.len());
         for k in &kids {
@@ -585,11 +596,22 @@ impl Lay<'_> {
             let most = if n.most_w > 0.0 { self.m.px(n.most_w) } else { f32::INFINITY };
             let (grow, part) = match n.w {
                 Len::Fill(g) => (g, None),
-                Len::Part(p) => (0.0, Some(p * w)),
+                Len::Part(p) if fills => (0.0, Some(p * w)),
+                Len::Part(p) => (p, None),
                 _ => (0.0, None),
             };
-            let (least, natural) = (self.least(*k), self.natural(*k));
+            let (mut least, natural) = (self.least(*k), self.natural(*k));
+            // what stands beside a control keeps its line: the control gets narrower first (in a row
+            // that turns late everything may get narrower, and so may what has a part of the row or is
+            // only begun)
+            let n = &self.t.items[*k].node;
+            let keeps = part.is_none() && !n.begun && !is_control(&n.kind);
+            if keeps && matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late {
+                least = least.max(natural);
+            }
             of.push(match part {
+                // (words have at least the room of the longest one)
+                Some(p) if matches!(self.t.items[*k].node.kind, Kind::Text(_)) => (p.max(least), p.max(least), 0.0, most),
                 Some(p) => (p, p, 0.0, most),
                 None => (least, natural.max(least), grow, most),
             });
@@ -604,6 +626,8 @@ impl Lay<'_> {
         let cap = if n.most_w > 0.0 { self.m.px(n.most_w).min(w) } else { w };
         match n.w {
             Len::Fill(_) => cap,
+            // (a part of the row is all of it where the row stands upright)
+            Len::Part(_) if matches!(self.t.items[i].node.kind, Kind::Row { .. }) => cap,
             Len::Part(p) => (p * w).round(),
             Len::Units(u) => self.m.px(u).min(w),
             Len::Fit if align == Align::Stretch => cap,
@@ -633,8 +657,20 @@ impl Lay<'_> {
         h
     }
 
+    /// The children that stand below each other: a row that stands upright does without what is
+    /// spare.
+    fn below(&mut self, i: usize) -> Vec<usize> {
+        if matches!(self.t.items[i].node.kind, Kind::Row { .. }) {
+            for k in self.row_kids(i) {
+                self.t.items[k].gone = self.t.items[k].node.spare;
+            }
+            return self.row_kids(i);
+        }
+        self.kids(i).to_vec()
+    }
+
     fn upright(&mut self, i: usize, w: f32) -> f32 {
-        let kids = self.kids(i);
+        let kids = self.below(i);
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
         let mut h = gaps;
         for &k in kids.iter() {
@@ -669,13 +705,21 @@ impl Lay<'_> {
                 let rows = hs.chunks(cols).map(|r| r.iter().copied().fold(0.0, f32::max));
                 rows.sum::<f32>() + gap * kids.len().div_ceil(cols).saturating_sub(1) as f32
             }
-            // enough to see that there is something
-            Kind::Scroll { .. } if matches!(self.t.items[i].node.h, Len::Fill(_)) => 2.0 * m.target,
+            // enough to see that there is something, and not more than there is
+            Kind::Scroll { across } if matches!(self.t.items[i].node.h, Len::Fill(_)) => {
+                let across = *across;
+                let all = kids.first().filter(|_| !across).map_or(f32::INFINITY, |k| self.height(*k, w));
+                all.min(2.0 * m.target)
+            }
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
-                if x.lines == 1 { (s.size * s.line).ceil() } else { self.fonts.lay(&x.text, x.rich, &s, w, x.lines).h }
+                match x.lines {
+                    1 => (s.size * s.line).ceil(),
+                    n if self.t.items[i].node.begun => self.fonts.begin(&x.text, &s, w, n).h,
+                    n => self.fonts.lay(&x.text, x.rich, &s, w, n).h,
+                }
             }
             Kind::Hint { text, .. } => {
                 let s = self.style(text.role);
@@ -748,6 +792,12 @@ impl Lay<'_> {
         }
     }
 
+    /// All sizes are whole pixels, so what was made for a place may need a few more than it has: at
+    /// most one for each. They come out of the gaps.
+    fn squeezed(rest: f32, gap: f32, n: usize) -> f32 {
+        if n > 1 && gap >= 2.0 && rest < 0.0 && -rest <= n as f32 { rest / (n - 1) as f32 } else { 0.0 }
+    }
+
     pub fn place(&mut self, i: usize, at: Rect) {
         let at = at.snapped();
         self.t.items[i].rect = at;
@@ -785,6 +835,7 @@ impl Lay<'_> {
                 let gap = self.gap(i);
                 let rest = inner.w - ws.iter().sum::<f32>() - gap * kids.len().saturating_sub(1) as f32;
                 let (mut x, more) = Lay::justify(self.t.items[i].node.justify, rest, kids.len());
+                let more = more + Lay::squeezed(rest, gap, kids.len());
                 x += inner.x;
                 for (k, w) in kids.into_iter().zip(ws) {
                     let n = &self.t.items[k].node;
@@ -872,6 +923,15 @@ impl Lay<'_> {
             Kind::Table(_) => self.place_table(i, inner),
             Kind::Places(_) => self.place_places(i, inner),
             Kind::Scene(_) => self.place_scene(i, inner),
+            Kind::Text(x) if self.t.items[i].node.begun => {
+                let x = x.clone();
+                let s = self.style(x.role);
+                let mut laid = self.fonts.begin(&x.text, &s, inner.w, x.lines);
+                while laid.h > inner.h + 1.0 && laid.lines.len() > 1 {
+                    laid = self.fonts.begin(&x.text, &s, inner.w, laid.lines.len() as u16 - 1);
+                }
+                self.t.items[i].laid = Some(laid);
+            }
             Kind::Text(x) => {
                 let x = x.clone();
                 let s = self.style(x.role);
@@ -921,7 +981,7 @@ impl Lay<'_> {
     }
 
     fn place_column(&mut self, i: usize, inner: Rect) {
-        let kids = self.kids(i);
+        let kids = self.below(i);
         let gap = self.gap(i);
         let mut of = Vec::with_capacity(kids.len());
         let mut ws = Vec::with_capacity(kids.len());
@@ -945,6 +1005,7 @@ impl Lay<'_> {
         let column = matches!(self.t.items[i].node.kind, Kind::Column);
         let justify = if column { self.t.items[i].node.justify } else { Align::Start };
         let (mut y, more) = Lay::justify(justify, rest, kids.len());
+        let more = more + Lay::squeezed(rest, gap, kids.len());
         y += inner.y;
         for ((&k, w), h) in kids.iter().zip(ws).zip(hs) {
             let align = self.t.items[k].node.own.unwrap_or(self.t.items[i].node.align);

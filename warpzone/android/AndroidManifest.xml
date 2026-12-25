@@ -34,6 +34,29 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- maps, map packs and campaigns: opened with the game, or shared with it (HandedFiles).
+                 No system knows the types of maps, so nearly all come as octet-stream; Widelands' .wmf
+                 has the name of an old kind of pictures -->
+            <intent-filter android:label="Wusel Engine">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/x-msmetafile" />
+            </intent-filter>
+            <intent-filter android:label="Wusel Engine">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-7z-compressed" />
+                <data android:mimeType="application/x-msmetafile" />
+            </intent-filter>
         </activity>
         <!-- MainActivity.restartWithIntent: a fresh process for the launcher's new intent -->
         <activity

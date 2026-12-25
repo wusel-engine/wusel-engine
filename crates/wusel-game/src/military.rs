@@ -15,6 +15,7 @@ use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use wusel_players::Handicap;
+use wusel_threads::pieces::Pieces;
 
 /// Warrior types.
 pub mod wt {
@@ -516,7 +517,7 @@ pub struct Military {
     pub gate: Vec<u16>,
     /// Border-stone bit per cell (derived, cosmetic).
     #[serde(skip)]
-    pub border: Vec<bool>,
+    pub border: Pieces<bool>,
     #[serde(skip)]
     pub events: Vec<MilEvent>,
     /// Bumped whenever land may have changed hands or lost its tower; for matches with
@@ -948,6 +949,16 @@ impl Game {
                         && e.pos.dist(p) <= r
                         && matches!(&e.kind, Kind::Settler(s) if (2..=5).contains(&warrior_type(s.stype)))
                 })
+        })
+    }
+
+    /// The same for war machines and warships, which the original's lookout towers do not report.
+    pub(crate) fn enemy_machine_within(&self, p: Pos, owner: u8, r: i32) -> bool {
+        self.entities.iter().any(|e| {
+            e.alive
+                && matches!(&e.kind, Kind::Vehicle(v) if v.ready() && v.aboard == 0 && crate::vehicle::is_armed(v.vtype))
+                && self.enemies(owner, e.owner)
+                && e.pos.dist(p) <= r
         })
     }
 

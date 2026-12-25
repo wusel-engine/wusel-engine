@@ -18,10 +18,12 @@ anyhow.workspace = true
 bincode = "1"
 log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
+wusel-haul = { path = "../wusel-haul" }
 wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
 wusel-script = { path = "../wusel-script" }
 wusel-stats = { path = "../wusel-stats" }
+wusel-threads = { path = "../wusel-threads" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 thiserror.workspace = true

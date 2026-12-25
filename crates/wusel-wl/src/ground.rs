@@ -8,11 +8,13 @@
 //! allows. Also the search for ways and places.
 
 use crate::arena::Id;
+use crate::ports::Ports;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use wusel_formats_wl::model::{Data, ResourceId, TerrainId, TerrainKind};
+use wusel_threads::pieces::Pieces;
 pub use wusel_s2::geometry::{Dir, Pt, Size};
 
 /// What a node allows: bits of [`Node::caps`]. The two lowest are a number,
@@ -93,10 +95,10 @@ pub fn step_time(slope: i32) -> i32 {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ground {
     pub size: Size,
-    nodes: Vec<Node>,
+    nodes: Pieces<Node, 64>,
     /// By terrain: bits.
     is: Vec<u8>,
-    pub port_spaces: Vec<Pt>,
+    pub port_spaces: Ports,
     /// How much neighbours may differ when somebody changes the land.
     pub steepest: u8,
 }
@@ -193,7 +195,7 @@ impl Ground {
             TerrainKind::Unwalkable => UNWALKABLE,
         };
         assert_eq!(nodes.len(), size.count());
-        Ground { size, nodes, is: data.terrains.iter().map(|t| is(&t.kind)).collect(), port_spaces: Vec::new(), steepest: steepest.max(1) }
+        Ground { size, nodes: nodes.into(), is: data.terrains.iter().map(|t| is(&t.kind)).collect(), port_spaces: Ports::default(), steepest: steepest.max(1) }
     }
 
     pub fn next(&self, p: Pt, dir: Dir) -> Pt {
@@ -388,13 +390,13 @@ impl Ground {
     pub fn recalc(&mut self, center: Pt, radius: u32) {
         let all: Vec<Pt> = self.region(center, radius).collect();
         // (a large land repeated many times has thousands of them: not one search for every node)
-        let ports = self.port_spaces.iter().copied().filter(|p| self.distance(center, *p) <= radius).collect();
+        let ports = all.iter().copied().filter(|p| self.port_spaces.contains(*p)).collect();
         self.recalc_nodes(&all, ports);
     }
 
     pub fn recalc_all(&mut self) {
         let all: Vec<Pt> = self.size.points().collect();
-        self.recalc_nodes(&all, self.port_spaces.clone());
+        self.recalc_nodes(&all, self.port_spaces.to_vec());
     }
 
     /// `ports`: which of `all` are places for ports.

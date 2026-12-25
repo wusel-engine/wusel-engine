@@ -2,13 +2,14 @@
 
 //! What the rules and the pictures of all games need so that any number of people can play:
 //! sets of players that grow, and a colour and a sign for everybody. Beside that what all
-//! interfaces show in the same way ([`glance`], [`marks`], [`ranges`], [`signs`], [`sites`]).
+//! interfaces show in the same way ([`fingers`], [`glance`], [`marks`], [`ranges`], [`signs`], [`sites`]).
 //!
 //! There is no limit of our own. Memory, the processor and the network end a match that is too
 //! large, and the menus say so before. One thing is left that has an end: the number of a player
 //! is a byte in all stored states, orders and cells of the maps ([`MOST`]).
 
 pub mod color;
+pub mod fingers;
 pub mod glance;
 mod handicap;
 pub mod marks;

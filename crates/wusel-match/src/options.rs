@@ -335,6 +335,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
         statistics: value_in(values, "statistics_of_others") as u8,
         given_up: value_in(values, "giving_up") as u8,
     };
+    options.transport_order = value_in(values, "transport_order") as u8;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -357,6 +358,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("allied_ferries", o.agreed.allied_ferries.into()),
         ("statistics_of_others", o.agreed.statistics.into()),
         ("giving_up", o.agreed.given_up.into()),
+        ("transport_order", o.transport_order.into()),
     ])
 }
 
@@ -365,6 +367,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
     let v = |key: &str| value_in(values, key);
     Tweaks {
         transport_plus: v("transport_plus") != 0,
+        transport_order: v("transport_order") as u8,
         settler_limit: v("settler_limit") as u8,
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
@@ -377,6 +380,8 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         stone_mine: v("stone_mine") != 0,
         blow_counts: v("blow_counts") != 0,
         trade_both_ways: v("trade_both_ways") != 0,
+        small_repairs: v("small_repairs") != 0,
+        sites_first: v("sites_first") != 0,
         // (matches from before format 9 only)
         beaten_command: false,
         agreed: Agreed {
@@ -404,6 +409,11 @@ fn peace_of(values: &[(String, i32)]) -> u16 {
     PEACE.get(value_in(values, "peace_time").max(0) as usize).copied().unwrap_or(0)
 }
 
+/// The value of the option `peace_time` for so many minutes.
+pub fn peace_time(minutes: u16) -> i32 {
+    choice_of(&PEACE, minutes)
+}
+
 fn choice_of(list: &[u16], minutes: u16) -> i32 {
     list.iter().position(|m| *m == minutes).unwrap_or(0) as i32
 }
@@ -412,6 +422,7 @@ fn choice_of(list: &[u16], minutes: u16) -> i32 {
 pub fn of_s4(t: &Tweaks) -> Values {
     values([
         ("transport_plus", t.transport_plus.into()),
+        ("transport_order", t.transport_order.into()),
         ("settler_limit", t.settler_limit.into()),
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
@@ -422,6 +433,8 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("stone_mine", t.stone_mine.into()),
         ("blow_counts", t.blow_counts.into()),
         ("trade_both_ways", t.trade_both_ways.into()),
+        ("small_repairs", t.small_repairs.into()),
+        ("sites_first", t.sites_first.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),
@@ -462,9 +475,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = [
-            "shared_tribes", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats", "handicap",
-        ];
+        let elsewhere = ["shared_tribes", "match_speed", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats", "handicap"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace"].contains(&key);

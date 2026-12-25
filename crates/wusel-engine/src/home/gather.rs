@@ -7,13 +7,13 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
-use crate::{dates, releases, replay, savegame, settings, spmenu, updater, whatsnew};
+use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
 use wusel_match::setup::Tribe;
-use wusel_match::{GameId, files};
+use wusel_match::{GameId, copies, files};
 use wusel_menu::world::*;
 use wusel_options::{Game, Unit};
 
@@ -69,8 +69,7 @@ pub fn can() -> Can {
         quit: true,
         editor: files::installed().iter().any(|g| *g != GameId::S1),
         library: true,
-        // (a list of maps and campaigns by players does not come with the game yet)
-        community: false,
+        community: true,
         minds: true,
         generator: [GameId::S1, GameId::S2, GameId::S4].iter().any(|g| files::folder(*g).is_some()),
         lan: caps.address,
@@ -80,6 +79,8 @@ pub fn can() -> Can {
         ranked: caps.ranked,
         watch: caps.spectate,
         folders: true,
+        files: true,
+        downloads: true,
         phone,
         people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
     }
@@ -91,14 +92,24 @@ pub fn power() -> Power {
 }
 
 pub fn games() -> Vec<GameFiles> {
-    // Widelands can be a download of ours
-    files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));
+    // Widelands can be a download of ours, and others have been handed over
+    files::add_folders(widelands::games(&library_folders()));
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
-        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem }
+        let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
+        let manual = folder.as_deref().is_some_and(crate::outside::has_manual);
+        let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, intro, manual }
     };
     TAGS.map(of).into()
+}
+
+/// The original games whose menus are made, whether they are here or not.
+pub fn originals() -> Vec<GameId> {
+    let mut all = wusel_skin_original::GAMES.to_vec();
+    all.sort_by_key(|g| tag(*g));
+    all
 }
 
 /// Where downloaded maps and data of free games are.
@@ -107,18 +118,6 @@ pub fn library_folders() -> wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
     }
-}
-
-/// The shops' files next to the game tell where it comes from.
-fn edition(folder: &Path) -> String {
-    let here = |names: &[&str]| names.iter().any(|n| folder.join(n).exists());
-    let gog = std::fs::read_dir(folder).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("goggame-"));
-    match () {
-        _ if gog => "GOG",
-        _ if here(&["uplay_install.manifest", "uplay_install.state", "Exe/S4_MainR.pdb", "S4_MainR.pdb"]) => "History Edition",
-        _ => "",
-    }
-    .into()
 }
 
 // ---- options and presets ----
@@ -150,6 +149,16 @@ fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
     if all.iter().any(Option::is_some) { all } else { Vec::new() }
 }
 
+/// Which source has the pictures an option needs, if they are not here.
+fn lacks(o: &options::Opt) -> Option<String> {
+    let source = match o.key {
+        "hd_graphics" | "hd_ground" if crate::hd::folder().is_none() && files::folder(GameId::S4).is_some() => super::sources::HD,
+        "graphics_packs" if !super::sources::has_packs() => super::sources::PACK,
+        _ => return None,
+    };
+    Some(source.into())
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -174,9 +183,10 @@ pub fn options() -> Vec<Opt> {
         lobby: o.scope == Scope::Rule,
         restart: false,
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+        lacks: lacks(o),
         peoples: peoples(o),
     };
-    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect();
+    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
     // over a match: whose signals are to be seen
     if let Some(n) = all.iter().position(|o| o.key == "signals") {
         let of = |(i, name): (usize, String)| {
@@ -341,18 +351,20 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
     let auto = |name: &str| name.starts_with("autosave");
     let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
-    for s in spmenu::list_saves() {
+    for s in savegame::list_s4() {
         let (auto, head) = (auto(&s.name), savegame::head_of_s4(&s.path).unwrap_or_default());
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let (games, seconds) = (vec![GameId::S4], head.seconds.into());
-        all.push((s.modified, Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, ..Save::default() }));
+        let (games, seconds, cheated) = (vec![GameId::S4], head.seconds.into(), head.cheated);
+        let save = Save { id: id(&s.path), name: s.name, games, map: head.map, when: s.date, seconds, auto, picture, cheated, ..Save::default() };
+        all.push((s.modified, save));
     }
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);
         let auto = auto(&name);
         let games = head.games();
         let picture = head.mission.map(|(campaign, mission)| Picture::Mission(campaign, mission));
-        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds: head.seconds.into(), auto, picture, ..Save::default() };
+        let (seconds, cheated) = (head.seconds.into(), head.cheated);
+        let save = Save { id: id(&path), name, games, map: head.map, when: date, seconds, auto, picture, cheated, ..Save::default() };
         all.push((when(&path), save));
     }
     for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {
@@ -397,6 +409,7 @@ pub fn replays() -> Vec<Replay> {
             crate::secret::Still::Here => Still::Here,
             crate::secret::Still::Left(_) => Still::Left,
         },
+        cheated: e.cheated,
         id: e.path.to_string_lossy().into_owned(),
         picture: None,
     };
@@ -466,7 +479,9 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         watchable: r.watchable,
         running: false,
         replay: r.replay,
+        cheats: r.cheats,
         needs: r.other().map(|o| releases::needs(&o.release.version, false)),
+        people: r.people.iter().map(|(name, since)| (name.clone(), dates::month(*since))).collect(),
     };
     to.rooms = b.rooms.iter().map(room).collect();
     to.state = match &b.error {
@@ -478,6 +493,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
     let friend = |f: &online::friends::Friend| Friend {
         id: f.name.clone(),
         name: f.name.clone(),
+        since: dates::month(f.since),
         state: match (&f.room, &f.other_game) {
             (Some(r), _) => Presence::In(Room {
                 id: r.id.clone(),
@@ -498,6 +514,7 @@ pub fn rooms(b: &Browser, to: &mut Online) {
         },
     };
     let request = |r: &(i64, String)| (r.0.to_string(), r.1.clone());
+    to.since = f.since.iter().map(|(name, t)| (name.clone(), dates::month(*t))).filter(|s| !s.1.is_empty()).collect();
     to.friends = f.friends.iter().map(friend).collect();
     to.incoming = f.incoming.iter().map(request).collect();
     to.outgoing = f.outgoing.iter().map(request).collect();

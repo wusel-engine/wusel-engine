@@ -6,6 +6,7 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
+use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::home::window::numbers;
 use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
@@ -75,6 +76,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<s3::Table> {
+    crate::home::sources::use_packs();
     let state = m.s3().context("no match of Settlers III")?;
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
@@ -304,6 +306,18 @@ impl Table for Screen {
         self.table.touched(seat)
     }
 
+    fn is_covered(&self, m: &Match, seat: usize, x: f32, y: f32) -> bool {
+        m.s3().is_some_and(|s| self.table.is_covered(s, seat, x, y))
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
+    }
+
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
         self.table.mark(seat, marks);
     }
@@ -482,8 +496,9 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
+        self.table.mode(s3::Mode { paused, speed, network, chat, told });
         (self.paused, self.watches) = (paused, watches);
         self.tell_world();
     }
@@ -502,6 +517,10 @@ impl Table for Screen {
 
     fn sign(&mut self, text: Option<(String, bool)>) {
         self.table.sign(text);
+    }
+
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
     }
 
     fn blind(&mut self, on: bool) {
