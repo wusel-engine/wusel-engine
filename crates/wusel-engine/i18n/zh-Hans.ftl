@@ -1003,6 +1003,8 @@ ui-give-up = 认输
 peace-left = 和平：{ $time }
 peace-ends = 和平还剩一分钟！
 peace-over = 和平结束了！
+# while a match goes some minutes ahead: how many are left
+minutes-ahead = +{ $n } 分钟
 gave-up = { $name } 认输了。
 gave-up-yourself = 你已认输，可以继续观看。
 ui-chains = 生产链

@@ -1005,6 +1005,8 @@ ui-give-up = Сдаться
 peace-left = Мир: { $time }
 peace-ends = Мир продлится ещё одну минуту!
 peace-over = Мир окончен!
+# while a match goes some minutes ahead: how many are left
+minutes-ahead = +{ $n } мин
 gave-up = { $name } сдаётся.
 gave-up-yourself = Ты сдался. Можно смотреть дальше.
 ui-chains = Производственные цепочки

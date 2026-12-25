@@ -1003,6 +1003,8 @@ ui-give-up = Aufgeben
 peace-left = Frieden: { $time }
 peace-ends = Noch eine Minute Frieden!
 peace-over = Der Frieden ist vorbei!
+# while a match goes some minutes ahead: how many are left
+minutes-ahead = +{ $n } Min.
 gave-up = { $name } hat aufgegeben.
 gave-up-yourself = Du hast aufgegeben. Du kannst weiter zuschauen.
 ui-chains = Warenketten

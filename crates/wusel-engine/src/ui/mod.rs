@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod ahead;
 mod dark;
 mod edges;
 pub mod glance;
@@ -129,6 +130,8 @@ pub(super) enum Local {
     Ware(u8),
     /// What is free stands beside every number, or no more.
     Free,
+    /// Of the chosen specialists only those of this line (`units.rs`).
+    Take(u8),
     /// The player has had enough of the match.
     GiveUp,
 }
@@ -1082,6 +1085,7 @@ impl Ui {
                 Some(Local::Targets) => self.wares.target = !self.wares.target,
                 Some(Local::Ware(good)) => self.open_ware(good),
                 Some(Local::Free) => self.turn_free(),
+                Some(Local::Take(line)) => self.take_line(line),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
