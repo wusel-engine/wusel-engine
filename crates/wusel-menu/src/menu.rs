@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 34] = [
+pub const KINDS: [&str; 35] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "news", "welcome", "loading", "result", "minds", "mind",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -327,7 +327,7 @@ impl Menu {
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
             // whoever comes back begins with the few again, not with what was looked for
-            "options" | "advanced" => self.at.options.text.clear(),
+            "options" | "advanced" | "topic" => self.at.options.text.clear(),
             _ => {}
         }
     }
@@ -423,6 +423,7 @@ impl Menu {
             "replays" => self.replays(),
             "options" => self.options(),
             "advanced" => self.advanced(),
+            "topic" => self.topic(),
             "first-day" => self.first_day(),
             "preset" => self.preset_page(),
             "presets" => self.presets(),
@@ -699,7 +700,7 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" | "advanced" => self.on_options(ui, e, name),
+            "options" | "advanced" | "topic" => self.on_options(ui, e, name),
             "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),

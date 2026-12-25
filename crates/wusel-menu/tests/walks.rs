@@ -738,7 +738,7 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "more"], "no bar at all");
-    let few = ["opt:hints", "preset", "head:picture", "opt:hd", "opt:zoom", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls"];
+    let few = ["opt:hints", "preset", "head:picture", "opt:hd", "opt:zoom", "topic:places", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls"];
     assert_eq!(entries(&d), few);
     // a search goes through everything
     d.say("search", What::Text("shadows".into()));
@@ -776,6 +776,114 @@ fn a_few_options_and_all_of_them() {
     d.say("search", What::Text("voices".into()));
     d.show("options");
     assert_eq!(entries(&d), few);
+}
+
+/// What belongs together has a page of its own behind one line: the building places on the first page,
+/// all other steering beside the keys.
+#[test]
+fn a_page_about_one_thing() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert!(d.reads("Essentials"));
+    d.click("topic:places");
+    assert_eq!((d.menu.page(), d.reads("Building places")), ("topic", true));
+    // (those of one game under its number)
+    assert_eq!(entries(&d), ["opt:hints", "opt:repeat", "head:II", "opt:swamp"]);
+    d.click("opt:repeat");
+    assert_eq!(d.menu.world.presets[d.menu.world.preset].values["repeat"], 0);
+    d.say("search", What::Text("shadows".into()));
+    assert_eq!(entries(&d), ["head:optcat-picture", "opt:shadows"]);
+    d.show("options");
+    d.click("controls");
+    d.click("topic:steering");
+    assert_eq!((d.menu.page(), entries(&d)), ("topic", ["opt:zoom", "opt:repeat", "opt:speed"].map(String::from).to_vec()));
+    // over a match only what its game has, and no line where that is nothing
+    d.menu.world.over = Some(GameId::S4);
+    d.menu.world.topics[0].1 = vec!["swamp".into()];
+    d.show("options");
+    assert!(!entries(&d).contains(&"topic:places".to_string()));
+}
+
+/// Nothing is gone because it does not stand on the first page: every option of the program is in one
+/// part of "Everything", and the search of the first page finds it by its name.
+#[test]
+fn every_option_can_be_reached() {
+    use wusel_options::{Game, OPTIONS, SHORT, TOPICS};
+    let game = |g: &Game| match g {
+        Game::S1 => GameId::S1,
+        Game::S2 => GameId::S2,
+        Game::S3 => GameId::S3,
+        Game::S4 => GameId::S4,
+        Game::Widelands => GameId::Wl,
+    };
+    let one = |o: &wusel_options::Opt| Opt {
+        key: o.key.into(),
+        category: o.cat.key().into(),
+        games: o.games.iter().map(game).collect(),
+        kind: OptKind::Switch,
+        presets: o.in_presets().then_some([0, 0, 0]),
+        value: 0,
+        rule: false,
+        lobby: false,
+        restart: false,
+        off: None,
+        peoples: Vec::new(),
+    };
+    let named = |all: &[(&str, &[&str])]| all.iter().map(|(n, keys)| (n.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect();
+    let mut w = sample::full();
+    (w.preset, w.options, w.short, w.topics) = (0, OPTIONS.iter().map(one).collect(), named(SHORT), named(TOPICS));
+    let mut d = desk(w);
+    d.show("options");
+    let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
+    assert!(lines <= 12, "{lines} lines on the first page: {:?}", entries(&d));
+    let keys = |d: &Desk| entries(d).iter().filter_map(|n| n.strip_prefix("opt:").map(String::from)).collect::<Vec<_>>();
+    d.click("advanced");
+    d.say("game", What::Choose(0));
+    let Some(Body::Pick(tabs)) = d.menu.shown().part("tabs").cloned() else { panic!("no tabs") };
+    let mut there: Vec<String> = Vec::new();
+    for n in 0..tabs.names.len() {
+        d.say("category", What::Choose(n));
+        there.extend(keys(&d));
+    }
+    let mut all: Vec<&str> = OPTIONS.iter().map(|o| o.key).collect();
+    there.sort();
+    all.sort();
+    assert_eq!(there, all, "each once");
+    for language in ["en", "de"] {
+        let path = format!("{}/../wusel-engine/i18n/{language}.ftl", env!("CARGO_MANIFEST_DIR"));
+        let ftl = std::fs::read_to_string(&path).unwrap();
+        let line = |l: &str| l.split_once(" = ").map(|(k, v)| (k.to_string(), v.trim().to_string()));
+        let texts: std::collections::HashMap<String, String> = ftl.lines().filter_map(line).collect();
+        let name = |o: &wusel_options::Opt| texts[&o.name_key()].clone();
+        let names: Vec<String> = OPTIONS.iter().map(name).collect();
+        let others = sample::say(language);
+        d.menu.speak(&mut d.ui, std::rc::Rc::new(move |key, with| texts.get(key).cloned().or_else(|| others(key, with))));
+        d.show("options");
+        let lost = |(o, name): (&wusel_options::Opt, &String)| {
+            d.say("search", What::Text(name.clone()));
+            (!keys(&d).iter().any(|k| k == o.key)).then(|| format!("{} by {name:?}", o.key))
+        };
+        let lost: Vec<String> = OPTIONS.iter().zip(&names).filter_map(lost).collect();
+        assert!(lost.is_empty(), "{language}: the search does not find {lost:?}");
+    }
+}
+
+/// The start page keeps a place free for somebody else at this screen only if the option says so; who
+/// is there has one in any case, and a button lets anybody in.
+#[test]
+fn a_free_place_if_somebody_wants_it() {
+    let mut w = sample::full();
+    let like = w.options.iter().find(|o| o.key == "hd").cloned().unwrap();
+    w.options.push(Opt { key: "split_screen".into(), presets: Some([0, 0, 1]), ..like });
+    w.preset = 0;
+    let people = w.people.len();
+    let mut d = desk(w);
+    let places = |d: &Desk| if let Some(Body::Party(p)) = d.menu.shown().part("people") { p.places } else { panic!("nobody") };
+    d.show("start");
+    assert_eq!(places(&d), people.max(1));
+    d.menu.world.preset = 2;
+    d.show("start");
+    assert_eq!(places(&d), d.menu.world.can.people);
 }
 
 /// Only the options of the game somebody is in; those of the others if they are asked for.

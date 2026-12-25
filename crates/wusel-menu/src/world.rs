@@ -69,8 +69,10 @@ pub struct World {
 
     pub options: Vec<Opt>,
     /// The few that most people look for, by the parts of the page `options`: the text
-    /// `page-options-<part>` (none for an empty one), and keys.
+    /// `page-options-<part>` (none for an empty one), and keys, or `topic:<name>`.
     pub short: Vec<(String, Vec<String>)>,
+    /// Options that belong together, each with a page of their own: a name (`page-topic-<name>`), and keys.
+    pub topics: Vec<(String, Vec<String>)>,
     /// The pages lie over a match of this game: only its options are shown.
     pub over: Option<GameId>,
     /// The three built in come first. There may be thousands.

@@ -156,11 +156,12 @@ preset still match its description?
    them for every picture; whatever keeps a value looks at it again when
    `options::version()` is another number. The tables of the other games get
    `Table::refresh` then and must lose nothing of what is open.
-6. The page with the options begins with picture, sound, controls and language
-   (`SHORT` in the same table, about a dozen). A new one belongs there only if
-   somebody who has never opened the settings before would look for it;
-   everything else is found by the search and behind "Advanced", which shows the
-   options of one game at a time.
+6. The first page of the options has language, picture, sound and controls
+   (`SHORT` in the same table, less than ten). A new one belongs there only if
+   somebody looks for it in the first ten minutes of playing; what belongs
+   together stands behind one line (`TOPICS`). Everything else is found by the
+   search and behind "Everything", which shows the options of one game at a time.
+   No option is ever taken away; a test counts that all can be reached.
 
 The key and the words of its choices are for ever: people keep and share
 presets. A key that has to change moves into `Opt::old`, a former word into

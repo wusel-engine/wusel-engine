@@ -53,7 +53,7 @@ pub mod text;
 pub use preset::{BUILTIN, DEFAULT, Difference, Preset, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
-pub use table::{OPTIONS, SHORT};
+pub use table::{OPTIONS, SHORT, TOPICS};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 

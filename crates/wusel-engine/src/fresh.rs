@@ -99,8 +99,7 @@ impl Homes {
 
     /// A folder of its own for what is put aside now.
     fn new_folder(&self, when: i64) -> PathBuf {
-        let day = crate::replay::date(when);
-        let day = day.split(' ').next().unwrap_or_default();
+        let day = crate::dates::day_at(when);
         let name = |n: u32| self.own.join(if n < 2 { format!("{FOLDER}{day}") } else { format!("{FOLDER}{day}-{n}") });
         (1..).map(name).find(|p| !p.exists()).unwrap_or_else(|| name(1))
     }

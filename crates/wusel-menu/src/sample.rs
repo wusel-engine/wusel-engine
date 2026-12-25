@@ -240,8 +240,14 @@ fn options() -> Vec<Opt> {
 }
 
 fn short() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
+    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom", "topic:places"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
     all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
+}
+
+/// The pages about one thing.
+fn topics() -> Vec<(String, Vec<String>)> {
+    let all: [(&str, &[&str]); 2] = [("places", &["hints", "repeat", "swamp"]), ("steering", &["zoom", "repeat", "speed"])];
+    all.into_iter().map(|(name, keys)| (name.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
 }
 
 fn news() -> Vec<News> {
@@ -517,6 +523,7 @@ pub fn full() -> World {
         replays: (0..45).map(replay).collect(),
         options: options(),
         short: short(),
+        topics: topics(),
         presets,
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
@@ -637,6 +644,7 @@ pub fn empty() -> World {
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         short: short(),
+        topics: topics(),
         presets: built_in(),
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],

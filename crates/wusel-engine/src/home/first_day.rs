@@ -4,7 +4,7 @@
 //! puts it aside or brings it back.
 
 use super::{Act, Home, gather};
-use crate::{fresh, options, replay};
+use crate::{dates, fresh, options};
 use wusel_library::Kind;
 use wusel_menu::world::{Aside, FirstDay, World};
 
@@ -26,7 +26,7 @@ fn first_day(w: &World) -> FirstDay {
         _ => 0,
     };
     let parts = fresh::PARTS.iter().map(|p| (p.to_string(), count(p))).filter(|(p, n)| p == "settings" || *n > 0).collect();
-    let day = |when: i64| replay::date(when).split(' ').next().unwrap_or_default().to_string();
+    let day = |when: i64| dates::day(dates::day_at(when));
     let before = fresh::earlier().into_iter().map(|e| Aside { id: e.folder, when: day(e.when), parts: e.parts.into_iter().filter(|p| fresh::PARTS.contains(&p.as_str())).collect() });
     FirstDay { parts, before: before.collect() }
 }
