@@ -70,8 +70,8 @@ map-do-map = 移动地图
 map-do-zoom = 缩放
 map-finger-looks = 轻触任何东西即可查看和修改。单指移动地图。
 map-finger-works = 单指操作，双指移动地图。
-map-select-how = 点击任何东西即可查看和修改。拖出方框可复制一部分。
-map-select-finger = 轻触即可查看和修改。按住并拖出方框可复制一部分。
+map-select-how = 点击任何东西进行修改，或拖出方框。
+map-select-finger = 轻触即可修改。按住并拖动可画出方框。
 
 # What undo takes back
 

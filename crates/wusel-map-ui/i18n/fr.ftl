@@ -70,8 +70,8 @@ map-do-map = Bouger la carte
 map-do-zoom = Plus près, plus loin
 map-finger-looks = Touche quelque chose pour le voir et le changer. Un doigt déplace la carte.
 map-finger-works = Un doigt travaille, deux déplacent la carte.
-map-select-how = Clique sur quelque chose pour le voir et le changer. Trace un cadre pour copier une partie.
-map-select-finger = Touche quelque chose pour le voir et le changer. Maintiens et trace un cadre pour copier une partie.
+map-select-how = Clique sur quelque chose ou trace un cadre.
+map-select-finger = Touche quelque chose. Maintiens et trace un cadre.
 
 # What undo takes back
 

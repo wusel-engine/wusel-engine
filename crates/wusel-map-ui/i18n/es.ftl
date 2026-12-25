@@ -70,8 +70,8 @@ map-do-map = Mover el mapa
 map-do-zoom = Acercar, alejar
 map-finger-looks = Toca algo para verlo y cambiarlo. Un dedo mueve el mapa.
 map-finger-works = Un dedo trabaja, dos mueven el mapa.
-map-select-how = Pulsa algo para verlo y cambiarlo. Dibuja un marco para copiar una parte.
-map-select-finger = Toca algo para verlo y cambiarlo. Mantén y dibuja un marco para copiar una parte.
+map-select-how = Pulsa algo o dibuja un marco alrededor.
+map-select-finger = Toca algo. Mantén y arrastra para un marco.
 
 # What undo takes back
 

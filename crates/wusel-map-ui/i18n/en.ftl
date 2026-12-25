@@ -70,8 +70,8 @@ map-do-map = Move the map
 map-do-zoom = Closer, farther
 map-finger-looks = Touch something to see and change it. One finger moves the map.
 map-finger-works = One finger works, two move the map.
-map-select-how = Press something to see and change it. Draw a box to copy a part.
-map-select-finger = Touch something to see and change it. Hold and draw a box to copy a part.
+map-select-how = Press something to change it, or draw a box around a part.
+map-select-finger = Touch something to change it. Hold and draw for a box.
 
 # What undo takes back
 

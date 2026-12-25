@@ -70,8 +70,8 @@ map-do-map = Karte bewegen
 map-do-zoom = Näher, weiter
 map-finger-looks = Tippe etwas an, um es zu sehen und zu ändern. Ein Finger bewegt die Karte.
 map-finger-works = Ein Finger arbeitet, zwei bewegen die Karte.
-map-select-how = Klicke etwas an, um es zu sehen und zu ändern. Zieh einen Rahmen, um einen Teil zu kopieren.
-map-select-finger = Tippe etwas an, um es zu sehen und zu ändern. Halte und zieh einen Rahmen, um einen Teil zu kopieren.
+map-select-how = Klicke etwas an oder zieh einen Rahmen um einen Teil.
+map-select-finger = Tippe etwas an. Halte und zieh für einen Rahmen.
 
 # What undo takes back
 
