@@ -27,6 +27,13 @@ use wusel_players::glance::{self as places, Area, Room, Sizes};
 const GOODS: usize = 27;
 /// In the settings.
 const GAME: &str = "s4";
+
+/// Under which name the numbers are kept: the block has its own, and begins with those that belong
+/// there whatever somebody had in the corner before.
+fn kept() -> &'static str {
+    if glance::block() { glance::BLOCK } else { GAME }
+}
+
 /// Font templates: numbers, those in the list and what is free.
 const NUMBER: u8 = 11;
 const SMALL: u8 = 12;
@@ -101,6 +108,27 @@ impl What {
     fn is_good(self) -> bool {
         matches!(self, Self::Good(_))
     }
+
+    /// Where it belongs in the block, which keeps these apart.
+    fn sort(self) -> Sort {
+        match self {
+            Self::Good(_) => Sort::Goods,
+            Self::Idle(_) | Self::Trade(_) => Sort::People,
+            Self::Sum(n) => match SUMS[n].0 {
+                "beds" | "soldiers" => Sort::People,
+                "offence" | "defence" | "mana" => Sort::Strength,
+                _ => Sort::Goods,
+            },
+        }
+    }
+}
+
+/// The kinds of numbers in the block, in their order there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Sort {
+    Goods,
+    People,
+    Strength,
 }
 
 /// Which of [`PEOPLE`] somebody belongs to who has nothing to do.
@@ -167,17 +195,25 @@ pub(super) fn active() -> bool {
     glance::on() || glance::block()
 }
 
-/// Between the numbers and the groups of the block, and how high a group is.
+/// Between two parts of the block, how high a group is, and the row for the button if no other has
+/// room for it.
 const LINE: i32 = 9;
 const GROUP: i32 = 26;
+const BUTTON: i32 = 20;
+/// What tells how strong one is has its picture beside the number: so large, and so high a row.
+const LOW: (i32, i32) = (16, 20);
 
-/// Where everything of the block goes.
+/// Where everything of the block goes: goods, people, how strong one is, and the groups, with lines
+/// between them.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Block {
     pic: i32,
     /// The numbers stand below the pictures, as the original has them, not beside.
     under: bool,
     cells: Vec<Area>,
+    /// From this one on they are small, with the picture beside.
+    low: usize,
+    lines: Vec<Area>,
     /// What opens the list, after the last number.
     more: Area,
     groups: Vec<Area>,
@@ -186,42 +222,104 @@ struct Block {
 impl Block {
     /// Where the last of it ends.
     fn end(&self) -> i32 {
-        let last = self.groups.last().unwrap_or(&self.more);
-        last[1] + last[3]
+        self.cells.iter().chain([&self.more]).chain(&self.groups).map(|a| a[1] + a[3]).max().unwrap_or(0)
     }
 }
 
-/// `widest`: the widest number. As large as it can be so that all of it fits; if nothing does, then
-/// as many numbers as there is room for, and then as many groups.
-fn block([x, y, w, h]: Area, numbers: usize, widest: i32, groups: usize) -> Option<Block> {
+/// `numbers`: goods, people, how strong one is. `widest`: the widest number of the first two. As
+/// large as it can be so that all of it fits; if nothing does, then without the last groups, and
+/// then without the last numbers.
+fn block(area: Area, numbers: [usize; 3], widest: i32, groups: usize) -> Option<Block> {
+    let [x, y, w, h] = area;
+    let [goods, people, strength] = numbers;
     let letters = TextRenderer::line_height(NUMBER) as i32;
     // picture, below it, how wide, how high, how many groups in a row
     let under = |pic: i32, row: i32| (pic, true, (pic + 6).max(widest + 4), pic + letters + 3, row);
     let beside = |pic: i32, row: i32| (pic, false, pic + widest + 8, pic + 3, row);
+    let rows = |n: usize, columns: i32| (n as i32 + columns - 1) / columns;
     let mut last = None;
     for (pic, under, wide, high, row) in [under(30, 1), under(28, 2), beside(22, 2), beside(16, 2)] {
         let columns = (w / wide).max(1);
-        // (one more for the button)
-        let rows = (numbers as i32 + columns) / columns;
-        let bands = (groups as i32 + row - 1) / row;
-        let need = rows * high + if groups > 0 { LINE + bands * GROUP } else { 0 };
-        let spare = if need <= h { ((h - need) / rows).min(6) } else { 0 };
-        let high = high + spare;
-        let cell = |i: i32| [x + i % columns * (w / columns), y + i / columns * high, w / columns, high];
-        let shown = (numbers as i32).min(columns * (h / high) - 1);
-        if shown < 0 {
+        // three small rows beside the people, as high as one of theirs
+        let aside = under && columns >= 5 && (1..=columns as usize - 2).contains(&people) && (1..=3).contains(&strength);
+        let folk = if aside { columns - 2 } else { columns };
+        let free = |n: usize, columns: i32| n > 0 && n as i32 % columns != 0;
+        // (the button takes the first place that is free)
+        let (after_goods, after_people) = (free(goods, columns), free(people, folk));
+        let after_strength = !aside && free(strength, 3);
+        let button = if after_goods || after_people || after_strength { 0 } else { BUTTON };
+        let tall = rows(goods, columns) + rows(people, folk);
+        let parts = [goods > 0, people > 0, strength > 0 && !aside].into_iter().filter(|p| *p).count() as i32;
+        let low = if aside { 0 } else { rows(strength, 3) * LOW.1 };
+        let least = tall * high + low + button + (parts - 1).max(0) * LINE;
+        let need = least + if groups > 0 { LINE + rows(groups, row) * GROUP } else { 0 };
+        if least > h {
             continue;
         }
-        let rows = shown / columns + 1;
-        let first = y + rows * high + LINE;
-        let places = (0..groups as i32).map(|i| [x + i % row * (w / row), first + i / row * GROUP, w / row, GROUP]);
-        let groups = places.filter(|p| p[1] + p[3] <= y + h).collect();
-        last = Some(Block { pic, under, cells: (0..shown).map(cell).collect(), more: cell(shown), groups });
+        let high = high + if need <= h && tall > 0 { ((h - need) / tall).min(4) } else { 0 };
+
+        let mut b = Block { pic, under, low: goods + people, ..Block::default() };
+        let mut at = y;
+        let mut more = None;
+        // (places beside and below each other; the last one is the next that is free)
+        let places = |n: usize, [left, top, w, h]: Area, columns: i32| {
+            let place = move |i: i32| [left + i % columns * w, top + i / columns * h, w, h];
+            ((0..n as i32).map(place).collect::<Vec<_>>(), place(n as i32))
+        };
+        let wide = w / columns;
+        if goods > 0 {
+            let (all, next) = places(goods, [x, at, wide, high], columns);
+            b.cells.extend(all);
+            more = more.or(after_goods.then_some(next));
+            at += rows(goods, columns) * high;
+        }
+        if people > 0 {
+            if at > y {
+                b.lines.push([x, at + LINE / 2, w, 1]);
+                at += LINE;
+            }
+            let (all, next) = places(people, [x, at, wide, high], folk);
+            b.cells.extend(all);
+            more = more.or(after_people.then_some(next));
+            if aside {
+                let left = x + folk * wide + LINE;
+                b.lines.push([left - LINE / 2 - 1, at + 2, 1, high - 4]);
+                b.cells.extend(places(strength, [left, at, x + w - left, high / 3], 1).0);
+            }
+            at += rows(people, folk) * high;
+        }
+        if strength > 0 && !aside {
+            if at > y {
+                b.lines.push([x, at + LINE / 2, w, 1]);
+                at += LINE;
+            }
+            let (all, next) = places(strength, [x, at, w / 3, LOW.1], 3);
+            b.cells.extend(all);
+            more = more.or(after_strength.then_some(next));
+            at += rows(strength, 3) * LOW.1;
+        }
+        b.more = more.unwrap_or([x + w - 2 * BUTTON, at, 2 * BUTTON, BUTTON]);
+        at += button;
+        if groups > 0 {
+            let first = at + LINE;
+            let all = (0..groups as i32).map(|i| [x + i % row * (w / row), first + i / row * GROUP, w / row, GROUP]);
+            b.groups = all.filter(|p| p[1] + p[3] <= y + h).collect();
+            if !b.groups.is_empty() {
+                b.lines.push([x, at + LINE / 2, w, 1]);
+            }
+        }
+        last = Some(b);
         if need <= h {
             break;
         }
     }
-    last
+    let fewer = match numbers {
+        [0, 0, 0] => return last,
+        [g, 0, 0] => [g - 1, 0, 0],
+        [g, p, 0] => [g, p - 1, 0],
+        [g, p, s] => [g, p, s - 1],
+    };
+    last.or_else(|| block(area, fewer, widest, groups))
 }
 
 /// A number that somebody holds: which one, since where, and whether it was pulled.
@@ -269,7 +367,11 @@ impl Glance {
     /// What is counted, in the order of the player.
     fn shown(&self) -> Vec<Count> {
         let of = |what: &What| self.all.iter().find(|c| c.what == *what).copied();
-        self.chosen.iter().flatten().filter_map(of).collect()
+        let mut shown: Vec<Count> = self.chosen.iter().flatten().filter_map(of).collect();
+        if glance::block() {
+            shown.sort_by_key(|c| c.what.sort());
+        }
+        shown
     }
 
     /// The entry at a point: among the numbers, or in the list.
@@ -347,7 +449,7 @@ impl Glance {
     }
 
     fn keep(&self) {
-        glance::choose(GAME, &self.ids());
+        glance::choose(kept(), &self.ids());
     }
 
     /// Something goes down on the numbers or the list; false: it is not for them.
@@ -449,7 +551,7 @@ impl Ui {
         if self.glance.chosen.is_none() || self.glance.version != version {
             self.glance.version = version;
             let ready = if glance::block() { glance::OVERVIEW } else { glance::SETS[0] };
-            self.glance.chosen = Some(glance::chosen_or(GAME, ready).iter().filter_map(|id| What::from_id(id)).collect());
+            self.glance.chosen = Some(glance::chosen_or(kept(), glance::set(GAME, ready)).iter().filter_map(|id| What::from_id(id)).collect());
             self.glance.place = glance::place(GAME);
         }
         self.glance.groups = if glance::block() { self.banded(g) } else { Vec::new() };
@@ -637,10 +739,12 @@ impl Ui {
         let Some(mut area) = self.rest().map(|r| r.map(|v| v as i32)) else { return false };
         let shown = self.glance.shown();
         let groups = self.glance.groups.clone();
-        let widest = shown.iter().map(|c| self.number_width(c)).max().unwrap_or(0).max(self.text.line_width("000", NUMBER).ceil() as i32);
+        let numbers = [Sort::Goods, Sort::People, Sort::Strength].map(|sort| shown.iter().filter(|c| c.what.sort() == sort).count());
+        let large = shown.iter().filter(|c| c.what.sort() != Sort::Strength);
+        let widest = large.map(|c| self.number_width(c)).max().unwrap_or(0).max(self.text.line_width("000", NUMBER).ceil() as i32);
         // (the frame is wider on the right)
         let inner = [area[0] + FRAME, area[1] + FRAME, area[2] - FRAME - RIGHT, area[3] - 2 * FRAME];
-        let Some(all) = block(inner, shown.len(), widest, groups.len()) else { return false };
+        let Some(all) = block(inner, numbers, widest, groups.len()) else { return false };
         // (where the panel goes on to the lower edge it has its ground already)
         if self.ground().is_none() {
             area[3] = all.end() + FRAME - area[1];
@@ -655,24 +759,28 @@ impl Ui {
             if on(&cell, hover) {
                 outline(batch, white, rect(cell), if pull.is_some() { CHOSEN } else { UNDER });
             }
-            if all.under {
+            if i >= all.low {
+                self.draw_count(gpu, cache, sets, batch, rect(cell), LOW.0 as f32, count);
+            } else if all.under {
                 self.draw_count_below(gpu, cache, sets, batch, rect(cell), all.pic as f32, count);
             } else {
                 self.draw_count(gpu, cache, sets, batch, rect(cell), all.pic as f32, count);
             }
         }
+        for &line in &all.lines {
+            let [x, y, w, h] = rect(line);
+            // (dark, and light beside it, like the edges of the panel's stone)
+            let beside = if w > h { [x, y + 1.0, w, h] } else { [x + 1.0, y, w, h] };
+            batch.push_rect(white, [x, y, w, h], [20, 20, 10, 160]);
+            batch.push_rect(white, beside, [220, 215, 180, 110]);
+        }
         // a plate as large as a picture
         let [x, y, w, h] = rect(all.more);
-        let side = all.pic.min(26) as f32;
-        let plate = if all.under { [x + ((w - side) / 2.0).round(), y + 4.0, side, side] } else { [x + 2.0, y + ((h - side) / 2.0).round(), side, side] };
+        let side = (all.pic.min(26) as f32).min(h - 2.0);
+        let plate = if h <= BUTTON as f32 { [x + w - side - 2.0, y + 1.0, side, side] } else if all.under { [x + ((w - side) / 2.0).round(), y + 4.0, side, side] } else { [x + 2.0, y + ((h - side) / 2.0).round(), side, side] };
         self.draw_button(gpu, cache, sets, batch, white, plate, self.glance.open, on(&all.more, hover));
         let [px, py, pw, ph] = plate;
         self.glance.signs.draw(gpu, cache, batch, Sign::More, signs::GOLD, [px + 4.0, py + 4.0, pw - 8.0, ph - 8.0]);
-        if let Some(first) = all.groups.first() {
-            let line = [inner[0], first[1] - LINE / 2 - 1, inner[2], 1].map(|v| v as f32);
-            batch.push_rect(white, line, [20, 20, 10, 160]);
-            batch.push_rect(white, [line[0], line[1] + 1.0, line[2], 1.0], [220, 215, 180, 110]);
-        }
         for (&at, band) in all.groups.iter().zip(&groups) {
             if on(&at, hover) {
                 outline(batch, white, rect(at), UNDER);
@@ -974,21 +1082,53 @@ mod tests {
     #[test]
     fn numbers_and_groups_in_one_block() {
         let over = |a: &Area, b: &Area| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
-        for (high, numbers, groups) in [(465, 11, 9), (465, 27, 9), (465, 0, 0), (300, 11, 4), (153, 11, 0), (153, 11, 3), (100, 11, 9), (30, 27, 2)] {
-            let room = [10, 600, 190, high];
+        let count = |n: [usize; 3]| n.iter().sum::<usize>();
+        let cases = [
+            (465, [5, 3, 3], 9),
+            (465, [17, 7, 3], 9),
+            (465, [0, 0, 0], 0),
+            (300, [5, 3, 3], 4),
+            (300, [0, 3, 2], 4),
+            (300, [4, 0, 3], 4),
+            (300, [0, 0, 3], 0),
+            (153, [5, 3, 3], 0),
+            (153, [5, 3, 3], 3),
+            (100, [5, 3, 3], 9),
+            (100, [17, 7, 3], 9),
+            (30, [17, 7, 3], 2),
+        ];
+        for (high, numbers, groups) in cases {
+            let room = [10, 600, 184, high];
             let b = block(room, numbers, 30, groups).unwrap();
             let all: Vec<Area> = b.cells.iter().chain([&b.more]).chain(&b.groups).copied().collect();
-            assert!(all.iter().all(|a| a[0] >= 10 && a[1] >= 600 && a[0] + a[2] <= 200 && a[1] + a[3] <= 600 + high), "{high}: {b:?}");
-            assert!(all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().all(|b| !over(a, b))), "{high}: {b:?}");
+            let what = format!("{high}, {numbers:?}, {groups}: {b:?}");
+            assert!(all.iter().chain(&b.lines).all(|a| a[0] >= 10 && a[1] >= 600 && a[0] + a[2] <= 194 && a[1] + a[3] <= 600 + high), "{what}");
+            assert!(all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().chain(&b.lines).all(|b| !over(a, b))), "{what}");
             // from the upper end of its room on, and no longer than what is in it
-            assert_eq!(b.cells.first().unwrap_or(&b.more)[1], 600);
-            assert_eq!(b.end(), all.iter().map(|a| a[1] + a[3]).max().unwrap(), "{high}: {b:?}");
+            assert_eq!(b.cells.first().unwrap_or(&b.more)[1], 600, "{what}");
+            assert_eq!(b.end(), all.iter().map(|a| a[1] + a[3]).max().unwrap(), "{what}");
             if high >= 300 {
-                assert_eq!((b.cells.len(), b.groups.len()), (numbers, groups), "{b:?}");
+                assert_eq!((b.cells.len(), b.groups.len()), (count(numbers), groups), "{what}");
             }
         }
-        assert!(block([10, 600, 190, 153], 11, 30, 0).unwrap().under, "as the original on its largest screen");
-        assert_eq!(block([10, 600, 190, 12], 11, 30, 0), None);
+        // goods in a row, below them the people, and beside these how strong one is
+        let b = block([10, 600, 184, 153], [5, 3, 3], 30, 0).unwrap();
+        let top = |i: usize| b.cells[i][1];
+        assert!(b.under && (0..5).all(|i| top(i) == 600) && (5..8).all(|i| top(i) == top(5)), "{b:?}");
+        assert!(top(5) > 600 && top(8) == top(5) && top(8) < top(9) && top(9) < top(10) && b.cells[8][0] > b.cells[7][0], "{b:?}");
+        assert_eq!((b.lines.len(), b.low), (2, 8), "{b:?}");
+        assert_eq!(block([10, 600, 184, 12], [5, 3, 3], 30, 0), None);
+    }
+
+    /// What somebody chooses in the list comes to its own kind.
+    #[test]
+    fn kinds_of_numbers() {
+        let kinds: Vec<Sort> = glance::set(GAME, glance::OVERVIEW).iter().map(|id| What::from_id(id).unwrap().sort()).collect();
+        assert!(kinds.is_sorted(), "{kinds:?}");
+        assert_eq!([Sort::Goods, Sort::People, Sort::Strength].map(|k| kinds.iter().filter(|o| **o == k).count()), [5, 3, 3]);
+        for (id, sort) in [("tools", Sort::Goods), ("sword", Sort::Goods), ("diggers", Sort::People), ("mana", Sort::Strength)] {
+            assert_eq!(What::from_id(id).unwrap().sort(), sort, "{id}");
+        }
     }
 
     #[test]

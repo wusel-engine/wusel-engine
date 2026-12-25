@@ -331,7 +331,8 @@ pub fn set_active(p: Preset) {
     if p.id != active().id {
         for game in PINNED {
             if let Some(all) = p.pinned(game) {
-                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+                let block = (game == "s4").then_some(crate::glance::BLOCK);
+                crate::settings::update(|s| s.counters.extend([game].into_iter().chain(block).map(|kept| (kept.into(), all.into()))));
             }
         }
     }

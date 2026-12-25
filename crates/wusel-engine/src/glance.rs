@@ -48,6 +48,9 @@ pub const SETS: [&str; 4] = ["little", "economy", "war", "everything"];
 /// One more for the block of Settlers IV, which begins with it.
 pub const OVERVIEW: &str = "overview";
 
+/// The block's own numbers in the settings, beside those of `s4`.
+pub const BLOCK: &str = "s4_block";
+
 /// What is in a ready set. `game`: its tag, `s3` or `s4`.
 pub fn set(game: &str, name: &str) -> Vec<String> {
     let ready: &[&str] = match (game, name) {
@@ -103,15 +106,12 @@ fn listed(all: &str) -> Vec<String> {
 
 /// The names of what is counted are those of the game's interface.
 pub fn chosen(game: &str) -> Vec<String> {
-    chosen_or(game, SETS[0])
+    chosen_or(game, set(game, SETS[0]))
 }
 
-/// The same; `ready`: the set for somebody who has never chosen.
-pub fn chosen_or(game: &str, ready: &str) -> Vec<String> {
-    match settings::get().counters.get(game) {
-        Some(all) => listed(all),
-        None => set(game, ready),
-    }
+/// The same; `ready`: for somebody who has never chosen.
+pub fn chosen_or(kept: &str, ready: Vec<String>) -> Vec<String> {
+    settings::get().counters.get(kept).map_or(ready, |all| listed(all))
 }
 
 pub fn choose(game: &str, all: &[String]) {
