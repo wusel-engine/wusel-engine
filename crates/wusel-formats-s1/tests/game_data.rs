@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Reads the real game. `WUSEL_DATA_S1` names the folder of an installation;
-//! without it these tests do nothing. `cargo test --test game_data --
+//! without it these tests do nothing. `cargo test --test all game_data:: --
 //! --nocapture` shows the counts.
 
 use std::collections::{BTreeMap, BTreeSet};

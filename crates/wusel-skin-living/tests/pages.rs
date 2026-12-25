@@ -3,15 +3,7 @@
 //! The real pages in this skin, in every size and language, for one person
 //! and for twelve, checked by what the toolkit knows about them.
 
-#[path = "../../wusel-menu/tests/desk/mod.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../examples/pages/scene.rs"]
-#[allow(dead_code)]
-mod scene;
-#[path = "../examples/pages/watched.rs"]
-mod watched;
-
+use crate::{desk, scene};
 use desk::Desk;
 use scene::{Look, SKIN, kinds, sit};
 use std::collections::HashSet;
@@ -61,10 +53,13 @@ fn everywhere(languages: &[&'static str], looks: &[Look], check: impl Fn(&mut De
 }
 
 /// No text is cut or on top of another, nothing sticks out, everything is
-/// large enough, and every part of the page is there or behind a button.
+/// large enough, every part of the page is there or behind a button, and a stick gets everywhere.
 fn whole(d: &mut Desk, _: &str) -> Vec<String> {
     let mut out: Vec<String> = SKIN.with(|s| s.lost.take());
     out.extend(d.ui.problems());
+    if ["en", "zh-Hans"].contains(&d.ui.language.as_str()) {
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
+    }
     d.push(1, B::Down);
     d.wait(0.5);
     out.extend(d.ui.problems());
@@ -142,13 +137,6 @@ fn nor_with_four_people() {
 #[test]
 fn nor_with_twelve_people() {
     with_people(12);
-}
-
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["en", "zh-Hans"], &[Look::default()], |d, _| {
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
-    });
 }
 
 /// Button pictures come and go with the device; nothing moves.
