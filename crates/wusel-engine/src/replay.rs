@@ -1200,7 +1200,8 @@ impl Viewer {
         // (nobody finds one of a hundred this way: then there is the button for the next view)
         let few = self.players() <= MOST_FACES;
         let players = (1..=self.players()).filter(|p| self.views.contains(p) || few && self.game().plays(*p));
-        let last = [may.then_some(PlayOn), self.is_shared().then_some(People)];
+        let plays_on = may && self.room.as_ref().is_none_or(Room::plays_on);
+        let last = [plays_on.then_some(PlayOn), self.is_shared().then_some(People)];
         let whose = std::iter::once(0).chain(players).map(Look);
         steer.iter().copied().chain(view).chain(whose).chain(last.into_iter().flatten()).collect()
     }
