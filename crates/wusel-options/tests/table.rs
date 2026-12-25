@@ -146,6 +146,7 @@ fn shared_or_personal() {
         "keys",
         "wasd_scroll",
         "game_speed",
+        "after_match",
         "split_screen",
         "frame_log",
         "debug_view",

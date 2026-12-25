@@ -17,6 +17,7 @@ use wusel_game::world::World;
 use wusel_match::mixed::{Somebody, What};
 use wusel_players::Numbers;
 
+use crate::disguise;
 use crate::worn::Worn;
 
 pub const W: u32 = 281;
@@ -103,6 +104,8 @@ struct Mark {
 pub struct Shown<'a> {
     pub game: &'a Game,
     pub me: u8,
+    /// Whose eyes it is seen with; `None`: the whole map is shown, to nobody who plays.
+    pub viewer: Option<u8>,
     pub fog: Option<&'a Fog>,
     /// Filter groups: 1 buildings, 2 military, 4 civilians, 8 all of the countries.
     pub mask: u8,
@@ -139,7 +142,7 @@ impl Shown<'_> {
 
     /// What there is on a cell besides the land, only where currently visible: its colour,
     /// and whether it is somebody or a house (not a border).
-    fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
+    pub(crate) fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
         if self.fog_at(p) >= 3 {
             return None;
         }
@@ -149,7 +152,7 @@ impl Shown<'_> {
         let thing = thing.and_then(|id| g.entities.get(id)).filter(|e| e.alive && e.owner > 0);
         let thing = thing.and_then(|e| {
             let what = match &e.kind {
-                Kind::Settler(st) if wusel_game::military::warrior_type(st.stype) != 0 => What::Soldier,
+                Kind::Settler(st) if wusel_game::military::warrior_type(st.stype) != 0 && !disguise::hides(g, e, self.viewer) => What::Soldier,
                 Kind::Settler(_) => What::Civilian,
                 Kind::Vehicle(_) => What::Soldier,
                 Kind::Building(_) => What::Building,
@@ -187,7 +190,7 @@ pub struct Minimap {
     parts: u32,
     due: Instant,
     /// What the whole of it was drawn for: another player, filter or map begins anew.
-    drawn: Option<(u8, u8, bool, (i32, i32))>,
+    drawn: Option<(u8, Option<u8>, u8, bool, (i32, i32))>,
     numbers: Option<Numbers>,
 }
 
@@ -240,7 +243,7 @@ impl Minimap {
     /// picture (W × H RGBA), if there is one.
     pub fn update(&mut self, shown: &Shown, now: Instant, others: impl Fn() -> Vec<Somebody>) -> Option<Cow<'_, [u8]>> {
         let world = &shown.game.world;
-        let drawn = Some((shown.me, shown.mask, shown.fog.is_some(), (world.w, world.h)));
+        let drawn = Some((shown.me, shown.viewer, shown.mask, shown.fog.is_some(), (world.w, world.h)));
         // (somebody who looks away for a while has one round to catch up with, not all)
         let parts = if drawn != self.drawn {
             self.drawn = drawn;
