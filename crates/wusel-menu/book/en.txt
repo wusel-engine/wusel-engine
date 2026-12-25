@@ -350,7 +350,7 @@ A road with much to carry becomes a main road and gets a donkey as a second carr
 # s2.build
 Where one can build
 The signs on the map say what has room at a place: a flag, a hut, a house, a castle or a mine. Trees, rocks, slopes and neighbours make them smaller, and they change as soon as something nearby does.
-* Large houses and most of the medium ones are levelled first by a planner, who needs a shovel.
+* Where the ground is uneven, a planner levels it first for medium and large houses, and needs a shovel.
 * Then a builder comes with a hammer. Each site has one, and he works as long as there are boards and stone.
 * A farm needs free ground around it for its fields.
 * Harbours have places of their own on the coast. There are no others.
