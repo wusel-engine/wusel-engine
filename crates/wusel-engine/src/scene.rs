@@ -18,6 +18,7 @@ use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
+use wusel_input::speed::{self, Pace, RANGE};
 use wusel_match::{GameId, Match};
 use wusel_players::sites::{self, Palette};
 
@@ -777,9 +778,6 @@ fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, lo
     })
 }
 
-/// Fastest single-player game speed (`Scene::speed`).
-pub const MAX_SPEED: u8 = 4;
-
 pub struct Scene {
     pub land: LandscapeMesh,
     pub land_pipe: LandscapePipeline,
@@ -831,8 +829,11 @@ pub struct Scene {
     white: Option<SpriteRef>,
     /// Chat and pause.
     pub net: crate::netui::NetUi,
-    /// Touch screen in use: the zoom/mode buttons in the top-right corner.
+    /// Touch screen in use: there are buttons for fingers.
     pub touch_ui: bool,
+    fingers: crate::fingers::Fingers,
+    /// So many pixels of the window is one of the game wide (set by the window code).
+    pub stretched: f32,
     /// Touch mode: one finger selects and commands units instead of
     /// panning the map (toggled by the mode button).
     pub select_mode: bool,
@@ -849,8 +850,9 @@ pub struct Scene {
     pub hold: bool,
     /// Left for another game: nothing runs any more.
     pub frozen: bool,
-    /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
-    pub speed: u8,
+    /// Single player: times the normal speed (the `game_speed` option).
+    pub speed: f32,
+    pub pace: Pace,
     /// The moment the match runs to as fast as it can.
     pub ahead: Option<Ahead>,
     /// Which button hints to draw (set by the window code each frame).
@@ -1015,38 +1017,6 @@ static NEXT_SCENE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 impl Scene {
     /// A text field has the keyboard (save name, chat line): the touch
     /// version shows the on-screen keyboard.
-    /// The touch buttons (game pixels): [a minute ahead, 1:1 zoom, pan/select mode].
-    pub fn touch_buttons(w: u32) -> [[f32; 4]; 3] {
-        let (bw, bh, m) = (64.0, 40.0, 8.0);
-        [3.0, 2.0, 1.0].map(|n| [w as f32 - n * (bw + m), m, bw, bh])
-    }
-
-    /// A touch at game pixel (x, y) on a touch button: act on it, true if hit.
-    pub fn touch_button(&mut self, x: f32, y: f32, w: u32) -> bool {
-        if !self.touch_ui {
-            return false;
-        }
-        if self.signal_tap(x, y) {
-            return true;
-        }
-        if !crate::options::on("touch_buttons") {
-            return false;
-        }
-        let hit = |r: &[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
-        let [minute, zoom, mode] = Self::touch_buttons(w);
-        if hit(&minute) && self.skip_minute() {
-            true
-        } else if hit(&zoom) {
-            self.camera.zoom = 1.0;
-            true
-        } else if hit(&mode) {
-            self.select_mode = !self.select_mode;
-            true
-        } else {
-            false
-        }
-    }
-
     pub fn wants_text(&self) -> bool {
         self.ui.editing_text() || self.net.input.is_some()
     }
@@ -1150,6 +1120,8 @@ impl Scene {
             white: None,
             net: Default::default(),
             touch_ui: cfg!(target_os = "android"),
+            fingers: Default::default(),
+            stretched: 1.0,
             select_mode: false,
             converting: Default::default(),
             flow: Default::default(),
@@ -1157,7 +1129,8 @@ impl Scene {
             status_line: String::new(),
             hold: false,
             frozen: false,
-            speed: 1,
+            speed: 1.0,
+            pace: Pace::default(),
             ahead: None,
             hints: crate::input::Hints::None,
             finger: cfg!(target_os = "android"),
@@ -1217,8 +1190,10 @@ impl Scene {
         }
         let g = self.session.game();
         let mut names = self.session.player_names();
-        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::get().player_name()));
+        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::own_name()));
         names.extend(self.company.iter().cloned());
+        let m = self.session.running();
+        names.iter_mut().for_each(|(p, n)| *n = m.known_as(*p, n));
         let seats: Vec<crate::replay::SeatInfo> = (1..=g.players.len() as u8)
             .map(|p| {
                 let n = names.get(&p).cloned();
@@ -1287,6 +1262,12 @@ impl Scene {
         }
     }
 
+    /// To one of the player's own vehicles, and its page.
+    pub fn show_unit(&mut self, id: Id, at: Pos) {
+        self.center_on(at);
+        self.set_selection(vec![id]);
+    }
+
     /// Refresh the interface from the game state and issue the commands
     /// and settings it produced.
     pub fn ui_frame(&mut self) {
@@ -1299,6 +1280,7 @@ impl Scene {
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
         self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.lay_fingers();
         self.ui.watches = self.session.is_replay();
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
@@ -1397,8 +1379,9 @@ impl Scene {
     pub fn desk(&self) -> crate::savegame::Desk {
         let player = self.own_player();
         let known = || self.session.player_names().remove(&player);
-        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
-        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], memory: Vec::new(), mission: None }
+        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::own_name());
+        let name = self.session.running().known_as(player, &name);
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], again: self.session.is_again(), ..Default::default() }
     }
 
     /// Write a savegame of a match that is played alone.
@@ -1425,7 +1408,7 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() as f32 };
+        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold { 0.0 } else { ms * speed };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
@@ -1475,13 +1458,31 @@ impl Scene {
         self.session.take_script_output();
     }
 
-    /// How many times as fast as normal the game runs: only a single-player
-    /// game with the `game_speed` option runs faster.
-    pub fn game_speed(&self) -> u8 {
+    /// The time of a frame of the window: what a fast match cannot do in time is left out.
+    pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
+        let (until, speed) = (std::time::Instant::now() + crate::ahead::slice(ms), self.game_speed());
+        let mut left = ms;
+        loop {
+            let part = if speed > 1.0 { left.min(self.session.running().tick_ms() as f32 / speed) } else { left };
+            self.advance_views(part, views);
+            left -= part;
+            if left <= 0.0 || std::time::Instant::now() >= until {
+                break;
+            }
+        }
+        let stands = self.paused() || self.frozen || self.hold;
+        let m = self.session.running();
+        self.pace.look(std::time::Instant::now(), m.tick(), m.tick_ms(), if stands { 0.0 } else { speed });
+    }
+
+    /// How many times as fast as normal the game runs: what whoever plays alone has chosen (the
+    /// `game_speed` option), or the host for everybody.
+    pub fn game_speed(&self) -> f32 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() => self.speed.max(1),
-            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(1, MAX_SPEED),
-            _ => 1,
+            Session::Local { .. } if self.cheats_on() => self.speed.max(RANGE.0),
+            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
+            Session::Host(_) | Session::Guest(_) => crate::options::match_speed(),
+            _ => 1.0,
         }
     }
 
@@ -1490,7 +1491,7 @@ impl Scene {
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
             return false;
         }
-        self.speed = if faster { (self.speed + 1).min(MAX_SPEED.max(self.speed)) } else { self.speed.saturating_sub(1).max(1) };
+        self.speed = speed::next(self.speed, faster);
         true
     }
 
@@ -1552,17 +1553,24 @@ impl Scene {
     pub fn normal_speed(&mut self) -> bool {
         let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
         if may {
-            self.speed = 1;
+            self.speed = 1.0;
         }
         may
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
-    /// sight, centred on their settlement.
+    /// sight, centred on their settlement. The panels are theirs, and stay so with the whole map.
     pub fn set_view(&mut self, view: u8) {
         self.shown_view = view;
         self.outside = view == 0;
-        self.player = view.max(1);
+        if view > 0 && view != self.player {
+            self.player = view;
+            self.clear_selection();
+            self.converting.clear();
+            self.ui.forget_player();
+            self.dress();
+        }
+        self.player = self.player.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
         self.looked = None;
@@ -3164,6 +3172,7 @@ impl Scene {
         }
         self.mark_signals(gpu);
         crate::fps::lap(4);
+        self.ui.draw_fingers(&gpu.device, &gpu.queue, &mut self.sprites, &mut self.sets, &mut self.ui_batch);
         let (me, session) = (self.player, &self.session);
         let writer = |who: &str| {
             let mut others = session.player_names().into_iter();
@@ -3179,6 +3188,8 @@ impl Scene {
             self.ui.push_state(why);
         }
         self.ui.script.ahead = self.minutes_left();
+        let speed = self.game_speed();
+        self.ui.script.speed = (speed != 1.0).then(|| speed::said(speed, self.pace.short()));
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
@@ -3220,38 +3231,6 @@ impl Scene {
                 self.ui_batch.push_rect(&white, r, c);
             }
         }
-        self.draw_signal_button((w, h));
-        if self.touch_ui && crate::options::on("touch_buttons") {
-            // touch buttons: 1:1 zoom, pan / select mode
-            let white = self.white(gpu);
-            let labels = [tr!("touch-minute"), "1:1".into(), if self.select_mode { "Select".into() } else { "Scroll".into() }];
-            let first = usize::from(!self.may_skip());
-            for (i, r) in Self::touch_buttons(w).iter().enumerate().skip(first) {
-                let on = i == 2 && self.select_mode;
-                let bg = if on { [200, 160, 40, 220] } else { [20, 20, 20, 215] };
-                self.ui_batch.push_rect(&white, *r, bg);
-                for q in [
-                    [r[0], r[1], r[2], 2.0],
-                    [r[0], r[1] + r[3] - 2.0, r[2], 2.0],
-                    [r[0], r[1], 2.0, r[3]],
-                    [r[0] + r[2] - 2.0, r[1], 2.0, r[3]],
-                ] {
-                    self.ui_batch.push_rect(&white, q, [230, 200, 120, 230]);
-                }
-                self.ui.text.draw(
-                    &gpu.device,
-                    &gpu.queue,
-                    &mut self.sprites.atlas,
-                    &mut self.ui_batch,
-                    &labels[i],
-                    9,
-                    *r,
-                    crate::text::Align::Center,
-                    true,
-                    false,
-                );
-            }
-        }
         let heard = self.net.shown(&self.session);
         if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
             self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
@@ -3269,21 +3248,6 @@ impl Scene {
             h,
             self.below,
         );
-        if self.game_speed() > 1 {
-            let s = tr!("game-speed", speed = self.game_speed() as u32);
-            self.ui.text.draw(
-                &gpu.device,
-                &gpu.queue,
-                &mut self.sprites.atlas,
-                &mut self.ui_batch,
-                &s,
-                1,
-                [0.0, 8.0, w as f32, 24.0],
-                crate::text::Align::Center,
-                true,
-                false,
-            );
-        }
         if let Some(msg) = self.session.banner() {
             self.ui.text.draw(
                 &gpu.device,

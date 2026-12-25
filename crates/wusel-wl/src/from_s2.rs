@@ -292,7 +292,7 @@ pub fn convert(from: &S2Map, data: &Data, stone_for: u32) -> Result<Map, String>
     }
     for p in size.points().filter(|p| from.is_harbor(p.x, p.y)) {
         let fits = ground.region(p, MOVE).find(|q| {
-            ground.port_spaces = vec![*q];
+            ground.port_spaces = std::iter::once(*q).collect();
             ground.recalc(*q, 0);
             ground[*q].max_caps & caps::PORT != 0 && !ground.docks(*q, true).is_empty()
         });

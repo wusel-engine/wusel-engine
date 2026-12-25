@@ -93,6 +93,11 @@ pub trait Platform: Send + Sync {
     fn manages_updates(&self) -> bool {
         false
     }
+    /// The player may have everything copied into a folder beside the program (the options offer
+    /// it). Not where the platform keeps more than we know of, such as accounts.
+    fn can_keep_beside(&self) -> bool {
+        true
+    }
     /// How this machine gets to another release of the game, for matches and replays with other
     /// rules than ours: `Fetch` or `Here` if the platform can start it (`start_release`),
     /// `Instead` with words for the player if not. `None`: the engine's own way (`releases.rs`),
@@ -297,4 +302,15 @@ pub fn install(p: Box<dyn Platform>) {
 /// The platform the engine runs on.
 pub fn get() -> &'static dyn Platform {
     PLATFORM.get_or_init(|| Box::new(Standalone)).as_ref()
+}
+
+/// The name of the player here as everybody reads it in a match, its rooms, savegames and replays.
+pub fn own_name() -> String {
+    known_as(&get().player_name())
+}
+
+/// A name that somebody here has, for others: whoever has started with the debug view is known
+/// for it.
+pub fn known_as(name: &str) -> String {
+    if crate::options::started_with_debug() { wusel_match::cheats::marked(name) } else { name.to_owned() }
 }

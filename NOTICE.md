@@ -1,9 +1,13 @@
 # Third-party notices
 
+Wusel Engine is free software under the GNU General Public License, version 3 or later
+(`LICENSE`). These parts of it come from other projects.
+
 ## Settlers.ts — MIT License
 
 Parts of `crates/wusel-formats` (ARA stream cipher, map checksum, map container,
-graphics file and `.lib` archive layouts) are ported from Settlers.ts by Thomas Zeugner, https://github.com/tomsoftware/Settlers.ts
+graphics file and `.lib` archive layouts) are ported from Settlers.ts by Thomas Zeugner,
+https://github.com/tomsoftware/Settlers.ts
 
     MIT License
 
@@ -27,67 +31,25 @@ graphics file and `.lib` archive layouts) are ported from Settlers.ts by Thomas 
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-## Noto Sans SC (subset) — SIL Open Font License 1.1
+## Fonts — SIL Open Font License 1.1
 
-`assets/fonts/NotoSansSC-Subset.otf` (Chinese text of the engine's own menus) is a
-subset of Noto Sans SC, Copyright 2014-2021 Adobe; see
-`assets/fonts/NotoSansSC-OFL.txt` for the subset's origin and the licence.
-
-## Liberation Sans and Serif — SIL Open Font License 1.1
-
-`assets/fonts/LiberationSans-*.ttf` (the menus' and the interface's text) and
-`crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf` (Settlers III's interface)
-are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
-`assets/fonts/LICENSE` for the licence.
-
-## Bitter — SIL Open Font License 1.1
-
-`crates/wusel-ui/assets/Bitter-ExtraBold.ttf` (titles of the menus) is Bitter, by The Bitter
-Project Authors; see `crates/wusel-ui/assets/Bitter-OFL.txt` for the copyright line and the
-licence.
-
-## Noto Sans — SIL Open Font License 1.1
-
-`crates/wusel-skin-living/assets/NotoSans-*.ttf` (one look of the menus; Bitter is there, too)
-is Noto Sans, Copyright 2015 Google LLC; see `crates/wusel-skin-living/assets/NotoSans-OFL.txt`
-and `Bitter-OFL.txt` next to it.
-
-## Rubik — SIL Open Font License 1.1
-
-`crates/wusel-skin-toybox/assets/Rubik-*.ttf` (one look of the menus) is Rubik, by The Rubik
-Project Authors; see `crates/wusel-skin-toybox/assets/Rubik-OFL.txt` for the copyright line and
-the licence.
-
-## Alegreya, Cinzel — SIL Open Font License 1.1
-
-`crates/wusel-skin-stone/assets/*.ttf` (one look of the menus) are Alegreya SC, Copyright 2011
-The Alegreya Project Authors, Alegreya Sans, Copyright 2013 The Alegreya Sans Project Authors,
-and Cinzel, Copyright 2020 The Cinzel Project Authors; see `OFL.txt` there.
+| Files | Font | Copyright | Licence and origin |
+|---|---|---|---|
+| `assets/fonts/LiberationSans-*.ttf`, `crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf` | Liberation Sans and Serif | 2012 Red Hat, Inc. | `assets/fonts/LICENSE` |
+| `assets/fonts/NotoSansSC-Subset.otf` | Noto Sans SC, only the characters our texts need | 2014-2021 Adobe | `assets/fonts/NotoSansSC-OFL.txt` |
+| `crates/wusel-ui/assets/Bitter-ExtraBold.ttf`, `crates/wusel-skin-living/assets/Bitter-*.ttf` | Bitter | The Bitter Project Authors | `Bitter-OFL.txt` beside it |
+| `crates/wusel-skin-living/assets/NotoSans-*.ttf` | Noto Sans | 2015 Google LLC | `NotoSans-OFL.txt` beside it |
+| `crates/wusel-skin-toybox/assets/Rubik-*.ttf` | Rubik | The Rubik Project Authors | `Rubik-OFL.txt` beside it |
+| `crates/wusel-skin-stone/assets/*.ttf` | Alegreya SC, Alegreya Sans, Cinzel | 2011 The Alegreya Project Authors, 2013 The Alegreya Sans Project Authors, 2020 The Cinzel Project Authors | `OFL.txt` beside them |
+| `crates/wusel-skin-storybook/assets/*.ttf` | Vollkorn (with its own lining digits), Literata | 2017 The Vollkorn Project Authors, 2017 The Literata Project Authors | `Vollkorn-OFL.txt`, `Literata-OFL.txt` beside them |
+| `crates/wusel-skin-village/assets/Alegreya*.ttf` | Parts of Alegreya and Alegreya Sans with lining digits, made by `art/menu/village/letters.py` from the files in `art/menu/village/fonts/` | 2011 and 2013 The Alegreya Project Authors | `Alegreya-OFL.txt` beside them |
+| `crates/wusel-skin-oak/assets/AlegreyaSans-*.ttf` | Alegreya Sans with fewer letters and lining digits | 2013 The Alegreya Sans Project Authors | `AlegreyaSans-OFL.txt` beside them |
 
 ## Pictures of the look "Carved in stone" — GPL-3.0-or-later or CC-BY-SA-4.0
 
 `crates/wusel-skin-stone/assets/*.webp` are the project's own, made with Blender by the programs
 in `art/menu/stone/`, with the settlers, ships and buildings of `art/people/` and
 `art/buildings/`.
-
-## Vollkorn, Literata — SIL Open Font License 1.1
-
-`crates/wusel-skin-storybook/assets/` (one look of the menus) has Vollkorn, Copyright 2017 The
-Vollkorn Project Authors (its digits are the font's own lining figures here), and Literata,
-Copyright 2017 The Literata Project Authors; see `Vollkorn-OFL.txt` and `Literata-OFL.txt` there.
-
-## Alegreya, Alegreya Sans — SIL Open Font License 1.1
-
-`crates/wusel-skin-village/assets/Alegreya*.ttf` (one look of the menus) are parts of Alegreya and
-Alegreya Sans, Copyright 2011 and 2013 The Alegreya Project Authors, with their lining digits as the
-usual ones; see `Alegreya-OFL.txt` there. `art/menu/village/letters.py` makes them from the files in
-`art/menu/village/fonts/`.
-
-## Alegreya Sans — SIL Open Font License 1.1
-
-`crates/wusel-skin-oak/assets/AlegreyaSans-*.ttf` (one look of the menus) is Alegreya Sans,
-Copyright 2013 The Alegreya Sans Project Authors, with fewer letters and lining figures; see
-`AlegreyaSans-OFL.txt` there.
 
 ## Pictures of wood and bark from Poly Haven — CC0 1.0
 
@@ -124,17 +86,20 @@ were compared with the original game because its notes had other values.
 
 ## Return to the Roots (s25client, libsiedler2) — GPL-2.0-or-later
 
-`crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is
-where in them), `crates/wusel-view-s2` (`ground.rs`, `ground.wgsl`, `minimap.rs`, `scene.rs`,
-`view.rs`, `s2look/`), `crates/wusel-ui-s2`, `crates/wusel-s2`,
-`crates/wusel-map/src/formats/s2.rs`, `crates/wusel-sound/src/s2.rs` and parts of
-`crates/wusel-mapgen` (heights and fish) are ported from
-libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848dfcfc9), and
-s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
-Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under
-version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
-their header. The missions in `crates/wusel-s2/src/campaign/` come from its campaign
-scripts by CrazyL, Spikeone, ArthurMurray47 and Michael Ott.
+These are ported from libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit
+62d848dfcfc9), and s25client, https://github.com/Return-To-The-Roots/s25client (commit
+ae98f3f488e6), Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here
+under version 3 or later of the GNU General Public License (`LICENSE`):
+
+- `crates/wusel-formats-s2`: readers for the Settlers II files, with the tables of what is where in them
+- `crates/wusel-s2`: the rules
+- `crates/wusel-view-s2` (`ground.rs`, `ground.wgsl`, `minimap.rs`, `scene.rs`, `view.rs`, `s2look/`)
+- `crates/wusel-ui-s2`: the interface
+- `crates/wusel-map/src/formats/s2.rs`, `crates/wusel-sound/src/s2.rs` and parts of
+  `crates/wusel-mapgen` (heights and fish)
+
+Ported files say so in their header. The missions in `crates/wusel-s2/src/campaign/` come from
+its campaign scripts by CrazyL, Spikeone, ArthurMurray47 and Michael Ott.
 
 The pictures in `crates/wusel-formats-s2/extra/rttr.lst` (temples, a skinner's house, vines,
 the charburner's pile, grapes, wine, skins, leather, armour) are taken unchanged from the same
@@ -154,25 +119,34 @@ the same authors.
 
 ## Widelands — GPL-2.0-or-later
 
-`crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps),
-`crates/wusel-wl` (the rules) and `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`,
-`ground.wgsl`: how a match is drawn), `crates/wusel-play-wl/src/pages` (what its windows
-show), `crates/wusel-sound/src/wl.rs` (which sounds are played, and from which side) and
-`crates/wusel-skin-original/src/wl.rs` (where things are on its first page) are partly and largely
-ported from Widelands, https://github.com/widelands/widelands (commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
-under version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
-their header. The data files themselves are not part of this repository.
+These are ported, wholly or in parts, from Widelands, https://github.com/widelands/widelands
+(commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
+under version 3 or later of the GNU General Public License (`LICENSE`):
+
+- `crates/wusel-formats-wl`: the reader for its data files (tribes, world, add-ons, maps)
+- `crates/wusel-wl`: the rules
+- `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`, `ground.wgsl`): how a match is drawn
+- `crates/wusel-play-wl/src/pages`: what its windows show
+- `crates/wusel-sound/src/wl.rs`: which sounds are played, and from which side
+- `crates/wusel-skin-original/src/wl.rs`: where things are on its first page
+
+Ported files say so in their header. The data files themselves are not part of this repository.
 
 ## JSettlers — MIT License
 
-`crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
-in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`,
-`things.rs`, `ground.wgsl`, `data/building-places.txt`) and `crates/wusel-s3` (the rules, with
-`data/buildings-*.txt`), `crates/wusel-ui-s3` (the pages, their places and pictures),
-`crates/wusel-ai-s3` (its computer player), `crates/wusel-ai/src/s3/places.rs`,
-`crates/wusel-sound/src/s3.rs` and `crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
-https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
-in their header. The table of shares at the beginning in
+These are largely ported from JSettlers, https://github.com/paulwedeck/settlers-remake (commit
+6ad8c4230a4a), a fork of https://github.com/jsettlers/settlers-remake:
+
+- `crates/wusel-formats-s3`: readers for the Settlers III files, with the tables of what is where
+  in them and `data/movables*.txt`
+- `crates/wusel-s3`: the rules, with `data/buildings-*.txt`
+- `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`, `things.rs`, `ground.wgsl`,
+  `data/building-places.txt`)
+- `crates/wusel-ui-s3`: the pages, their places and pictures
+- `crates/wusel-ai-s3` (`src/jsettlers`): its computer player
+- `crates/wusel-ai/src/s3/places.rs`, `crates/wusel-sound/src/s3.rs`, `crates/wusel-map/src/rings.rs`
+
+Ported files say so in their header. The table of shares at the beginning in
 `crates/wusel-s3/src/economy/settings.rs` is from a contribution to it by christti98 (pull request
 87 there), and that orders end a fight (`crates/wusel-s3/src/movable/soldier.rs`) follows a
 change by TheRealDrNick (commit 83c8c3408 of their fork), both under the same licence.

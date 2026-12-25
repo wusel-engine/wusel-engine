@@ -72,13 +72,6 @@ fn first_page(g: &Graphics, german: bool) -> Result<(Image, Image, Image), Strin
     Err(why)
 }
 
-/// Its pointer, and the point that points.
-pub fn pointer(folder: &Path) -> Result<(Image, (i32, i32)), String> {
-    let hand = Graphics::open(&gfx(folder)).and_then(|g| g.file(4)?.settler(14, 0)).map_err(|e| e.to_string())?;
-    let at = (-hand.picture.offset_x, -hand.picture.offset_y);
-    Ok((image(hand.picture), at))
-}
-
 /// All pieces, from the files of the game.
 pub fn pictures(folder: &Path, german: bool) -> Result<Vec<(String, Image)>, String> {
     let g = Graphics::open(&gfx(folder)).map_err(|e| e.to_string())?;
@@ -310,7 +303,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
     Some(match kind {
         "welcome" | "news" | "loading" => ("iii.roman", 111.0, 187.0),
-        "online" | "files" => ("iii.egyptian", 205.0, 166.0),
+        "online" | "files" | "sources" | "own-copies" | "setup" => ("iii.egyptian", 205.0, 166.0),
         "honours" => ("iii.soldiers", 208.0, 181.0),
         _ => return None,
     })

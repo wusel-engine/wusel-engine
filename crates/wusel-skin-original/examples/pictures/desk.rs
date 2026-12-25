@@ -18,7 +18,7 @@ use wusel_menu::{
     KINDS, Menu,
     sample::{self, Client},
     usual::Usual,
-    world::{Picture, World, tag},
+    world::{Generator, Picture, World, tag},
 };
 use wusel_skin_original::{Original, poster, theme_of};
 use wusel_ui::{
@@ -153,6 +153,28 @@ impl Desk {
             self.menu.open(&mut self.ui, "start");
             self.wait(0.6);
             self.say("single", What::Press);
+            self.wait(0.6);
+            return;
+        }
+        if kind == "dials" {
+            // (all settings of our own random maps, and as many groups as the client has)
+            let more = sample::maps_world().generator;
+            self.menu.world.generator = Generator { games: self.menu.world.generator.games.clone(), ..more };
+            self.menu.open(&mut self.ui, "generator");
+            self.wait(0.6);
+            self.say("group", What::Choose(1));
+            self.wait(0.6);
+            return;
+        }
+        if kind == "random" {
+            // (as a tab of the maps)
+            self.menu.open(&mut self.ui, "maps");
+            self.wait(0.6);
+            for tab in 0..4 {
+                if self.menu.page() == "maps" {
+                    self.say("folders", What::Choose(tab));
+                }
+            }
             self.wait(0.6);
             return;
         }

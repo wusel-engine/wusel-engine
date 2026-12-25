@@ -7,7 +7,7 @@
 
 use super::look::Under;
 use super::lookup::{self, Question};
-use super::{Act, Home, Prepared, after, window};
+use super::{Act, Home, Prepared, after, cheating, window};
 use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, shot, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -18,7 +18,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_input::draw::Image;
 use wusel_input::lookup::Asked;
 use wusel_match::{GameId, Match};
-use wusel_menu::world::Chains;
+use wusel_menu::world::{Chains, Somebody};
 
 /// What somebody in the match wants to see.
 pub enum Goal {
@@ -30,13 +30,15 @@ pub enum Goal {
     Help(Box<Help>),
     /// It has ended for the people here: what now?
     After,
+    /// Do they really want to cheat in it?
+    Cheats,
 }
 
 impl Goal {
     /// `game`: that of the match.
     pub(super) fn under(&self, game: Option<GameId>) -> Under {
         let all = match self {
-            Goal::Settings | Goal::After => return Under { game, part: false },
+            Goal::Settings | Goal::After | Goal::Cheats => return Under { game, part: false },
             Goal::Chains { all, .. } => &**all,
             Goal::Help(h) => &h.all,
         };
@@ -100,6 +102,13 @@ pub struct Over {
     asks: Option<u8>,
 }
 
+/// What closes the pages about cheats.
+enum Cheat {
+    /// Whether they want the first one.
+    Asked(bool),
+    Trick(u8, String),
+}
+
 /// Player `player` wants to give up: are they sure?
 pub(crate) fn ask_give_up(r: &mut Running, player: u8) {
     open(r, Goal::Settings);
@@ -108,7 +117,7 @@ pub(crate) fn ask_give_up(r: &mut Running, player: u8) {
     }
 }
 
-fn session(r: &mut Running) -> Option<&mut Session> {
+pub(super) fn session(r: &mut Running) -> Option<&mut Session> {
     // (beside a scene the table has none of its own)
     match r.table.as_mut() {
         Some(t) => Some(&mut t.session),
@@ -132,6 +141,20 @@ pub(super) fn givers(session: &Session, seats: &[Seat]) -> Vec<(u8, String)> {
     let players = session.local_players();
     let able = players.into_iter().filter(|p| session.running().giving_up(*p).is_some());
     able.map(|p| (p, names.remove(&p).unwrap_or_else(|| tr!("player-number", n = u32::from(p))))).collect()
+}
+
+/// Everybody in the match, for the page with the cheats.
+fn players(r: &mut Running) -> Vec<Somebody> {
+    let looks = crate::looks(r).may;
+    let seats = r.table.as_ref().map(|t| t.seats.clone());
+    match session(r) {
+        // (a mission of a campaign as well: the originals allow it)
+        Some(s) => {
+            let seats = seats.unwrap_or_else(|| crate::table::people(s));
+            cheating::players(s, &seats, looks)
+        }
+        None => Vec::new(),
+    }
 }
 
 fn give_up(r: &mut Running, player: u8) {
@@ -200,7 +223,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let part = match &goal {
-        Goal::Settings | Goal::After => WHOLE,
+        Goal::Settings | Goal::After | Goal::Cheats => WHOLE,
         Goal::Chains { part, .. } => *part,
         Goal::Help(h) => h.part,
     };
@@ -238,6 +261,7 @@ pub(crate) fn pages_mut(r: &mut Running) -> Option<&mut Home> {
 pub(crate) fn look(r: &mut Running) {
     if r.table.is_some() || r.scene.is_some() {
         after::look(r);
+        cheating::look(r);
     }
     if r.over.is_some() && r.table.is_none() && r.scene.is_none() {
         r.over = None;
@@ -262,6 +286,7 @@ pub(crate) fn look(r: &mut Running) {
     }
     let size = (w, h);
     let givers = may_give_up(r);
+    let players = players(r);
     let told = matches!(goal, Goal::After).then(|| after::told(r));
     if let Some(None) = told {
         r.over = None; // (somebody has loaded another match meanwhile)
@@ -269,7 +294,9 @@ pub(crate) fn look(r: &mut Running) {
     }
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
-            home.menu.world.may_give_up = givers;
+            (home.menu.world.may_give_up, home.menu.world.players) = (givers, players);
+            let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+            home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             if let Some((ended, outcome)) = told.flatten() {
                 (home.menu.world.ended, home.menu.world.result) = (Some(ended), Some(outcome));
             }
@@ -365,6 +392,14 @@ fn drop_input(r: &mut Running) {
     }
 }
 
+/// Another screen shows the match from now on ([`crate::screens`]): what was pressed or turned until
+/// then was not for it.
+pub(crate) fn change_hands(r: &mut Running) {
+    let_go(r);
+    drop_input(r);
+    listen(r);
+}
+
 /// The volumes of Settlers IV; a table reads them itself.
 fn listen(r: &mut Running) {
     let Some(sc) = r.scene.as_mut() else { return };
@@ -448,6 +483,9 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     if let Some(t) = r.table.as_mut().filter(|t| t.session.is_shared()) {
         t.advance(dt * 1000.0);
     }
+    if r.table.is_some() && crate::again::follow(r, el) {
+        return Vec::new();
+    }
     if r.scene.as_ref().is_some_and(|sc| sc.session.is_shared()) {
         crate::advance_scene(r, dt * 1000.0);
         if crate::game_housekeeping(r, el) {
@@ -462,12 +500,22 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     // whoever came for the question has his answer
     let answered = r.over.as_ref().is_some_and(|o| o.asks.is_some()) && home.menu.asking().is_none();
     let after = acts.iter().find_map(|a| if let Act::Ended { leave } = a { Some(*leave) } else { None });
-    let done = home.is_done() || answered || after.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
+    let cheats = acts.iter().find_map(|a| match a {
+        Act::Cheats(yes) => Some(Cheat::Asked(*yes)),
+        Act::Trick { player, trick } => Some(Cheat::Trick(*player, trick.clone())),
+        _ => None,
+    });
+    let done = home.is_done() || answered || after.is_some() || cheats.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
     // the client does what they ask for in the place where it knows them
     let menu = r.home.replace(*home);
     for a in acts {
         match a {
-            Act::Display | Act::Fullscreen | Act::ChooseFolder(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
+            Act::ToReplay => {
+                r.home = menu;
+                crate::again::back(r, el);
+                return Vec::new();
+            }
+            Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),
             // (into another match only from the menu)
             _ => {}
@@ -479,6 +527,14 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
         match leave {
             true => after::leave(r),
             false => after::stay(r),
+        }
+        return missed;
+    }
+    if let Some(cheat) = cheats {
+        let missed = close(r);
+        match cheat {
+            Cheat::Asked(yes) => cheating::answered(r, yes),
+            Cheat::Trick(player, trick) => cheating::act(r, player, &trick),
         }
         return missed;
     }

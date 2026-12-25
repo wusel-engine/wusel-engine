@@ -24,6 +24,7 @@ pub fn use_folders() {
             // whoever starts the program with another folder means it
             Some(game) if std::env::var_os(game.variable()).is_some_and(|v| !v.is_empty()) => {}
             Some(game) if game.is_in(&folder) => files::choose(game, folder),
+            None if super::sources::is_other(&tag) => files::add_folders([folder]),
             _ => log::warn!("{tag} is not in {} any more", folder.display()),
         }
     }
@@ -42,11 +43,15 @@ pub fn open(r: &mut Running) -> Result<()> {
     Ok(())
 }
 
-/// How large things are on the screen of a phone.
+/// How large things are on the screen of a phone, and what the system says about that of a computer.
 pub(super) fn measure(window: &winit::window::Window) {
     if cfg!(target_os = "android") {
         // (Android counts in dots, 160 to the inch)
         super::folders::set_density(window.scale_factor() as f32 * 160.0 / 25.4);
+    } else {
+        // (Steam's pages for televisions say so to the games they start)
+        let far = std::env::var_os("SteamTenfoot").is_some_and(|v| v != "0");
+        super::folders::set_scale(if far { 0.0 } else { window.scale_factor() as f32 });
     }
 }
 
@@ -153,9 +158,9 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             crate::toggle_fullscreen(r);
             Ok(())
         }
-        Act::ChooseFolder(tag) => {
+        Act::Choose(what) => {
             if let Some(h) = r.home.as_mut() {
-                h.choose_folder(&r.window, tag);
+                h.ask_player(&r.window, what);
             }
             Ok(())
         }
@@ -181,7 +186,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::Ended { .. } => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -200,8 +205,10 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
     crate::pictures::begin(super::look::host(), &session.running().games());
-    (r.bar, r.play_on) = (None, false);
+    (r.bar, r.behind, r.people) = (None, None, seats.clone());
+    r.waiting.clear();
     r.after = Default::default();
+    super::cheating::forget(&mut r.debug);
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -249,11 +256,17 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
 }
 
 fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
-    let v = replay::Viewer::open(path)?;
+    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
+    begin(r, args.zoom, watched(path, seats)?)
+}
+
+/// A replay that nobody else watches yet.
+pub(super) fn watched(path: &Path, seats: Vec<table::Seat>) -> Result<Begin> {
+    let mut v = replay::Viewer::open(path)?;
+    v.as_last_time();
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
+    Ok(Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
@@ -289,7 +302,7 @@ fn launch(r: &mut Running, args: &Args, l: &launch::Launch) -> Result<()> {
     let (session, texture_set) = crate::launch_game(l, rules)?;
     platform::get().game_started(Some(l));
     let first = session.player();
-    let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name(), device: String::new() };
+    let seat = |player: u8| table::Seat { player: Some(player), name: platform::own_name(), device: String::new() };
     let seats = std::iter::once(first).chain(l.views.iter().copied()).map(seat).collect();
     begin(r, args.zoom, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None, trial: false })
 }
@@ -297,6 +310,10 @@ fn launch(r: &mut Running, args: &Args, l: &launch::Launch) -> Result<()> {
 /// Which mission a saved match is.
 fn mission_of(h: &Home, saved: &savegame::Loaded) -> Option<Mission> {
     let m = &saved.game;
+    // (one that goes on from a replay cannot be won for the campaign)
+    if saved.desk.again {
+        return None;
+    }
     let all = || h.menu.world.campaigns.iter().flat_map(|c| c.missions.iter().map(move |m| (c, m)));
     let (c, m) = if let Some((campaign, id)) = &saved.desk.mission {
         all().find(|(c, m)| c.id == *campaign && m.id == *id)?
@@ -427,7 +444,7 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
 /// How a match has ended.
 pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool) -> Outcome {
     let (tables, courses) = numbers(m, names);
-    Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, ..Outcome::default() }
+    Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, cheated: m.cheats().used(), ..Outcome::default() }
 }
 
 /// The same from Settlers IV.
@@ -446,6 +463,7 @@ pub fn outcome_s4(r: &Running, res: &launch::GameResult) -> Outcome {
         seconds: seconds.max(0) as u64,
         tables,
         courses,
+        cheated: r.scene.as_ref().is_some_and(|s| s.session.running().cheats().used()),
         again: !network,
         ..Outcome::default()
     }

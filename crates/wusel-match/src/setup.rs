@@ -7,7 +7,10 @@
 //! people (split screen), several people can play one tribe together, and
 //! people without a place watch.
 
-use crate::ai::{self, Computer};
+pub mod random;
+
+use crate::ai::{self, Computer, Temper};
+use crate::cheats::{MARK, is_marked, marked};
 use crate::mixed::{Mixed, PartS2, PartS3};
 use crate::repeat::{Repeat, most_players};
 use crate::starts::{Node, Starts};
@@ -26,6 +29,10 @@ use wusel_s2::first::Level;
 use wusel_s2::geometry::Pt;
 use wusel_s2::settings as s2;
 use wusel_s3::kinds::People as S3People;
+
+mod take;
+
+pub use take::Keeper;
 
 /// Most people of one machine: one screen shows no more views.
 pub const MAX_LOCAL: usize = 12;
@@ -115,6 +122,9 @@ pub struct Place {
     pub at: Option<Node>,
     /// Whose pictures it has; `None`: those of its own tribe ([`crate::guise`]).
     pub guise: Option<Tribe>,
+    /// Of the computer player here.
+    #[serde(default)]
+    pub temper: Temper,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -135,6 +145,9 @@ pub struct Machine {
     /// The same for what holds several games in one match together.
     #[serde(default)]
     pub unmixed: bool,
+    /// When the account of its first person was made (Unix time); 0: not known, or it has none.
+    #[serde(default)]
+    pub since: i64,
 }
 
 /// How somebody plays (shown next to the name).
@@ -226,13 +239,16 @@ pub struct Show {
     pub checksum: u64,
     /// Pausing, the speed and jumps are the host's alone.
     pub host_steers: bool,
-    /// Now everybody chooses with which settlement to play on, from this tick on.
+    /// Now everybody chooses with which settlement to play on, from this tick on
+    /// ([`Setup::take_over`]).
     pub from: Option<u32>,
     /// By this number the room is found again when its host has gone away.
     pub token: u64,
     /// The match that was recorded may still be going on, and this is its number: whoever plays it
     /// must not see this. 0: it is over.
     pub of: u64,
+    /// The settlements that have lost by then: nobody can go on with them.
+    pub lost: Vec<u8>,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -337,9 +353,10 @@ impl MapData {
     pub fn open(game: GameId, path: &Path) -> Result<MapData, String> {
         let text = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         Ok(match game {
-            GameId::S4 => MapData::S4(Box::new(MapFile::open(path).map_err(|e| text(&e))?)),
+            // (also a random map, which has no file)
+            GameId::S4 => MapData::S4(Box::new(random::settlers_iv(path).map_err(|e| text(&e))?)),
             GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
-            GameId::S3 => MapData::S3(Box::new(S3Map::open(path).map_err(|e| text(&e))?)),
+            GameId::S3 => MapData::S3(Box::new(random::settlers_iii(path).map_err(|e| text(&e))?)),
             GameId::Wl => {
                 let mut files = wusel_formats_wl::Files::new();
                 files.mount("map", path).map_err(|e| text(&e))?;
@@ -513,10 +530,21 @@ impl Setup {
                 (self.mission, self.difficulty) = (Some((campaign.into(), mission.into())), difficulty);
                 return Ok(());
             }
-            MapData::S2(_) => {
-                let script = s2_mission(campaign, mission)?;
-                let number = |s: &wusel_s2::campaign::Seat| S2_NATIONS.iter().position(|n| *n == s.character.nation()).unwrap_or(0);
-                script.seats.iter().enumerate().map(|(i, s)| others(GameId::S2)(i, number(s) as u8)).collect()
+            MapData::S2(m) => {
+                let number = |c: wusel_s2::campaign::Character| S2_NATIONS.iter().position(|n| *n == c.nation()).unwrap_or(0) as u8;
+                if by_players(campaign) {
+                    // who plays stands in the map; what else its script says is not known here
+                    let starts = m.start_positions();
+                    let who = |i: usize| m.header.faces.get(i).and_then(|f| wusel_s2::campaign::Character::numbered(*f));
+                    let seat = |(i, start): (usize, &Option<(u16, u16)>)| {
+                        let (tribe, computer) = others(GameId::S2)(i, who(i).map_or(0, number));
+                        (tribe, computer.filter(|_| start.is_some()))
+                    };
+                    starts.iter().enumerate().map(seat).collect()
+                } else {
+                    let script = s2_mission(campaign, mission)?;
+                    script.seats.iter().enumerate().map(|(i, s)| others(GameId::S2)(i, number(s.character))).collect()
+                }
             }
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
@@ -638,6 +666,7 @@ impl Setup {
                 closed: false,
                 at: None,
                 guise: None,
+                temper: Temper::Usual,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
@@ -667,7 +696,7 @@ impl Setup {
     }
 
     /// A computer player who cannot play the tribe here makes room for one who can.
-    fn check_computer(&self, p: &mut Place) {
+    pub(crate) fn check_computer(&self, p: &mut Place) {
         let Some(old) = &p.computer else { return };
         let game = self.rules();
         let can = ai::find(old).is_some_and(|a| match p.tribe {
@@ -740,7 +769,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -854,14 +883,19 @@ impl Setup {
                     };
                     self.people.push(Person { machine, local, name: name(&n), device, place, ready: false });
                     self.people.sort_by_key(|p| (p.machine, p.local));
+                } else if is_marked(&n)
+                    && let Some(p) = self.person_mut(machine, local)
+                {
+                    // (the name an account gives them comes without it)
+                    p.name = marked(&p.name);
                 }
             }
             Wish::Leave { local } => self.people.retain(|p| (p.machine, p.local) != (machine, local)),
             Wish::Sit { local, place } => {
-                // (whoever plays on from a replay takes a settlement over, from a computer player, too)
-                let takes_over = self.show.is_some();
-                let open = |n: u8| {
-                    self.place(n).is_some_and(|p| !p.closed && (takes_over || p.computer.is_none())) && (self.shared || self.at(n).next().is_none())
+                let open = |n: u8| match &self.show {
+                    None => self.place(n).is_some_and(|p| !p.closed && p.computer.is_none()) && (self.shared || self.at(n).next().is_none()),
+                    // (whoever plays on from a replay takes a settlement over, whoever has it)
+                    Some(show) => show.from.is_some() && self.keeper(n) != Keeper::Lost,
                 };
                 let choosing = self.starts.now.is_some();
                 if !self.campaign
@@ -1024,6 +1058,37 @@ impl Setup {
         true
     }
 
+    /// How quick the computer player of a place is to go to war; usual if it knows no other way.
+    pub fn temper(&self, player: u8) -> Temper {
+        let place = self.place(player).filter(|p| p.computer.as_ref().and_then(ai::find).is_some_and(|a| a.has_tempers()));
+        place.map_or(Temper::Usual, |p| p.temper)
+    }
+
+    /// Host: the temper of a place. It stays with the place whoever plays there. False if the
+    /// computer player there has only its own.
+    pub fn set_temper(&mut self, player: u8, temper: Temper) -> bool {
+        if let Some(p) = self.place_mut(player) {
+            p.temper = temper;
+        }
+        self.temper(player) == temper
+    }
+
+    /// The temper of all computer players here, `None` if they differ. Without any: of all places.
+    pub fn temper_of_all(&self) -> Option<Temper> {
+        let there = self.computer_places();
+        let mut all: Vec<Temper> = there.iter().map(|n| self.temper(*n)).collect();
+        if there.is_empty() {
+            all = self.places.iter().map(|p| p.temper).collect();
+        }
+        all.dedup();
+        (all.len() < 2).then(|| all.first().copied().unwrap_or_default())
+    }
+
+    /// Host: the same temper for every computer player, also those that come later.
+    pub fn set_temper_of_all(&mut self, temper: Temper) {
+        self.places.iter_mut().for_each(|p| p.temper = temper);
+    }
+
     /// Who the host can choose for this place, every one at all its levels:
     /// those that can play the place's tribe, or one of the match's if the
     /// map leaves it open.
@@ -1034,8 +1099,9 @@ impl Setup {
         let mut found = Vec::new();
         let all = ai::all();
         let mut all: Vec<_> = all.iter().map(|a| a.about()).filter(|a| a.tribes.iter().any(fits)).collect();
-        // whoever plays the match's own game comes first
-        all.sort_by_key(|a| !a.tribes.iter().any(|t| t.game == self.rules()));
+        // whoever plays the match's own game comes first, and before all others the one that is
+        // like the original's
+        all.sort_by_key(|a| (!a.tribes.iter().any(|t| t.game == self.rules()), !a.original));
         for ai in all {
             found.extend((1..=ai.levels.len() as u8).map(|level| Computer::new(&ai.id, level)));
         }
@@ -1071,6 +1137,15 @@ impl Setup {
             let Some(old) = self.place(n).and_then(|p| p.computer.clone()) else { continue };
             self.set_computer(n, Some(if old.ai == like.ai { like.clone() } else { Computer::like(&old.ai, like) }));
         }
+    }
+
+    /// How strong the strongest computer player is: 0 easy, 1 normal, 2 hard. `None`: there is none.
+    pub fn strongest(&self) -> Option<u8> {
+        let of_three = |c: &Computer| match ai::find(c).map_or(1, |a| a.about().levels.len()) {
+            0 | 1 => 1,
+            all => ((usize::from(c.level).clamp(1, all) * 3).div_ceil(all) - 1) as u8,
+        };
+        self.places.iter().filter_map(|p| p.computer.as_ref()).map(of_three).max()
     }
 
     /// Places with a computer player.
@@ -1349,6 +1424,7 @@ impl Setup {
         s.check_guises();
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
         m.agree_on_cheats(wusel_options::value_in(&s.options, "cheats") != 0);
+        m.mark(s.people.iter().filter(|p| is_marked(&p.name)).filter_map(|p| p.place));
         if !s.campaign && matches!(map.game(), GameId::S3 | GameId::S4) {
             m.set_goal(&s.options);
         }
@@ -1360,6 +1436,7 @@ impl Setup {
                 }
             }
         }
+        m.set_tempers((1..=s.places.len() as u8).map(|n| s.temper(n)).collect());
         Ok(m)
     }
 
@@ -1425,7 +1502,7 @@ impl Setup {
         self.numbers(GameId::S2)?;
         let (players, settings) = (self.s2_players(), self.s2_settings(seed));
         let game = match &self.mission {
-            Some((campaign, mission)) if self.campaign => {
+            Some((campaign, mission)) if self.campaign && !by_players(campaign) => {
                 wusel_s2::campaign::start_with(map, s2_mission(campaign, mission)?, settings.options, seed)
             }
             _ => {
@@ -1759,6 +1836,11 @@ fn tribe_like(tribe: Tribe) -> u8 {
     }
 }
 
+/// A campaign that players made (`library:s2/…`), not one of the game's own.
+fn by_players(campaign: &str) -> bool {
+    !campaign.starts_with("s2:")
+}
+
 fn s2_mission(campaign: &str, mission: &str) -> Result<&'static wusel_s2::campaign::Mission, String> {
     wusel_s2::campaign::find(campaign, mission).ok_or_else(|| format!("no mission {mission} in {campaign}"))
 }
@@ -1804,8 +1886,9 @@ pub fn is_campaign_map(path: &Path) -> bool {
     path.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("campaign"))
 }
 
-fn name(s: &str) -> String {
-    let s: String = s.chars().filter(|c| !c.is_control()).take(NAME).collect();
+pub(crate) fn name(s: &str) -> String {
+    let most = NAME + if is_marked(s) { MARK.len() } else { 0 };
+    let s: String = s.chars().filter(|c| !c.is_control()).take(most).collect();
     s.trim().to_string()
 }
 

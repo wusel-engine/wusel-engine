@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wusel_input::draw::Image;
-use wusel_library::{Config, Entry, Error, Filter, Index, Installed, Kind, Library, Preview, SortBy, State, Versions, find};
+use wusel_library::{Config, Entry, Error, Filter, Foreign, Index, Installed, Kind, Library, Preview, SortBy, State, Versions, find};
 use wusel_menu::world::{Net, Offer, OfferKind, OfferState};
 use wusel_ui::draw::Pic;
 
@@ -18,7 +18,7 @@ const PICTURE: (u32, u32) = (480, 360);
 const PAUSE: Duration = Duration::from_millis(150);
 
 pub struct Shelf {
-    library: Library,
+    pub(super) library: Library,
     index: Arc<Index>,
     installed: Arc<Vec<Installed>>,
     /// Pictures that are still being drawn.
@@ -105,16 +105,24 @@ impl Shelf {
     }
 }
 
-/// Why something was not downloaded, in the player's words.
-fn why(e: &Error) -> String {
+/// Why something was not downloaded or taken in, in the player's words.
+pub(super) fn why(e: &Error) -> String {
     match e {
         Error::NoConnection { host, .. } => tr!("lib-no-connection", site = host.as_str()),
         Error::Later { host, .. } => tr!("lib-later", site = host.as_str()),
         Error::Gone | Error::Refused(_) | Error::Address(_) | Error::OnlyOnPage => tr!("lib-gone"),
         Error::Changed => tr!("lib-changed"),
         Error::TooLarge | Error::DiskFull => tr!("lib-disk-full"),
-        Error::ForeignArchive(_) | Error::Encrypted | Error::BrokenArchive(_) | Error::UnsafeArchive(_) => tr!("lib-archive"),
-        Error::NoMap | Error::NotAMap(_) | Error::SavedGame => tr!("lib-no-map"),
+        Error::ForeignArchive(Foreign::Program) => tr!("lib-program"),
+        Error::ForeignArchive(_) => tr!("lib-unpack"),
+        Error::Encrypted => tr!("lib-password"),
+        Error::BrokenArchive(_) => tr!("lib-archive"),
+        Error::UnsafeArchive(_) => tr!("lib-unsafe"),
+        Error::NoMap | Error::NotAMap(_) => tr!("lib-no-map"),
+        Error::SavedGame => tr!("lib-saved-game"),
+        Error::Unknown => tr!("lib-unknown"),
+        Error::AddOn => tr!("lib-add-on"),
+        Error::AlreadyHere => tr!("lib-already"),
         e => e.to_string(),
     }
 }
@@ -150,7 +158,10 @@ impl Home {
         match text_with_codes(&path) {
             // (several files at once are one text)
             Some(text) => self.dropped = format!("{}{text}\n", self.dropped),
-            None => self.shelf.library.add_file(path),
+            None => {
+                let source = self.menu.hand_for();
+                self.hand_over(vec![path], source, false);
+            }
         }
     }
 
@@ -161,18 +172,23 @@ impl Home {
         }
     }
 
+    /// Everything of a source is seen in the game, or nothing.
+    pub(super) fn switch(&mut self, source: &str, on: bool) {
+        self.shelf.library.switch(source, on);
+    }
+
+    pub(super) fn is_campaign(&mut self, id: &str, yes: bool) {
+        self.shelf.library.is_campaign(id, yes);
+    }
+
+    pub(super) fn forget(&mut self, id: &str) {
+        self.shelf.library.forget(id);
+    }
+
     /// What has come from the library. True if the page has to be drawn again.
     pub(super) fn look_library(&mut self) -> bool {
         let shelf = &mut self.shelf;
         shelf.stale |= shelf.library.poll();
-        while let Some(a) = self.shelf.library.take_added() {
-            let name = a.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            match a.result {
-                Ok(_) => self.ui.notify(&tr!("lib-added", name = name.as_str()), 4.0),
-                Err(e) => self.error(&format!("{name}: {}", why(&e))),
-            }
-        }
-        let shelf = &mut self.shelf;
         if !shelf.stale || shelf.looked.elapsed() < PAUSE {
             return false;
         }
@@ -201,6 +217,7 @@ impl Home {
         if !known {
             // the games, their campaigns and the maps have just been read with these files
             self.library_campaigns();
+            self.shelf_changed();
             return true;
         }
         if other_files {
@@ -228,6 +245,7 @@ impl Home {
         if other_files {
             self.maps = wusel_catalog::MapList::start(maps_to_read());
         }
+        self.shelf_changed();
         true
     }
 

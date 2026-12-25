@@ -60,20 +60,6 @@ pub fn percent() -> u32 {
     }
 }
 
-/// How large the system shows everything, in percent.
-static SCREEN: AtomicU32 = AtomicU32::new(100);
-
-/// Notes how large the system shows everything on this window's screen.
-pub fn measure(window: &Window) {
-    SCREEN.store((window.scale_factor() * 100.0).round().clamp(100.0, 400.0) as u32, Relaxed);
-}
-
-/// The same for pointers that we draw in the screen's pixels where the original has the
-/// system's: as large as the system's are on this screen.
-pub fn percent_here() -> u32 {
-    percent() * SCREEN.load(Relaxed) / 100
-}
-
 /// Which pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shown {
@@ -90,6 +76,20 @@ impl Shown {
             Shown::Of(game) => game,
         }
     }
+}
+
+/// How large the system shows everything, in percent.
+static SCREEN: AtomicU32 = AtomicU32::new(100);
+
+/// Notes how large the system shows everything on this window's screen.
+pub fn measure(window: &Window) {
+    SCREEN.store((window.scale_factor() * 100.0).round().clamp(100.0, 400.0) as u32, Relaxed);
+}
+
+/// The same for pointers that we draw in the screen's pixels where the original has the
+/// system's: as large as the system's are on this screen.
+pub fn percent_here() -> u32 {
+    percent() * SCREEN.load(Relaxed) / 100
 }
 
 /// What is to be seen.

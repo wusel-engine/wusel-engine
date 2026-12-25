@@ -409,6 +409,34 @@ impl Fonts {
         laid
     }
 
+    /// As much of a text as so many lines hold, for what can be read elsewhere as a whole: its
+    /// first sentences, a single one in smaller letters if need be, else its first words.
+    pub fn begin(&mut self, text: &Rc<str>, s: &Style, w: f32, most: u16) -> Rc<Laid> {
+        let bits = [s.chain as u32, s.size.to_bits(), s.min.to_bits(), s.line.to_bits(), s.gap.to_bits(), s.even_digits as u32];
+        let key = (text.clone(), false, bits, (w.min(1e6) * 4.0) as u32, 1, most);
+        if let Some(l) = self.laid.get(&key) {
+            return l.clone();
+        }
+        let (large, small) = (Style { min: s.size, ..*s }, Style { size: s.min, ..*s });
+        let mut fits = |t: &str, s: &Style| {
+            let units = self.units(t, false, s);
+            let (lines, whole) = cut(&units, w / s.size.round().max(1.0));
+            whole && lines.len() <= most as usize
+        };
+        let laid = if let Some(t) = begun(text, |t| fits(t, &large)) {
+            (Rc::from(t), large)
+        } else if let Some(t) = begun(text, |t| fits(t, &small)) {
+            (Rc::from(t), *s)
+        } else {
+            let ends = text.char_indices().rev().filter(|c| matches!(c.1, ' ' | '，' | '、'));
+            let mut words = ends.map(|c| format!("{}…", text[..c.0].trim_end_matches([' ', ',', ':', ';', '，', '、'])));
+            words.find(|t| fits(t, &large)).map_or_else(|| (text.clone(), *s), |t| (t.into(), large))
+        };
+        let laid = self.lay(&laid.0, false, &laid.1, w, most);
+        self.laid.insert(key, laid.clone());
+        laid
+    }
+
     fn set(&self, units: &[Unit], lines: &[(usize, usize, f32)], s: &Style, size: f32, fits: bool) -> Laid {
         let line_h = (size * s.line).ceil();
         let cap = self.cap(s.chain);
@@ -455,6 +483,17 @@ impl Fonts {
 fn cap_height(f: &Letters) -> f32 {
     let h = f.metrics('H', 200.0).height as f32 / 200.0;
     if h > 0.0 { h } else { 0.7 }
+}
+
+/// The whole sentences at the beginning of a text, as many as fit; else what
+/// stands before a colon. `None`: not even that.
+pub fn begun(text: &str, mut fits: impl FnMut(&str) -> bool) -> Option<&str> {
+    let ends = |marks: &'static [char]| text.char_indices().filter(move |c| marks.contains(&c.1)).map(|c| (c.0, c.0 + c.1.len_utf8()));
+    // (a point between two digits, in a name or after a letter that stands for a word is no end)
+    let letter = |t: &str| t.rsplit([' ', '(']).next().is_some_and(|w| w.chars().count() == 1 && w.chars().all(|c| c.is_alphabetic() && c != 'I' && c != 'V'));
+    let whole = |at: &(usize, usize)| text[at.1..].is_empty() || !text[..at.1].ends_with('.') || text[at.1..].starts_with(' ') && !letter(&text[..at.0]);
+    let told = ends(&['.', '!', '?', '。', '！', '？']).filter(whole).map(|e| &text[..e.1]).chain([text]).take_while(|t| fits(t)).last();
+    told.or_else(|| ends(&[':', ';', '：', '；']).map(|e| &text[..e.0]).take_while(|t| fits(t)).last())
 }
 
 /// Lines as (from, to, width) for a width given in parts of the size, and
@@ -581,6 +620,45 @@ mod tests {
         assert!(small.fits && small.size < 30.0 && small.size >= 20.0 && small.w <= whole * 0.8 + 0.5);
         let cut = f.lay(&text, false, &s, whole * 0.4, 1);
         assert!(!cut.fits && cut.size == 20.0 && cut.lines.len() == 1);
+    }
+
+    #[test]
+    fn whole_sentences_are_told() {
+        let short = |n: usize| move |t: &str| t.chars().count() <= n;
+        let all = "Up to 2.5 times as large. Only on this computer: phones keep theirs.";
+        assert_eq!(begun(all, short(100)), Some(all));
+        assert_eq!(begun(all, short(60)), Some("Up to 2.5 times as large."));
+        // (the point in "2.5" is no end, and there is nothing shorter)
+        assert_eq!(begun(all, short(20)), None);
+        assert_eq!(begun("Who builds: the carpenter, the smith and the mason", short(30)), Some("Who builds"));
+        assert_eq!(begun("先画图。再盖房子。", short(5)), Some("先画图。"));
+        // (nor has every text one at its end)
+        assert_eq!(begun("How it is. What it does", short(30)), Some("How it is. What it does"));
+        assert_eq!(begun("Wie die Siedler IV. Sonst z. B. nichts von allem.", short(30)), Some("Wie die Siedler IV."));
+    }
+
+    #[test]
+    fn as_much_of_a_text_as_the_lines_hold() {
+        let (mut f, s) = fonts();
+        let text: Rc<str> = "How many settlers a player may have. The original has a limit, which counts those of all tribes together. This is one more sentence.".into();
+        let first: Rc<str> = "How many settlers a player may have.".into();
+        // all of it
+        let all = f.begin(&text, &s, 700.0, 4);
+        assert!(all.fits && all.size == 30.0 && *all == *f.lay(&text, false, &s, 700.0, 4));
+        // its first sentence, in letters as large as those of the others
+        let some = f.begin(&text, &s, 260.0, 4);
+        assert_eq!(*some, *f.lay(&first, false, &s, 260.0, 4));
+        assert!(some.fits && some.size == 30.0);
+        // (once more from memory)
+        assert!(Rc::ptr_eq(&some, &f.begin(&text, &s, 260.0, 4)));
+        // the same in smaller ones
+        let small = f.begin(&text, &s, 200.0, 2);
+        assert!(!f.lay(&first, false, &Style { min: 30.0, ..s }, 200.0, 2).fits);
+        assert!(small.fits && small.size < 30.0 && small.glyphs.len() == first.chars().filter(|c| *c != ' ').count(), "{small:?}");
+        // its first words, and a sign that there are more
+        let words = f.begin(&text, &s, 200.0, 1);
+        assert_eq!(*words, *f.lay(&"How many…".into(), false, &s, 200.0, 1));
+        assert!(words.fits);
     }
 
     #[test]

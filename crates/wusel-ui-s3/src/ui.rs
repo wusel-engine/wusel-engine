@@ -3,6 +3,7 @@
 //! clicks on the map mean.
 
 use crate::{
+    fingers,
     game::{Action, Click, Dots, Game, Go, Good, Hearers, Inside, Land, MapShow, Pick, Point, Selection, Setting, Spot, Topic},
     geom::{Rect, rect},
     input::{Button, Event, Key, Mods, Way, tab_for_letter},
@@ -75,6 +76,8 @@ pub struct Ui {
     pub show_pointer: bool,
     /// A finger is used here.
     pub touch: bool,
+    /// Buttons for fingers over the land, with their places in the interface's own pixels.
+    pub fingers: Vec<wusel_players::fingers::Button>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -143,6 +146,7 @@ impl Ui {
             options,
             show_pointer: true,
             touch: false,
+            fingers: Vec::new(),
             scale: 1,
             size: (0, 0),
             small: false,
@@ -1343,6 +1347,9 @@ impl Ui {
         if let Some(glance) = self.glance(game) {
             glance.paint(&mut p);
         }
+        if self.page != Some(Page::End) {
+            self.paint_fingers(&mut p);
+        }
         if let Some(window) = shown.window {
             // The table has a picture of its own.
             let own = shown.items.first().is_some_and(|i| matches!(i.kind, Kind::Pic { .. }) && i.at == window);
@@ -1385,6 +1392,17 @@ impl Ui {
             }
         }
         p.out
+    }
+
+    fn paint_fingers(&self, p: &mut Painter) {
+        for b in &self.fingers {
+            fingers::draw(p, b);
+        }
+        // (over the others)
+        if let Some(b) = self.fingers.iter().find(|b| b.held) {
+            let wide = self.look.width(Font::Text, p.size, &b.name);
+            self.paint_hint(p, &b.name, (b.at[0] - wide - 10, b.at[1] + 4));
+        }
     }
 
     fn paint_hint(&self, p: &mut Painter, tip: &str, (x, y): (i32, i32)) {

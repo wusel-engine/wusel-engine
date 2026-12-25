@@ -27,6 +27,12 @@ pub struct Launch {
     pub changes: Changes,
 }
 
+/// The tribes of a quick match: the game's own, and with "More tribes" those of other games.
+pub fn quick_tribes() -> Vec<u8> {
+    let more = crate::options::on("more_tribes");
+    GameId::S4.all_tribes().filter(|t| more || GameId::S4.tribes().contains(t)).collect()
+}
+
 /// A map for a quick free game ([`quick_maps`]).
 #[derive(Clone, Debug)]
 pub struct QuickMap {
@@ -111,7 +117,7 @@ struct MapInfo {
 
 impl MapInfo {
     fn read(path: &Path) -> MapInfo {
-        let Ok(m) = wusel_game::randmap::open_map(path) else { return MapInfo::default() };
+        let Ok(m) = wusel_match::setup::random::settlers_iv(path) else { return MapInfo::default() };
         let g = m.general().ok();
         let tribes: Vec<u8> = m.players().unwrap_or_default().iter().map(|p| p.tribe.min(255) as u8).collect();
         let setup = m.chunks.iter().filter(|c| c.kind == 3 && c.subtype < 10).min_by_key(|c| c.subtype).and_then(|c| m.unpack(c).ok());
@@ -196,8 +202,8 @@ pub fn random_free_game(game_dir: &Path) -> Option<Launch> {
             _ => Slot { team: 0, kind: 0 },
         })
         .collect();
-    // random races: Roman, Viking, Maya or Trojan
-    let tribes = (0..n).map(|i| [0u8, 1, 2, 4][(seed / 7 + i * 3) % 4]).collect();
+    let all = quick_tribes();
+    let tribes = (0..n).map(|i| all[(seed / 7 + i * 3) % all.len()]).collect();
     Some(Launch {
         map: map.path.clone(),
         difficulty: 0,

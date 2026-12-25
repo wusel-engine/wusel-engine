@@ -5,13 +5,13 @@
 use super::named;
 use crate::{
     menu::{Menu, Question, Then},
-    out::Out,
+    out::{Out, SetupStep},
     words::plain,
     world::*,
 };
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
-    ai::{self, Cheat, Computer},
+    ai::{self, Cheat, Computer, Temper},
     setup::{Setup, Tribe, Wish},
 };
 use wusel_ui::{
@@ -225,7 +225,7 @@ impl Menu {
     /// The files of a tribe's game are missing.
     fn lacks(&mut self, ui: &mut Ui, t: Tribe) {
         let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
-        self.no_files(ui, &self.tribe_name(t), text);
+        self.no_files(ui, &self.tribe_name(t), text, tag(t.game));
     }
 
     fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
@@ -258,26 +258,9 @@ impl Menu {
             main.push(self.small("watch", "place-watch", None));
         }
         if host && own.is_none() {
-            let mut last = String::new();
-            for c in s.computers(n) {
-                if c.ai == last {
-                    continue;
-                }
-                last.clone_from(&c.ai);
-                let Some(ai) = ai::get(&c.ai) else { continue };
-                let about = ai.about();
-                if p.computer.as_ref().is_some_and(|x| x.ai == c.ai) {
-                    chosen = Some(main.len());
-                }
-                let name = self.ai_title(about);
-                let by = if about.author.is_empty() { String::new() } else { self.tw("by", &[("name", &about.author)]) };
-                // whoever cheats is marked in the list already
-                let cheats = self.cheat_lines(&c.cheats);
-                let by = Menu::line(&[&by, &if cheats.is_empty() { String::new() } else { self.t("cheats") }]);
-                let help = Menu::line(&[&self.ai_text(about), &cheats.join(", ")]);
-                let sign = Some(Sign::Computer);
-                main.push(Item { sign, note: by.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("ai:{}", c.ai)), &name) });
-            }
+            let (lines, there) = self.computer_lines("ai", &s.computers(n), p.computer.as_ref());
+            chosen = there.map(|c| main.len() + c);
+            main.extend(lines);
             if !people {
                 if p.computer.is_none() {
                     chosen = Some(main.len() + p.closed as usize);
@@ -293,6 +276,10 @@ impl Menu {
             page = page.with("main", Body::Items(Items { chosen, ..Items::new("seat-who", main) }));
         }
         if let Some(c) = &p.computer {
+            if host && !s.campaign && ai::find(c).is_some_and(|a| a.has_tempers()) {
+                let at = Temper::ALL.iter().position(|t| *t == p.temper).unwrap_or_default();
+                page = page.with("temper", Body::Pick(self.pick("temper", "temper", self.temper_names(), at)));
+            }
             page = page.with("story", self.computer_story(c));
         }
         if let (Some(c), true) = (&p.computer, host)
@@ -309,8 +296,9 @@ impl Menu {
             if !entries.is_empty() {
                 page = page.with("cheats", Body::Options(entries.into()));
             }
+            // (the usual one has a line for each of its levels)
             let levels = &about.levels;
-            if levels.len() > 1 {
+            if levels.len() > 1 && s.computers(n).first().is_none_or(|usual| usual.ai != c.ai) {
                 let names = levels.iter().map(|l| self.level_name(l)).collect();
                 page = page.with("level", Body::Pick(self.pick("level", "level", names, usize::from(c.level).saturating_sub(1))));
             }
@@ -332,6 +320,10 @@ impl Menu {
         Some(page.with("help", Body::Explain(2)).first(first))
     }
 
+    pub(crate) fn temper_names(&self) -> Vec<String> {
+        Temper::ALL.iter().map(|t| self.t(&format!("temper-{}", t.name()))).collect()
+    }
+
     pub(crate) fn ai_text(&self, a: &ai::About) -> String {
         self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
     }
@@ -347,6 +339,9 @@ impl Menu {
                 text.push(plain(&self.tw("by", &[("name", &a.author)])));
             }
             text.push(plain(&self.ai_text(a)));
+        }
+        if known.as_ref().is_some_and(|a| !a.has_tempers()) {
+            text.push(self.t("temper-own"));
         }
         text.push(self.cheat_text(&c.cheats));
         text.retain(|t| !t.is_empty());
@@ -366,6 +361,11 @@ impl Menu {
                     old.cheats.iter().filter(|c| !before.contains(c)).for_each(|c| _ = new.set_cheat(*c, true));
                     self.change(|s| _ = s.set_computer(n, Some(new)));
                 }
+                return false;
+            }
+            (What::Choose(t), "temper") => {
+                let temper = Temper::ALL.get(*t).copied().unwrap_or_default();
+                self.change(|s| _ = s.set_temper(n, temper));
                 return false;
             }
             (What::Choose(t), "its-team") => {
@@ -400,10 +400,13 @@ impl Menu {
             (What::Press, "nobody") => self.change(|s| _ = s.set_computer(n, None)),
             (What::Press, "closed") => self.change(|s| s.set_closed(n, true)),
             (What::Press, _) => {
-                if let Some(ai) = name.strip_prefix("ai:") {
+                if name == "others" {
+                    self.at.free.others ^= true;
+                } else if let Some(line) = name.strip_prefix("ai:") {
+                    let (ai, level) = super::computers::behind(line);
                     let levels = s.computers(n).iter().filter(|c| c.ai == ai).count();
                     let old = s.place(n).and_then(|p| p.computer.as_ref()).map(|c| c.level).filter(|l| usize::from(*l) <= levels);
-                    let level = old.unwrap_or(levels.div_ceil(2) as u8);
+                    let level = level.or(old).unwrap_or(levels.div_ceil(2) as u8);
                     let ai = ai.to_string();
                     self.change(|s| _ = s.set_computer(n, Some(Computer::new(&ai, level))));
                 } else if let Some(c) = name.strip_prefix("its-color:").and_then(|c| c.parse().ok()) {
@@ -426,6 +429,7 @@ impl Menu {
     fn leave_room(&mut self) {
         self.out(Out::Door(Door::Here));
         (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+        self.forget_map();
     }
 
     /// Leave the room or close it, if people say so, and then do `all`.
@@ -450,17 +454,22 @@ impl Menu {
         if then == Then::Ended {
             return match answer {
                 1 => self.open(ui, "result"),
+                2 if self.world.to_replay => self.out(Out::ToReplay),
                 n => self.out(Out::Ended { leave: n > 1 }),
             };
+        }
+        if then == Then::Cheats {
+            return self.out(Out::Cheats(answer > 0));
         }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Cheats => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
-            Then::Open(kind) => self.open(ui, kind),
+            Then::Source(id) => self.show_source(ui, &id),
+            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {
@@ -476,12 +485,16 @@ impl Menu {
             Then::Rename(..) if typed.is_empty() => {}
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
             Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
+            Then::Rename("plan", id) => self.rename_plan(&id, &typed),
             Then::Rename(_, id) => self.rename_preset(&id, &typed),
             Then::ShowPreset(id) => self.show_presets(ui, &id),
             Then::TakePresets(all, group) => self.take_presets(ui, all, &group),
             Then::Group(_) if typed.is_empty() => {}
             Then::Group(old) => self.group_named(&old, &typed),
             Then::TakeRecipe(r) => self.recipe(r),
+            Then::NamePlan => self.save_plan(ui, &typed),
+            Then::DropPlan(id) => self.drop_plan(&id),
+            Then::TakePlan(p) => self.add_plan(ui, *p),
             Then::TakeMind(m, row) => {
                 self.out(Out::TakeMind(m));
                 self.at.minds.chosen = row;

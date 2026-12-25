@@ -45,7 +45,7 @@ impl Ui {
         }
         self.context = Context::Units;
         self.leave_modes();
-        self.veh_view = 0;
+        self.general_page = false;
         self.close_slot(3);
         self.close_slot(6);
         self.open_container(45);

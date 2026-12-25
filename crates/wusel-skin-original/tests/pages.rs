@@ -17,6 +17,7 @@ use wusel_skin_original::GAMES;
 use wusel_ui::{
     draw::Pic,
     node::id,
+    screen::Screen,
     skin::Skin,
     ui::What,
 };
@@ -42,7 +43,8 @@ fn kinds(world: &str) -> Vec<&'static str> {
         _ => *k != "mind",
     };
     let single = ["full", "untidy"].contains(&world).then_some("single");
-    KINDS.into_iter().filter(of).chain(single).collect()
+    let maps = if world == "full" { &["random", "dials"][..] } else { &[] };
+    KINDS.into_iter().filter(of).chain(single).chain(maps.iter().copied()).collect()
 }
 
 /// Every game, every size, one page after the other.
@@ -163,7 +165,7 @@ fn there_is_only_this_game() {
     for game in GAMES {
         let Some(folder) = desk::folder(game) else { continue };
         let mut d = Desk::new(game, &folder, "en", desk::screens()[0].1, world("full", game));
-        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "free", "options", "advanced"] {
+        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "map-key", "free", "plans", "options", "advanced"] {
             d.show(kind);
             let page = d.menu.shown();
             assert!(page.part("game").is_none(), "{game:?}: {kind} asks for a game");
@@ -181,7 +183,7 @@ fn guests_have_room() {
             for language in ["de", "zh-Hans"] {
                 let mut d = Desk::new(game, &folder, language, screen, desk::with_guests(game));
                 d.plug_pad(1);
-                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "advanced", "generator"] {
+                for kind in ["start", "games", "campaigns", "maps", "saves", "free", "options", "advanced", "topic", "generator", "map-key"] {
                     d.show(kind);
                     let lost = d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect::<Vec<_>>();
                     out.extend(whole(&mut d).into_iter().chain(lost).map(|p| format!("{game:?} {kind} {size} {language}: {p}")));
@@ -194,4 +196,31 @@ fn guests_have_room() {
         });
         assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
     }
+}
+
+/// While somebody turns the settings of a new map all of it is seen.
+#[test]
+fn a_new_map_stays_in_sight() {
+    let mut wrong = Vec::new();
+    for game in GAMES {
+        let Some(folder) = desk::folder(game) else { continue };
+        for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            for language in ["en", "de"] {
+                let mut d = Desk::new(game, &folder, language, Screen::new(w, h), World { only: Some(game), ..sample::maps_world() });
+                for page in sample::MAP_PAGES {
+                    sample::open_maps(&mut d.menu, &mut d.ui, page);
+                    d.wait(1.0);
+                    if d.menu.shown().part("main").is_none() {
+                        // (that game has none)
+                        continue;
+                    }
+                    let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
+                    if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.14) {
+                        wrong.push(format!("{game:?} {page:?} {w} × {h} {language}: {seen:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -74,6 +74,7 @@ catalog-pack-new-world = El Nuevo Mundo
 catalog-pack-great = Grandes campañas
 catalog-mission = Misión { $number }
 catalog-chapter = Capítulo { $number }
+catalog-without-script = Esta misión tiene un guion de su autor que el juego aún no ejecuta: ganas al vencer a todos los demás, y todas las misiones de la campaña están abiertas.
 
 ## Difficulty
 

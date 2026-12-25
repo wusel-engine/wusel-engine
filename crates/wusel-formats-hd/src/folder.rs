@@ -36,8 +36,12 @@ pub struct HdFolder {
 impl HdFolder {
     /// Look in a game installation.
     pub fn find(install: &Path) -> Option<Self> {
-        let root = find_ci(&find_ci(install, "Plugins")?, "HDPatch")?;
-        let folder = Self { root };
+        Self::at(&find_ci(&find_ci(install, "Plugins")?, "HDPatch")?)
+    }
+
+    /// The folder with `paks` or `paks-lite` itself, wherever it is.
+    pub fn at(root: &Path) -> Option<Self> {
+        let folder = Self { root: root.into() };
         (folder.size_folder(Size::Full).is_some() || folder.size_folder(Size::Lite).is_some()).then_some(folder)
     }
 

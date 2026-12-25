@@ -10,8 +10,36 @@ use winit::event_loop::ActiveEventLoop;
 const MINUTE: u64 = 60_000;
 /// So long the match runs before the window looks again whether somebody wants something.
 pub(crate) const SLICE: Duration = Duration::from_millis(25);
+/// And where the pictures are slow, up to this.
+const LONG: Duration = Duration::from_millis(250);
 /// Where a minute takes long, there is a new picture this often.
 const PICTURE: Duration = Duration::from_secs(1);
+/// And in the other games, whose pointer is part of the picture.
+pub(crate) const FEW: Duration = Duration::from_millis(100);
+
+/// So long a match may run for a frame that comes `ms` after the last one: half of the time, if
+/// pictures are that slow.
+pub(crate) fn slice(ms: f32) -> Duration {
+    Duration::from_millis((ms / 2.0) as u64).clamp(SLICE, LONG)
+}
+
+/// When a picture was done, and how long it took: a slow one must not take the match's time.
+#[derive(Clone, Copy)]
+pub(crate) struct Turn {
+    done: Instant,
+    took: Duration,
+}
+
+impl Turn {
+    pub fn of(began: Instant) -> Self {
+        Self { done: Instant::now(), took: began.elapsed() }
+    }
+
+    /// Since then the match has had `least`, and `times` as long as the picture.
+    pub fn over(&self, least: Duration, times: u32) -> bool {
+        self.done.elapsed() >= least.max(self.took * times)
+    }
+}
 
 /// Where a match goes: so much time after the moment of the first press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,8 +77,10 @@ pub(crate) struct Still {
     picture: Upscale,
     size: (u32, u32),
     minutes: u32,
-    drawn: Instant,
-    /// Where the pointer was when it was last shown.
+    drawn: Turn,
+    /// Not yet: `None`.
+    shown: Option<Turn>,
+    /// Where the pointer was then.
     pointer: (f64, f64),
 }
 
@@ -63,7 +93,10 @@ pub(crate) fn frame(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return false;
     };
     let size = (r.config.width, r.config.height);
-    let due = r.still.as_ref().is_none_or(|s| s.size != size || s.minutes != minutes || s.drawn.elapsed() > PICTURE);
+    let due = r.still.as_ref().is_none_or(|s| {
+        s.size != size || if s.minutes != minutes { s.drawn.over(Duration::ZERO, 1) } else { s.drawn.over(PICTURE, 4) }
+    });
+    let began = Instant::now();
     if due {
         platform::get().before_draw(r, el);
         if r.scene.is_none() {
@@ -72,14 +105,20 @@ pub(crate) fn frame(r: &mut Running, el: &ActiveEventLoop) -> bool {
         let mut picture = r.still.take().map_or_else(|| Upscale::new(&r.gpu, r.format), |s| s.picture);
         let view = picture.target(&r.gpu, size);
         draw_match(r, &view);
-        r.still = Some(Still { picture, size, minutes, drawn: Instant::now(), pointer: r.mouse });
+        r.still = Some(Still { picture, size, minutes, drawn: Turn::of(began), shown: None, pointer: r.mouse });
     }
-    if (due || r.still.as_ref().is_some_and(|s| s.pointer != r.mouse)) && let Some(frame) = next_frame(r) {
-        if let Some(s) = r.still.as_mut() {
-            s.pointer = r.mouse;
+    let moved = |s: &Still| s.shown.is_none_or(|t| s.pointer != r.mouse && t.over(Duration::ZERO, 1));
+    if r.still.as_ref().is_some_and(moved) && let Some(frame) = next_frame(r) {
+        if let Some(s) = r.still.as_ref() {
             s.picture.present(&r.gpu, &frame.texture.create_view(&Default::default()));
         }
         show(r, frame);
+        if let Some(s) = r.still.as_mut() {
+            // (the card may have finished the drawing only now)
+            let turn = Turn::of(began);
+            (s.shown, s.pointer) = (Some(turn), r.mouse);
+            s.drawn = if due { turn } else { s.drawn };
+        }
     }
     advance_scene(r, 0.0);
     r.last_frame = Instant::now();
@@ -111,6 +150,13 @@ mod tests {
             let ticks = ahead.unwrap().to(tick) - 12_345;
             assert!((u64::from(ticks) * u64::from(tick)).abs_diff(10 * MINUTE) <= u64::from(tick) / 2 + 1, "{ticks} ticks of {tick} ms");
         }
+    }
+
+    #[test]
+    fn slow_pictures_leave_time_for_the_match() {
+        let [slow, quick] = [1000, 0].map(|ms| Turn { done: Instant::now(), took: Duration::from_millis(ms) });
+        assert!(!slow.over(Duration::ZERO, 1) && quick.over(Duration::ZERO, 4) && !quick.over(PICTURE, 4));
+        assert_eq!([0.0, 16.0, 120.0, 9000.0].map(|ms| slice(ms).as_millis()), [25, 25, 60, 250]);
     }
 
     #[test]

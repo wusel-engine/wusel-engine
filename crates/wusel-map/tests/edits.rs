@@ -273,6 +273,20 @@ fn tells_what_to_draw() {
     assert_eq!(e.take_changes().cells, c.cells);
 }
 
+/// More points than any map of the games has, again and again: that takes a moment, not hours.
+#[test]
+fn much_at_once() {
+    let mut e = Editor::new(Document::new(Game::S4, 0, 1088, 1088).unwrap());
+    let all = e.grid().len();
+    for height in 1..=3 {
+        e.begin("all");
+        (0..all).for_each(|i| e.set(Layer::Height, i, height));
+        e.commit();
+    }
+    let changed = e.take_changes();
+    assert!(changed.cells.iter().copied().eq(0..all as u32) && changed.has(Layer::Height));
+}
+
 #[test]
 fn a_map_that_is_in_no_file_yet() {
     let mut e = Editor::new(Document::new(Game::S2, 0, 32, 32).unwrap());

@@ -404,7 +404,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 fn figure(kind: &str) -> Option<(&'static str, f32)> {
     Some(match kind {
         "welcome" | "loading" => ("iv.boy-shows", 424.0),
-        "options" | "advanced" | "preset" | "presets" | "controls" | "saves" | "replays" | "honours" | "credits" | "news" | "online" | "files" | "campaigns" => ("iv.boy", 262.0),
+        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "controls" | "saves" | "replays" | "honours" | "credits" | "news" | "online" | "files" | "campaigns" => ("iv.boy", 262.0),
         _ => return None,
     })
 }

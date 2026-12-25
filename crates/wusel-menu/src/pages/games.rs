@@ -231,7 +231,7 @@ impl Menu {
         add(!in_main("replays"), "replays", None);
         add(can.ranked, "ranked", Some(Sign::Star));
         add(has_editor && !in_main("editor"), "editor", Some(Sign::Plus));
-        add(can.community, "library", None);
+        add(true, "sources", None);
         add(can.minds, "minds", Some(Sign::Computer));
         add(!w.have().is_empty(), "chains", None);
         add(!w.honours.is_empty(), "honours", Some(Sign::Star));

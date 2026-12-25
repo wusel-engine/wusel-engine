@@ -308,6 +308,29 @@ fn story(title: &Rc<str>, text: &Rc<str>, pic: Option<wusel_ui::draw::Pic>, high
     column(kids)
 }
 
+/// The map that somebody is making while they turn its settings: nothing of it is missing, and what
+/// is said about it stands beside it where `w` has room for both.
+fn new_map(title: &Rc<str>, text: &Rc<str>, pic: wusel_ui::draw::Pic, w: f32, room: &Room) -> Node {
+    let whole = |w: f32, h: f32| {
+        let mut n = picture(pic, w, h);
+        if let Kind::Picture { fit, .. } = &mut n.kind {
+            *fit = Fit::Whole;
+        }
+        n
+    };
+    let mut said = vec![head(title).lines(2)];
+    if !text.is_empty() {
+        said.push(rich(text));
+    }
+    if w < 560.0 {
+        said.insert(0, whole(w.min(420.0), (room.h * 0.32).clamp(140.0, 240.0)).wide());
+        return column(said);
+    }
+    // (some maps are drawn slanted, and half as wide again)
+    let wide = (w * 0.55).min(420.0).min(room.h * 0.48);
+    row(vec![whole(wide, wide / 1.5), column(said).wide()]).gap(18.0).align(Align::Start, Align::Start)
+}
+
 /// A pick that also fits where there is little room: its name over it.
 fn pick(k: &Pick) -> Node {
     if k.tabs {
@@ -700,7 +723,14 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     let mut more = parts.take("more");
     // (whoever has a controller reads in the story what the hint would say)
     let help = parts.take("help").filter(|_| room.is_fine() || &*page.kind != "chains");
-    let tale = parts.take("story").map(|p| aside(p, room, low));
+    let making = page.parts.iter().any(|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
+    let tale = parts.take("story").map(|p| match &p.body {
+        Body::Story { title, text, pic: Some(pic) } if making => {
+            let taken = act.map_or(0.0, |p| if let Body::Own(f) = &p.body && let Len::Units(w) = f(room).w { w } else { 0.0 });
+            new_map(title, text, *pic, ((room.w - 28.0) / 3.1).max(taken), room)
+        }
+        _ => aside(p, room, low),
+    });
     let mut side = Vec::new();
     let mut foot = Vec::new();
     let mut controls: Vec<&Part> = parts.take("filter").into_iter().chain(parts.0.drain(..)).collect();

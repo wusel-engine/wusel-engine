@@ -74,6 +74,7 @@ catalog-pack-new-world = Le Nouveau Monde
 catalog-pack-great = Grandes campagnes
 catalog-mission = Mission { $number }
 catalog-chapter = Chapitre { $number }
+catalog-without-script = Cette mission a un script de son auteur que le jeu n'exécute pas encore : vous gagnez en battant tous les autres, et toutes les missions de la campagne sont ouvertes.
 
 ## Difficulty
 

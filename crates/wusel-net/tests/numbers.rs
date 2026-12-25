@@ -134,7 +134,7 @@ fn a_network_game_with_changes() {
     a.command(Command::Wander { player: a.player, on: true });
     run(&hub, &mut host, &mut [&mut a, &mut b], 9000);
     // one gets the state again
-    a.game.as_mut().unwrap().s4_mut().unwrap().rng.state ^= 0xdead_beef;
+    a.game.as_mut().unwrap().get_mut().s4_mut().unwrap().rng.state ^= 0xdead_beef;
     run(&hub, &mut host, &mut [&mut a, &mut b], 9000);
     assert_eq!((host.desyncs, a.resyncs, b.resyncs), (1, 2, 1));
     same(&hub, &mut host, &mut [&mut a, &mut b]);

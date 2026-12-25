@@ -4,26 +4,34 @@
 
 mod campaigns;
 pub(crate) mod chains;
+mod computers;
+mod copies;
 mod editor;
 mod everybody;
 mod files;
+mod first_day;
 mod games;
 pub(crate) mod free;
 mod generator;
 mod help;
-mod library;
+pub(crate) mod key;
+pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod numbers;
 mod online;
 mod options;
 mod people;
+mod plans;
+mod players;
 mod presets;
 mod release;
 mod rest;
 mod saves;
+mod setup;
 mod sheets;
 pub(crate) mod shelf;
+mod sources;
 mod start;
 mod repeat;
 mod starts;
@@ -56,20 +64,28 @@ pub struct Pages {
     pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
+    pub sources: sources::Sources,
+    pub setup: setup::At,
+    pub copies: copies::At,
     pub generator: generator::Workshop,
+    pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
     pub replays: List,
     pub options: options::Options,
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
+    pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub help: help::Shown,
     pub controls: options::Controls,
+    /// What goes when everything is to be as on the first day.
+    pub first_day: std::collections::BTreeSet<String>,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
+    pub players: List,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -94,9 +110,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 20] = [
+const ROWS: [&str; 26] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:", "look:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -112,6 +128,7 @@ impl Pages {
             "campaign" => &mut self.campaign.list,
             "maps" => &mut self.maps.list,
             "library" => &mut self.library.list,
+            "sources" => &mut self.sources.list,
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
             "saves" => &mut self.saves,
@@ -119,6 +136,8 @@ impl Pages {
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
+            "plans" => &mut self.plans.list,
+            "players" => &mut self.players,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "help" => &mut self.help.list,

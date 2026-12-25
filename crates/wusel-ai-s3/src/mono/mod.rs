@@ -83,7 +83,7 @@ use strikes::Strikes;
 use tactics::Care;
 use thief::Thieves;
 use wusel_ai::s3::{Known, View};
-use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, Temper, tribes_of};
 use wusel_match::{GameId, Match, Order};
 use wusel_s3::arena::BuildingId;
 use wusel_s3::command::Command;
@@ -206,6 +206,10 @@ impl Ai for Mono {
         &self.about
     }
 
+    fn has_tempers(&self) -> bool {
+        true
+    }
+
     fn begin(&self, seat: Seat, m: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
         let player = m.s3().and_then(|s| s.players.get(usize::from(seat.player.saturating_sub(1))));
         let people = player.map_or(People::Roman, |p| p.people);
@@ -245,6 +249,8 @@ pub struct Mind {
     sees_all: bool,
     #[serde(skip, default = "standard")]
     character: &'static Character,
+    #[serde(skip)]
+    temper: Temper,
     /// For [`wusel_ai::chance::Chance`].
     chance: u64,
     known: Known,
@@ -290,13 +296,14 @@ impl Mind {
         let me = seat.player.saturating_sub(1);
         let level = seat.level.clamp(1, LEVELS.len() as u8);
         if let Some(Memory::V1(old)) = memory.and_then(|m| bincode::deserialize(m).ok()) {
-            return Self { me, level, sees_all: seat.sees_all, character, ..old };
+            return Self { me, level, sees_all: seat.sees_all, character, temper: seat.temper, ..old };
         }
         Self {
             me,
             level,
             sees_all: seat.sees_all,
             character,
+            temper: seat.temper,
             chance: seat.seed,
             known: Known::default(),
             world: World::default(),
