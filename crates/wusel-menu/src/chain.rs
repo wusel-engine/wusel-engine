@@ -305,7 +305,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         // every line counts: the picture beside the name, not above it
         let high = if fine || room.h < 700.0 { 70.0 } else { 100.0 };
         let look = t.pic.map(|p| whole(p, high * 1.5).width(Len::Units(high * 1.5)).height(Len::Units(high))).or(t.sign.map(|s| sign(s, high * 0.8)));
-        kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
+        // (but above it where a long word has no room there)
+        kids.push(turning(look.into_iter().chain([names.wide()]).collect()).late().gap(14.0).align(Align::Center, Align::Start));
     }
     // (a third of the page is all it has)
     let each = |all: &[Line]| all.iter().map(|l| line(l, room.w, fine)).collect::<Vec<_>>();
