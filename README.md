@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/wusel-engine/wusel-engine/releases/latest"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/banner.webp" width="100%" alt="Wusel Engine: settlers put up the golden letters of the name in their village"></a>
+  <a href="https://wusel.warpzone.gg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/banner.webp" width="100%" alt="Wusel Engine: settlers put up the golden letters of the name in their village"></a>
 </p>
 
 <h3 align="center">The Settlers I to IV and Widelands in one open-source engine,<br>on today's computers, phones and handhelds.</h3>
@@ -8,6 +8,13 @@
   <a href="https://github.com/wusel-engine/wusel-engine/releases/latest"><img src="https://img.shields.io/github/v/release/wusel-engine/wusel-engine?label=release&color=b45309" alt="Latest release"></a>
   <a href="#download"><img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS%20%C2%B7%20Android-3080b2" alt="Runs on Windows, Linux, macOS and Android"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-4e7a2a" alt="Licence: GPL-3.0 or later"></a>
+</p>
+
+<p align="center">
+  <b><a href="https://wusel.warpzone.gg">Website</a></b> ·
+  <a href="https://wusel.warpzone.gg/en/news">News</a> ·
+  <a href="https://github.com/wusel-engine/wusel-engine/wiki">Wiki</a> ·
+  <a href="https://wusel.warpzone.gg/en/play">A little settlement to try in the browser</a>
 </p>
 
 Every game as you remember it, or with their rules, graphics and interfaces mixed. Wusel
