@@ -3,6 +3,8 @@
 //! `haul town <order> <tribe> <villages> <carriers> <minutes>`: a made-up settlement on a plain,
 //! each village with a hundred boards, a hundred stones, fifty sites, and houses for wood, food
 //! and metal; `<carriers>` per village.
+//! `haul coal <order> <smelters> <carriers> <minutes>`: iron smelters that have ore and coal enough,
+//! in a storage in their middle.
 //! `haul computers <order> <map or key of a random one> <minutes>`: computer players everywhere.
 //!
 //! `<order>`: original, plus (all transports that can start), balanced.
@@ -39,6 +41,11 @@ fn main() -> anyhow::Result<()> {
             let g = std::mem::replace(&mut t.g, Game::from_map_with_tribes(&small(), t.rules.clone(), &[0])?);
             run(g, Some(t), villages.parse()?, minutes.parse()?, &name);
         }
+        ["coal", order, smelters, carriers, minutes] => {
+            let mut t = Town::new(rules, 0, 0, 0)?;
+            set_order(&mut t.g, order)?;
+            coal(t, smelters.parse()?, carriers.parse()?, minutes.parse()?, order);
+        }
         ["computers", order, map, minutes] => {
             let path = std::path::PathBuf::from(map);
             let mut g = match wusel_game::randmap::Params::from_key(map) {
@@ -73,6 +80,7 @@ fn set_order(g: &mut Game, order: &str) -> anyhow::Result<()> {
         "original" => (false, 0),
         "plus" => (true, 0),
         "balanced" => (false, 1),
+        "turns" => (false, 2),
         _ => anyhow::bail!("{order}?"),
     };
     Ok(())
@@ -473,6 +481,45 @@ fn look(g: &Game) {
     for (what, n) in all {
         println!("{n:4} {what}");
     }
+}
+
+/// Bars per minute of many smelters, after ten minutes to get going.
+fn coal(mut t: Town, smelters: usize, carriers: i32, minutes: u32, order: &str) {
+    let mid = Pos::new(128, 128);
+    for (k, good) in [good::COAL, good::IRONORE].into_iter().enumerate() {
+        t.stock(mid.offset(8 * k as i32 - 4, 0), good, 8 * 12);
+    }
+    for i in 0..smelters as i32 {
+        t.house("SMELTIRON", mid.offset(i * 37 % 100 - 50, i * 23 % 80 - 40));
+    }
+    for _ in 0..carriers {
+        let near = mid.offset(t.random(60) - 30, t.random(60) - 30);
+        let at = t.g.free_cell_near(near).expect("a place");
+        t.g.spawn_settler(1, settler::CARRIER, at);
+    }
+    let g = &mut t.g;
+    g.prof = Some(Default::default());
+    let mut before = 0;
+    for tick in 1..=(10 + minutes) * 60 * TICKS_PER_SECOND {
+        g.step(&[]);
+        if tick % 16 == 0 {
+            // nothing runs out, and the bars are gone at once
+            let piles: Vec<Id> = g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Pile(_))).map(|e| e.id).collect();
+            for p in piles {
+                match g.entities.pile_mut(p) {
+                    Some(p) if p.role == PileRole::Storage => p.amount = 8,
+                    Some(p) if p.role == PileRole::Production => p.amount = p.leaving,
+                    _ => {}
+                }
+            }
+        }
+        if tick == 10 * 60 * TICKS_PER_SECOND {
+            before = g.players[0].produced[good::IRONBAR as usize];
+        }
+    }
+    let bars = g.players[0].produced[good::IRONBAR as usize] - before;
+    let pass = g.prof.as_ref().map(|p| p[6]).unwrap_or_default().as_secs_f64() * 1000.0 / f64::from((10 + minutes) * 60 * TICKS_PER_SECOND / 16);
+    println!("coal order={order} smelters={smelters} carriers={carriers} bars_per_minute={:.1} pass={pass:.3}", f64::from(bars) / f64::from(minutes));
 }
 
 fn run(mut g: Game, mut town: Option<Town>, villages: i32, minutes: u32, name: &str) {

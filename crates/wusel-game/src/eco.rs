@@ -126,7 +126,7 @@ impl Game {
             }
         }
         // hauling to storage (in the balanced order it waits with all others, `haul.rs`)
-        if self.tweaks.transport_order == 0 && ((role == PileRole::Production && avail >= 2) || (role == PileRole::Anywhere && avail >= 1)) {
+        if self.tweaks.transport_order != 1 && ((role == PileRole::Production && avail >= 2) || (role == PileRole::Anywhere && avail >= 1)) {
             self.request_space(id);
         }
         if matches!(
@@ -270,7 +270,7 @@ impl Game {
     /// Every 16 ticks: transports and recruitment for every eco-sector.
     pub fn economy_pass(&mut self) {
         if self.tweaks.transport_order != 0 {
-            self.balanced_pass();
+            self.full_pass(self.tweaks.transport_order == 1);
             return self.recruit_specialists();
         }
         // eco-sectors that have requests, with their owner

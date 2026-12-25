@@ -1,4 +1,5 @@
-//! The balanced order of transports (`Tweaks::transport_order`): see `wusel_haul`.
+//! The balanced order of transports (`Tweaks::transport_order`), and the goods in turns: see
+//! `wusel_haul`.
 //!
 //! Everything a settlement has to carry in one pass is laid side by side: what the houses and
 //! sites ask for, and what lies in the way where it was made and could go to a storage.
@@ -8,7 +9,7 @@ use crate::game::{Game, TICKS_PER_SECOND};
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
 use std::collections::BTreeMap;
-use wusel_haul::{Job, NO_KIND, SITE_AGE, Share, Source, Town, Trip, site_need, store_need, work_need};
+use wusel_haul::{Job, NO_KIND, Near, SITE_AGE, Share, Source, Town, Trip, site_need, store_need, work_need};
 
 /// Since when a building waits for a good and when it asked last; in ticks. A site waits for all it
 /// lacks together, as good 0. Since a tick to come: nobody got there with the good (or, for a pile,
@@ -81,8 +82,9 @@ fn left_alone(waits: &Waits, whom: Id, good: u8, tick: u32) -> bool {
 }
 
 impl Game {
-    /// All transports of all parts of the land that have something to carry.
-    pub(crate) fn balanced_pass(&mut self) {
+    /// All transports of all parts of the land that have something to carry. Not balanced: the
+    /// goods take turns as in the original, but as long as there are carriers.
+    pub(crate) fn full_pass(&mut self, balanced: bool) {
         let requests: Vec<Vec<Id>> = self.requests.iter_mut().map(std::mem::take).collect();
         // (part of the land, owner) → (building, good), as they asked
         let mut asked: BTreeMap<(u32, u8), Vec<(Id, u8)>> = BTreeMap::new();
@@ -102,7 +104,7 @@ impl Game {
                 // whoever became free last is taken first
                 region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
                 let asked = asked.get(&(*eco, owner)).map_or(&[][..], |a| a);
-                self.balanced_region(owner, asked, region, &mut waits);
+                if balanced { self.balanced_region(owner, asked, region, &mut waits) } else { self.region_in_turns(owner, asked, region, &mut waits) }
             }
         }
         let tick = self.tick;
@@ -113,7 +115,7 @@ impl Game {
 
     /// A carrier found no way to a pile that is there: nobody else is sent for now.
     pub(crate) fn no_way_for_goods(&mut self, run: &JobRun, carrying: u8) {
-        if self.tweaks.transport_order == 0 {
+        if self.tweaks.transport_order != 1 {
             return;
         }
         let pile = if carrying == 0 { run.source } else { run.dest };
@@ -172,6 +174,43 @@ impl Game {
         let sources: Vec<Source> = region.piles.iter().map(|p| p.0).collect();
         let carriers: Vec<_> = region.carriers.iter().map(|c| place(c.2)).collect();
         wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
+    }
+
+    /// The pass of the original (one piece of each good in the player's order, of coal two), again
+    /// and again until there are no carriers left or nobody can get anything.
+    fn region_in_turns(&mut self, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
+        let order = &self.players[usize::from(owner) - 1].transport;
+        let list: Vec<(u8, u32)> = order.iter().map(|&g| (g, if g == good::COAL { 2 } else { 1 })).collect();
+        let mut lies: BTreeMap<u8, (Near, Vec<Source>)> = BTreeMap::new();
+        for &(g, _) in &list {
+            let those: Vec<Source> = region.piles.iter().map(|p| p.0).filter(|s| s.good == g).collect();
+            if !those.is_empty() {
+                lies.insert(g, (Near::new(those.iter().map(|s| s.at).collect()), those));
+            }
+        }
+        let most = self.numbers().pile as u8;
+        let (mut jobs, mut whose) = (Vec::new(), Vec::new());
+        for &(b, g) in asked {
+            let (Some(at), Some(x)) = (self.entities.get(b).map(|e| e.pos), self.entities.building(b)) else { continue };
+            let Some(p) = self.input_pile(b, g).and_then(|p| self.entities.pile(p)).filter(|p| p.has_space(most)) else { continue };
+            let kind = building::canonical(x.btype);
+            let trades = kind == building::MARKETPLACE || kind == building::PORTA;
+            let Some((near, those)) = lies.get(&g).filter(|_| !trades || x.working) else { continue };
+            let to = (at.x, at.y);
+            let Some((source, _)) = near.nearest(to, |k, d| if those[k].fresh { d / 2 } else { d }) else { continue };
+            let way = wusel_haul::steps(to, those[source].at);
+            let need = if x.site.is_some() { 65536 } else { crate::eco::urgency(p.amount, p.coming, way) };
+            if need > 0 {
+                jobs.push(Job { good: g, kind: if trades { NO_KIND } else { kind }, to, from: None, not_stored: false, weight: 1, need, waited: 0, site: None });
+                whose.push(b);
+            }
+        }
+        if jobs.is_empty() || region.carriers.is_empty() {
+            return;
+        }
+        let sources: Vec<Source> = region.piles.iter().map(|p| p.0).collect();
+        let carriers: Vec<_> = region.carriers.iter().map(|c| (c.2.x, c.2.y)).collect();
+        wusel_haul::turns(&list, &jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
     }
 
     /// Goods and free carriers of a player, by parts of the land.

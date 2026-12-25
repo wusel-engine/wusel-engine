@@ -143,6 +143,8 @@ struct Ware {
     share: Option<Share>,
     /// Grows with every change: older notes in the heap of all goods are void.
     version: u32,
+    /// Only in turns: its place in the list, how many pieces a turn has, how many were sent.
+    turn: (u32, u32, u32),
 }
 
 /// What a job is worth for each step; `way`: steps of the carrier, all in all.
@@ -156,6 +158,18 @@ fn score(j: &Job, need: u32, way: i32) -> u64 {
 /// Finds carriers for the jobs until there are no jobs, no goods or no carriers left. The carriers
 /// have to come in the order in which they are taken when several are as near.
 pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
+    go(None, jobs, sources, carriers, town);
+}
+
+/// The same, but the goods of a list take turns: from each so many pieces, then the next good, and
+/// again from the front until nothing is left. Of the jobs of a good the one with the greatest
+/// [`Job::need`] goes first, whatever else it says.
+pub fn turns(list: &[(u8, u32)], jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
+    go(Some(list), jobs, sources, carriers, town);
+}
+
+fn go(list: Option<&[(u8, u32)]>, jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
+    let score = |j: &Job, need: u32, way: i32| if list.is_some() { need.into() } else { score(j, need, way) };
     let mut free = Near::new(carriers.to_vec());
     let mut left: Vec<u32> = sources.iter().map(|s| s.left).collect();
     let mut done = vec![false; jobs.len()];
@@ -171,7 +185,8 @@ pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut imp
         let at = &mut place[usize::from(j.good)];
         if *at == usize::MAX {
             *at = wares.len();
-            wares.push(Ware { good: j.good, queues: Vec::new(), sources: Near::new(Vec::new()), those: Vec::new(), share: None, version: 0 });
+            let turn = list.and_then(|l| l.iter().zip(0..).find(|(x, _)| x.0 == j.good)).map_or((0, 0, 0), |(x, place)| (place, x.1.max(1), 0));
+            wares.push(Ware { good: j.good, queues: Vec::new(), sources: Near::new(Vec::new()), those: Vec::new(), share: None, version: 0, turn });
         }
         let queues = &mut wares[*at].queues;
         let q = queues.iter().position(|q| q.kind == j.kind).unwrap_or_else(|| {
@@ -232,6 +247,7 @@ pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut imp
             } else if town.send(Trip { job: job as usize, source: s, carrier: c }) {
                 free.remove(c);
                 w.share = None;
+                w.turn.2 += 1;
                 left[s] -= 1;
                 if left[s] == 0
                     && let Some(k) = w.those.iter().position(|&x| x == s as u32)
@@ -285,6 +301,8 @@ fn note(w: &mut Ware, i: usize, town: &mut impl Town, best: &mut BinaryHeap<(u64
     if let Some(q) = open(w, town)
         && let Some(&(score, ..)) = w.queues[q].jobs.peek()
     {
+        let (place, pieces, sent) = w.turn;
+        let score = if pieces == 0 { score } else { u64::MAX - u64::from(sent / pieces) * 256 - u64::from(place) };
         best.push((score, Reverse(w.good), i, w.version));
     }
 }
@@ -339,6 +357,19 @@ mod tests {
         (who.sort(), what.sort());
         (who.dedup(), what.dedup());
         assert_eq!((who.len(), what.len()), (100, 100));
+    }
+
+    #[test]
+    fn goods_that_take_turns() {
+        // boards are first in the list, and of coal two are sent in each turn
+        let jobs: Vec<Job> = (0..30).map(|i| job(1 + i / 10, (3 * i32::from(i % 10), 20), 1, 1 + u32::from(i % 10), 0)).collect();
+        let sources = [source(1, (4, 0), 10), source(2, (5, 0), 10), source(3, (6, 0), 10)];
+        let mut all = All(Vec::new());
+        turns(&[(1, 1), (3, 2), (2, 1)], &jobs, &sources, &[(4, 4); 18], &mut all);
+        let goods: Vec<u8> = all.0.iter().map(|t| jobs[t.job].good).collect();
+        assert_eq!(goods, [1, 3, 3, 2, 1, 3, 3, 2, 1, 3, 3, 2, 1, 3, 3, 2, 1, 3]);
+        // of each good the greatest need first
+        assert_eq!(all.0.iter().filter(|t| t.source == 0).map(|t| t.job).collect::<Vec<_>>(), [9, 8, 7, 6, 5]);
     }
 
     #[test]
