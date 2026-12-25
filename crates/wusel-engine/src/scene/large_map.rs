@@ -143,6 +143,7 @@ impl Scene {
         let shown = Shown {
             game: g,
             me: self.player,
+            viewer: self.viewer(),
             fog: self.mil.fog.as_ref(),
             mask: self.ui.minimap_mask,
             live: crate::options::on("live_map"),

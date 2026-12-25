@@ -51,6 +51,11 @@ impl Size {
     }
 }
 
+/// [`Pic::Arrow`]. Its first pixel points.
+pub fn arrow(percent: u16) -> wusel_gpu::pointer::Picture {
+    wusel_gpu::pointer::Picture::arrow().sized(percent.into())
+}
+
 /// A picture the interface draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pic {
@@ -70,6 +75,8 @@ pub enum Pic {
     Stone,
     /// A magnifier on the stone button of the small map's buildings.
     Magnifier(Size),
+    /// The arrow that computers have for a pointer, in percent of its usual size.
+    Arrow(u16),
     /// The same thing as on the map, for a player who has another look than
     /// their people's own; drawn to fit `w` x `h`. See [`crate::art::Lender`].
     Lent { look: u8, thing: Thing, w: u16, h: u16 },
@@ -286,6 +293,10 @@ impl Look {
             Pic::Cloth => of(2 * CLOTH.w, 2 * CLOTH.h),
             Pic::Stone => of(2 * STONE.w, 2 * STONE.h),
             Pic::Magnifier(size) => of(panel(size).map_button.0, panel(size).map_button.1),
+            Pic::Arrow(percent) => {
+                let (w, h) = arrow(percent).size;
+                of(w as i32, h as i32)
+            }
             Pic::Colored(p, _) => self.sizes.get(&Pic::File(p)).copied().unwrap_or(of(24, 24)),
             Pic::File(_) => self.sizes.get(&pic).copied().unwrap_or(of(24, 24)),
             Pic::Lent { w, h, .. } => of(w as i32, h as i32),

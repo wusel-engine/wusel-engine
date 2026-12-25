@@ -13,7 +13,7 @@
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
-use wusel_game::entity::Kind;
+use wusel_game::entity::{Entity, Kind};
 use wusel_game::fog::Fog;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
@@ -21,6 +21,7 @@ use wusel_game::world::World;
 use wusel_match::mixed::{Somebody, What};
 use wusel_players::Numbers;
 
+use crate::disguise;
 use crate::worn::Worn;
 
 pub const W: u32 = SMALL.w;
@@ -179,6 +180,8 @@ struct Mark {
 pub struct Shown<'a> {
     pub game: &'a Game,
     pub me: u8,
+    /// Whose eyes it is seen with; `None`: the whole map is shown, to nobody who plays.
+    pub viewer: Option<u8>,
     pub fog: Option<&'a Fog>,
     /// Filter groups: 1 buildings, 2 military, 4 civilians, 8 all of the countries.
     pub mask: u8,
@@ -217,7 +220,7 @@ impl Shown<'_> {
 
     /// What there is on a cell besides the land, only where currently visible: its colour,
     /// and whether it is somebody or a house (not a border).
-    fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
+    pub(crate) fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
         if self.fog_at(p) >= 3 {
             return None;
         }
@@ -226,14 +229,7 @@ impl Shown<'_> {
         let thing = Some(g.world.map_obj[k]).filter(|id| *id != 0);
         let thing = thing.and_then(|id| g.entities.get(id)).filter(|e| e.alive && e.owner > 0);
         let thing = thing.and_then(|e| {
-            let what = match &e.kind {
-                Kind::Settler(_) | Kind::Vehicle(_) if self.live => return None,
-                Kind::Settler(st) if wusel_game::military::warrior_type(st.stype) != 0 => What::Soldier,
-                Kind::Settler(_) => What::Civilian,
-                Kind::Vehicle(_) => What::Soldier,
-                Kind::Building(_) => What::Building,
-                _ => return None,
-            };
+            let what = self.what(e).filter(|what| !self.live || *what == What::Building)?;
             self.dot(what, e.owner)
         });
         if let Some(color) = thing {
@@ -242,6 +238,17 @@ impl Shown<'_> {
         let owner = g.world.owner[k];
         let border = owner > 0 && (self.mask & 8 != 0 || g.border_stone(p));
         border.then(|| (q565(self.worn.rgb(owner - 1).map(i32::from)), false))
+    }
+
+    /// What this player sees in somebody or a house: enemies in disguise are none.
+    fn what(&self, e: &Entity) -> Option<What> {
+        Some(match &e.kind {
+            Kind::Settler(st) if wusel_game::military::warrior_type(st.stype) != 0 && !disguise::hides(self.game, e, self.viewer) => What::Soldier,
+            Kind::Settler(_) => What::Civilian,
+            Kind::Vehicle(_) => What::Soldier,
+            Kind::Building(_) => What::Building,
+            _ => return None,
+        })
     }
 
     /// The colour of somebody or a house, unless the filter leaves them out.
@@ -261,11 +268,7 @@ impl Shown<'_> {
 pub fn people(shape: Shape, shown: &Shown, others: &[Somebody]) -> Vec<([f32; 2], [u8; 3])> {
     let g = shown.game;
     let own = g.entities.iter().filter(|e| e.alive && e.owner > 0).filter_map(|e| {
-        let what = match &e.kind {
-            Kind::Settler(st) if wusel_game::military::warrior_type(st.stype) == 0 => What::Civilian,
-            Kind::Settler(_) | Kind::Vehicle(_) => What::Soldier,
-            _ => return None,
-        };
+        let what = shown.what(e).filter(|what| *what != What::Building)?;
         // (who is in a house or aboard is not on the map)
         (g.world.inside(e.pos) && g.world.map_obj[g.world.idx(e.pos)] == e.id).then_some((what, e.owner, e.pos))
     });
@@ -292,7 +295,7 @@ pub struct Minimap {
     parts: u32,
     due: Instant,
     /// What the whole of it was drawn for: another player, filter or map begins anew.
-    drawn: Option<(u8, u8, bool, bool, (i32, i32))>,
+    drawn: Option<(u8, Option<u8>, u8, bool, bool, (i32, i32))>,
     numbers: Option<Numbers>,
 }
 
@@ -321,7 +324,7 @@ impl Minimap {
         let world = &shown.game.world;
         let n = self.shape.n;
         let part_time = if shown.live { PART_TIME / 4 } else { PART_TIME };
-        let drawn = Some((shown.me, shown.mask, shown.fog.is_some(), shown.live, (world.w, world.h)));
+        let drawn = Some((shown.me, shown.viewer, shown.mask, shown.fog.is_some(), shown.live, (world.w, world.h)));
         // (somebody who looks away for a while has one round to catch up with, not all)
         let parts = if drawn != self.drawn {
             self.drawn = drawn;
