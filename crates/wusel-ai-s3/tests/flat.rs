@@ -3,8 +3,7 @@
 //! The computer players on a made-up map: at each start a wood, stones, a mountain and the
 //! sea. No game files needed.
 
-mod common;
-
+use crate::common;
 use common::{MINUTE, Table, computer};
 use wusel_formats_s3::map::StartGoods;
 use wusel_match::ai::{Computer, Crew};
@@ -90,7 +89,7 @@ fn builds_an_economy_with_few_mistakes() {
 }
 
 /// The match above with other seeds, to see what is chance when it fails:
-/// `cargo test -p wusel-ai-s3 --test flat -- --ignored --nocapture`
+/// `cargo test -p wusel-ai-s3 --test all flat:: -- --ignored --nocapture`
 #[test]
 #[ignore = "prints what each of twelve seeds comes to"]
 fn seeds() {

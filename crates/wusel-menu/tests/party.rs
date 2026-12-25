@@ -4,9 +4,7 @@
 //! from one person alone to twelve at this screen and thirty other machines,
 //! with short and long names, in every look, language and size.
 
-mod desk;
-mod looks;
-
+use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
 use std::collections::BTreeMap;
@@ -136,6 +134,22 @@ fn the_area_never_grows() {
             }
             d.click("people");
             assert_eq!(d.menu.page(), "people", "{look} {size}");
+            // the same with a controller
+            d.plug_pad(1);
+            for _ in 0..3 {
+                if d.menu.page() != "start" {
+                    d.push(1, B::East);
+                    d.wait(0.5);
+                }
+            }
+            d.ui.focus(0, id("people"), 0);
+            // the first push only shows where somebody is
+            d.push(1, B::Down);
+            d.wait(0.2);
+            d.ui.focus(0, id("people"), 0);
+            d.push(1, B::South);
+            d.wait(0.5);
+            assert_eq!(d.menu.page(), "people", "{look} {size}: with a controller");
         }
     }
 }
@@ -160,7 +174,8 @@ fn everybody_has_a_row() {
     assert_eq!(rows(&d), all);
 }
 
-/// Twelve people, each with a controller of their own, all on the same button.
+/// Twelve people, each with a controller of their own, all on the same button: a large one and the
+/// smallest.
 #[test]
 fn twelve_people_on_one_button() {
     for look in LOOKS {
@@ -180,28 +195,35 @@ fn twelve_people_on_one_button() {
                 d.wait(0.5);
             }
             // (with very large letters the options are behind a door)
-            let name = ["options", "campaigns"].into_iter().find(|n| d.ui.rect(id(n)).is_some()).unwrap();
-            for seat in 0..12 {
-                d.ui.focus(seat, name, 0);
-                // the first push only shows where somebody is
-                d.push(seat as u64 + 1, B::Down);
-            }
-            d.wait(1.0);
-            let on = (0..12).filter(|s| d.ui.focused(*s).is_some_and(|f| f.id == id(name))).count();
-            assert_eq!(on, 12, "{look} {size}");
-            assert!(d.ui.problems().is_empty(), "{look} {size}: {:?}", d.ui.problems());
-            // the help stands beside their tokens, not over them
-            if ["desktop", "phone"].contains(&size) {
-                let (r, k, token) = (d.ui.rect(id(name)).unwrap(), screen.unit(), d.skin.theme().token.clone());
-                let entry = if token.rise >= 0.9 {
-                    // both rows stand on its upper edge and stick out a third at the ends
-                    let side = 0.5 * token.w * k;
-                    Rect::new(r.x - side, r.y - 30.0 * k, r.w + 2.0 * side, r.h + 30.0 * k)
-                } else {
-                    r.grow(30.0 * k)
-                };
-                let over: Vec<_> = d.ui.floating().iter().filter(|t| t.at.overlaps(&entry, 0.0)).collect();
-                assert!(over.is_empty(), "{look} {size}: {entry:?} {over:?}");
+            let large = ["options", "campaigns"].into_iter().find(|n| d.ui.rect(id(n)).is_some()).unwrap();
+            for name in [large, "quit"] {
+                if d.ui.rect(id(name)).is_none() {
+                    continue;
+                }
+                for seat in 0..12 {
+                    d.ui.focus(seat, name, 0);
+                    // the first push only shows where somebody is
+                    if name == large {
+                        d.push(seat as u64 + 1, B::Down);
+                    }
+                }
+                d.wait(1.0);
+                let on = (0..12).filter(|s| d.ui.focused(*s).is_some_and(|f| f.id == id(name))).count();
+                assert_eq!(on, 12, "{look} {size} {name}");
+                assert!(d.ui.problems().is_empty(), "{look} {size} {name}: {:?}", d.ui.problems());
+                // the help stands beside their tokens, not over them
+                if ["desktop", "phone"].contains(&size) {
+                    let (r, k, token) = (d.ui.rect(id(name)).unwrap(), screen.unit(), d.skin.theme().token.clone());
+                    let entry = if token.rise >= 0.9 {
+                        // both rows stand on its upper edge and stick out a third at the ends
+                        let side = 0.5 * token.w * k;
+                        Rect::new(r.x - side, r.y - 30.0 * k, r.w + 2.0 * side, r.h + 30.0 * k)
+                    } else {
+                        r.grow(30.0 * k)
+                    };
+                    let over: Vec<_> = d.ui.floating().iter().filter(|t| t.at.overlaps(&entry, 0.0)).collect();
+                    assert!(over.is_empty(), "{look} {size} {name}: {entry:?} {over:?}");
+                }
             }
         }
     }

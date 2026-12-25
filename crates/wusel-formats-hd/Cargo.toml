@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Readers for the community HD graphics of Settlers IV in the player's own installation"
 
+[[bin]]
+name = "hd-inspect"
+path = "src/bin/hd-inspect.rs"
+test = false
+
 [dependencies]
 wusel-formats = { path = "../wusel-formats" }
 miniz_oxide = "0.8"
