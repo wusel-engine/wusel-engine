@@ -317,7 +317,10 @@ jobs:
             --title "Wusel Engine $V" --notes-file release.md \
             wusel-engine-* wusel-tool-* Wusel-Engine-* SHA256SUMS whats-new.json
           # (after the others: the updater of an old version takes the first file that fits)
-          gh release upload "v$V" --repo "$GITHUB_REPOSITORY" ../wz-dist/* || echo "::warning::the builds for Warpzone are not in the release"
+          for i in 1 2 3; do
+            gh release upload "v$V" --repo "$GITHUB_REPOSITORY" --clobber ../wz-dist/* && break
+            [ "$i" -lt 3 ] && sleep 30 || echo "::warning::the builds for Warpzone are not all in the release"
+          done
       - name: Publish on warpzone.gg
         env:
           WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}

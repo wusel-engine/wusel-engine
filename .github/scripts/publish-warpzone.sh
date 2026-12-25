@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Publish a version on warpzone.gg as a hosted release, with the `wz` CLI of
-# the Warpzone release that warpzone/Cargo.toml pins.
+# Publish a version on warpzone.gg, with the `wz` CLI of the Warpzone release that wz-tag.sh names.
+# The packages must be in the GitHub release v<version> by then: the server gets their names, sizes
+# and hashes and links to them.
 #   publish-warpzone.sh <version> <notes.md> <stamps.txt> <dir with wusel-engine-wz-* assets> <whats-new.json>
 # whats-new.json (history.sh): its translations go along, so that everybody reads the notes in their
 # language there.
@@ -15,7 +16,8 @@ if curl -sS -o /dev/null -w '%{redirect_url}' "$WARPZONE_SERVER/api/v1/info" | g
   echo "::warning::$WARPZONE_SERVER is not open yet (access gate): not published there"
   exit 0
 fi
-tag=$(sed -n 's/^warpzone-core = .*tag = "\(v[^"]*\)".*/\1/p' warpzone/Cargo.toml)
+# (at least 0.3.94: the files lie in the GitHub release, the server only links to them)
+tag=$(.github/scripts/wz-tag.sh)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 wz="$work/wz"
@@ -37,6 +39,7 @@ jq -e --arg v "$version" '.[$v].en | length > 0' "$work/notes.json" > /dev/null 
 # (the server may be restarting with a new version of its own: what was sent already is sent again)
 for i in 1 2 3 4 5; do
   "$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
+    --files-at "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version" \
     --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-* && break
   [ "$i" -lt 5 ] || { echo "::error::$WARPZONE_SERVER did not take $version"; exit 1; }
   echo "try $i failed, again in $i minutes"
