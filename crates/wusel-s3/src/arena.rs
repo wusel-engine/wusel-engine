@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::ops::{Index, IndexMut};
+use std::sync::Arc;
+use wusel_threads::pieces::Pieces;
 
 /// A number that names a thing in an [`Arena`].
 pub trait Id: Copy {
@@ -42,28 +44,29 @@ impl Id for BuildingId {
     }
 }
 
-/// Things in the order they were made. Numbers are never used twice.
+/// Things in the order they were made. Numbers are never used twice. Copies share the things
+/// until one of them changes there.
 #[derive(Clone, Debug)]
 pub struct Arena<T> {
-    items: Vec<Option<Box<T>>>,
+    items: Pieces<Option<Arc<T>>, 64>,
     count: u32,
 }
-wusel_layout::nameless!(Arena { items, count });
+wusel_layout::nameless!(Arena: Clone { items, count });
 
 impl<T> Default for Arena<T> {
     fn default() -> Self {
-        Arena { items: Vec::new(), count: 0 }
+        Arena { items: Pieces::default(), count: 0 }
     }
 }
 
-impl<T> Arena<T> {
+impl<T: Clone> Arena<T> {
     /// The number the next thing will get.
     pub fn next(&self) -> u32 {
         self.items.len() as u32
     }
 
     pub fn add(&mut self, item: T) -> u32 {
-        self.items.push(Some(Box::new(item)));
+        self.items.push(Some(Arc::new(item)));
         self.count += 1;
         self.next() - 1
     }
@@ -73,19 +76,19 @@ impl<T> Arena<T> {
     }
 
     pub fn get_mut<I: Id>(&mut self, id: I) -> Option<&mut T> {
-        self.items.get_mut(id.number() as usize)?.as_deref_mut()
+        self.items.get_mut(id.number() as usize)?.as_mut().map(Arc::make_mut)
     }
 
     pub fn remove<I: Id>(&mut self, id: I) -> Option<T> {
         let item = self.items.get_mut(id.number() as usize)?.take()?;
         self.count -= 1;
-        Some(*item)
+        Some(Arc::unwrap_or_clone(item))
     }
 
     /// Undoes [`Arena::remove`].
     pub fn put_back<I: Id>(&mut self, id: I, item: T) {
         if let Some(place @ None) = self.items.get_mut(id.number() as usize) {
-            *place = Some(Box::new(item));
+            *place = Some(Arc::new(item));
             self.count += 1;
         }
     }
@@ -120,18 +123,18 @@ pub struct Key {
 /// Things that come and go often.
 #[derive(Clone, Debug)]
 pub struct Slots<T> {
-    items: Vec<(u32, Option<T>)>,
+    items: Pieces<(u32, Option<T>), 32>,
     free: Vec<u32>,
 }
-wusel_layout::nameless!(Slots { items, free });
+wusel_layout::nameless!(Slots: Clone { items, free });
 
 impl<T> Default for Slots<T> {
     fn default() -> Self {
-        Slots { items: Vec::new(), free: Vec::new() }
+        Slots { items: Pieces::default(), free: Vec::new() }
     }
 }
 
-impl<T> Slots<T> {
+impl<T: Clone> Slots<T> {
     pub fn add(&mut self, item: T) -> Key {
         match self.free.pop() {
             Some(slot) => {
@@ -178,14 +181,14 @@ impl<T> Slots<T> {
     }
 }
 
-impl<T> Index<Key> for Slots<T> {
+impl<T: Clone> Index<Key> for Slots<T> {
     type Output = T;
     fn index(&self, key: Key) -> &T {
         self.get(key).expect("the thing is gone")
     }
 }
 
-impl<T> IndexMut<Key> for Slots<T> {
+impl<T: Clone> IndexMut<Key> for Slots<T> {
     fn index_mut(&mut self, key: Key) -> &mut T {
         self.get_mut(key).expect("the thing is gone")
     }
@@ -196,10 +199,10 @@ impl<T> IndexMut<Key> for Slots<T> {
 #[derive(Clone, Debug)]
 pub struct Things<T> {
     /// First thing of every tile.
-    first: Vec<Option<Key>>,
+    first: Pieces<Option<Key>, 256>,
     things: Slots<Thing<T>>,
 }
-wusel_layout::nameless!(Things { first, things });
+wusel_layout::nameless!(Things: Clone { first, things });
 
 #[derive(Clone, Debug)]
 struct Thing<T> {
@@ -209,9 +212,9 @@ struct Thing<T> {
 }
 wusel_layout::nameless!(Thing { tile, next, item });
 
-impl<T> Things<T> {
+impl<T: Clone> Things<T> {
     pub fn new(tiles: usize) -> Self {
-        Things { first: vec![None; tiles], things: Slots::default() }
+        Things { first: Pieces::of(None, tiles), things: Slots::default() }
     }
 
     pub fn tiles(&self) -> usize {

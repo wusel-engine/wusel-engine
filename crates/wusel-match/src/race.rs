@@ -414,6 +414,35 @@ impl Match {
         }
     }
 
+    /// The cheat: this player and whoever wins with them have won, unless it is decided already.
+    pub(crate) fn let_win(&mut self, player: u8) {
+        let friends = |g: &wusel_s2::State| {
+            let with = |p: &usize| *p == usize::from(player) - 1 || g.settings.locked_teams && g.is_ally(player - 1, *p as u8);
+            (0..g.players.len()).filter(with).collect()
+        };
+        match &mut self.part {
+            Part::S2(g) if !g.decided => {
+                let winners = friends(g);
+                g.decide(winners);
+                if let Some(m) = &mut g.mission {
+                    m.outcome = wusel_s2::campaign::Outcome::Won;
+                }
+            }
+            Part::Wl(g) => {
+                let time = g.time;
+                if let Some(s) = g.script.as_mut().filter(|s| s.ending(player).is_none()) {
+                    s.endings.push(wusel_wl::script::Ending { player, won: true, time, about: String::new() });
+                }
+            }
+            Part::Mixed(m) => {
+                let team = m.s4.alliance(player);
+                let winners: Vec<u8> = (1..=m.s4.players.len() as u8).filter(|p| *p == player || m.s4.alliance(*p) == team).collect();
+                self.decide(&winners);
+            }
+            _ => self.decide(&[player]),
+        }
+    }
+
     /// The team of the first of them wins, and the match is over in all of its games.
     pub(crate) fn decide(&mut self, winners: &[u8]) {
         let Some(&first) = winners.first() else { return };

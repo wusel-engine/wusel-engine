@@ -980,15 +980,18 @@ pub enum Why {
     Refused,
     /// It is under way already.
     Already,
+    /// It is to attack nobody.
+    Peaceful,
 }
 
-pub static WHY: [(Why, Text); 7] = [
+pub static WHY: [(Why, Text); 8] = [
     (Why::NoEnemy, ["knows no enemy", "kennt keinen Gegner", "no conoce ningún enemigo", "ne connaît aucun ennemi", "не знает врагов", "没有已知敌人"]),
     (Why::NoSoldiers, ["nobody to send", "niemand zum Schicken da", "no hay a quién enviar", "personne à envoyer", "некого послать", "无兵可派"]),
     (Why::NoPlace, ["no place for it", "kein Platz dafür", "no hay sitio", "pas de place", "нет места", "没有位置"]),
     (Why::Nothing, ["there is none", "nichts davon da", "no hay ninguno", "il n'y en a pas", "ничего такого нет", "没有可用对象"]),
     (Why::NotHere, ["not in this game", "gibt es in diesem Spiel nicht", "no existe en este juego", "n'existe pas dans ce jeu", "нет в этой игре", "本游戏中没有"]),
     (Why::Refused, ["the rules do not allow it", "die Regeln erlauben es nicht", "las reglas no lo permiten", "les règles ne le permettent pas", "правила не позволяют", "规则不允许"]),
+    (Why::Peaceful, ["is to attack nobody", "soll niemanden angreifen", "no debe atacar a nadie", "ne doit attaquer personne", "не должен ни на кого нападать", "不得进攻任何人"]),
     (Why::Already, ["already doing it", "ist schon dabei", "ya lo está haciendo", "c'est déjà en cours", "уже делает", "已在进行"]),
 ];
 

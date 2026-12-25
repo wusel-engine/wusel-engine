@@ -86,7 +86,7 @@ pub(crate) fn invalid<T>(msg: impl Into<String>) -> Result<T> {
 
 /// Finds `relative` (with `/`) below `root`, ignoring upper and lower case.
 /// Returns the plain joined path when there is no such file.
-pub(crate) fn resolve(root: &Path, relative: &str) -> PathBuf {
+pub fn resolve(root: &Path, relative: &str) -> PathBuf {
     let mut path = root.to_owned();
     for part in relative.split('/').filter(|p| !p.is_empty()) {
         let exact = path.join(part);

@@ -345,6 +345,15 @@ pub enum Licence<'a> {
     Quoted(&'a str),
 }
 
+pub(crate) fn licence_of(text: &str) -> Licence<'_> {
+    let text = text.trim();
+    match text {
+        "" | "not-stated" => Licence::NotStated,
+        _ if text.len() <= 40 && !text.contains(' ') => Licence::Named(text),
+        _ => Licence::Quoted(text),
+    }
+}
+
 /// Who made it and where it is from: show all of it, in the size of the text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Credits<'a> {
@@ -377,12 +386,7 @@ impl Entry {
     }
 
     pub fn licence(&self) -> Licence<'_> {
-        let text = self.licence.trim();
-        match text {
-            "" | "not-stated" => Licence::NotStated,
-            _ if text.len() <= 40 && !text.contains(' ') => Licence::Named(text),
-            _ => Licence::Quoted(text),
-        }
+        licence_of(&self.licence)
     }
 
     pub fn credits(&self) -> Credits<'_> {

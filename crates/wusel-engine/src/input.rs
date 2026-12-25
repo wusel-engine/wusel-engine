@@ -191,14 +191,3 @@ mod tests {
         assert_eq!(t.hints(), Hints::None);
     }
 }
-
-/// Typing into a text entry drawn by the game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextInput {
-    Char(char),
-    Backspace,
-    /// Enter: the entry is done.
-    Done,
-    /// Escape: the entry is abandoned.
-    Cancel,
-}

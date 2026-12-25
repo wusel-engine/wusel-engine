@@ -39,6 +39,7 @@ struct Quad {
 /// Added to a quad's kind, see the shader.
 const LIGHT: u32 = 16;
 const BEHIND: u32 = 32;
+const JOINT: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
@@ -488,15 +489,26 @@ impl Renderer {
                     let Some((w, h)) = tile.size.or_else(|| self.size(*pic)) else { return };
                     // never wider than half of what it frames
                     let k = scale.min(at.w / (edge.left + edge.right).max(1.0)).min(at.h / (edge.top + edge.bottom).max(1.0));
-                    let across = spans((at.x, at.right()), (edge.left, edge.right), w, k, tile.x.then_some(tile.from.0));
-                    let down = spans((at.y, at.bottom()), (edge.top, edge.bottom), h, k, tile.y.then_some(tile.from.1));
+                    let own = |repeats: bool, from: f32| repeats.then_some((from, tile.joint * k));
+                    let across = spans((at.x, at.right()), (edge.left, edge.right), w, k, own(tile.x, tile.from.0));
+                    let down = spans((at.y, at.bottom()), (edge.top, edge.bottom), h, k, own(tile.y, tile.from.1));
                     let from = self.quads.len();
                     for y in &down {
                         for x in &across {
                             let r = Rect::new(x.at.0, y.at.0, x.at.1 - x.at.0, y.at.1 - y.at.0);
                             let u = Rect::new(x.of.0, y.of.0, x.of.1 - x.of.0, y.of.1 - y.of.0);
-                            if !r.is_empty() {
-                                self.piece(device, queue, *pic, s, clip, (r, u), 0.0, *tint, &mut fits);
+                            if r.is_empty() {
+                                continue;
+                            }
+                            let n = self.quads.len();
+                            self.piece(device, queue, *pic, s, clip, (r, u), 0.0, *tint, &mut fits);
+                            if x.soft > 0.0 || y.soft > 0.0 {
+                                // how far it is there: from its left and upper edge on
+                                let part = |soft: f32, size: f32| if soft > 0.0 { (0.0, size / soft) } else { (1.0, 0.0) };
+                                let ((ax, bx), (ay, by)) = (part(x.soft, r.w), part(y.soft, r.h));
+                                for q in &mut self.quads[n..] {
+                                    (q.more, q.kind) = ([ax, ay, bx, by], q.kind | JOINT);
+                                }
                             }
                         }
                     }
@@ -805,32 +817,42 @@ fn thicker(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
 struct Span {
     at: (f32, f32),
     of: (f32, f32),
+    /// It lies over the one before it, and becomes visible over so many pixels.
+    soft: f32,
 }
 
 /// A frame in one direction: its edges as large as they are, `k` pixels of the
 /// screen for one of the `size` of the picture, and what is between them stretched, or in its own
-/// size from a place on (0 to 1), as often as there is room.
-fn spans((from, to): (f32, f32), (first, last): (f32, f32), size: f32, k: f32, own: Option<f32>) -> Vec<Span> {
+/// size from a place on (0 to 1), as often as there is room. The parts pass over into each other
+/// over so many pixels of the screen.
+fn spans((from, to): (f32, f32), (first, last): (f32, f32), size: f32, k: f32, own: Option<(f32, f32)>) -> Vec<Span> {
     let (a, b) = ((from + first * k).round(), (to - last * k).round());
     let (u, v) = (first / size, 1.0 - last / size);
-    let mut out = vec![Span { at: (from, a), of: (0.0, u) }];
     let long = (size - first - last) * k;
-    match own {
-        Some(begin) if long >= 1.0 => {
-            let room = b - a;
-            // cut off without a joint if it is long enough
-            let mut at = if room <= long { begin * (long - room) } else { begin * long };
-            let mut x = a;
-            while x < b && out.len() < 200 {
-                let next = (x + long - at).round().max(x + 1.0).min(b);
-                let of = |x: f32| u + (v - u) * (x / long).clamp(0.0, 1.0);
-                out.push(Span { at: (x, next), of: (of(at), of(at + next - x)) });
-                (x, at) = (next, 0.0);
-            }
+    let room = b - a;
+    let (Some((begin, joint)), true) = (own, long >= 1.0 && room > 0.0) else {
+        let all = [((from, a), (0.0, u)), ((a, b), (u, v)), ((b, to), (v, 1.0))];
+        return all.map(|(at, of)| Span { at, of, soft: 0.0 }).to_vec();
+    };
+    // never what lies beside it: the pixels of the edges are others
+    let near = 0.5 / size;
+    let of = |x: f32| (u + (v - u) * (x / long).clamp(0.0, 1.0)).clamp((u + near).min(v), (v - near).max(u));
+    let joint = joint.min(long / 3.0).min(room).round();
+    let part = joint / k / size;
+    // both ends go on as they do in the picture
+    let mut out = vec![Span { at: (from, a + joint), of: (0.0, u + part), soft: 0.0 }];
+    // cut off without a joint if it is long enough
+    let mut at = if room <= long { begin * (long - room) } else { begin * (long - 2.0 * joint) };
+    let mut x = a;
+    while x < b && out.len() < 200 {
+        let next = (x + long - at).round().max(x + 1.0).min(b);
+        out.push(Span { at: (x, next), of: (of(at), of(at + next - x)), soft: joint });
+        if next >= b {
+            break;
         }
-        _ => out.push(Span { at: (a, b), of: (u, v) }),
+        (x, at) = ((next - joint).max(x + 1.0), 0.0);
     }
-    out.push(Span { at: (b, to), of: (v, 1.0) });
+    out.push(Span { at: (b - joint, to), of: (v - part, 1.0), soft: joint });
     out
 }
 
@@ -876,7 +898,7 @@ mod tests {
     #[test]
     fn planks_are_cut_or_repeated() {
         // 20 at both ends, 100 between them, each pixel twice as large
-        let of = |to: f32, begin: f32| spans((0.0, to), (20.0, 20.0), 140.0, 2.0, Some(begin));
+        let of = |to: f32, begin: f32| spans((0.0, to), (20.0, 20.0), 140.0, 2.0, Some((begin, 0.0)));
         let near = |a: f32, b: f32| (a - b).abs() < 0.001;
         let short = of(180.0, 0.5);
         assert_eq!(short.iter().map(|s| s.at).collect::<Vec<_>>(), [(0.0, 40.0), (40.0, 140.0), (140.0, 180.0)]);
@@ -884,9 +906,27 @@ mod tests {
         assert!(near(short[1].of.0, 20.0 / 140.0 + 0.25 * 100.0 / 140.0) && near(short[1].of.1 - short[1].of.0, 50.0 / 140.0));
         let long = of(80.0 + 450.0, 0.5);
         assert_eq!(long.iter().map(|s| s.at).collect::<Vec<_>>(), [(0.0, 40.0), (40.0, 140.0), (140.0, 340.0), (340.0, 490.0), (490.0, 530.0)]);
-        assert!(near(long[1].of.1, 120.0 / 140.0) && near(long[2].of.0, 20.0 / 140.0));
+        // (half a pixel is left out at both ends: the next one belongs to the edge)
+        assert!(near(long[1].of.1, 119.5 / 140.0) && near(long[2].of.0, 20.5 / 140.0));
         let plain = spans((0.0, 100.0), (20.0, 20.0), 140.0, 1.0, None);
-        assert_eq!(plain[1], Span { at: (20.0, 80.0), of: (20.0 / 140.0, 1.0 - 20.0 / 140.0) });
+        assert_eq!(plain[1], Span { at: (20.0, 80.0), of: (20.0 / 140.0, 1.0 - 20.0 / 140.0), soft: 0.0 });
+    }
+
+    #[test]
+    fn what_is_repeated_passes_over() {
+        for (to, begin) in [(90.0, 0.3), (300.0, 0.0), (300.0, 0.9), (1000.0, 0.5), (45.0, 1.0), (39.0, 0.2)] {
+            let all = spans((0.0, to), (20.0, 20.0), 140.0, 1.0, Some((begin, 24.0)));
+            assert_eq!((all[0].at.0, all[0].of.0), (0.0, 0.0));
+            assert_eq!((all[all.len() - 1].at.1, all[all.len() - 1].of.1), (to, 1.0));
+            // each begins where the one before it still is, and is all there before that ends
+            for w in all.windows(2) {
+                assert!(w[1].at.0 + w[1].soft <= w[0].at.1.max(w[1].at.1) + 0.01 && w[1].at.0 <= w[0].at.1, "{to} {begin}: {all:?}");
+            }
+            for s in &all {
+                let (wide, of) = (s.at.1 - s.at.0, (s.of.1 - s.of.0) * 140.0);
+                assert!(to < 41.0 || (wide - of).abs() <= 1.6, "{to} {begin}: {s:?}");
+            }
+        }
     }
 
     #[test]

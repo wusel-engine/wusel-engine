@@ -15,13 +15,14 @@ use crate::save_layout;
 use crate::arena::{Arena, BuildingId, MovableId, PartitionId};
 use crate::building::{Building, Part};
 use crate::command::{Command, CommandError};
+use crate::crowd::Crowd;
 use crate::data;
 use crate::economy::Economy;
 use crate::economy::settings::Settings;
 use crate::fog::Fog;
 use crate::geo::Pos;
 use crate::goals::{self, Goals};
-use crate::ground::Ground;
+use crate::ground::{Ground, Standing};
 use crate::history::History;
 use crate::kinds::{MovableKind, People};
 use crate::land::S3Ground;
@@ -30,7 +31,6 @@ use crate::movable::{self, Movable};
 use crate::notify::{Fight, Notice};
 use crate::numbers::Numbers;
 use crate::objects::Objects;
-use crate::path::PathFinder;
 use crate::player::{MAX_PLAYERS, Player};
 use crate::rng::Rng;
 use crate::read::Reader;
@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use wusel_stats::Changes;
+use wusel_threads::pieces::Pieces;
 
 /// Largest width and height of a map: as far as numbers for places go ([`crate::geo::Pos`]).
 pub const MAX_SIZE: i32 = i16::MAX as i32;
@@ -71,6 +72,8 @@ pub struct Options {
     /// The peoples of the game itself may build a mine for stones. Only for land with
     /// granite in its mountains. Has to be set before the game begins.
     pub stone_mine: bool,
+    /// Who carries what first: 0 as in the original, 1 balanced, see `wusel_haul`.
+    pub transport_order: u8,
     /// Signs of geologists stay until somebody builds there.
     pub signs_stay: bool,
     /// What the players agreed on before the match.
@@ -86,7 +89,7 @@ impl Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, signs_stay: false, agreed: Agreed::default() }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false, quick_steps: false, stock_targets: false, stone_mine: false, transport_order: 0, signs_stay: false, agreed: Agreed::default() }
     }
 }
 
@@ -132,11 +135,12 @@ pub struct State {
     /// Changes when towers begin or cease to hold land, for the match.
     #[serde(skip)]
     pub(crate) guard_changes: u32,
+    /// Who stands where, roughly.
     #[serde(skip)]
-    pub(crate) finder: PathFinder,
+    pub(crate) crowd: Crowd,
     /// The building on every tile, its number + 1.
     #[serde(skip)]
-    sites: Vec<u32>,
+    sites: Pieces<u32>,
 }
 
 /// A saved game cannot be loaded.
@@ -155,7 +159,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 6;
+pub const SAVE_VERSION: u16 = 7;
 
 impl State {
     /// A game with a land of its own.
@@ -203,8 +207,8 @@ impl State {
             history: History::default(),
             notices: Vec::new(),
             guard_changes: 0,
-            finder: PathFinder::default(),
-            sites: vec![0; tiles],
+            crowd: Crowd::new(size),
+            sites: Pieces::of(0, tiles),
         }
     }
 
@@ -531,12 +535,19 @@ impl World<'_> {
 
     /// Puts together what is not saved.
     fn restore(&mut self) {
-        self.s.sites = vec![0; (self.s.size.0 * self.s.size.1) as usize];
+        self.s.sites = Pieces::of(0, (self.s.size.0 * self.s.size.1) as usize);
         for id in self.s.buildings.ids::<BuildingId>() {
             let Some(b) = self.s.buildings.get(id) else { continue };
             let area: Vec<Pos> = b.data().area_at(b.pos).collect();
             for p in area {
                 self.set_building_at(p, Some(id));
+            }
+        }
+        self.s.crowd = Crowd::new(self.s.size);
+        for id in self.s.movables.ids::<MovableId>() {
+            let Some((p, player)) = self.s.movables.get(id).map(|m| (m.pos, m.player)) else { continue };
+            if self.g.standing(p) == Standing::Own(id) {
+                self.s.crowd.enter(p, player);
             }
         }
         let saved = std::mem::replace(&mut self.s.trees, movable::tree_shapes());

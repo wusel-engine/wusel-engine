@@ -316,7 +316,10 @@ fn asleep() -> Node {
 
 /// A line of the options, on the same trail.
 fn entry(e: &Entry) -> Node {
-    let mut n = wusel_ui::skin::entry(e);
+    on_trail(wusel_ui::skin::entry(e))
+}
+
+fn on_trail(mut n: Node) -> Node {
     if n.plate == Some(Plate::Row) {
         n.pad.right = -24.0;
     } else {
@@ -327,6 +330,11 @@ fn entry(e: &Entry) -> Node {
 
 fn options(slot: Id, all: &[Entry]) -> Node {
     scroll(slot, column(all.iter().map(entry).collect()).gap(4.0))
+}
+
+/// The same as wide as the page, with what each of them does where there is room.
+fn options_wide(slot: Id, all: &[Entry], room: &Room) -> Node {
+    scroll(slot, column(wusel_ui::skin::entries_in(all, room, room.w * 0.8, on_trail)).gap(4.0))
 }
 
 /// People as a table without lines: what stands in a row belongs together.

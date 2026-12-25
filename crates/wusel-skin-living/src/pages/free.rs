@@ -9,11 +9,11 @@ use wusel_ui::theme::ink_on;
 pub fn free(page: &Page, room: &Room) -> Option<Node> {
     let Some(Body::People(people)) = page.part("people") else { return None };
     let low = room.h < 820.0;
-    let beside = (room.w * 0.27).clamp(480.0, 520.0).max(room.finger * 2.0 + 352.0);
+    let beside = (room.w * 0.27).clamp(480.0, 520.0 + (room.w - 1920.0).max(0.0) * 0.35).max(room.finger * 2.0 + 352.0);
     let finger = room.finger.max(64.0) + 10.0;
     let area = (room.w - beside - 144.0, room.h - finger - 250.0);
     let high = 2.0 * finger + 24.0;
-    let widths: Vec<f32> = people.rows.iter().map(|p| width(p, room.finger)).collect();
+    let widths: Vec<f32> = people.rows.iter().map(|p| width(p, room)).collect();
     let stands = stands(&widths, high, area)?;
     let (mut side, mut acts, mut foot, mut hidden, mut map) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None);
     let mut beneath = false;
@@ -111,14 +111,14 @@ pub fn free(page: &Page, room: &Room) -> Option<Node> {
 }
 
 /// About how wide the banner of somebody will be.
-fn width(p: &Person, finger: f32) -> f32 {
+fn width(p: &Person, room: &Room) -> f32 {
     let name = |c: &Cell| match c {
         Cell::Press { name, .. } | Cell::Name(name) | Cell::Note(name) => about(name, 28.0),
         _ => 0.0,
     };
     let mut all = p.cells.iter().map(name).filter(|w| *w > 0.0);
-    let cloth = all.next().unwrap_or(0.0).min(CLOTH) + 130.0;
-    let strips: f32 = all.map(|w| (w * 0.9 + 28.0).max(finger)).sum();
+    let cloth = all.next().unwrap_or(0.0).min(longest(room)) + 130.0;
+    let strips: f32 = all.map(|w| (w * 0.9 + 28.0).max(room.finger)).sum();
     cloth.max(strips) + 40.0
 }
 
@@ -202,7 +202,9 @@ fn stands(widths: &[f32], high: f32, area: (f32, f32)) -> Option<Vec<(f32, f32)>
 const MAST: f32 = 21.0;
 
 /// The longest name on a cloth.
-const CLOTH: f32 = 560.0;
+fn longest(room: &Room) -> f32 {
+    if room.w >= wusel_ui::skin::TELLS { 660.0 } else { 560.0 }
+}
 
 /// A pole, a cloth in the player's colour with their name, and below it
 /// strips with everything else that can be said or chosen.
@@ -234,7 +236,7 @@ fn banner(p: &Person, room: &Room) -> Node {
         Some(Cell::Name(s) | Cell::Note(s) | Cell::Number(s)) => (None, s.clone(), "".into()),
         _ => (None, "".into(), "".into()),
     };
-    words.push(label(&name).tone(ink).wide().most(CLOTH, 0.0));
+    words.push(label(&name).tone(ink).wide().most(longest(room), 0.0));
     let mut words = row(words).gap(10.0);
     words.pad = Sides { left: 12.0, right: 34.0, ..Sides::default() };
     let piece = row(vec![tinted("cloth", Len::Fill(1.0), 64.0, color), tinted("cloth.tail", Len::Units(34.0), 64.0, color)]);

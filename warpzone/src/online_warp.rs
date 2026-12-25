@@ -144,10 +144,10 @@ fn target_of(room: &Value) -> Option<wusel_engine::online::Target> {
     Some(wusel_engine::online::Target::Room { id, secret: None })
 }
 
-/// B, every frame: get ready, wait, take over. Returns the match the warp
-/// lobby started on the take-over.
-fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
-    let st = state!(r).warp_net.standby.as_mut()?;
+/// B, every frame: get ready, wait, take over. The room of the warp then begins
+/// its match by itself.
+fn poll_standby(r: &mut Running) {
+    let Some(st) = state!(r).warp_net.standby.as_mut() else { return };
     if st.active {
         // after the take-over, while A saves: its status line
         let line = st.sb.status_line();
@@ -157,7 +157,7 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
         if line.is_empty() {
             state!(r).warp_net.standby = None;
         }
-        return None;
+        return;
     }
     if let Some(sc) = r.scene.as_mut() {
         sc.hold = true;
@@ -171,14 +171,14 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
                 _ => None,
             })
             .or_else(|| {
-                let mut front = Front::of(&mut r.home, &mut r.menu)?;
+                let mut front = Front::of(&mut r.home)?;
                 let link = front.rooms().hosted_link()?;
                 link.as_any().downcast_ref::<crate::wz::WzTransport>()?.hosted.clone()
             });
         if !st.online {
             if r.scene.is_some() {
                 st.ready = true;
-            } else if Front::of(&mut r.home, &mut r.menu).is_some() {
+            } else if Front::of(&mut r.home).is_some() {
                 st.sb.fail("no game to load");
                 std::process::exit(0);
             }
@@ -193,19 +193,19 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
             } else {
                 st.sb.report("connecting", "");
             }
-        } else if r.scene.is_some() || Front::of(&mut r.home, &mut r.menu).is_some_and(|mut f| f.rooms().room.is_some()) {
+        } else if r.scene.is_some() || Front::of(&mut r.home).is_some_and(|mut f| f.rooms().room.is_some()) {
             st.ready = true;
         } else if !st.joining {
             if let Some(t) = st.sb.room().as_ref().and_then(target_of) {
                 log::info!("standby: joining {t}");
-                if let Some(mut f) = Front::of(&mut r.home, &mut r.menu) {
+                if let Some(mut f) = Front::of(&mut r.home) {
                     f.join(t);
                     st.joining = true;
                 }
             }
             st.sb.report("connecting", "");
         }
-        if let Some(why) = Front::of(&mut r.home, &mut r.menu).and_then(|f| f.failure()) {
+        if let Some(why) = Front::of(&mut r.home).and_then(|f| f.failure()) {
             log::warn!("standby: {why}");
             st.sb.fail(&why);
             std::process::exit(0);
@@ -215,7 +215,6 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
             st.sb.ready();
         }
     }
-    let mut started = None;
     match st.sb.poll() {
         Order::Wait => {}
         Order::Abort(why) => {
@@ -233,14 +232,13 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
                 sc.hold = false;
                 sc.audio.start();
             }
-            if let Some(mut f) = Front::of(&mut r.home, &mut r.menu) {
+            if let Some(mut f) = Front::of(&mut r.home) {
                 f.wake();
-                started = f.start_now();
+                f.start_now();
             }
             r.window.request_redraw();
         }
     }
-    started
 }
 
 // ------------------------------------------------------------------ A
@@ -680,9 +678,8 @@ fn finish(r: &mut Running, el: &ActiveEventLoop) {
 }
 
 /// Every frame (also while hidden): standby, warp messages, the switch.
-/// Returns a match to show (a seamless switch took over a warp lobby).
-pub fn poll(r: &mut Running, el: &ActiveEventLoop) -> Option<(Session, u32)> {
-    let started = poll_standby(r);
+pub fn poll(r: &mut Running, el: &ActiveEventLoop) {
+    poll_standby(r);
     if r.scene.as_ref().is_some_and(|s| !s.frozen && !s.hold) {
         if state!(r).warp_net.auto_switch.is_none() {
             if let Some((to, secs)) = std::env::var("WUSEL_WARP_SWITCH").ok().and_then(|v| {
@@ -701,5 +698,4 @@ pub fn poll(r: &mut Running, el: &ActiveEventLoop) -> Option<(Session, u32)> {
     }
     poll_messages(r, el);
     poll_switch(r, el);
-    started
 }

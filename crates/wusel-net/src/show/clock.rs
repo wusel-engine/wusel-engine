@@ -74,6 +74,11 @@ impl Clock {
         ms / self.tick_ms * SPEEDS[usize::from(self.speed).min(SPEEDS.len() - 1)]
     }
 
+    /// So many ticks behind it a picture may be that still goes on tick by tick.
+    pub fn close(&self) -> u32 {
+        self.ticks_in(1000.0) as u32 + 4
+    }
+
     pub fn runs(&self) -> bool {
         !(self.paused || self.waits || self.is_over())
     }

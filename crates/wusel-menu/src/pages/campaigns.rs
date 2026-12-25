@@ -29,8 +29,8 @@ impl Menu {
     fn campaign_title(&self, c: &Campaign) -> String {
         let pack = c.pack.as_ref().map_or(String::new(), |p| self.cat(p));
         let title = self.cat(&c.title);
-        // some titles name their pack already
-        if title.contains(&pack) { title } else { format!("{pack}: {title}") }
+        // some titles name their pack already, or the page does
+        if title.contains(&pack) || self.at.pack.as_ref() == Some(&pack) { title } else { format!("{pack}: {title}") }
     }
 
     fn campaign_missing(&self, c: &Campaign) -> String {
@@ -55,9 +55,19 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
-            let shown = || self.world.campaigns.iter().filter(|c| l.game.is_empty() || c.source == l.game);
-            // those of games that are not here come last
-            shown().filter(|c| c.ready()).chain(shown().filter(|c| !c.ready())).map(|c| self.campaign_item(c)).collect()
+            let game = self.game_of(l);
+            // (in the menu of one game its lessons have their own button, or are the first of all)
+            let own = |c: &Campaign| self.world.only.is_some_and(|g| tag(g) == c.source);
+            let lesson = |c: &Campaign| own(c) && c.kind == wusel_catalog::campaigns::Kind::Tutorial;
+            let apart = |c: &Campaign| lesson(c) && !self.tidy();
+            let shown = |c: &&Campaign| (game.is_empty() || c.source == game) && !apart(c);
+            let mut all: Vec<&Campaign> = match (self.world.only, &self.at.pack) {
+                (Some(g), Some(pack)) => self.in_pack(g, pack).collect(),
+                _ => self.world.campaigns.iter().filter(shown).collect(),
+            };
+            // guests come after the game's own, and last those of games that are not here
+            all.sort_by_key(|c| (!c.ready(), !own(c), !lesson(c)));
+            all.into_iter().map(|c| self.campaign_item(c)).collect()
         })
     }
 
@@ -86,12 +96,16 @@ impl Menu {
         let l = &self.at.campaigns;
         let items = self.campaign_items();
         let (game, _) = self.game_tabs(&l.game, |t| self.world.campaigns.iter().any(|c| c.source == t));
-        let mut p = Page::new("campaigns", "campaigns", &self.t("campaigns"));
+        let pack = self.at.pack.as_ref().filter(|_| self.world.only.is_some());
+        let mut p = Page::new("campaigns", "campaigns", pack.filter(|p| !p.is_empty()).unwrap_or(&self.t("campaigns")));
         if self.world.campaigns.is_empty() {
             return p.with("story", self.empty("campaigns-none", "campaigns-none-text"));
         }
         let seen = self.seen_row(&items, l).and_then(|n| self.campaign_named(&n));
-        p = p.with("game", Body::Pick(game)).with("main", Body::Items(items));
+        if pack.is_none() {
+            p = p.with("game", Body::Pick(game));
+        }
+        p = p.with("main", Body::Items(items));
         if let Some(c) = seen {
             let mut text = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
             if !c.ready() {
@@ -101,8 +115,9 @@ impl Menu {
             let pic = self.pic(Picture::Campaign(c.id.clone()));
             p = p.with("story", Body::Story { title: self.campaign_title(c).into(), text: text.trim().into(), pic });
         }
-        // where somebody goes on: the campaign played last
+        // where somebody goes on: the one chosen before, else the campaign played last
         let last = self.world.progress.last.as_ref().map(|c| format!("campaign:{c}"));
+        let last = Some(l.chosen.clone()).filter(|c| self.campaign_named(c).is_some()).or(last);
         p.with("preset", Body::Pick(Pick { key: Some(Action::Extra), ..self.campaign_preset() }))
             .with("help", Body::Explain(2))
             .first(last.map_or(Id::NONE, |l| self.id(&l)))
@@ -229,7 +244,8 @@ impl Menu {
                     return self.open_campaign(ui, &id);
                 }
                 let text = format!("{}\n\n{}", self.campaign_missing(c), self.t("files-how"));
-                self.no_files(ui, &self.campaign_title(c), text);
+                let from = self.campaign_source(c);
+                self.no_files(ui, &self.campaign_title(c), text, &from);
             }
             (What::Press, _) if name.starts_with("mission:") => {
                 let Some(items) = self.campaign_open().map(|c| self.mission_items(c)) else { return };
@@ -244,10 +260,18 @@ impl Menu {
         }
     }
 
-    /// Something needs files that are not there.
-    pub(crate) fn no_files(&mut self, ui: &mut Ui, title: &str, text: String) {
-        let q = crate::menu::Question { title: title.into(), text, ..self.question("", "", &["ok", "files"]) };
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Open("files")));
+    /// Where its files are to be had: the page of a campaign made by players,
+    /// else its game.
+    fn campaign_source(&self, c: &Campaign) -> String {
+        let from = c.id.strip_prefix("library:").filter(|id| self.world.sources.iter().any(|s| s.id == *id));
+        from.unwrap_or(&c.source).into()
+    }
+
+    /// Something needs files that are not there. `from`: the game (`s2`) or
+    /// source that has them.
+    pub(crate) fn no_files(&mut self, ui: &mut Ui, title: &str, text: String, from: &str) {
+        let q = crate::menu::Question { title: title.into(), text, ..self.question("", "", &["ok", "files-here"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Source(from.into())));
     }
 
     fn play(&mut self, ui: &mut Ui, together: bool) {
@@ -259,7 +283,8 @@ impl Menu {
         let (campaign, mission, difficulty) = (c.id.clone(), m.id.clone(), self.at.campaign.difficulty);
         if m.path().is_none() {
             let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
-            return self.no_files(ui, &title, text);
+            let from = self.campaign_source(c);
+            return self.no_files(ui, &title, text, &from);
         }
         // whoever waits in our room comes along
         if together || self.world.host() && self.others() {
