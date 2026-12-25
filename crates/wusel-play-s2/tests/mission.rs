@@ -3,8 +3,7 @@
 //! Missions of the campaigns: their pages open, wait for each other, and stay
 //! in the diary. Needs the game's files.
 
-mod common;
-
+use crate::common;
 use common::*;
 use wusel_formats_s2::{Map, resolve};
 use wusel_play_s2::options::Language;

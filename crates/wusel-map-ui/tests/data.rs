@@ -3,10 +3,7 @@
 //! The canvases of Settlers II and III with the files of the games. `WUSEL_DATA_S2` and
 //! `WUSEL_DATA_S3` name their folders; without them there is nothing to test.
 
-#[allow(dead_code)]
-#[path = "../examples/pictures/person.rs"]
-mod person;
-
+use crate::person;
 use person::{FORMAT, data, island};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_map::{

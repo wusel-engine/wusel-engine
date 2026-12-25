@@ -3,6 +3,15 @@ name = "wusel-game"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[test]]
+name = "save_format"
+path = "tests/save_format.rs"
 
 [dependencies]
 anyhow.workspace = true
