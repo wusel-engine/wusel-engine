@@ -592,8 +592,8 @@ fn the_large_map() {
     send(&mut demo, &mut ui, Event::Key(Key::Back));
     assert!(ui.shown(&demo).large.is_none() && ui.page() == page);
     // Two fingers on it.
-    let map = panel(ui.panel).map.center();
-    point(&mut demo, &mut ui, (map.0 * ui.scale as i32, map.1 * ui.scale as i32));
+    let map = middle(&ui, panel(ui.panel).map);
+    point(&mut demo, &mut ui, map);
     assert!(ui.pinch_map(&demo, 2.0) && ui.large == 0 && ui.pinch_map(&demo, 1.5) && ui.large == 1);
     assert!(ui.pinch_map(&demo, -3.0) && ui.large == 0);
     point(&mut demo, &mut ui, (1800, 900));
