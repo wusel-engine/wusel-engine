@@ -997,6 +997,8 @@ ui-give-up = Rendirse
 peace-left = Paz: { $time }
 peace-ends = ¡Queda un minuto de paz!
 peace-over = ¡Se acabó la paz!
+# while a match goes some minutes ahead: how many are left
+minutes-ahead = +{ $n } min
 gave-up = { $name } se ha rendido.
 gave-up-yourself = Te has rendido. Puedes seguir mirando.
 ui-chains = Cadenas de producción
