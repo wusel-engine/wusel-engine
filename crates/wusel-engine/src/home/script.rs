@@ -36,7 +36,7 @@
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
 //! | `with <n>` | ... and wait until so many others watch, too |
-//! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
+//! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent to whom the lines are for |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now; `saved`: the one `save` wrote |
@@ -391,7 +391,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                     On::Scene(s) => {
                         s.scene.net.input = None;
-                        s.scene.session.say(rest);
+                        let (me, to) = (s.scene.session.player(), s.scene.net.to.clone());
+                        s.scene.net.refused = s.scene.session.say_to(me, to, rest).err();
                     }
                     On::Table(_) => bail!("only in Settlers IV"),
                 }

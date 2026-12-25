@@ -49,7 +49,7 @@ use wusel_s3::state::State;
 use wusel_sound::ear;
 use wusel_sound::s3::Event as SoundEvent;
 use wusel_ui_s3::art::Art;
-use wusel_ui_s3::game::{Action, Click, Counted, Game as _, Go as How, Hearers, Setting, Spot, Words};
+use wusel_ui_s3::game::{Action, Click, Game as _, Go as How, Hearers, Setting, Spot, Words};
 use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
@@ -991,9 +991,17 @@ impl Table {
                 if let Some(chosen) = &mut self.shared.client.counters {
                     chosen.retain(|c| *c != what);
                     chosen.extend(shown.then_some(what));
-                    let all = Counted::all().filter(|c| chosen.contains(c)).collect();
+                    self.out.push(Out::Counters(chosen.clone()));
+                }
+            }
+            Action::CountAll(all) => {
+                if let Some(chosen) = &mut self.shared.client.counters {
+                    chosen.clone_from(&all);
                     self.out.push(Out::Counters(all));
                 }
+            }
+            Action::KeepCounters => {
+                self.out.extend(self.shared.client.counters.clone().map(Out::KeepCounters));
             }
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),

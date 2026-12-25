@@ -49,7 +49,9 @@ impl Ui {
     /// Where a text of this size about something in the panel stands, at which the pointer is: beside it, below the label
     /// at the pointer, or in the corner of the original.
     pub(super) fn place_of_explanation(&self, (px, py): (f32, f32), w: f32, h: f32) -> (f32, f32) {
-        let corner = (self.screen.0 as f32 - w, self.screen.1 as f32 - h);
+        // (above the messages, where they take the whole edge)
+        let left = self.screen.0 as f32 - w;
+        let corner = (left, self.messages_top_at(left + 1.0).unwrap_or(self.screen.1 as f32) - h);
         if !crate::options::on("explain_beside") {
             return corner;
         }
