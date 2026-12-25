@@ -244,7 +244,9 @@ fn line(l: &Line) -> Node {
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
     }
-    let names = column(names).gap(0.0).wide();
+    // (two lines of a note such as "or · enough for 2" need this much)
+    let least = if l.note.is_empty() { 0.0 } else { 110.0 };
+    let names = column(names).gap(0.0).least(least, 0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
     let kids = if has_look { vec![what.node(38.0).0, names] } else { vec![names] };
     let n = row(kids).gap(10.0);
