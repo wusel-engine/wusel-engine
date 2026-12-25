@@ -157,6 +157,22 @@ fn exe_cursors_decode() {
     }
 }
 
+/// The places of the smoke over damaged towers are in the user's exe.
+#[test]
+fn exe_has_the_smoke_of_towers() {
+    let Some(d) = data() else { return };
+    let Some(exe) = install::exe_path(&d).and_then(|p| std::fs::read(p).ok()) else {
+        return;
+    };
+    let smoke = wusel_formats::exe::Pe::parse(&exe).unwrap().tower_smoke().expect("the table");
+    for (tribe, towers) in smoke.iter().enumerate() {
+        for puffs in towers {
+            assert!(puffs.iter().all(|p| (p.effect == 0) == (tribe == 3)), "tribe {tribe}: {puffs:?}");
+            assert!(puffs.is_sorted_by_key(|p| p.effect), "it gets thicker: {puffs:?}");
+        }
+    }
+}
+
 /// The Blue Byte logo decodes to the reference decoder's (FFmpeg's) exact
 /// yuv420p output (FNV-1a of all frames), and its sound decodes.
 #[test]

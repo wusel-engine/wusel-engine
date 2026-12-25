@@ -283,6 +283,7 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    local("house_damage", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         "ranges",
         C::Interface,

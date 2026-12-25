@@ -1292,7 +1292,7 @@ impl Game {
         }
     }
 
-    /// What a house has left of its health, and all of it.
+    /// What a house has left of its health, and all of it. Nothing for those that have none.
     pub fn house_health(&self, id: Id) -> Option<(i32, i32)> {
         let e = self.entities.get(id).filter(|e| e.alive)?;
         let b = self.entities.building(id)?;
@@ -1300,7 +1300,7 @@ impl Game {
             Some(t) => t.max_hp,
             None => self.building_info(e.tribe, b.btype)?.hitpoints,
         };
-        Some((e.health.clamp(0, all.max(1)), all.max(1)))
+        (all > 0).then(|| (e.health.clamp(0, all), all))
     }
 
     /// Drop records of entities that no longer exist.

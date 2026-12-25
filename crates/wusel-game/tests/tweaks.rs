@@ -357,3 +357,75 @@ fn people_who_meet_in_a_lane_get_past_each_other() {
         assert!(vanilla.is_some() && way.is_some());
     }
 }
+
+/// Two wounded soldiers come to a healer whose working area was moved: how far from that place each
+/// of them is some time after both are well.
+fn from_the_place(tweaks: Tweaks) -> Option<Vec<usize>> {
+    let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    let start = g.players[0].start;
+    for e in Spiral::get().up_to(6).iter().filter(|e| e.dy > 2).take(4) {
+        let p = start.offset(e.dx as i32, e.dy as i32);
+        if g.world.free(p) {
+            g.spawn_settler(1, 1, p);
+        }
+    }
+    let hut = place(&mut g, "HEALERHUT");
+    (0..2000).find(|_| {
+        g.step(&[]);
+        g.entities.building(hut).unwrap().worker_inside
+    })?;
+    let at = g.entities.get(hut).unwrap().pos;
+    let area = g.free_cell_near(at.offset(12, 12)).unwrap();
+    g.step(&[(1, Command::SetWorkArea { id: hut, at: area })]);
+    let wounded: Vec<Id> = [2, -2].map(|d| {
+        let cell = g.free_cell_near(area.offset(d, 0)).unwrap();
+        let id = g.spawn_settler(1, 29, cell).unwrap();
+        g.make_unit(id);
+        id
+    }).to_vec();
+    let well = g.entities.get(wounded[0]).unwrap().health;
+    for &id in &wounded {
+        g.entities.get_mut(id).unwrap().health = well / 4;
+    }
+    let healed = (0..4000).find(|_| {
+        g.step(&[]);
+        wounded.iter().all(|&id| g.entities.get(id).unwrap().health == well)
+    });
+    assert!(healed.is_some(), "both are cured");
+    for _ in 0..600 {
+        g.step(&[]);
+    }
+    Some(wounded.iter().map(|&id| g.entities.get(id).unwrap().pos.dist(area) as usize).collect())
+}
+
+#[test]
+fn the_healed_go_where_they_are_sent() {
+    let Some(original) = from_the_place(Tweaks::default()) else { return };
+    let leave = from_the_place(Tweaks { healed_leave: true, ..Tweaks::default() }).unwrap();
+    eprintln!("from the place: original {original:?}, with the option {leave:?}");
+    assert!(original.iter().any(|&d| d > 5), "in the original the last one stays at the hut");
+    assert!(leave.iter().all(|&d| d <= 3));
+}
+
+#[test]
+fn houses_get_better_by_themselves() {
+    let after = |houses_heal| {
+        let mut g = game("Map/Campaign/roman01.map", Tweaks { houses_heal, ..Tweaks::default() })?;
+        let (hurt, whole) = (place(&mut g, "SAWMILL"), place(&mut g, "SAWMILL"));
+        let (now, all) = g.house_health(hurt).unwrap();
+        assert_eq!(now, all, "a new house has no damage");
+        g.entities.get_mut(hurt).unwrap().health -= 20;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            for _ in 0..450 {
+                g.step(&[]);
+            }
+            seen.push(all - g.house_health(hurt).unwrap().0);
+        }
+        assert_eq!(g.house_health(whole), Some((all, all)), "never more than all");
+        Some(seen)
+    };
+    let Some(original) = after(false) else { return };
+    assert_eq!(original, [20, 20, 20]);
+    assert_eq!(after(true).unwrap(), [10, 0, 0]);
+}

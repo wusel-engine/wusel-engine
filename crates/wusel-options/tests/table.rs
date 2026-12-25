@@ -204,6 +204,7 @@ fn shared_or_personal() {
         "ware_pages",
         // one could look into every house
         "house_signs",
+        "house_damage",
         // the circles are in the lists of numbers
         "ranges",
         // the original shows it to anybody who sets it

@@ -882,6 +882,14 @@ impl Ui {
                     .find(|(ty, _)| *ty == b.btype)
                     .or_else(|| tables::HOUSE_IMAGES.iter().find(|(ty, _)| *ty == 5))
                     .map(|(_, v)| if b.site.is_some() { v[col].1 } else { v[col].0 });
+                let hurt = g.house_health(id).filter(|(now, all)| now < all && b.site.is_none() && crate::table::house_damage());
+                if let Some((now, all)) = hurt {
+                    let percent = now * 100 / all;
+                    let (x, y) = (f32::from(cont.x) + f32::from(k.x), f32::from(cont.y) + f32::from(k.y));
+                    // (within the picture: beside it there are numbers and buttons)
+                    let place = [x + 1.0, y + 4.0, 6.0, f32::from(k.height) - 8.0];
+                    self.extras.push(Extra { bar: Some(percent), tip: tr!("ui-health", percent = percent), ..Extra::label(place, "") });
+                }
                 if let Some(s) = self.ctl(c, k.id) {
                     s.shown = Some(Shown::House(b.btype));
                     match img {
