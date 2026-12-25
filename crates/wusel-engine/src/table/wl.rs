@@ -6,7 +6,7 @@
 use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
-use crate::options::{may_ask_for_help, may_open_chains, may_switch_pictures, on, value};
+use crate::options::{may_ask_for_help, may_open_chains, may_report, may_switch_pictures, on, value};
 use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
@@ -144,6 +144,7 @@ impl Screen {
             wl::Out::SwitchLook => Out::SwitchLook,
             wl::Out::Fullscreen => Out::Fullscreen,
             wl::Out::Screenshot => Out::Screenshot,
+            wl::Out::Report { player, area } => Out::Report { player, area },
             wl::Out::Leave => Out::Leave,
             wl::Out::Keep { name, text } => {
                 if let Err(e) = keep(name, text) {
@@ -466,6 +467,7 @@ fn options() -> wl::Options {
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         chains: may_open_chains().then(|| tr!("ui-chains")),
         help: may_ask_for_help().then(|| [tr!("ui-help"), tr!("action-match-wl-help")]),
+        report: may_report().then(|| tr!("page-report")),
         keys: crate::options::keys(),
         styles: super::s2::styles(),
         guises: guises(),

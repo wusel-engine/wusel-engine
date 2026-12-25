@@ -727,6 +727,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     AllSettings,
+    /// Write to its makers.
+    Report,
     /// What is made of what, from this building.
     Chains(Option<Id>),
     /// Everything one can look up.

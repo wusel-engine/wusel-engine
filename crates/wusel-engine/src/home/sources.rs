@@ -203,7 +203,7 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
     GameId::ALL.into_iter().flat_map(of).collect()
 }
 
-pub(super) fn edition(e: copies::Edition) -> String {
+pub(crate) fn edition(e: copies::Edition) -> String {
     match e {
         copies::Edition::History => "History Edition",
         copies::Edition::Gog => "GOG",
@@ -467,6 +467,9 @@ impl Home {
         know_packs(&self.shelf.library);
         let w = &mut self.menu.world;
         w.sources = sources(&self.shelf.library, &w.library);
+        // (what somebody has made or found is named by nobody)
+        let here = w.sources.iter().filter(|s| !s.own && !s.built_in && s.on && !s.here.is_empty());
+        crate::report::set_addons(here.map(|s| s.id.clone()).collect());
         w.origins = origins(&self.shelf.library, &w.maps);
         w.copies = game_copies(Some(&self.shelf.library));
         w.options = gather::options();

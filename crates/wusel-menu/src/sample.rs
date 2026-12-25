@@ -735,6 +735,7 @@ pub fn full() -> World {
             replay: Some("replay-1".into()),
             cheated: false,
         }),
+        report: crate::pages::report::sample(),
         ..World::default()
     }
 }

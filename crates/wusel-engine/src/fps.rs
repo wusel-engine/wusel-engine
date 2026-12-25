@@ -116,6 +116,7 @@ impl FrameStats {
             count.add(us);
             c.set(count);
         });
+        crate::report::measured::frame(interval, work, sim);
         if !self.on {
             return;
         }
