@@ -331,8 +331,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
-        self.table.mode(wl::Mode { paused, speed, network, chat, watches });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches });
     }
 
     fn message(&mut self, text: &str) {

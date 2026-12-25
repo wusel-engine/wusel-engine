@@ -1,6 +1,7 @@
 //! What is on screen: the landscape and the live game.
 
 use crate::ahead::Ahead;
+use wusel_input::speed::{self, Pace, RANGE};
 use crate::camera::Camera;
 use crate::gpu::Gpu;
 use crate::guise::{self, Brush, Spot, Whose};
@@ -775,7 +776,6 @@ fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, lo
 }
 
 /// Fastest single-player game speed (`Scene::speed`).
-pub const MAX_SPEED: u8 = 4;
 
 pub struct Scene {
     pub land: LandscapeMesh,
@@ -846,8 +846,9 @@ pub struct Scene {
     pub hold: bool,
     /// Left for another game: nothing runs any more.
     pub frozen: bool,
-    /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
-    pub speed: u8,
+    /// Single player: times the normal speed (the `game_speed` option).
+    pub speed: f32,
+    pub pace: Pace,
     /// The moment the match runs to as fast as it can.
     pub ahead: Option<Ahead>,
     /// Which button hints to draw (set by the window code each frame).
@@ -1152,7 +1153,8 @@ impl Scene {
             status_line: String::new(),
             hold: false,
             frozen: false,
-            speed: 1,
+            speed: 1.0,
+            pace: Pace::default(),
             ahead: None,
             hints: crate::input::Hints::None,
             finger: cfg!(target_os = "android"),
@@ -1418,7 +1420,7 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() as f32 };
+        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold { 0.0 } else { ms * speed };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
@@ -1467,13 +1469,29 @@ impl Scene {
         self.session.take_script_output();
     }
 
+    /// The time of a frame of the window: what a fast match cannot do in time is left out.
+    pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
+        let (until, speed) = (std::time::Instant::now() + crate::ahead::SLICE, self.game_speed());
+        let mut left = ms;
+        loop {
+            let part = if speed > 1.0 { left.min(self.session.running().tick_ms() as f32 / speed) } else { left };
+            self.advance_views(part, views);
+            left -= part;
+            if left <= 0.0 || std::time::Instant::now() >= until {
+                break;
+            }
+        }
+        let stands = self.paused() || self.frozen || self.hold;
+        let m = self.session.running();
+        self.pace.look(std::time::Instant::now(), m.tick(), m.tick_ms(), if stands { 0.0 } else { speed });
+    }
+
     /// How many times as fast as normal the game runs: only a single-player
-    /// game with the `game_speed` option runs faster.
-    pub fn game_speed(&self) -> u8 {
+    /// game with the `game_speed` option has another speed.
+    pub fn game_speed(&self) -> f32 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() => self.speed.max(1),
-            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(1, MAX_SPEED),
-            _ => 1,
+            Session::Local { .. } if self.cheats_on() || crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
+            _ => 1.0,
         }
     }
 
@@ -1482,7 +1500,7 @@ impl Scene {
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
             return false;
         }
-        self.speed = if faster { (self.speed + 1).min(MAX_SPEED.max(self.speed)) } else { self.speed.saturating_sub(1).max(1) };
+        self.speed = speed::next(self.speed, faster);
         true
     }
 
@@ -1540,7 +1558,7 @@ impl Scene {
     pub fn normal_speed(&mut self) -> bool {
         let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
         if may {
-            self.speed = 1;
+            self.speed = 1.0;
         }
         may
     }
@@ -3161,6 +3179,8 @@ impl Scene {
             self.ui.push_state(why);
         }
         self.ui.script.ahead = self.minutes_left();
+        let speed = self.game_speed();
+        self.ui.script.speed = (speed != 1.0).then(|| speed::said(speed, self.pace.short()));
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
@@ -3251,21 +3271,6 @@ impl Scene {
             h,
             self.below,
         );
-        if self.game_speed() > 1 {
-            let s = tr!("game-speed", speed = self.game_speed() as u32);
-            self.ui.text.draw(
-                &gpu.device,
-                &gpu.queue,
-                &mut self.sprites.atlas,
-                &mut self.ui_batch,
-                &s,
-                1,
-                [0.0, 8.0, w as f32, 24.0],
-                crate::text::Align::Center,
-                true,
-                false,
-            );
-        }
         if let Some(msg) = self.session.banner() {
             self.ui.text.draw(
                 &gpu.device,

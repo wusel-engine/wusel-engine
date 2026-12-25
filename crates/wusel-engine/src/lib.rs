@@ -2305,6 +2305,12 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         }
         WindowEvent::RedrawRequested => {
             home::over::look(r);
+            // (a match that goes ahead needs the time for itself)
+            if let Some(t) = r.table.as_mut() && t.goes_ahead() && r.last_frame.elapsed() < ahead::FEW {
+                t.advance(0.0);
+                r.window.request_redraw();
+                return;
+            }
             let Some(frame) = next_frame(r) else { return };
             let size = (r.config.width, r.config.height);
             let now = std::time::Instant::now();
@@ -2432,7 +2438,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Speed(speed) => {
             if alone {
-                sc.speed = speed.round().clamp(1.0, scene::MAX_SPEED.into()) as u8;
+                sc.speed = speed.clamp(wusel_input::speed::RANGE.0, wusel_input::speed::RANGE.1);
             }
             return;
         }

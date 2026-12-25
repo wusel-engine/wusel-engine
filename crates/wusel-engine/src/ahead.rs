@@ -12,6 +12,8 @@ const MINUTE: u64 = 60_000;
 pub(crate) const SLICE: Duration = Duration::from_millis(25);
 /// Where a minute takes long, there is a new picture this often.
 const PICTURE: Duration = Duration::from_secs(1);
+/// And in the other games, whose pointer is part of the picture.
+pub(crate) const FEW: Duration = Duration::from_millis(100);
 
 /// Where a match goes: so much time after the moment of the first press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
