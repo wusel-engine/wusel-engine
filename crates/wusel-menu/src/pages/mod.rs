@@ -294,6 +294,21 @@ impl Menu {
         games.iter().map(|g| badge(crate::world::tag(*g))).collect::<Vec<_>>().join(" ")
     }
 
+    /// The game's sign in a list, or nothing in the menu of that game alone, where it would stand on
+    /// every line.
+    pub(crate) fn badge_of(&self, tag: &str) -> &'static str {
+        let sign = badge(tag);
+        if self.world.alone().is_some_and(|g| badge(tag(g)) == sign) { "" } else { sign }
+    }
+
+    /// The same for something with parts of several games.
+    pub(crate) fn badges_of(&self, games: &[GameId]) -> String {
+        match games {
+            [one] => self.badge_of(tag(*one)).into(),
+            _ => Menu::badges(games),
+        }
+    }
+
     pub(crate) fn size(&self, w: u32, h: u32) -> String {
         format!("{w} × {h}")
     }

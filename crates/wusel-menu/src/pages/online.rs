@@ -74,7 +74,7 @@ impl Menu {
         self.kept("room-list", l, || {
             let make = |r: &Room| {
                 let item = Item {
-                    badge: r.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    badge: r.games.first().map_or("", |g| self.badge_of(tag(*g))).into(),
                     note: self.room_note(r).into(),
                     ..Item::new(self.id(&format!("room:{}", r.id)), &r.name)
                 };
@@ -142,7 +142,7 @@ impl Menu {
     pub(crate) fn online(&self) -> Page {
         let (o, can, net) = (&self.at.online, &self.world.can, &self.world.online);
         let friends = o.tab == 1 && can.friends;
-        let mut p = Page::new("online", "online", &self.t("online"));
+        let mut p = Page::new("online", "online", &self.t(if self.world.only.is_some() { "original-multi" } else { "online" }));
         if can.friends {
             let names = vec![self.t("tab-rooms"), self.t("friends")];
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("tab", "", names, friends as usize) }));

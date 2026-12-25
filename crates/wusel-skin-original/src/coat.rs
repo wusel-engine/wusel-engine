@@ -217,8 +217,10 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let last = last.filter(|_| room.w >= 1240.0 && room.h >= 640.0).map(|n| s.all.remove(n));
 
     let widest = few.iter().map(|i| board::wide(&i.name, Role::Label, theme)).fold(0.0, f32::max) + 30.0 + theme.gap + 34.0;
-    // (two of them side by side are as wide as one of the others)
-    let broad = s.broad(440f32.max(2.0 * widest + 8.0), 1.0, theme).min(room.w - 2.0 * edge).min(660.0);
+    // (two of them side by side are as wide as one of the others; where there is room every page of
+    // this kind has the same width, so that nothing moves from one to the next)
+    let least_broad = if slim { 440.0f32 } else { 600.0 };
+    let broad = s.broad(least_broad.max(2.0 * widest + 8.0), 1.0, theme).min(room.w - 2.0 * edge).min(660.0);
     let x = if slim { (room.w - broad) / 2.0 } else { edge };
     let news = s.news.filter(|i| i.rank == Rank::Main);
     let top = edge * 0.6;

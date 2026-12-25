@@ -4,6 +4,7 @@
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Game;
 use wusel_game::grid::{Pos, Spiral};
+use wusel_game::ids::building;
 
 use super::{Draw, Gpu, PEARLS, Scene, landscape};
 
@@ -14,18 +15,22 @@ fn rings(radius: i32) -> impl Iterator<Item = (i32, usize)> {
     (1..=parts).map(move |n| radius * n / parts).zip(pictures.iter().copied()).filter(|r| r.0 > 0)
 }
 
-/// Where the pearls of a building lie, and which ones: not where nobody can go.
+/// Where the pearls of a building lie, and which ones: not where nobody can go, but over the water
+/// if that is where the building finds what it looks for (without them half the area of a fisher
+/// could not be seen).
 fn pearls(g: &Game, id: Id) -> Vec<(Pos, usize)> {
     let Some(e) = g.entities.get(id).filter(|e| e.alive) else { return Vec::new() };
     let Kind::Building(b) = &e.kind else { return Vec::new() };
     let radius = g.building_info(e.tribe, b.btype).map_or(0, |i| i.working_area_radius);
     let radius = radius.min(wusel_game::grid::SPIRAL_MAX_RING);
     let centre = e.pos.offset(b.work_center.0, b.work_center.1);
+    let at_water = matches!(b.btype, building::FISHERHUT | building::WATERWORKHUT);
+    let shown = |p: Pos| !g.world.blocked(p) || (at_water && g.is_water(p));
     let mut all = Vec::new();
     for (ring, picture) in rings(radius) {
         let round = Spiral::get().up_to(ring as usize).iter().filter(|s| i32::from(s.ring) == ring);
         let places = round.map(|s| centre.offset(s.dx.into(), s.dy.into()));
-        all.extend(places.filter(|&p| !g.world.blocked(p)).map(|p| (p, picture)));
+        all.extend(places.filter(|&p| shown(p)).map(|p| (p, picture)));
     }
     all
 }

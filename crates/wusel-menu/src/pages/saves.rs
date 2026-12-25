@@ -31,7 +31,7 @@ impl Menu {
                 let map = if s.map == s.name { "" } else { s.map.as_str() };
                 let cheated = if s.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
-                    badge: Menu::badges(&s.games).into(),
+                    badge: self.badges_of(&s.games).into(),
                     note: Menu::line(&[map, &s.when, &cheated]).into(),
                     pic: s.picture.clone().and_then(|p| self.pic(p)),
                     sign,
@@ -58,7 +58,7 @@ impl Menu {
                 let map = if r.map == r.name { "" } else { r.map.as_str() };
                 let cheated = if r.cheated { self.t("cheated") } else { String::new() };
                 let item = Item {
-                    badge: Menu::badges(&r.games).into(),
+                    badge: self.badges_of(&r.games).into(),
                     note: Menu::line(&[&self.needs_note(r.needs.as_ref()), map, &r.when, &cheated]).into(),
                     pic: r.picture.clone().and_then(|p| self.pic(p)),
                     sign: r.kept.then_some(Sign::Star),
