@@ -474,6 +474,9 @@ pub struct Node {
     pub seat: Option<usize>,
     /// In a row that has not enough room this is left out.
     pub spare: bool,
+    /// Of a row that turns: it does only where the least of what is inside has no room beside each
+    /// other. Long texts have several lines before.
+    pub late: bool,
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
@@ -570,6 +573,7 @@ impl Node {
             first: false,
             seat: None,
             spare: false,
+            late: false,
             whole: false,
             brief: false,
             tight: false,
@@ -775,6 +779,12 @@ impl Node {
     #[inline]
     pub fn spare(mut self) -> Node {
         self.spare = true;
+        self
+    }
+
+    #[inline]
+    pub fn late(mut self) -> Node {
+        self.late = true;
         self
     }
 
