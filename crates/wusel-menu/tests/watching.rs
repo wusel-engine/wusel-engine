@@ -100,12 +100,27 @@ fn all(screen: &Screen) -> Vec<(&'static str, bool, Page)> {
     ]
 }
 
+/// The panel beside the bar, for whoever tries things in a match of their own.
+fn trying() -> Page {
+    let signs = |slot: &str, chosen: usize| {
+        let all = [("Let it run", Sign::Play), ("Change things by hand", Sign::Brush), ("Players", Sign::Person), ("Compare", Sign::Layers)];
+        let one = |(n, (name, sign)): (usize, (&str, Sign))| Item { sign: Some(sign), ..Item::new(id(slot).at(n), name) };
+        Body::Items(Items { chosen: Some(chosen), ..Items::new(slot, all.into_iter().enumerate().map(one).collect()) })
+    };
+    let slider = Value::Slider { v: 30.0, from: 1.0, to: 240.0, step: 1.0, unit: " min".into() };
+    let set = Entry { id: id("far"), name: "How far around".into(), help: "".into(), value: slider, changed: false, off: false, leads: false };
+    let acts = [("Go on until 1:06:40", Some(Sign::Faster), ""), ("Until a house is finished", None, "")];
+    let words = Body::Story { title: "Simulation".into(), text: "Now click on the map: large residence".into(), pic: None };
+    let page = state(page("").with("play", buttons("play", &STEPS)), false).with("drawer", signs("part", 1));
+    page.with("owner", people("owner", 8)).with("drawer", signs("what", 0)).with("set", Body::Options([set].into())).with("act", buttons("act", &acts)).with("beside", words)
+}
+
 #[test]
 fn nothing_is_cut_or_covered() {
     let mut wrong = Vec::new();
     for (name, screen) in views() {
         for skin in SKINS {
-            for (what, _, page) in all(&screen) {
+            for (what, _, page) in all(&screen).into_iter().chain([("trying things", false, trying())]) {
                 let ui = alone(skin, "en", screen, page);
                 wrong.extend(ui.problems().into_iter().map(|p| format!("{what}, {name}, {skin}: {p}")));
             }

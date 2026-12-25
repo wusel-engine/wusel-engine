@@ -652,7 +652,7 @@ impl Lab {
             rows.push(Row::Acts(vec![button(Press::Stop, Some(Sign::Pause), tr!("lab-stop"))]));
             return tr!("lab-waits");
         }
-        let minutes = Value::Slider { v: self.minutes as f32, from: 1.0, to: FAR as f32, unit: tr!("lab-min") };
+        let minutes = Value::Slider { v: self.minutes as f32, from: 1.0, to: FAR as f32, unit: format!(" {}", tr!("lab-min")) };
         rows.push(Row::Set(Press::Minute.id(), tr!("lab-minute"), minutes));
         let then = about.game.seconds() + u64::from(self.minutes) * 60;
         rows.push(Row::Acts(vec![button(Press::GoMinute, Some(Sign::Faster), tr!("lab-go-minute", at = crate::replay::clock(then).as_str()))]));

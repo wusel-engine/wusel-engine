@@ -285,8 +285,15 @@ fn bar(l: &Items, across: bool, room: &Room, theme: &Theme) -> Node {
 
 fn panel(page: &Page, (title, words): (&str, &str), room: &Room, high: f32) -> Option<Node> {
     let mut kids = Vec::new();
+    let beside = page.part("beside").is_some();
     for p in &page.parts {
         match (&p.body, p.slot) {
+            // (it is lower, and has several of them: signs, and what the chosen one is called)
+            (Body::Items(l), "drawer") if beside => {
+                let all = l.items.iter().enumerate().map(|(n, i)| sign_button(i, l.chosen == Some(n), room)).collect();
+                kids.push(grid(button_side(room).0 + 10.0, 6, all).gap(4.0));
+                kids.extend(l.chosen.and_then(|n| l.items.get(n)).map(|i| label(&i.name)));
+            }
             (Body::Items(l), "drawer") => {
                 let one = |(n, i): (usize, &Item)| named(i, l.chosen == Some(n));
                 kids.push(grid(panel_width(room) / 2.3, 2, l.items.iter().enumerate().map(one).collect()).gap(6.0));
@@ -309,7 +316,7 @@ fn panel(page: &Page, (title, words): (&str, &str), room: &Room, high: f32) -> O
     }
     let mut names = vec![label(title).role(Role::Head)];
     if !words.is_empty() {
-        names.push(note(words).lines(if page.part("beside").is_some() { 4 } else { 2 }));
+        names.push(note(words).lines(if beside { 4 } else { 2 }));
     }
     let mut out = vec![column(names).gap(0.0)];
     // the list moves, its name stays
