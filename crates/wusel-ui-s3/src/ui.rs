@@ -95,8 +95,8 @@ pub struct Ui {
     view: (u32, u32, Seat, Option<u32>),
 
     show: MapShow,
-    /// Which size of the large map is open: 0 for none.
-    large: usize,
+    /// The large map is open.
+    large: bool,
     pinched: f32,
     page: Option<Page>,
     /// Pages to return to.
@@ -167,7 +167,7 @@ impl Ui {
             preferred: None,
             view: (width, height, seat, None),
             show: MapShow::default(),
-            large: 0,
+            large: false,
             pinched: 0.0,
             page: None,
             before: Vec::new(),
@@ -347,10 +347,9 @@ impl Ui {
             let at = rect(p.help.0, p.help.1, p.map_button.0, p.map_button.1);
             out.push(words(at, "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help)));
         }
-        let sizes = self.large_maps(game).len();
-        if sizes > 0 {
+        if self.room_for_map(game).is_some() {
             use crate::words::Word;
-            let word = if self.large < sizes { Word::EnlargeMap } else { Word::CloseMap };
+            let word = if self.large { Word::CloseMap } else { Word::EnlargeMap };
             let at = rect(p.chat.0, p.settlers.1, p.map_button.0, p.map_button.1);
             out.push(button(at, Pic::Magnifier(s), cx.word(word), Act::Enlarge));
         }
@@ -385,61 +384,52 @@ impl Ui {
         out
     }
 
-    /// Where the small map can be shown larger: beside the panel, and as large as there is room.
-    fn large_maps(&self, game: &dyn Game) -> Vec<Rect> {
+    /// Where the small map can be shown as large as there is room.
+    fn room_for_map(&self, game: &dyn Game) -> Option<Rect> {
         if self.small || !self.options.large_map || self.page == Some(Page::End) {
-            return Vec::new();
+            return None;
         }
         let free = self.free();
         let top = self.glance(game).map_or(0, |g| g.bar.bottom());
         let room = rect(free.x, top, free.w, free.h - top).inset(MAP_RIM + 4);
         // It is always half as wide again as it is high.
         let map = panel(self.panel).map;
-        let (twice, most) = (map.h, (room.w / 3).min(room.h / 2));
-        let beside = rect(room.x, room.y, 3 * twice, 2 * twice);
+        let most = (room.w / 3).min(room.h / 2);
         let whole = rect(room.x + (room.w - 3 * most) / 2, room.y + (room.h - 2 * most) / 2, 3 * most, 2 * most);
-        // Only if one sees more than in the size before.
-        let fits = twice <= most;
-        let before = if fits { 2 * map.h } else { map.h };
-        let all = [(beside, fits), (whole, 2 * most > before * 5 / 4)];
-        all.into_iter().filter(|m| m.1).map(|m| m.0).collect()
+        // Only if one sees more than on the small one.
+        (2 * most > map.h * 5 / 4).then_some(whole)
     }
 
     /// The one that is open.
     fn large_map(&self, game: &dyn Game) -> Option<Rect> {
-        let open = self.large.checked_sub(1)?;
-        let all = self.large_maps(game);
-        all.get(open).or(all.last()).copied()
+        self.large.then(|| self.room_for_map(game))?
     }
 
     pub fn is_map_large(&self) -> bool {
-        self.large > 0 && !self.small
+        self.large && !self.small
     }
 
-    /// The next size, or none after the largest. A small view has a window for the map.
+    /// Opens the large map, or closes it. A small view has a window for the map.
     pub fn enlarge_map(&mut self, game: &dyn Game) {
         if self.small {
             self.show(Page::Map);
         } else {
-            self.large = (self.large + 1) % (self.large_maps(game).len() + 1);
+            self.large = !self.large && self.room_for_map(game).is_some();
         }
     }
 
-    /// Two fingers on one of the maps change its size, not that of the land. False: they are not
-    /// on one.
+    /// Two fingers on one of the maps open the large one or close it, and leave the land as it is.
+    /// False: they are not on one.
     pub fn pinch_map(&mut self, game: &dyn Game, by: f32) -> bool {
-        let sizes = self.large_maps(game).len();
+        let room = self.room_for_map(game).is_some();
         let items = self.shown(game).items;
         let on = self.item_at(game, &items, self.pointer).is_some_and(|i| matches!(items[i].kind, Kind::Map));
-        if sizes == 0 || !on {
+        if !room || !on {
             return false;
         }
         self.pinched += by;
         if self.pinched.abs() >= PINCH {
-            self.large = match std::mem::take(&mut self.pinched) > 0.0 {
-                true => (self.large + 1).min(sizes),
-                false => self.large.saturating_sub(1),
-            };
+            self.large = std::mem::take(&mut self.pinched) > 0.0;
         }
         true
     }
@@ -1260,7 +1250,7 @@ impl Ui {
             _ if self.counting => self.counting = false,
             _ if self.adjust => self.adjust = false,
             _ if self.state.mode.is_some() => self.state.mode = None,
-            _ if self.is_map_large() => self.large = 0,
+            _ if self.is_map_large() => self.large = false,
             _ if self.page == Some(Page::Selected) => {
                 out.push(Action::Deselect);
                 self.close_all();
