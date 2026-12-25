@@ -69,7 +69,9 @@ fn tidy(mut n: Node, held: bool) -> Node {
     (frame.w, frame.h, frame.holds) = (n.w, n.h, true);
     (frame.least_w, frame.least_h, frame.most_w, frame.most_h) = (n.least_w, n.least_h, n.most_w, n.most_h);
     (frame.own, frame.anchor, frame.spare, frame.off) = (n.own, n.anchor, n.spare, n.off);
-    (n.least_w, n.least_h, n.most_w, n.most_h) = (0.0, 0.0, 0.0, 0.0);
+    // (a field for several lines says so by its height)
+    let lines = if matches!(n.kind, Kind::Field { .. }) && n.least_h >= MANY_LINES { n.least_h } else { 0.0 };
+    (n.least_w, n.least_h, n.most_w, n.most_h) = (0.0, lines, 0.0, 0.0);
     (n.w, n.h, n.own, n.spare) = (if frame.w == Len::Fit { Len::Fit } else { Len::Fill(1.0) }, Len::Fit, None, false);
     frame.kids = vec![n];
     frame
@@ -408,5 +410,19 @@ fn rest(hidden: &[&Part]) -> Option<Node> {
         [] => None,
         [one] => Some(behind_button(one.slot, hidden)),
         _ => Some(behind_button("*", hidden)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frame around a field takes over its size, but the field still knows that it has several lines.
+    #[test]
+    fn a_field_for_several_lines_stays_one() {
+        let framed = |high| tidy(field("", "What happened?", 100).least(200.0, high), false);
+        let n = framed(MANY_LINES + 50.0);
+        assert_eq!((n.least_h, n.kids[0].least_h), (MANY_LINES + 50.0, MANY_LINES + 50.0));
+        assert_eq!(framed(40.0).kids[0].least_h, 0.0);
     }
 }

@@ -10,7 +10,7 @@
 use crate::{
     menu::Menu,
     out::Out,
-    pages::shelf::Which,
+    pages::{report::Along, shelf::Which},
     shared,
     world::*,
 };
@@ -39,6 +39,8 @@ pub struct Memory {
     pub computer: Option<Computer>,
     /// Table of the statistics after a match.
     pub table: usize,
+    /// What goes along with a report.
+    pub report: Along,
 }
 
 /// The page of random maps.
@@ -126,6 +128,7 @@ impl Memory {
             lists: part(v, "lists"),
             computer: part(v, "computer"),
             table: part(v, "table"),
+            report: part(v, "report"),
         }
     }
 
@@ -274,6 +277,7 @@ impl Menu {
         }
         m.computer.clone_from(&at.free.all);
         m.table = at.table;
+        m.report.clone_from(&at.report.along);
         for kind in LISTS {
             self.keep_list(&mut m, kind, self.list_left(kind));
         }
@@ -351,6 +355,7 @@ impl Menu {
     pub(crate) fn recall_pages(&mut self) {
         let m = self.world.memory.clone();
         (self.at.free.all, self.at.table) = (m.computer, m.table);
+        self.at.report.along = m.report;
         self.at.generator.group = m.random.group;
         self.at.generator.locks = m.random.locks;
         if let Some(n) = &m.new_map {

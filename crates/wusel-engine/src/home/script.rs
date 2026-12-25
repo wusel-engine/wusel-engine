@@ -34,6 +34,7 @@
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
+//! | `report [file]` | the page `report` with a picture of what is there now, over the match of `play` or in the menu; its parts are there then. `settings <file>` shows what the steps for pages did to it |
 //! | `after <file> <won or lost> [mission]` | the same with the question that comes when the match has ended |
 //! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
@@ -46,7 +47,7 @@
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now; `saved`: the one `save` wrote |
 
-use super::{Act, Begin, Home, hit, monkey, over::Goal};
+use super::{Act, Begin, Home, hit, monkey, over::Goal, reporting};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::screens::{self, On};
@@ -578,6 +579,38 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                     h.render_in(&gpu, view, part);
                 })?;
+            }
+            "report" => {
+                let picture = shot::pixels(&gpu, format, size, |view, w, x| match played.as_mut().map(|p| &mut p.on) {
+                    Some(On::Table(t)) => t.render(&gpu, view, (w, x)),
+                    Some(On::Scene(s)) => s.render(&gpu, view, w, x),
+                    None => h.render(&gpu, view, (w, x)),
+                })?;
+                let playing = played.as_ref().map(|p| match &p.on {
+                    On::Table(t) => reporting::of_table(t, None),
+                    On::Scene(s) => reporting::of_scene(&s.scene, None),
+                });
+                let picture = Some(wusel_input::draw::Image { w: size.0, h: size.1, rgba: picture });
+                let coming = crate::report::Raw { picture, playing, screen: (size, 1.0), ..Default::default() }.begin();
+                match &played {
+                    Some(p) => h.over_match(Goal::Report { coming, part: super::over::WHOLE }, super::over::first_game(p.on.session())),
+                    None => h.open_report(coming),
+                }
+                frames(&mut h, size, &mut begun, |h| !h.menu.world.report.collecting)?;
+                h.take_fresh(&gpu, PATIENCE);
+                if !rest.is_empty() {
+                    shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| {
+                        match played.as_mut().map(|p| &mut p.on) {
+                            Some(On::Table(t)) => t.render(&gpu, view, (w, x)),
+                            Some(On::Scene(s)) => s.render(&gpu, view, w, x),
+                            None => {}
+                        }
+                        match &played {
+                            Some(_) => h.render_in(&gpu, view, [0, 0, w, x]),
+                            None => h.render(&gpu, view, (w, x)),
+                        }
+                    })?;
+                }
             }
             "save" => {
                 let path = match &mut played.as_mut().context("no match was played")?.on {

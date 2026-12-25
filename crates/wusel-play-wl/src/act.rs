@@ -181,6 +181,8 @@ pub enum Act {
     Chains(Option<BuildingId>),
     /// Everything one can look up.
     Help,
+    /// Write to the makers of the program.
+    Report,
     SwitchLook,
     Leave,
 }

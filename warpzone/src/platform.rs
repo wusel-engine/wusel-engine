@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use wusel_engine::input::{Hints, PadButton, PadFamily, PadNav};
 use wusel_engine::menu::{Choice, MenuAction, Question, QuestionKey};
 use wusel_engine::platform::{Action, CrashReport, Defaults, Platform, Start, Win};
+use wusel_engine::report::{Letter, Receipt, Refused};
 use wusel_engine::scene::Scene;
 use wusel_engine::session::Session;
 use wusel_engine::{Running, launch};
@@ -561,6 +562,14 @@ impl Platform for Warpzone {
 
     fn report_crash(&self, report: &CrashReport) -> bool {
         crate::crash::report(report)
+    }
+
+    fn sends_reports(&self) -> bool {
+        true
+    }
+
+    fn send_report(&self, letter: &Letter) -> Option<Result<Receipt, Refused>> {
+        Some(crate::crash::send(letter))
     }
 
     fn save_dir(&self) -> PathBuf {

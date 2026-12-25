@@ -36,6 +36,7 @@ pub(crate) mod shelf;
 mod sources;
 mod start;
 mod repeat;
+pub(crate) mod report;
 mod starts;
 
 use crate::{
@@ -89,6 +90,7 @@ pub struct Pages {
     pub files: String,
     pub minds: List,
     pub players: List,
+    pub report: report::Writing,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,

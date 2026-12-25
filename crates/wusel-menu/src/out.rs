@@ -210,6 +210,13 @@ pub enum Out {
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
+    // ---- reports to the makers ----
+    /// Somebody wants to report something: collect what goes with it, first of all a picture of what
+    /// they see now, then fill `World::report` and open the page `report`.
+    AskReport,
+    SendReport(Box<Written>),
+    /// This one (`WaitingReport::id`) is not sent any more.
+    DropReport(String),
     // ---- the next time ----
     /// Keep this for the next time the program runs: `World::memory`.
     Remember(Box<Memory>),
@@ -302,4 +309,16 @@ pub enum SetupStep {
     Play,
     /// Nothing more to do.
     Close,
+}
+
+/// What somebody has written on the page `report`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written {
+    /// An idea, not a problem.
+    pub idea: bool,
+    pub text: String,
+    /// Where an answer reaches them, if they have no account and want one.
+    pub answer: String,
+    /// The parts that go along (`ReportPart::name`), and no others.
+    pub parts: Vec<&'static str>,
 }

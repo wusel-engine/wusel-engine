@@ -216,8 +216,10 @@ pub const OPTIONS: &[Opt] = &[
             ("strong", "opt-sharpen-strong"),
             // as much as they get in the original
             ("hd", "opt-sharpen-hd"),
+            ("hd-strong", "opt-sharpen-hd-strong"),
         ]),
-        [0, 3, 3],
+        // (strong is too much for the small pictures of the older games)
+        [0, 3, 4],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
@@ -225,6 +227,7 @@ pub const OPTIONS: &[Opt] = &[
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("explain_beside", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(

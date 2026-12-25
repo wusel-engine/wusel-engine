@@ -485,7 +485,8 @@ impl Menu {
         let to = |key: &str| Entry::new(self.id(key), &self.t(key), &self.t(&format!("ask-{key}")), Value::Press(self.t("back").into()));
         let cheats = (!self.world.players.is_empty())
             .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
-        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).collect()
+        let report = self.world.over.map(|_| Entry::new(self.id("report"), &self.t("report"), &self.t("report-help"), Value::Press(self.t("report-open").into())));
+        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(report).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
@@ -511,8 +512,18 @@ impl Menu {
             .first(first)
     }
 
+    /// Reports that are not sent yet: somebody may think better of it.
+    fn kept_reports(&self) -> Option<Entry> {
+        let n = self.world.report.waiting.len();
+        let title = Menu::line(&[&self.t("report-waiting"), &n.to_string()]);
+        (n > 0).then(|| Entry::new(self.id("report-waiting"), &title, &self.t("report-waiting-help"), Value::Press(self.t("players-open").into())))
+    }
+
     pub(crate) fn options(&self) -> Page {
-        let entries = if self.finding() { self.found_options() } else { self.ways_out().into_iter().chain(self.short_options()).collect() };
+        let entries = match self.finding() {
+            true => self.found_options(),
+            false => self.ways_out().into_iter().chain(self.short_options()).chain(self.kept_reports()).collect(),
+        };
         let p = self.options_page("options", "options-few", entries, NO_HITS);
         let p = p.note(&self.world.over.map_or(String::new(), |g| self.game_name(tag(g))));
         p.with("more", self.small_items("options-more", vec![self.small("advanced", "options-everything", Some(Sign::Gear))]))
@@ -622,6 +633,8 @@ impl Menu {
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "install") => self.out(Out::Install),
             (What::Press, "edition") => self.open(ui, "edition"),
+            (What::Press, "report") => self.out(Out::AskReport),
+            (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
             (What::Press, "keep-beside") => {
                 let k = &self.world.keeping;
                 let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);

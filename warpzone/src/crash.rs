@@ -2,9 +2,16 @@
 //! feedback API (`POST /api/v1/feedback`, kind `crash`, no account needed),
 //! where the game's maintainers read them (`wz feedback wusel-engine`).
 //! The engine asks only when the player left crash reports on.
+//!
+//! What people write themselves (`wusel_engine::report`) goes the same way, with their account if
+//! the server knows it, so that an answer finds them.
 
 use std::time::Duration;
+use warpzone_core::accounts::Accounts;
+use warpzone_core::api::Api;
 use wusel_engine::platform::CrashReport;
+use wusel_engine::report::post::post;
+use wusel_engine::report::{Letter, Receipt, Refused};
 
 /// Post `r` (true: taken, the engine sends nothing itself).
 pub fn report(r: &CrashReport) -> bool {
@@ -39,6 +46,14 @@ pub fn report(r: &CrashReport) -> bool {
         std::thread::sleep(Duration::from_millis(20));
     }
     true
+}
+
+/// Post what somebody wrote, and wait for the answer.
+pub fn send(letter: &Letter) -> Result<Receipt, Refused> {
+    let server = warpzone_core::server_url();
+    // (nobody has to have an account: without one it goes without a name)
+    let token = Accounts::open().identity(&crate::accounts::current()).ok().and_then(|who| Api::new(&server, who).login().ok()).map(|l| l.token);
+    post(&format!("{server}{}", warpzone_protocol::API_PREFIX), token.as_deref(), letter)
 }
 
 /// OS and CPU; on Android also the device model and Android version.

@@ -78,6 +78,8 @@ pub enum Use {
 pub enum Action {
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program.
+    Report,
     // walking through screens, lists and round menus
     Up,
     Down,
@@ -225,8 +227,11 @@ impl ActionInfo {
 
 type Row = (Action, &'static str, &'static str, Use);
 
-const GLOBAL: &[Row] =
-    &[(Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press), (Action::Screenshot, "screenshot", "Screenshot", Use::Press)];
+const GLOBAL: &[Row] = &[
+    (Action::Fullscreen, "fullscreen", "Fullscreen", Use::Press),
+    (Action::Screenshot, "screenshot", "Screenshot", Use::Press),
+    (Action::Report, "report", "Report a problem or an idea", Use::Press),
+];
 
 const MENU: &[Row] = &[
     (Action::Up, "up", "Up", Use::Repeat),

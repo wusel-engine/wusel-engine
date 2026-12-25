@@ -267,6 +267,7 @@ pub fn sharpen(hd: bool) -> i32 {
         1 => 40,
         2 => 150,
         3 if hd => 80,
+        4 if hd => 150,
         _ => 0,
     }
 }
@@ -278,7 +279,7 @@ pub fn sharper(now: i32, hd: bool) -> i32 {
         (0, _) => 1,
         (1, true) => 3,
         (1, false) | (3, true) => 2,
-        (3, false) => 1,
+        (3 | 4, false) => 1,
         _ => 0,
     }
 }
@@ -540,6 +541,11 @@ pub fn may_ask_for_help() -> bool {
     players_own("help_button")
 }
 
+/// The games' own menus have a button to write to the makers of the program.
+pub fn may_report() -> bool {
+    players_own("report_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {
@@ -786,7 +792,7 @@ mod tests {
         let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
         assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
         assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
-        assert_eq!(sharper(3, false), 1);
+        assert_eq!([sharper(3, false), sharper(4, false), sharper(4, true)], [1, 1, 0]);
     }
 
     #[test]

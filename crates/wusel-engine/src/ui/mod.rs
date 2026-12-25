@@ -135,6 +135,8 @@ pub(super) enum Local {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// Write to the makers of the program.
+    Report,
     /// The finest pictures and ground, or the original's.
     Fine,
     /// The next of the choices how sharp the land is drawn.
@@ -259,6 +261,8 @@ pub enum UiEvent {
     SwitchLook,
     /// All settings, over the match.
     Settings,
+    /// Write to the makers of the program, over the match.
+    Report,
     /// The same pages, with the question whether he gives up.
     GiveUp,
     /// The chains of goods, from this kind of building.
@@ -1193,6 +1197,7 @@ impl Ui {
                 Some(Local::Take(line)) => self.take_line(line),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
+                Some(Local::Report) => return Some(UiEvent::Report),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
                 Some(Local::Autosave) => self.autosave_click(),
                 Some(Local::Many { page, by }) => {
@@ -2008,6 +2013,24 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// The ways out of the page for leaving a match lie below everything of the original (with the
+    /// installed game only).
+    #[test]
+    fn the_page_for_leaving_has_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let c = ui.container(34).unwrap();
+            // giving up, and a report below it
+            for top in [216, 246] {
+                let under = c.controls.iter().find(|k| i32::from(k.y) + i32::from(k.height) > top && i32::from(k.y) < top + 26);
+                assert!(under.is_none(), "tribe {tribe}: {:?} lies under {top}", under.map(|k| (k.kind, k.y, k.height)));
+            }
+            assert!(c.height == 0 || c.height >= 272, "tribe {tribe}: {}", c.height);
         }
     }
 

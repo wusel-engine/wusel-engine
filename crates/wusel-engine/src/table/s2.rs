@@ -8,7 +8,9 @@ use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
-use crate::options::{self as choices, has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{
+    self as choices, has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value,
+};
 use crate::pulse::Pulse;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
@@ -251,6 +253,7 @@ impl Screen {
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
+            s2::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s2::Out::Leave => Out::Leave,
             s2::Out::Pointer { x, y } => Out::Pointer { x, y },
             s2::Out::SoundSettings(s) => {
@@ -687,6 +690,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
             help: may_ask_for_help(),
+            report: may_report(),
             pointer_size: crate::cursor::percent() as i32,
             ..ui
         },
