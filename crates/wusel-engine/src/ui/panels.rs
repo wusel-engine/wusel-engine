@@ -5,7 +5,7 @@
 
 use super::tables;
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
-use wusel_formats::guidat::Control;
+use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
@@ -37,6 +37,8 @@ pub(super) struct Stats {
     /// The local player's idle carriers in each of their economy sectors.
     idle_here: HashMap<u32, u32>,
     strike: Vec<u32>,
+    /// The local player's settlers without work, see [`super::glance::idle`].
+    pub(super) waiting: [u32; 4],
     /// Per player index: goods in piles by good id.
     pub(super) goods: Vec<Vec<u32>>,
     /// Per player index: building material in finished buildings and sites.
@@ -165,6 +167,22 @@ impl Snap {
     }
 }
 
+/// The way to the chains in a building's panel, near the arrow to the next one: above it where
+/// the switch to stop the work is missing, else below it, left of what the original has there.
+pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
+    const SIZE: (i32, i32) = (24, 22);
+    let free = |x: i32, y: i32| {
+        c.controls.iter().all(|k| {
+            let (kx, ky) = (i32::from(k.x), i32::from(k.y));
+            kx > x + SIZE.0 || kx + i32::from(k.width) < x || ky > y + SIZE.1 || ky + i32::from(k.height) < y
+        })
+    };
+    let (right, top) = (i32::from(next.x) + i32::from(next.width) - 2 - SIZE.0, i32::from(next.y));
+    let (above, below) = (top - SIZE.1 - 3, top + i32::from(next.height) + 6);
+    let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
+    [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
+}
+
 fn icon32(k: &Control) -> bool {
     k.kind == 6 && k.width == 32 && k.height == 32
 }
@@ -286,6 +304,11 @@ impl Ui {
                     if sector != 0 && e.owner == self.player && eco_at(e.pos) == sector {
                         *s.local.entry(st.stype).or_default() += 1;
                     }
+                    if e.owner == self.player
+                        && let Some(who) = super::glance::idle(st)
+                    {
+                        s.waiting[who] += 1;
+                    }
                     if st.stype == settler::CARRIER {
                         if st.strike {
                             s.strike[pi] += 1;
@@ -326,6 +349,7 @@ impl Ui {
         self.messages_frame();
         self.extras.clear();
         self.script.tick = g.tick;
+        self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
         let pi = player.saturating_sub(1) as usize;
@@ -372,6 +396,7 @@ impl Ui {
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         let full = open.iter().any(|c| matches!(c, 28 | 75 | 76));
         let stats = self.stats(g, full);
+        self.fill_glance(&stats);
         // count labels
         let binds: Vec<(usize, u16, String)> = self
             .bindings
@@ -441,6 +466,11 @@ impl Ui {
                         self.set_text(34, k, t);
                     }
                     self.settings_button(34, 32.0);
+                    self.chains_button(34, 62.0);
+                    // (below its question whether to leave)
+                    if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
+                        self.way_to_all(34, 216.0, tr!("ui-give-up"), Local::GiveUp);
+                    }
                 }
                 33 => self.fill_saves(),
                 58 => self.fill_chat_page(g),
@@ -467,8 +497,13 @@ impl Ui {
         if !self.touch && !crate::options::may_open_settings() {
             return;
         }
+        self.way_to_all(c, y, tr!("ui-all-settings"), Local::Settings);
+    }
+
+    /// A button for one of the pages that lie over the match.
+    fn way_to_all(&mut self, c: usize, y: f32, text: String, what: Local) {
         if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-all-settings"), Local::Settings));
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], text, what));
         }
     }
 
@@ -496,6 +531,16 @@ impl Ui {
         self.set_pressed(36, 1171, true);
         if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
             self.set_pressed(36, 1169, true);
+        }
+    }
+
+    /// The way to the chains of goods, below it.
+    fn chains_button(&mut self, c: usize, y: f32) {
+        if !crate::options::may_open_chains() {
+            return;
+        }
+        if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + 12.0, f32::from(k.y) + y)) {
+            self.extras.push(Extra::local([x, top, 160.0, 26.0], tr!("ui-chains"), Local::Chains(None)));
         }
     }
 
@@ -783,6 +828,9 @@ impl Ui {
                 self.set_pressed(c, k.id, b.priority);
             } else if n == "GUI_CT_NEXT_TT" {
                 // always enabled in the original
+                if crate::options::may_open_chains() {
+                    self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype)))));
+                }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_disabled(c, k.id, !wa);
                 self.set_pressed(c, k.id, self.work_area == Some(id));
@@ -1921,7 +1969,7 @@ impl Ui {
     }
 
     /// Display name of player `p` (1-based) for the statistics rows.
-    fn player_name(&self, g: &Game, p: u8) -> String {
+    pub(crate) fn player_name(&self, g: &Game, p: u8) -> String {
         let ai = g.ai.players.get(p as usize - 1).is_some_and(|a| a.level > 0);
         if ai {
             // as the map calls it, else from the game's list
@@ -1965,6 +2013,12 @@ impl Ui {
         }
     }
 
+    /// Whether the statistics tell him about player `at` (from 0): people may have agreed that
+    /// those of others stay hidden until the end.
+    fn may_see(&self, g: &Game, at: usize) -> bool {
+        self.watches || g.shows_statistics(self.player, at as u8 + 1)
+    }
+
     /// Statistics pages 28/75/76: the history chart.
     fn fill_statistics(&mut self, c: usize, g: &Game, _s: &Stats) {
         let Some((ids, rows)) = Self::stat_ids(c) else {
@@ -1998,7 +2052,7 @@ impl Ui {
         let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
             (first..n.min(first + 8))
                 .zip(&listed)
-                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p))
+                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p) && self.may_see(g, *p))
                 .map(|(p, color)| (p, tables::PLAYER_COLORS[*color]))
                 .collect()
         } else {
@@ -2022,8 +2076,11 @@ impl Ui {
                 if let Some(k) = self.ctl(c, toggle0 + i) {
                     k.image = Some(imgs[listed.get(usize::from(i)).copied().unwrap_or(0)]);
                 }
-                let shown = !self.sel.stat_hidden.contains(at);
-                self.set_pressed(c, toggle0 + i, shown);
+                let seen = self.may_see(g, at);
+                self.set_pressed(c, toggle0 + i, seen && !self.sel.stat_hidden.contains(at));
+                if !seen {
+                    self.set_text(c, value0 + i, "?".into());
+                }
             }
         }
         // labels
@@ -2174,7 +2231,8 @@ impl Ui {
                     for k in &cont.controls {
                         self.set_hidden(36, k.id, true);
                     }
-                    let mut top = y + 100.0;
+                    // (below the ways to other pages, which end with that to the chains)
+                    let mut top = y + if crate::options::may_open_chains() { 130.0 } else { 100.0 };
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
                         let v = crate::options::value(key);
@@ -2193,6 +2251,7 @@ impl Ui {
                     self.extras.push(Extra::local([x, y + 32.0, 160.0, 26.0], tr!("ui-other-pictures"), Local::SwitchLook));
                 }
                 self.settings_button(36, 62.0);
+                self.chains_button(36, 92.0);
             }
             37 => {
                 let a = self.audio_cur;

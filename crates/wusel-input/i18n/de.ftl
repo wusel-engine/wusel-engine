@@ -58,6 +58,7 @@ action-match-zoom-in = Vergrößern
 action-match-zoom-out = Verkleinern
 action-match-zoom-reset = Normaler Zoom
 action-match-switch-look = Andere Grafik und zurück
+action-match-chains = Warenketten
 
 # Match: orders
 action-match-select = Auswählen, Rahmen ziehen
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Alle dieser Art an/aus
 action-match-demolish = Abreißen
 action-match-work-area = Arbeitsbereich setzen
 action-match-all-work-areas = Alle Arbeitsbereiche zeigen
+action-match-all-signs = Schilder und Reichweiten
 action-match-building-sites = Bauplätze zeigen
 action-match-repeat-building = Dasselbe nochmal bauen
 
@@ -150,6 +152,7 @@ action-replay-slower = Langsamer
 action-replay-back = Zurückspringen
 action-replay-forward = Vorspringen
 action-replay-view = Anderen Spieler ansehen
+action-replay-bar = Knöpfe, und wer zusieht
 
 # Playing on from a replay
 action-takeover-start = Ab hier weiterspielen

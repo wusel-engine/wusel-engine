@@ -2,8 +2,13 @@
 # The notes of all releases as one file for the program, which shows them under
 # "What's new", also without a network:
 #   history.sh <version> <notes.md> > history.json
-# Newest first: this version with its notes, then what GitHub has.
+# Newest first: this version with its notes, then what GitHub has. Each has `words` too: the
+# same text by language, from .github/release-notes/words/<language>.json. That is one object:
+#   "a line of the notes, without its dash": "its translation"
+#   "0.3.3": ["a line", "another"]     (instead of all lines of this version, shorter)
+# Whatever has no translation there stays English.
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 old=$(mktemp)
 trap 'rm -f "$old"' EXIT
 if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
@@ -11,5 +16,20 @@ if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
   echo "the older releases cannot be read: only this version's notes are built in" >&2
   : > "$old"
 fi
+words=()
+for f in "$here"/../release-notes/words/*.json; do
+  l=$(basename "$f" .json)
+  if jq -e 'type == "object"' "$f" > /dev/null; then
+    words+=("$(jq -c --arg l "$l" '{($l): .}' "$f")")
+  else
+    echo "::warning file=.github/release-notes/words/$l.json::no translations into $l: the file cannot be read" >&2
+  fi
+done
 jq -n --arg v "$1" --arg d "$(date -u +%F)" --rawfile t "$2" --slurpfile old "$old" \
-  '[{version: $v, date: $d, text: $t}] + ($old | map(select(.version != $v)))'
+  --slurpfile words <(printf '%s\n' "${words[@]}") '
+  # a release in the language whose translations are $w
+  def said($w): if $w[.version] then $w[.version] | map("- " + .) | join("\n")
+    else .text | split("\n") | map(rtrimstr("\r") | capture("^(?<mark>[ \t]*([-*#]+[ \t]+)?)(?<line>.*)$") | .mark + ($w[.line] // .line)) | join("\n") end;
+  ($words | add // {}) as $words
+  | [{version: $v, date: $d, text: $t}] + ($old | map(select(.version != $v)))
+  | map(. as $r | .words = ($words | map_values(. as $w | $r | said($w)) | with_entries(select(.value != ($r.text | gsub("\r"; ""))))))'

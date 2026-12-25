@@ -3785,8 +3785,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "warpzone-core"
-version = "0.3.86"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.86#70311979d224a06c7e4b1e6aa803281658e18605"
+version = "0.3.87"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.87#99781f68fe943a0a7b3ff360ed7c6bfdef2fc8f0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3817,8 +3817,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-kit"
-version = "0.3.86"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.86#70311979d224a06c7e4b1e6aa803281658e18605"
+version = "0.3.87"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.87#99781f68fe943a0a7b3ff360ed7c6bfdef2fc8f0"
 dependencies = [
  "fluent-bundle",
  "hex",
@@ -3837,8 +3837,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-protocol"
-version = "0.3.86"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.86#70311979d224a06c7e4b1e6aa803281658e18605"
+version = "0.3.87"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.87#99781f68fe943a0a7b3ff360ed7c6bfdef2fc8f0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -4639,6 +4639,20 @@ dependencies = [
  "wusel-game",
  "wusel-match",
  "wusel-s2",
+ "wusel-s3",
+]
+
+[[package]]
+name = "wusel-chains"
+version = "0.5.0"
+dependencies = [
+ "wusel-formats",
+ "wusel-formats-wl",
+ "wusel-game",
+ "wusel-match",
+ "wusel-s2",
+ "wusel-s3",
+ "wusel-stats",
 ]
 
 [[package]]
@@ -4686,12 +4700,14 @@ dependencies = [
  "wusel-ai-s3",
  "wusel-ai-wl",
  "wusel-catalog",
+ "wusel-chains",
  "wusel-drawings",
  "wusel-files",
  "wusel-formats",
  "wusel-formats-hd",
  "wusel-formats-s2",
  "wusel-formats-s3",
+ "wusel-formats-wl",
  "wusel-game",
  "wusel-gpu",
  "wusel-input",
@@ -5018,6 +5034,7 @@ dependencies = [
  "serde_json",
  "wgpu",
  "wusel-catalog",
+ "wusel-chains",
  "wusel-formats",
  "wusel-gpu",
  "wusel-input",
@@ -5189,6 +5206,7 @@ dependencies = [
  "wusel-s3",
  "wusel-view-s2",
  "wusel-view-s3",
+ "wusel-view-wl",
 ]
 
 [[package]]
@@ -5393,6 +5411,7 @@ dependencies = [
  "wgpu",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-players",
 ]
 
 [[package]]

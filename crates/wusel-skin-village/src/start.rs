@@ -38,10 +38,12 @@ fn weight(i: &Item) -> Board {
 fn board(i: &Item, l: &Layout, finger: f32, large: bool) -> Node {
     let w = weight(i);
     let small = |t: &str| rich(&format!("*{}*", t.replace('*', "\\*"))).role(Role::Body).tone(Tone::Is(CREAM));
-    // a long name is put on two lines, so that neighbours keep apart
+    // a long name is put on two lines, so that neighbours keep apart (on the signpost there are
+    // others below)
+    let most = if i.id == id("news") { 200.0 } else if i.id == id("chains") { 380.0 } else { 300.0 };
     let two = match w {
         Board::Small if wide(&i.name, 30.0) > 190.0 => halved(&i.name, 30.0),
-        Board::Dark if wide(&i.name, 27.0) > if i.id == id("news") { 200.0 } else { 300.0 } => halved(&i.name, 27.0),
+        Board::Dark if wide(&i.name, 27.0) > most => halved(&i.name, 27.0),
         _ => None,
     };
     let name = match w {

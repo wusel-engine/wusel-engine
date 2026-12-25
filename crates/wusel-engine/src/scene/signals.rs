@@ -7,9 +7,11 @@ use std::time::Instant;
 
 use wusel_game::grid::Pos;
 use wusel_match::signals::Signal;
+use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
 use crate::minimap::{self, Minimap};
+use crate::session::Session;
 use crate::signals::{self, Button, Pictures, Signals};
 
 #[derive(Default)]
@@ -23,12 +25,12 @@ pub struct Signs {
 
 impl Scene {
     /// Whose signals are to be seen; `None`: everybody's.
-    fn viewer(&self) -> Option<u8> {
+    pub(super) fn viewer(&self) -> Option<u8> {
         (!self.session.is_replay() || self.shown_view > 0).then_some(self.player)
     }
 
     /// The part of the view where the land is not under the panel.
-    fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
+    pub(super) fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
         let left = (minimap::W as f32).min(w as f32 / 2.0);
         [left, 0.0, w as f32 - left, h as f32]
     }
@@ -46,10 +48,14 @@ impl Scene {
     /// Shows the allies a point of the view. False if there is nothing to show, or it would be
     /// too much.
     pub(super) fn give_signal(&mut self, signal: Signal, (x, y): (f32, f32)) -> bool {
-        if self.session.is_replay() || self.looked.is_some() {
+        if self.looked.is_some() {
             return false;
         }
         let at = self.shown_cell(x, y).and_then(|p| Some([u16::try_from(p.x).ok()?, u16::try_from(p.y).ok()?]));
+        if let Session::Replay(v) = &mut self.session {
+            let on = crate::options::on("signals");
+            return at.filter(|_| on).is_some_and(|at| v.point(self.place, signal, at));
+        }
         let Some(order) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
         self.session.command(self.player, order);
         true
@@ -80,8 +86,11 @@ impl Scene {
 
     /// Fingers were used here, and there is somebody who could see a signal.
     fn has_signal_button(&self) -> bool {
-        if !self.touch_ui || self.session.is_replay() || !crate::options::on("signals") {
+        if !self.touch_ui || !crate::options::on("signals") {
             return false;
+        }
+        if let Session::Replay(v) = &self.session {
+            return !v.company().is_empty();
         }
         let m = self.session.running();
         let mut others = self.session.player_names().into_keys().chain(self.company.iter().map(|c| c.0));
@@ -91,6 +100,19 @@ impl Scene {
     /// Once per frame: what has come.
     pub(super) fn look_for_signals(&mut self) {
         let dt = self.signs.last.replace(Instant::now()).map_or(0.0, |t| t.elapsed().as_secs_f32());
+        if let Session::Replay(v) = &mut self.session {
+            // (each view of this screen gets them all)
+            for p in v.points(self.place) {
+                self.signs.all.show(p.signal, p.at, crate::along::color(p.who));
+                if self.audio.is_heard() && signals::may_sound() {
+                    self.audio.signal(signals::sound_of(p.signal));
+                }
+                if !v.is_here(p.who) {
+                    let at = Pos::new(p.at[0].into(), p.at[1].into());
+                    self.ui.push_signal(signals::line(p.signal, v.name_of(p.who)), at, 0);
+                }
+            }
+        }
         let viewer = self.viewer();
         let m = self.session.running();
         let names = || {
@@ -142,13 +164,22 @@ impl Scene {
         pictures.draw(&mut self.ui_batch, all, open, signals::scale(h as f32), 0.0);
     }
 
-    /// On the small map, under its frame.
-    pub(super) fn mark_signals(&mut self) {
+    /// On the small map, under its frame: also where the player is attacked.
+    pub(super) fn mark_signals(&mut self, gpu: &Gpu) {
+        let g = self.session.game();
+        let (m, world) = (self.session.running(), &g.world);
+        let shows = crate::options::on("attack_marks") && self.viewer() == Some(self.player);
+        let attacks: Vec<(Pos, f32)> = if shows { self.mil.attacks(g.tick).collect() } else { Vec::new() };
+        if !attacks.is_empty() {
+            self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
+        }
         let Some(pictures) = &self.signs.pictures else { return };
-        let (m, world) = (self.session.running(), &self.session.game().world);
+        for (at, age) in attacks {
+            pictures.draw_mark(&mut self.ui_batch, ATTACK, age, Minimap::spot(world, at));
+        }
         for s in self.signs.all.of(m, self.viewer()) {
             let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
-            pictures.draw_mark(&mut self.ui_batch, s, at);
+            pictures.draw_mark(&mut self.ui_batch, s.color, s.age, at);
         }
     }
 

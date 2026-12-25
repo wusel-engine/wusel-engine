@@ -9,33 +9,38 @@
 //! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
 //! | `wait <seconds>` | |
-//! | `until <page>` | at most a minute |
+//! | `until <page>` | at most three minutes |
 //! | `door` | wait until others can come in, and print the code |
 //! | `guests <n>` | wait until so many machines are there |
 //! | `join <n>` | person `n` (from 1) sits down at this screen with a controller |
 //! | `as <n>` | what follows is done by this person |
+//! | `mouse <id>`, `finger <id>` | the pointer goes there; a finger presses it |
 //! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
+//! | `until replay` | the list of replays has been read |
 //! | `look <x> <y> <zoom>` | on the land: at which part of it, from 0 to 1; the zoom 1 shows all of it |
 //! | `memory` | how much there is of it, and what for |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages or in a frame on this one |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
+//! | `chains <file> [house] [n/of]` | the same with the chains of goods, at this house; in the nth part of a split screen for so many |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
+//! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
+//! | `with <n>` | ... and wait until so many others watch, too |
 //! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
-use super::{Act, Home, hit, monkey};
+use super::{Act, Home, hit, monkey, over::Goal};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::split::Screen;
@@ -45,14 +50,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
 use wusel_menu::world::Net;
-use wusel_input::device::{DeviceId, EventKind, PadButton};
+use wusel_input::device::{DeviceId, EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
 use wusel_input::seat::SeatEvent;
 use wusel_ui::node::{Id, id};
 use wusel_ui::ui::{Event, What};
 
 const FRAME: f32 = 1.0 / 60.0;
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(180);
 
 /// The match that `play` has shown.
 enum On {
@@ -150,6 +155,20 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let end = Instant::now() + Duration::from_millis(100);
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
+            "mouse" | "finger" => {
+                let r = h.ui.rect(id(rest)).with_context(|| format!("{rest} is not there"))?;
+                let (x, y) = (r.x + r.w * 0.2, r.center().1);
+                if what == "mouse" {
+                    h.input.devices.window(MOUSE, EventKind::Cursor { x, y, dx: 0.0, dy: 0.0 });
+                } else {
+                    for phase in [TouchPhase::Down, TouchPhase::Up] {
+                        h.input.devices.window(TOUCH, EventKind::Touch { finger: 1, phase, x, y });
+                        frames(&mut h, size, &mut begun, |_| true)?;
+                    }
+                }
+                let end = Instant::now() + Duration::from_millis(300);
+                frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
+            }
             "choose" => event(first, What::Choose(second.parse()?)),
             "type" => {
                 event(first, What::Text(second.into()));
@@ -162,6 +181,8 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let end = Instant::now() + Duration::from_secs_f32(rest.parse()?);
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
+            // (the lists of files are read beside the menu)
+            "until" if rest == "replay" => frames(&mut h, size, &mut begun, |h| !h.menu.world.replays.is_empty())?,
             "until" if rest == "land" => frames(&mut h, size, &mut begun, Home::is_choosing)?,
             "until" => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
             "door" => {
@@ -271,7 +292,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         screen.advance(FRAME * 1000.0);
                         screen.frame(FRAME, size);
                         hashes.print(&screen.scene.session);
-                        if screen.scene.session.is_multiplayer() {
+                        if screen.scene.session.is_shared() {
                             std::thread::sleep(Duration::from_secs_f32(FRAME));
                         }
                     }
@@ -305,6 +326,33 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                 }
                 on.go(0.1, size);
+            }
+            "bar" => {
+                let (session, bar) = match played.as_mut().context("no match was played")? {
+                    On::Table(t) => t.bar(),
+                    On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
+                };
+                let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
+                match second {
+                    "" => ensure!(bar.press(v, first), "nothing on the bar is called {first}"),
+                    seconds => v.go_to(seconds.parse()?),
+                }
+            }
+            "with" => {
+                let (on, n) = (played.as_mut().context("no match was played")?, first.parse()?);
+                let end = Instant::now() + PATIENCE;
+                loop {
+                    let session = match &*on {
+                        On::Table(t) => &t.session,
+                        On::Scene(s) => &s.scene.session,
+                    };
+                    let Session::Replay(v) = session else { bail!("this is no replay") };
+                    if v.company().len() >= n {
+                        break;
+                    }
+                    ensure!(Instant::now() < end, "nobody else came");
+                    on.go(0.2, size);
+                }
             }
             "write" | "say" => {
                 let on = played.as_mut().context("no match was played")?;
@@ -360,27 +408,38 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" => {
+            "settings" | "chains" => {
                 let on = played.as_mut().context("no match was played")?;
-                if h.is_done() || h.below.is_none() {
+                let mut words = rest.split(' ');
+                let file = words.next().unwrap_or_default();
+                let (parts, house): (Vec<&str>, Vec<&str>) = words.partition(|w| w.contains('/'));
+                let part = parts.first().and_then(|p| p.split_once('/')).and_then(|(n, of)| Some((n.parse::<usize>().ok()?, of.parse().ok()?)));
+                let part = part.and_then(|(n, of)| crate::split::rects(of, size.0, size.1).get(n.wrapping_sub(1)).copied());
+                let part = part.unwrap_or([0, 0, size.0, size.1]);
+                let asked = h.is_done() || h.below.is_none();
+                if what == "chains" && asked {
+                    let all = super::chains::of_match(on.session().running(), 1);
+                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(on.session()));
+                } else if asked {
+                    h.menu.world.may_give_up = super::over::givers(on.session(), &[]);
                     crate::signals::set_people(match on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),
                     });
                     h.menu.world.options = super::gather::options();
-                    h.over_match();
+                    h.over_match(Goal::Settings, super::over::first_game(on.session()));
                 }
-                frames(&mut h, size, &mut begun, |_| true)?;
+                frames(&mut h, (part[2], part[3]), &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);
                 if let On::Table(t) = on {
                     t.finish(&gpu);
                 }
-                shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| {
+                shot::render_to_png(&gpu, format, size, Path::new(file), |view, w, x| {
                     match on {
                         On::Table(t) => t.render(&gpu, view, (w, x)),
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
-                    h.render(&gpu, view, (w, x));
+                    h.render_in(&gpu, view, part);
                 })?;
             }
             "save" => {

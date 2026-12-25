@@ -330,7 +330,7 @@ impl Build<'_> {
             return self.menu();
         }
         let mut rest = Rest::of(self.page);
-        let mut middle = rest.take(|p| ["list", "main", "people"].contains(&p.slot) || matches!(p.body, Body::Own(_)));
+        let mut middle = rest.take(|p| ["list", "main", "people"].contains(&p.slot) || matches!(p.body, Body::Own(_)) && p.slot != "story");
         if middle.is_empty() {
             // another application, or a page that only says something
             let large = |p: &Part| match &p.body {
@@ -369,11 +369,18 @@ impl Build<'_> {
         let (mut blocks, mut blocks_h) = (None, 0.0);
         for p in rest.take(is_tabs) {
             let Body::Pick(k) = &p.body else { continue };
-            let high = k.names.len() as f32 * (BLOCK.max(self.finger) + 4.0);
             let long = k.names.iter().any(|n| n.chars().count() > 4);
-            if self.w >= 1500.0 && long && !two && blocks.is_none() && high < self.body_h(0.0) {
-                blocks = Some(self.tab_blocks(k));
-                blocks_h = high;
+            // (lower where there are many of them beside options; if a name needs two lines all of them have no room)
+            let (most, told) = (BLOCK.max(self.finger), self.page.told.is_some());
+            let longest = k.names.iter().map(|n| self.text_w(n)).fold(0.0, f32::max);
+            let across = if told { (longest + 60.0).clamp(310.0, 420.0) } else { 310.0 };
+            let least = if !told { most } else if longest > 360.0 { f32::MAX } else { most.min(self.finger.max(70.0)) };
+            let below = rest.0.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l) } else { None }).filter(|l| told && only_buttons(l));
+            let foot = below.flat_map(|l| l.items.iter()).map(|i| self.button_h(i, self.stands_w(i)).max(most)).fold(0.0, f32::max);
+            let each = (self.body_h(foot) / k.names.len().max(1) as f32 - 4.0).min(most);
+            if self.w >= 1500.0 && long && !two && blocks.is_none() && each >= least {
+                blocks = Some(self.tab_blocks(k, (across, each)));
+                blocks_h = k.names.len() as f32 * (each + 4.0);
             } else if self.pick_w(k, false) + 14.0 < free {
                 free -= self.pick_w(k, false) + 14.0;
                 top.push(pick(k));
@@ -452,6 +459,12 @@ impl Build<'_> {
             for p in rest.take(|p| !matches!(p.body, Body::Story { .. })) {
                 let (n, h) = match &p.body {
                     Body::Items(l) if only_buttons(l) => (self.buttons(l, 180.0), self.buttons_h(l, side_w) + 8.0),
+                    // a single choice needs no way to it, where the words beside the middle have room
+                    Body::Options(o) if o.len() == 1 && !low && tale.is_some_and(Part::opens_itself) && self.finger.max(60.0) + 60.0 < spare => {
+                        let mut n = self.whole_entries(p.slot, o);
+                        n.kids.iter_mut().for_each(|k| k.h = Len::Fit);
+                        (n, self.finger.max(60.0) + 60.0)
+                    }
                     _ => (opens(p), high),
                 };
                 if h < spare && tale.is_some() {
@@ -478,8 +491,13 @@ impl Build<'_> {
             }
         }
         dropped.extend(rest.0);
+        dropped.retain(|p| !p.opens_itself());
         if let Some(Part { body: Body::Story { title, text, pic }, slot, .. }) = tale {
             side.push(self.story(slot, title, text, *pic, (side_w, spare + least)).height(Len::Fill(1.0)));
+        } else if let Some(Part { body: Body::Own(f), .. }) = tale {
+            // all about what is chosen, ready made
+            let inner = Room { w: side_w - 44.0, h: spare + least, ..*self.room };
+            side.push(tray(vec![f(&inner).fill()]).height(Len::Fill(1.0)));
         }
         side.extend(below);
         // the way to the rest says what is there where a block has room for that
@@ -592,6 +610,7 @@ impl Build<'_> {
 
     /// Little room: the middle, the button of the page, and one for the rest.
     fn tight(&self, middle: Vec<&Part>, mut rest: Rest) -> Node {
+        rest.0.retain(|p| !p.opens_itself());
         let mut kids = Vec::new();
         let mut foot = Vec::new();
         // with very large letters a row less, and no notes on buttons
@@ -610,7 +629,10 @@ impl Build<'_> {
                 }
             }
         }
-        if let Some(p) = rest.slot("act") {
+        // (no row for them where help has a strip: the list is what matters)
+        if !(tiny && self.page.told.is_some())
+            && let Some(p) = rest.slot("act")
+        {
             if let Body::Items(l) = &p.body {
                 let first = l.items.first().map(|i| if tiny { Item { note: "".into(), ..i.clone() } } else { i.clone() });
                 foot.extend(first.map(|i| button(&i).wide()));
@@ -749,10 +771,13 @@ impl Build<'_> {
     }
 
     /// Parts of a page as blocks under each other.
-    fn tab_blocks(&self, k: &Pick) -> Node {
+    fn tab_blocks(&self, k: &Pick, (across, high): (f32, f32)) -> Node {
         let blocks = skin::pick_items(k, |_, name| row(vec![label(name).lines(2).centered().wide()]));
-        let blocks: Vec<Node> = blocks.into_iter().map(|b| b.plate(Plate::Button).least(0.0, BLOCK)).collect();
-        column(blocks).gap(3.0).width(Len::Units(310.0)).id(k.id)
+        // (a lower one is that high, whatever `held` says)
+        let whole = high >= BLOCK.max(self.finger);
+        let one = |b: Node| if whole { b.least(0.0, high) } else { b.height(Len::Units(high)) };
+        let blocks: Vec<Node> = blocks.into_iter().map(|b| one(b.plate(Plate::Button))).collect();
+        column(blocks).gap(3.0).width(Len::Units(across)).id(k.id)
     }
 
     /// Whether a tray is only as high as what lies in it: with a few options

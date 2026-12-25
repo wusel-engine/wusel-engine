@@ -14,18 +14,21 @@ use wusel_input::icon::{self, Theme};
 use wusel_input::input::Input;
 use wusel_input::key::Labels;
 use wusel_input::kind::PadKind;
+use wusel_ui_s3::game::Color;
 use wusel_ui_s3::geom::{Rect, rect};
 use wusel_ui_s3::look::Font;
 use wusel_ui_s3::paint::{Align, Painter, WHITE};
 
+const WARNING: Color = [255, 208, 80];
+
 /// Text on a dark strip in the middle.
-fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font) -> i32 {
+fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font, color: Color) -> i32 {
     let (look, high) = (p.look, p.look.height(font, p.size));
     let mut at = y;
     for line in look.wrap(font, p.size, text, width * 9 / 10) {
         let w = look.width(font, p.size, &line);
         p.fill(rect((width - w) / 2 - 6, at - 2, w + 12, high + 4), [0, 0, 0, 150]);
-        p.text(font, &line, width / 2, at, Align::Center, WHITE);
+        p.text(font, &line, width / 2, at, Align::Center, color);
         at += high + 4;
     }
     at
@@ -60,11 +63,14 @@ pub fn numbers(place: &Place, a: Around, p: &mut Painter) {
 }
 
 /// The client's banner and the state of the seat. Above everything.
-pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
+pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(String, bool)>, p: &mut Painter) {
     let (width, height) = place.ui.size();
     let language = a.shared.options.language;
+    if let Some((text, warns)) = sign {
+        strip(p, text, 4, width, Font::Text, if *warns { WARNING } else { WHITE });
+    }
     if let Some(text) = banner {
-        strip(p, text, height / 5, width, Font::Title);
+        strip(p, text, height / 5, width, Font::Title, WHITE);
     }
     let state = match (place.lost, place.waiting) {
         (true, _) => Some(Word::LostDevice),
@@ -74,7 +80,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
     if let Some(word) = state {
         let (name, word) = (&place.me.seat.name, word.get(language));
         let text = if name.is_empty() { word.to_string() } else { format!("{name}: {word}") };
-        strip(p, &text, height / 2, width, Font::Title);
+        strip(p, &text, height / 2, width, Font::Title, WHITE);
     }
 }
 
@@ -121,7 +127,7 @@ pub fn hints(place: &Place, a: Around, input: &Input, p: &mut Painter) {
     let (width, height) = place.ui.size();
     let scale = place.ui.scale();
     // The clock is in the lower right corner.
-    let has_clock = a.shared.options.ui.clock || a.shared.client.left.is_some();
+    let has_clock = a.shared.options.ui.clock && a.shared.client.counters.is_none() || a.shared.client.left.is_some();
     let clock = if has_clock { p.look.height(Font::Text, p.size) + 6 } else { 0 };
     for (i, (context, action, word)) in list.into_iter().enumerate() {
         let Some(chord) = input.hint(place.number, context, action) else { continue };

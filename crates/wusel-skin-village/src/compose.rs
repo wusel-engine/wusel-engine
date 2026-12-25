@@ -46,6 +46,11 @@ const WORDS: f32 = 12.0;
 /// Where the picture of a room has its beam, of 1080 lines.
 const BEAM: (f32, f32) = (30.0, 136.0);
 
+/// So many of them in this window. (The picture fills the whole screen, also below a page that ends higher.)
+fn of_1080(room: &Room, n: f32) -> f32 {
+    n * room.screen.h / 1080.0
+}
+
 impl Stand {
     pub fn of(room: &Room) -> Stand {
         let t = room.finger.max(64.0);
@@ -60,13 +65,13 @@ impl Stand {
             let left = (room.w * 0.27).clamp(470.0, 560.0);
             // on very wide windows the land outside is seen: the boards end in the room
             let end = cover(room).point((1925.0, 0.0)).0;
-            (left, (room.w - end).max(36.0), room.h * BEAM.1 / 1080.0 + 18.0, 40.0)
+            (left, (room.w - end).max(36.0), of_1080(room, BEAM.1) + 18.0, 40.0)
         } else {
             let x = 36.0 + (room.w - 1600.0).max(0.0) * 0.31;
             (x, x, t.max(66.0) + 28.0, if room.h < 800.0 { 16.0 } else { 36.0 })
         };
         let (w, h) = (room.w - left - right, room.h - top - bottom);
-        let low = if rack { room.h * 0.7 - top } else { h };
+        let low = if rack { (room.screen.h * 0.7 - top).min(h) } else { h };
         Stand { left, right, top, bottom, w, h, side, rack, spread: w >= 1080.0 && h >= 440.0, t, low }
     }
 
@@ -229,7 +234,7 @@ impl<'a> Maker<'a> {
         }
         let x = s.left.min(36.0);
         // over the timber itself, where the room shows it
-        let (above, line) = if s.rack { (self.room.h * BEAM.0 / 1080.0, self.room.h * (BEAM.1 - BEAM.0) / 1080.0) } else { (0.0, s.top - 4.0) };
+        let (above, line) = if s.rack { (of_1080(self.room, BEAM.0), of_1080(self.room, BEAM.1 - BEAM.0)) } else { (0.0, s.top - 4.0) };
         // a group: a stick goes along the signs, not to what lies under them
         let all = row(kids).align(Align::Center, Align::Start).gap(14.0).height(Len::Units(line)).wide().group();
         let all = column(vec![all]).height(Len::Units(above + line)).wide();
@@ -258,7 +263,7 @@ impl<'a> Maker<'a> {
     /// Whether the parts of the page hang at the left, over the people there.
     fn racked(&self, k: &Pick) -> bool {
         let s = &self.stand;
-        s.rack && !self.drawer() && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.h * 0.52
+        s.rack && !self.drawer() && self.rack_width(k) <= s.left - 70.0 && k.names.len() as f32 * (s.t + 10.0) <= self.room.screen.h * 0.52
     }
 
     /// Whether something this wide has room on the beam, right of the name.
@@ -279,10 +284,9 @@ impl<'a> Maker<'a> {
                 text.tone = Tone::Is([0xff, 0xf3, 0xd6, 0xff]);
             }
         }
-        let k = self.room.h / 1080.0;
-        let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units((BEAM.1 - BEAM.0) * k));
+        let line = row(l).gap(10.0).align(Align::Center, Align::End).height(Len::Units(of_1080(self.room, BEAM.1 - BEAM.0)));
         // (left of the bolts)
-        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: self.bolts(), top: BEAM.0 * k, bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
+        Node { pad: wusel_ui::geom::Sides { left: 0.0, right: self.bolts(), top: of_1080(self.room, BEAM.0), bottom: 0.0 }, ..column(vec![line]) }.anchor(1.0, 0.0)
     }
 
     /// On a phone: under each other at the left edge.
@@ -490,9 +494,23 @@ impl<'a> Maker<'a> {
         self.planks(&l.items, l.chosen, w, 170.0)
     }
 
+    /// How high a line of the contents page is: many parts are closer together, before the last ones
+    /// are out of sight.
+    fn contents_line(&self, n: f32) -> f32 {
+        let ways = |p: &Part| if let (Body::Items(l), false) = (&p.body, ["main", "bar", "act"].contains(&p.slot)) { l.items.len() } else { 0 };
+        let ways = self.page.parts.iter().map(ways).sum::<usize>() as f32;
+        let words = if self.page.note.is_empty() { 0.0 } else { 60.0 };
+        let room = self.stand.h - EDGE - words - ways * (self.way() + 4.0) - 14.0 - 32.0;
+        (room / n - 7.0).min(self.stand.t).max(46.0).max(self.room.finger)
+    }
+
+    fn way(&self) -> f32 {
+        52.0f32.max(self.room.finger)
+    }
+
     /// Other pages below the parts of this one, without boards of their own.
     fn ways(&self, l: &Items) -> (Node, f32) {
-        let h = self.stand.t.min(58.0).max(self.room.finger);
+        let h = self.way();
         let one = |(n, i): (usize, &Item)| {
             let kids = vec![label(&i.name).lines(1).wide(), sign(if i.locked { Sign::Lock } else { Sign::Right }, 22.0).tone(Tone::Note)];
             let mut b = press(i.id, row(kids)).plate(Plate::Quiet).chosen(l.chosen == Some(n)).height(Len::Units(h)).help(&i.help).pad(2.0, 0.0);
@@ -617,14 +635,15 @@ impl<'a> Maker<'a> {
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
                 Body::Pick(k) if k.tabs && s.spread && !s.side && (k.names.len() > 3 || drawer) && !lists => {
                     // many parts: signs under each other
-                    let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(if drawer { s.t } else { s.t.min(58.0).max(self.room.finger) }))).collect();
-                    let n = signs.len() as f32;
-                    let all = n * (s.t + 7.0) + 24.0;
+                    let n = k.names.len() as f32;
+                    let high = if drawer { self.contents_line(n) } else { s.t.min(58.0).max(self.room.finger) };
+                    let signs: Vec<Node> = skin::pick_items(k, |_, n| row(vec![label(n).wide()])).into_iter().map(|n| n.height(Len::Units(high))).collect();
+                    let all = n * (if drawer { high } else { s.t } + 7.0) + 24.0;
                     // a contents page with a few lines is as long as these
                     let (least, grows) = if drawer && n < 6.0 { (all, 0.0) } else { ((n * (s.t + 1.0) + 16.0).min(4.5 * s.t), 3.0) };
                     left.push(piece(scroll(p.slot, column(signs).gap(7.0).pad(9.0, 8.0)), least, grows, 1).most(all));
                 }
-                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, pick(k, false))),
+                Body::Pick(k) if drawer && pick_w(k, self.room).1 <= s.inner(wr) => tools.push((pick_w(k, self.room).1, tool(k))),
                 Body::Search { .. } if drawer => tools.push((260.0, search(&p.body).unwrap_or_else(space))),
                 Body::Pick(k) => {
                     // which parts there are can be seen without a name
@@ -658,6 +677,12 @@ impl<'a> Maker<'a> {
                     right.push(piece(people(x, iw), least, 5.0, 0).most(all + 20.0));
                 }
                 Body::Party(x) => left.push(piece(crate::party::area(x, iw, 104.0), 104.0, 0.0, 0)),
+                // all about what is chosen on the other board
+                Body::Own(f) if p.slot == "story" => {
+                    let room = Room { w: s.inner(if one_board { s.w } else { wl }), ..*self.room };
+                    let body = if p.opens_itself() { None } else { Some(&p.body) };
+                    left.push(Piece { slot: p.slot, body, make: Box::new(move |h| f(&Room { h, ..room })), least: 300.0, grows: 5.0, most: f32::MAX, rank: 5 });
+                }
                 Body::Own(f) => {
                     let room = Room { w: s.inner(if one_board { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, most: f32::MAX, rank: 0 });
@@ -702,7 +727,11 @@ impl<'a> Maker<'a> {
                 }
                 Body::Items(l) if self.act().is_some_and(|a| a.0 == p.slot) => {
                     if one_board && s.h < 440.0 {
-                        continue; // it stands in the index row
+                        // it stands in the index row, and several are behind a door
+                        if !self.on_top(l) {
+                            left.push(piece(door(p.slot, &p.body, s.inner(s.w), s.t), s.t, 0.0, 4));
+                        }
+                        continue;
                     }
                     let w = s.inner(if one_board { s.w } else { wr });
                     act = Some(if one_board { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
@@ -893,12 +922,17 @@ impl<'a> Maker<'a> {
         row(kids).gap(14.0)
     }
 
+    /// There is one button that the page is about; else none of them is more than the others.
+    fn on_top(&self, l: &Items) -> bool {
+        l.items.len() < 2 || l.items.iter().any(|i| i.rank == Rank::Main)
+    }
+
     /// On the smallest rooms the main button stands beside the title.
     fn corner(&self) -> Vec<Node> {
         if self.stand.h >= 440.0 {
             return Vec::new();
         }
-        let act = self.act().and_then(|a| a.1.items.first());
+        let act = self.act().filter(|a| self.on_top(a.1)).and_then(|a| a.1.items.first());
         act.map(|i| plank(i, 320.0).width(Len::Units((wide(&i.name, 40.0) + 100.0).min(320.0)))).into_iter().collect()
     }
 }

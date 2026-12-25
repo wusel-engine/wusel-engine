@@ -120,7 +120,10 @@ impl State {
         let gone = (reason == Reason::Destroyed).then_some(building);
         self.claim_land(&mut region, self.world.military_near(center, 3), gone);
         if self.settings.options.no_allied_push {
-            self.leave_to_allies(&mut region, reason, building);
+            self.leave_to(&mut region, reason, building, |s, old, new| s.is_ally(old, new));
+        }
+        if self.is_peace() && self.settings.options.peace != u16::MAX {
+            self.leave_to(&mut region, reason, building, |_, _, _| true);
         }
         self.clean_region(&mut region);
         region
@@ -195,8 +198,8 @@ impl State {
         }
     }
 
-    /// The option `no_allied_push`.
-    fn leave_to_allies(&self, region: &mut Region, reason: Reason, trigger: ObjId) {
+    /// The option `no_allied_push`, and with everybody the peace at the beginning.
+    fn leave_to(&self, region: &mut Region, reason: Reason, trigger: ObjId, spares: impl Fn(&Self, u8, u8) -> bool) {
         let world = &self.world;
         let is_hq = matches!(&self.get(trigger).kind,
             Kind::Building(b) if b.typ == BuildingType::Headquarters);
@@ -208,7 +211,7 @@ impl State {
             if old == new || self.owned_by_guest(old) || self.owned_by_guest(new) {
                 continue;
             }
-            let allied = old > 0 && new > 0 && self.is_ally(old - 1, new - 1);
+            let allied = old > 0 && new > 0 && spares(self, old - 1, new - 1);
             // Land of an ally is only taken over when he loses a building; nobody gains
             // by losing a building, and nobody loses by gaining one.
             if (allied && (owner_before != old || reason == Reason::Built) && !is_hq)

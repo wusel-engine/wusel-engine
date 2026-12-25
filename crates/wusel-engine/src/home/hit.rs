@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail};
 use winit::event::{DeviceId, Touch, TouchPhase, WindowEvent};
 use wusel_input::chord::{Chord, Input};
-use wusel_input::device::{EventKind, KEYBOARD, MOUSE};
+use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton};
 use wusel_input::key::{Key, Mods};
 use wusel_match::Order;
 use wusel_match::signals::Signal;
@@ -14,6 +14,7 @@ use wusel_match::signals::Signal;
 use crate::keys::{Keys, Rules};
 use crate::scene::{self, Scene};
 use crate::scene::hand::Pressed;
+use crate::session::Session;
 use crate::table::Play;
 
 const HELD: [(Mods, Key); 3] = [(Mods::SHIFT, Key::ShiftLeft), (Mods::CTRL, Key::ControlLeft), (Mods::ALT, Key::AltLeft)];
@@ -51,11 +52,11 @@ pub fn at_scene(sc: &mut Scene, name: &str, at: (f32, f32), size: (u32, u32)) ->
     let (c, input) = chord(name)?;
     sc.cursor = at;
     sc.ui.mouse_move(at.0, at.1);
-    if let Input::Mouse(_) = input {
-        click(sc, at, size);
+    let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
+    if let Input::Mouse(button) = input {
+        if button == MouseButton::Right { sc.right_click(at.0, at.1, size, held) } else { click(sc, at, size) }
         return Ok(());
     }
-    let held = scene::hand::Mods::new(c.mods.has(Mods::SHIFT), c.mods.has(Mods::CTRL), c.mods.has(Mods::ALT));
     if input == Input::Key(Key::F8) && sc.cheat_key(winit::keyboard::KeyCode::F8, held, false) {
         return Ok(());
     }
@@ -78,7 +79,7 @@ fn click(sc: &mut Scene, at: (f32, f32), size: (u32, u32)) {
         for e in [sc.ui.click(at.0, at.1), sc.ui.mouse_up(at.0, at.1)] {
             crate::debug_ui_event(sc, e);
         }
-    } else {
+    } else if !sc.ui.close_counters() {
         sc.click(at.0, at.1, size, Default::default(), None);
     }
 }
@@ -105,6 +106,9 @@ pub fn signal_at_table(t: &mut Play, player: u8, name: &str, by: (i32, i32)) -> 
     let Order::Signal { signal, at } = order(name, (i32::from(x) + by.0, i32::from(y) + by.1))? else { return Ok(()) };
     let me = t.seats.first().and_then(|s| s.player).unwrap_or(player);
     let at = t.session.running().place_for_all(me, at);
+    if let Session::Replay(v) = &mut t.session {
+        v.point(player.into(), signal, at);
+    }
     t.session.command(player, Order::Signal { signal, at });
     Ok(())
 }
@@ -112,6 +116,9 @@ pub fn signal_at_table(t: &mut Play, player: u8, name: &str, by: (i32, i32)) -> 
 pub fn signal_at_scene(sc: &mut Scene, player: u8, name: &str, by: (i32, i32), (w, h): (u32, u32)) -> Result<()> {
     let at = sc.pick(w as f32 / 2.0, h as f32 / 2.0, w, h).context("no land in the middle")?;
     let order = order(name, (at.x + by.0, at.y + by.1))?;
+    if let (Session::Replay(v), &Order::Signal { signal, at }) = (&mut sc.session, &order) {
+        v.point(player.into(), signal, at);
+    }
     sc.session.command(player, order);
     Ok(())
 }

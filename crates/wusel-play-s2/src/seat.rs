@@ -460,9 +460,9 @@ impl Place {
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
-                if let Some(player) = self.seat.player.filter(|_| !self.over_window(a)) {
+                if !self.over_window(a) {
                     let Point { x, y } = self.node(a.shared);
-                    self.out.push(Out::Signal { player, what: input.action, at: (x, y) });
+                    self.out.push(Out::Signal { seat: self.number, what: input.action, at: (x, y) });
                 }
             }
             Do::NextOfKind | Do::PreviousOfKind if down => self.next_house(a, input.action == Do::PreviousOfKind),
@@ -476,6 +476,13 @@ impl Place {
                 let last = self.seat.player.and_then(|p| a.shared.desks.get(usize::from(p))).and_then(|d| d.letters.last_place());
                 if let Some(at) = self.signal.take().or(last) {
                     self.eye.jump(&a.shared.viewers[self.viewer].eyes.scene.land, at);
+                }
+            }
+            Do::Chains if down => {
+                if a.shared.options.ui.chains {
+                    let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+                    let house = self.open_house().and_then(|at| game.house(at)).map(|h| h.kind);
+                    self.todo.push(Action::Chains(house));
                 }
             }
             Do::SwitchLook if down => {

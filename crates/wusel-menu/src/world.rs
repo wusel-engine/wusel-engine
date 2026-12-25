@@ -9,6 +9,7 @@
 
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
+use wusel_chains::Economy;
 use wusel_catalog::{Campaign, Language, MapEntry, Progress};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
@@ -67,10 +68,11 @@ pub struct World {
     pub replays: Vec<Replay>,
 
     pub options: Vec<Opt>,
-    /// Keys of those that most people look for: the page `options` begins with them.
-    pub everyday: Vec<String>,
-    /// How that page was left, see [`VIEWS`]; empty: as a new player sees it.
-    pub options_view: String,
+    /// The few that most people look for, by the parts of the page `options`: the text
+    /// `page-options-<part>` (none for an empty one), and keys.
+    pub short: Vec<(String, Vec<String>)>,
+    /// The pages lie over a match of this game: only its options are shown.
+    pub over: Option<GameId>,
     /// The three built in come first. There may be thousands.
     pub presets: Vec<Preset>,
     pub preset: usize,
@@ -80,6 +82,7 @@ pub struct World {
     /// cannot be changed. The text says why.
     pub preset_fixed: Option<String>,
     pub numbers: Vec<Numbers>,
+    pub chains: Chains,
     pub controls: Vec<Control>,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
     pub other_keys: bool,
@@ -111,6 +114,8 @@ pub struct World {
 
     pub loading: Loading,
     pub result: Option<Outcome>,
+    /// The pages lie over a match, and these players of it, by name, can give up.
+    pub may_give_up: Vec<(u8, String)>,
 }
 
 /// What this machine can bear, for warnings only.
@@ -253,6 +258,21 @@ pub struct Replay {
     pub picture: Option<Picture>,
     /// Another release made it, and only that one can show it.
     pub needs: Option<Needs>,
+    /// When the match began that people played on from (empty: nobody knows), and the seconds
+    /// into it.
+    pub parent: Option<(String, u64)>,
+    pub still: Still,
+}
+
+/// A replay shows what the match hides from its players.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Still {
+    #[default]
+    Over,
+    /// The match is being played at this machine right now: nobody can watch it yet.
+    Here,
+    /// It was left before its end. Whoever watches it cannot go back into the match.
+    Left,
 }
 
 /// A match or a replay is of a release whose rules or messages are not ours.
@@ -314,7 +334,7 @@ pub enum Net {
     Failed(String),
 }
 
-/// An option. Its name is the text `opt-<key>`, its help `opt-<key>-desc`
+/// An option. Its name is the text `opt-<key>`, its help (one or two sentences) `opt-<key>-desc`
 /// (`_` in keys becomes `-`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opt {
@@ -370,10 +390,6 @@ impl Named {
         Named { id: id.into(), text: Text::Is(text.into()) }
     }
 }
-
-/// The ways to look at the options ([`World::options_view`]): what most people look for, all of
-/// them, and what the preset changes.
-pub const VIEWS: [&str; 3] = ["everyday", "everything", "changed"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preset {
@@ -475,6 +491,38 @@ impl Numbers {
     }
 }
 
+/// For the page `chains`.
+#[derive(Clone, Debug, Default)]
+pub struct Chains {
+    /// Those of a running match, the player's own first. Empty: all tribes of the games that are
+    /// here.
+    pub tribes: Vec<Tribe>,
+    /// Each tribe once, see `Out::Economy`.
+    pub known: Vec<Known>,
+    /// What is played with the pictures of other games, each with a number for the choice: with
+    /// another one the pictures are others.
+    pub dressed: Vec<(GameId, Subject, u32)>,
+}
+
+/// What a tribe makes of what.
+#[derive(Clone, Debug)]
+pub struct Known {
+    pub tribe: Tribe,
+    /// `None`: its files cannot be read.
+    pub economy: Option<Arc<Economy>>,
+    /// What things are called: `building:MILL`, `good:FLOUR`, `unit:MILLER`. Without one the
+    /// name itself is shown in a readable way.
+    pub names: Arc<HashMap<String, String>>,
+}
+
+impl Chains {
+    /// In the place of what was known before.
+    pub fn learn(&mut self, new: Known) {
+        self.known.retain(|k| k.tribe != new.tribe);
+        self.known.push(new);
+    }
+}
+
 /// Something a key or button does.
 #[derive(Clone, Debug, Default)]
 pub struct Control {
@@ -525,6 +573,8 @@ pub struct Room {
     pub modded: bool,
     pub watchable: bool,
     pub running: bool,
+    /// People watch a replay together there: `players` are those who watch.
+    pub replay: bool,
     /// Only another release can take part.
     pub needs: Option<Needs>,
 }
@@ -827,6 +877,9 @@ pub enum Picture {
     /// Game (`s2`), its number for the tribe if one is chosen, what kind of thing, name in the
     /// rules ([`Stat::of`]).
     Subject(String, Option<u8>, Subject, String),
+    /// The same in the pictures of other games, for whoever plays with them; the number of the
+    /// tribe is known. Last the number of the choice, see [`Chains::dressed`].
+    Dressed(String, u8, Subject, String, u32),
     Tribe(Tribe),
     /// The map of the generator, `Generator::picture`.
     Generated(u64),
@@ -845,7 +898,7 @@ impl Picture {
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) => true,
-            Subject(_, _, kind, _) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
+            Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) | Game(_) => false,
         }
     }
@@ -854,7 +907,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) => Some(game),
+            Picture::Subject(game, ..) | Picture::Dressed(game, ..) => Some(game),
             _ => None,
         }
     }
@@ -917,7 +970,7 @@ impl World {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
     pub version: String,
-    /// `2026-12-24`; empty: not known.
+    /// As people here write it; empty: not known.
     pub date: String,
     /// As they are to be read, with the dots before the points of a list.
     pub lines: Vec<String>,

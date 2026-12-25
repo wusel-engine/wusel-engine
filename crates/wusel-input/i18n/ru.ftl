@@ -58,6 +58,7 @@ action-match-zoom-in = Приблизить
 action-match-zoom-out = Отдалить
 action-match-zoom-reset = Обычный масштаб
 action-match-switch-look = Другая графика и обратно
+action-match-chains = Производственные цепочки
 
 # Match: orders
 action-match-select = Выбрать, обвести рамкой
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Все такие: стоп, продолжит
 action-match-demolish = Снести
 action-match-work-area = Задать рабочую зону
 action-match-all-work-areas = Показать все рабочие зоны
+action-match-all-signs = Все знаки и дальности
 action-match-building-sites = Показать места для зданий
 action-match-repeat-building = Построить ещё такое же
 
@@ -150,6 +152,7 @@ action-replay-slower = Медленнее
 action-replay-back = Перемотать назад
 action-replay-forward = Перемотать вперёд
 action-replay-view = Смотреть за другим игроком
+action-replay-bar = Кнопки и зрители
 
 # Playing on from a replay
 action-takeover-start = Играть дальше отсюда

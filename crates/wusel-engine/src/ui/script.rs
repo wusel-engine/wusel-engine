@@ -44,6 +44,8 @@ pub struct ScriptUi {
     pub clock_off: bool,
     /// The goal of the match and how far everybody is.
     pub goal: Vec<String>,
+    /// The peace the players have agreed on.
+    pub(super) peace: Option<wusel_match::agreed::Peace>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -393,7 +395,8 @@ impl Ui {
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
         // (beside the buttons for fingers)
         let right = if self.touch { crate::scene::Scene::touch_buttons(self.screen.0)[0][0] } else { self.screen.0 as f32 };
-        [right - w, 0.0, w, h]
+        // (and below the bar)
+        [right - w, self.glance.height(), w, h]
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -409,7 +412,7 @@ impl Ui {
     }
 
     /// As much of a line as there is room for.
-    fn shortened(&mut self, line: &str, font: u8, room: f32) -> String {
+    pub(super) fn shortened(&mut self, line: &str, font: u8, room: f32) -> String {
         let mut text = line.to_owned();
         let mut cut = text.clone();
         while self.text.line_width(&text, font) > room && cut.pop().is_some() {
@@ -584,7 +587,8 @@ impl Ui {
     ) {
         // clock
         let always = !self.script.clock_off && crate::options::on("clock");
-        let clock = self.script.clock.or(always.then_some(0));
+        // (the bar has one of its own; what a script counts down stays)
+        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || self.glance.height() == 0.0);
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
@@ -613,7 +617,7 @@ impl Ui {
             );
         }
         // the goal of a match, in the same corner
-        let mut y = if clock.is_some() { self.clock_rect()[3] } else { 0.0 };
+        let mut y = if clock.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
         for (n, line) in self.script.goal.clone().into_iter().enumerate() {
             let font = if n == 0 { 6 } else { 9 };
             let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));
@@ -623,6 +627,7 @@ impl Ui {
             batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
+        self.draw_peace(device, queue, cache, batch, white);
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {
             let r = self.banner_rect();

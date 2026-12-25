@@ -16,6 +16,8 @@ use crate::{
 use std::sync::Arc;
 use wusel_formats_s3::contents::{PictureRef, ui as pics};
 
+mod glance;
+
 /// Views smaller than this get the layout for small views.
 pub const LARGE: (u32, u32) = (640, 480);
 /// The smallest view everything fits into.
@@ -94,6 +96,8 @@ pub struct Ui {
     typing: bool,
     /// After the match: watching on.
     watching: bool,
+    /// The list of what the bar can count is open.
+    counting: bool,
 
     /// In pixels of the screen.
     pointer: Option<(i32, i32)>,
@@ -121,6 +125,8 @@ pub struct Shown {
     pub window: Option<Rect>,
     /// Everything that can be seen or pressed, first what is below.
     pub items: Vec<Item>,
+    /// So many of them, the first ones, are the strip of a small view.
+    pub strip: usize,
     /// Size of its letters and pictures.
     pub size: Size,
     pub fold: usize,
@@ -151,6 +157,7 @@ impl Ui {
             state: State::default(),
             typing: false,
             watching: false,
+            counting: false,
             pointer: None,
             held: None,
             mods: Mods::default(),
@@ -272,6 +279,11 @@ impl Ui {
             touch: self.touch,
             size: self.picture_size(),
         }
+    }
+
+    /// The picture of a good, as the pages show it.
+    pub fn good_picture(&self, game: &dyn Game, good: crate::game::Good) -> Pic {
+        self.ctx(game).good_pic(good)
     }
 
     /// The message a button at the bottom stands for.
@@ -416,8 +428,10 @@ impl Ui {
         let (placed, size) = self.placed_with_size(game).map_or((None, self.picture_size()), |(p, s)| (Some(p), s));
         let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area);
         let (fold, folds) = placed.as_ref().map_or((0, 1), |p| (p.fold, p.folds));
+        let strip = if self.strip_shown() { items.len() } else { 0 };
+        items.extend(self.glance(game).into_iter().flat_map(|g| g.items));
         items.extend(placed.into_iter().flat_map(|p| p.items));
-        Shown { page: self.page, window, items, size, fold, folds }
+        Shown { page: self.page, window, items, strip, size, fold, folds }
     }
 
     // --- Opening and closing ---
@@ -451,6 +465,7 @@ impl Ui {
         self.chosen = None;
         self.adjust = false;
         if self.small && page.is_some() {
+            self.counting = false;
             self.state.mode = None;
         }
     }
@@ -596,7 +611,7 @@ impl Ui {
     /// Whether the interface lies over the map there.
     fn covers(&self, game: &dyn Game, at: Option<(i32, i32)>) -> bool {
         let Some((x, y)) = at.map(|p| self.own(p)) else { return false };
-        if self.page == Some(Page::End) {
+        if self.page == Some(Page::End) || self.glance(game).is_some_and(|g| g.covers(x, y)) {
             return true;
         }
         if !self.small {
@@ -631,7 +646,7 @@ impl Ui {
         let on = |i: &Item| {
             i.at.contains(x, y) && (!matches!(i.kind, Kind::Map) || Self::map_point(game, i.at, (x, y), true).is_some())
         };
-        let live = items.iter().rposition(|i| on(i) && (i.is_live() || i.off || matches!(i.kind, Kind::Button(_))));
+        let live = items.iter().rposition(|i| on(i) && (i.is_live() || i.off || i.kind.is_button()));
         live.or_else(|| items.iter().rposition(|i| on(i) && (!i.tip.is_empty() || i.number.is_some())))
     }
 
@@ -686,6 +701,15 @@ impl Ui {
         let Some(at) = self.pointer else { return false };
         self.in_panel = false;
         self.adjust = false;
+        let (x, y) = self.own(at);
+        if self.counting && !self.glance(game).is_some_and(|g| g.covers(x, y)) {
+            // Beside the list: away with it.
+            self.counting = false;
+            if !self.covers(game, self.pointer) {
+                self.held = Some(Held::Panel);
+                return true;
+            }
+        }
         if !self.covers(game, self.pointer) {
             if self.small && self.page.is_some() {
                 // Beside the window: away with it.
@@ -702,7 +726,6 @@ impl Ui {
             return true;
         };
         self.held = Some(Held::Item(item.at));
-        let (x, y) = self.own(at);
         match &item.kind {
             Kind::Bar { setting, .. } => self.set(*setting, item::bar_value(item.at, x) as u16, out),
             Kind::Map => {
@@ -726,6 +749,11 @@ impl Ui {
         let Some(at) = self.pointer else { return false };
         if !self.covers(game, self.pointer) {
             self.held = Some(Held::Order { last: at, far: 0 });
+            return true;
+        }
+        let (x, y) = self.own(at);
+        if let Some(what) = self.glance(game).and_then(|g| g.at(x, y)) {
+            out.push(Action::Find(what));
             return true;
         }
         // On the small map: go there.
@@ -763,7 +791,7 @@ impl Ui {
             Held::Item(place) => {
                 let items = self.shown(game).items;
                 let item = self.item_at(game, &items, self.pointer).map(|i| &items[i]);
-                if let Some(item) = item.filter(|i| i.at == place && i.is_live() && matches!(i.kind, Kind::Button(_))) {
+                if let Some(item) = item.filter(|i| i.at == place && i.is_live() && i.kind.is_button()) {
                     self.press(game, item.act.clone(), out);
                 }
             }
@@ -947,6 +975,8 @@ impl Ui {
                 }
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,
+            Act::Counting => self.counting = !self.counting,
+            Act::Ranks => (self.state.ranks, self.fold) = (!self.state.ranks, 0),
             Act::Write => self.write(game.settings().hears),
             Act::Letter(c) => self.typed(c),
             Act::Erase => {
@@ -1079,6 +1109,7 @@ impl Ui {
                 self.typing = false;
                 self.state.text.clear();
             }
+            _ if self.counting => self.counting = false,
             _ if self.adjust => self.adjust = false,
             _ if self.state.mode.is_some() => self.state.mode = None,
             _ if self.page == Some(Page::Selected) => {
@@ -1213,7 +1244,7 @@ impl Ui {
         let Some(i) = self.choice(&items) else { return true };
         self.chosen = Some(items[i].at);
         match &items[i].kind {
-            Kind::Button(_) => {
+            kind if kind.is_button() => {
                 let page = self.page;
                 self.press(game, items[i].act.clone(), out);
                 self.keys = true;
@@ -1252,7 +1283,10 @@ impl Ui {
         } else if !self.small {
             self.paint_panel(game, &mut p);
         } else if self.strip_shown() {
-            paint_window(&mut p, self.strip_area(shown.items.len() as i32));
+            paint_window(&mut p, self.strip_area(shown.strip as i32));
+        }
+        if let Some(glance) = self.glance(game) {
+            glance.paint(&mut p);
         }
         if let Some(window) = shown.window {
             // The table has a picture of its own.
@@ -1375,7 +1409,8 @@ impl Ui {
         let free = self.free();
         let cx = self.ctx(game);
         let line = self.look.height(Font::Text, p.size);
-        let mut y = 6;
+        let glance = self.glance(game);
+        let mut y = glance.as_ref().map_or(0, |g| g.bar.bottom()) + 6;
         let mut below = y;
         for (n, text) in game.goal().iter().enumerate() {
             let text = self.look.shorten(Font::Text, p.size, text, free.w - 16);
@@ -1424,9 +1459,9 @@ impl Ui {
                 }
             }
         }
-        if status.left.is_some() || self.options.clock {
-            let t = status.left.unwrap_or(status.time);
-            let text = format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60);
+        // (the bar has a clock of its own)
+        if status.left.is_some() || self.options.clock && glance.is_none() {
+            let text = glance::time(status.left.unwrap_or(status.time));
             let width = self.look.width(Font::Text, p.size, &text);
             let at = rect(free.right() - 8 - width, self.size.1 - line - 6, width, line);
             // Not half behind a window.

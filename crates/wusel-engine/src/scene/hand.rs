@@ -60,6 +60,8 @@ pub struct Hand {
     pub(super) places: super::extra::Places,
     /// All working areas are shown.
     pub(super) areas: bool,
+    /// Every sign over houses, and what all towers in view can hit.
+    pub(super) signs: bool,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -178,6 +180,9 @@ impl Scene {
         let inside = |p: [f32; 2], dx: f32, dy: f32| p[0] >= x0 - dx && p[0] <= x1 + dx && p[1] >= y0 - dy && p[1] <= y1 + dy;
         let mut found = self.own_units();
         found.retain(|&(id, _)| self.unit_screen(id, w, h).is_some_and(|p| inside(p, 6.0, 15.0)));
+        // row by row as they are drawn: it says who is in a group before its leader, and who is
+        // left out if there are too many
+        found.sort_by_key(|&(id, _)| self.session.game().entities.get(id).map(|e| (e.pos.y, e.pos.x)));
         let present = self.selected_sort().filter(|_| more);
         let best = found.iter().map(|x| x.1).rev().max_by_key(|s| s.class);
         if let Some(sort) = present.or(best) {
@@ -281,7 +286,7 @@ impl Scene {
         if placing {
             self.ui.cancel_selection();
         }
-        self.ui.leave_modes() | placing
+        self.ui.leave_modes() | self.ui.close_counters() | placing
     }
 
     /// One step back: from what the next click would do, or from what is selected.
@@ -448,7 +453,7 @@ impl Scene {
         let is_ship = |id: &Id| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
         if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
             let ferry = self.entity_near(to, 2, |e| {
-                e.owner == player && matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
+                matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready()) && g.takes_aboard(e.id, player)
             });
             if let Some(ferry) = ferry {
                 return vec![Command::BoardFerry { player, ferry, ids }];
@@ -534,6 +539,10 @@ impl Scene {
             }
             Action::Halt => self.stop_vehicles(),
             Action::SwitchLook if crate::options::may_switch_pictures() => return Pressed::Event(UiEvent::SwitchLook),
+            Action::Chains if crate::options::may_open_chains() => {
+                let shown = self.ui.building_shown().and_then(|id| self.session.game().entities.building(id));
+                return Pressed::Event(UiEvent::Chains(shown.map(|b| wusel_game::ids::building::canonical(b.btype))));
+            }
             Action::Ping | Action::PingAttack | Action::PingDefend => {
                 let at = self.cursor;
                 return done(crate::signals::of_action(action).is_some_and(|s| self.give_signal(s, at)));
@@ -547,6 +556,7 @@ impl Scene {
             Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
+            Action::AllSigns => self.hand.signs = !self.hand.signs,
             Action::RepeatBuilding => return event(self.place_again()),
             Action::NextGroup => return done(self.next_group(false)),
             Action::PreviousGroup => return done(self.next_group(true)),
@@ -563,7 +573,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::options::on("clock") {
+                    if clock.is_none_or(|c| c == 0) && (crate::options::on("clock") || crate::glance::on()) {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         return Pressed::Done;
                     }

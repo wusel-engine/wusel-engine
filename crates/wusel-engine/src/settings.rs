@@ -61,14 +61,14 @@ pub struct Settings {
     /// The built-in preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2
     /// Recommended.
     pub campaign_preset: u8,
-    /// How the page with the options was left (`wusel_menu::world::VIEWS`); empty: never seen.
-    pub options_view: String,
     /// The map of the last free game.
     pub last_map: Option<PathBuf>,
     /// The tribe played last (`s4-1`), for looks of the menu that show it.
     pub last_tribe: Option<String>,
     /// Folders of games the player has chosen, by tag (`s2`).
     pub folders: BTreeMap<String, PathBuf>,
+    /// What the bar in the corner of a match counts, by the tag of the game (glance.rs).
+    pub counters: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -96,10 +96,10 @@ impl Default for Settings {
             last_seen_version: None,
             first_launch_done: false,
             campaign_preset: crate::options::RECOMMENDED as u8,
-            options_view: String::new(),
             last_map: None,
             last_tribe: None,
             folders: BTreeMap::new(),
+            counters: BTreeMap::new(),
         }
     }
 }
@@ -241,12 +241,15 @@ impl Settings {
                 "last_seen_version" => s.last_seen_version = clean_version(v),
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
                 "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
-                "options_view" => s.options_view = v.into(),
                 "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
                         s.folders.insert(tag.into(), v.into());
+                    }
+                    // (empty: only the time)
+                    if let Some(game) = k.strip_prefix("counters_") {
+                        s.counters.insert(game.into(), v.into());
                     }
                 }
             }
@@ -298,9 +301,6 @@ impl Settings {
         }
         kv("first_launch_done", (self.first_launch_done as u8).to_string());
         kv("campaign_preset", self.campaign_preset.to_string());
-        if !self.options_view.is_empty() {
-            kv("options_view", self.options_view.clone());
-        }
         // (a line break in a name would be a line of its own here)
         let line = |p: &PathBuf| p.to_str().filter(|p| !p.contains(['\n', '\r'])).map(str::to_owned);
         if let Some(v) = self.last_map.as_ref().and_then(line) {
@@ -313,6 +313,9 @@ impl Settings {
             if let Some(v) = line(folder) {
                 kv(&format!("folder_{tag}"), v);
             }
+        }
+        for (game, all) in &self.counters {
+            kv(&format!("counters_{game}"), all.clone());
         }
         out
     }
@@ -429,13 +432,7 @@ pub fn first_launch_done() -> bool {
 }
 
 pub fn set_first_launch_done() {
-    update(|s| {
-        s.first_launch_done = true;
-        // whoever was here before there were several views goes on seeing everything
-        if s.options_view.is_empty() {
-            s.options_view = wusel_menu::world::VIEWS[0].into();
-        }
-    });
+    update(|s| s.first_launch_done = true);
 }
 
 /// A version string as stored: `0.2.44`, `1.0.0-rc.1`.
@@ -574,10 +571,10 @@ mod tests {
             last_seen_version: Some("0.2.44".into()),
             first_launch_done: true,
             campaign_preset: 0,
-            options_view: "changed".into(),
             last_map: Some("/maps/two words = one.swd".into()),
             last_tribe: Some("s4-1".into()),
             folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
+            counters: [("s3".to_string(), "carriers,coal".to_string()), ("s4".to_string(), String::new())].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

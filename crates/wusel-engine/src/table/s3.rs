@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result};
@@ -24,7 +24,7 @@ use wusel_players::marks::Mark;
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
-use wusel_ui_s3::game::{Hearers, Save};
+use wusel_ui_s3::game::{Counted, Hearers, Save};
 
 /// This match, for the speaker.
 pub(crate) const HERE: u32 = 1;
@@ -79,12 +79,20 @@ pub(crate) fn open(
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
+    table.client().counters = counters();
     Ok(table)
 }
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut s3::Table, state: &wusel_s3::state::State) {
     table.set_options(state, options(state.options.treaties));
+    table.client().counters = counters();
+}
+
+/// What the bar over the land counts, if there is to be one.
+fn counters() -> Option<Vec<Counted>> {
+    let chosen = || crate::glance::chosen("s3").iter().filter_map(|id| Counted::from_id(id)).collect();
+    crate::glance::on().then(chosen)
 }
 
 impl Land for s3::Table {
@@ -164,7 +172,8 @@ impl Screen {
     fn translate(&mut self, out: s3::Out) -> Option<Out> {
         Some(match out {
             s3::Out::Order { player, command } => Out::Order(player + 1, Order::S3(command)),
-            s3::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
+            s3::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            s3::Out::Before { seat, act } => Out::Bar(seat, act),
             s3::Out::Say { seat, text, to } => {
                 if to != Hearers::All {
                     // everybody would read it
@@ -185,7 +194,13 @@ impl Screen {
                 let list = &self.table.client().saves;
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
+            s3::Out::Counters(all) => {
+                let ids: Vec<String> = all.into_iter().map(Counted::id).collect();
+                crate::glance::choose("s3", &ids);
+                return None;
+            }
             s3::Out::Settings => Out::Settings,
+            s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
@@ -304,15 +319,25 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
-        let (Some(state), Some(one)) = (m.s3(), self.people.first_mut()) else { return };
-        one.player = player;
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
         self.open = open;
         self.table.open_land(open);
-        let seat = s3::Seat { player: player.map(|p| p - 1), name: one.name.clone() };
-        if let Err(e) = self.table.set_seats(state, vec![seat]) {
+        let Some(state) = m.s3() else { return };
+        for (one, player) in self.people.iter_mut().zip(players) {
+            one.player = *player;
+        }
+        let seat = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+        if let Err(e) = self.table.set_seats(state, self.people.iter().map(seat).collect()) {
             log::warn!("another view: {e:#}");
         }
+    }
+
+    fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.table.set_before(all);
+    }
+
+    fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        self.table.look_at(seat, camera);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {
@@ -421,6 +446,10 @@ impl Table for Screen {
         self.table.banner(text);
     }
 
+    fn sign(&mut self, text: Option<(String, bool)>) {
+        self.table.sign(text);
+    }
+
     fn blind(&mut self, on: bool) {
         self.table.blind(on);
     }
@@ -512,7 +541,9 @@ fn options(treaties: bool) -> s3::Options {
             look_switch: may_switch_pictures(),
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
             reasons: on("workshop_reasons"),
+            ranks: on("army_ranks"),
             pointer_size: crate::cursor::percent() as i32,
             ..ui
         },
@@ -537,6 +568,10 @@ fn options(treaties: bool) -> s3::Options {
         site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
         numbers: super::numbers(),
+        house_signs: super::house_signs(),
+        ranges: super::ranges(),
+        attack_marks: on("attack_marks"),
+        site_colors: super::site_colors(),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

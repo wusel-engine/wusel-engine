@@ -526,7 +526,7 @@ fn workup_buildings() {
         &["COAL", "SULFUR"],
         "GUNPOWDER",
     );
-    // the Trojan job list has two empty task nodes (open question 9: no-ops)
+    // two steps of the Trojan's work have no name in the game's files: walks in the house
     workup(
         "Map/Campaign/AO_trojan01.map",
         "AMMOMAKERHUT",

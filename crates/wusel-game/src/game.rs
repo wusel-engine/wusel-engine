@@ -149,6 +149,8 @@ pub enum Command {
     AiAttack { player: u8, target: u8, squads: u8 },
     /// So much of a good shall lie in stock (`targets.rs`), 0 = no matter.
     SetTarget { player: u8, good: u8, amount: u8 },
+    /// A player has had enough (`agreed.rs`).
+    GiveUp { player: u8 },
 }
 
 /// Transport priority edits.
@@ -212,7 +214,8 @@ impl Command {
             | Command::BoardFerry { player, .. }
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
-            | Command::DarkBoard { player, .. } => Some(player),
+            | Command::DarkBoard { player, .. }
+            | Command::GiveUp { player } => Some(player),
             Command::WorkshopOrder { id, .. }
             | Command::SetVehicleAutoAmmo { id, .. }
             | Command::RequestAmmo { id }
@@ -414,6 +417,8 @@ pub struct Tweaks {
     pub transport_order: u8,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
+    /// What the players have agreed on (`agreed.rs`).
+    pub agreed: crate::agreed::Agreed,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -810,6 +815,12 @@ impl Game {
         let id = self.entities.create(player, tribe, pos, Kind::Settler(s))?;
         let i = self.world.idx(pos);
         self.world.map_obj[i] = id;
+        // enemy soldiers see specialists and donkeys at once
+        if matches!(crate::military::warrior_type(stype), crate::military::wt::MISC | crate::military::wt::DONKEY) {
+            if let Some(uid) = self.entities.get(id).map(|e| e.uid) {
+                self.mil.others.insert(id, uid);
+            }
+        }
         // soldiers are awake at once
         let d = if crate::military::class_of(stype).is_some_and(|c| c != crate::military::Class::S && c != crate::military::Class::Sab) { 1 } else { 1 + self.rng.modulo(4) };
         self.sched.register(id, d);
@@ -881,7 +892,11 @@ impl Game {
         if cmd.place().is_some_and(|p| !self.world.inside(p) || !sane.contains(&p.x) || !sane.contains(&p.y)) {
             return;
         }
+        if issuer != 0 && (self.gave_up(issuer) || cmd.place().is_some_and(|p| self.beyond_axis(issuer, p))) {
+            return;
+        }
         match *cmd {
+            Command::GiveUp { player } => self.give_up(player),
             Command::Wander { player, on } => {
                 for id in self.entities.ids() {
                     let Some(e) = self.entities.get_mut(id) else {
@@ -1132,6 +1147,7 @@ impl Game {
         }
         mark(self, 0);
         self.military_tick();
+        self.peace_tick();
         mark(self, 1);
         self.squads_tick();
         self.spells_tick();

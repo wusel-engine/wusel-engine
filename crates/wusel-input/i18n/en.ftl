@@ -58,6 +58,7 @@ action-match-zoom-in = Zoom in
 action-match-zoom-out = Zoom out
 action-match-zoom-reset = Normal zoom
 action-match-switch-look = Other graphics, and back
+action-match-chains = Production chains
 
 # Match: orders
 action-match-select = Select, drag for a box
@@ -112,6 +113,7 @@ action-match-stop-work-of-kind = Stop or start all like this
 action-match-demolish = Demolish
 action-match-work-area = Set the work area
 action-match-all-work-areas = Show all work areas
+action-match-all-signs = Show all signs and ranges
 action-match-building-sites = Show where buildings fit
 action-match-repeat-building = Build the same again
 
@@ -150,6 +152,7 @@ action-replay-slower = Slower
 action-replay-back = Jump back
 action-replay-forward = Jump forward
 action-replay-view = See another player
+action-replay-bar = Buttons and who watches
 
 # Playing on from a replay
 action-takeover-start = Play on from here

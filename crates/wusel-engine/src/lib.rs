@@ -10,8 +10,10 @@ pub mod fps;
 pub mod releases;
 pub mod replay;
 mod among;
+mod along;
 mod worn;
 mod guise;
+mod glance;
 pub mod audio;
 pub mod campaign;
 pub mod cheats;
@@ -20,6 +22,7 @@ pub mod crash;
 pub mod critters;
 pub mod cursor;
 mod debug_view;
+pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
@@ -39,6 +42,7 @@ pub mod online;
 pub mod platform;
 pub mod input;
 mod hands;
+mod secret;
 mod signals;
 pub mod keys;
 pub mod netui;
@@ -308,7 +312,7 @@ fn debug_guises(scene: &mut Scene, list: &str) {
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
 /// `v<type>` vehicle, `b<NAME>` finished building (`BUILDING_` omitted),
 /// `s<type>` settler (soldiers become units), `k` manakopter, `a<species>`
-/// animal, `g<NAME>:<n>` goods; each optionally `@x,y` (else near the
+/// animal, `g<NAME>:<n>` goods, `m<n>` mana; each optionally `@x,y` (else near the
 /// player's start), `:p<player>`, `:a<ammo>` (vehicles). `c<cmd>` runs a
 /// command on the newest spawned entity: `cwork:<type>:<n>` workshop order,
 /// `ctrade:<GOOD>:<n>` export order, `ctarget` trade target = previous
@@ -410,6 +414,12 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
             "k" => {
                 let p = near(game, &|c| game.world.free(c))?;
                 Some((game.create_kopter(player, p, 0)?, p))
+            }
+            "m" => {
+                if let Some(p) = game.players.get_mut(player.saturating_sub(1) as usize) {
+                    p.mana = arg.parse().unwrap_or(100);
+                }
+                None
             }
             "a" => {
                 let sp: u8 = arg.parse().unwrap_or(4);
@@ -606,7 +616,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Some(p) = &args.replay {
         let mut v = replay::Viewer::open(p)?;
         if let Some(t) = args.resume_tick {
-            v.seek(t);
+            v.seek(t as u32);
             v.choose_seats();
             // WUSEL_RESUME_SEATS=me,open,ai,idle: play on at once (tests)
             if let Ok(list) = std::env::var("WUSEL_RESUME_SEATS") {
@@ -827,6 +837,10 @@ pub fn launch_game(
     let is_free = !is_mission && !setup.tutorial && matches!(l.mode, None | Some(1));
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
+    if is_mission {
+        // (nobody has agreed on anything there)
+        game.tweaks.agreed = Default::default();
+    }
     let mut m: wusel_match::Match = game.into();
     if is_free {
         m.set_goal(&options::rules(&[wusel_match::GameId::S4]));
@@ -889,11 +903,17 @@ pub struct Running {
     pub views: Vec<split::View>,
     /// People at this screen who play another game of the scene's match.
     pub beside: Option<split::Beside>,
+    /// The bar of somebody who watches a replay in the scene.
+    bar: Option<home::playback::Playback>,
+    /// They want to play on from here.
+    play_on: bool,
     pub menu: Option<menu::Menu>,
     /// The menu for all games, in place of the one of Settlers IV.
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
     pub(crate) over: Option<home::over::Over>,
+    /// Whose event is being handled in a split screen: their part of the window.
+    pub(crate) part: home::over::Share,
     /// A match was left, and the menu is not there yet.
     pub(crate) leaving: Option<home::leave::Leaving>,
     /// For the menu that opens next.
@@ -1108,6 +1128,7 @@ impl App {
             menu,
             home: None,
             over: None,
+            part: home::over::WHOLE,
             leaving: None,
             prepared: None,
             finger: false,
@@ -1115,6 +1136,8 @@ impl App {
             bench: None,
             views: Vec::new(),
             beside: None,
+            bar: None,
+            play_on: false,
             drag: None,
             cursor: (0.0, 0.0),
             last_frame: std::time::Instant::now(),
@@ -1363,6 +1386,7 @@ impl App {
                     self.pad_mods = Default::default();
                 }
                 pad::Action::Do(action) => hands::act(r, el, action),
+                pad::Action::Before(act) => bar_act(r, 0, &act),
                 pad::Action::Pan(dx, dy) => {
                     if let Some(sc) = r.scene.as_mut() {
                         let k = r.scale;
@@ -1438,6 +1462,7 @@ impl App {
                     self.from_pad = false;
                     self.pad_mods = Default::default();
                 }
+                pad::Action::Before(act) => bar_act(r, slot, &act),
                 pad::Action::Do(action) => self.as_view(el, slot, |app, el| {
                     if let Some(r) = app.run.as_mut() {
                         hands::act(r, el, action);
@@ -1513,6 +1538,7 @@ impl App {
         r.config.width = rect[2];
         r.config.height = rect[3];
         r.scale = upscale::factor(rect[3]);
+        r.part = home::over::share(rect, (fw, fh));
         self.in_view = true;
         what(self, el);
         self.in_view = false;
@@ -1520,6 +1546,7 @@ impl App {
         r.config.width = fw;
         r.config.height = fh;
         r.scale = upscale::factor(fh);
+        r.part = home::over::WHOLE;
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
             r.views.clear();
@@ -1532,8 +1559,8 @@ impl App {
 /// People on other devices are in a match or a room with this one: it has to go on when nobody
 /// looks.
 fn others_wait(r: &Running) -> bool {
-    r.table.as_ref().is_some_and(|t| t.session.is_multiplayer())
-        || r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer())
+    r.table.as_ref().is_some_and(|t| t.session.is_shared())
+        || r.scene.as_ref().is_some_and(|s| s.session.is_shared())
         || r.home.as_ref().is_some_and(|h| h.in_room())
         || r.menu.as_ref().is_some_and(|m| m.in_lobby())
 }
@@ -1657,13 +1684,13 @@ impl ApplicationHandler for App {
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
             t.autosave_now(true);
-            if !t.session.is_multiplayer() && !t.paused() {
+            if !t.session.is_shared() && !t.paused() {
                 t.pause(true);
                 r.paused_by_suspend = true;
             }
         }
         if r.scene.is_some() {
-            if r.scene.as_ref().is_some_and(|s| !s.session.is_multiplayer()) {
+            if r.scene.as_ref().is_some_and(|s| !s.session.is_shared()) {
                 quick_save(r);
                 let sc = r.scene.as_mut().unwrap();
                 if !sc.net.local_paused {
@@ -1839,6 +1866,11 @@ impl ApplicationHandler for App {
         }
         if r.home.is_some() {
             home::window::event(r, &self.args, el, event);
+            return;
+        }
+        // the bar of a replay lies over all views
+        if !self.in_view && !self.of_finger && bar_event(r, &event) {
+            r.window.request_redraw();
             return;
         }
         // people who play another game have a part of the window, and what
@@ -2042,6 +2074,7 @@ impl ApplicationHandler for App {
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
                 border_scroll(r, interval.as_secs_f32());
+                watch_scene(r, interval.as_secs_f32());
                 advance_scene(r, interval.as_secs_f32() * 1000.0);
                 let sim = now.elapsed();
                 r.last_frame = now;
@@ -2089,6 +2122,7 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
     check_views(r);
     let (split, (vw, vh)) = (r.is_split(), r.view_size());
     let Some(sc) = r.scene.as_mut() else { return };
+    let bar = r.bar.as_mut().filter(|_| sc.session.is_replay());
     if split {
         split::render(&r.gpu, view, w, h, sc, &mut r.views, r.beside.as_mut());
     } else if r.scale > 1.0 {
@@ -2098,6 +2132,49 @@ fn draw_match(r: &mut Running, view: &wgpu::TextureView) {
         up.present(&r.gpu, view);
     } else {
         sc.render(&r.gpu, view, w, h);
+    }
+    if let Some(bar) = bar {
+        bar.render(&r.gpu, view, (w, h));
+    }
+}
+
+/// An event of the window for the bar of a replay. False: it is for the match.
+fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
+    let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
+    let typing = sc.wants_text();
+    let session::Session::Replay(v) = &mut sc.session else { return false };
+    bar.window_event(v, event, typing, &mut r.play_on)
+}
+
+/// Somebody uses it with a controller.
+#[cfg(not(target_os = "android"))]
+fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
+    let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
+    if let session::Session::Replay(v) = &mut sc.session {
+        r.play_on |= bar.pad(v, seat, act);
+    }
+}
+
+/// Before a frame of the scene: if it is a replay, its bar, and where everybody looks.
+fn watch_scene(r: &mut Running, dt: f32) {
+    let (size, rects) = ((r.config.width, r.config.height), r.layout().views);
+    let scale = if r.is_split() { 1.0 } else { r.scale.max(1.0) };
+    let replay = r.scene.as_mut().and_then(|sc| if let session::Session::Replay(v) = &mut sc.session { Some(v) } else { None });
+    let Some(v) = replay else {
+        r.bar = None;
+        #[cfg(not(target_os = "android"))]
+        r.pad.before.clear();
+        return;
+    };
+    let bar = r.bar.get_or_insert_with(|| home::playback::Playback::new(&r.gpu, r.format));
+    r.play_on |= bar.frame(v, dt, size);
+    #[cfg(not(target_os = "android"))]
+    {
+        r.pad.before = (0..rects.len()).map(|i| bar.contexts(i)).collect();
+    }
+    let below = bar.bottom() / scale;
+    if let Some(sc) = r.scene.as_mut() {
+        split::look_along(sc, &mut r.views, &rects, below, dt);
     }
 }
 
@@ -2302,8 +2379,14 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             Some(text) => Ok(text),
             None => return,
         },
-        table::Out::Settings => return home::over::open(r),
+        table::Out::Settings => return home::over::open(r, home::over::Goal::Settings),
+        table::Out::Chains { player, house, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            let goal = home::over::chains(t.session.running(), player, house, part);
+            return home::over::open(r, goal);
+        }
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
+        table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     match result {
         Ok(text) => t.message(&text),
@@ -2326,7 +2409,7 @@ fn beside_frame(r: &mut Running, dt: f32) {
 
 /// The scene runs the match, so it does what they ask for.
 fn beside_wish(r: &mut Running, wish: table::Out) {
-    let (Some(sc), Some(b)) = (r.scene.as_mut(), r.beside.as_mut()) else { return };
+    let Some(sc) = r.scene.as_mut() else { return };
     let alone = !sc.session.is_multiplayer();
     let text = match wish {
         table::Out::Pause(on) => {
@@ -2367,12 +2450,20 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             None => return,
         },
         table::Out::Settings => {
-            if !home::over::ask(r) {
+            if !home::over::ask(r, home::over::Goal::Settings) {
                 return;
             }
             tr!("settings-coming")
         }
-        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
+        table::Out::Chains { player, house, area } => {
+            let part = home::over::share(area, (r.config.width, r.config.height));
+            let goal = home::over::chains(sc.session.running(), player, house, part);
+            if !home::over::ask(r, goal) {
+                return;
+            }
+            tr!("settings-coming")
+        }
+        table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn | table::Out::Point(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -3005,7 +3096,8 @@ pub fn run() -> Result<()> {
         // WUSEL_RECORD=1: record (and, hosting, serve spectators) like the window does
         let mut rec = (replay::recording() && !session.is_replay())
             .then(|| replay::Recorder::start(session.running(), session.is_multiplayer(), texture_set, "headless", &[], session.is_host()))
-            .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok());
+            .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok())
+            .map(|r| r.of(session.token()));
         // WUSEL_HASH_EVERY=<ticks>: print the state hash at those ticks (hosts,
         // guests and spectators compare)
         let hash_every: u32 = std::env::var("WUSEL_HASH_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -3353,7 +3445,7 @@ fn sync_ime(r: &mut Running) {
 /// code room (through the menu, which connects in the background).
 fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let Some(sc) = r.scene.as_mut() else { return false };
-    if !std::mem::take(&mut sc.net.play_on) {
+    if !std::mem::take(&mut r.play_on) {
         return false;
     }
     let zoom = sc.camera.zoom;
@@ -3568,7 +3660,17 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.ui.push_state(text);
             }
         }
-        ui::UiEvent::Settings => home::over::open(r),
+        ui::UiEvent::GiveUp => {
+            let player = r.scene.as_ref().map_or(0, |sc| sc.player);
+            home::over::ask_give_up(r, player);
+        }
+        ui::UiEvent::Settings => home::over::open(r, home::over::Goal::Settings),
+        ui::UiEvent::Chains(house) => {
+            let Some(sc) = r.scene.as_ref() else { return false };
+            let house = house.and_then(ui::rule_name);
+            let goal = home::over::chains(sc.session.running(), sc.player, house, r.part);
+            home::over::open(r, goal);
+        }
         ui::UiEvent::LoadSave(p) => load_into(r, &p),
         ui::UiEvent::DeleteSave(p) => {
             if let Err(e) = std::fs::remove_file(&p) {

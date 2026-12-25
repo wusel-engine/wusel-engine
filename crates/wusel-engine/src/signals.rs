@@ -184,9 +184,15 @@ impl Signals {
         new
     }
 
+    /// One of somebody who watches a replay together with others: for everybody who does, whatever
+    /// they see. (It has no player.)
+    pub fn show(&mut self, signal: Signal, at: [u16; 2], color: [u8; 3]) {
+        self.seen.push(Seen { shown: Shown { player: 0, signal, at, tick: 0 }, color, age: 0.0 });
+    }
+
     /// Those that a player is to see; `None`: everybody's. (Whoever watches sees them all.)
     pub fn of<'a>(&'a self, m: &'a Match, viewer: Option<u8>) -> impl Iterator<Item = &'a Seen> {
-        self.seen.iter().filter(move |s| viewer.is_none_or(|v| m.is_shown(s.shown.player, v)))
+        self.seen.iter().filter(move |s| s.shown.player == 0 || viewer.is_none_or(|v| m.is_shown(s.shown.player, v)))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -331,10 +337,9 @@ impl Pictures {
     }
 
     /// On the small map: the same ring as in the pictures of the others' small maps.
-    pub fn draw_mark(&self, batch: &mut Batch, s: &Seen, at: [f32; 2]) {
-        let part = (s.age / 1.2).fract();
+    pub fn draw_mark(&self, batch: &mut Batch, [r, g, b]: [u8; 3], age: f32, at: [f32; 2]) {
+        let part = (age / 1.2).fract();
         let size = 8.0 + 14.0 * part;
-        let [r, g, b] = s.color;
         for (size, tint) in [(size, [r, g, b, (255.0 * (1.0 - part)) as u8]), (7.0, [r, g, b, 255])] {
             let n = if size > 7.0 { RING } else { DISC };
             batch.push_rect(&self.0[n], [at[0] - size / 2.0, at[1] - size / 2.0, size, size], tint);

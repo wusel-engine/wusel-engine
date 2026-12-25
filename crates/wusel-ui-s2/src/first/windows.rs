@@ -416,6 +416,10 @@ fn inside(s: &mut Sheet, h: &House, state: &State) -> usize {
         Inside::Soldiers(g) => garrison(s, g, middle, pic),
         Inside::Store(store) => return stock(s, h.at, store, state),
     }
+    if s.cx.opt.chains {
+        s.press(0, 128, sign::UNKNOWN, game(Action::Chains(Some(h.kind))));
+        s.tip(s.cx.own(Word::Chains));
+    }
     s.exit();
     pattern::CHECKS
 }
@@ -1520,7 +1524,8 @@ fn options(s: &mut Sheet) -> usize {
     let keys = !s.cx.texts().keys.is_empty();
     let ours = s.cx.has_settings();
     for (_, y, name, act) in [
-        (keys, 108, s.cx.t(182), Act::Open(Window::Keyboard)),
+        (s.cx.opt.chains, 98, s.cx.own(Word::ChainsShort), game(Action::Chains(None))),
+        (keys, 111, s.cx.t(182), Act::Open(Window::Keyboard)),
         (ours, 124, s.cx.own(Word::Settings), game(Action::Settings)),
     ]
     .into_iter()
@@ -1559,7 +1564,16 @@ fn load(s: &mut Sheet, state: &State) -> usize {
     let pick = state.pick.and_then(|i| s.cx.game.saves().into_iter().nth(i));
     if let Some(g) = &pick {
         s.write(0, 98, &g.map);
-        s.write(0, 110, &g.date);
+        // (a line has room for sixteen letters: a longer date has the time below it)
+        match g.date.rsplit_once(' ').filter(|_| g.date.chars().count() > 16) {
+            Some((day, time)) => {
+                s.write(0, 108, day);
+                s.write(0, 118, time);
+            }
+            None => {
+                s.write(0, 110, &g.date);
+            }
+        }
     }
     let act = pick.map_or(Act::Nothing, |g| Act::All(vec![Act::Close, game(Action::Load(g.name))]));
     let off = act == Act::Nothing;

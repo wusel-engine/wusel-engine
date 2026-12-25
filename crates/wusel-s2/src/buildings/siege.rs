@@ -29,12 +29,19 @@ impl State {
         self.building(id).typ.holds_land()
     }
 
+    /// The peace the players have agreed on is not over yet.
+    pub fn is_peace(&self) -> bool {
+        const MINUTE: u32 = 60_000 / crate::data::FRAME_MS;
+        self.now() < u32::from(self.settings.options.peace) * MINUTE
+    }
+
     /// Can the player attack this building at the moment?
     pub fn is_attackable(&self, id: ObjId, player: u8) -> bool {
         let owner = self.node(id).player;
         let empty = matches!(&self.building(id).what, What::Military(m) if m.never_occupied || m.capturing);
         self.is_fortified(id)
             && !self.settings.options.peaceful
+            && !self.is_peace()
             && *self.fog_with_allies(self.pos(id), player) == Fog::Visible
             && self.can_attack(owner, player)
             && !empty

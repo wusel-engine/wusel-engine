@@ -7,7 +7,7 @@
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
 use crate::gpu::Gpu;
-use crate::options::{self as choices, has_touch_buttons, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
@@ -214,7 +214,8 @@ impl Screen {
     fn translate(&mut self, out: s2::Out) -> Option<Out> {
         Some(match out {
             s2::Out::Order { player, command } => Out::Order(player + 1, Order::S2(command)),
-            s2::Out::Signal { player, what, at } => Out::Order(player + 1, Order::Signal { signal: of_action(what)?, at: at.into() }),
+            s2::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
+            s2::Out::Before { seat, act } => Out::Bar(seat, act),
             s2::Out::Cheat { player, cheat } => Out::Order(player + 1, Order::Cheat(match cheat {
                 Cheat::Switch(on) => Trick::Switch(on),
                 Cheat::Sight(on) => Trick::Sight(on),
@@ -241,6 +242,7 @@ impl Screen {
                 Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
             }
             s2::Out::Settings => Out::Settings,
+            s2::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
             s2::Out::SwitchLook => Out::SwitchLook,
             s2::Out::Fullscreen => Out::Fullscreen,
             s2::Out::Screenshot => Out::Screenshot,
@@ -356,15 +358,25 @@ impl Table for Screen {
         self.table.expect(&devices, others);
     }
 
-    fn watch(&mut self, gpu: &Gpu, m: &Match, player: Option<u8>, open: bool) {
+    fn watch(&mut self, gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
         self.open = open;
         self.tell_cheats(gpu, m);
-        let (Some(state), Some(one)) = (m.s2(), self.people.first_mut()) else { return };
-        one.player = player;
-        let seat = s2::Seat { player: player.map(|p| p - 1), name: one.name.clone() };
-        if let Err(e) = self.table.set_seats(gpu, state, vec![seat]) {
+        let Some(state) = m.s2() else { return };
+        for (one, player) in self.people.iter_mut().zip(players) {
+            one.player = *player;
+        }
+        let seat = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+        if let Err(e) = self.table.set_seats(gpu, state, self.people.iter().map(seat).collect()) {
             log::warn!("another view: {e:#}");
         }
+    }
+
+    fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
+        self.table.set_before(all);
+    }
+
+    fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
+        self.table.look_at(seat, camera);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {
@@ -461,6 +473,10 @@ impl Table for Screen {
 
     fn banner(&mut self, text: Option<&str>) {
         self.table.banner(text);
+    }
+
+    fn sign(&mut self, text: Option<(String, bool)>) {
+        self.table.sign(text);
     }
 
     fn blind(&mut self, on: bool) {
@@ -579,7 +595,7 @@ fn catalog_language() -> wusel_catalog::Language {
 }
 
 /// Who shows a people, by the value of its option.
-pub(super) fn guise(key: &str) -> Option<Guise> {
+pub(crate) fn guise(key: &str) -> Option<Guise> {
     let (game, number) = choices::find(key)?.people(value(key))?;
     let game = match game {
         choices::Game::S4 => looks::Game::Four,
@@ -591,7 +607,7 @@ pub(super) fn guise(key: &str) -> Option<Guise> {
 
 /// Whose pictures each group of things has, in the order of `wusel_view_s2::look::Group::ALL`;
 /// marks belong to the interface.
-pub(super) fn styles() -> [Style; 6] {
+pub(crate) fn styles() -> [Style; 6] {
     let style = |key: &str| match value(key) {
         1 => Style::SettlersFour,
         2 => Style::SettlersThree,
@@ -625,6 +641,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             look_switch: may_switch_pictures(),
             settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
             pointer_size: crate::cursor::percent() as i32,
             ..ui
         },

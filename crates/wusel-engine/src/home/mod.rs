@@ -7,6 +7,7 @@
 
 mod act;
 pub mod bench;
+pub(crate) mod chains;
 mod choosing;
 pub mod controls;
 mod drawn;
@@ -32,10 +33,10 @@ pub mod window;
 
 use crate::gpu::Gpu;
 use crate::online::{self, Browser, HostMap};
-use crate::rooms::{News, Rooms};
+use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
-use crate::{audio, options, settings, table, whatsnew};
+use crate::{audio, options, settings, table};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -86,6 +87,8 @@ pub enum Act {
     ChooseFolder(String),
     /// Put the system's pointer there.
     Pointer(f32, f32),
+    /// This player has had enough of the match below.
+    GiveUp(u8),
     Quit,
 }
 
@@ -113,6 +116,7 @@ pub struct Mission {
 /// What was read in the background.
 enum Read {
     Described(PathBuf, Option<Description>),
+    Economies(Vec<wusel_menu::world::Known>),
 }
 
 /// A map, and the match it suggests. A mission of a campaign starts at once if
@@ -179,6 +183,7 @@ pub struct Home {
     keys: controls::Keys,
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
+    kitchen: chains::Kitchen,
     /// The match begins in so many frames.
     starting: Option<(u8, Box<Setup>)>,
     /// First everybody chooses where he begins; that land being made, and that
@@ -377,8 +382,7 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            everyday: wusel_options::EVERYDAY.iter().map(|key| key.to_string()).collect(),
-            options_view: gather::options_view(),
+            short: short(folders::phone()),
             update: gather::update(),
             ..World::default()
         };
@@ -473,6 +477,7 @@ impl Home {
             keys,
             opening: None,
             reading: Vec::new(),
+            kitchen: Default::default(),
             starting: None,
             choosing: None,
             preparing: None,
@@ -536,16 +541,30 @@ impl Home {
         }
     }
 
-    /// The settings, over a match that runs. (It has the music, so no [`Home::wake`].)
-    pub fn over_match(&mut self) {
+    /// Pages over a match of this game that runs. (It has the music, so no [`Home::wake`].)
+    pub fn over_match(&mut self, what: over::Goal, game: Option<GameId>) {
         self.input.devices.set_pads(settings::get().controller);
+        self.menu.world.over = game;
         self.below = Some(self.menu.page());
-        // a mission has the options of its campaign
-        self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
-        self.open("options");
+        match what {
+            over::Goal::Settings => {
+                // a mission has the options of its campaign
+                self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
+                self.open("options");
+            }
+            over::Goal::Chains { all, house, .. } => {
+                let tribe = all.tribes.first().copied();
+                self.menu.world.chains = *all;
+                self.menu.open_chains(&mut self.ui, tribe, house.as_deref());
+            }
+        }
     }
 
-    /// Whoever came for the settings has left them.
+    pub fn ask_give_up(&mut self, player: u8) {
+        self.menu.ask_give_up(&mut self.ui, player);
+    }
+
+    /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
         self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
@@ -870,8 +889,13 @@ impl Home {
             Err(e) => e == std::sync::mpsc::TryRecvError::Empty,
         });
         for r in read {
-            let Read::Described(path, d) = r;
-            self.menu.described(&mut self.ui, &path, d);
+            match r {
+                Read::Described(path, d) => self.menu.described(&mut self.ui, &path, d),
+                Read::Economies(all) => {
+                    all.into_iter().for_each(|k| self.menu.world.chains.learn(k));
+                    changed = true;
+                }
+            }
         }
         if let Some(land) = self.surveying.as_ref().and_then(|r| r.try_recv().ok()) {
             self.surveying = None;
@@ -903,6 +927,7 @@ impl Home {
             changed = true;
             self.arrived();
         }
+        changed |= self.look_show();
         self.ask_again();
         self.look_folder();
         self.look_games();
@@ -963,9 +988,27 @@ impl Home {
 
     /// The set-up of the room is there: go to its page.
     fn arrived(&mut self) {
-        if std::mem::take(&mut self.arriving) && self.menu.page() != "free" {
-            self.open("free");
+        if !std::mem::take(&mut self.arriving) {
+            return;
         }
+        let show = self.rooms.room.as_ref().and_then(Room::setup).filter(|s| s.show.is_some()).map(|s| s.map.name.clone());
+        match show {
+            // (nothing is to be arranged there: the replay comes, and everybody watches)
+            Some(name) => {
+                let people = self.joining();
+                self.rooms.room.iter_mut().for_each(|r| people.iter().for_each(|p| r.wish(p.clone())));
+                self.loading(tr!("show-loading", name = name.as_str()), None, true);
+            }
+            None if self.menu.page() != "free" => self.open("free"),
+            None => {}
+        }
+    }
+
+    /// How much of a replay has come from the host.
+    fn look_show(&mut self) -> bool {
+        let Some(percent) = self.rooms.room.as_ref().and_then(Room::loading) else { return false };
+        let part = Some(f32::from(percent) / 100.0);
+        std::mem::replace(&mut self.menu.world.loading.part, part) != part
     }
 
     fn news(&mut self, news: News) {
@@ -981,9 +1024,8 @@ impl Home {
                     self.arrived();
                 }
             }
-            News::Started(session, texture_set) => {
-                self.begin(session, texture_set);
-            }
+            News::Started(Session::Replay(v), texture_set) if v.room.is_some() => self.begin_show(v, texture_set),
+            News::Started(session, texture_set) => self.begin(session, texture_set),
             News::Seeking(status) => {
                 use crate::online::RankedStatus;
                 let n = match status {
@@ -1021,6 +1063,13 @@ impl Home {
                 self.other_release(&other);
             }
         }
+    }
+
+    /// Give a replay that is watched together to the client.
+    fn begin_show(&mut self, v: Box<crate::replay::Viewer>, texture_set: u32) {
+        let (title, seats) = (v.map.clone(), self.watchers());
+        (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+        self.acts.push(Act::Begin(Box::new(Begin { session: Session::Replay(v), texture_set, title, map: None, seats, mission: None, trial: false })));
     }
 
     /// Give the match to the client.
@@ -1072,6 +1121,12 @@ impl Home {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
+        self.render_in(gpu, target, [0, 0, size.0, size.1]);
+    }
+
+    /// The same in a part of the picture (x, y, width and height).
+    pub fn render_in(&mut self, gpu: &Gpu, target: &TextureView, [x, y, w, h]: [u32; 4]) {
+        let size = (w, h);
         if let Some(desk) = self.desk() {
             return desk.render(gpu, target, size);
         }
@@ -1128,6 +1183,7 @@ impl Home {
             })],
             ..Default::default()
         });
+        pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         self.paint.draw(&mut pass);
         drop(pass);
         gpu.queue.submit([enc.finish()]);
@@ -1135,6 +1191,14 @@ impl Home {
             p.tell(&self.menu, &self.ui);
         }
     }
+}
+
+/// The options of the first page that mean something on this machine: a phone has no edge to push the
+/// mouse against, and a desk nothing to press with a finger.
+fn short(phone: bool) -> Vec<(String, Vec<String>)> {
+    let here = |k: &&&str| if phone { !["fullscreen", "wasd_scroll", "edge_scroll"].contains(*k) } else { **k != "touch_buttons" };
+    let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
+    wusel_options::SHORT.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.
