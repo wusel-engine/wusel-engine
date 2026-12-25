@@ -32,9 +32,9 @@ const SHAPE: f32 = 1920.0 / 620.0;
 /// The middle of the letters, from top to bottom.
 const NAME: f32 = 0.62;
 /// How high the letters are with what stands on them.
-const LETTERS: f32 = 0.5;
+const LETTERS: f32 = 0.42;
 /// Where each letter ends, from left to right.
-const ENDS: [f32; 11] = [0.173, 0.243, 0.302, 0.360, 0.430, 0.541, 0.611, 0.681, 0.742, 0.810, 1.0];
+const ENDS: [f32; 11] = [0.173, 0.240, 0.300, 0.359, 0.461, 0.531, 0.609, 0.673, 0.712, 0.805, 1.0];
 
 /// What is on each card.
 const WAYS: [(&str, &str); 5] = [
@@ -172,7 +172,7 @@ fn foot(page: &Page, w: f32, high: f32) -> Node {
 fn on_paper(room: &Room, inside: Node, high: f32, built: f32, centred: bool) -> Node {
     let (left, screen) = (room.h - high - 2.0 * PAD.1 - 12.0, room.screen);
     // (letters that are cut off are worse than none)
-    let whole_name = screen.w.min(SHAPE * left) / SHAPE * LETTERS;
+    let whole_name = screen.w / SHAPE * LETTERS;
     let scene_h = if left < whole_name.max(110.0) { 0.0 } else { left.min(screen.w / SHAPE).min(room.h * 0.62) };
     let paper = column(vec![inside.fill()]).plate(Plate::Bar);
     let paper = if centred { paper.wide().height(Len::Units((high + 2.0 * PAD.1).min(room.h - 24.0))) } else { paper.fill() };
@@ -208,7 +208,7 @@ fn planks(part: f32, w: f32) -> Node {
     let step = (x / 7.0) as usize % 12;
     let man = whole(WALKER, MAN, MAN).part(step as f32 / 12.0, 0.0, 1.0 / 12.0, 1.0);
     let man = row(vec![space().width(Len::Units(x)), man]).gap(0.0).align(Align::End, Align::Start).width(Len::Units(w)).height(Len::Units(MAN));
-    column(vec![man, bar]).gap(-14.0).width(Len::Units(w)).height(Len::Units(MAN + 58.0))
+    stack(vec![man.anchor(0.0, 0.0), bar.anchor(0.0, 1.0)]).width(Len::Units(w)).height(Len::Units(MAN + 58.0))
 }
 
 pub fn arrange(page: &Page, room: &Room) -> Node {
@@ -267,7 +267,8 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     let foot = foot(page, w, button);
     // (whatever happens, the large button is to be seen)
     let kids = if need > room.h - 40.0 { vec![scroll("setup-all", column(kids).gap(GAP)).fill(), foot] } else { kids.into_iter().chain([foot]).collect() };
-    on_paper(room, column(kids).gap(GAP), need.min(room.h - 40.0), 1.0, ways_h == 0.0)
+    let all = column(kids).gap(GAP).align(Align::Stretch, Align::Between);
+    on_paper(room, all, need.min(room.h - 40.0), 1.0, ways_h == 0.0)
 }
 
 fn text_line(s: &str) -> Node {

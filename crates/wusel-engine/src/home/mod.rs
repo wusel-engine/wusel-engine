@@ -297,9 +297,17 @@ fn screen((w, h): (u32, u32)) -> Screen {
     match folders::scale() {
         _ if folders::phone() => s.touched(folders::density()),
         0.0 => s,
+        scale if crate::setup::wanted() => {
+            // (its window is as small on a large screen as on a small one, and its letters as the system wants them)
+            let s = s.at_desk(scale);
+            s.zoomed(size * (SETUP_UNIT * scale / s.unit()).max(1.0))
+        }
         scale => s.at_desk(scale),
     }
 }
+
+/// Points of the system for a unit of the setup, at least.
+const SETUP_UNIT: f32 = 0.62;
 
 /// What [`remembered`] calls the memory of the pages.
 const MENU: &str = "menu";
