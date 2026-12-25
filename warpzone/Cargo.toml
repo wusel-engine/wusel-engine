@@ -34,9 +34,9 @@ wusel-game = { path = "../crates/wusel-game" }
 wusel-match = { path = "../crates/wusel-match" }
 wusel-net = { path = "../crates/wusel-net" }
 # The Warpzone SDK, pinned to a release of the platform
-warpzone-core = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.88" }
-warpzone-protocol = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.88" }
-warpzone-kit = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.88" }
+warpzone-core = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.89" }
+warpzone-protocol = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.89" }
+warpzone-kit = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.89" }
 
 [dev-dependencies]
 toml = "0.9"

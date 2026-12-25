@@ -508,8 +508,8 @@ new paragraph there.
 
 **Nothing waits for macOS.** A release goes out without it if it is late or does not build;
 the job `macos-later` adds the package and its line in `SHA256SUMS`, and the updater takes the
-newest release that has one until then. warpzone.gg takes no files for a version that is
-published: a late one is missing there. `macos-check.yml` starts the newest release on a Mac
+newest release that has one until then. It adds the package to the version on warpzone.gg as well
+(`publish-warpzone.sh --add`). `macos-check.yml` starts the newest release on a Mac
 if GitHub has one after all.
 
 ## Tests
