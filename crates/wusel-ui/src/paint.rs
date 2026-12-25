@@ -1298,6 +1298,25 @@ impl<'a> Painter<'a> {
             at = at.inset(Sides { left: d + m.px(10.0), ..Sides::default() });
         }
         let shown = |s: &str| if *secret { "•".repeat(s.chars().count()) } else { s.to_string() };
+        if it.node.least_h >= crate::node::MANY_LINES && !*secret {
+            at = at.inset(Sides::of(0.0, m.px(10.0)));
+            let style = m.styles[Role::Body as usize];
+            let most = ((at.h / (style.size * style.line).max(1.0)) as usize).max(1);
+            if typed.is_none() && text.is_empty() {
+                let laid = self.fonts.lay(hint, false, &style, at.w, most.min(20) as u16);
+                // (where the first letter will be)
+                at.h = laid.h.min(at.h);
+                return self.show(hint, &laid, at, 0.0, l.note, Role::Body, None);
+            }
+            if typed.as_ref().is_some_and(|x| !x.board) {
+                let r = parts::board(it, m).shift(inner.x - it.inner().x, inner.y - it.inner().y);
+                let d = m.px(36.0);
+                self.sign(Sign::Keyboard, r.anchor(d, d, 0.5, 0.5), l.note);
+                at.w = (r.x - at.x).max(0.0);
+            }
+            let (text, caret) = typed.map_or((text.clone(), None), |x| (Rc::from(&*x.text), Some(x.caret)));
+            return self.many_lines(&text, caret, at, most, l.ink);
+        }
         let Some(x) = typed else {
             let empty = text.is_empty();
             let (s, c): (Rc<str>, Color) = if empty { (hint.clone(), l.note) } else { (shown(text).into(), l.ink) };
@@ -1334,6 +1353,35 @@ impl<'a> Painter<'a> {
             }
             n -= 1;
         }
+    }
+
+    /// Text in as many lines as it needs, of which `most` are seen: with a caret those around it,
+    /// else the first ones.
+    fn many_lines(&mut self, text: &str, caret: Option<usize>, at: Rect, most: usize, ink: Color) {
+        let m = self.m;
+        let s = m.styles[Role::Body as usize];
+        let s = crate::text::Style { min: s.size, ..s };
+        let lines = self.fonts.wrap(text, &s, at.w - m.px(6.0));
+        let step = s.size * s.line;
+        let here = caret.map(|c| lines.iter().rposition(|l| l.0 <= c).unwrap_or(0));
+        let from = here.map_or(0, |h| (h + 1).saturating_sub(most));
+        self.out.clip(at);
+        for (n, (first, line)) in lines.iter().enumerate().skip(from).take(most) {
+            let row = Rect { y: at.y + (n - from) as f32 * step, h: step, ..at };
+            // (the rest is there as soon as somebody writes on)
+            let cut = caret.is_none() && n + 1 == from + most && lines.len() > n + 1;
+            let line: Rc<str> = if cut { format!("{}…", line.trim_end()).into() } else { line.as_str().into() };
+            let laid = self.fonts.lay(&line, false, &s, f32::INFINITY, 1);
+            self.lay_down(&laid, Rect { w: laid.w, ..row }, 0.0, 0.5, ink, Role::Body);
+            if let Some(c) = caret.filter(|_| here == Some(n) && (self.calm || self.now.rem_euclid(1.0) < 0.6)) {
+                let head: String = line.chars().take(c - first).collect();
+                let x = self.fonts.width(&head, false, &s);
+                let h = (s.size * 1.15).round();
+                self.out.fill(Rect::new(at.x + x, row.y + (step - h) / 2.0, m.px(3.0).max(2.0), h).snapped(), 0.0, ink);
+            }
+        }
+        self.out.pop();
+        self.again |= caret.is_some() && !self.calm;
     }
 
     /// Text with a caret, moved so that the caret is seen.
