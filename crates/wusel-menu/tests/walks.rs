@@ -242,7 +242,8 @@ fn another_computer_player_and_its_tribes() {
     assert!(d.ui.is_open("seat"));
     // first the usual one at each of its levels; everybody else is one click away
     let usual = d.menu.world.setup.as_ref().unwrap().usual_computer(2).unwrap();
-    for level in 1..=3 {
+    // (whoever is chosen next begins at the level that was the last)
+    for level in [1, 3, 2] {
         d.click(&format!("ai:{}@{level}", usual.ai));
         assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().map(|c| (&*c.ai, c.level)), Some((&*usual.ai, level)));
     }
