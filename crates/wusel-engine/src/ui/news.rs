@@ -159,7 +159,7 @@ fn lasts(g: &Game, me: u8, spot: &Spot) -> bool {
     let what = match spot.what {
         What::Notice(what) => what,
         What::Site(then) => {
-            let site = |(id, uid)| g.entities.get(id).filter(|e| e.alive && e.uid == uid && e.owner == me).and_then(|_| g.entities.building(id)?.site.as_ref());
+            let site = |(id, uid): (u32, u32)| g.entities.get(id).filter(|e| e.alive && e.uid == uid && e.owner == me).and_then(|_| g.entities.building(id)?.site.as_ref());
             return spot.house.and_then(site).is_some_and(|s| far(s) == then);
         }
     };

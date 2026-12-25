@@ -6,6 +6,7 @@
 //! good leads there.
 
 use super::history::{Graph, SLOTS};
+use super::plate::Look;
 use super::{Extra, Local, Ui};
 use wusel_game::entity::{Kind, PileRole};
 use wusel_game::game::Game;
