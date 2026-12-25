@@ -15,7 +15,7 @@ use std::{borrow::Cow, collections::HashSet, rc::Rc};
 use wusel_input::{action::Action, draw::Image};
 use wusel_ui::{
     draw::{List, Pic, State},
-    geom::Rect,
+    geom::{Rect, Sides},
     node::*,
     packed::Picture,
     page::*,
@@ -490,7 +490,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let look = theme.look(Plate::Panel);
     let within = match theme.panels && !is_inside(page) {
         true => {
-            let (x, y) = margin(page, room);
+            let (x, y) = margin(page, room, theme);
             let w = (room.w - 2.0 * x).min(theme.page_width * room.fine) - 2.0 * look.pad_x;
             Room { w, h: room.h - 2.0 * (y + look.pad_y), ..*room }
         }
@@ -510,15 +510,24 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         _ => narrow(page, &mut parts, room, apart),
     };
     let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
-    let all = if theme.panels { all.plate(Plate::Panel) } else { all };
-    let (x, y) = margin(page, room);
+    let mut all = if theme.panels { all.plate(Plate::Panel) } else { all };
+    if fills(page, room, theme) {
+        // (what is behind the page is not to be seen, and its edge is that of the screen)
+        all.pad = Sides::of(look.pad_x.min(14.0) - look.pad_x, look.pad_y.min(12.0) - look.pad_y);
+    }
+    let (x, y) = margin(page, room, theme);
     column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(x, y)
 }
 
+/// On a small screen a page with a frame of its own takes all of it: every line counts there.
+fn fills(page: &Page, room: &Room, theme: &Theme) -> bool {
+    theme.panels && !is_inside(page) && room.h < 820.0
+}
+
 /// Around a page.
-fn margin(page: &Page, room: &Room) -> (f32, f32) {
+fn margin(page: &Page, room: &Room, theme: &Theme) -> (f32, f32) {
     match () {
-        _ if is_inside(page) => (0.0, 0.0),
+        _ if is_inside(page) || fills(page, room, theme) => (0.0, 0.0),
         _ if room.h < 640.0 => (10.0, 6.0),
         _ => (24.0, 16.0),
     }

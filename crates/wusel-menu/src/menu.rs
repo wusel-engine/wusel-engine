@@ -99,6 +99,8 @@ pub trait Insert {
 /// The quiet line at the end of a list that would be longer: there is more that is still being
 /// tried out.
 pub(crate) const EXPERIMENTS: &str = "experiments";
+/// The one at the end of a list of tribes: those of the other games, too.
+pub(crate) const FOREIGN: &str = "foreign";
 
 /// The id of a button that opens a slot as a sheet over the page, for skins
 /// that have no room for it. `*`: everything but `list`, `main`, `people`,
@@ -783,6 +785,11 @@ impl Menu {
         // (the line stands in lists of several pages, and in those that lie over them)
         if &*name == EXPERIMENTS && e.what == What::Press {
             return self.ask_experiments(ui, e.page);
+        }
+        if &*name == FOREIGN && e.what == What::Press {
+            // (the list stays open, and is longer now)
+            self.set_option(ui, "guests", 1);
+            return self.refresh(ui);
         }
         if let Some(n) = self.sheets.iter().position(|s| s.id == e.page) {
             return self.sheet_event(ui, n, e, &name);

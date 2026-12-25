@@ -44,7 +44,7 @@ fn coat(game: GameId) -> Coat {
         GameId::S1 => Coat {
             board: (Made::Wood(4), 0x43_24_12, 0x86_54_2e),
             button: (Made::Wood(0), 0x6c_42_22, 0xb0_78_44),
-            main: 0x3f_7d_25,
+            main: 0x33_67_1e,
             field: 0x3a_20_12,
             metal: [0xd9_a5_66, 0x8c_5a_2e, 0x2c_16_09],
             line: 0x75_48_24,
@@ -70,7 +70,7 @@ fn coat(game: GameId) -> Coat {
         GameId::S3 => Coat {
             board: (Made::Stone(2.0), 0x10_1c_3a, 0x2a_42_72),
             button: (Made::Stone(1.6), 0x24_40_7c, 0x48_6e_b0),
-            main: 0x9c_66_0a,
+            main: 0x85_57_08,
             field: 0x0b_14_30,
             metal: [0xf1_d2_7a, 0xb9_8d_32, 0x3b_2a_0c],
             line: 0x3c_58_98,

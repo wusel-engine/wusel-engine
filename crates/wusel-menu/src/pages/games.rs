@@ -4,7 +4,10 @@
 //! that game has it: its entries in its order, and what it never had behind
 //! one more button.
 
-use super::{named, rest::MANNERS};
+use super::{
+    named,
+    rest::{MANNERS, OWN_MENU},
+};
 use crate::{menu::Menu, out::Out, world::*};
 use wusel_catalog::campaigns::Kind;
 use wusel_input::action::Action;
@@ -109,10 +112,9 @@ impl Menu {
         self.world.only.into_iter().chain(self.world.home).chain(BESIDE).find(here)
     }
 
-    /// Whose interface: ours (0), until somebody answers, or that of the game (1). `None`: nobody is
-    /// asked.
+    /// Whose interface, one of `MANNERS`: ours, until somebody answers. `None`: nobody is asked.
     fn whose(&self) -> Option<usize> {
-        self.manner().map(|_| usize::from(self.at.manner == Some(0)))
+        self.manner().map(|_| self.at.manner.unwrap_or(MANNERS.len() - 1))
     }
 
     /// Beside the games at the first start: whose interface, and what the program may do by itself.
@@ -123,8 +125,9 @@ impl Menu {
                 help: self.t(&format!("{name}-desc")).into(),
                 ..Item::new(self.id(name), &self.t(&format!("{name}-short")))
             };
-            let both = [MANNERS[1].0, MANNERS[0].0].map(item).to_vec();
-            p = p.with("manner", Body::Items(Items { chosen: Some(at), ..Items::new("manners", both) }));
+            // (from ours to the oldest)
+            let all: Vec<Item> = MANNERS.iter().rev().map(|m| item(m.0)).collect();
+            p = p.with("manner", Body::Items(Items { chosen: Some(all.len() - 1 - at), ..Items::new("manners", all) }));
         }
         let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
         let rules: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
@@ -141,16 +144,20 @@ impl Menu {
         let whose = self.whose();
         self.world.home = Some(g);
         self.out(Out::Original(g));
-        let own = whose.map_or(self.world.only.is_some(), |w| w == 1);
+        let own = whose.map_or(self.world.only.is_some(), |w| w + 1 < MANNERS.len());
         self.world.only = own.then_some(g);
         if !own {
             // (all games are there: the lists begin with this one)
             (self.at.campaigns.game, self.at.maps.list.game) = (tag(g).into(), tag(g).into());
         }
         // (who is content with what there is keeps it)
-        let now = self.world.presets.get(self.world.preset).map(|p| usize::from(p.base > 0));
-        self.at.manner = whose.map(|w| 1 - w).filter(|m| Some(*m) != now);
+        let old = self.world.presets.get(self.world.preset).is_some_and(|p| p.base == 0);
+        self.at.manner = whose.filter(|w| (*w == 0) != old);
         self.use_manner();
+        if whose.is_some_and(|w| MANNERS[w].0 == OWN_MENU) {
+            // the menu of the game, with everything else as it is recommended
+            self.set_option(ui, "menu", 0);
+        }
         self.guests_changed();
         self.world.first = false;
         self.out(Out::Welcomed);

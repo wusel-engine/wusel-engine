@@ -213,6 +213,8 @@ fn a_tribe_of_another_game() {
     let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
     let more = Opt { key: "more_tribes".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), value: 1, lobby: false, ..rule };
     world.options.push(Opt { games: vec![GameId::S3], ..more });
+    // (somebody has asked for all of them before)
+    world.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
     world.preset = 2; // (Recommended)
     let mut d = desk(world);
     d.show("maps");
@@ -1433,6 +1435,18 @@ fn egyptians_with_the_economy_of_the_trojans() {
     let place = |d: &Desk, n: u8| d.menu.world.setup.as_ref().unwrap().place(n).unwrap().clone();
     let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
     let (s3, s4) = (|number| Tribe { game: GameId::S3, number }, |number| Tribe { game: GameId::S4, number });
+    // at first only the tribes of the map's game are there, and one line for all others
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    assert!(!d.reads("Egyptians (Trojans)") && d.reads("Tribes of the other games …"));
+    d.ui.focus(0, "foreign", 0);
+    d.wait(0.6);
+    d.click("foreign");
+    d.wait(0.4);
+    assert!(d.at("foreign").is_none() && d.ui.is_open("choose"));
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 1 } if key == "guests")), 1);
+    d.key(Key::Escape);
+    d.wait(0.4);
     // they stand below the tribes of the map's game, each with the economy it usually has
     let s = d.menu.world.setup.clone().unwrap();
     let first = 1 + s.all_tribes(own).len();
@@ -1608,6 +1622,8 @@ fn the_first_start_asks_whose_interface() {
         d.menu.world.options = sample::full().options;
         d.menu.world.options.extend(sample::untidy(GameId::S3).options.into_iter().filter(|o| o.key == "menus_tidy"));
         d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
+        let menu = d.menu.world.options.iter().find(|o| o.key == "touch_buttons").cloned().unwrap();
+        d.menu.world.options.push(Opt { key: "menu".into(), presets: Some([0, 1, 1]), ..menu });
         d.menu.world.welcome = vec!["touch_buttons".into()];
         d.menu.refresh(&mut d.ui);
         d.click("go-on");
@@ -1624,25 +1640,27 @@ fn the_first_start_asks_whose_interface() {
     assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
     // (with a controller one press is enough: the first that is here)
     assert!(games.items[3].first && games.chosen.is_none());
-    for (n, manner, preset) in [(0, "manner-old", "own-"), (2, "manner-new", "recommended")] {
+    for (n, manner, preset, own) in [(0, "manner-old", "own-", true), (2, "manner-game", "own-", true), (2, "manner-new", "recommended", false)] {
         let mut d = started();
         assert_eq!(chosen(&d), Some(id("manner-new")));
         d.click("manner-old");
         d.click(manner);
         assert_eq!((d.menu.page(), chosen(&d)), ("games", Some(id(manner))));
         d.click("look:s3");
-        assert_eq!((d.menu.page(), d.menu.world.only), ("start", (n == 0).then_some(GameId::S3)));
+        assert_eq!((d.menu.page(), d.menu.world.only), ("start", own.then_some(GameId::S3)), "{manner}");
         let w = &d.menu.world;
         let p = &w.presets[w.preset];
-        assert!(p.id.starts_with(preset), "{}", p.id);
-        assert_eq!((p.base, w.campaign_preset), (n, n));
+        assert!(p.id.starts_with(preset), "{manner}: {}", p.id);
+        assert_eq!((p.base, w.campaign_preset), (n, n), "{manner}");
         let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
-        assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)));
+        assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)), "{manner}");
+        // (the menu of the game is all that differs from what is recommended)
+        assert_eq!(value("menu"), i32::from(manner == "manner-new" || n == 0), "{manner}");
         // (few entries are easier for a beginner, in whosever menu)
         assert_eq!(value("menus_tidy"), 1);
         // (whoever is content with what there is keeps it)
-        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), usize::from(n == 0));
-        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
+        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), usize::from(own), "{manner}");
+        assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))) > 0, own, "{manner}");
     }
     // … also where there is no such option yet, as there is no menu of one game before that
     let mut d = started();

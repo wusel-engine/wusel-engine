@@ -102,7 +102,7 @@ fn nothing_is_cut_on_the_first_day() {
     everywhere(&["first"], &LANGUAGES, |d, kind| {
         let mut out = whole(d);
         // (whatever somebody answers, it is explained)
-        for name in if ["welcome", "games"].contains(&kind) { &["manner-old", "manner-new"][..] } else { &[] } {
+        for name in if ["welcome", "games"].contains(&kind) { &["manner-old", "manner-new", "manner-game"][..] } else { &[] } {
             d.say(name, What::Press);
             out.extend(whole(d));
         }
@@ -126,7 +126,9 @@ fn nothing_is_forgotten() {
             return Vec::new();
         }
         let all = d.menu.shown();
-        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
+        // (our own menus arrange most pages as all our looks do)
+        let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
+        let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
     });
 }

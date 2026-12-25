@@ -27,8 +27,11 @@ fn round_step(high: u32, parts: u32) -> u32 {
     [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
 }
 
-/// Whose interface somebody wants, and the built-in preset for it.
-pub(super) const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
+/// Whose interface somebody wants, and the built-in preset for it: as it was in the old game, the
+/// game's own menu with all that is better now, or one for all games.
+pub(super) const MANNERS: [(&str, &str); 3] = [("manner-old", "vanilla"), (OWN_MENU, "recommended"), ("manner-new", "recommended")];
+/// The one of these that needs a game whose menu one can have.
+pub(super) const OWN_MENU: &str = "manner-game";
 
 /// What stays for those who want the old games back: it belongs to the machine. (Without the
 /// buttons nobody can play on a phone.) The menu itself stays, too, where no game has its own.
@@ -204,8 +207,10 @@ impl Menu {
         let manner = self.manner();
         if let Some(at) = manner {
             let help = |m: &str| self.t(&format!("{m}-desc"));
-            let item = |(n, m): (usize, &(&str, &str))| Item { help: help(m.0).into(), note: self.t(&format!("{}-note", m.0)).into(), first: n == at, ..Item::new(self.id(m.0), &self.t(m.0)) };
-            let items = Items { chosen: Some(at), ..Items::new("manners", MANNERS.iter().enumerate().map(item).collect()) };
+            let item = |m: &&str| Item { help: help(*m).into(), note: self.t(&format!("{m}-note")).into(), first: *m == MANNERS[at].0, ..Item::new(self.id(*m), &self.t(*m)) };
+            // (here is no game yet whose menu one could have)
+            let both = [MANNERS[0].0, MANNERS[2].0];
+            let items = Items { chosen: both.iter().position(|m| *m == MANNERS[at].0), ..Items::new("manners", both.iter().map(item).collect()) };
             p = p.with("main", Body::Items(items));
             // the question is the heading beside its answers
             title = self.t("manner");
@@ -222,7 +227,7 @@ impl Menu {
     pub(super) fn manner(&self) -> Option<usize> {
         let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
         let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
-        all.then(|| self.at.manner.unwrap_or((now.base > 0).into()).min(1))
+        all.then(|| self.at.manner.unwrap_or(if now.base > 0 { 2 } else { 0 }))
     }
 
     /// The first start is over: play like that, campaigns too.

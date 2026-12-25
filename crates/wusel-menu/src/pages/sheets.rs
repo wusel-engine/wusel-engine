@@ -4,7 +4,7 @@
 
 use super::named;
 use crate::{
-    menu::{EXPERIMENTS, Menu, Question, Then},
+    menu::{EXPERIMENTS, FOREIGN, Menu, Question, Then},
     out::{Out, SetupStep},
     words::plain,
     world::*,
@@ -37,20 +37,38 @@ struct Played {
 impl Menu {
     /// Tribes for a place: chance, those that play there, and those of another game that only lend
     /// their pictures. Of the one that is chosen now there is a line for every economy it can have.
+    /// Whoever has not asked for the peoples of the other games is offered those of the map's.
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
         // (in the menu of one game its own people play)
-        let alone = self.world.alone().is_some();
-        let own = |t: &Tribe| !alone || (self.shows(t.game) && !t.is_adopted()) || Some(*t) == p.tribe;
+        let only = self.world.alone();
+        let alone = only.is_some() || !self.with_foreign();
+        let own = |t: &Tribe| match only {
+            _ if !alone || Some(*t) == p.tribe => true,
+            Some(_) => self.shows(t.game) && !t.is_adopted(),
+            None => t.game == s.rules(),
+        };
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n).into_iter().filter(|_| !alone) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone || only.is_none() && p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
         }
         all
+    }
+
+    /// Somebody has asked for the peoples of all games.
+    fn with_foreign(&self) -> bool {
+        self.switched("guests").unwrap_or(true)
+    }
+
+    /// The last line of a list of tribes, where there would be more with those of the other games.
+    fn foreign_line(&self, s: &Setup, n: u8) -> Option<Item> {
+        let more = || s.all_tribes(n).iter().any(|t| t.game != s.rules()) || !s.guises(n).is_empty();
+        let hidden = self.world.alone().is_none() && !self.with_foreign() && s.place(n).is_some_and(|p| !p.fixed) && more();
+        hidden.then(|| Item { rank: Rank::Small, sign: Some(Sign::Layers), ..Item::new(self.id(FOREIGN), &self.t("foreign-hidden")) })
     }
 
     /// There is something to choose in the list of tribes.
@@ -99,7 +117,7 @@ impl Menu {
                 }
             }
         };
-        let items = all.iter().enumerate().map(make).collect();
+        let items = all.iter().enumerate().map(make).chain(self.foreign_line(s, n)).collect();
         Items { chosen: all.iter().position(|p| Some(*p) == now), ..Items::new(name, items) }
     }
 
