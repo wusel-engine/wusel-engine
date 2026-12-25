@@ -29,10 +29,10 @@ const GOLD: Metal = Metal { light: [255, 247, 170], middle: [231, 170, 40], dark
 enum Face {
     /// A picture of the panel.
     Whole(u16),
-    /// So much of it from the left.
-    Left(u16, f32),
-    /// One that only the Romans have.
-    Roman(u16),
+    /// This part of one.
+    Part(u16, [f32; 4]),
+    /// A part of one that only the Romans have.
+    Roman(u16, [f32; 4]),
     Own,
 }
 
@@ -40,13 +40,13 @@ fn face(symbol: Symbol) -> Face {
     match symbol {
         // (it has a 60 for the seconds)
         Symbol::Minute => Face::Whole(296),
-        Symbol::Zoom => Face::Roman(975),
+        Symbol::Zoom => Face::Roman(975, [2.0, 3.0, 26.0, 23.0]),
         // (beside the building that people are sent away from)
-        Symbol::Hand => Face::Left(105, 16.0),
+        Symbol::Hand => Face::Part(105, [0.0, 0.0, 16.0, 24.0]),
         Symbol::Box => Face::Whole(183),
-        Symbol::Signals => Face::Whole(203),
+        Symbol::Signals => Face::Part(203, [4.0, 0.0, 50.0, 30.0]),
         Symbol::Look => Face::Own,
-        Symbol::Attack => Face::Whole(205),
+        Symbol::Attack => Face::Part(205, [6.0, 0.0, 45.0, 30.0]),
         Symbol::Help => Face::Whole(338),
     }
 }
@@ -56,11 +56,10 @@ fn note(symbol: Symbol) -> &'static str {
     if symbol == Symbol::Minute { "" } else { symbol.note() }
 }
 
-/// A picture of the size `w` x `h` as large as there is room, in halves; the smallest it can be is
-/// what just fits.
+/// How much larger a picture of the size `w` x `h` can be: in quarters, and at least so that it fits.
 fn enlarged(w: f32, h: f32, room: [f32; 2]) -> f32 {
     let most = (room[0] / w.max(1.0)).min(room[1] / h.max(1.0));
-    if most >= 1.0 { ((most * 2.0).floor() / 2.0).min(3.0) } else { most }
+    if most >= 1.0 { ((most * 4.0).floor() / 4.0).min(3.0) } else { most }
 }
 
 impl Ui {
@@ -113,15 +112,16 @@ impl Ui {
             made.push((b.symbol, side, s));
             s
         };
-        let (set, image, wide) = match face(b.symbol) {
+        let (set, image, cut) = match face(b.symbol) {
             Face::Whole(image) => (self.set, Some(image), None),
-            Face::Left(image, wide) => (self.set, Some(image), Some(wide)),
-            Face::Roman(image) => (ROMANS, Some(image), None),
+            Face::Part(image, cut) => (self.set, Some(image), Some(cut)),
+            Face::Roman(image, cut) => (ROMANS, Some(image), Some(cut)),
             Face::Own => (self.set, None, None),
         };
         let image = image.zip(sets.get(set)).and_then(|(n, gfx)| self.image(device, queue, cache, gfx, n, 0));
         let s = image.unwrap_or_else(|| own(cache, &mut self.finger_pictures));
-        let part = [s.offset[0], s.offset[1], wide.filter(|_| image.is_some()).unwrap_or(s.size[0]).min(s.size[0]), s.size[1]];
+        let part = cut.filter(|_| image.is_some()).unwrap_or([0.0, 0.0, s.size[0], s.size[1]]);
+        let part = [part[0] + s.offset[0], part[1] + s.offset[1], part[2], part[3]];
         let k = if image.is_some() { enlarged(part[2], part[3], room) } else { 1.0 };
         let (wide, high) = (part[2] * k, part[3] * k);
         batch.push_part(&s, part, [(middle[0] - wide / 2.0).round(), (middle[1] - high / 2.0).round(), wide, high], tint);
@@ -210,13 +210,15 @@ mod tests {
                 assert!(!is_gold([x + dx * RIM, y + dy * RIM]), "tribe {tribe}: {x},{y}");
             }
             for symbol in Symbol::ALL {
-                let (set, image) = match face(symbol) {
-                    Face::Whole(n) | Face::Left(n, _) => (ui.set, n),
-                    Face::Roman(n) => (ROMANS, n),
+                let (set, image, cut) = match face(symbol) {
+                    Face::Whole(n) => (ui.set, n, [0.0; 4]),
+                    Face::Part(n, cut) => (ui.set, n, cut),
+                    Face::Roman(n, cut) => (ROMANS, n, cut),
                     Face::Own => continue,
                 };
                 let image = sets.get(set).unwrap().image(image.into()).unwrap();
                 assert!((20..=60).contains(&image.width) && (18..=64).contains(&image.height), "tribe {tribe}: {symbol:?} {}x{}", image.width, image.height);
+                assert!(cut[0] + cut[2] <= image.width as f32 && cut[1] + cut[3] <= image.height as f32, "tribe {tribe}: {symbol:?}");
             }
         }
     }

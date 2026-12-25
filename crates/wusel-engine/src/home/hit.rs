@@ -84,24 +84,29 @@ fn click(sc: &mut Scene, at: (f32, f32), size: (u32, u32)) {
     }
 }
 
-pub fn finger_at_table(t: &mut Play, (x, y): (f32, f32)) {
-    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+/// `stays`: the finger is not lifted again.
+pub fn finger_at_table(t: &mut Play, (x, y): (f32, f32), stays: bool) {
+    for phase in [TouchPhase::Started, TouchPhase::Ended].into_iter().take(if stays { 1 } else { 2 }) {
         let location = winit::dpi::PhysicalPosition::new(x.into(), y.into());
         t.window_event(&WindowEvent::Touch(Touch { device_id: DeviceId::dummy(), phase, location, force: None, id: 1 }));
     }
 }
 
-pub fn finger_at_scene(sc: &mut Scene, at: (f32, f32), size: (u32, u32)) {
+pub fn finger_at_scene(sc: &mut Scene, at: (f32, f32), size: (u32, u32), stays: bool) {
     sc.touch_ui = true;
     sc.lay_fingers();
-    let pressed = [TouchPhase::Started, TouchPhase::Ended].map(|phase| {
+    let mut on_button = |phase| {
         let location = winit::dpi::PhysicalPosition::new(at.0.into(), at.1.into());
         sc.press_button(&Touch { device_id: DeviceId::dummy(), phase, location, force: None, id: 1 })
-    });
-    if pressed[1] == Some(Some(crate::fingers::Key::Minute)) {
+    };
+    let begun = on_button(TouchPhase::Started);
+    if stays {
+        return;
+    }
+    if on_button(TouchPhase::Ended) == Some(Some(crate::fingers::Key::Minute)) {
         sc.skip_minute();
     }
-    if pressed[0].is_none() {
+    if begun.is_none() {
         sc.ui.mouse_move(at.0, at.1);
         click(sc, at, size);
     }

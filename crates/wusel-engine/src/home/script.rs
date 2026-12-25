@@ -31,7 +31,7 @@
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
-//! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
+//! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
 //! | `with <n>` | ... and wait until so many others watch, too |
@@ -304,7 +304,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("tick {}, players {}, computers {computers}, player {}", m.tick(), m.players(), on.session().player());
                 played = Some(on);
             }
-            "hit" | "tap" | "signal" => {
+            "hit" | "tap" | "hold" | "signal" => {
                 let parts: Vec<&str> = rest.split(' ').collect();
                 let on = played.as_mut().context("no match was played")?;
                 let part = |n: usize| parts.get(n).and_then(|p| p.parse::<f32>().ok()).context("what and where?");
@@ -313,14 +313,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 match on {
                     On::Table(t) => match what {
                         "hit" => hit::at_table(t, first, at(1, size)?)?,
-                        "tap" => hit::finger_at_table(t, at(0, size)?),
+                        "tap" | "hold" => hit::finger_at_table(t, at(0, size)?, what == "hold"),
                         _ => hit::signal_at_table(t, first.parse()?, parts.get(1).copied().unwrap_or_default(), by()?)?,
                     },
                     On::Scene(s) => {
                         let size = monkey::view_of(s, size);
                         match what {
                             "hit" => hit::at_scene(&mut s.scene, first, at(1, size)?, size)?,
-                            "tap" => hit::finger_at_scene(&mut s.scene, at(0, size)?, size),
+                            "tap" | "hold" => hit::finger_at_scene(&mut s.scene, at(0, size)?, size, what == "hold"),
                             _ => hit::signal_at_scene(&mut s.scene, first.parse()?, parts.get(1).copied().unwrap_or_default(), by()?, size)?,
                         }
                     }
