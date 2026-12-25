@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use crate::ui::news::{About, Spot};
 use wusel_game::entity::{Id, Kind, Site};
 use wusel_game::game::{Game, TICKS_PER_SECOND};
+use wusel_game::grid::Pos;
 use wusel_game::ids::good;
 
 /// They are looked at so often, and so long nothing may happen.
