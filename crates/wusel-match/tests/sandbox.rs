@@ -41,10 +41,10 @@ fn kinds(m: &Match, game: GameId) -> Kinds {
         GameId::Wl => {
             let g = m.wl().unwrap();
             let tribe = g.tribe(1).name.clone();
-            let house = |name: &str| g.data.building(&format!("{tribe}_{name}")).map(|b| b.0);
+            let house = |names: &[&str]| names.iter().find_map(|name| g.data.building(&format!("{tribe}_{name}"))).unwrap().0;
             Kinds {
-                house: house("woodcutters_house").or(house("lumberjacks_house")).unwrap(),
-                tower: house("sentry").or(house("guardhouse")).or(house("tower_small")).unwrap(),
+                house: house(&["woodcutters_house", "woodcutters_hut", "lumberjacks_house", "lumberjacks_hut"]),
+                tower: house(&["sentry", "guardhouse", "patrol_post", "sentinel"]),
                 soldier: g.tribe(1).soldier.0,
                 good: g.data.ware("log").unwrap().0,
             }

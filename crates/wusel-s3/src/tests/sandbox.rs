@@ -8,7 +8,7 @@ use super::*;
 fn houses_people_and_goods() {
     let mut s = village();
     s.with(|w| {
-        let near = at(56, 58);
+        let near = crate::geo::rings(at(56, 60), 0, 8).find(|&p| w.house_can_be_put(0, BuildingKind::Sawmill, p)).expect("room for a sawmill");
         assert!(!w.put_house(1, BuildingKind::Sawmill, near, false), "on somebody else's land");
         assert!(w.put_house(0, BuildingKind::Sawmill, near, false));
         let id = w.building_at(near).expect("a sawmill");

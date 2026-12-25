@@ -211,9 +211,9 @@ fn the_production_chains() {
 fn a_way_to_the_simulation() {
     let Some(mut desk) = desk_of(&[Some(0)], &OWN, options(), &[]) else { return };
     let button = |act: &Act| matches!(act, Act::All(all) if all.contains(&Act::Game(Action::TryThings)));
+    desk.table.place_mut(0).show(Page::System);
     for tries in [false, true] {
         desk.table.mode(Mode { tries, ..Mode::default() });
-        desk.table.place_mut(0).show(Page::System);
         desk.wait(0.5);
         assert_eq!(desk.find_control(0, button).is_some(), tries);
     }
