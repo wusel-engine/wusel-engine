@@ -215,7 +215,6 @@ flow-stat-all = Numbers
 
 ## In-game panels (ui/)
 
-ui-back = Back
 ui-autosave-off = Autosave: off
 ui-autosave-every = Autosave: every { $count } min
 ui-health = Health: { $percent } %
@@ -227,7 +226,6 @@ ui-ammo = Ammunition: { $count ->
 ui-ammo-pickup-on = { $caption }: on
 ui-ammo-pickup-off = { $caption }: off
 ui-request-ammo = Request ammunition
-ui-foundation-cart = Foundation cart
 ui-manakopter = Manakopter
 ui-kopter-flying = flying
 ui-kopter-landed = landed
@@ -423,6 +421,9 @@ opt-destination-list-more = Without it you choose the destination on the map, as
 opt-save-name = Ready-made name for savegames
 opt-save-name-desc = The save page already shows a name with date and time, so one click on the disk is enough.
 opt-save-name-more = Without it the field is empty until you type something, as in the original.
+opt-vehicle-details = Details of ships and machines
+opt-vehicle-details-desc = The page of selected machines and ships also shows how many they are, their health and their ammunition.
+opt-vehicle-details-more = A click on the ammunition has more brought, the tick says whether they fetch it themselves. Without this option the page is as in the original.
 opt-keys = Keys and buttons
 opt-keys-desc = What several games can do has the same key, mouse button and controller button in all of them. Otherwise each game has those of its original; what you have changed yourself stays either way.
 opt-keys-same = The same in every game

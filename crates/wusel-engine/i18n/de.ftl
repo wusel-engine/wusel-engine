@@ -215,7 +215,6 @@ flow-stat-all = Zahlen
 
 ## Spieloberfläche (ui/)
 
-ui-back = Zurück
 ui-autosave-off = Autospeichern: aus
 ui-autosave-every = Autospeichern: alle { $count } Min.
 ui-health = Gesundheit: { $percent } %
@@ -227,7 +226,6 @@ ui-ammo = Munition: { $count ->
 ui-ammo-pickup-on = { $caption }: an
 ui-ammo-pickup-off = { $caption }: aus
 ui-request-ammo = Munition anfordern
-ui-foundation-cart = Fundamentkarren
 ui-manakopter = Manakopter
 ui-kopter-flying = fliegt
 ui-kopter-landed = gelandet
@@ -423,6 +421,9 @@ opt-destination-list-more = Ohne sie wählst du das Ziel wie im Original auf der
 opt-save-name = Fertiger Name für Spielstände
 opt-save-name-desc = Auf der Speicherseite steht schon ein Name mit Datum und Uhrzeit; ein Klick auf die Diskette genügt.
 opt-save-name-more = Ohne diese Option ist das Feld wie im Original leer, bis du etwas eintippst.
+opt-vehicle-details = Einzelheiten zu Schiffen und Maschinen
+opt-vehicle-details-desc = Die Seite gewählter Maschinen und Schiffe zeigt auch, wie viele es sind, ihre Gesundheit und ihre Munition.
+opt-vehicle-details-more = Ein Klick auf die Munition lässt neue bringen, das Häkchen sagt, ob sie sich selbst welche holen. Ohne diese Option ist die Seite wie im Original.
 opt-keys = Tasten und Knöpfe
 opt-keys-desc = Was mehrere Spiele können, hat in allen dieselbe Taste, Maustaste und Controllertaste. Sonst hat jedes Spiel die seines Originals; was du selbst geändert hast, bleibt in beiden Fällen.
 opt-keys-same = In allen Spielen gleich

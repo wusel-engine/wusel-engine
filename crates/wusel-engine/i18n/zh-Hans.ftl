@@ -215,7 +215,6 @@ flow-stat-all = 数据
 
 ## 游戏内面板（ui/）
 
-ui-back = 返回
 ui-autosave-off = 自动保存：关
 ui-autosave-every = 自动保存：每 { $count } 分钟
 ui-health = 生命：{ $percent } %
@@ -227,7 +226,6 @@ ui-ammo = 弹药：{ $count ->
 ui-ammo-pickup-on = { $caption }：开
 ui-ammo-pickup-off = { $caption }：关
 ui-request-ammo = 请求弹药
-ui-foundation-cart = 地基车
 ui-manakopter = 魔力飞行器
 ui-kopter-flying = 飞行中
 ui-kopter-landed = 已降落
@@ -423,6 +421,9 @@ opt-destination-list-more = 关闭时像原版一样在地图上选择目的地�
 opt-save-name = 现成的存档名
 opt-save-name-desc = 存档页会预先填好带日期和时间的名称，点一下磁盘图标即可保存。
 opt-save-name-more = 关闭时像原版一样留空，直到你输入名称。
+opt-vehicle-details = 船只与战争机器的详情
+opt-vehicle-details-desc = 选中机器和船只时，页面还会显示数量、生命和弹药。
+opt-vehicle-details-more = 点击弹药会让人送来更多；勾选表示它们会自己去取。关闭时页面与原版相同。
 opt-keys = 按键和按钮
 opt-keys-desc = 多款游戏都有的功能，在所有游戏中使用相同的按键、鼠标键和手柄键。否则每款游戏使用其原版的按键；你自己改过的始终保留。
 opt-keys-same = 所有游戏相同
