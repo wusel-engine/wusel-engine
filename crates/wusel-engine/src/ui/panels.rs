@@ -175,6 +175,11 @@ impl Snap {
     }
 }
 
+/// A big temple, and the player may say where its new priests go.
+fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
+    g.tweaks.priests_place && g.building_info(tribe, btype).is_some_and(|i| i.house_kind == house::BIGTEMPLE)
+}
+
 /// The way to the chains in a building's panel, near the arrow to the next one: above it where
 /// the switch to stop the work is missing, else below it, left of what the original has there.
 pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
@@ -769,8 +774,7 @@ impl Ui {
                 17 | 21..=24 => true,
                 19 if btype == wusel_game::ids::building::WEAPONSMITH => true,
                 16 => false,
-                _ if btype == wusel_game::ids::building::BIGTEMPLE => g.tweaks.priests_place,
-                _ => g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
+                _ => sends_priests(g, tribe, btype) || g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
             }
     }
 
@@ -976,7 +980,7 @@ impl Ui {
         if site.is_some() && self.has_settings(g, tribe, btype) {
             self.way_to_all(c, 240.0, tr!("ui-set-up"), Local::SetUp(Some(id)));
         }
-        if site.is_none() && btype == wusel_game::ids::building::BIGTEMPLE && g.tweaks.priests_place {
+        if site.is_none() && sends_priests(g, tribe, btype) {
             let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
             let on = self.work_area == Some(id);
             self.extras.push(Extra { on, ..Extra::local([x, y, 160.0, 26.0], tr!("ui-priests-place"), Local::WorkArea(id)) });

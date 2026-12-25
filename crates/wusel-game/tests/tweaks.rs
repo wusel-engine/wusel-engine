@@ -532,3 +532,76 @@ fn tools_are_made_in_the_order_the_player_wants() {
     assert_eq!(text(&line), "hhssaa");
     assert!(!text(&original).starts_with("hh"), "one of each in turns");
 }
+
+/// Three pioneers on a way across nobody's land, whose second half has been ordered while they
+/// worked on the first: which cells of the two lines are player 1's in the end.
+#[test]
+fn pioneers_take_a_way() {
+    let Some(mut g) = game("Map/Multiplayer/Arena.map", Tweaks { pioneer_ways: true, ..Tweaks::default() }) else { return };
+    let start = g.players[0].start;
+    let sector = |g: &Game, p: Pos| g.tiling.as_ref().unwrap().sector(&g.world, p);
+    let home = sector(&g, g.free_cell_near(start).unwrap());
+    let line = |a: Pos, b: Pos| {
+        let n = a.dist(b);
+        (0..=n).map(|k| Pos::new(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n)).collect::<Vec<_>>()
+    };
+    // open land from the border on, straight on and then round a corner
+    let open = |g: &Game, p: Pos| {
+        let near = Spiral::get().up_to(1).iter().map(|e| p.offset(e.dx as i32, e.dy as i32));
+        near.into_iter().all(|c| g.world.inside(c) && g.world.free(c) && sector(g, c) == home && [0, 1].contains(&g.world.owner_at(c)))
+    };
+    let cells = Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let way = cells.into_iter().filter(|&a| open(&g, a) && g.world.owner_at(a) == 1).find_map(|a| {
+        let dirs = [(14, 0), (0, 14), (-14, 0), (0, -14)];
+        dirs.iter().enumerate().find_map(|(i, d)| {
+            let (b, turn) = (a.offset(d.0, d.1), dirs[(i + 1) % 4]);
+            let c = b.offset(turn.0 / 2, turn.1 / 2);
+            let free = |p: &Pos| open(&g, *p);
+            let new = g.world.inside(c) && g.world.owner_at(b) == 0 && g.world.owner_at(c) == 0;
+            (new && line(a, b).iter().all(free) && line(b, c).iter().all(free)).then_some([a, b, c])
+        })
+    });
+    let [a, b, c] = way.expect("open land at the border");
+    let ids: Vec<Id> = (0..3).map(|_| g.free_cell_near(a).and_then(|p| g.spawn_settler(1, 47, p)).unwrap()).collect();
+    let owned = |g: &Game| line(a, b).into_iter().chain(line(b, c)).filter(|&p| g.world.owner_at(p) == 1).count();
+    let aside = |g: &Game| {
+        let near = Spiral::get().up_to(7).iter().map(|e| b.offset(e.dx as i32, e.dy as i32));
+        near.filter(|p| line(a, b).iter().chain(&line(b, c)).all(|q| q.dist(*p) > 4) && g.world.owner_at(*p) == 1).count()
+    };
+    let (before, aside_before) = (owned(&g), aside(&g));
+    g.step(&[(1, Command::PioneerWay { player: 1, ids: ids.clone(), to: b })]);
+    for _ in 0..100 {
+        g.step(&[]);
+    }
+    g.step(&[(1, Command::PioneerWay { player: 1, ids: ids.clone(), to: c })]);
+    let done = (0..20_000).find(|_| {
+        g.step(&[]);
+        ids.iter().all(|&id| g.specialists.units.get(&id).is_none())
+    });
+    let all = line(a, b).len() + line(b, c).len();
+    eprintln!("{before} → {} of {all} cells, done after {done:?}", owned(&g));
+    assert!(done.is_some(), "they come to an end");
+    assert_eq!(owned(&g), all);
+    assert_eq!(aside(&g), aside_before, "nothing but the way");
+}
+
+/// New priests go to the place the player has set for them.
+#[test]
+fn priests_go_to_their_place() {
+    let gone = |priests_place| {
+        let mut g = game("Map/Multiplayer/Arena.map", Tweaks { priests_place, ..Tweaks::default() })?;
+        let temple = place(&mut g, "BIGTEMPLE");
+        let at = g.entities.get(temple).unwrap().pos;
+        let to = Spiral::get().up_to(25).iter().rev().map(|e| at.offset(e.dx as i32, e.dy as i32)).find_map(|p| g.work_center(temple, p)).unwrap();
+        g.step(&[(1, Command::SetWorkArea { id: temple, at: to })]);
+        let priests = |g: &Game| -> Vec<Pos> { g.entities.iter().filter(|e| e.alive && g.entities.settler(e.id).is_some_and(|s| s.stype == 45)).map(|e| e.pos).collect() };
+        for _ in 0..1500 {
+            g.step(&[]);
+        }
+        let all = priests(&g);
+        assert!(!all.is_empty(), "somebody came out");
+        Some(all.iter().filter(|p| p.dist(to) <= 6).count() * 2 >= all.len())
+    };
+    let Some(original) = gone(false) else { return };
+    assert_eq!((original, gone(true)), (false, Some(true)));
+}
