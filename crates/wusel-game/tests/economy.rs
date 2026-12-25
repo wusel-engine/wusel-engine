@@ -1505,14 +1505,14 @@ fn nobody_goes_on_to_a_house_that_is_gone() {
 fn no_tool_for_a_house_that_is_gone() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else { return };
     give(&mut g, 1, gd("SAW"), 1);
-    let saws = |g: &Game| -> (u32, u32) {
+    // (others may be on the way to a saw of their own: only those nobody goes for count)
+    let free_saws = |g: &Game| -> i32 {
         let of = |e: &wusel_game::entity::Entity| match &e.kind {
-            Kind::Pile(p) if e.alive && p.good == gd("SAW") => Some((u32::from(p.amount), u32::from(p.leaving))),
+            Kind::Pile(p) if e.alive && p.good == gd("SAW") => Some(i32::from(p.amount) - i32::from(p.leaving)),
             _ => None,
         };
-        g.entities.iter().filter_map(of).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+        g.entities.iter().filter_map(of).sum()
     };
-    let before = saws(&g);
     let mill = place(&mut g, 1, "SAWMILL");
     let goes = |g: &Game| {
         let w = g.entities.building(mill).unwrap().worker;
@@ -1524,9 +1524,11 @@ fn no_tool_for_a_house_that_is_gone() {
     });
     let who = who.expect("somebody goes for the saw");
     let at = g.entities.get(who).unwrap().pos;
+    let before = free_saws(&g);
     cmd(&mut g, Command::Demolish { id: mill });
+    assert_eq!(free_saws(&g), before + 1);
     (0..200).for_each(|_| g.step(&[]));
-    assert_eq!(saws(&g), before);
+    assert_eq!(free_saws(&g), before + 1);
     let s = g.entities.settler(who).unwrap();
     assert!(s.is_idle() && s.stype == wusel_game::ids::settler::CARRIER, "{:?}", s.activity);
     assert!(g.entities.get(who).unwrap().pos.dist(at) <= 5);

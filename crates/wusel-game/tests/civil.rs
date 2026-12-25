@@ -766,6 +766,26 @@ fn every_people_plants_its_own_trees() {
     }
 }
 
+/// Foresters leave room between their trees: two free cells at least, mostly more.
+#[test]
+fn planted_trees_stand_apart() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let trees = |g: &Game| -> Vec<Pos> {
+        let all = 0..g.world.deco.len();
+        all.filter(|&i| wusel_game::nature::is_tree(g.world.deco[i])).map(|i| g.world.pos(i)).collect()
+    };
+    let old = trees(&g);
+    let hut = place(&mut g, 1, "FORESTERHUT");
+    run(&mut g, 6000);
+    let (at, now) = (g.entities.get(hut).unwrap().pos, trees(&g));
+    let new: Vec<Pos> = now.iter().copied().filter(|p| !old.contains(p) && p.dist(at) < 25).collect();
+    let apart = |p: &Pos| now.iter().filter(|q| *q != p).map(|q| q.dist(*p)).min().unwrap_or(99);
+    let mut gaps: Vec<i32> = new.iter().map(apart).collect();
+    gaps.sort_unstable();
+    assert!(gaps.len() >= 10, "{gaps:?}");
+    assert!(gaps[0] >= 3 && gaps[gaps.len() - 1] >= 4, "{gaps:?}");
+}
+
 /// A tree keeps the ground around it from being built on, a heap of stones blocks it: until it
 /// is gone. Then everything is free again.
 #[test]
