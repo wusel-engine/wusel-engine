@@ -416,7 +416,9 @@ pub struct Ui {
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
     /// What is behind a "?", and the same with the pointer on it.
-    round: [Option<SpriteRef>; 4],
+    round: [Option<SpriteRef>; 2],
+    /// A "?" as large as a finger, with its size.
+    mark: [Option<(u32, SpriteRef)>; 2],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
@@ -625,7 +627,8 @@ impl Ui {
             history: Default::default(),
             ai_names: load_ai_names(),
             extras: Vec::new(),
-            round: [None; 4],
+            round: [None; 2],
+            mark: [None; 2],
             trade_pick: None,
             trade_refused: None,
             shaman_cast: None,
@@ -1616,10 +1619,21 @@ impl Ui {
             } else if matches!(e.local, Some(Local::Help | Local::Chains(Some(_)))) {
                 let on = usize::from(e.contains(px, py));
                 // (drawn in twice the size: the interface may be shown larger)
-                let large = e.rect[2] > 40.0;
-                let side = if large { 144 } else { 56 };
-                let round = &mut self.round[on + 2 * usize::from(large)];
-                let round = *round.get_or_insert_with(|| cache.atlas.add(device, queue, side, side, &told::round(side, on == 1), [0.0; 2]));
+                const SIDE: u32 = 56;
+                if matches!(e.local, Some(Local::Help)) && e.text.is_empty() {
+                    // (on the stone that fingers get: [`fingers`])
+                    let [x, y, w, h] = e.rect;
+                    let side = (w.min(h) * 0.62).round().clamp(8.0, 256.0);
+                    if self.mark[on].is_none_or(|m| m.0 != side as u32) {
+                        let n = side as u32;
+                        self.mark[on] = Some((n, cache.atlas.add(device, queue, n, n, &told::mark(n, on == 1), [0.0; 2])));
+                    }
+                    if let Some((_, s)) = &self.mark[on] {
+                        batch.push_rect(s, [x + ((w - side) / 2.0).round(), y + ((h - side) / 2.0).round(), side, side], [255; 4]);
+                    }
+                    continue;
+                }
+                let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &told::round(SIDE, on == 1), [0.0; 2]));
                 // (what stands beside the small map is of brass)
                 let metal = if matches!(e.local, Some(Local::Help)) { [255, 212, 138, 255] } else { [255; 4] };
                 batch.push_rect(&round, e.rect, metal);

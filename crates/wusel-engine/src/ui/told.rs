@@ -3,6 +3,7 @@
 //! What the interface of The Settlers IV says of itself, for the page with all help: the buttons
 //! that can be seen and what the game's own texts say about them, the goal and the messages.
 
+use super::fingers::GOLD;
 use super::{Context, Extra, Local, Ui};
 use wusel_game::game::Game;
 use wusel_game::ids::building;
@@ -38,12 +39,45 @@ pub(super) fn round(side: u32, on: bool) -> Vec<u8> {
     out
 }
 
+/// A "?" of gold with a dark line around it, for the button as large as a finger. `on`: the pointer
+/// or a finger is on it.
+pub(super) fn mark(side: u32, on: bool) -> Vec<u8> {
+    let [light, middle, dark, edge] = [GOLD.light, GOLD.middle, GOLD.dark, GOLD.edge].map(|c| c.map(f32::from));
+    let pixel = 2.0 / side as f32;
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for n in 0..side * side {
+        let (x, y) = (((n % side) as f32 + 0.5) * pixel - 1.0, ((n / side) as f32 + 0.5) * pixel - 1.0);
+        let d = question(x, y);
+        // the light comes from above on the left, and the edges are round
+        let slope = [question(x + pixel, y) - question(x - pixel, y), question(x, y + pixel) - question(x, y - pixel)];
+        let long = slope[0].hypot(slope[1]).max(1e-6);
+        let lit = -(0.6 * slope[0] + 0.8 * slope[1]) / long * (1.0 + d / 0.11).clamp(0.0, 1.0) - 0.25 * y;
+        let (to, part) = if lit > 0.0 { (light, lit.min(1.0)) } else { (dark, (-lit).min(1.0)) };
+        let within = (0.5 - d / pixel).clamp(0.0, 1.0);
+        let more = if on { 1.15 } else { 1.0 };
+        let c: [f32; 3] = std::array::from_fn(|i| edge[i] * (1.0 - within) + (middle[i] * (1.0 - part) + to[i] * part) * more * within);
+        let seen = (0.5 - (d - 0.05) / pixel).clamp(0.0, 1.0);
+        out.extend([c[0], c[1], c[2], seen * 255.0].map(|v| v.clamp(0.0, 255.0) as u8));
+    }
+    out
+}
+
+/// Distance to the edge of a "?", negative within. It goes from -1 to 1 both ways.
+fn question(x: f32, y: f32) -> f32 {
+    let from = y + 0.38;
+    // three quarters of a ring with round ends
+    let ring = (x.hypot(from) - 0.38).abs();
+    let bow = if x < 0.0 && from > 0.0 { (x + 0.38).hypot(from).min(x.hypot(from - 0.38)) } else { ring };
+    let stem = x.hypot(y - y.clamp(0.0, 0.26));
+    (bow.min(stem) - 0.15).min(x.hypot(y - 0.74) - 0.17)
+}
+
 impl Ui {
     /// The button, if the options have one.
     pub(super) fn help_button(&mut self) {
         if crate::options::may_ask_for_help() {
-            // (for fingers it lies over the land, with larger letters)
-            let large = self.question.map(|at| Extra { font: 1, ..Extra::local(at.map(|v| v as f32), "?", Local::Help) });
+            // (for fingers it lies over the land, and is a picture: no letter is that large)
+            let large = self.question.map(|at| Extra::local(at.map(|v| v as f32), "", Local::Help));
             self.extras.push(large.unwrap_or_else(|| Extra::local(PLACE, "?", Local::Help)));
         }
     }
