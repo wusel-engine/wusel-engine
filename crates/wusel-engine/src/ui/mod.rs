@@ -1693,7 +1693,6 @@ impl Ui {
         self.draw_extras(device, queue, cache, sets, batch, &white);
         self.above_window = batch.len();
         self.draw_pulse(device, queue, cache, batch);
-        self.draw_waiting((device, queue), cache, batch);
         self.draw_news((device, queue), cache, sets, batch, &white);
         self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);

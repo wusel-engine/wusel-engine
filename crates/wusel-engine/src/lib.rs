@@ -2803,10 +2803,21 @@ fn run_all() -> Result<()> {
             scene.net.local_paused = true;
         }
         if let Ok(m) = std::env::var("WUSEL_DEBUG_MESSAGE") {
-            // messages ('|'-separated) with a map position (icon / window)
+            // messages ('|'-separated) with a map position (icon / window); "!…": an attack;
+            // "2>Anna>…": what this player says
             let at = scene.game().players.first().map(|p| p.start);
             for m in m.split('|') {
-                scene.ui.push_message(m.to_string(), at, false);
+                let said: Vec<&str> = m.splitn(3, '>').collect();
+                if let (&[by, who, text], Some(tick)) = (&said[..], at.map(|_| scene.game().tick)) {
+                    scene.ui.script.tick = tick;
+                    scene.ui.stage(who, by.parse().unwrap_or(1), text);
+                } else if let (Some(text), Some(at)) = (m.strip_prefix('!'), at) {
+                    let what = crate::ui::news::About::Event(wusel_game::notices::Notice::Attacked);
+                    let spot = crate::ui::news::Spot { at, house: None, what, tick: scene.game().tick };
+                    scene.ui.push_kind(text.to_string(), crate::warnings::kind::BATTLE, spot);
+                } else {
+                    scene.ui.push_message(m.to_string(), at, false);
+                }
             }
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS") {

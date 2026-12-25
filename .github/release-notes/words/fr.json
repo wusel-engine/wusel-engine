@@ -409,5 +409,6 @@
  "Numbers have a decimal comma where your language writes one.": "Les nombres ont une virgule décimale dans les langues qui l’emploient.",
  "Settlers IV: on the graphics page of the side panel \"Production chains\" no longer covers \"HD graphics\"": "The Settlers IV : sur la page graphique du panneau latéral, « Chaînes de production » ne cache plus « Graphismes HD ».",
  "Phones and tablets: the \"?\" in a match is as large as a finger.": "Téléphones et tablettes : le « ? » d’une partie est aussi grand qu’un doigt.",
- "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "« Créer une partie » dans « Jouer avec d’autres » l’ouvre aussitôt aux autres, même si aucune carte n’avait été choisie."
+ "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "« Créer une partie » dans « Jouer avec d’autres » l’ouvre aussitôt aux autres, même si aucune carte n’avait été choisie.",
+ "Settlers IV: messages and chat are one bar at the lower edge with three lists (everything, chat, messages) and an archive of the whole match; closed, one line stays, an attack before anything else": "The Settlers IV : messages et chat forment une barre sur le bord inférieur avec trois listes (tout, chat, messages) et des archives de toute la partie ; fermée, une ligne reste, une attaque avant tout le reste"
 }
