@@ -761,7 +761,7 @@ fn every_people_plants_its_own_trees() {
                 g.plant(c, wusel_game::ids::plant::TREE, tribe);
                 seen.insert(g.world.deco[i]);
             }
-            assert_eq!(seen, kinds.collect(), "people {tribe}, ground {ground}");
+            assert_eq!(seen, kinds.collect::<std::collections::BTreeSet<u16>>(), "people {tribe}, ground {ground}");
         }
     }
 }
