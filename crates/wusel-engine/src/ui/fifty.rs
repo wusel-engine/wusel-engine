@@ -11,12 +11,13 @@ const MANY: i32 = 50;
 /// The game's arrow for one, three times, seven lines apart, and where the first one stands.
 const UP: Look = Look::Thrice(122, 120, -3.0);
 const DOWN: Look = Look::Thrice(121, 119, -9.0);
-/// The pages, and where these arrows stand on them.
-const PAGES: [(usize, u16); 3] = [(30, 55), (32, 55), (SOLDIERS, 38)];
-/// The bar for soldiers is so narrow that its own arrows move together: how much they count, and
-/// where they stand without and with these.
+/// The pages, where these arrows stand on them, and where the page's own then do: how much they
+/// count (0: none at all), their place in the file, and the one with these. All four are equally far
+/// apart, in the middle of the page.
+type Page = (usize, u16, [(i32, u16, u16); 3]);
+const PAGES: [Page; 3] = [(30, 69, WIDE), (32, 69, WIDE), (SOLDIERS, 38, [(0, 12, 10), (5, 53, 66), (1, 92, 94)])];
+const WIDE: [(i32, u16, u16); 3] = [(0, 20, 29), (5, 90, 109), (1, 158, 149)];
 const SOLDIERS: usize = 48;
-const CLOSER: [(i32, u16, u16); 3] = [(0, 12, 10), (5, 53, 66), (1, 92, 94)];
 
 /// An arrow that is held.
 pub(super) struct Hold {
@@ -54,7 +55,7 @@ impl Ui {
     pub(super) fn add_fifty(&mut self) {
         let on = on();
         self.move_closer(on);
-        for (c, x) in PAGES {
+        for (c, x, _) in PAGES {
             let Some(page) = self.container(c).filter(|_| on && self.is_open(c)) else { continue };
             let (x, y) = (page.x + x, page.y);
             // (they can be pressed when those for five can)
@@ -72,13 +73,15 @@ impl Ui {
     }
 
     fn move_closer(&mut self, on: bool) {
-        let Some(page) = self.dat.containers.get_mut(SOLDIERS).and_then(Option::as_mut) else { return };
-        for k in &mut page.controls {
-            let name = self.tooltip_names.get(usize::from(k.tooltip)).map_or("", |n| super::tables::plain(n));
-            let Some((by, all)) = Self::step_of(name) else { continue };
-            let by = if all.is_some() { 0 } else { by.abs() };
-            if let Some(&(_, apart, closer)) = CLOSER.iter().find(|p| p.0 == by && (k.x == p.1 || k.x == p.2)) {
-                k.x = if on { closer } else { apart };
+        for (c, _, own) in PAGES {
+            let Some(page) = self.dat.containers.get_mut(c).and_then(Option::as_mut) else { continue };
+            for k in &mut page.controls {
+                let name = self.tooltip_names.get(usize::from(k.tooltip)).map_or("", |n| super::tables::plain(n));
+                let Some((by, all)) = Self::step_of(name) else { continue };
+                let by = if all.is_some() { 0 } else { by.abs() };
+                if let Some(&(_, apart, closer)) = own.iter().find(|p| p.0 == by && (k.x == p.1 || k.x == p.2)) {
+                    k.x = if on { closer } else { apart };
+                }
             }
         }
     }
@@ -144,6 +147,18 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// None, fifty, five and one: equally far apart, and the middle of them is that of the page's own
+    /// three without the fifty.
+    #[test]
+    fn all_four_stand_in_the_middle() {
+        for (page, fifty, [none, five, one]) in PAGES {
+            let apart = fifty - none.2;
+            assert_eq!((five.2 - fifty, one.2 - five.2), (apart, apart), "page {page}");
+            assert!(apart > 26, "page {page}: an arrow is 26 wide");
+            assert!((none.1 + one.1).abs_diff(none.2 + one.2) <= 1, "page {page}");
+        }
+    }
 
     #[test]
     fn held_goes_faster_and_faster() {
