@@ -750,7 +750,9 @@ fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
 /// nearest-texel: at a zoom that is not a whole number, a sprite at a
 /// fractional position would have different texel columns and rows doubled
 /// every frame as it moves, so walking settlers (most of all a carrier's
-/// striped log) seemed to wobble and stutter.
+/// striped log) seemed to wobble and stutter. An HD picture goes with the
+/// original's `offset` too: with its own, the two would be rounded apart, and
+/// houses would move by a pixel when the HD graphics are switched.
 pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
     let o = [at[0] + offset[0], at[1] + offset[1]];
     let s = to_screen(cam, w, h, o);
@@ -2802,6 +2804,7 @@ impl Scene {
     /// Before the views of a frame are drawn; `zoom`: the nearest one's.
     pub fn begin_frame(&mut self, gpu: &Gpu, zoom: f32) {
         self.sprites.begin_frame(&gpu.device, &gpu.queue, zoom);
+        self.land_pipe.choose(&gpu.device, &gpu.queue);
         self.land_pipe.update(&gpu.device, &gpu.queue);
     }
 
@@ -2826,7 +2829,7 @@ impl Scene {
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-        let land = self.sharpen.land(gpu, target, crate::options::sharpen());
+        let land = self.sharpen.land(gpu, target, crate::options::sharpen(crate::hd::on()));
         let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
@@ -2846,7 +2849,9 @@ impl Scene {
         }
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
-            self.sharpen.put(gpu, target, load, [rect]);
+            // (the HD graphics have two dots for each of the original's)
+            let dot = self.camera.zoom * part.0 as f32 / gw as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
+            self.sharpen.put(gpu, target, load, [rect], dot);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
             into_part(&mut pass);
@@ -3058,7 +3063,7 @@ impl Scene {
         self.batch.clear();
         self.rows.clear();
         for d in &draws {
-            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.drawn_offset());
+            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
