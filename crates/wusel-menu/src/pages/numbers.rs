@@ -265,6 +265,10 @@ impl Menu {
                     rows[i].2 = Menu::fits(&shown.list.text, &[&self.subject_name(n, s), field, means, &self.names_by_tribe(n, s)]);
                 }
             }
+            // who looks for fights means soldiers first, not how much a hut bears
+            if shown.show.checked_sub(2).is_some_and(|p| PARTS.get(p) == Some(&"soldiers")) {
+                rows.sort_by_key(|r| r.0.subject != Subject::Unit);
+            }
             let fits = |r: &&(&Stat, BTreeSet<&str>, bool)| (!searched || r.2) && (shown.show != 1 || !r.1.is_empty());
             let make = |(s, changed, _): &(&Stat, BTreeSet<&str>, bool)| Item {
                 note: if changed.is_empty() { self.t(kind(s.subject)) } else { self.tw("changed-count", &[("n", &changed.len().to_string())]) }.into(),

@@ -337,6 +337,19 @@ impl Menu {
         }
     }
 
+    /// The same, but the way back leads here, also from a page that is open somewhere below this one.
+    pub(crate) fn open_from_here(&mut self, ui: &mut Ui, kind: &str) {
+        let here = self.page();
+        // (nothing could be seen instead of the lowest one)
+        if let Some(n) = self.stack.iter().position(|k| *k == kind).filter(|n| *n > 0 && here != kind) {
+            while self.stack.len() > n {
+                self.leave(ui);
+            }
+            self.open(ui, here);
+        }
+        self.open(ui, kind);
+    }
+
     fn leave(&mut self, ui: &mut Ui) {
         if self.stack.len() < 2 {
             return;

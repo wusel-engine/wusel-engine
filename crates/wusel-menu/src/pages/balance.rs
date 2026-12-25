@@ -77,8 +77,7 @@ impl Menu {
     fn faces(&self) -> Vec<Face> {
         let mut all: Vec<Face> = Vec::new();
         for n in &self.world.numbers {
-            for part in PARTS {
-                let Some(s) = self.face_of(n, part) else { continue };
+            for (_, s) in faces_of(n) {
                 let id = format!("{}:{}:{}", n.tag, kind(s.subject), s.of);
                 if all.iter().all(|f| f.id != id) {
                     let name = format!("{} ({})", self.subject_name(n, s), badge(&n.tag));
@@ -87,13 +86,6 @@ impl Menu {
             }
         }
         all
-    }
-
-    fn face_of<'a>(&self, n: &'a Numbers, part: &str) -> Option<&'a Stat> {
-        // (a house says more about costs than a soldier, and soldiers more about fights)
-        let best = if part == "soldiers" { Subject::Unit } else { Subject::Building };
-        let fits = |s: &&Stat| s.subject != Subject::General && part_of(s) == part;
-        n.stats.iter().filter(fits).find(|s| s.subject == best).or_else(|| n.stats.iter().find(fits))
     }
 
     /// The picture a preset has in the lists.
@@ -196,17 +188,16 @@ impl Menu {
     fn balance_parts(&self) -> Items {
         let mut all = Vec::new();
         if let Some(n) = self.balance_game() {
-            let part = |part: &&str| {
-                let s = self.face_of(n, part)?;
+            let part = |(part, s): (&str, &Stat)| {
                 let changed = self.changed_in(n, part);
-                Some(Item {
+                Item {
                     note: if changed == 0 { self.t(&format!("balance-of-{part}")) } else { self.tw("changed-count", &[("n", &changed.to_string())]) }.into(),
                     sign: (changed > 0).then_some(Sign::Star),
                     pic: self.pic(Picture::Subject(n.tag.clone(), None, s.subject, s.of.clone())),
                     ..Item::new(self.id(&format!("part:{part}")), &self.t(&format!("numbers-part-{part}")))
-                })
+                }
             };
-            all.extend(PARTS.iter().filter_map(part));
+            all.extend(faces_of(n).into_iter().map(part));
             all.push(Item { note: self.t("numbers-help").into(), ..Item::new(self.id("part:all"), &self.t("numbers")) });
         }
         let options = self.made().map_or(0, |p| p.values.len());
@@ -295,12 +286,12 @@ impl Menu {
                     self.share_presets(ui, &[id], "", name == "balance:file");
                 }
             }
-            (What::Press, "part:options") => self.open(ui, "options"),
+            (What::Press, "part:options") => self.open_from_here(ui, "options"),
             (What::Press, _) if name.starts_with("part:") => {
                 let game = self.balance_game().map(|n| n.tag.clone()).unwrap_or_default();
                 let show = PARTS.iter().position(|p| *p == &name[5..]).map_or(0, |p| p + 2);
                 self.at.numbers = Shown { list: super::List { game, ..super::List::default() }, show, ..Shown::default() };
-                self.open(ui, "numbers");
+                self.open_from_here(ui, "numbers");
             }
             _ => _ = self.follow(ui, e, name),
         }
@@ -313,6 +304,21 @@ impl Menu {
             self.make_balance();
         }
     }
+}
+
+/// What stands for each part of a game's numbers: something else for each, so that nobody takes one
+/// for the other.
+fn faces_of(n: &Numbers) -> Vec<(&'static str, &Stat)> {
+    let mut all: Vec<(&'static str, &Stat)> = Vec::new();
+    for part in PARTS {
+        // (a house says more about costs than a soldier, and soldiers more about fights)
+        let best = if part == "soldiers" { Subject::Unit } else { Subject::Building };
+        let of_it: Vec<&Stat> = n.stats.iter().filter(|s| s.subject != Subject::General && part_of(s) == part).collect();
+        let new = |s: &&&Stat| all.iter().all(|a| a.1.of != s.of);
+        let s = of_it.iter().filter(new).find(|s| s.subject == best).or_else(|| of_it.iter().find(new)).or(of_it.first()).copied();
+        all.extend(s.map(|s| (part, s)));
+    }
+    all
 }
 
 /// What a preset's file and text call its picture. Older versions keep it with what they do not know.

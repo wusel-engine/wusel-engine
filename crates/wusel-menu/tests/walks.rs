@@ -1224,6 +1224,11 @@ fn a_balance_of_ones_own() {
     d.click("balance");
     assert_eq!((now(&d).id == made.id, d.menu.world.presets.len()), (true, before + 1));
     assert!(d.at("part:costs").is_some());
+    // the page with the numbers was open before the guide: it comes over it now, and back is the guide
+    d.say("part:soldiers", What::Press);
+    assert_eq!((d.menu.page(), d.at("balance")), ("numbers", None));
+    d.say("", What::Back);
+    assert_eq!(d.menu.page(), "balance");
     d.say("balance:step", What::Choose(3));
     d.click("balance:share");
     assert_eq!(d.asked(|o| matches!(o, Out::Copy(_))), 1);
