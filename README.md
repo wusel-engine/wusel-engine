@@ -73,13 +73,13 @@ another place for one start.
 You need your own copy of at least one of them, Wusel Engine contains no game data. None at hand?
 **Widelands** is free, and the engine downloads it for you.
 
-| Game | What you can play | Edition, and where to get it |
-|---|---|---|
-| **The Settlers**&nbsp;(I) | **Playable**, still young: every world by its number, the 30 missions and the training games, computer players, the original interface | History Edition: [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
-| **The Settlers&nbsp;II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | Gold Edition: [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition)<br>History Edition: [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
-| **The Settlers&nbsp;III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | Ultimate Collection: [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection)<br>History Edition: [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
-| **The Settlers&nbsp;IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | Gold Edition: [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition)<br>History Edition: [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
-| **Widelands** | **Playable**, still young: free games with all five tribes and every win condition, also on the maps of The Settlers II, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | Free: [widelands.org](https://www.widelands.org/), or one press in the game |
+| Game, and what you can play today | Where to get it |
+|---|---|
+| **The&nbsp;Settlers (I)**<br>Still young: every world by its number, the 30 missions and the training games, computer players, the original interface | [History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) (Ubisoft) |
+| **The&nbsp;Settlers&nbsp;II**<br>Free games and all campaigns, war, seafaring, trade, computer players, the original interface | [Gold&nbsp;Edition](https://www.gog.com/en/game/the_settlers_2_gold_edition) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) (Ubisoft) |
+| **The&nbsp;Settlers&nbsp;III**<br>Still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [Ultimate&nbsp;Collection](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) (Ubisoft) |
+| **The&nbsp;Settlers&nbsp;IV**<br>All tribes, campaigns, add-ons, free and network games | [Gold&nbsp;Edition](https://www.gog.com/en/game/the_settlers_4_gold_edition) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) (Ubisoft) |
+| **Widelands**<br>Still young: free games with all five tribes and every win condition, also on the maps of The Settlers II, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | Free: [widelands.org](https://www.widelands.org/), or one press in the game |
 
 All of them together: [The Settlers History Collection](https://www.ubisoft.com/en-gb/games/the-settlers-history-collection)
 at Ubisoft, the [Settlers Bundle](https://www.gog.com/en/game/settlers_bundle) at GOG. These are
@@ -101,12 +101,48 @@ handhelds, and environment variables that name a folder.
 
 ## Have a look
 
-| | |
-|:---:|:---:|
-| <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg" width="410" alt="One match: Romans of Settlers II on the left, Mayans of Settlers IV on the right"></a><br>**One match, two games.** Romans of II against Mayans of IV, each with its own economy, rules and screen | <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg" width="410" alt="A town of Settlers II, half in its own graphics, half in those of Settlers IV"></a><br>**One town, two styles.** Settlers II in its own graphics and in those of IV |
-| <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg" width="410" alt="The campaigns of all games in one book"></a><br>**All campaigns** of all your games in one place | <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg" width="410" alt="Four players of Settlers II on one screen"></a><br>**Four friends, one screen**, everybody with a controller or mouse of their own |
-| <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg" width="410" alt="A Roman town in Settlers III"></a><br>**Settlers III** with its own interface, at any resolution | <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg" width="410" alt="Sawmills and a storage yard of Settlers IV with HD graphics, close up"></a><br>**Settlers IV** with the HD patch of WizzardMaker and Cydra |
-| <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg" width="410" alt="A rough sketch of an island and the map made from it"></a><br>**Sketch a map.** The generator adds coasts, hills, woods and fair starts | <a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg" width="410" alt="The map editor with an island of Settlers II"></a><br>**One map editor** for Settlers II, III and IV |
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg" width="400" alt="One match: Romans of Settlers II on the left, Mayans of Settlers IV on the right"></a><br>
+<b>One match, two games.</b> Romans of II against Mayans of IV, each with its own economy, rules and screen
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg" width="400" alt="A town of Settlers II, half in its own graphics, half in those of Settlers IV"></a><br>
+<b>One town, two styles.</b> Settlers II in its own graphics and in those of IV
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg" width="400" alt="The campaigns of all games in one book"></a><br>
+<b>All campaigns</b> of all your games in one place
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg" width="400" alt="Four players of Settlers II on one screen"></a><br>
+<b>Four friends, one screen</b>, everybody with a controller or mouse of their own
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg" width="400" alt="A Roman town in Settlers III"></a><br>
+<b>Settlers III</b> with its own interface, at any resolution
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg" width="400" alt="Sawmills and a storage yard of Settlers IV with HD graphics, close up"></a><br>
+<b>Settlers IV</b> with the HD patch of WizzardMaker and Cydra
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg" width="400" alt="A rough sketch of an island and the map made from it"></a><br>
+<b>Sketch a map.</b> The generator adds coasts, hills, woods and fair starts
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg"><img src="https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg" width="400" alt="The map editor with an island of Settlers II"></a><br>
+<b>One map editor</b> for Settlers II, III and IV
+</td>
+</tr>
+</table>
 
 ## What you get
 
@@ -208,7 +244,7 @@ Found a bug or have an idea? [Open an issue](https://github.com/wusel-engine/wus
 Wusel Engine is **AI-led**: AI agents, sent and supervised by a human
 maintainer, write the code, review it, test it against the games' own data
 and answer issues. The engine is written from the games' file formats, their
-own data files, their observed behaviour and the open projects named above;
+own data files, their observed behaviour and the open projects named below;
 it does not contain code of the original games.
 
 It also **runs through [warpzone.gg](https://warpzone.gg)**, an open-source

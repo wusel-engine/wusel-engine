@@ -6,19 +6,36 @@ the original games.
 
 | File | What |
 |---|---|
-| `brand.py` | the scenes: `site` (settlers put up the name), `shore` (the evening by the sea), `gear` (the village on a gear wheel), the golden letters alone (`name`, `name2`) and the icons |
-| `compose.py` | gradient and dark rim of the letters, evening sky, shadow and glow, the name on the banner, the icon on its tile, and a sheet that shows both as small as they are used |
+| `brand.py` | the scenes: `site` (settlers put up the name: the banner), `place` (the same without the name), `shore` (the evening by the sea, not used), the golden letters alone (`name`, `name2`) and the icons (`icon-gear` is the one in use) |
+| `compose.py` | gradient and dark rim of the letters, evening sky, shadow and glow; a sheet that shows a banner and an icon as small as they are used |
+| `finish.py` | the finished pictures: the README's banner, the picture for links to the project, Warpzone's and Steam's pictures, the picture for handhelds |
+| `icons.py` | the icon in all sizes and places |
+| `signs.py` | the README's download buttons |
 
-    blender -b --python brand.py -- shore shore.png 100 14
-    blender -b --python brand.py -- name name.png 100 12
-    python3 compose.py name name.png logo.png 1
-    python3 compose.py banner shore.png logo.png banner.png .33,.155,.55 evening
-    blender -b --python brand.py -- icon-gear gear.png 100 16
-    python3 compose.py icon gear.png icon.png 512 ground=sea
+The banner and its relatives (the large ones are not in this branch but in `brand/` of the branch `media`):
 
-An icon for 16 to 32 pixels has fewer and larger parts (`icon-gear-small`, `icon-letter-small`). `part=x0,y0,x1,y1` renders
-only a piece of a scene again. In these pictures the people smile (`FRIENDLY` in `art/people/dress.py`); in the games they are
-too small for that.
+    blender -b --python brand.py -- site site.png 100 16 size=2560x1280
+    blender -b --python brand.py -- place place.png 100 14 size=1920x960
+    blender -b --python brand.py -- place strip.png 100 16 size=1920x620
+    blender -b --python brand.py -- site card.png 100 24 size=1240x400
+    blender -b --python brand.py -- name name.png 100 12        # and name2 for two rows
+    python3 compose.py name name.png name1.png 1
+    python3 compose.py name name2.png name2-done.png 2
+    python3 finish.py …                                         # its first lines say how
+
+The icon:
+
+    blender -b --python brand.py -- icon-gear gear.png 100 48
+    blender -b --python brand.py -- icon-gear-small gear-small.png 100 24
+    blender -b --python brand.py -- icon-letter-small letter-small.png 100 24
+    python3 icons.py gear.png gear-small.png letter-small.png
+
+It writes `packaging/icon.png` (also the source of the Mac's icon), `packaging/icon-256.png` (Linux),
+`packaging/windows/icon.ico` and both Android apps' pictures. A house cannot be recognised at 16 to 24 pixels: there
+the icon is a golden W on the same blue, and at 32 to 48 pixels a house with fewer and larger parts.
+
+`part=x0,y0,x1,y1` renders only a piece of a scene again. In these pictures the people smile (`FRIENDLY` in
+`art/people/dress.py`); in the games they are too small for that.
 
 Licence of the scripts and of all pictures: GPL-3.0-or-later or CC-BY-SA-4.0, as you like, as for `art/buildings`.
 Letters: Alegreya SC, SIL Open Font License 1.1 (`art/menu/village/fonts/OFL.txt`).
