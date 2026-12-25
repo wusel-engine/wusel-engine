@@ -133,6 +133,7 @@ fn shared_or_personal() {
         "fullscreen_key",
         "hd_graphics",
         "hd_ground",
+        "ground_set",
         "hd_memory",
         "soft_fog",
         "match_settings",
@@ -148,6 +149,7 @@ fn shared_or_personal() {
         "game_speed",
         // only for whoever plays alone; it is told to nobody as a match won
         "turn_back",
+        "after_match",
         "split_screen",
         "frame_log",
         "debug_view",
@@ -183,6 +185,10 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         "counters",
+        "to_the_edges",
+        "message_list",
+        "chat_see_through",
+        "ware_pages",
         // one could look into every house
         "house_signs",
         // the circles are in the lists of numbers

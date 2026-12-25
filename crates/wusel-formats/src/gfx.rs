@@ -148,7 +148,8 @@ impl Image {
 enum PalIndex {
     /// GUI sets: one `.pil` entry per image into `.pa5/.pa6`.
     PerImage(Index),
-    /// Game sets: one `.pi2` entry per job into `.p2x`.
+    /// Game sets: one `.pi2` entry per job into `.p2x`; per image in those without
+    /// jobs (1 and 35, the players' arms).
     PerJob(Index),
 }
 
@@ -339,7 +340,7 @@ impl GfxFile {
                 let job = if self.jil.is_some() {
                     self.job_of(i).unwrap_or(0)
                 } else {
-                    0
+                    i
                 };
                 idx.offsets.get(job).copied().unwrap_or(0)
             }

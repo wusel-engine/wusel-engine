@@ -444,12 +444,19 @@ impl Menu {
         if then == Then::Client {
             return self.out(Out::Answer { id: q.id, answer, text });
         }
+        if then == Then::Ended {
+            return match answer {
+                1 => self.open(ui, "result"),
+                2 if self.world.to_replay => self.out(Out::ToReplay),
+                n => self.out(Out::Ended { leave: n > 1 }),
+            };
+        }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing => {}
+            Then::Client | Then::Nothing | Then::Ended => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Open(kind) => self.open(ui, kind),
             Then::Leave => {

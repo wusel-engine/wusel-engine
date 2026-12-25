@@ -845,6 +845,7 @@ fn page_of(now: &Shown) -> Page {
             value: Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() },
             changed: false,
             off: now.asks || now.steers.is_err(),
+            leads: false,
         };
         page.marks.push((TIME, now.marks.as_slice().into()));
         page = page.with("time", Body::Options([time].into()));

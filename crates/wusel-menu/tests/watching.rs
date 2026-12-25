@@ -42,7 +42,7 @@ fn people(slot: &'static str, count: u8) -> Body {
 
 fn state(page: Page, off: bool) -> Page {
     let slider = Value::Slider { v: 4000.0, from: 0.0, to: 9000.0, step: 1.0, unit: "".into() };
-    let time = Entry { id: TIME, name: "A map with quite a long name".into(), help: "Only Someone with a long name may do this".into(), value: slider, changed: false, off };
+    let time = Entry { id: TIME, name: "A map with quite a long name".into(), help: "Only Someone with a long name may do this".into(), value: slider, changed: false, off, leads: false };
     let mut page = page.with("state", Body::Story { title: "1:06:40".into(), text: "2:30:00 · paused".into(), pic: None }).with("time", Body::Options([time].into()));
     page.marks.push((TIME, (0..40).map(|n| (n as f32 * 230.0, [220, 40, 40, 255])).collect()));
     page
@@ -138,9 +138,10 @@ fn everything_can_be_reached() {
     let has = |ui: &Ui, id: Id| ui.rect(id).is_some_and(|r| r.w > 20.0 && r.h > 10.0);
     for (name, screen) in views() {
         let ui = alone("night", "en", screen, all(&screen).remove(1).2);
-        for n in 0..=many(&screen) as usize {
-            assert!(has(&ui, id("whose").at(n)), "{name}: player {n}");
-        }
+        let there: Vec<_> = (0..=many(&screen) as usize).filter(|n| has(&ui, id("whose").at(*n))).collect();
+        // (letters twice as large leave room for one line of them, and whoever is looked at is there)
+        let least = if screen.zoom < 2.0 { many(&screen) as usize + 1 } else { 8 };
+        assert!(there.len() >= least && there.contains(&0) && there.contains(&2), "{name}: {there:?}");
         assert!((0..PLAY.len()).all(|n| has(&ui, id("play").at(n))) && has(&ui, TIME) && has(&ui, id("more").at(1)), "{name}");
     }
 }

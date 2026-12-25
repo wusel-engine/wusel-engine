@@ -68,24 +68,41 @@ fn width(all: &[Item], room: &Room) -> f32 {
     all.iter().map(one).sum()
 }
 
+/// Who has a button: everybody, but where the screen is low (or its letters are very large) only as
+/// many as one line has room for, and always those who are looked at. The button for the next view
+/// leads to the others.
+fn shown<'a>(people: &'a People, room: &Room, per_line: usize) -> Vec<&'a Person> {
+    let most = if room.h < 600.0 { per_line } else { usize::MAX };
+    if people.rows.len() <= most {
+        return people.rows.iter().collect();
+    }
+    let mut others = most.saturating_sub(people.rows.iter().filter(|r| r.seat.is_some()).count());
+    let mut fits = || {
+        let one = others > 0;
+        others = others.saturating_sub(1);
+        one
+    };
+    people.rows.iter().filter(|r| r.seat.is_some() || fits()).collect()
+}
+
 /// The buttons: in one line, or the people to look at in lines of their own.
 fn buttons(page: &Page, room: &Room, most: f32) -> Vec<Node> {
     let nodes = |slot: &str| items(page, slot).iter().map(|i| sign_button(i, false, room)).collect::<Vec<_>>();
     let (mut play, more) = (nodes("play"), nodes("more"));
     let (play_wide, more_wide) = (width(items(page, "play"), room), width(items(page, "more"), room));
-    let whose: Vec<Node> = match page.part("whose") {
-        Some(Body::People(p)) => p.rows.iter().map(|r| face(r, room)).collect(),
-        _ => Vec::new(),
-    };
     // (a number in its colour, and the plate around it)
     let one = button_side(room).0.max(80.0) + NEAR;
+    // (where somebody touches it, a line has as many as fit)
+    let per_line = ((most / one) as usize).max(1);
+    let whose: Vec<Node> = match page.part("whose") {
+        Some(Body::People(p)) => shown(p, room, per_line).into_iter().map(|r| face(r, room)).collect(),
+        _ => Vec::new(),
+    };
     let wide = |n: usize| n as f32 * one;
     let group = |kids: Vec<Node>| row(kids).gap(NEAR);
     let mut first = Vec::new();
     let mut lines = Vec::new();
     let fits = play_wide + wide(whose.len()) + more_wide + 2.0 * APART < most;
-    // (where somebody touches it, a line has as many as fit)
-    let per_line = ((most / one) as usize).max(1);
     let mut below = Vec::new();
     let mut last = play_wide;
     if play_wide > most {

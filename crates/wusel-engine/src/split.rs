@@ -388,35 +388,50 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
     desk
 }
 
-/// The time of a frame passes, and of what somebody skips (alone) as much as fits into the frame.
+/// The time of a frame passes, or, where somebody goes ahead (alone), as much of that as the window
+/// can wait for.
 pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
-    advance(primary, views, beside.as_deref_mut(), ms);
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(25);
-    let tick = primary.session.running().tick_ms() as f32;
-    if primary.paused() || primary.frozen {
-        primary.skip = 0.0;
+    if primary.ahead.is_none() {
+        return advance(primary, views, beside, ms);
     }
-    while primary.skip > 0.0 && !primary.hold && std::time::Instant::now() < until {
-        primary.skip -= tick * f32::from(primary.game_speed());
-        advance(primary, views, beside.as_deref_mut(), tick);
+    let until = std::time::Instant::now() + crate::ahead::SLICE;
+    let mut mils = followers(views, beside.as_deref_mut());
+    while primary.step_ahead(&mut mils) && std::time::Instant::now() < until {}
+    if primary.ahead.is_none() {
+        // (nobody wants to hear a whole minute at once)
+        primary.mil.sounds.clear();
+        for (_, mil) in mils {
+            mil.sounds.clear();
+        }
     }
+    follow_jump(primary, views, beside);
+}
+
+/// Everybody who shares the window looks at each tick.
+fn followers<'a>(views: &'a mut [View], beside: Option<&'a mut Beside>) -> Vec<(u8, &'a mut crate::mil_view::MilView)> {
+    let mut mils: Vec<_> = views.iter_mut().map(|v| (v.scene.player, &mut v.scene.mil)).collect();
+    if let Some(b) = beside {
+        mils.extend(b.play.followers());
+    }
+    mils
 }
 
 /// Advance the game, following it tick by tick in every view.
 pub fn advance(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
-    let mut mils: Vec<(u8, &mut crate::mil_view::MilView)> =
-        views.iter_mut().map(|v| (v.scene.player, &mut v.scene.mil)).collect();
-    if let Some(b) = beside.as_deref_mut() {
-        mils.extend(b.play.followers());
+    primary.advance_views(ms, &mut followers(views, beside.as_deref_mut()));
+    follow_jump(primary, views, beside);
+}
+
+/// The match is at another time now: for the other views as well.
+fn follow_jump(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>) {
+    if !std::mem::take(&mut primary.jumped) {
+        return;
     }
-    primary.advance_views(ms, &mut mils);
-    if std::mem::take(&mut primary.jumped) {
-        for v in views {
-            with_session(primary, &mut v.scene, Scene::jump);
-        }
-        if let Some(b) = beside {
-            b.with(primary, |play, _| play.jump());
-        }
+    for v in views {
+        with_session(primary, &mut v.scene, Scene::jump);
+    }
+    if let Some(b) = beside {
+        b.with(primary, |play, _| play.jump());
     }
 }
 
