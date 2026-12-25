@@ -674,6 +674,23 @@ page-paste-all-here = Tu as déjà tous ces profils.
 page-paste-some-here = Ceux-ci, tu les as déjà : { $names }
 page-paste-bad = Illisibles : { $n }
 page-paste-show = Le montrer
+page-plans = Modèles
+page-plans-help = Tout comme la dernière fois, ou comme tu l’as enregistré.
+page-plans-none = Rien d’enregistré pour l’instant
+page-plans-none-text = « Enregistrer sous… » garde les réglages sous un nom.
+page-plan-last = Comme la dernière fois
+page-plan-clean = Repartir de zéro
+page-plan-clean-help = Tout comme d’habitude, rien de la dernière fois.
+page-plan-clean-text = Une partie sur une carte qui convient, avec les règles habituelles et rien de ce qui était choisi avant.
+page-plan-take = Prendre celui-ci
+page-plan-save = Enregistrer sous…
+page-plan-save-help = Garde sous un nom tout ce qui est choisi maintenant.
+page-save = Enregistrer
+page-plan-star = Donner une étoile
+page-plan-star-help = Ceux qui ont une étoile sont en tête.
+page-plan-no-map = Sa carte n’est pas ici. Tu en auras une autre, et ce qui convient reste.
+page-plan-map-gone = « { $name } » n’est plus là : c’est une autre carte.
+page-plan-tribe-gone = Plus là : { $names }. Le hasard décide à la place.
 
 # Online
 
@@ -832,7 +849,7 @@ page-first-day-comes = Revient : { $names }.
 page-first-day-again = Le jeu se ferme et s’ouvre à nouveau.
 page-part-settings = Réglages et touches
 page-part-settings-help = Options, profil utilisé, touches, manette, son et dossiers de tes jeux. La première page pose de nouveau ses questions.
-page-part-presets = Mes profils
+page-part-presets = Mes profils et modèles
 page-part-minds = Mes joueurs ordinateur
 page-part-library = Cartes téléchargées
 page-part-saves = Parties sauvegardées

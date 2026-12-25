@@ -581,6 +581,8 @@ pub fn full() -> World {
         update: Update::Ready("0.3.1".into()),
         news: news(),
         welcome: vec!["updates".into(), "crashes".into()],
+        memory: Memory { last: plans(GameId::S4).into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
+        plans: plans(GameId::S4),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
         result: Some(Outcome {
@@ -610,6 +612,7 @@ pub fn original(game: GameId) -> World {
     if game != GameId::Wl && !w.generator.games.contains(&game) {
         w.generator.games.push(game);
     }
+    w.plans.extend(plans(game).into_iter().filter(|_| game != GameId::S4));
     // (and somebody played it last)
     let own = w.saves.iter().find(|s| s.games.contains(&game)).map(|s| s.id.clone());
     if let Some(l) = &mut w.last {
@@ -623,6 +626,30 @@ pub fn untidy(game: GameId) -> World {
     let mut w = original(game);
     w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
     w
+}
+
+/// Matches that somebody has given a name: on a map that is here, on one that is gone, and a random one.
+fn plans(game: GameId) -> Vec<Plan> {
+    let Some(first) = GAMES.iter().position(|g| *g == game) else { return Vec::new() };
+    let plan = |n: usize, name: &str, star: bool| {
+        let m = map(n);
+        let mut s = setup(&m);
+        s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Mouse });
+        for place in 2..=s.places.len().min(4) as u8 {
+            if let Some(c) = s.usual_computer(place) {
+                s.set_computer(place, Some(c));
+            }
+        }
+        let path = m.path().map(Into::into);
+        Plan { id: format!("match-{n:08x}"), name: name.into(), star, added: 1_760_000_000 + n as u64, setup: Some(s), path, preset: "vanilla".into(), ..Plan::default() }
+    };
+    let gone = |p: Plan| Plan { path: Some("/maps/gone.map".into()), setup: p.setup.map(|s| Setup { map: Place { name: "Sunken Island".into(), ..s.map }, ..s }), ..p };
+    let recipe = Recipe { game, seed: "alborfi42".into(), values: BTreeMap::from([("size".into(), Setting::Number(256))]), ..Recipe::default() };
+    vec![
+        plan(3 + first, "Friday evening", true),
+        gone(plan(9 + first, "The long one with all the friends", false)),
+        Plan { id: "match-000000ff".into(), name: "Many islands".into(), recipe: Some(recipe), ..Plan::default() },
+    ]
 }
 
 /// The pages on which somebody makes a map: the first of them also with a group behind "more".
@@ -778,7 +805,8 @@ pub fn setup(map: &MapEntry) -> Setup {
     let names = map.game.tribes();
     let fixed = |n: u8| (map.coop && n > 2).then(|| Tribe { game: map.game, number: names[n as usize % names.len()] });
     let Words::Game(name) = &map.name else { return Setup::default() };
-    let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
+    let checksum = name.bytes().fold(7u64, |sum, b| sum.wrapping_mul(31) + u64::from(b));
+    let map_of = Place { game: map.game, name: name.clone(), checksum };
     let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
     // (not what the machine has that makes the pictures)
     s.machines[0].memory = 0;
@@ -1001,7 +1029,8 @@ impl Client {
             }
             Out::Surprise(r, kept) => {
                 self.count += 1;
-                let mut r = Recipe { seed: format!("chance {}", self.count), ..r.clone() };
+                let seed = if kept.contains("seed") { r.seed.clone() } else { format!("chance {}", self.count) };
+                let mut r = Recipe { seed, ..r.clone() };
                 for d in menu.world.generator.dials.iter().filter(|d| !kept.contains(&d.id)) {
                     if let DialKind::Amount { from, to, .. } = d.kind {
                         r.values.insert(d.id.clone(), Setting::Number(from + self.count % (to - from)));

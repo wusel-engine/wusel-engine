@@ -165,7 +165,7 @@ fn there_is_only_this_game() {
     for game in GAMES {
         let Some(folder) = desk::folder(game) else { continue };
         let mut d = Desk::new(game, &folder, "en", desk::screens()[0].1, world("full", game));
-        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "map-key", "free", "options", "advanced"] {
+        for kind in ["campaigns", "maps", "saves", "replays", "library", "generator", "map-key", "free", "plans", "options", "advanced"] {
             d.show(kind);
             let page = d.menu.shown();
             assert!(page.part("game").is_none(), "{game:?}: {kind} asks for a game");

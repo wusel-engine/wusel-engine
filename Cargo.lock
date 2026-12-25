@@ -4835,6 +4835,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-formats",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-script",
@@ -4854,6 +4855,10 @@ dependencies = [
  "pollster",
  "wgpu",
 ]
+
+[[package]]
+name = "wusel-haul"
+version = "0.5.0"
 
 [[package]]
 name = "wusel-input"
@@ -5251,6 +5256,7 @@ dependencies = [
  "serde-reflection",
  "thiserror 2.0.21",
  "wusel-formats-s3",
+ "wusel-haul",
  "wusel-layout",
  "wusel-players",
  "wusel-stats",

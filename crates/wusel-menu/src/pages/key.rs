@@ -306,13 +306,9 @@ impl Menu {
             }
             (What::Press, "paste") => self.out(Out::Paste),
             (What::Press, "take") if self.at.keyed.wrong.is_none() => {
-                self.at.free.shown = Some(Picture::Map(key.path()));
-                self.at.free.auto = false;
-                let name = key.title();
-                self.wait_for_map(&name);
                 // (somebody may have chosen fewer players since)
                 let teams = Some(self.at.keyed.teams).filter(|n| teams(&key).contains(n)).unwrap_or(0);
-                self.out(Out::OpenKey { key, teams });
+                self.take_key_map(key, teams);
                 self.open(ui, "free");
             }
             _ => _ = self.follow(ui, e, name),

@@ -674,7 +674,7 @@ impl Setup {
     }
 
     /// A computer player who cannot play the tribe here makes room for one who can.
-    fn check_computer(&self, p: &mut Place) {
+    pub(crate) fn check_computer(&self, p: &mut Place) {
         let Some(old) = &p.computer else { return };
         let game = self.rules();
         let can = ai::find(old).is_some_and(|a| match p.tribe {
@@ -1844,7 +1844,7 @@ pub fn is_campaign_map(path: &Path) -> bool {
     path.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("campaign"))
 }
 
-fn name(s: &str) -> String {
+pub(crate) fn name(s: &str) -> String {
     let s: String = s.chars().filter(|c| !c.is_control()).take(NAME).collect();
     s.trim().to_string()
 }

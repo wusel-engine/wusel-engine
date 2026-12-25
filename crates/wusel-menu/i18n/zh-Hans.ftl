@@ -669,6 +669,23 @@ page-paste-all-here = 这些预设你都已经有了。
 page-paste-some-here = 这些你已经有了：{ $names }
 page-paste-bad = 无法读取：{ $n }
 page-paste-show = 查看
+page-plans = 模板
+page-plans-help = 和上次一样，或者和你保存的一样。
+page-plans-none = 还没有保存过
+page-plans-none-text = “另存为…”会把设置用一个名字保存下来。
+page-plan-last = 和上次一样
+page-plan-clean = 从头开始
+page-plan-clean-help = 一切照常，不带上次的设置。
+page-plan-clean-text = 在一张合适的地图上开一局，用通常的规则，不带之前选过的东西。
+page-plan-take = 就用这个
+page-plan-save = 另存为…
+page-plan-save-help = 把现在选好的一切用一个名字保存下来。
+page-save = 保存
+page-plan-star = 加星标
+page-plan-star-help = 有星标的排在前面。
+page-plan-no-map = 这里没有它的地图。会换成另一张，合适的设置都保留。
+page-plan-map-gone = “{ $name }”已经不在这里了：这是另一张地图。
+page-plan-tribe-gone = 已经不在这里了：{ $names }。改由随机决定。
 
 # Online
 
@@ -827,7 +844,7 @@ page-first-day-comes = 取回：{ $names }。
 page-first-day-again = 游戏会关闭并重新打开。
 page-part-settings = 设置和按键
 page-part-settings-help = 选项、正在使用的预设、按键、手柄、声音以及游戏所在位置。首页会重新询问。
-page-part-presets = 我的预设
+page-part-presets = 我的预设和模板
 page-part-minds = 我的电脑玩家
 page-part-library = 下载的地图
 page-part-saves = 存档

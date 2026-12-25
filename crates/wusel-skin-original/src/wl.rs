@@ -192,7 +192,7 @@ fn place(kind: &str) -> &'static str {
     match kind {
         "start" | "games" | "welcome" => "wl.shore",
         "campaigns" | "campaign" | "loading" | "result" | "saves" | "replays" => "wl.towns",
-        "online" | "ranked" | "free" | "starts" | "repeat" | "people" | "maps" | "library" => "wl.rivers",
+        "online" | "ranked" | "free" | "starts" | "repeat" | "people" | "maps" | "library" | "plans" => "wl.rivers",
         _ => "wl.mountain",
     }
 }

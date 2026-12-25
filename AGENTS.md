@@ -27,6 +27,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `wusel-layout` | Loads savegames of older versions |
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
+| `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |

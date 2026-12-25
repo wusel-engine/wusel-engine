@@ -7,6 +7,7 @@
 //! Texts that players or services wrote are taken as they are; everything else
 //! is a key for the text function ([`crate::words`]).
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
 use wusel_chains::Economy;
@@ -18,6 +19,7 @@ use wusel_match::{
     setup::{Device, Setup, Tribe},
     starts::Spots,
 };
+pub use crate::memory::{Left, Memory, NewMap, Plan, Random};
 pub use crate::pages::shelf::Kept;
 pub use wusel_options::Mark;
 use wusel_stats::{Changes, Stat, Subject};
@@ -53,6 +55,10 @@ pub struct World {
     pub last_map: Option<PathBuf>,
     /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
     pub last_tribe: String,
+    /// What was chosen last on all pages (`Out::Remember`): as it was when the menu is made.
+    pub memory: Memory,
+    /// Matches that somebody has given a name.
+    pub plans: Vec<Plan>,
 
     /// The match that is being arranged, alone or with others. The menu
     /// changes it for the host; for a guest the client puts in what the host
@@ -336,7 +342,7 @@ pub enum Way {
 }
 
 /// Who may join a match.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Door {
     #[default]
     Here,
@@ -774,7 +780,8 @@ pub enum DialKind {
 }
 
 /// Choices by name: codes must work in later versions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
 pub enum Setting {
     On(bool),
     Number(i32),
@@ -783,7 +790,8 @@ pub enum Setting {
 
 /// What a random map is made from. How it becomes a text to share is the
 /// generator's business.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Recipe {
     pub game: GameId,
     pub seed: String,

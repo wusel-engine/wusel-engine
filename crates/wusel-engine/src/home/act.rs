@@ -2,14 +2,14 @@
 
 //! What the client does when somebody presses something on the pages.
 
-use super::{Act, Home, Mission, Opened, Read, gather, last_setup, say};
+use super::{Act, Home, MENU, Mission, Opened, Read, gather, last_setup, say};
 use crate::menu::MenuAction;
 use crate::online::{self, HostMap, Target, friends};
 use crate::options::{self, Scope};
 use crate::platform::ToAccount;
 use crate::rooms::Room;
 use crate::session::Session;
-use crate::{launch, outside, platform, replay, savegame, settings, updater};
+use crate::{launch, outside, platform, remembered, replay, savegame, settings, updater};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
@@ -186,6 +186,17 @@ impl Home {
                 }
             }
             Out::SaveText { name, text } => self.save_text(&name, &text),
+            Out::Remember(m) => remembered::set(MENU, m.to_json()),
+            Out::SavePlan(p) => {
+                if let Err(e) = remembered::save_plan(&p) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::DeletePlan(id) => {
+                if let Err(e) = remembered::delete_plan(&id) {
+                    self.error(&e.to_string());
+                }
+            }
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
@@ -324,7 +335,7 @@ impl Home {
     pub(super) fn map_read(&mut self, read: Result<Opened, String>) {
         if self.rooms.room.as_ref().is_some_and(|r| !r.is_host()) {
             // asked for before we went to somebody else, who chooses the map
-            return;
+            return self.menu.forget_map();
         }
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
@@ -334,6 +345,8 @@ impl Home {
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));
                 }
+                // (the page wants to know where a map is that was made for it)
+                self.menu.world.last_map = Some(map.path.clone());
                 (self.map, self.mission, self.surveying) = (Some(map), mission, None);
                 if !start {
                     return self.menu.map_opened(&mut self.ui, Ok(setup));

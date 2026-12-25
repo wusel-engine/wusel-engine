@@ -54,7 +54,7 @@ struct Undo {
 }
 
 /// The first few of many.
-fn few(names: &[String]) -> String {
+pub(super) fn few(names: &[String]) -> String {
     let more = names.len().saturating_sub(8);
     let mut all = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
     if more > 0 {
@@ -109,7 +109,7 @@ impl Menu {
         self.world.presets.iter().map(|p| self.preset_name(p)).collect()
     }
 
-    fn free_name_of(&self, name: &str, taken: &HashSet<String>) -> String {
+    pub(crate) fn free_name_of(&self, name: &str, taken: &HashSet<String>) -> String {
         let name = clean_name(name);
         let name = if name.is_empty() { self.t("preset-unnamed") } else { name };
         if !taken.contains(&name) {
@@ -485,6 +485,7 @@ impl Menu {
         let key = match wusel_share::find(text) {
             Ok(s) if s.kind == Kind::Map => return self.out(Out::ReadRecipe(s.data)),
             Ok(s) if s.kind == Kind::Ai => return self.out(Out::ReadMind(s.data)),
+            Ok(s) if s.kind == Kind::Match => return self.pasted_plan(ui, &s.data),
             Ok(_) | Err(Error::Damaged) => "paste-damaged",
             Err(Error::None) if self.pasted_key(ui, text) => return,
             Err(Error::None) => "paste-none",
