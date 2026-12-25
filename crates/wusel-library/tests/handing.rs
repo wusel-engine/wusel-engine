@@ -342,7 +342,7 @@ fn the_setup_of_a_game() {
     assert_eq!(std::fs::read(got.folder.unwrap().join("Map/User/Das Römerdorf.map")).unwrap(), b"a map");
 
     // half of one, any other program, and one that is damaged
-    let (exe, beside) = Maker { slices: Some(80), ..Maker::new([5, 6, 2], Pack::Not) }.make(&entries);
+    let (exe, beside) = Maker { slices: Some(30), ..Maker::new([5, 6, 2], Pack::Not) }.make(&entries);
     assert!(beside.len() > 1);
     let half = from.file("half/setup.exe", &exe);
     assert_eq!(give(&library, half), Err(Error::Part("setup-1.bin".into())));

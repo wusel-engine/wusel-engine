@@ -5,7 +5,7 @@
 
 mod common;
 /// Makes setups, for the crate that reads them and for us.
-#[path = "../../wusel-inno/tests/maker.rs"]
+#[path = "../../wusel-inno/tests/maker/mod.rs"]
 #[allow(dead_code)]
 mod maker;
 
