@@ -26,8 +26,8 @@ const HASH_WAIT: u32 = 8;
 const PACK_WAIT: Duration = Duration::from_secs(5);
 /// The host never runs more than this many ticks ahead of the slowest guest.
 pub const MAX_LEAD: u32 = 42;
-/// More bytes than any compressed game state has.
-const MAX_STATE: usize = 256 << 20;
+/// More bytes than any compressed game state has: tens of thousands of settlers take some 10 MB.
+const MAX_STATE: usize = 1 << 30;
 /// Minimum/maximum scheduling delay in ticks.
 pub const MIN_DELAY: u32 = 2;
 pub const MAX_DELAY: u32 = 28;
@@ -1367,6 +1367,7 @@ impl<T: Transport> GuestSession<T> {
                 }
                 Msg::SnapshotBegin { parts, .. } if parts as usize > MAX_STATE / PART => {
                     log::warn!("the host announces a game state of {parts} parts");
+                    self.not_understood();
                 }
                 Msg::SnapshotBegin {
                     tick, id, parts, ..

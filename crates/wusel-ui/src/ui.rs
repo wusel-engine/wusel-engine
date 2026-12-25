@@ -1732,7 +1732,7 @@ impl Ui {
             Kind::Choice { names, at, .. } => around(*at, names.len()).map(What::Choose),
             Kind::Carousel { stops, at } => around(*at, stops.len()).filter(|n| n.abs_diff(*at) == 1).map(What::Choose),
             Kind::Slider { v, from, to, step, .. } => {
-                let next = slid(v + by as f32 * step, *from, *to, *step);
+                let next = slid(v + by as f32 * parts::stride(*v, *from, *to, *step), *from, *to, *step);
                 (next != *v).then_some(What::Slide(next))
             }
             _ => None,
@@ -2120,7 +2120,7 @@ impl Ui {
         let it = &self.layers[l].tree.items[i];
         if let Kind::Slider { v, from, to, step, .. } = it.node.kind {
             let t = parts::track(it, &self.m);
-            let new = slid(from + (to - from) * ((x - dx - t.x) / t.w).clamp(0.0, 1.0), from, to, step);
+            let new = slid(parts::value_at((x - dx - t.x) / t.w, from, to), from, to, step);
             if new != v && !it.off {
                 // one event per value, also if the page is slow to follow
                 if let Kind::Slider { v, .. } = &mut self.layers[l].tree.items[i].node.kind {
@@ -3671,6 +3671,7 @@ fn group_id(t: &Tree, i: usize) -> Id {
 
 /// On a step, inside the limits.
 fn slid(v: f32, from: f32, to: f32, step: f32) -> f32 {
+    let step = parts::stride(v, from, to, step);
     let v = if step > 0.0 { from + ((v - from) / step).round() * step } else { v };
     v.clamp(from.min(to), to.max(from))
 }

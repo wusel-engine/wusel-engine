@@ -873,7 +873,7 @@ impl<'a> Painter<'a> {
                 self.switch(at, on, it.node.id);
             }
             Kind::Slider { v, from, to, step, unit } => {
-                let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
+                let part = parts::share_of(*v, *from, *to);
                 let track = parts::track(it, m).shift(dx, dy);
                 let digits = if step.fract() == 0.0 { 0 } else { 1 };
                 let text = format!("{v:.digits$}{unit}");

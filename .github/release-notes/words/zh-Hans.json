@@ -327,6 +327,9 @@
  "Dragging the map with the right mouse button works the same way in all games and in the map editor: the view goes the way of the mouse, as in the originals (option \"Drag the land\" for the other way, now in Settlers IV and Widelands too)": "按住鼠标右键拖动地图在所有游戏和地图编辑器中方式相同：视野跟随鼠标移动，与原版一致。（想要相反方向请使用选项“拖动地图”，现在工人物语4和 Widelands 也有。）",
  "While you drag the map, the mouse pointer is hidden, stays where you began, and the edge of the screen no longer stops you": "拖动地图时，鼠标指针会隐藏并停留在开始的位置，屏幕边缘也不再阻挡你。",
  "With the debug view on, matches alone and replays can also run 100 times as fast, or as fast as possible": "开启调试视图后，单人对局和回放还可以以 100 倍速度或尽可能快的速度运行",
+ "No more limits from the memory of old computers: as many settlers as your land feeds in Settlers I and IV, and in Settlers IV every selected unit follows an order. The preset Vanilla keeps the numbers of the originals (option \"Settler limit\")": "不再受旧电脑内存的限制：在 The Settlers I 和 IV 中，你的土地能养活多少定居者就有多少；在 The Settlers IV 中，所有选中的单位都会执行命令。预设 Vanilla 保留原作的数值（选项“定居者上限”）",
+ "New maps can be far larger: up to 4096 × 4096 points (Settlers II and Widelands: 2048 × 2048) in the map editor and the map generator, which tell how much memory a match on them takes": "新地图可以大得多：在地图编辑器和地图生成器中最大可达 4096 × 4096 个点（The Settlers II 和 Widelands：2048 × 2048），并会显示在其上进行一局所需的内存",
+ "The map editor no longer freezes on maps with more than a million points": "地图编辑器在超过一百万个点的地图上不再卡死",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [

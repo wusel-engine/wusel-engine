@@ -294,6 +294,22 @@ fn harbor_places_lie_at_their_seas() {
     assert_eq!([1, 2, 3, 4, 5, 6, 7, 8].map(outside), [true, false, true, false, false, true, false, true]);
 }
 
+/// More ponds than there are numbers for waters take none from the sea that is found last.
+#[test]
+fn many_ponds_leave_a_number_for_the_sea() {
+    let mut state = water(64, 80, 1);
+    let is_pond = |p: Pt| (1..62).contains(&p.x) && (1..62).contains(&p.y) && p.x % 6 < 3 && p.y % 6 < 3;
+    for p in state.world.size().points().filter(|&p| !is_pond(p) && !(68..76).contains(&p.y)) {
+        make_land(&mut state, p);
+    }
+    state.world.find_seas(&[]);
+    let (world, seas) = (&state.world, &state.world.seas);
+    let ponds = world.size().points().filter(|&p| p.y < 66 && world.is_sea(p)).count();
+    let sea = seas.sea_at(world.index(Pt::new(30, 72)));
+    assert!(ponds >= 100 && seas.count() < 65, "{ponds} {}", seas.count());
+    assert!(sea != 0 && seas.sea_size(sea) > 300, "{sea}: {}", seas.sea_size(sea));
+}
+
 #[test]
 fn routes_between_harbor_places() {
     let state = ring(60, 62, 4);

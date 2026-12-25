@@ -285,6 +285,37 @@ fn settler_limit_rises() {
     assert!(none > 10_000 && none <= 10_010, "{none}");
 }
 
+/// The other amounts that ended where the original's memory did are lifted together with the
+/// settlers: sites to be levelled, sites that go first, carriers kept back from other work.
+#[test]
+fn other_limits_rise_with_the_settlers() {
+    let seen = |settler_limit: u8| -> Option<[usize; 3]> {
+        let mut g = game("Map/Multiplayer/Issos Brawl.map", Tweaks { settler_limit, ..Tweaks::default() })?;
+        let (start, hut) = (g.players[0].start, bt("WOODCUTTERHUT"));
+        let near: Vec<Pos> = Spiral::get().up_to(60).iter().map(|e| start.offset(e.dx.into(), e.dy.into())).collect();
+        // one that has to be levelled, after as many as the original allows
+        let uneven = near.iter().copied().find(|&p| g.check_build(1, hut, p).is_some_and(|c| c.cost > 1)).expect("no uneven place");
+        g.players[0].levelling_sites = 30;
+        let uneven = g.place_site(1, hut, uneven).is_some();
+        g.players[0].levelling_sites = 0;
+        let sites: Vec<Id> = near.iter().filter_map(|&p| g.place_site(1, hut, p)).take(12).collect();
+        assert_eq!(sites.len(), 12);
+        for &id in &sites {
+            g.step(&[(1, Command::SitePriority { id })]);
+        }
+        let first = sites.iter().filter(|&&id| g.entities.building(id).is_some_and(|b| b.priority)).count();
+        let free: Vec<Pos> = near.iter().copied().filter(|&p| g.world.free(p)).take(1200).collect();
+        for &p in &free {
+            g.spawn_settler(1, 1, p).unwrap();
+        }
+        g.step(&[(1, Command::SetMinCarriers { player: 1, count: 1100 })]);
+        Some([uneven.into(), first, g.players[0].min_carriers.into()])
+    };
+    let Some(vanilla) = seen(0) else { return };
+    assert_eq!(vanilla, [0, 10, 999]);
+    assert_eq!([1, 3].map(|limit| seen(limit).unwrap()), [[1, 12, 1100]; 2]);
+}
+
 /// Carriers fill a path that goes round in a ring, each on their way to a place
 /// further on: how many steps they make in a minute.
 fn steps_in_a_ring(tweaks: Tweaks) -> Option<usize> {

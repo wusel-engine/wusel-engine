@@ -376,10 +376,11 @@ pub const OPTIONS: &[Opt] = &[
     local("stereo_effects", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("transport_order", C::Gameplay, &[S3, S4], Kind::Choice(&[ORIGINAL, ("balanced", "opt-transport-order-balanced")]), [0, 0, 0]),
+    // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
         C::Gameplay,
-        &[S4],
+        &[S1, S4],
         Kind::Choice(&[
             ("original", "opt-settler-limit-original"),
             ("double", "opt-settler-limit-double"),
@@ -388,7 +389,7 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 3, 3],
     ),
-    rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sturdy_computers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (a tribe more to choose: nothing changes for whoever does not)

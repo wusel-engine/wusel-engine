@@ -139,6 +139,7 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
         (Game::S2, "wasteland" | "dark") => 1,
         _ => 0,
     };
+    wusel_map::memory::check_new(game, (width, height))?;
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
     e.edit_info("players", |i| i.players = vec![Player::default(); players.max(1).into()]);
     let grid = *e.grid();
