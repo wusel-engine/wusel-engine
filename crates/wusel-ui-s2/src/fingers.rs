@@ -90,7 +90,11 @@ mod tests {
             let look = Look { first: first.then(FirstTexts::default), ..Look::plain() };
             let mut ui = Ui::new(Arc::new(look), Options::vanilla(), 1200, 540, Seat::Couch);
             let game = Demo::new();
-            let before = ui.paint(&game).len();
+            // (the bar counts the messages)
+            let letters = |all: &[Draw], but: Rect| {
+                all.iter().filter(|d| matches!(d, Draw::Quad { pic: Pic::Letter { .. }, to, .. } if !but.holds(*to))).count()
+            };
+            let before = ui.paint(&game);
             for symbol in Symbol::ALL {
                 for (wide, held) in [(LEAST, false), (80, false), (47, true)] {
                     let button = Button { key: Key::Zoom, symbol, at: [100, 20, wide, wide], held, lit: false, name: "Name".into() };
@@ -102,9 +106,8 @@ mod tests {
                     assert!(is(&|p| p == picture(&ui.look, symbol, wide / ((wide + 2) / LEAST).max(1))), "{symbol:?} {wide}");
                     let ground = if first { Pic::Hollow } else { Pic::io(io::button(ButtonColor::Grey, held)) };
                     assert!(is(&|p| p == ground), "{symbol:?} {wide}");
-                    let letters = all.iter().filter(|d| matches!(d, Draw::Quad { pic: Pic::Letter { .. }, to, .. } if !area(&button).holds(*to))).count();
-                    assert_eq!(letters > 0, held, "{symbol:?}: {letters}");
-                    assert!(all.len() > before);
+                    assert_eq!(letters(&all, area(&button)) > letters(&before, area(&button)), held, "{symbol:?} {wide}");
+                    assert!(all.len() > before.len());
                 }
             }
         }
