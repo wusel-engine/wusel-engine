@@ -106,6 +106,8 @@ impl Opt {
 pub const OPTIONS: &[Opt] = &[
     global("language", Kind::Language),
     global("fullscreen", Kind::Switch),
+    // how large everything on the pages is: a matter of this screen and of somebody's eyes
+    global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
     global("controller", Kind::Switch),
@@ -756,7 +758,7 @@ pub const OPTIONS: &[Opt] = &[
 /// is a line that opens those of [`TOPICS`].
 pub const SHORT: &[(&str, &[&str])] = &[
     ("", &["language"]),
-    ("picture", &["fullscreen", "menu", "hd_graphics", "topic:places"]),
+    ("picture", &["fullscreen", "menu_size", "menu", "hd_graphics", "topic:places"]),
     ("sound", &["music_volume", "fx_volume"]),
     ("controls", &["wasd_scroll"]),
 ];

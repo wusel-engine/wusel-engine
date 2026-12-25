@@ -48,11 +48,15 @@ pub fn open(r: &mut Running) -> Result<()> {
     Ok(())
 }
 
-/// How large things are on the screen of a phone.
+/// How large things are on the screen of a phone, and what the system says about that of a computer.
 pub(super) fn measure(window: &winit::window::Window) {
     if cfg!(target_os = "android") {
         // (Android counts in dots, 160 to the inch)
         super::folders::set_density(window.scale_factor() as f32 * 160.0 / 25.4);
+    } else {
+        // (Steam's pages for televisions say so to the games they start)
+        let far = std::env::var_os("SteamTenfoot").is_some_and(|v| v != "0");
+        super::folders::set_scale(if far { 0.0 } else { window.scale_factor() as f32 });
     }
 }
 

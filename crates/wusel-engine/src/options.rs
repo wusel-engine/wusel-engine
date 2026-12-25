@@ -558,6 +558,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
     match o.key {
         "language" => crate::settings::LANGUAGES.iter().position(|l| l.0 == s.language).unwrap_or(0) as i32,
         "fullscreen" => s.fullscreen.or(crate::platform::get().defaults().fullscreen).unwrap_or(true) as i32,
+        "menu_size" => s.menu_size.into(),
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
         "controller" => s.controller as i32,
@@ -573,6 +574,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
     match o.key {
         "language" => s.language = language(v).0,
         "fullscreen" => s.fullscreen = Some(on),
+        "menu_size" => s.menu_size = o.clean(v) as u8,
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
         "controller" => s.controller = on,

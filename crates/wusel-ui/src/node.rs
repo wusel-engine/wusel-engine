@@ -500,6 +500,9 @@ pub struct Node {
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
+    /// A text of which only the beginning is told if not all of it fits: whole sentences, where
+    /// there is room for one. All of it can be read elsewhere.
+    pub begun: bool,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
     pub brief: bool,
@@ -595,6 +598,7 @@ impl Node {
             spare: false,
             late: false,
             whole: false,
+            begun: false,
             brief: false,
             tight: false,
             group: false,
@@ -820,6 +824,14 @@ impl Node {
     #[inline]
     pub fn whole(mut self) -> Node {
         self.whole = true;
+        self
+    }
+
+    /// A text of which only the beginning is told if not all of it fits. Only for what can be read
+    /// elsewhere as a whole.
+    #[inline]
+    pub fn begun(mut self) -> Node {
+        self.begun = true;
         self
     }
 

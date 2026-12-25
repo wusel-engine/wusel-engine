@@ -67,7 +67,7 @@ fn on_pages(worlds: &[&str], skins: &[&'static str], those: &(dyn Fn(&str, &str)
 }
 
 fn small(d: &Desk, screen: Screen) -> Vec<String> {
-    let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+    let least = screen.least();
     // (a person's number stands on a disc and is a sign rather than a text)
     let least = |t: &str| if t.len() < 3 && t.parse::<u8>().is_ok() { least * 0.85 } else { least };
     d.ui.texts().iter().filter(|t| t.size + 0.5 < least(&t.text)).map(|t| format!("small text: {:?} {}", t.text, t.size)).collect()

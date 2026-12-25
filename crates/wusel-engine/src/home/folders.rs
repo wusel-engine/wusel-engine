@@ -17,6 +17,10 @@ use wusel_menu::world::GameFiles;
 /// hands; 0: nobody knows.
 static DENSITY: AtomicU32 = AtomicU32::new(0);
 
+/// How much larger than usual the system of a computer shows everything, in
+/// hundredths; 0: a television, where people sit far away.
+static SCALE: AtomicU32 = AtomicU32::new(100);
+
 /// A phone or a tablet, also one that is only played for a picture.
 pub fn phone() -> bool {
     crate::touch::is_phone() || density() > 0.0
@@ -29,6 +33,14 @@ pub fn density() -> f32 {
 
 pub fn set_density(mm: f32) {
     DENSITY.store((mm * 100.0) as u32, Ordering::Relaxed);
+}
+
+pub fn scale() -> f32 {
+    SCALE.load(Ordering::Relaxed) as f32 / 100.0
+}
+
+pub fn set_scale(scale: f32) {
+    SCALE.store((scale * 100.0).round() as u32, Ordering::Relaxed);
 }
 
 /// Settlers IV is here without its program, which has the names of its texts

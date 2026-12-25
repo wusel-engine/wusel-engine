@@ -116,7 +116,7 @@ impl Stand {
         } else if small {
             (8.0, 8.0, t + 14.0, 8.0, (0.0, t + 6.0))
         } else {
-            let x = 40.0 + (room.w - 1600.0).max(0.0) * 0.16;
+            let x = 40.0 + (room.w.min(1920.0) - 1600.0).max(0.0) * 0.16 + (room.w - 1920.0).max(0.0) * 0.08;
             // (the less there is, the more of the beam lies above the screen)
             let low = room.h < 900.0;
             let beam = (if room.h < 780.0 { -14.0 } else if low { -4.0 } else { 44.0 }, t.max(72.0) + if low { 18.0 } else { 38.0 });
@@ -665,6 +665,8 @@ impl<'a> Maker<'a> {
         let right_w = s.inner(s.w * 0.6);
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
         let single = !s.spread || alone || broad;
+        // a large window shows the rules of a match, too
+        let open = table && !single && self.room.w >= skin::TELLS;
         let list_left = (told && story_right) || set || table;
         // many kinds of settings hang on two ropes at the side
         // a question with a few answers, and its story: all that can be changed
@@ -804,7 +806,9 @@ impl<'a> Maker<'a> {
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
-                    right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, 5.0, 0) });
+                    // (what is left over is for the rules below them, if these are open)
+                    let rules = open && has(&|p| p.slot == "rules" && matches!(p.body, Body::Options(_)));
+                    right.push(Piece { most: all + 10.0, ..piece(people(x, iw), least, if rules && least >= all { 0.01 } else { 5.0 }, 0) });
                 }
                 // all about what is chosen on the other board
                 Body::Own(f) if p.slot == "story" => {
@@ -817,7 +821,11 @@ impl<'a> Maker<'a> {
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
                 Body::Options(o) if p.slot == "main" => {
-                    let (all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0 && self.page.told.is_none(), self.room.finger);
+                    let (mut all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0 && (self.page.told.is_none() || skin::tells(o, self.room, self.room.w)), self.room.finger);
+                    if self.page.told.is_some() {
+                        // the strip below says it as well, with the way to more
+                        o.iter().zip(&mut all).for_each(|(e, p)| p.0.help = e.help.clone());
+                    }
                     most_told = told;
                     let high = all.iter().map(|p| p.1 + 2.0).sum();
                     right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), low(4.0), 5.0, 0) });
@@ -827,6 +835,13 @@ impl<'a> Maker<'a> {
                     let to_right = table || (p.slot == "rules" && !single && !asks);
                     let w = s.inner(if single { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
+                    if open {
+                        // as many of them as there is room for below the places
+                        let all = settings(o, w, true, self.room.finger).0;
+                        let high = all.iter().map(|p| p.1 + 2.0).sum::<f32>();
+                        right.push(Piece { make: Box::new(move |h| planks(all, h)), most: high, ..piece(space(), high.min(s.h * 0.3), 3.0, 6) });
+                        continue;
+                    }
                     let mut n = column(o.iter().map(skin::entry).collect()).gap(6.0);
                     let mut high = h;
                     if asks && !single && !s.side && s.h > 700.0 {
@@ -903,7 +918,10 @@ impl<'a> Maker<'a> {
                     let w = if list_left { s.inner(wl) } else { iw };
                     // (a card would be alone on a phone)
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side;
-                    let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
+                    // (in a large window what narrows the list down waits behind its button rather than leave little of it)
+                    let much = self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
+                    let (cards, few) = if much { (460.0f32, 6.0) } else { (230.0, 2.5) };
+                    let least = if shelved { cards.min(s.h * 0.42) } else { low(few) };
                     // (boards on a map must not hide the whole land)
                     let boards: f32 = l.items.iter().map(|i| (wide(&i.name, 28.0) + 110.0) * (s.t + 8.0)).sum();
                     let (finger, sign) = (self.room.finger, self.trade.emblem);
