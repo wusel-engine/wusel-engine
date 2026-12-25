@@ -314,7 +314,8 @@ mod tests {
             }
             if !keys.layout.same {
                 assert_eq!(does(true, key::Key::F12, key::Mods::CTRL), [minute], "{:?}", keys.layout);
-                assert_eq!(does(false, key::Key::F12, key::Mods::CTRL), [], "{:?}", keys.layout);
+                // (without it, it is F12 as ever)
+                assert_eq!(does(false, key::Key::F12, key::Mods::CTRL), [Action::GameMenu], "{:?}", keys.layout);
             }
         }
     }

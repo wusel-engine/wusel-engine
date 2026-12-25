@@ -17,6 +17,8 @@ pub(super) const WIDTH: f32 = 210.0;
 const EDGE: f32 = 16.0;
 /// How thick the bar of brass at its side is.
 const RIM: f32 = 5.0;
+/// The one below the small map, in the picture of that page.
+const BAR: [f32; 4] = [40.0, 168.0, 120.0, 4.0];
 /// The window with the messages: its rows of text and the line for typing.
 const ROWS: std::ops::RangeInclusive<u16> = 958..=961;
 const TYPED: u16 = 969;
@@ -105,17 +107,16 @@ impl Ui {
     }
 
     /// The lower edge of the frame around a larger small map, where the rest of the panel is not as
-    /// wide as it.
+    /// wide as it: the bar of brass that is below the map, once more.
     pub(super) fn draw_map_foot(&self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch) {
-        let Some(of) = self.container(tables::OVERVIEW) else { return };
-        let ground = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, of.background.into(), 0));
-        let Some(ground) = ground else { return };
-        let (w, h) = (WIDTH * self.map_times(), self.map_shape().h as f32);
-        // (from the panel's own edge on, as the end of a box)
-        let from = WIDTH - RIM - EDGE;
-        let across = pieces(of.width.into(), w - from);
-        let down = pieces(of.height.into(), 2.0 * EDGE);
-        lay(batch, &ground, [from, h - 2.0 * EDGE], &across[1..], &down[down.len() - 1..]);
+        let Some(page) = self.container(0) else { return };
+        let page = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, page.background.into(), 0));
+        let Some(page) = page else { return };
+        let (times, [x, y, _, thick]) = (self.map_times(), BAR);
+        // (from the bar at the panel's side to that of the larger page)
+        let (from, to) = (WIDTH - RIM, (WIDTH - RIM) * times);
+        let bottom = self.map_shape().h as f32;
+        batch.push_part(&page, [x, y, (to - from) / times, thick], [from, bottom - thick * times, to - from, thick * times], [255; 4]);
     }
 
     /// The ground of the side panel without its frame.
@@ -171,6 +172,13 @@ mod tests {
             for two in all[1..all.len() - 1].windows(2) {
                 assert_eq!(two[0].1, two[1].0, "{long}: {all:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_bar_below_the_map_is_long_enough() {
+        for times in [1.5, 2.0] {
+            assert!((WIDTH - RIM) * (times - 1.0) / times <= BAR[2], "{times}");
         }
     }
 
