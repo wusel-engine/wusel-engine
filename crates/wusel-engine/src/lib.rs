@@ -3065,10 +3065,10 @@ fn run_all() -> Result<()> {
                 shot::render_to_png(&gpu, format, args.size, &p, |view, w, h| {
                     scene.render(&gpu, view, w, h)
                 })?;
-                if let Some(list) = std::env::var("WUSEL_DEBUG_CLICKS_DRAWN").ok().filter(|_| k == 0) {
-                    // clicks after the first picture, on what has its place only when it is drawn;
-                    // "hX,Y": the pointer rests there
-                    for item in list.split(';') {
+                if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS_DRAWN") {
+                    // "x,y;x,y|hX,Y": clicks after the first picture, after the second … on what has
+                    // its place only when it is drawn; "hX,Y": the pointer rests there
+                    for item in list.split('|').nth(k).unwrap_or_default().split(';') {
                         let (rests, at) = item.strip_prefix('h').map_or((false, item), |at| (true, at));
                         let Some((x, y)) = at.split_once(',') else { continue };
                         let (x, y) = (x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));

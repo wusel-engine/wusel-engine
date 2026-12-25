@@ -41,6 +41,7 @@ const RIM: f32 = 8.0;
 const RIGHT: f32 = 14.0;
 /// What the ground gets behind lines and signs, so that they are easy to read.
 const SHADE: [u8; 4] = [0, 0, 0, 96];
+const DARK: [u8; 4] = [0, 0, 0, 150];
 /// So large is the sign of a list, and so much room has the one before a line.
 const SIGN: f32 = 22.0;
 const BESIDE: f32 = 24.0;
@@ -619,8 +620,11 @@ impl Ui {
     fn draw_tab(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, at: [f32; 4], name: &str, on: bool) {
         self.draw_box(gpu, cache, sets, batch, at);
         let inner = within(at);
-        // (the open one is as light as the panel, the others lie behind it)
-        batch.push_rect(white, inner, if on || inside(at, self.pointer) { [255, 230, 160, 40] } else { SHADE });
+        // (dark behind all of them, or a sign of gold is lost on the moss; the open one has a line around it)
+        batch.push_rect(white, inner, if inside(at, self.pointer) && !on { SHADE } else { DARK });
+        if on {
+            super::glance::outline(batch, white, inner, super::glance::CHOSEN);
+        }
         self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, name, NAME, [inner[0], at[1], inner[2], at[3]], Align::Center, true, false);
     }
 
