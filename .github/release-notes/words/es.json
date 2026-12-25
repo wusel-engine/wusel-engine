@@ -412,5 +412,6 @@
  "Numbers have a decimal comma where your language writes one.": "Los números llevan coma decimal en los idiomas que la usan.",
  "Settlers IV: on the graphics page of the side panel \"Production chains\" no longer covers \"HD graphics\"": "The Settlers IV: en la página de gráficos del panel lateral, «Cadenas de producción» ya no tapa «Gráficos HD».",
  "Phones and tablets: the \"?\" in a match is as large as a finger.": "Móviles y tabletas: el «?» de una partida es tan grande como un dedo.",
- "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "«Crear partida» en «Jugar con otros» la abre enseguida para los demás, también si antes no se había elegido ningún mapa."
+ "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "«Crear partida» en «Jugar con otros» la abre enseguida para los demás, también si antes no se había elegido ningún mapa.",
+ "Wide windows: the rooms of the village menu fill them and no longer end in a blurred strip of land, and lists use the room": "Ventanas anchas: las estancias del menú del pueblo las llenan por completo, sin la franja borrosa de paisaje a la derecha, y las listas aprovechan el espacio"
 }
