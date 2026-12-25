@@ -539,7 +539,7 @@ impl Ui {
             fits(sizes, time).map(|b| (b, NUMBER)).or_else(|| fits(tight, small_time).map(|b| (b, SMALL)))
         });
         // else in the corner, beside the buttons for fingers
-        let buttons = self.touch.then(|| crate::scene::Scene::touch_buttons(self.screen.0)[0]);
+        let buttons = self.finger_row();
         let left = (crate::minimap::W as f32).min(w / 2.0);
         let is_below = below.is_some();
         let (area, cells, at_time, sign, pic, letters) = match below {
