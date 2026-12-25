@@ -559,7 +559,7 @@ pub fn map_description(
 }
 
 fn read_map_info(path: &Path, texts: Option<&wusel_formats::text::Texts>, german: bool) -> MapInfo {
-    let Ok(m) = wusel_game::randmap::open_map(path) else {
+    let Ok(m) = wusel_match::setup::random::settlers_iv(path) else {
         return MapInfo::default();
     };
     let g = m.general().ok();
@@ -1253,7 +1253,7 @@ impl SpMenu {
                 return None;
             }
             2006 if r2.key_ok => {
-                r2.preview = Some(PathBuf::from(wusel_game::randmap::name_of(&r2.p)));
+                r2.preview = Some(wusel_match::setup::random::path_of(&r2.p));
                 changed = false;
             }
             _ => changed = false,
@@ -1271,7 +1271,7 @@ impl SpMenu {
         if !r.key_ok {
             return;
         }
-        let path = PathBuf::from(wusel_game::randmap::name_of(&r.p));
+        let path = wusel_match::setup::random::path_of(&r.p);
         let (players, teams, mode, resources) = (r.p.players as usize, r.teams as usize, r.mode, r.resources);
         let i = match self.free.list.iter().position(|q| *q == path) {
             Some(i) => i,
@@ -2042,7 +2042,7 @@ impl SpMenu {
         let Some(p) = self.free.sel.and_then(|i| self.free.list.get(i)) else {
             return Default::default();
         };
-        let Ok(m) = wusel_game::randmap::open_map(p) else {
+        let Ok(m) = wusel_match::setup::random::settlers_iv(p) else {
             return Default::default();
         };
         let german = crate::settings::language() == wusel_formats::text::Language::GERMAN;

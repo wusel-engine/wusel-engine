@@ -37,6 +37,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | **Maps** | |
 | `wusel-map`, `wusel-map-ui` | The map editor: document, tools, checks and files; its window |
 | `wusel-mapgen` | Random maps for all games: the same `Recipe` makes the same map everywhere |
+| `wusel-mapkeys` | Random maps of the original games, from their keys (`LSGN5SF0` in Settlers IV). What a key gives must never change |
 | **Pictures and sound** | |
 | `wusel-gpu` | Drawing shared by all games |
 | `wusel-view-s2`, `-s3`, `-wl` | Draw a match of Settlers II (and I), III, Widelands |
