@@ -402,6 +402,7 @@ impl Menu {
         let text = shown.list.text.trim();
         let at = TABS[shown.tab.min(TABS.len() - 1)];
         let finding = !text.is_empty();
+        let mut at_chains = false;
         let kinds = self.kinds(l);
         let kind = shown.kind.min(kinds.len().saturating_sub(1));
         if at == "keys" && !finding && shown.device < 2 {
@@ -427,6 +428,7 @@ impl Menu {
                     let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
                     p = p.with("list", Body::Items(items)).with("story", Body::Own(Rc::new(move |room: &Room| tale(&about, room)))).first(first);
                     if let Some((name, key, sign)) = self.look_leads(l, &row) {
+                        at_chains = name == "to-chains";
                         p = p.with("act", Body::Items(Items::new("help-act", vec![self.main(name, key, Some(sign))])));
                     }
                 }
@@ -445,7 +447,8 @@ impl Menu {
             }
         }
         // where one goes on from here
-        let chains = self.help_tribe().map(|_| self.small("chains", "chains", None));
+        // (a building leads there itself: not two buttons with one name)
+        let chains = self.help_tribe().filter(|_| !at_chains).map(|_| self.small("chains", "chains", None));
         let chains = chains.into_iter().chain(self.has_book().then(|| self.small("book", "book", None)));
         let more: Vec<Item> = match at {
             _ if finding => Vec::new(),

@@ -383,7 +383,11 @@ pub fn title_of(words: &[(String, String)], tribe: u8, has: impl Fn(&str) -> boo
         None => OF_ONE_TRIBE.iter().any(|(of, good)| abbr.starts_with(of) && !has(good)),
     };
     let own: Vec<&str> = words.iter().filter(|w| !foreign(&w.0)).map(|w| w.1.as_str()).collect();
-    (!own.is_empty()).then(|| own.join(" / "))
+    if own.is_empty() {
+        // (whoever shoots with something else makes ammunition, too: the word that fits all of it)
+        return words.iter().find(|w| w.0.starts_with("AMMO")).map(|w| w.1.clone());
+    }
+    Some(own.join(" / "))
 }
 
 /// Every word the texts have for each of them, with the abbreviation in the button's name.
@@ -572,5 +576,8 @@ mod title_tests {
         assert_eq!(title_of(&second, 0, |_| true).as_deref(), Some("Monument"));
         assert_eq!(title_of(&second, 4, |_| true).as_deref(), Some("Mosaic"));
         assert_eq!(title_of(&second, 9, |_| true), None);
+        let ammo = [word("ARRW", "Arrow Maker"), word("AMMO", "Ammunition Maker"), word("GUNPO", "Powder Maker")];
+        assert_eq!(title_of(&ammo, 4, |g| g == "GOOD_EXPLOSIVEARROW").as_deref(), Some("Arrow Maker"));
+        assert_eq!(title_of(&ammo, 5, |_| false).as_deref(), Some("Ammunition Maker"));
     }
 }
