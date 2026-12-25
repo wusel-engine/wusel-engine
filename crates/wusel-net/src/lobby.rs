@@ -546,7 +546,7 @@ impl<T: Transport> HostLobby<T> {
             self.tell();
         }
         let players = self.setup.players_of(HOST);
-        let room = self.show.take().map(|show| Self::room(show, self.setup.clone(), self.guests.clone(), self.next_machine, self.releases));
+        let room = self.show.take().map(|show| Self::room(show, self.setup.clone(), self.guests.clone(), self.next_machine, self.releases.clone()));
         let mut host = Host::with_players(self.transport, game, players, Vec::new());
         host.release = self.release;
         host.texture_set = texture_set;
