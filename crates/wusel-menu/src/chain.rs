@@ -99,34 +99,36 @@ pub(crate) struct Section {
 }
 
 /// Things beside each other, and on below where `w` ends.
-fn in_lines(all: Vec<(Node, f32)>, w: f32) -> Node {
+/// What stands before one goes with it. (There are hundreds on a page: no node more than needed.)
+fn in_lines(all: Vec<(Option<Node>, Node, f32)>, w: f32) -> Node {
     let mut lines = vec![Vec::new()];
     let mut taken = 0.0;
-    for (n, wide) in all {
+    for (mark, n, wide) in all {
         if taken > 0.0 && taken + wide > w {
             lines.push(Vec::new());
             taken = 0.0;
         }
         taken += wide + GAP;
-        lines.last_mut().expect("the first is there").push(n);
+        lines.last_mut().expect("the first is there").extend(mark.into_iter().chain([n]));
     }
-    column(lines.into_iter().map(|l| row(l).gap(GAP).align(Align::Center, Align::Center)).collect()).gap(2.0)
+    let mut lines: Vec<Node> = lines.into_iter().map(|l| row(l).gap(GAP).align(Align::Center, Align::Center)).collect();
+    if lines.len() == 1 { lines.remove(0) } else { column(lines).gap(2.0) }
 }
 
 /// "coal bread / fish → 2× iron", in a card of this width.
 fn recipe(c: &Card, w: f32) -> Node {
-    // (what stands before a thing stays with it)
-    let after = |mark: Node, wide: f32, (n, w): (Node, f32)| (row(vec![mark, n]).gap(GAP).align(Align::Start, Align::Center), w + wide + GAP);
+    let after = |mark: Node, wide: f32, (n, w): (Node, f32)| (Some(mark), n, w + wide + GAP);
+    let plain = |(n, w): (Node, f32)| (None, n, w);
     let mut all = Vec::new();
     for any in &c.needs {
         for (i, m) in any.iter().enumerate() {
             let n = m.node(THING);
-            all.push(if i > 0 { after(note("/"), 9.0, n) } else { n });
+            all.push(if i > 0 { after(note("/"), 9.0, n) } else { plain(n) });
         }
     }
     for (i, m) in c.makes.iter().enumerate() {
         let n = m.node(THING);
-        all.push(if i > 0 { n } else { after(leads(20.0), 20.0, n) });
+        all.push(if i > 0 { plain(n) } else { after(leads(20.0), 20.0, n) });
     }
     in_lines(all, w)
 }

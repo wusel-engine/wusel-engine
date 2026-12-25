@@ -50,6 +50,8 @@ pub struct Item {
     natural: f32,
     least: f32,
     heights: [(f32, f32); 2],
+    /// Of a row: the widths of its children, for this width of its own.
+    widths: Option<(f32, Rc<[f32]>)>,
 }
 
 #[derive(Default)]
@@ -179,6 +181,7 @@ impl Tree {
             natural: f32::NAN,
             least: f32::NAN,
             heights: [(f32::NAN, 0.0); 2],
+            widths: None,
         });
         let mut inside = Vec::with_capacity(kids.len());
         for k in kids {
@@ -603,8 +606,15 @@ impl Lay<'_> {
     }
 
     /// Of the children of a row, for its inner width.
-    fn row_widths(&mut self, i: usize, w: f32) -> Vec<f32> {
+    fn row_widths(&mut self, i: usize, w: f32) -> Rc<[f32]> {
+        if let Some((known, ws)) = &self.t.items[i].widths
+            && *known == w
+        {
+            return ws.clone();
+        }
         let mut kids = self.row_kids(i);
+        // (what is left out changes with the width, and is noted there)
+        let same = !kids.iter().any(|k| self.t.items[*k].node.spare) && kids.len() == self.t.items[i].kids.len();
         // leave out what is spare, the last first, until the rest fits
         loop {
             let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
@@ -644,7 +654,11 @@ impl Lay<'_> {
                 None => (least, natural.max(least), grow, most),
             });
         }
-        whole(share(w - gaps, &of))
+        let ws: Rc<[f32]> = whole(share(w - gaps, &of)).into();
+        if same {
+            self.t.items[i].widths = Some((w, ws.clone()));
+        }
+        ws
     }
 
     /// Of a child in a column or stack, for the width there is.
@@ -716,7 +730,7 @@ impl Lay<'_> {
             Kind::Row { .. } if turned => self.upright(i, w),
             Kind::Row { .. } => {
                 let ws = self.row_widths(i, w);
-                self.row_kids(i).iter().zip(ws).map(|(k, kw)| self.height(*k, kw)).fold(0.0, f32::max)
+                self.row_kids(i).iter().zip(ws.iter()).map(|(k, kw)| self.height(*k, *kw)).fold(0.0, f32::max)
             }
             Kind::Column => self.upright(i, w),
             Kind::Stack => {
@@ -888,7 +902,7 @@ impl Lay<'_> {
                 let (mut x, more) = Lay::justify(self.t.items[i].node.justify, rest, kids.len());
                 let more = more + Lay::squeezed(rest, gap, kids.len());
                 x += inner.x;
-                for (k, w) in kids.into_iter().zip(ws) {
+                for (k, w) in kids.into_iter().zip(ws.iter().copied()) {
                     let n = &self.t.items[k].node;
                     let align = n.own.unwrap_or(self.t.items[i].node.align);
                     let h = match n.h {
