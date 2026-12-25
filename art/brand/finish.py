@@ -2,8 +2,8 @@
 """The finished pictures from the large renders: the README's banner, the pictures a launcher and a web page want.
 
     finish.py site SITE.png OUT_FOLDER              banner.webp social.jpg wide.png
-    finish.py place PLACE.png NAME2.png OUT_FOLDER  capsule.png (upright, the name in two rows in the sky)
-    finish.py tile TILE.png NAME2.png OUT.png       the upright tile from a scene of its own, 600x900
+    finish.py place PLACE.png NAME2.png OUT_FOLDER  capsule.png as it was first: a piece of the banner's scene
+    finish.py tile TILE.png NAME2.png OUT.png       capsule.png: the upright tile from a scene of its own, 600x900
     finish.py handheld PLACE.png NAME1.png OUT.png  packaging/portmaster/screenshot.png, the name in one row
     finish.py strip STRIP.png OUT_FOLDER [FILE]     hero.png (wide, without the name), or card.jpg (with it)
     finish.py logo NAME2.png OUT_FOLDER             logo.png (the name alone, free)
