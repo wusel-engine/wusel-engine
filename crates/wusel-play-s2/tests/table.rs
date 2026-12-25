@@ -2,8 +2,7 @@
 
 //! The table with the game's pictures: other states, windows, sizes, seats.
 
-mod common;
-
+use crate::common;
 use common::*;
 use wusel_input::device::PadButton;
 use wusel_play_s2::options::{Language, Options};

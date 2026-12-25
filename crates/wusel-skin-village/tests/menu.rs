@@ -3,13 +3,15 @@
 //! in a room with guests and with a hundred players, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, screens};
 use std::time::{Duration, Instant};
 use wusel_input::device::PadButton as B;
 use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_ui::{node::id, screen::Screen};
+
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
 const WORLDS: [(&str, fn() -> World); 4] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
 const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
@@ -49,6 +51,26 @@ fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &st
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(4000).cloned().collect::<Vec<_>>().join("\n"));
 }
 
+/// A page is whole, a stick gets everywhere on it, and every part of it is there or behind a
+/// button: it is built once for all of that, which takes longer than looking.
+fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let language = d.ui.language.clone();
+    if ["de", "zh-Hans"].contains(&language.as_str()) {
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
+    }
+    // ("files" is the same in all looks, see `wusel_menu::first`)
+    if language == "de" && kind != "files" {
+        let all = d.menu.shown();
+        match d.skin.arrange(&all, &d.ui.room()) {
+            Some(n) => out.extend(usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
+            None => out.push("not arranged".into()),
+        }
+    }
+    out.extend(whole(d));
+    out
+}
+
 fn whole(d: &mut Desk) -> Vec<String> {
     let mut out = d.ui.problems();
     if d.ui.rect(id("all of it")).is_some() {
@@ -66,43 +88,22 @@ fn whole(d: &mut Desk) -> Vec<String> {
 
 #[test]
 fn nothing_is_cut_where_there_is_much() {
-    everywhere(&["full"], &LANGUAGES, |d, _| whole(d));
+    everywhere(&["full"], &LANGUAGES, all_of_it);
 }
 
 #[test]
 fn nothing_is_cut_where_there_is_nothing() {
-    everywhere(&["empty"], &LANGUAGES, |d, _| whole(d));
+    everywhere(&["empty"], &LANGUAGES, all_of_it);
 }
 
 #[test]
 fn nothing_is_cut_in_a_room() {
-    everywhere(&["room"], &LANGUAGES, |d, _| whole(d));
+    everywhere(&["room"], &LANGUAGES, all_of_it);
 }
 
 #[test]
 fn nothing_is_cut_with_a_hundred_players() {
-    everywhere(&["crowd"], &LANGUAGES, |d, _| whole(d));
-}
-
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "empty", "room", "crowd"], &["de", "zh-Hans"], |d, _| {
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
-    });
-}
-
-/// Every part of every page is there or behind a button.
-#[test]
-fn nothing_is_forgotten() {
-    everywhere(&["full", "empty", "room", "crowd"], &["de"], |d, kind| {
-        if kind == "files" {
-            // (the same in all looks, see `wusel_menu::first`)
-            return Vec::new();
-        }
-        let all = d.menu.shown();
-        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
-        usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
-    });
+    everywhere(&["crowd"], &LANGUAGES, all_of_it);
 }
 
 /// The first question: all answers, what the chosen one means and the switches are seen at once.
@@ -157,7 +158,7 @@ fn a_walk_by_chance() {
 /// Laid out and painted again, as after every change.
 #[test]
 fn a_page_takes_less_than_a_millisecond() {
-    if cfg!(debug_assertions) {
+    if SLOW {
         return;
     }
     let mut slow = Vec::new();

@@ -4,6 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "The rules of The Settlers II as a deterministic simulation"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[bin]]
+name = "s2-sim"
+path = "src/bin/s2-sim.rs"
+test = false
 
 [dependencies]
 bincode = "1"

@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Computer players that people make in the game: a character, a plan and rules, no program"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 wusel-files = { path = "../wusel-files" }

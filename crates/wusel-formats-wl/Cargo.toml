@@ -4,6 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Readers for the data files of Widelands: tribes, world, add-ons and maps"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[bin]]
+name = "wl-inspect"
+path = "src/bin/wl-inspect.rs"
+test = false
 
 [dependencies]
 # The inflate that `png` brings along anyway, for zipped add-ons and maps.

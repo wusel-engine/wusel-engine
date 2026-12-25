@@ -5,7 +5,8 @@
 use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
-use wusel_game::script::{GameSetup, ScriptOutput};
+use wusel_game::script::{GameSetup, ScriptOutput, ScriptState};
+use wusel_script::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -57,6 +58,28 @@ fn known_error(e: &str) -> bool {
     e.contains("init_GetUserPosition")
 }
 
+/// The functions of the engine a script calls: every `Word.word(` in it that it does not write itself.
+fn calls(script: &[u8]) -> std::collections::BTreeSet<String> {
+    let text = String::from_utf8_lossy(script);
+    // (without the comments)
+    let text: String = text.lines().flat_map(|line| [line.split("--").next().unwrap_or(""), "\n"]).collect();
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut found = std::collections::BTreeSet::new();
+    for (at, _) in text.match_indices('.') {
+        let table = text[..at].rsplit(|c| !word(c)).next().unwrap_or("");
+        let name = text[at + 1..].split(|c| !word(c)).next().unwrap_or("");
+        let called = text[at + 1 + name.len()..].trim_start().starts_with('(');
+        let f = format!("{table}.{name}");
+        if called && !name.is_empty() && table.starts_with(|c: char| c.is_ascii_uppercase()) && !text.contains(&format!("function {f}")) {
+            found.insert(f);
+        }
+    }
+    found
+}
+
+/// Every function that any map calls exists. Every fourth map, others than those of
+/// `no_map_ends_at_once`, which looks for errors as well, and each that calls a function none of
+/// them calls runs without errors; with `WUSEL_DEEP=1` all of them.
 #[test]
 fn all_map_scripts_run_without_errors() {
     let Some(d) = install::find() else {
@@ -65,11 +88,41 @@ fn all_map_scripts_run_without_errors() {
     };
     let mut list = Vec::new();
     maps(&d.join("Map"), &mut list);
+    let rules = rules();
+    let called: Vec<_> = list
+        .iter()
+        .map(|p| {
+            let map = MapFile::open(p).ok()?;
+            GameSetup::for_map_path(&map, p, &rules.game_dir).script
+        })
+        .map(|script| calls(&script.unwrap_or_default()))
+        .collect();
+    let lua = ScriptState::new(GameSetup::default()).lua.unwrap();
+    let missing = |f: &str| {
+        let (table, name) = f.split_once('.').unwrap();
+        !matches!(lua.get_field(&lua.get_global(table), name), Value::Host(_))
+    };
+    for (p, called) in list.iter().zip(&called) {
+        let missing: Vec<_> = called.iter().filter(|f| missing(f)).collect();
+        assert!(missing.is_empty(), "{} calls what does not exist: {missing:?}", p.display());
+    }
+    if std::env::var_os("WUSEL_DEEP").is_none() {
+        let mut known: std::collections::BTreeSet<&String> = called.iter().skip(2).step_by(4).flatten().collect();
+        let mut some = Vec::new();
+        for (i, p) in list.iter().enumerate() {
+            let new = called[i].iter().any(|f| !known.contains(f));
+            known.extend(&called[i]);
+            if i % 4 == 2 || new {
+                some.push(p.clone());
+            }
+        }
+        eprintln!("{} maps call {} functions", some.len(), known.len());
+        list = some;
+    }
     let ticks: u32 = std::env::var("WUSEL_SCRIPT_TICKS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(200);
-    let rules = rules();
     let queue = Mutex::new(list.clone());
     let failures = Mutex::new(Vec::new());
     let ran = Mutex::new((0usize, std::collections::BTreeSet::new()));
@@ -156,7 +209,7 @@ fn all_map_scripts_run_without_errors() {
         .filter(|n| !names.contains(n))
         .collect();
     eprintln!("script files without a map: {unused:?}");
-    assert!(count > 200, "only {count} scripts ran");
+    assert!(count > if std::env::var_os("WUSEL_DEEP").is_some() { 200 } else { 40 }, "only {count} scripts ran");
     let f = failures.into_inner().unwrap();
     assert!(
         f.is_empty(),
