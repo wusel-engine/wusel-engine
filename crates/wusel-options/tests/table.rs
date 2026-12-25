@@ -109,6 +109,8 @@ fn shared_or_personal() {
         "quick_steps",
         "fire_duration",
         "shared_tribes",
+        // time passes as fast for everybody
+        "match_speed",
         "coop_campaign",
         "debug_build_key",
         "treaties",
@@ -198,6 +200,8 @@ fn shared_or_personal() {
         "house_signs",
         // the circles are in the lists of numbers
         "ranges",
+        // the original shows it to anybody who sets it
+        "work_area",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat

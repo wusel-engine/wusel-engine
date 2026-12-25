@@ -288,7 +288,14 @@ pub const OPTIONS: &[Opt] = &[
             ("towers", "opt-ranges-towers"),
             ("soldiers", "opt-ranges-soldiers"),
         ]),
-        [0, 0, 1],
+        [0, 0, 0],
+    ),
+    local(
+        "work_area",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[("choosing", "opt-work-area-choosing"), ("off", "sp-off"), ("chosen", "opt-work-area-chosen")]),
+        [0, 0, 0],
     ),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -690,6 +697,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
+    rule("match_speed", C::Multiplayer, ALL, amount(Unit::Percent, 100, (50, 400), 50), [0, 0, 0]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule(
         "same_tribes",
@@ -763,7 +771,7 @@ pub const OPTIONS: &[Opt] = &[
 /// is a line that opens those of [`TOPICS`].
 pub const SHORT: &[(&str, &[&str])] = &[
     ("", &["language"]),
-    ("picture", &["fullscreen", "menu", "hd_graphics", "topic:places"]),
+    ("picture", &["fullscreen", "menu", "hd_graphics", "topic:places", "work_area"]),
     ("sound", &["music_volume", "fx_volume"]),
     ("controls", &["wasd_scroll"]),
 ];
@@ -771,7 +779,7 @@ pub const SHORT: &[(&str, &[&str])] = &[
 /// Options that belong together and have a page of their own behind one line, called
 /// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
 pub const TOPICS: &[(&str, &[&str])] = &[
-    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "building_ranges", "repeat_build"]),
+    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "building_ranges", "ranges", "repeat_build"]),
     (
         "steering",
         &[

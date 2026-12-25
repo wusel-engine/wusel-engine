@@ -472,7 +472,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }

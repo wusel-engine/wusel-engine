@@ -1444,16 +1444,7 @@ fn nearest_person(a: Around, eye: &Eye) -> Option<Id> {
     people.min_by_key(|(p, _)| ground.distance(middle, *p)).map(|b| b.1)
 }
 
-const SPEEDS: [f32; 8] = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;
 
 #[cfg(test)]
 mod tests {
@@ -1463,7 +1454,7 @@ mod tests {
     fn speeds() {
         assert_eq!(speed(1.0, true), 2.0);
         assert_eq!(speed(1.0, false), 0.5);
-        assert_eq!(speed(20.0, true), 20.0);
+        assert_eq!(speed(60.0, true), 60.0);
     }
 
     #[test]

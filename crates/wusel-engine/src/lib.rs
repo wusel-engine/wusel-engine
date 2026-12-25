@@ -1010,6 +1010,8 @@ pub struct Running {
     pub upscale: Option<upscale::Upscale>,
     /// What is seen while the match goes ahead.
     pub(crate) still: Option<ahead::Still>,
+    /// The last picture of a match of the other games.
+    turn: ahead::Turn,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
     /// The match draws the pointers of its people itself.
@@ -1193,6 +1195,7 @@ impl App {
             scale,
             upscale: None,
             still: None,
+            turn: ahead::Turn::of(std::time::Instant::now()),
             paused_by_suspend: false,
             pointer_hidden: false,
             ime: false,
@@ -1625,8 +1628,15 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
             r.touch.select = sc.select_mode;
         }
     }
-    if on == Some(Some(fingers::Key::Minute)) {
-        r.scene.as_mut().map(scene::Scene::skip_minute);
+    let Some(sc) = r.scene.as_mut() else { return on.is_some() };
+    match on {
+        Some(Some(fingers::Key::Minute)) => {
+            sc.skip_minute();
+        }
+        // (while the match goes ahead: one more minute there, anywhere else it stops)
+        Some(Some(_)) => sc.ahead = None,
+        None if starts && sc.ahead.take().is_some() => return true,
+        _ => {}
     }
     on.is_some()
 }
@@ -2308,6 +2318,14 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         }
         WindowEvent::RedrawRequested => {
             home::over::look(r);
+            // (a match that goes ahead needs the time for itself)
+            if let Some(t) = r.table.as_mut() && t.goes_ahead() && !r.turn.over(ahead::FEW, 3) {
+                t.advance(0.0);
+                r.last_frame = std::time::Instant::now();
+                r.window.request_redraw();
+                return;
+            }
+            let began = std::time::Instant::now();
             let Some(frame) = next_frame(r) else { return };
             let size = (r.config.width, r.config.height);
             let now = std::time::Instant::now();
@@ -2325,6 +2343,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             t.render(&r.gpu, &view, size);
             draw_debug(r, &view);
             show(r, frame);
+            r.turn = ahead::Turn::of(began);
             r.fps.frame(interval, now.elapsed(), sim);
             r.debug.frame(interval, now.elapsed());
             r.window.request_redraw();
@@ -2435,7 +2454,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Speed(speed) => {
             if alone {
-                sc.speed = speed.round().clamp(1.0, scene::MAX_SPEED.into()) as u8;
+                sc.speed = speed.clamp(wusel_input::speed::RANGE.0, wusel_input::speed::RANGE.1);
             }
             return;
         }
@@ -2958,6 +2977,7 @@ pub fn run() -> Result<()> {
         let mut next_log = std::time::Instant::now();
         while std::time::Instant::now() < end {
             let now = std::time::Instant::now();
+            let speed = if session.is_multiplayer() { options::match_speed() } else { speed };
             session.advance_with((now - last).as_secs_f32() * 1000.0 * speed, &mut acc, |g, cmds| {
                 if let Some(r) = rec.as_mut() {
                     r.tick(cmds, g);

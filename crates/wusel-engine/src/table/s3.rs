@@ -457,8 +457,9 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
+        self.table.mode(s3::Mode { paused, speed, network, chat, told });
         self.paused = paused;
         self.tell_world();
     }
@@ -477,6 +478,10 @@ impl Table for Screen {
 
     fn sign(&mut self, text: Option<(String, bool)>) {
         self.table.sign(text);
+    }
+
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
     }
 
     fn blind(&mut self, on: bool) {
