@@ -7,13 +7,16 @@
 //! so that a walk never mixes old and new pictures, and put on the card a few
 //! at a time ([`Hd::update`], once per frame). The main thread never waits.
 //!
-//! The files hold two sizes. The small one, about the originals' own detail,
-//! serves all zooms up to 1:1; the full one is asked for only when the camera
-//! is nearer, for what is in view then. If the card has no room for all of them,
-//! the rest stays small.
+//! The full pictures have twice the originals' detail and are drawn at every
+//! zoom that shows any of it. Where the card has no room for all of them, and
+//! farther out, small ones do: half the size, a quarter of the memory. They
+//! are made here from the full ones, which is nearer to those than the
+//! installation's own small files are; these serve only where there is
+//! nothing else.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -28,9 +31,9 @@ use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
 const UPLOAD: usize = 4 << 20;
 /// How long not to ask again for something there was no room for.
 const PAUSE: Duration = Duration::from_secs(2);
-/// Screen pixels per game pixel from which on the full size is worth it: the small one has a
-/// pixel for each of the game's and gets soft as soon as it is made larger.
-const NEAR: f32 = 1.01;
+/// Screen pixels per game pixel from which on something of the full size can be seen: up to
+/// here `fine.wgsl` draws from the halves alone.
+const NEAR: f32 = 0.5;
 
 /// The folders that the player has handed over, and what is in use.
 #[derive(Default)]
@@ -102,6 +105,11 @@ pub fn look_again() {
     place().found = None;
 }
 
+/// They are there and wanted.
+pub fn on() -> bool {
+    crate::options::on("hd_graphics") && folder().is_some()
+}
+
 /// Bytes on the card for the option `hd_memory`.
 pub fn budget(option: i32, card: wgpu::DeviceType) -> u64 {
     let mb = match option {
@@ -113,12 +121,25 @@ pub fn budget(option: i32, card: wgpu::DeviceType) -> u64 {
     mb << 20
 }
 
+/// Trees, plants and stones. Their pages are PNG files: each has to be unpacked and compressed
+/// as a whole, which takes about a second.
+const SLOW_SET: u32 = 5;
+
+/// The sizes to take, the better one first. A card that cannot read compressed pictures (a
+/// phone's) has no room for the full ones, and halves made of those need more ordinary memory.
+fn sizes(form: Form) -> [Size; 2] {
+    match form {
+        Form::Blocks => [Size::Full, Size::Lite],
+        Form::Pixels => [Size::Lite, Size::Full],
+    }
+}
+
 /// The interface's sets stay the originals: they are drawn 1:1.
 fn drawn_in_hd(set: u32) -> bool {
     !matches!(set, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40)
 }
 
-/// An animation (the first picture's number) of a set in one size.
+/// An animation (the first picture's number) of a set, full or small.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Key {
     set: u32,
@@ -174,9 +195,16 @@ struct Shared {
     form: Form,
     queue: Mutex<Queue>,
     wake: Condvar,
-    /// Opened sets of pictures, by set and size.
-    sets: Mutex<HashMap<(u32, bool), Arc<OnceLock<Option<Sprites>>>>>,
+    /// Which pictures to take, if they are installed.
+    sizes: Vec<Size>,
+    /// The next page of the slow set to read while there is nothing else to do ([`SLOW_SET`]).
+    page: AtomicUsize,
+    /// Opened sets of pictures.
+    sets: Mutex<HashMap<u32, Opened>>,
 }
+
+/// A set, and whether its pictures are the full ones; `None`: it has none.
+type Opened = Arc<OnceLock<Option<(Sprites, bool)>>>;
 
 /// What is missing of an animation.
 enum Found {
@@ -185,13 +213,13 @@ enum Found {
     Nothing,
     /// Not loaded yet, or gone.
     Missing,
+    /// The card was full a moment ago.
+    NoRoom,
 }
 
 pub struct Hd {
     shared: Arc<Shared>,
     results: Receiver<Done>,
-    /// Which sizes are installed: small, full.
-    sizes: [bool; 2],
     states: HashMap<Key, State>,
     /// Asked for since the last update, in that order.
     missing: Vec<Job>,
@@ -208,15 +236,17 @@ pub struct Hd {
 }
 
 impl Hd {
-    /// `gfx`: the folder with the original graphics.
-    pub fn new(gfx: &Path, form: Form) -> Option<Self> {
+    /// `gfx`: the folder with the original graphics. `ready`: they will be drawn from the
+    /// beginning, so begin with what takes long.
+    pub fn new(gfx: &Path, form: Form, ready: bool) -> Option<Self> {
         let folder = folder()?;
-        let sizes = [Size::Lite, Size::Full].map(|s| !folder.items(s).is_empty());
         let shared = Arc::new(Shared {
             gfx: gfx.to_owned(),
             form,
             queue: Mutex::default(),
             wake: Condvar::new(),
+            sizes: sizes(form).into_iter().filter(|&s| !folder.items(s).is_empty()).collect(),
+            page: AtomicUsize::new(if ready { 0 } else { usize::MAX }),
             sets: Mutex::default(),
         });
         let (send, results) = channel();
@@ -232,7 +262,6 @@ impl Hd {
         Some(Self {
             shared,
             results,
-            sizes,
             states: HashMap::new(),
             missing: Vec::new(),
             asked: HashSet::new(),
@@ -252,31 +281,24 @@ impl Hd {
             return None;
         }
         let (first, count) = self.animation(gfx, image as u32)?;
-        // the full one, else the small one until that is there
-        let order: &[bool] = match (full, self.sizes) {
-            (_, [true, false]) => &[false],
-            (_, [false, _]) => &[true],
-            (true, _) => &[true, false],
-            (false, _) => &[false],
+        let n = image as u32 - first;
+        let [wanted, other] = [full, !full].map(|full| Key { set: gfx.number, first, full });
+        let (shown, ask) = match self.look(store, wanted, n) {
+            Found::Picture(s) => (Some(s), None),
+            Found::Nothing => (None, None),
+            // the other size does meanwhile, for the small one even for good
+            Found::Missing => match self.look(store, other, n) {
+                Found::Picture(s) => (Some(s), Some(wanted).filter(|k| k.full)),
+                _ => (None, Some(wanted)),
+            },
+            Found::NoRoom => match self.look(store, other, n) {
+                Found::Picture(s) => (Some(s), None),
+                Found::Missing if full => (None, Some(other)),
+                _ => (None, None),
+            },
         };
-        let mut shown = None;
-        let mut ask = Vec::new();
-        for &full in order {
-            let key = Key { set: gfx.number, first, full };
-            match self.look(store, key, image as u32 - first) {
-                Found::Picture(s) => {
-                    shown = Some(s);
-                    break;
-                }
-                Found::Nothing => {}
-                Found::Missing => ask.push(key),
-            }
-        }
-        // the small one is quicker
-        for key in ask.into_iter().rev() {
-            if self.asked.insert(key) {
-                self.missing.push(Job { key, count });
-            }
+        if let Some(key) = ask.filter(|&k| self.asked.insert(k)) {
+            self.missing.push(Job { key, count });
         }
         let Shown { mut fine, coloured } = shown?;
         if coloured && is_player_colored(gfx.number) {
@@ -298,7 +320,7 @@ impl Hd {
         match self.states.get(&key) {
             None => Found::Missing,
             Some(State::Absent) => Found::Nothing,
-            Some(State::Later(until)) if *until > Instant::now() => Found::Nothing,
+            Some(State::Later(until)) if *until > Instant::now() => Found::NoRoom,
             Some(State::Later(_)) => {
                 self.states.remove(&key);
                 Found::Missing
@@ -335,8 +357,7 @@ impl Hd {
         store.begin_frame();
         self.full = match crate::options::value("hd_graphics") {
             0 => None,
-            // without compressed pictures the full ones take too much
-            2 => Some(scale > NEAR && self.shared.form == Form::Blocks),
+            2 => Some(scale > NEAR && self.shared.form == Form::Blocks && self.shared.sizes.first() == Some(&Size::Full)),
             _ => Some(false),
         };
         self.arrived.extend(self.results.try_iter());
@@ -350,7 +371,7 @@ impl Hd {
             let Some(done) = self.arrived.pop_front() else { break };
             self.offered.remove(&done.key);
             self.taken.remove(&done.key);
-            let state = put(store, device, queue, &done.pictures, done.key.full && self.sizes[0]);
+            let state = put(store, device, queue, &done.pictures, done.key.full);
             self.states.insert(done.key, state);
         }
         // Only what was asked for in the last frame: things that have left
@@ -360,7 +381,7 @@ impl Hd {
             self.offered.remove(&job.key);
         }
         self.taken.extend(self.offered.drain());
-        // first all the small ones: the whole view is HD soon, and gets sharp then
+        // first the small ones: they stand in where there is no room
         self.missing.sort_by_key(|j| j.key.full);
         q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
         self.offered.extend(q.jobs.iter().map(|j| j.key));
@@ -368,7 +389,10 @@ impl Hd {
         if !(self.asked.is_empty() && self.arrived.is_empty()) {
             let small = self.asked.iter().filter(|k| !k.full).count();
             let (asked, busy, arrived) = (self.asked.len(), self.taken.len(), self.arrived.len());
-            log::trace!("HD graphics: {asked} animations missing ({small} small), {busy} being loaded, {arrived} arrived");
+            let mb = store.bytes() >> 20;
+            log::trace!(
+                "HD graphics: {asked} animations missing ({small} small), {busy} being loaded, {arrived} arrived, {mb} MB on the card"
+            );
         }
         self.asked.clear();
         self.shared.wake.notify_all();
@@ -399,7 +423,7 @@ fn animation_starts(gfx: &GfxFile) -> Vec<u32> {
     v
 }
 
-/// `extra`: the small ones do as well.
+/// `extra`: the small ones do as well, at need.
 fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>], extra: bool) -> State {
     let mut layers: Vec<(u32, u32)> = Vec::new();
     let mut shown = Vec::with_capacity(pictures.len());
@@ -430,10 +454,20 @@ impl Shared {
                 if q.stop {
                     return;
                 }
-                match q.jobs.pop() {
-                    Some(j) => break j,
-                    None => q = self.wake.wait(q).unwrap_or_else(|e| e.into_inner()),
+                if let Some(j) = q.jobs.pop() {
+                    break j;
                 }
+                let page = self.page.load(Relaxed);
+                if page == usize::MAX {
+                    q = self.wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                self.page.store(page + 1, Relaxed);
+                drop(q);
+                if !self.set(folder, SLOW_SET).get().and_then(|s| s.as_ref()).is_some_and(|(s, _)| s.prepare(page)) {
+                    self.page.store(usize::MAX, Relaxed);
+                }
+                q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
             };
             drop(q);
             let pictures = self.load(folder, &job);
@@ -445,28 +479,11 @@ impl Shared {
 
     fn load(&self, folder: &HdFolder, job: &Job) -> Vec<Option<Loaded>> {
         let Key { set, first, full } = job.key;
-        let cell = {
-            let mut sets = self.sets.lock().unwrap_or_else(|e| e.into_inner());
-            sets.entry((set, full)).or_default().clone()
-        };
-        let sprites = cell.get_or_init(|| {
-            let started = Instant::now();
-            let own = GfxFile::open(&self.gfx, set).ok()?;
-            let other = partner(set).and_then(|n| GfxFile::open(&self.gfx, n).ok());
-            let size = if full { Size::Full } else { Size::Lite };
-            match Sprites::open(folder, size, &own, other.as_ref()) {
-                Ok(s) => {
-                    log::debug!("HD graphics: set {set} ({size:?}) opened in {:?}", started.elapsed());
-                    Some(s)
-                }
-                Err(e) => {
-                    log::info!("HD graphics: no set {set} ({size:?}): {e}");
-                    None
-                }
-            }
-        });
-        let Some(sprites) = sprites else { return Vec::new() };
-        let load = |image: u32| match sprites.load(image as usize, LEVELS).map(|s| s.map(|s| self.convert(s))) {
+        let cell = self.set(folder, set);
+        let Some(Some((sprites, from_full))) = cell.get() else { return Vec::new() };
+        // the small one is the second level of the full one
+        let leave_out = u32::from(!full && *from_full);
+        let load = |image: u32| match sprites.load(image as usize, LEVELS + leave_out).map(|s| s.map(|s| self.convert(s, leave_out))) {
             Ok(None) => None,
             Ok(Some(Ok(l))) => Some(l),
             Ok(Some(Err(e))) | Err(e) => {
@@ -477,10 +494,39 @@ impl Shared {
         (first..first + job.count).map(load).collect()
     }
 
-    fn convert(&self, s: Sprite) -> wusel_formats_hd::Result<Loaded> {
+    /// A set, opened.
+    fn set(&self, folder: &HdFolder, set: u32) -> Opened {
+        let cell = {
+            let mut sets = self.sets.lock().unwrap_or_else(|e| e.into_inner());
+            sets.entry(set).or_default().clone()
+        };
+        cell.get_or_init(|| self.open(folder, set));
+        cell
+    }
+
+    /// The pictures of a set: the full ones, else the small ones.
+    fn open(&self, folder: &HdFolder, set: u32) -> Option<(Sprites, bool)> {
+        let started = Instant::now();
+        let own = GfxFile::open(&self.gfx, set).ok()?;
+        let other = partner(set).and_then(|n| GfxFile::open(&self.gfx, n).ok());
+        for &size in &self.sizes {
+            match Sprites::open(folder, size, &own, other.as_ref()) {
+                Ok(s) => {
+                    log::debug!("HD graphics: set {set} ({size:?}) opened in {:?}", started.elapsed());
+                    return Some((s, size == Size::Full));
+                }
+                Err(e) => log::info!("HD graphics: no set {set} ({size:?}): {e}"),
+            }
+        }
+        None
+    }
+
+    /// Without the first `leave_out` levels.
+    fn convert(&self, mut s: Sprite, leave_out: u32) -> wusel_formats_hd::Result<Loaded> {
+        s.leave_out(leave_out as usize);
         let size = [s.levels[0].width, s.levels[0].height];
-        let r = s.inner;
-        let (inner, offset, drawn) = ([r.x, r.y, r.w, r.h].map(|v| v as f32), s.place.offset, s.place.size);
+        let (r, k) = (s.inner, 1.0 / (1u32 << leave_out) as f32);
+        let (inner, offset, drawn) = ([r.x, r.y, r.w, r.h].map(|v| v as f32 * k), s.place.offset, s.place.size);
         let picture = match self.form {
             Form::Blocks => Picture { size, levels: s.levels.iter().map(|l| l.blocks().to_vec()).collect(), mask: s.mask },
             Form::Pixels => {

@@ -67,8 +67,8 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 37] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
+pub const KINDS: [&str; 38] = [
+    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind", "sources", "own-copies", "edition", "setup",
 ];
@@ -219,7 +219,8 @@ impl Menu {
     pub(crate) fn out(&mut self, o: Out) {
         // of the same kind only the newest counts
         match (&o, self.out.last()) {
-            (Out::Setup(_), Some(Out::Setup(_))) | (Out::Generate(_), Some(Out::Generate(_))) => _ = self.out.pop(),
+            (Out::Setup(_), Some(Out::Setup(_))) => _ = self.out.pop(),
+            (Out::Generate(_) | Out::MakeKey(_), Some(Out::Generate(_) | Out::MakeKey(_))) => _ = self.out.pop(),
             _ => {}
         }
         self.out.push(o);
@@ -272,6 +273,7 @@ impl Menu {
             while self.page() != kind {
                 self.leave(ui);
             }
+            self.returned();
             return self.refresh(ui);
         }
         if let Some(under) = self.stack.last() {
@@ -312,6 +314,7 @@ impl Menu {
             "maps" => self.describe(),
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
+            "map-key" => self.start_key(),
             "chains" => self.ask_economy(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
@@ -335,6 +338,16 @@ impl Menu {
             "mind" => self.insert = None,
             // whoever comes back begins with the few again, not with what was looked for
             "options" | "advanced" => self.at.options.text.clear(),
+            _ => {}
+        }
+    }
+
+    /// The page people have gone back to. (Not in `gone`: whoever takes a map goes back over
+    /// several pages, and that map must not give way to another one.)
+    fn returned(&mut self) {
+        match self.page() {
+            "generator" | "symmetry" => self.start_generator(),
+            "map-key" => self.start_key(),
             _ => {}
         }
     }
@@ -376,6 +389,7 @@ impl Menu {
             return;
         }
         self.leave(ui);
+        self.returned();
         self.at.leaving = false;
         self.refresh(ui);
         self.ask_after_match(ui);
@@ -430,6 +444,7 @@ impl Menu {
             "library" => self.library(),
             "sources" => self.sources(),
             "generator" => self.generator(),
+            "map-key" => self.map_key(),
             "symmetry" => self.symmetry(),
             "online" => self.online(),
             "ranked" => self.ranked(),
@@ -721,6 +736,7 @@ impl Menu {
             "library" => self.on_library(ui, e, name),
             "sources" => self.on_sources(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
+            "map-key" => self.on_map_key(ui, e, name),
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),

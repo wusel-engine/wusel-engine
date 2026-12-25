@@ -28,7 +28,7 @@ pub fn trade(kind: &str) -> Trade {
         "people" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
         "library" | "sources" | "chains" => ("library", HOUSE),
-        "generator" => ("generator", HOUSE),
+        "generator" | "map-key" => ("generator", HOUSE),
         "ranked" => ("ranked", ARMS),
         "online" => ("online", SHIP),
         "honours" => ("honours", ARMS),
@@ -655,6 +655,8 @@ impl<'a> Maker<'a> {
         let set = has(&|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
         let own = has(&|p| matches!(p.body, Body::Own(_)));
         let told = has(&|p| p.slot == "story");
+        // a map that is seen while somebody turns its settings stays in sight
+        let pictured = set && has(&|p| p.slot == "story" && matches!(p.body, Body::Story { pic: Some(_), .. }));
         // what is told is told on the right, unless something large is there
         let story_right = !(table || set || own);
         // a page of its own kind gets both leaves
@@ -744,13 +746,15 @@ impl<'a> Maker<'a> {
                 }), least: high, grows: 0.0, rank: if tiny { 7 } else { 0 }, most: f32::MAX });
             }
         }
+        // (the numbers of the games are short: all of them in one row, and more room for a picture)
+        let games = |p: &Part, k: &Pick| p.slot == "game" && pick_w(k, self.room).0 <= s.inner(wl);
         for p in parts {
             let iw = s.inner(if single { s.w } else if list_left && !matches!(p.body, Body::People(_)) { wl } else { wr });
             let piece = |node: Node, least, grows, rank| Piece { slot: p.slot, body: Some(&p.body), make: Box::new(|_| node), least, grows, rank, most: f32::MAX };
             match &p.body {
                 _ if above == Some(p.slot) => {}
                 Body::Pick(k) if k.tabs && shown && self.tabs().is_some_and(|t| t.0 == p.slot) => {}
-                Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !lists => {
+                Body::Pick(k) if k.tabs && s.spread && !s.side && k.names.len() > 3 && !games(p, k) && !lists => {
                     // many parts: a ladder of boards
                     let (n, t) = (k.names.len() as f32, s.t);
                     let least = self.room.finger.max(44.0);
@@ -858,13 +862,13 @@ impl<'a> Maker<'a> {
                     // (what answers a question has to be seen without moving it)
                     let seen = right_here && asks && !quiet;
                     let need = if seen { read_h(text, w - 2.0 * INSET) } else { text_h(text, w - 2.0 * INSET) };
-                    let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else { 130.0 }) + 12.0;
+                    let words = title_h(title, w - 2.0 * INSET) + need.min(if right_here { 80.0 } else if pictured { 74.0 } else { 130.0 }) + 12.0;
                     // on the left the toy of the board stands below it
                     // (also below a longer text, if there is room for both)
                     let whole = words.max(title_h(title, w - 2.0 * INSET) + need + 28.0);
                     let short = pic.is_none() && !right_here && (need <= 130.0 || set && main && whole + 330.0 < s.h);
                     let grows = if short { 0.0 } else { 2.0 };
-                    let least = if short { whole } else { words + if pic.is_some() && !right_here { 170.0 } else { 0.0 } };
+                    let least = if short { whole } else { words + if pic.is_some() && !right_here { if pictured { 150.0 } else { 170.0 } } else { 0.0 } };
                     // below a ladder there is hardly room: the picture beside the
                     // words, and buttons go first. It may still be in the making:
                     // nothing moves when it comes
@@ -872,6 +876,7 @@ impl<'a> Maker<'a> {
                         _ if seen => (whole, 0),
                         _ if right_here => (least, 0),
                         _ if ladder => (beside_h(title, text, w - 2.0 * INSET).max(title_h(title, w - 2.0 * INSET) + 4.0 * 37.0), PICTURED),
+                        _ if pictured => (least, 3),
                         _ => (least, 5),
                     };
                     // (one of ours takes no room from the words)

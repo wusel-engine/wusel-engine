@@ -11,6 +11,7 @@ mod everybody;
 mod files;
 pub(crate) mod free;
 mod generator;
+pub(crate) mod key;
 mod library;
 pub(crate) mod maps;
 mod minds;
@@ -60,6 +61,7 @@ pub struct Pages {
     pub copies: copies::At,
     pub edition: edition::At,
     pub generator: generator::Workshop,
+    pub keyed: key::Keyed,
     pub online: online::Online,
     pub saves: List,
     pub replays: List,

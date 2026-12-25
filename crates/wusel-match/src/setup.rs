@@ -7,6 +7,8 @@
 //! people (split screen), several people can play one tribe together, and
 //! people without a place watch.
 
+pub mod random;
+
 use crate::ai::{self, Computer};
 use crate::mixed::{Mixed, PartS2, PartS3};
 use crate::repeat::{Repeat, most_players};
@@ -337,9 +339,10 @@ impl MapData {
     pub fn open(game: GameId, path: &Path) -> Result<MapData, String> {
         let text = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         Ok(match game {
-            GameId::S4 => MapData::S4(Box::new(MapFile::open(path).map_err(|e| text(&e))?)),
+            // (also a random map, which has no file)
+            GameId::S4 => MapData::S4(Box::new(random::settlers_iv(path).map_err(|e| text(&e))?)),
             GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
-            GameId::S3 => MapData::S3(Box::new(S3Map::open(path).map_err(|e| text(&e))?)),
+            GameId::S3 => MapData::S3(Box::new(random::settlers_iii(path).map_err(|e| text(&e))?)),
             GameId::Wl => {
                 let mut files = wusel_formats_wl::Files::new();
                 files.mount("map", path).map_err(|e| text(&e))?;
