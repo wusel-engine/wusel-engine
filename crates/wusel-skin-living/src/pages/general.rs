@@ -121,7 +121,8 @@ pub fn general(page: &Page, room: &Room) -> Node {
 
     // the head: the name, and at its right what there is room for
     let wide = beside && !low;
-    let names = heading(page, if wide { across } else { across - 260.0 });
+    // (with the largest letters every line above a table counts)
+    let names = heading(page, if wide { across } else { across - 260.0 }, table && room.h < 600.0);
     let (mut inside, mut below, mut right) = (Vec::new(), Vec::new(), Vec::new());
     let name = about(&page.title, 68.0).max(about(&page.note, 25.0).min(across * 0.6));
     // (the button for the list says what is chosen in it)
