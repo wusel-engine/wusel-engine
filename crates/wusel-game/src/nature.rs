@@ -589,8 +589,32 @@ impl Game {
         self.take_carcass(p) // hunter (animals.rs)
     }
 
-    /// PLANT: put a sapling at `p`.
+    /// A forester of `tribe` puts a sapling at `p`. Every people has its own trees: Romans and
+    /// Vikings spruces, Mayas and Trojans others on sand than on grass.
+    pub fn plant_tree_of(&mut self, p: Pos, tribe: u8) {
+        if !self.world.inside(p) {
+            return;
+        }
+        let sand = self.world.ground[self.world.idx(p)] >> 4 == 4;
+        let dice = self.rng.modulo(8) as u16;
+        // (TREE01A..TREE11B are object ids 1..22)
+        let first = match crate::folk::kin(tribe) {
+            2 | 4 if sand => 11,
+            2 => 13,
+            4 if dice & 6 != 0 => 15,
+            4 => 17,
+            _ => 9,
+        };
+        self.put_sapling(p, first + (dice & 1));
+    }
+
+    /// A sapling of any kind at `p`.
     pub fn plant_tree(&mut self, p: Pos) {
+        let obj = 1 + self.rng.modulo(22) as u16;
+        self.put_sapling(p, obj);
+    }
+
+    fn put_sapling(&mut self, p: Pos, obj: u16) {
         if !self.world.inside(p) {
             return;
         }
@@ -600,8 +624,6 @@ impl Game {
         if self.world.deco[i] != 0 || self.world.map_obj[i] != 0 {
             return;
         }
-        // TREE01A..TREE11B are object ids 1..22
-        let obj = 1 + self.rng.modulo(22) as u16;
         self.world.deco[i] = obj;
         self.world.deco_stage[i] = 0;
         self.world.deco_version += 1;

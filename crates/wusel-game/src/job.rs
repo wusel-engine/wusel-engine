@@ -1218,7 +1218,7 @@ impl Game {
                         .get(tribe as usize)
                         .and_then(|m| m.get(&(stype as i32)))
                         .map_or(crate::ids::plant::TREE, |s| s.plant);
-                    self.plant(anchor_target, plant);
+                    self.plant(anchor_target, plant, tribe);
                     if run.reserved {
                         self.release_work_cell(anchor_target);
                         run.reserved = false;

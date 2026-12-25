@@ -743,6 +743,29 @@ fn rings(g: &Game, p: Pos) -> [(usize, usize); 3] {
     })
 }
 
+/// Foresters plant the trees of their people; on sand Mayas and Trojans take others.
+#[test]
+fn every_people_plants_its_own_trees() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let start = g.players[0].start;
+    let grass = [(0, 9..=10), (1, 9..=10), (2, 13..=14), (4, 15..=18)];
+    let sand = [(0, 9..=10), (1, 9..=10), (2, 11..=12), (4, 11..=12)];
+    for (ground, peoples) in [(16, grass), (64, sand)] {
+        for (tribe, kinds) in peoples {
+            let empty = |c: &Pos| g.world.inside(*c) && g.world.deco[g.world.idx(*c)] == 0 && g.world.map_obj[g.world.idx(*c)] == 0;
+            let cells: Vec<Pos> = cells_near(start, 40).filter(empty).take(60).collect();
+            let mut seen = std::collections::BTreeSet::new();
+            for c in cells {
+                let i = g.world.idx(c);
+                g.world.ground[i] = ground;
+                g.plant(c, wusel_game::ids::plant::TREE, tribe);
+                seen.insert(g.world.deco[i]);
+            }
+            assert_eq!(seen, kinds.collect(), "people {tribe}, ground {ground}");
+        }
+    }
+}
+
 /// A tree keeps the ground around it from being built on, a heap of stones blocks it: until it
 /// is gone. Then everything is free again.
 #[test]
@@ -750,7 +773,7 @@ fn felled_trees_and_quarried_stones_free_their_ground() {
     let Some(mut g) = game(ROMAN) else { return };
     let at = open_cell(&g, g.players[0].start);
     // a planted tree
-    g.plant(at, wusel_game::ids::plant::TREE);
+    g.plant(at, wusel_game::ids::plant::TREE, 0);
     assert_eq!(rings(&g, at), [(1, 1), (0, 6), (0, 0)]);
     run(&mut g, 31 * 130);
     assert_eq!(rings(&g, at), [(1, 1), (0, 6), (0, 0)], "grown");
@@ -872,7 +895,7 @@ fn food_spells() {
     // Maya: faster crops
     if let Some(mut g) = game(MAYA) {
         let c = open_cell(&g, g.players[0].start);
-        g.plant(c, wusel_game::ids::plant::GRAIN);
+        g.plant(c, wusel_game::ids::plant::GRAIN, 0);
         let crop = g
             .entities
             .iter()
