@@ -701,7 +701,7 @@ impl Audio {
                     if js.is_none() && their.is_none() {
                         continue;
                     }
-                    let at = hpos(s.vpos.unwrap_or(e.pos));
+                    let at = crate::scene::work::place(game, e, s, tick_f);
                     if !view.on_screen(at, 64) || hidden(e.pos) {
                         continue;
                     }

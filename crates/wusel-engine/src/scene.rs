@@ -29,6 +29,7 @@ mod marks;
 mod preview;
 mod signals;
 pub mod window;
+pub(crate) mod work;
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
@@ -149,14 +150,6 @@ fn vehicle_order(p: Pos, vtype: u8) -> (u32, u32) {
         true => deferred(p),
         false => (p.y as u32 * 4 + 1, p.x as u32),
     }
-}
-
-/// The settler's animation shows something being picked up, and it is played
-/// for putting it down.
-fn puts_down(g: &Game, tribe: u8, s: &wusel_game::entity::Settler) -> bool {
-    let wusel_game::entity::Activity::Job(run) = &s.activity else { return false };
-    let rules = g.rules();
-    rules.data.job(tribe as usize, run.list).and_then(|nodes| nodes.get(run.node)).is_some_and(|n| !n.forward)
 }
 
 /// Sprites of one vehicle: body (moving, firing or under construction) and
@@ -1774,7 +1767,12 @@ impl Scene {
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
                     let frames = gfx.frame_count(job, dir).max(1);
+                    let step = work::Step::of(g, e.tribe, s);
+                    let anim_start = step.map_or(anim_start, |step| step.since);
+                    // (nobody walks on the spot)
                     let anim_job = anim > 0
+                        && !work::walks(anim)
+                        && step.is_none_or(work::Step::works)
                         && (pastime.is_some()
                             || s.strike
                             || !matches!(
@@ -1789,22 +1787,14 @@ impl Scene {
                         let own = g.rules().frames(e.tribe, i32::from(s.anim), i32::from(s.dir)).max(1) as usize;
                         disguise::in_the_middle(age % own, own, frames)
                     } else if anim_job {
-                        age % frames
+                        step.map_or(age % frames, |step| step.picture(age, frames))
                     } else {
                         0
                     };
-                    let target = s.vpos.unwrap_or(e.pos);
-                    let a = hpos(s.from);
-                    let b = hpos(target);
-                    let t = if s.step_ticks == 0 {
-                        1.0
-                    } else {
-                        ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
-                    };
-                    let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    let at = work::place(g, e, s, tick_f);
                     let order = (e.pos.y as u32 * 4 + 1, e.pos.x as u32);
                     if let Some(people) = whose.get(colour) {
-                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, puts_down(g, e.tribe, s));
+                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, step.is_some_and(work::Step::puts_down));
                         let pose = wusel_looks::s3_for_s4::pose(stype, anim, carrying, people, m);
                         let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
                         let mut draws = Vec::new();
@@ -2301,7 +2291,7 @@ impl Scene {
                 continue;
             }
             let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
-            let spot = Spot { at: hpos(s.vpos.unwrap_or(e.pos)), order, tint: [255; 4], color: 0 };
+            let spot = Spot { at: work::place(g, e, s, tick_f), order, tint: [255; 4], color: 0 };
             if let Some(mut b) = Brush::new(&mut self.sprites, gpu, out) {
                 b.caught(spot, (tick_f - since as f32).max(0.0) as u32);
             }
@@ -2488,20 +2478,8 @@ impl Scene {
     fn selection_marks(&mut self, gpu: &Gpu) {
         let g = self.session.game();
         let tick_f = self.tick_f();
-        let w = &g.world;
-        let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         // (anchor, selection frame, spell icon, health icon)
         let mut marks: Vec<([f32; 2], Option<usize>, Option<usize>, Option<usize>)> = Vec::new();
-        let settler_at = |s: &wusel_game::entity::Settler, pos: Pos| {
-            let target = s.vpos.unwrap_or(pos);
-            let t = if s.step_ticks == 0 {
-                1.0
-            } else {
-                ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
-            };
-            let (a, b) = (hpos(s.from), hpos(target));
-            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-        };
         // spell icons on every visible unit, any owner, selected or not
         let tick = g.tick;
         for (&id, u) in &g.mil.units {
@@ -2522,7 +2500,7 @@ impl Scene {
                 continue;
             };
             if !self.mil.selected.contains(&id) {
-                marks.push((settler_at(s, e.pos), None, Some(icon), None));
+                marks.push((work::place(g, e, s, tick_f), None, Some(icon), None));
             }
         }
         for &id in &self.mil.selected {
@@ -2544,7 +2522,7 @@ impl Scene {
                 continue;
             }
             let Kind::Settler(s) = &e.kind else { continue };
-            let at = settler_at(s, e.pos);
+            let at = work::place(g, e, s, tick_f);
             // accessory icons at the settler's sprite anchor: the
             // selection frame by rank, then the health bar
             let frame = marks::settler(s.stype);
