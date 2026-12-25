@@ -54,8 +54,8 @@ impl Ui {
     pub(super) fn add_fifty(&mut self) {
         let on = on();
         self.move_closer(on);
-        for (c, x) in PAGES.into_iter().filter(|p| on && self.is_open(p.0)) {
-            let Some(page) = self.container(c) else { continue };
+        for (c, x) in PAGES {
+            let Some(page) = self.container(c).filter(|_| on && self.is_open(c)) else { continue };
             let (x, y) = (page.x + x, page.y);
             let five = |k: &wusel_formats::guidat::Control| match Self::step_of(self.tname(k.tooltip)) {
                 Some((by @ (5 | -5), None)) if !self.ctl_ref(c, k.id).is_some_and(|s| s.disabled) => Some((by.signum() * MANY, k.y)),

@@ -205,7 +205,7 @@ impl Ui {
 
     // ---- autosave line on the game settings page (38) ----
 
-    /// Rectangle of the autosave line (window pixels), when page 38 is open.
+    /// How often the match is saved by itself.
     pub(super) fn autosave_text(&self) -> String {
         match crate::settings::get().autosave_minutes {
             0 => tr!("ui-autosave-off"),
