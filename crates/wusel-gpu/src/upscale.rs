@@ -31,8 +31,15 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     return textureSample(tex, samp, i.uv);
 }
 
-// How much sharper, 0 to 1.
+// How much sharper: 1 is as much again as a pixel differs from its neighbours.
 override strength: f32 = 0.0;
+
+// How far away the neighbours are, in pixels: as far as one dot of the pictures is large.
+@group(0) @binding(2) var<uniform> reach: vec4<f32>;
+
+fn beside(uv: vec2<f32>, step: vec2<f32>) -> vec3<f32> {
+    return seen(textureSampleLevel(tex, samp, uv + step * reach.x / vec2<f32>(textureDimensions(tex)), 0.0));
+}
 
 // Nearly the brightness that is seen (the texture holds light).
 fn seen(c: vec4<f32>) -> vec3<f32> {
@@ -43,14 +50,12 @@ fn seen(c: vec4<f32>) -> vec3<f32> {
 // the brightest of them: edges get steeper and have no bright or dark rim.
 @fragment
 fn sharper(i: Out) -> @location(0) vec4<f32> {
-    let at = vec2<i32>(i.uv * vec2<f32>(textureDimensions(tex)));
-    let last = vec2<i32>(textureDimensions(tex)) - 1;
-    let middle = textureLoad(tex, at, 0);
+    let middle = textureLoad(tex, vec2<i32>(i.uv * vec2<f32>(textureDimensions(tex))), 0);
     let c = seen(middle);
-    let n = seen(textureLoad(tex, clamp(at + vec2<i32>(0, -1), vec2<i32>(0), last), 0));
-    let s = seen(textureLoad(tex, clamp(at + vec2<i32>(0, 1), vec2<i32>(0), last), 0));
-    let w = seen(textureLoad(tex, clamp(at + vec2<i32>(-1, 0), vec2<i32>(0), last), 0));
-    let e = seen(textureLoad(tex, clamp(at + vec2<i32>(1, 0), vec2<i32>(0), last), 0));
+    let n = beside(i.uv, vec2<f32>(0.0, -1.0));
+    let s = beside(i.uv, vec2<f32>(0.0, 1.0));
+    let w = beside(i.uv, vec2<f32>(-1.0, 0.0));
+    let e = beside(i.uv, vec2<f32>(1.0, 0.0));
     let low = min(c, min(min(n, s), min(w, e)));
     let high = max(c, max(max(n, s), max(w, e)));
     let more = c + (c - (n + s + w + e) * 0.25) * strength;
@@ -64,6 +69,8 @@ pub struct Upscale {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// The uniform of the shader that sharpens.
+    reach: Option<wgpu::Buffer>,
     target: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup, (u32, u32))>,
     format: wgpu::TextureFormat,
 }
@@ -89,7 +96,8 @@ impl Upscale {
     }
 
     /// Not to stretch a picture but to make it sharper: `target` gets the land, `draw` puts it
-    /// where the interface comes upon it. `strength`: 0 to 1.
+    /// where the interface comes upon it. `strength`: 1 is as much again as a pixel differs from
+    /// its neighbours.
     pub fn sharper(gpu: &Gpu, format: wgpu::TextureFormat, strength: f32) -> Self {
         Self::with(gpu, format, Some(strength))
     }
@@ -100,27 +108,41 @@ impl Upscale {
             label: Some("upscale"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
-        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("upscale"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+        let reach = strength.is_some().then(|| {
+            dev.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sharpen"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
+        let mut entries = vec![
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ];
+        if reach.is_some() {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            });
+        }
+        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("upscale"), entries: &entries });
         let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("upscale"),
             bind_group_layouts: &[Some(&layout)],
@@ -164,8 +186,17 @@ impl Upscale {
             pipeline,
             layout,
             sampler,
+            reach,
             target: None,
             format,
+        }
+    }
+
+    /// How far away the neighbours are that a pixel is compared with, in pixels.
+    pub fn reach(&self, gpu: &Gpu, pixels: f32) {
+        if let Some(buffer) = &self.reach {
+            let bytes: Vec<u8> = [pixels, 0.0, 0.0, 0.0].iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
+            gpu.queue.write_buffer(buffer, 0, &bytes);
         }
     }
 
@@ -188,19 +219,21 @@ impl Upscale {
                 view_formats: &[],
             });
             let view = tex.create_view(&Default::default());
+            let mut entries = vec![
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ];
+            entries.extend(self.reach.as_ref().map(|b| wgpu::BindGroupEntry { binding: 2, resource: b.as_entire_binding() }));
             let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("upscale"),
                 layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
+                entries: &entries,
             });
             self.target = Some((tex, view, bind, size));
         }

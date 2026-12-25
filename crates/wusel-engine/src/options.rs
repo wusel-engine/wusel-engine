@@ -70,6 +70,7 @@ pub fn offered(o: &Opt) -> bool {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
+        "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
@@ -234,12 +235,26 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
-/// How much sharper the land is drawn, in percent.
-pub fn sharpen() -> i32 {
+/// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
+/// the original with them sharpens as much as this. The steps are far enough apart to be seen.
+pub fn sharpen(hd: bool) -> i32 {
     match value("sharpen") {
-        0 => 0,
         1 => 40,
-        _ => 90,
+        2 => 150,
+        3 if hd => 80,
+        _ => 0,
+    }
+}
+
+/// The next value of "sharpen" for a button that goes through them: each one sharper than the one
+/// before, and none that changes nothing ("HD only" while the HD graphics are off is "off").
+pub fn sharper(now: i32, hd: bool) -> i32 {
+    match (now, hd) {
+        (0, _) => 1,
+        (1, true) => 3,
+        (1, false) | (3, true) => 2,
+        (3, false) => 1,
+        _ => 0,
     }
 }
 
@@ -668,6 +683,15 @@ fn summary_of(p: &Preset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The button of the side panel goes through all that can be seen, once each.
+    #[test]
+    fn each_step_of_sharpness_is_another_one() {
+        let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
+        assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
+        assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
+        assert_eq!(sharper(3, false), 1);
+    }
 
     /// The texts of the options and presets are tested in `wusel-options`;
     /// these are the client's own around them.

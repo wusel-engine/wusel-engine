@@ -323,11 +323,6 @@ impl SpriteRef {
             }
         }
     }
-
-    /// Offset of what is really drawn from the anchor point.
-    pub fn drawn_offset(&self) -> [f32; 2] {
-        self.fine.map_or(self.offset, |f| f.offset)
-    }
 }
 
 struct Drawn {

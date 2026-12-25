@@ -96,6 +96,8 @@ pub(super) struct Snap {
     /// Selected units: positions, and the wounded ones.
     pub units_pos: Vec<(Id, wusel_game::grid::Pos)>,
     pub wounded: Vec<Id>,
+    /// Selected specialists, those of each line about what they do.
+    pub alike: Vec<Vec<Id>>,
     /// Tower menu: (control, kind 0 sword / 1 bow, index), wishes.
     pub tower_slots: Vec<(u16, u8, u8)>,
     pub tower_wish: [u8; 2],

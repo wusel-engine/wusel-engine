@@ -460,7 +460,7 @@ fn options() -> wl::Options {
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         pointer_size: crate::cursor::percent() as f32 / 100.0,
         ..wl::Options::vanilla()
     }

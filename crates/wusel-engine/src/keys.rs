@@ -380,7 +380,7 @@ impl Keys {
             (false, _) => "",
         };
         bindings.set(Context::Global, Action::Fullscreen, &read(full));
-        bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen" } else { "" }));
+        bindings.set(Context::Global, Action::Screenshot, &read(if rules.more { "PrintScreen, Ctrl+F12" } else { "" }));
         bindings
     }
 
@@ -679,9 +679,10 @@ mod tests {
             (Key::KeyI, NONE, o(Own::Page(2, 0))),
             (Key::KeyW, NONE, o(Own::Page(0, 1))),
             (Key::Enter, ALT, A::Fullscreen),
-            (Key::PrintScreen, NONE, A::Screenshot),
             (Key::F9, NONE, o(Own::SkipMinute)),
             (Key::F12, NONE, o(Own::SkipMinute)),
+            (Key::F12, CTRL, A::Screenshot),
+            (Key::PrintScreen, NONE, A::Screenshot),
             (Key::F12, SHIFT, o(Own::Settings)),
         ] {
             let labels = Labels::default();

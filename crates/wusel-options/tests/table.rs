@@ -134,6 +134,7 @@ fn shared_or_personal() {
         "fullscreen_key",
         "hd_graphics",
         "hd_ground",
+        "ground_set",
         "hd_memory",
         "soft_fog",
         "match_settings",

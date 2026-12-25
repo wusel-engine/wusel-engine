@@ -7,7 +7,7 @@
 
 use super::plate::Look;
 use super::sidebars::GROUPS;
-use super::{Extra, Ui, UiEvent, labels_below};
+use super::{Extra, Local, Ui, UiEvent, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
@@ -23,6 +23,21 @@ fn spec_of(name: &str) -> Option<&'static [u16]> {
         "GUI_JOB_THIEF_TT" => &[48],
         _ => return None,
     })
+}
+
+/// The lines about what specialists do: so high, so wide, and so many have room.
+const LINE: f32 = 15.0;
+const WIDE: f32 = 176.0;
+const LINES: usize = 9;
+
+/// Those with the same words are one line, sorted by trade, then by words: the lines keep their
+/// places whatever order the people were chosen in.
+fn alike(all: Vec<(u16, String, Id)>) -> Vec<(String, Vec<Id>)> {
+    let mut lines: std::collections::BTreeMap<(u16, String), Vec<Id>> = Default::default();
+    for (stype, text, id) in all {
+        lines.entry((stype, text)).or_default().push(id);
+    }
+    lines.into_iter().map(|((_, text), ids)| (text, ids)).collect()
 }
 
 /// Passenger category of a settler type in the ferry panel (42).
@@ -160,7 +175,7 @@ impl Ui {
             if hp < max / 2 {
                 self.snap.wounded.push(id);
             }
-            lines.push(self.specialist_state(g, id, s.stype, s.carrying));
+            lines.push((s.stype, self.specialist_state(g, id, s.stype, s.carrying), id));
         }
         let title = format!(
             "{} ({})",
@@ -188,19 +203,33 @@ impl Ui {
                 self.set_disabled(c, k.id, self.snap.wounded.is_empty());
             }
         }
-        // states of the selected specialists between the separators
+        // what the selected ones do, between the separators: a line for all who do the same, and a
+        // click takes only them
+        let mut alike = alike(lines);
         let (x0, y0) = (cont.x as f32 + 16.0, cont.y as f32 + 192.0);
-        for (i, t) in lines.iter().take(9).enumerate() {
-            self.extras.push(Extra::label(
-                [x0, y0 + i as f32 * 15.0, 176.0, 15.0],
-                t.clone(),
-            ));
+        let line = |i: usize| [x0 - 3.0, y0 + i as f32 * LINE, WIDE + 6.0, LINE];
+        let all = alike.len();
+        if all > LINES {
+            let more = format!("… +{}", all - LINES + 1);
+            self.extras.push(Extra::label(line(LINES - 1), more));
+            alike.truncate(LINES - 1);
         }
-        if lines.len() > 9 {
-            self.extras.push(Extra::label(
-                [x0, y0 + 9.0 * 15.0, 176.0, 15.0],
-                format!("… +{}", lines.len() - 9),
-            ));
+        for (i, (text, ids)) in alike.iter().enumerate() {
+            let number = if ids.len() > 1 { format!(" ×{}", ids.len()) } else { String::new() };
+            let room = WIDE - self.text.line_width(&number, 9);
+            let text = self.shortened(text, 9, room) + &number;
+            self.extras.push(match all {
+                1 => Extra::label(line(i), text),
+                _ => Extra { clear: true, font: 9, ..Extra::local(line(i), text, Local::Take(i as u8)) },
+            });
+        }
+        self.snap.alike = alike.into_iter().map(|a| a.1).collect();
+    }
+
+    /// Only those of this line stay chosen.
+    pub(super) fn take_line(&mut self, line: u8) {
+        if let Some(ids) = self.snap.alike.get(usize::from(line)) {
+            self.units = ids.clone();
         }
     }
 
@@ -729,5 +758,23 @@ impl Ui {
             self.extras.push(b);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::alike;
+
+    #[test]
+    fn who_does_the_same_is_one_line() {
+        let who = |stype, text: &str, id| (stype, text.to_string(), id);
+        let mut all: Vec<_> = (0..11).map(|i| who(49, "Geologist: idle", i)).collect();
+        all.insert(4, who(47, "Pioneer: idle", 20));
+        all.insert(8, who(49, "Geologist: on the way", 21));
+        let lines = alike(all.clone());
+        let seen: Vec<_> = lines.iter().map(|(t, ids)| (t.as_str(), ids.len())).collect();
+        assert_eq!(seen, [("Pioneer: idle", 1), ("Geologist: idle", 11), ("Geologist: on the way", 1)]);
+        all.reverse();
+        assert_eq!(alike(all).iter().map(|l| &l.0).collect::<Vec<_>>(), lines.iter().map(|l| &l.0).collect::<Vec<_>>());
     }
 }

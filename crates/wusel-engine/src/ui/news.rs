@@ -57,22 +57,16 @@ pub(super) fn see_through() -> bool {
 pub struct Spot {
     pub at: Pos,
     pub house: Option<(u32, u32)>,
-    pub what: What,
+    pub what: About,
     pub tick: u32,
 }
 
-/// What it is about.
+/// What it tells of.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum What {
-    Notice(Notice),
-    /// A site where nothing happens, and how far it was ([`far`]).
-    Site(u32),
-}
-
-/// How far a site is: more with everything that is done there.
-pub fn far(site: &wusel_game::entity::Site) -> u32 {
-    let dug = site.level_total.saturating_sub(site.level_left);
-    dug + site.work_done + u32::from(site.stage) + site.consumed.map(u32::from).iter().sum::<u32>()
+pub enum About {
+    Event(Notice),
+    /// A building site that stands still, and how far it is.
+    Site(crate::scene::stuck::Work),
 }
 
 /// What somebody said.
@@ -157,10 +151,12 @@ fn waits(what: Notice) -> Option<i64> {
 fn lasts(g: &Game, me: u8, spot: &Spot) -> bool {
     let age = seconds(spot.tick, g.tick);
     let what = match spot.what {
-        What::Notice(what) => what,
-        What::Site(then) => {
-            let site = |(id, uid): (u32, u32)| g.entities.get(id).filter(|e| e.alive && e.uid == uid && e.owner == me).and_then(|_| g.entities.building(id)?.site.as_ref());
-            return spot.house.and_then(site).is_some_and(|s| far(s) == then);
+        About::Event(what) => what,
+        About::Site(work) => {
+            let Some((id, uid)) = spot.house else { return false };
+            let there = g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid && e.owner == me);
+            let site = g.entities.building(id).filter(|_| there).and_then(|b| b.site.as_ref());
+            return site.is_some_and(|s| crate::scene::stuck::Work::of(s) == work);
         }
     };
     if let Some(limit) = waits(what) {

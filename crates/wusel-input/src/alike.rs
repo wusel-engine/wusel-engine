@@ -121,10 +121,10 @@ pub const TABLE: &[Function] = &[
     f("match.faster", "NumpadAdd, '+'", "PadLeftTrigger+PadUp", "PadNorth+PadRightBumper"),
     f("match.slower", "NumpadSubtract, '-'", "PadLeftTrigger+PadDown", "PadNorth+PadLeftBumper"),
     f("match.normal_speed", "NumpadMultiply", "", ""),
-    f("match.skip_minute", "F9", "PadRightTrigger+PadMenu", "PadNorth+PadRightTrigger")
+    f("match.skip_minute", "F9, F12", "PadRightTrigger+PadMenu", "PadNorth+PadRightTrigger")
         .named(&["match.s2_skip_minute", "match.s3_skip_minute", "match.s4_skip_minute", "match.wl_skip_minute"]),
     f("global.fullscreen", "F11, Alt+Enter", "", "PadView"),
-    f("global.screenshot", "PrintScreen", "", ""),
+    f("global.screenshot", "PrintScreen, Ctrl+F12", "", ""),
     // together
     f("match.chat", "Enter, NumpadEnter", "", ""),
     f("match.team_chat", "Shift+Enter", "", ""),
