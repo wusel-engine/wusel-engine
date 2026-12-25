@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Publish a version on warpzone.gg as a hosted release, with the `wz` CLI of
 # the Warpzone release that warpzone/Cargo.toml pins.
-#   publish-warpzone.sh <version> <notes.md> <stamps.txt> <dir with wusel-engine-wz-* assets>
+#   publish-warpzone.sh <version> <notes.md> <stamps.txt> <dir with wusel-engine-wz-* assets> <whats-new.json>
+# whats-new.json (history.sh): its translations go along, so that everybody reads the notes in their
+# language there.
 # stamps.txt: what the release can play (`rules.sh stamps`), so that Warpzone keeps the newest
 # release for all rules and the launcher starts the right one for a match.
 # Needs WARPZONE_PUBLISH_TOKEN (this game's publish token) and WARPZONE_SERVER.
 set -euo pipefail
-version=$1 notes=$2 stamps=$3 dir=$4
+version=$1 notes=$2 stamps=$3 dir=$4 told=$5
 # warpzone.gg may still be behind its access gate (every API path redirects to
 # /unlock): then there is nothing to publish to yet, and the release goes on
 if curl -sS -o /dev/null -w '%{redirect_url}' "$WARPZONE_SERVER/api/v1/info" | grep -q '/unlock'; then
@@ -26,10 +28,15 @@ if curl -fsS "$WARPZONE_SERVER/api/v1/info" | jq -e '.features | index("rules_li
 else
   echo "::warning::$WARPZONE_SERVER does not take lists of rules numbers: published without them"
 fi
-"$wz" publish wusel-engine "$version" --notes "$notes" "${rules[@]}" \
+# (what the notes say more than the history, such as a remark about one system, stays English)
+jq --arg v "$version" --rawfile notes "$notes" '
+  first(.[] | select(.version == $v)) as $r
+  | {($v): ({en: $notes} + ($r.words // {} | map_values(. + ($notes | ltrimstr($r.text)))))}' "$told" > "$work/notes.json"
+jq -e --arg v "$version" '.[$v].en | length > 0' "$work/notes.json" > /dev/null || { echo "::error::$told does not have $version"; exit 1; }
+"$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
   --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-*
-told=$(curl -fsS "$WARPZONE_SERVER/api/v1/games/wusel-engine/releases/$version" | jq -r '.rules // [] | if type == "string" then . else .[] end')
-if [ ${#rules[@]} -gt 0 ] && [ "$(sort <<< "$told")" != "$(sort "$stamps")" ]; then
+known=$(curl -fsS "$WARPZONE_SERVER/api/v1/games/wusel-engine/releases/$version" | jq -r '.rules // [] | if type == "string" then . else .[] end')
+if [ ${#rules[@]} -gt 0 ] && [ "$(sort <<< "$known")" != "$(sort "$stamps")" ]; then
   echo "::error::$WARPZONE_SERVER does not know the rules of $version as they were sent"
   exit 1
 fi
