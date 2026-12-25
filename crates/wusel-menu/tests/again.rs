@@ -373,10 +373,13 @@ fn peace_on_a_random_map() {
         assert_eq!(peace(&d), own as i32);
     }
     // another preset begins anew, and Vanilla proposes nothing
-    d.say("rules-preset", What::Choose(0));
-    assert_eq!((peace(&d), d.menu.world.preset), (0, 0));
-    d.say("rules-preset", What::Choose(2));
-    assert_eq!(peace(&d), peace_time(90));
+    for (id, wanted) in [("vanilla", 0), ("recommended", peace_time(90))] {
+        d.say("rules-preset", What::Press);
+        assert_eq!(d.menu.page(), "preset");
+        d.say(&format!("preset:{id}"), What::Press);
+        assert_eq!(d.menu.page(), "free");
+        assert_eq!((&*d.menu.world.presets[d.menu.world.preset].id, peace(&d)), (id, wanted));
+    }
     // nor does a map that is no random one
     let path = d.menu.world.maps.iter().find(|m| m.game == GameId::S4 && m.players >= 3 && m.needs.is_none() && !m.coop).and_then(|m| m.path()).unwrap().to_path_buf();
     d.show("maps");
