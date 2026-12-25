@@ -31,6 +31,7 @@
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
+//! | `after <file> <won or lost> [mission]` | the same with the question that comes when the match has ended |
 //! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
 //! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
@@ -49,7 +50,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
-use wusel_menu::world::Net;
+use wusel_menu::world::{Ended, Net};
 use wusel_input::device::{DeviceId, EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
 use wusel_input::seat::SeatEvent;
@@ -409,7 +410,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" | "chains" => {
+            "settings" | "chains" | "after" => {
                 let on = played.as_mut().context("no match was played")?;
                 let mut words = rest.split(' ');
                 let file = words.next().unwrap_or_default();
@@ -421,6 +422,19 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 if what == "chains" && asked {
                     let all = super::chains::of_match(on.session().running(), 1);
                     h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(on.session()));
+                } else if what == "after" && asked {
+                    match on {
+                        On::Table(t) => t.show_all(&gpu, None, true),
+                        On::Scene(s) => super::after::reveal(&mut s.scene),
+                    }
+                    // (Settlers IV lifts the fog slowly)
+                    on.run(3.5, size);
+                    h.open("start");
+                    let (m, me) = (on.session().running(), on.session().player());
+                    let names = table::names(on.session(), &[]);
+                    h.menu.world.result = Some(super::window::after(m, &names, String::new(), house.first() == Some(&"won")));
+                    h.menu.world.ended = Some(Ended { mission: house.len() > 1, numbers: super::after::numbers(m, me) });
+                    h.over_match(Goal::After, super::over::first_game(on.session()));
                 } else if asked {
                     h.menu.world.may_give_up = super::over::givers(on.session(), &[]);
                     crate::signals::set_people(match on {

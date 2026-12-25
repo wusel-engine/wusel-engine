@@ -486,6 +486,7 @@ impl Menu {
             Ok(s) if s.kind == Kind::Map => return self.out(Out::ReadRecipe(s.data)),
             Ok(s) if s.kind == Kind::Ai => return self.out(Out::ReadMind(s.data)),
             Ok(_) | Err(Error::Damaged) => "paste-damaged",
+            Err(Error::None) if self.pasted_key(ui, text) => return,
             Err(Error::None) => "paste-none",
             Err(Error::Cut) => "paste-cut",
             Err(Error::Newer) => "paste-newer",

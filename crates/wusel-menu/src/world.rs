@@ -116,6 +116,17 @@ pub struct World {
     pub result: Option<Outcome>,
     /// The pages lie over a match, and these players of it, by name, can give up.
     pub may_give_up: Vec<(u8, String)>,
+    /// The pages lie over a match that has ended for the people at this screen, as `result` says.
+    pub ended: Option<Ended>,
+}
+
+/// See [`World::ended`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ended {
+    /// It was a mission: whoever leaves it can go on with the next one.
+    pub mission: bool,
+    /// How they have done, in a line.
+    pub numbers: String,
 }
 
 /// What this machine can bear, for warnings only.
@@ -705,6 +716,8 @@ pub struct Generator {
     pub picture: u64,
     /// What came out: name and value, ready to read.
     pub facts: Vec<(String, String)>,
+    /// What could not be done as it was asked for, a line for each.
+    pub notes: Vec<String>,
     /// How equal the start places are, 0 to 100.
     pub fairness: Option<u8>,
 }
