@@ -108,6 +108,15 @@ impl<'a> Painter<'a> {
         self.out.push(Draw::Quad { pic, bright: false, part: rect(0, 0, s.w, s.h), to, tint: [255; 4] });
     }
 
+    /// What was painted for itself from (0, 0) on, `k` times as large and with its corner at (x, y).
+    pub fn enlarged(&mut self, own: Vec<Draw>, (x, y): (i32, i32), k: i32) {
+        self.out.extend(own.into_iter().map(|mut d| {
+            let (Draw::Quad { to, .. } | Draw::Picture { to, .. } | Draw::World { to, .. }) = &mut d;
+            *to = rect(x + to.x * k, y + to.y * k, to.w * k, to.h * k);
+            d
+        }));
+    }
+
     /// The picture with its anchor at (x, y).
     pub fn anchored(&mut self, pic: Pic, x: i32, y: i32, tint: [u8; 4]) {
         let s = self.look.size(pic);

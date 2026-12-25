@@ -250,7 +250,7 @@ impl Ui {
         let time = clock.as_ref().map_or(0, |c| wide(c, NUMBER).max(wide("0:00:00", NUMBER)));
         // (beside the buttons for fingers)
         let (w, h) = (self.screen.0 as f32, self.screen.1 as i32);
-        let buttons = self.touch.then(|| crate::scene::Scene::touch_buttons(self.screen.0)[0]);
+        let buttons = self.finger_row();
         let right = buttons.map_or(w, |b| b[0] - 4.0);
         let left = (crate::minimap::W as f32).min(w / 2.0);
         let room = Room { right: right as i32, top: 0, width: (right - left) as i32, height: h };

@@ -196,6 +196,7 @@ impl Art {
         let of = |p: &Picture| p.rgba(&self.palette);
         let mut image = match pic {
             Pic::First(_) => return None,
+            Pic::Symbol(symbol, side) => crate::fingers::image(symbol, side),
             Pic::Good(_) | Pic::Job(_) | Pic::NoArmor => self.addon(pic)?,
             Pic::Icon(_, b) | Pic::House(_, b) | Pic::HouseShadow(_, b) if Building::EXTRA.contains(&b) => {
                 self.addon(pic)?

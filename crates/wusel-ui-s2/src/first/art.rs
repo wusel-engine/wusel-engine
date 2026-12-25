@@ -76,6 +76,7 @@ impl Pictures for FirstArt {
             Pic::White => Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![255; 4] },
             Pic::Letter { sign: Sign::Own(code), shade, .. } => self.letter(code, shade != Shade::Edge)?,
             Pic::Letter { font, sign: Sign::Spare(c), shade } => spare::image(font, c, LETTER, shade != Shade::Edge)?,
+            Pic::Symbol(symbol, side) => crate::fingers::image(symbol, side),
             Pic::First(n) => {
                 let p = self.archive.picture(n as usize).ok()?;
                 let i = p.rgba(&self.colors);

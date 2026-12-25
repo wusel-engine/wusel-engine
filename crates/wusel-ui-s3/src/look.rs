@@ -7,6 +7,7 @@
 //! files; [`Look::plain`] is a stand-in without them.
 
 use crate::{
+    fingers::FACE,
     game::Color,
     geom::{Rect, rect},
     words::Language,
@@ -17,6 +18,7 @@ use std::{
 };
 use wusel_formats_s3::contents::{Building, Good, People, PictureRef, Settler};
 use wusel_gpu::letters::font_with;
+use wusel_players::fingers::Symbol;
 
 /// The game has all pictures of its interface in three sizes, for the screens
 /// of its time. Places are given in pixels of the middle one, where the others
@@ -71,6 +73,10 @@ pub enum Pic {
     /// The same thing as on the map, for a player who has another look than
     /// their people's own; drawn to fit `w` x `h`. See [`crate::art::Lender`].
     Lent { look: u8, thing: Thing, w: u16, h: u16 },
+    /// The stone of a button, to be repeated.
+    Slab,
+    /// What is on a button for fingers, in a square of this size.
+    Symbol(Symbol, u16),
 }
 
 /// What a lent picture shows, with the player's colour.
@@ -285,6 +291,8 @@ impl Look {
             Pic::Colored(p, _) => self.sizes.get(&Pic::File(p)).copied().unwrap_or(of(24, 24)),
             Pic::File(_) => self.sizes.get(&pic).copied().unwrap_or(of(24, 24)),
             Pic::Lent { w, h, .. } => of(w as i32, h as i32),
+            Pic::Slab => of(2 * FACE.w, 2 * FACE.h),
+            Pic::Symbol(_, side) => of(side.into(), side.into()),
         }
     }
 

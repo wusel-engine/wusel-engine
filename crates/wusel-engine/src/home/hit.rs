@@ -93,7 +93,15 @@ pub fn finger_at_table(t: &mut Play, (x, y): (f32, f32)) {
 
 pub fn finger_at_scene(sc: &mut Scene, at: (f32, f32), size: (u32, u32)) {
     sc.touch_ui = true;
-    if !sc.touch_button(at.0, at.1, size.0) {
+    sc.lay_fingers();
+    let pressed = [TouchPhase::Started, TouchPhase::Ended].map(|phase| {
+        let location = winit::dpi::PhysicalPosition::new(at.0.into(), at.1.into());
+        sc.press_button(&Touch { device_id: DeviceId::dummy(), phase, location, force: None, id: 1 })
+    });
+    if pressed[1] == Some(Some(crate::fingers::Key::Minute)) {
+        sc.skip_minute();
+    }
+    if pressed[0].is_none() {
         sc.ui.mouse_move(at.0, at.1);
         click(sc, at, size);
     }

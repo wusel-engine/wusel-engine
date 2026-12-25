@@ -8,6 +8,7 @@ use wusel_formats_s2::{
     content::{Building, Good, Job, Nation},
     text::encode_char,
 };
+use wusel_players::fingers::Symbol;
 
 /// A picture the interface draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,6 +36,8 @@ pub enum Pic {
     Job(Job),
     /// Armour that is not to be delivered.
     NoArmor,
+    /// On a button for fingers, our own drawing of this width.
+    Symbol(Symbol, u16),
     /// A letter: its outline or its face.
     Letter { font: Font, sign: Sign, shade: Shade },
 }
@@ -434,6 +437,7 @@ impl Look {
     pub fn size(&self, pic: Pic) -> PicSize {
         match pic {
             Pic::White => PicSize { w: 1, h: 1, ox: 0, oy: 0 },
+            Pic::Symbol(_, side) => PicSize { w: side.into(), h: side.into(), ox: 0, oy: 0 },
             Pic::Letter { font, sign: Sign::Spare(c), .. } => spare::size(font, c, self.heights[font as usize]),
             Pic::Letter { font, sign: Sign::Own(code), .. } => PicSize {
                 w: self.widths[font as usize][code as usize] as i32,

@@ -713,6 +713,7 @@ pub mod io {
     pub const GEOLOGIST: usize = 20;
     pub const DEMOLISH: usize = 23;
     pub const ATTACK: usize = 25;
+    pub const TRUMPETER: usize = 27;
     pub const SOLDIERS_WEAK: usize = 30;
     pub const SOLDIERS_STRONG: usize = 31;
     pub const YES: usize = 32;
@@ -748,6 +749,7 @@ pub mod io {
     pub const SOUND_OFF: usize = 115;
     pub const MUSIC_ON: usize = 116;
     pub const MUSIC_OFF: usize = 117;
+    pub const HOURGLASS: usize = 131;
     pub const TOOLS: usize = 137;
     pub const MORE: usize = 138;
     pub const LESS: usize = 139;

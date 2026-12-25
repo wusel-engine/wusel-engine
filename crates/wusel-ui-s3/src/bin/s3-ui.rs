@@ -18,6 +18,7 @@ use anyhow::{Context, Result, bail};
 use std::{path::PathBuf, sync::Arc};
 use wusel_formats_s3::contents::People;
 use wusel_gpu::{Gpu, shot};
+use wusel_players::fingers;
 use wusel_ui_s3::{
     Options, Seat, Ui,
     art::Art,
@@ -48,6 +49,17 @@ struct Args {
     press: String,
     typed: String,
     split: Option<u32>,
+    /// So wide are the buttons for fingers, in the interface's pixels; 0: none.
+    fingers: i32,
+}
+
+/// All buttons for fingers beside each other, one pressed and one switched on.
+fn all_fingers(side: i32) -> Vec<fingers::Button> {
+    let one = |(n, symbol): (i32, fingers::Symbol)| {
+        let at = [200 + n * (side + side / 8), 60, side, side];
+        fingers::Button { key: fingers::Key::Zoom, symbol, at, held: n == 4, lit: n == 2, name: format!("{symbol:?}") }
+    };
+    (0..).zip(fingers::Symbol::ALL).map(one).collect()
 }
 
 fn args() -> Result<Args> {
@@ -70,6 +82,7 @@ fn args() -> Result<Args> {
         press: String::new(),
         typed: String::new(),
         split: None,
+        fingers: 0,
     };
     let mut args = std::env::args().skip(1);
     while let Some(name) = args.next() {
@@ -92,6 +105,7 @@ fn args() -> Result<Args> {
             "--drag" => a.drag = Some(pair(&v, ',')?),
             "--press" => a.press = v,
             "--type" => a.typed = v,
+            "--fingers" => a.fingers = v.parse()?,
             "--split" => a.split = Some(v.parse::<u32>()?.clamp(1, 12)),
             "--turn" => a.turn = v.parse()?,
             "--pointer" | "--click" => {
@@ -137,6 +151,9 @@ fn view(a: &Args, look: &Arc<wusel_ui_s3::look::Look>, name: &str, size: (u32, u
     let mut ui = Ui::new(look.clone(), a.options, size.0, size.1, a.seat);
     ui.resize(size.0, size.1, a.seat, a.scale);
     ui.show_pointer = a.pointer.is_some();
+    if a.fingers > 0 {
+        ui.fingers = all_fingers(a.fingers);
+    }
     ui.tick(&demo, 1);
     if page == Page::End {
         demo.finish();

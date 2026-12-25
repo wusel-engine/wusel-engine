@@ -41,6 +41,7 @@ pub mod memory;
 pub mod online;
 pub mod platform;
 pub mod input;
+mod fingers;
 mod hands;
 mod secret;
 mod signals;
@@ -1602,6 +1603,35 @@ impl Running {
     }
 }
 
+/// The buttons for fingers take one for themselves, in any view of Settlers IV.
+fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
+    let (rects, idle) = (r.layout().views, r.touch.idle());
+    let starts = t.phase == winit::event::TouchPhase::Started;
+    let (x, y) = (t.location.x, t.location.y);
+    let mut on = None;
+    for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
+        let [left, top, w, h] = rect.map(f64::from);
+        let here = x >= left && x < left + w && y >= top && y < top + h;
+        if starts && here {
+            sc.touch_ui = true;
+        }
+        // (the second finger on the land zooms)
+        if on.is_none() && (!starts || here && idle) {
+            let k = f64::from(upscale::factor(rect[3]));
+            let mut own = *t;
+            own.location = ((x - left) / k, (y - top) / k).into();
+            on = sc.press_button(&own);
+        }
+        if here {
+            r.touch.select = sc.select_mode;
+        }
+    }
+    if on == Some(Some(fingers::Key::Minute)) {
+        r.scene.as_mut().map(scene::Scene::skip_minute);
+    }
+    on.is_some()
+}
+
 /// Advance the game (and every view of a split screen).
 fn advance_scene(r: &mut Running, ms: f32) {
     check_views(r);
@@ -1904,20 +1934,9 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Touch(t) = event {
             let menu = r.scene.is_none();
-            if let Some(sc) = r.scene.as_mut() {
-                sc.touch_ui = true;
-                // the top-right touch buttons take a finger for themselves
-                if t.phase == winit::event::TouchPhase::Started {
-                    let k = r.scale as f64;
-                    let w = (r.config.width as f64 / k) as u32;
-                    let (x, y) = (t.location.x / k, t.location.y / k);
-                    if r.touch.idle() && sc.touch_button(x as f32, y as f32, w) {
-                        r.touch.ignore(t.id);
-                        r.window.request_redraw();
-                        return;
-                    }
-                }
-                r.touch.select = sc.select_mode;
+            if on_buttons(r, &t) {
+                r.window.request_redraw();
+                return;
             }
             let events = r.touch.handle(t, menu);
             #[cfg(target_os = "android")]
@@ -2096,6 +2115,9 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 sc.hints = r.mode.hints();
                 sc.finger = r.mode.mode() == input::InputMode::Touch;
+                let rects = r.layout().views;
+                let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
+                split::stretch(scenes, &rects);
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;

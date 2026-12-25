@@ -6,6 +6,7 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::among;
+use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::signals::{may_sound, of_action};
@@ -301,6 +302,14 @@ impl Table for Screen {
 
     fn touched(&self, seat: usize) -> bool {
         self.table.touched(seat)
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {

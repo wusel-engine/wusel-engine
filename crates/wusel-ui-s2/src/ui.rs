@@ -8,6 +8,7 @@
 //! choice made with keys or a controller, and the road being built.
 
 use crate::{
+    fingers,
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
     game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
@@ -89,6 +90,8 @@ pub struct Ui {
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
+    /// Buttons for fingers over the land, with their places in the interface's own pixels.
+    pub fingers: Vec<wusel_players::fingers::Button>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -144,6 +147,7 @@ impl Ui {
             show_pointer: true,
             touch: false,
             aid: None,
+            fingers: Vec::new(),
             scale: 1,
             size: (0, 0),
             small: false,
@@ -1604,6 +1608,12 @@ impl Ui {
         }
         if self.paused && !self.options.busy_pause {
             p.shade(view, PAUSE);
+        }
+        for b in &self.fingers {
+            fingers::draw(&mut p, b);
+            if b.held {
+                hint = Some((b.name.clone(), fingers::area(b)));
+            }
         }
         let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         let over = if self.keys { None } else { self.over_window(game) };
