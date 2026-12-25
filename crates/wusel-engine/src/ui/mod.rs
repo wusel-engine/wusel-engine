@@ -100,6 +100,8 @@ pub(super) struct Extra {
     pub on: bool,
     /// Interface-only action.
     pub local: Option<Local>,
+    /// There, but nothing to press at present: as dark as the game's own buttons then.
+    pub off: bool,
     /// Only a frame around what is there already.
     pub clear: bool,
     /// The text is in the middle even if nothing can be clicked.
@@ -154,6 +156,7 @@ impl Extra {
             goto: None,
             on: false,
             local: None,
+            off: false,
             clear: false,
             center: false,
             wrap: false,
@@ -180,7 +183,7 @@ impl Extra {
     }
 
     fn clickable(&self) -> bool {
-        !self.act.is_empty() || self.goto.is_some() || self.local.is_some()
+        !self.off && (!self.act.is_empty() || self.goto.is_some() || self.local.is_some())
     }
 
     fn contains(&self, x: f32, y: f32) -> bool {

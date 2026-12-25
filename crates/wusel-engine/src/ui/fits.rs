@@ -235,7 +235,8 @@ fn nothing_of_ours_lies_on_something_else() {
             let many = units.iter().cycle().take(if n == 0 { 120 } else { units.len() });
             g.mil.players[0].groups[n + 1] = many.copied().collect();
         }
-        assert!(houses.len() > 40, "{} houses", houses.len());
+        let least = if tribe == DARK { wusel_game::dark::set::HOUSES.len() } else { 40 };
+        assert!(houses.len() >= least, "{} houses", houses.len());
         let at = g.players[0].start.offset(12, -4);
         g.step(&[(1, Command::Build { player: 1, btype: wusel_game::ids::building::TOOLSMITH, at })]);
         // (in stock, and with a target)

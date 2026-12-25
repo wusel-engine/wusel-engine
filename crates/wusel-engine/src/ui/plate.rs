@@ -120,7 +120,7 @@ impl Ui {
             };
             let Some(gfx) = sets.get(self.set) else { continue };
             if let Some((image, mut at)) = mark {
-                if let Some(s) = self.image(device, queue, cache, gfx, image, over as u8) {
+                if let Some(s) = self.image(device, queue, cache, gfx, image, if e.off { 2 } else { over as u8 }) {
                     if matches!(e.look, Look::Picture(..) | Look::Thrice(..)) {
                         at = [x + ((w - s.size[0]) / 2.0).round(), y + ((h - s.size[1]) / 2.0).round()];
                     }

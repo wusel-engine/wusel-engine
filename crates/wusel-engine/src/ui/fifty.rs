@@ -57,15 +57,16 @@ impl Ui {
         for (c, x) in PAGES {
             let Some(page) = self.container(c).filter(|_| on && self.is_open(c)) else { continue };
             let (x, y) = (page.x + x, page.y);
+            // (they can be pressed when those for five can)
             let five = |k: &wusel_formats::guidat::Control| match Self::step_of(self.tname(k.tooltip)) {
-                Some((by @ (5 | -5), None)) if !self.ctl_ref(c, k.id).is_some_and(|s| s.disabled) => Some((by.signum() * MANY, k.y)),
+                Some((by @ (5 | -5), None)) => Some((by.signum() * MANY, k.y, self.ctl_ref(c, k.id).is_some_and(|s| s.disabled))),
                 _ => None,
             };
-            let all: Vec<(i32, u16)> = page.controls.iter().filter_map(five).collect();
-            for (by, down) in all {
+            let all: Vec<(i32, u16, bool)> = page.controls.iter().filter_map(five).collect();
+            for (by, down, off) in all {
                 let (look, tip) = if by > 0 { (UP, tr!("ui-fifty-more")) } else { (DOWN, tr!("ui-fifty-less")) };
                 let rect = [f32::from(x), f32::from(y + down), 26.0, 28.0];
-                self.extras.push(Extra { look, tip: Some(tip), ..Extra::local(rect, "", Local::Many { page: c, by }) });
+                self.extras.push(Extra { look, off, tip: Some(tip), ..Extra::local(rect, "", Local::Many { page: c, by }) });
             }
         }
     }

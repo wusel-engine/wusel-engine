@@ -33,9 +33,11 @@ const MACHINES: u16 = 356;
 
 /// In each row, as we lay it: who is in the group, its number, how many they are (from the left,
 /// and how wide).
-const WHO: (u16, u16) = (7, 24);
+const WHO: (u16, u16) = (4, 26);
 const NUMBER: (u16, u16) = (29, 30);
 const COUNT: (f32, f32) = (56.0, 26.0);
+/// From one row to the next.
+const ROW: u16 = 37;
 
 /// Somebody in a group.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -379,7 +381,7 @@ impl Ui {
                 continue;
             }
             self.place(GROUPS, k.id, [NUMBER.0, y, NUMBER.1, high]);
-            self.place(GROUPS, picture, [WHO.0, y - 2, WHO.1, high + 4]);
+            self.place(GROUPS, picture, [WHO.0, (y + high / 2).saturating_sub(ROW / 2), WHO.1, ROW]);
             if count > 0 {
                 let at = [f32::from(cont.x) + COUNT.0, f32::from(cont.y + y), COUNT.1, f32::from(high)];
                 self.extras.push(Extra { font: 3, right: true, ..Extra::label(at, count.to_string()) });
