@@ -261,8 +261,8 @@ impl Ui {
             }
             for k in c.controls.iter().filter(|k| k.kind == 6) {
                 let name = self.tname(k.tooltip);
-                // (the add-on's own ones: coal and sulfur of the Trojans)
-                let bind = if name.contains("_GOODS_") || name.starts_with("AO_GUI_NEW_") {
+                // (the second: coal and sulfur of the Trojans)
+                let bind = if name.contains("_GOODS_") || name.starts_with("GUI_NEW_") {
                     match self.tip_good.get(&k.tooltip) {
                         Some(&g) => Bind::Good(g),
                         None => continue,

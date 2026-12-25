@@ -2,6 +2,7 @@
 //! and with every people: nothing of ours lies on something else, and no word is cut (with the
 //! installed game only).
 
+use super::panels::Bind;
 use super::plate::{self, Look};
 use super::sidebars::GROUPS;
 use super::{Context, Extra, Ui, label_right, tables};
@@ -14,6 +15,8 @@ use std::collections::BTreeMap;
 
 type Rect = [f32; 4];
 
+const AIR: f32 = 2.0;
+
 fn meet(a: Rect, b: Rect) -> bool {
     // (a line of the frame may touch)
     let inside = |i: usize| a[i] + 1.0 < b[i] + b[i + 2] && b[i] + 1.0 < a[i] + a[i + 2];
@@ -24,14 +27,15 @@ fn within(a: Rect, b: Rect) -> bool {
     a[0] >= b[0] && a[1] >= b[1] && a[0] + a[2] <= b[0] + b[2] && a[1] + a[3] <= b[1] + b[3]
 }
 
-/// Where the letters of a text in `r` are.
+/// Where the letters of a text in `r` are (a line has some air above and below them).
 fn letters(r: Rect, wide: f32, high: f32, align: Align, middle: bool) -> Rect {
     let x = match align {
         Align::Left => r[0],
         Align::Center => r[0] + (r[2] - wide) / 2.0,
         Align::Right => r[0] + r[2] - wide,
     };
-    [x, if middle { r[1] + (r[3] - high) / 2.0 } else { r[1] }, wide, high]
+    let y = if middle { r[1] + (r[3] - high) / 2.0 } else { r[1] };
+    [x, y + AIR, wide, high - 2.0 * AIR]
 }
 
 impl Ui {
@@ -108,7 +112,9 @@ impl Ui {
                 continue;
             };
             for k in &page.controls {
-                if self.drawn(page, k).is_some_and(|there| meet(rect, there)) {
+                let there = self.drawn(page, k).filter(|&there| meet(rect, there));
+                // (the words about its curves stand in the chart)
+                if there.is_some_and(|there| k.kind != 9 || e.look != Look::Plate || !within(rect, there)) {
                     out.push(format!("{name} {rect:?} lies on control {} ({}) of page {}", k.id, self.tname(k.tooltip), page.index));
                 }
             }
@@ -285,6 +291,21 @@ fn nothing_of_ours_lies_on_something_else() {
     }
     assert!(faults.is_empty(), "{} faults", faults.len());
     assert!(lines > pages, "{lines} lines of ours on {pages} pages");
+}
+
+/// Coal and sulfur of the Trojans are named in another way than the other goods.
+#[test]
+fn every_good_has_its_number() {
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+    for tribe in [0, 1, 2, 4] {
+        let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        let page = &ui.container(27).unwrap().controls;
+        let goods: Vec<u8> = page.iter().filter(|k| k.kind == 6).filter_map(|k| ui.tip_good.get(&k.tooltip).copied()).collect();
+        let counted = |good: u8| ui.compute_bindings().iter().any(|(page, _, b)| *page == 27 && matches!(b, Bind::Good(g) if *g == good));
+        let missing: Vec<u8> = goods.iter().copied().filter(|&g| !counted(g)).collect();
+        assert!(goods.len() > 20 && missing.is_empty(), "tribe {tribe}: no number of {missing:?}");
+    }
 }
 
 /// The words beside a mark begin where those of the game's own options do.
