@@ -473,6 +473,9 @@ pub enum MilEvent {
         kind: u8,
         /// Missile kind of the original (`missile::*`).
         missile: u8,
+        /// Who stands on a tower throws from up there: his place in pixels from the
+        /// middle of the cell `from`.
+        lift: (i32, i32),
     },
     /// A unit died; `angel` 1..3 is the angel type (RNG draw).
     Died { at: Pos, owner: u8, angel: u8 },

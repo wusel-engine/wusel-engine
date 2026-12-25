@@ -744,6 +744,7 @@ impl Game {
                     start: tick + d,
                     kind: warrior_type(stype),
                     missile,
+                    lift: (0, 0),
                 });
             }
         }

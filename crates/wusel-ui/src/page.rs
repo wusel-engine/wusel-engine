@@ -131,7 +131,7 @@ pub struct Item {
     pub locked: bool,
     pub first: bool,
     pub key: Option<Action>,
-    /// Seconds to hold "confirm".
+    /// Seconds to hold "confirm" on a controller, see [`Node::hold`].
     pub hold: f32,
     pub rank: Rank,
 }
@@ -165,6 +165,8 @@ pub struct Entry {
     /// Takes the change back, and what this one says. The button is there while it is `changed`; lines
     /// that could have one keep room for it.
     pub undo: Option<(Id, Rc<str>)>,
+    /// It stands for all of them where there is only room for one line, see [`leading`].
+    pub leads: bool,
 }
 
 #[derive(Clone)]
@@ -309,6 +311,13 @@ impl Items {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, fine: 0.0, undo: None }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, fine: 0.0, undo: None }
     }
+}
+
+/// What a button says that these are behind: the name and the value of the one that stands for them.
+pub fn leading(all: &[Entry]) -> Option<String> {
+    let e = all.iter().find(|e| e.leads)?;
+    let Value::Choice { names, at } = &e.value else { return Some(e.name.to_string()) };
+    Some(names.get(*at).map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
 }

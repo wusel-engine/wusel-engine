@@ -58,6 +58,8 @@ pub struct Reply {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Held {
     Item(Rect),
+    /// One of the numbers of the bar over the land.
+    Number(usize),
     Map,
     /// Selecting: where it began.
     Select { from: (i32, i32), moved: bool },
@@ -344,8 +346,9 @@ impl Ui {
         out
     }
 
+    /// (The list of what can be counted needs all of a small view.)
     fn strip_shown(&self) -> bool {
-        self.small && self.page.is_none()
+        self.small && self.page.is_none() && !self.counting
     }
 
     fn strip_area(&self, count: i32) -> Rect {
@@ -752,6 +755,10 @@ impl Ui {
             self.held = Some(Held::Select { from: at, moved: false });
             return true;
         }
+        if let Some(number) = self.glance(game).and_then(|g| g.number(x, y)) {
+            self.held = Some(Held::Number(number));
+            return true;
+        }
         self.held = Some(Held::Panel);
         let items = self.shown(game).items;
         let Some(item) = self.item_at(game, &items, self.pointer).map(|i| &items[i]).filter(|i| i.is_live()) else {
@@ -825,6 +832,20 @@ impl Ui {
                 let item = self.item_at(game, &items, self.pointer).map(|i| &items[i]);
                 if let Some(item) = item.filter(|i| i.at == place && i.is_live() && i.kind.is_button()) {
                     self.press(game, item.act.clone(), out);
+                }
+            }
+            Held::Number(from) => {
+                let (x, y) = self.own(at);
+                let glance = self.glance(game);
+                match glance.as_ref().and_then(|g| g.number(x, y)) {
+                    Some(to) if to == from => self.press(game, Act::Counting, out),
+                    // (pulled to another place)
+                    Some(to) => {
+                        let mut all = glance.map(|g| g.shown).unwrap_or_default();
+                        wusel_gpu::rows::put(&mut all, from, to);
+                        out.push(Action::CountAll(all));
+                    }
+                    None => {}
                 }
             }
             Held::Order { far, .. } if far <= CLICK => {
@@ -1011,6 +1032,7 @@ impl Ui {
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,
             Act::Counting => self.counting = !self.counting,
+            Act::Targets => self.state.targets = !self.state.targets,
             Act::Ranks => (self.state.ranks, self.fold) = (!self.state.ranks, 0),
             Act::Write => self.write(game.settings().hears),
             Act::Letter(c) => self.typed(c),
@@ -1357,6 +1379,9 @@ impl Ui {
                 self.paint_map(game, &mut p, item.at);
             }
         }
+        if let (Some(Held::Number(from)), Some(at), Some(glance)) = (self.held, self.pointer, self.glance(game)) {
+            glance.paint_pull(&mut p, from, self.own(at));
+        }
         if let Some(i) = chosen {
             item::draw_ring(&mut p, shown.items[i].at, self.adjust);
         }
@@ -1449,7 +1474,7 @@ impl Ui {
     /// Where the map is seen beside the interface.
     fn free(&self) -> Rect {
         if self.small {
-            let below = if self.page.is_none() { STRIP } else { 0 };
+            let below = if self.strip_shown() { STRIP } else { 0 };
             return rect(0, 0, self.size.0, self.size.1 - below);
         }
         let p = panel(self.panel);

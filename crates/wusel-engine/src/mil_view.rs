@@ -20,6 +20,16 @@ pub struct Missile {
     pub missile: u8,
     /// Whose soldier shot it; 0: nobody knows.
     pub owner: u8,
+    /// How far from the middle of its first cell it begins, in pixels: up on a tower.
+    pub lift: (i32, i32),
+}
+
+impl Missile {
+    /// Its path. `at`: where the middle of a cell is.
+    pub fn flight(&self, look: &MissileLook, at: impl Fn(Pos) -> [f32; 2]) -> Flight {
+        let from = at(self.from);
+        Flight::new(look, [from[0] + self.lift.0 as f32, from[1] + self.lift.1 as f32], at(self.to))
+    }
 }
 
 /// The dart of a fighter who looks like one with a net: his victim stands under it as long as he
@@ -335,6 +345,7 @@ impl MilView {
                     start,
                     kind,
                     missile,
+                    lift,
                 } => {
                     // war machines and warships shoot one tick later
                     let machine = matches!(kind, 8 | 10);
@@ -352,15 +363,13 @@ impl MilView {
                     if missile == wusel_game::military::missile::DART && target != 0 && is_new {
                         self.nets.push(Net { over: target, owner, thrown: g.tick, since: None });
                     }
-                    self.missiles.push(Missile {
-                        from,
-                        to,
-                        start,
-                        ticks,
-                        kind,
-                        missile,
-                        owner,
-                    });
+                    let mut m = Missile { from, to, start, ticks, kind, missile, owner, lift };
+                    // from a tower it is another way than over the ground
+                    if let Some(look) = missile_look(missile).filter(|_| lift != (0, 0) && g.world.inside(from) && g.world.inside(to)) {
+                        let at = |p: Pos| crate::landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
+                        m.ticks = m.flight(&look, at).n + 1;
+                    }
+                    self.missiles.push(m);
                 }
                 MilEvent::Died { at, owner, angel } if angel > 0 => {
                     let gone = self.stood.iter().filter(|(id, s)| s.1 == owner && !g.mil.units.contains_key(id));

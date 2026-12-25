@@ -97,7 +97,8 @@ fn names_in(b: &Body) -> Vec<String> {
         }
         Body::Options(o) => {
             let heads: Vec<String> = o.iter().filter(|e| matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
-            if heads.is_empty() { o.iter().map(|e| e.name.to_string()).collect() } else { heads }
+            let all = || if heads.is_empty() { o.iter().map(|e| e.name.to_string()).collect() } else { heads };
+            leading(o).map_or_else(all, |l| vec![l])
         }
         Body::Search { hint, .. } => vec![hint.to_string()],
         Body::Story { title, .. } => vec![title.to_string()],

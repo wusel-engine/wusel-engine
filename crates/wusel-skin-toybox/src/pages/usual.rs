@@ -64,7 +64,7 @@ fn contents(b: &Body) -> String {
         }
         Body::Options(o) => {
             let heads: Vec<&str> = o.iter().filter(|e| matches!(e.value, Value::Head)).map(|e| &*e.name).collect();
-            if heads.is_empty() { some(o.iter().map(|e| &*e.name).collect()) } else { some(heads) }
+            leading(o).unwrap_or_else(|| some(if heads.is_empty() { o.iter().map(|e| &*e.name).collect() } else { heads }))
         }
         Body::Search { hint, .. } => hint.to_string(),
         Body::Story { title, .. } => title.to_string(),

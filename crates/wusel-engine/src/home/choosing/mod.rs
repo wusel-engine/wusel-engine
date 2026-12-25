@@ -733,7 +733,7 @@ impl Choosing {
             (None, Some(_), None) => Note::Point,
         };
         let chat = (!self.is_alone && room.may_chat()).then(|| {
-            let all = room.chat();
+            let all = room.said();
             all[all.len().saturating_sub(6)..].to_vec()
         });
         let now = page::Choosing {

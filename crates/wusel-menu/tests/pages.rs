@@ -335,11 +335,6 @@ fn all_can_be_pressed(those: &[&str], finger: bool) {
                         Body::People(p) => p.rows.iter().map(|r| r.id).collect(),
                         _ => Vec::new(),
                     };
-                    // one that has to be held is let go when something has happened
-                    let held: Vec<Id> = match &part.body {
-                        Body::Items(i) => i.items.iter().filter(|i| i.hold > 0.0).map(|i| i.id).collect(),
-                        _ => Vec::new(),
-                    };
                     if part.slot == "bar" {
                         continue;
                     }
@@ -355,8 +350,7 @@ fn all_can_be_pressed(those: &[&str], finger: bool) {
                             continue;
                         }
                         let id = wusel_ui::node::id(name);
-                        let seconds = if held.contains(&id) { 1.0 } else { 0.0 };
-                        let events = if finger { d.tap_at(at, seconds) } else { d.click_at(at, seconds) };
+                        let events = if finger { d.tap_at(at, 0.0) } else { d.click_at(at, 0.0) };
                         if !events.iter().any(|e| e.id == id && e.what != What::Focus) {
                             wrong.push(format!("{kind} {world} {size}: {name} at {at:?}"));
                         }
