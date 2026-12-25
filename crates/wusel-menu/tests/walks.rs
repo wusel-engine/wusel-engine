@@ -2118,3 +2118,53 @@ fn giving_up_asks_first() {
     d.wait(0.3);
     assert_eq!(d.at("give-up:1"), None);
 }
+
+/// Nobody is sent away from a match that has ended: they are asked, look at the numbers and are
+/// asked again, and only their answer ends it.
+#[test]
+fn nobody_is_sent_away_after_a_match() {
+    use wusel_menu::world::Ended;
+    let after = |won: bool, mission: bool| {
+        let mut d = desk(sample::full());
+        d.menu.world.ended = Some(Ended { mission, numbers: "Land: 88".into() });
+        if let Some(r) = &mut d.menu.world.result {
+            (r.won, r.text) = (Some(won), String::new());
+        }
+        d.menu.refresh(&mut d.ui);
+        d.menu.ask_after_match(&mut d.ui);
+        d.wait(0.5);
+        d
+    };
+    let left = |d: &Desk| [false, true].map(|leave| d.asked(|o| *o == Out::Ended { leave }));
+
+    let mut d = after(false, false);
+    assert!(["Defeat", "1:28:41", "Land: 88", "no more orders"].iter().all(|t| d.reads(t)), "{:?}", d.texts());
+    assert!(!d.reads("Campaigns"), "the match is to be seen behind it: {:?}", d.texts());
+    d.click("answer:1");
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), left(&d)), ("result", [0, 0]));
+    assert!(d.reads("Houses"));
+    assert!([d.at("next"), d.at("again"), d.at("watch"), d.at("start")].iter().all(Option::is_none));
+    // back is the question again, and back from there is to stay
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert!(d.menu.page() == "start" && d.reads("Defeat"));
+    assert_eq!(left(&d), [0, 0]);
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!(left(&d), [1, 0]);
+
+    let mut d = after(true, false);
+    assert!(d.reads("Victory") && d.reads("Play on") && d.reads("as long as you like"), "{:?}", d.texts());
+    d.click("answer:0");
+    assert_eq!(left(&d), [1, 0]);
+    let mut d = after(true, false);
+    d.click("answer:2");
+    assert_eq!(left(&d), [0, 1]);
+    let mut d = after(true, true);
+    d.click("answer:1");
+    d.wait(0.5);
+    assert!(d.reads("To the campaign"));
+    d.click("away");
+    assert_eq!(left(&d), [0, 1]);
+}
