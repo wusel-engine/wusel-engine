@@ -240,5 +240,6 @@
  "The small \"?\" in a building's window shows right beside it what the building needs and makes, who brings it and who gets it.": "建筑窗口里的小“?”会在旁边显示这座建筑需要什么、生产什么、由谁送来、又送给谁。",
  "Production chains are half as large in a match and look like the game that is played; nothing on them moves or is cut off.": "对局中的生产链缩小了一半，外观与所玩的游戏一致；内容不会跳动，也不会被截断。",
  "Production chains: every tribe shows its own animals, and the times of The Settlers IV are those of a match.": "生产链：每个民族显示自己的牲畜，《工人物语4》的耗时与对局中一致。",
- "Numbers have a decimal comma where your language writes one.": "在使用小数逗号的语言中，数字会用逗号分隔小数。"
+ "Numbers have a decimal comma where your language writes one.": "在使用小数逗号的语言中，数字会用逗号分隔小数。",
+ "Settlers IV: on the graphics page of the side panel \"Production chains\" no longer covers \"HD graphics\"": "工人物语4：在侧边栏的画面页上，“生产链”不再遮住“高清画面”。"
 }
