@@ -1530,7 +1530,10 @@ impl Scene {
     /// come on top.
     pub fn skip_ahead(&mut self, ms: u64) {
         self.net.local_paused = false;
-        self.ahead = Some(Ahead::more(self.ahead, self.session.running().tick(), ms));
+        let m = self.session.running();
+        let ahead = Ahead::more(self.ahead, m.tick(), ms);
+        log::info!("ahead from tick {} to {}", m.tick(), ahead.to(m.tick_ms()));
+        self.ahead = Some(ahead);
     }
 
     /// How many minutes it still has to go ahead, and how much of the first of them is over.
@@ -1545,6 +1548,7 @@ impl Scene {
         let (now, tick) = of(&self.session);
         let stands = self.paused() || self.frozen || self.hold || self.flow.ended.is_some();
         if stands || self.ahead.is_none_or(|a| now >= a.to(tick)) {
+            log::info!("ahead until tick {now}");
             self.ahead = None;
             return false;
         }
