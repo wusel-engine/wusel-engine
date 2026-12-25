@@ -71,6 +71,10 @@ const USUAL_GOODS: Kind = Kind::Choice(&[
     ("many", "opt-usual-goods-many"),
 ]);
 
+/// The mouse pointer while the map is dragged. The first: what that original shows, which is a sign
+/// of its own in some.
+const DRAG_POINTER: Kind = Kind::Choice(&[ORIGINAL, ("hidden", "opt-drag-hides-pointer-hidden"), ("stays", "opt-drag-hides-pointer-stays")]);
+
 /// Whose pictures are drawn. A game that has none of these shows its own.
 const LOOK: Kind =
     Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
@@ -372,7 +376,8 @@ pub const OPTIONS: &[Opt] = &[
     local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
-    local("drag_hides_pointer", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (before there was a third way, 0 and 1 were off and on)
+    local("drag_hides_pointer", C::Interface, ALL, DRAG_POINTER, [0, 2, 2]),
     local(
         "side_columns",
         C::Interface,

@@ -615,7 +615,7 @@ fn options(treaties: bool) -> s3::Options {
         free_zoom: free,
         sharpen: crate::options::sharpen(false),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
-        hide_dragging: on("drag_hides_pointer"),
+        hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,

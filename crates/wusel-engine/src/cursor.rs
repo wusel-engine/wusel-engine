@@ -151,6 +151,8 @@ pub struct Cursors {
     /// [`DRAGGED`], and in the size it was last painted.
     mark: Option<Picture>,
     marked: Option<(u32, Picture)>,
+    /// The system's pointer as a picture, for while it is held where the hand began.
+    held: Option<(Look, Picture)>,
 }
 
 impl Cursors {
@@ -177,6 +179,7 @@ impl Cursors {
         self.pictures.retain(|s, _| s.game() != game);
         self.system.retain(|(s, _), _| s.game() != game);
         self.pictures.extend(there);
+        self.held = None;
         self.folders.insert(game, folder);
     }
 
@@ -190,9 +193,13 @@ impl Cursors {
             self.load(g);
         }
         self.shown = Some(look);
-        let picture = || look.shown.and_then(|s| self.pictures.get(&s)).map_or_else(Picture::arrow, Picture::clone);
-        self.drawn = look.painted.then(|| picture().sized(look.percent));
+        self.drawn = look.painted.then(|| self.picture(look));
         true
+    }
+
+    /// In its size.
+    fn picture(&self, look: Look) -> Picture {
+        look.shown.and_then(|s| self.pictures.get(&s)).map_or_else(Picture::arrow, Picture::clone).sized(look.percent)
     }
 
     pub fn show(&mut self, el: &ActiveEventLoop, window: &Window, look: Look) {
@@ -241,6 +248,17 @@ impl Cursors {
             self.marked = Some((percent, mark.sized(percent)));
         }
         if let Some((_, picture)) = &self.marked {
+            self.painter.get_or_insert_with(|| Pointer::new(gpu, format)).draw(gpu, frame, screen, picture, at);
+        }
+    }
+
+    /// The pointer itself where the hand began to drag the map: the system's is hidden meanwhile.
+    pub fn paint_held(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, frame: &wgpu::TextureView, screen: (u32, u32), at: (f32, f32)) {
+        let Some(look) = self.shown else { return };
+        if self.held.as_ref().is_none_or(|h| h.0 != look) {
+            self.held = Some((look, self.picture(look)));
+        }
+        if let Some((_, picture)) = &self.held {
             self.painter.get_or_insert_with(|| Pointer::new(gpu, format)).draw(gpu, frame, screen, picture, at);
         }
     }
