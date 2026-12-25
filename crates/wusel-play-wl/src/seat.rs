@@ -4,6 +4,7 @@
 //! their keys, controller or fingers do.
 
 use crate::act::{Act, Subject, Topic};
+use crate::asked::{self, Asking};
 use crate::art::Rect;
 use crate::ask::{Ask, Mode, Shown, Who};
 use crate::camera::Eye;
@@ -174,6 +175,7 @@ pub struct Place {
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
     pub guide: Guide,
+    pub asking: Asking,
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
@@ -243,6 +245,7 @@ impl Place {
             lines: Vec::new(),
             typing: None,
             guide: Guide::default(),
+            asking: Asking::default(),
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
@@ -516,6 +519,12 @@ impl Place {
             Act::Told { tale, leave } => {
                 guide::told(self, tale, leave);
                 from.into_iter().for_each(|id| self.close(id));
+            }
+            Act::Answer { question, choice } => {
+                if let Some(player) = self.seat.player.filter(|_| asked::answer(self, a, question)) {
+                    self.out.push(Out::Answer { player, question, choice });
+                    from.into_iter().for_each(|id| self.close(id));
+                }
             }
             Act::Build(at, kind) => {
                 self.placed = Some(kind);
@@ -1008,7 +1017,7 @@ impl Place {
             self.road = None;
             return true;
         }
-        match self.windows.iter().rev().find(|w| !w.pinned && !matches!(w.topic, Topic::Story(_))).map(|w| w.id) {
+        match self.windows.iter().rev().find(|w| !w.pinned && !matches!(w.topic, Topic::Story(_) | Topic::Asked)).map(|w| w.id) {
             Some(id) => {
                 self.close(id);
                 true
@@ -1073,8 +1082,9 @@ impl Place {
             });
             match corner {
                 0 if tale.is_some() => self.act(a, Some(id), Act::Told { tale: tale.unwrap_or(0), leave: false }),
-                0 => self.close(id),
-                1 => self.window(Some(id)).into_iter().for_each(|w| w.minimal = !w.minimal),
+                // (a question stays; its title leads back to it)
+                0 if !self.windows.iter().any(|w| w.id == id && w.topic == Topic::Asked) => self.close(id),
+                0 | 1 => self.window(Some(id)).into_iter().for_each(|w| w.minimal = !w.minimal),
                 _ => self.window(Some(id)).into_iter().for_each(|w| w.pinned = !w.pinned),
             }
             return;

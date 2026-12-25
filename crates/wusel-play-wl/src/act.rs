@@ -43,6 +43,8 @@ pub enum Topic {
     Story(u32),
     /// A trade shall go on longer.
     Extend(u32),
+    /// What the script of the match wants to know: see [`crate::asked`].
+    Asked,
 }
 
 impl Topic {
@@ -151,6 +153,8 @@ pub enum Act {
     Write(Id),
     /// Somebody has read a part of the story.
     Told { tale: u32, leave: bool },
+    /// One of the answers to [`Topic::Asked`].
+    Answer { question: u64, choice: u8 },
     /// Builds, and goes on with the road to it.
     Build(Pt, BuildingId),
     Flag(Pt),

@@ -448,6 +448,8 @@ fn groups() -> Vec<Word> {
         ("tools", goods(vec![4, 18, 25, 27, 28, 29, 31], &Good::TOOLS, goods_2().into_iter().filter(|g| g.is_tool() && !matches!(g, Good2::Water | Good2::Boat)).collect())),
         ("buildings", build(all4(82), BuildingKind::ALL.to_vec(), houses_2())),
         ("towers", build(vec![46, 47, 48], houses(BuildingKind::is_military), houses2(House2::is_military))),
+        // (in Settlers III and IV everybody begins with a tower)
+        ("headquarters", build(vec![], vec![], vec![House2::Headquarters])),
         ("mines", build((14..=18).collect(), houses(BuildingKind::is_mine), houses2(is_mine2))),
         ("units", units(people(|_| true), &[1, 2, 3, 4, 5], MovableKind::ALL.to_vec(), people_2(), true)),
         ("soldiers", units(people(|t| matches!(t, 29..=44 | 61..=63)), &[], kinds(MovableKind::is_soldier), SOLDIERS.to_vec(), false)),
@@ -650,6 +652,8 @@ mod tests {
         ] {
             assert_eq!(name_of(thing), name);
         }
+        let first = find("headquarters").unwrap();
+        assert_eq!((first.what.s2.houses.len(), first.what.wl.houses.len(), first.what.s4.houses.len()), (1, 7, 0));
         let medics = find("s4:medic").unwrap();
         assert_eq!(medics.what.s4.people, [35, 36, 37]);
         assert!(all().iter().flat_map(|w| things(&w.what)).all(|t| !name_of(t).is_empty() && own_name(t).contains(':')));

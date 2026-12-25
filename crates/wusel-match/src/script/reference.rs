@@ -195,14 +195,28 @@ pub fn wiki() -> String {
         list(head::IN_SETTING),
     );
     p += "\n## Goods, buildings, people\n\nA tick says which games have it; a script can use every word in all of them. The first game has what The Settlers II has, but less of it. `iron-mine` and `Iron mine` are the same as `iron_mine`.\n";
+    const GAMES: [(GameId, &str, &str); 4] =
+        [(GameId::S2, "II", "The Settlers II"), (GameId::S3, "III", "The Settlers III"), (GameId::S4, "IV", "The Settlers IV"), (GameId::Wl, "Widelands", "Widelands")];
     let kinds: [(&str, fn(&words::What) -> bool); 4] =
         [("Goods", words::What::has_goods), ("Buildings", words::What::has_houses), ("People, ships, machines", words::What::has_units), ("Spells", words::What::has_spells)];
+    let row = |cells: Vec<String>| format!("| {} |\n", cells.join(" | "));
     for (title, fits) in kinds {
-        let _ = write!(p, "\n### {title}\n\n| Word | | II | III | IV |\n|---|---|---|---|---|\n");
-        for w in words::all().iter().filter(|w| fits(&w.what)) {
-            let tick = |game| if w.what.is_in(game) { "✓" } else { "" };
+        let _ = write!(p, "\n### {title}\n\n| Word | |");
+        GAMES.iter().for_each(|g| p += &format!(" {} |", g.1));
+        p += "\n|---|---|---|---|---|---|\n";
+        let (shared, own): (Vec<_>, Vec<_>) = words::all().iter().filter(|w| fits(&w.what)).partition(|w| !w.name.contains(':'));
+        for w in shared {
             let several = if w.is_group { ", several" } else { "" };
-            let _ = writeln!(p, "| `{}` | {}{several} | {} | {} | {} |", w.name, words::say(&w.name, "en"), tick(GameId::S2), tick(GameId::S3), tick(GameId::S4));
+            let about = format!("{}{several}", words::say(&w.name, "en"));
+            let ticks = GAMES.iter().map(|g| if w.what.is_in(g.0) { "✓".to_string() } else { String::new() });
+            p += &row([format!("`{}`", w.name), about].into_iter().chain(ticks).collect());
+        }
+        // what a single game calls its things is known to whoever looks for it
+        for (game, _, name) in GAMES {
+            let names: Vec<&str> = own.iter().filter(|w| w.what.is_in(game)).map(|w| w.name.as_str()).collect();
+            if !names.is_empty() {
+                let _ = write!(p, "\nOnly in {name}: {}.\n", list(&names));
+            }
         }
     }
     let _ = write!(p, "\n`land` counts points of land. `has` also knows {}.\n", list(&words::ABILITIES));
@@ -348,5 +362,7 @@ mod tests {
         }
         assert!(page.contains("- **`clock{ text = …, seconds = … }`** → *Clock*"));
         assert!(page.contains("- **`player:count(what, area?)`** → *integer*"));
+        assert!(page.contains("| `headquarters` | headquarters, several | ✓ |  |  | ✓ |"));
+        assert!(words::all().iter().all(|w| page.contains(&format!("`{}`", w.name))));
     }
 }

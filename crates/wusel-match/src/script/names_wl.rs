@@ -268,6 +268,7 @@ pub fn of(word: &str) -> InWl {
     let houses = match word {
         "buildings" => houses_where(&|_| true),
         "towers" => houses_where(&|n| TOWERS.contains(&n)),
+        "headquarters" => houses_where(&|n| n.starts_with("headquarters")),
         "mines" => houses_where(&is_mine),
         _ => {
             let kinds = houses_of(word).iter();

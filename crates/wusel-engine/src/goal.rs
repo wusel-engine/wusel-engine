@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The goal of a match and how far everybody is, in a few short lines that the
-//! interfaces of Settlers I to IV show in a corner. The rules are in
+//! interfaces of all games show in a corner. The rules are in
 //! [`wusel_match::race`].
 
 use crate::replay::clock;

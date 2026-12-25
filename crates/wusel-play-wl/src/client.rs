@@ -3,6 +3,7 @@
 //! What the windows show and the state of a match does not have: how things
 //! went over time.
 
+use crate::asked::Asked;
 use std::sync::Arc;
 pub use wusel_wl::diary::Count;
 use wusel_wl::diary::Diary;
@@ -21,6 +22,11 @@ pub enum Flow {
 pub struct Client {
     /// Kept with the match, so that it goes on after loading.
     pub diary: Arc<Diary>,
+    /// The lines about the goal of the match, by player; first those for somebody who only
+    /// watches.
+    pub goal: Vec<Vec<String>>,
+    /// What each player is asked, in the same order.
+    pub asked: Vec<Option<Asked>>,
 }
 
 impl Client {
@@ -32,7 +38,15 @@ impl Client {
 
     /// Another state: what was measured does not belong to it.
     pub fn reset(&mut self) {
-        self.diary = Arc::default();
+        *self = Client::default();
+    }
+
+    pub fn goal(&self, player: Option<u8>) -> &[String] {
+        self.goal.get(usize::from(player.unwrap_or(0))).map_or(&[], |l| l)
+    }
+
+    pub fn asked(&self, player: u8) -> Option<&Asked> {
+        self.asked.get(usize::from(player))?.as_ref()
     }
 
     /// Of a player's ware during the last milliseconds: when (0 to 1) and how much; of what is
@@ -79,7 +93,7 @@ mod tests {
             let now = if n == 0 { (0, 0) } else { (2, 1) };
             diary.add(Look { time: n * PAUSE, counts: vec![Default::default(), [n; 16]], wares: vec![Vec::new(), vec![(0, now.0, now.1, n + 5)]] });
         }
-        let c = Client { diary: Arc::new(diary) };
+        let c = Client { diary: Arc::new(diary), ..Client::default() };
         let made = c.flow(1, 0, Flow::Made, 20 * PAUSE);
         assert_eq!(made.len(), 20);
         assert!(made.iter().all(|v| v.1 == 2.0));

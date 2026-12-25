@@ -10,7 +10,7 @@ mode{
     ["zh-Hans"] = "失去开局塔楼或总部的玩家出局，不论还拥有什么。",
   },
   author = "Wusel Engine",
-  games = { "s1", "s2", "s3", "s4" },
+  games = { "s1", "s2", "s3", "s4", "wl" },
   settings = {
     minutes = {
       default = 0, from = 0, to = 120,
@@ -33,7 +33,7 @@ wait(setting.minutes * minute)
 
 local capitals = {}
 local function choose(p)
-  local tower = p:buildings("s2:headquarters")[1] or p:buildings("towers")[1]
+  local tower = p:buildings("headquarters")[1] or p:buildings("towers")[1]
   if tower then
     capitals[p] = tower
     p:say(guard, tower)
