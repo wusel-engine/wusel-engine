@@ -1624,8 +1624,14 @@ fn the_menu_of_an_original_game() {
     d.key(Key::Escape);
     d.wait(0.5);
     assert_eq!(names(&d, "main"), alone);
+    // first the settings that game had itself, and ours one step further
+    d.click("generator");
+    assert_eq!(d.menu.page(), "map-key");
     d.click("generator");
     assert_eq!(d.menu.page(), "generator");
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "map-key");
     d.key(Key::Escape);
     d.wait(0.5);
     d.key(Key::Escape);
@@ -1686,7 +1692,7 @@ fn an_original_menu_as_it_was() {
     let several = names(&d, "list");
     assert!(!single.is_empty() && !several.is_empty() && !several.iter().any(|n| single.contains(n)));
     d.say("folders", What::Choose(2));
-    assert_eq!(d.menu.page(), "generator");
+    assert_eq!(d.menu.page(), "map-key");
     assert_eq!(tabs(&d, "folders").1, 2);
     d.say("folders", What::Choose(3));
     assert_eq!((d.menu.page(), tabs(&d, "tabs").1), ("maps", 3));

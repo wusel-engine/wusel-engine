@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome"].map(|k| ("first", k)));
                     let kinds = kinds.chain(["options", "advanced", "preset", "presets"].map(|k| ("many", k)));
-                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain([("menu", "single")]);
+                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain(["single", "random", "dials"].map(|k| ("menu", k)));
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
                         // that one opens only from within another page
@@ -102,11 +102,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                         d.plug_pad(1);
                         if world == "sheet" {
                             sheet(&mut d, page);
-                        } else if page == "random" {
-                            // (the tab of the maps)
-                            d.show("maps");
-                            d.menu.open(&mut d.ui, "generator");
-                            d.wait(0.6);
                         } else {
                             d.show(page);
                         }

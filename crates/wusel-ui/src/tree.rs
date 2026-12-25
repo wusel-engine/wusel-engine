@@ -594,8 +594,9 @@ impl Lay<'_> {
                 _ => (0.0, None),
             };
             let (mut least, natural) = (self.least(*k), self.natural(*k));
-            // what stands beside a control keeps its line: the control gets narrower first
-            if matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !is_control(&self.t.items[*k].node.kind) {
+            // what stands beside a control keeps its line: the control gets narrower first (in a row
+            // that turns late everything may get narrower)
+            if matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late && !is_control(&self.t.items[*k].node.kind) {
                 least = least.max(natural);
             }
             of.push(match part {
