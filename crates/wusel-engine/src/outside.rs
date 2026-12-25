@@ -29,11 +29,6 @@ pub fn file(path: &Path) -> bool {
     path.is_file() && !cfg!(target_os = "android") && open(path.as_ref())
 }
 
-/// There is a manual that [`manual`] can open.
-pub fn has_manual(game: &Path) -> bool {
-    !cfg!(target_os = "android") && find_manual(game, "en").is_some()
-}
-
 /// Open the manual that came with the game.
 pub fn manual(game: &Path) -> bool {
     !cfg!(target_os = "android") && find_manual(game, &crate::tr::language()).is_some_and(|p| open(p.as_ref()))

@@ -144,7 +144,6 @@ impl Home {
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),
-            Out::Manual => _ = files::folder(GameId::S4).is_some_and(|f| outside::manual(&f)),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
             // ---- computer players ----

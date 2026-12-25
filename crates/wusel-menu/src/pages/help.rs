@@ -13,7 +13,7 @@ use crate::{
     world::*,
 };
 use std::rc::Rc;
-use wusel_match::setup::Tribe;
+use wusel_match::{GameId, setup::Tribe};
 use wusel_stats::{Changes, Stat, Subject};
 use wusel_ui::{
     node::{Sign, id},
@@ -424,7 +424,7 @@ impl Menu {
         let chains = self.help_tribe().map(|_| self.small("chains", "chains", None));
         let more: Vec<Item> = match at {
             _ if finding => Vec::new(),
-            "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "help-manual", None))).collect(),
+            "here" => chains.into_iter().chain(l.manual.then(|| self.small("manual", "manual", None))).collect(),
             "keys" => vec![self.small("controls", "help-set-keys", None)],
             "match" => vec![self.small("options", "help-set-options", None)],
             "numbers" => chains.into_iter().collect(),
@@ -490,7 +490,7 @@ impl Menu {
                 clear(&mut self.at.help);
                 self.at.help.list.text = t.clone();
             }
-            (What::Press, "manual") => self.out(Out::Manual),
+            (What::Press, "manual") => self.out(Out::Manual(self.world.over.unwrap_or(GameId::S4))),
             (What::Press, _) if name.starts_with("look:") => {
                 let l = &mut self.at.help.list;
                 let again = l.chosen == name;

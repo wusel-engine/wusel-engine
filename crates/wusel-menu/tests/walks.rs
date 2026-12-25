@@ -2094,7 +2094,7 @@ fn everything_one_can_look_up() {
     assert!(d.reads("Message 30: the enemy attacks a tower. Hurry up."));
     d.say("part", What::Choose(0));
     d.click("manual");
-    assert_eq!(d.asked(|o| matches!(o, Out::Manual)), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Manual(_))), 1);
 }
 
 #[test]

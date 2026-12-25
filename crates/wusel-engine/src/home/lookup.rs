@@ -87,7 +87,7 @@ impl Question {
             numbers,
             tables,
             log: self.asked.log,
-            manual: self.game == GameId::S4 && files::folder(GameId::S4).is_some_and(|f| outside::has_manual(&f)),
+            manual: files::folder(self.game).is_some_and(|f| outside::has_manual(&f)),
         }
     }
 }

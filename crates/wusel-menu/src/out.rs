@@ -176,8 +176,6 @@ pub enum Out {
     /// (`Seats::open` and not `single`).
     Joining(bool),
     LeaveSeat(usize),
-    /// The manual that came with the game (`Lookup::manual`).
-    Manual,
     // ---- the rest ----
     /// Open it in the browser.
     Web(String),
