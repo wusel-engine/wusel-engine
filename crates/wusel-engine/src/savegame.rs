@@ -234,6 +234,7 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     wusel_files::replace(path, &bytes_of(m, crew, texture_set, desk)?)?;
     WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::report::crashed::saved(path.to_path_buf());
     Ok(())
 }
 

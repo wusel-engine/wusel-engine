@@ -73,6 +73,8 @@ pub struct Options {
     /// The names of the page with everything one can look up ([`crate::Out::Help`]) and of the
     /// encyclopedia: both hang on the button for help then. `None`: it leads to the encyclopedia.
     pub help: Option<[String; 2]>,
+    /// The same for writing to the makers of the program.
+    pub report: Option<String>,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
@@ -115,6 +117,7 @@ impl Options {
             pad: PadStyle::Mouse,
             chains: None,
             help: None,
+            report: None,
             keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),

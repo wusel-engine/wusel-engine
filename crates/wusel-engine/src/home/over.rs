@@ -7,7 +7,8 @@
 
 use super::look::Under;
 use super::lookup::{self, Question};
-use super::{Act, Home, Prepared, after, cheating, window};
+use super::{Act, Home, Prepared, after, cheating, reporting, window};
+use crate::report::Parts;
 use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, shot, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -32,6 +33,9 @@ pub enum Goal {
     After,
     /// Do they really want to cheat in it?
     Cheats,
+    /// Something for the makers of the program, with what is just being made ready; in the part of
+    /// whoever pressed.
+    Report { coming: Receiver<Parts>, part: Share },
 }
 
 impl Goal {
@@ -224,7 +228,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     let (to, from) = channel();
     let part = match &goal {
         Goal::Settings | Goal::After | Goal::Cheats => WHOLE,
-        Goal::Chains { part, .. } => *part,
+        Goal::Chains { part, .. } | Goal::Report { part, .. } => *part,
         Goal::Help(h) => h.part,
     };
     let question = if let Goal::Help(h) = &mut goal { h.question.take() } else { None };
@@ -262,6 +266,7 @@ pub(crate) fn look(r: &mut Running) {
     if r.table.is_some() || r.scene.is_some() {
         after::look(r);
         cheating::look(r);
+        reporting::tell_match(r);
     }
     if r.over.is_some() && r.table.is_none() && r.scene.is_none() {
         r.over = None;
@@ -517,6 +522,7 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
             }
             Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),
+            Act::Report => reporting::from_pages(r, true),
             // (into another match only from the menu)
             _ => {}
         }

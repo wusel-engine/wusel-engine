@@ -71,6 +71,9 @@ impl Menu {
     /// There is a new version, or this one is new.
     pub(crate) fn start_news(&self) -> Option<Item> {
         let w = &self.world;
+        if w.report.crashed {
+            return Some(Item { help: self.t("report-crashed-help").into(), ..named(self.small("report", "report", Some(Sign::Flag)), &self.t("report-crashed")) });
+        }
         let text = match &w.update {
             Update::Ready(v) => self.tw("news-update", &[("version", v)]),
             _ if w.news.iter().any(|n| n.new) => self.tw("news-new", &[("version", &w.version)]),
@@ -100,6 +103,7 @@ impl Menu {
         if let Some((name, help)) = &w.extra {
             all.push(Item { help: help.as_str().into(), ..named(way("extra", Sign::Globe), name) });
         }
+        all.push(way("report", Sign::Flag));
         all.push(way("credits", Sign::Person));
         all
     }
@@ -120,6 +124,7 @@ impl Menu {
         match name {
             "continue" => self.out_alone(ui, Out::Continue),
             "extra" => self.out(Out::Extra),
+            "report" => self.out(Out::AskReport),
             "intro" => {
                 if let Some(g) = self.world.only {
                     self.out(Out::Intro(g));

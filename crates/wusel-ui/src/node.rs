@@ -1136,6 +1136,9 @@ pub fn tabs(id: impl Into<Id>, names: &[&str], at: usize) -> Node {
     choose(names, at, true, true).id(id)
 }
 
+/// A field that is at least so high (`Node::least`) is written in over several lines.
+pub const MANY_LINES: f32 = 100.0;
+
 pub fn field(text: &str, hint: &str, most: usize) -> Node {
     Node::new(Kind::Field { text: text.into(), hint: hint.into(), most, secret: false })
 }

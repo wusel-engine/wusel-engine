@@ -383,6 +383,10 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
                 sc.ui.push_state(text);
             }
         }
+        Action::Report => {
+            let player = sc.player;
+            crate::home::reporting::from_match(r, Some(player), r.part);
+        }
         Action::GameMenu => drop(game_escape(r, el)),
         // a button does not end a match by accident
         Action::Cancel => {

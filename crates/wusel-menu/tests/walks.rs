@@ -884,7 +884,7 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "more"], "no bar at all");
-    let few = ["opt:hints", "preset", "head:picture", "opt:hd", "opt:zoom", "topic:places", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls"];
+    let few = ["opt:hints", "preset", "head:picture", "opt:hd", "opt:zoom", "topic:places", "head:sound", "opt:music", "opt:effects", "head:controls", "opt:repeat", "controls", "report-waiting"];
     assert_eq!(entries(&d), few);
     // a search goes through everything
     d.say("search", What::Text("shadows".into()));
@@ -1053,7 +1053,8 @@ fn the_start_page_is_short() {
     }
     assert!(few.iter().chain(&rest).all(|i| i.sign.is_some()));
     // each leads somewhere, and back again
-    for name in names(&d, &rest).into_iter().filter(|n| n != "extra") {
+    // (before a report is written the client takes a picture)
+    for name in names(&d, &rest).into_iter().filter(|n| !["extra", "report"].contains(&n.as_str())) {
         d.click(&name);
         assert_eq!(d.menu.page(), name);
         d.click("back");
@@ -3163,4 +3164,117 @@ fn cheats_are_told_of() {
         d.show("free");
         assert_eq!(d.reads("cheats allowed"), allowed, "{:?}", d.texts());
     }
+}
+
+/// What was sent last: whether it is an idea, its words, and the parts that go along.
+fn reports(d: &Desk) -> Vec<(bool, String, Vec<&'static str>)> {
+    let of = |o: &Out| if let Out::SendReport(w) = o { Some((w.idea, w.text.clone(), w.parts.clone())) } else { None };
+    d.client.done.iter().filter_map(of).collect()
+}
+
+/// The picture has to be taken before the page is there: every way to it only asks the client.
+#[test]
+fn every_way_to_a_report_asks_first() {
+    for (page, over) in [("extras", false), ("options", true)] {
+        let mut d = desk(sample::full());
+        if over {
+            d.menu.world.over = Some(GameId::S4);
+        }
+        d.show(page);
+        d.wait(0.3);
+        d.say("report", What::Press);
+        d.wait(0.3);
+        assert_eq!((d.asked(|o| *o == Out::AskReport), d.menu.page()), (1, page));
+    }
+    // after a crash it is offered on the first page
+    let mut d = desk(sample::full());
+    assert!(!d.reads("ended by itself"));
+    d.menu.world.report.crashed = true;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("ended by itself"), "{:?}", d.texts());
+    d.click("report");
+    assert_eq!(d.asked(|o| *o == Out::AskReport), 1);
+}
+
+/// Every part can be taken away by itself and all of them with one tick, and what somebody chose
+/// is remembered for problems and ideas.
+#[test]
+fn a_report_takes_along_what_is_ticked() {
+    let mut d = desk(sample::full());
+    d.show("report");
+    d.say("report-send", What::Press);
+    assert_eq!(reports(&d), [], "nothing is said yet");
+    let send = |d: &mut Desk, text: &str| {
+        d.say("report-text", What::Text(text.into()));
+        d.say("report-send", What::Press);
+        assert_eq!(d.menu.world.report.state, Reporting::Sending);
+        d.menu.world.report.state = Reporting::Writing;
+        reports(d).pop().unwrap()
+    };
+    const ALL: [&str; 6] = ["picture", "match", "log", "system", "setup", "measured"];
+    assert_eq!(send(&mut d, "  A carrier stands still. "), (false, "A carrier stands still.".into(), ALL.to_vec()));
+    let tick = |d: &mut Desk, parts: &[&str]| {
+        d.click("report-parts");
+        d.wait(0.3);
+        parts.iter().for_each(|p| d.click(&format!("part-of:{p}")));
+        d.key(Key::Escape);
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), "report");
+    };
+    for part in ALL {
+        tick(&mut d, &[part]);
+        assert_eq!(send(&mut d, "x").2, ALL.into_iter().filter(|p| *p != part).collect::<Vec<_>>());
+        tick(&mut d, &[part]);
+    }
+    d.say("report-idea", What::Press);
+    assert_eq!(send(&mut d, "A bridge"), (true, "A bridge".into(), vec!["picture", "system", "setup"]));
+    tick(&mut d, &["picture", "log"]);
+    assert_eq!(send(&mut d, "A bridge").2, ["log", "system", "setup"]);
+    let kept = d.client.done.iter().rev().find_map(|o| if let Out::Remember(m) = o { Some((**m).clone()) } else { None }).unwrap();
+    d.say("report-along", What::Switch(false));
+    assert_eq!(send(&mut d, "A bridge").2, [""; 0]);
+
+    let mut d = desk(World { memory: kept, ..sample::full() });
+    d.show("report");
+    assert_eq!(send(&mut d, "x").2, ALL, "a problem has its own ticks");
+    d.say("report-idea", What::Press);
+    assert_eq!(send(&mut d, "x").2, ["log", "system", "setup"]);
+}
+
+/// What became of it stands there; only what was not taken is still there to be changed.
+#[test]
+fn a_report_says_what_became_of_it() {
+    let states = [
+        (Reporting::Sent { number: "4711".into(), later: false }, "Report 4711 has arrived", false),
+        (Reporting::Sent { number: "4711".into(), later: true }, "large parts follow", false),
+        (Reporting::Kept, "no connection now", false),
+        (Reporting::Refused("too many today".into()), "too many today", true),
+        (Reporting::Written("reports/a.zip".into()), "reports/a.zip", false),
+    ];
+    for (state, words, again) in states {
+        let mut d = desk(sample::full());
+        d.show("report");
+        d.say("report-text", What::Text("It stopped".into()));
+        d.menu.world.report.state = state;
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        assert!(d.reads(words), "{:?}", d.texts());
+        d.click(if again { "report-again" } else { "report-done" });
+        d.wait(0.3);
+        assert_eq!(d.menu.page() == "report", again);
+        d.show("report");
+        d.wait(0.3);
+        d.say("report-send", What::Press);
+        assert_eq!(reports(&d).pop().map(|r| r.1), again.then(|| "It stopped".to_owned()));
+    }
+    // what waits can be thrown away
+    let mut d = desk(sample::full());
+    d.show("options");
+    d.say("report-waiting", What::Press);
+    d.wait(0.3);
+    let id = d.menu.world.report.waiting[0].id.clone();
+    d.click(&format!("drop:{id}"));
+    assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
+    assert!(d.menu.world.report.waiting.is_empty());
 }

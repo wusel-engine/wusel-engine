@@ -36,6 +36,10 @@ jq --arg v "$version" --rawfile notes "$notes" '
 jq -e --arg v "$version" '.[$v].en | length > 0' "$work/notes.json" > /dev/null || { echo "::error::$told does not have $version"; exit 1; }
 "$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
   --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-*
+# the launcher's tile: our own picture (else it takes one of somebody else's from SteamGridDB)
+if curl -fsSL -o "$work/tile.png" https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/capsule.png; then
+  "$wz" tile wusel-engine "$work/tile.png" || echo "::warning::the launcher's tile stays as it was"
+fi
 known=$(curl -fsS "$release" | jq -r '.rules // [] | if type == "string" then . else .[] end')
 if [ ${#rules[@]} -gt 0 ] && [ "$(sort <<< "$known")" != "$(sort "$stamps")" ]; then
   echo "::error::$WARPZONE_SERVER does not know the rules of $version as they were sent"

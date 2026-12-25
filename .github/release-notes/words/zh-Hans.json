@@ -359,6 +359,9 @@
  "\"Keep everything beside the program\" takes your settings, savegames, replays and downloads along into one folder, and \"Copy the games\" puts your games there as well.": "“把所有内容保存在程序旁边”会把设置、存档、回放和下载内容放进同一个文件夹，“复制游戏”则把你的游戏也放到那里。",
  "Over Warpzone you see since when somebody has an account: beside the names in a match you choose from the list, in your room and at your friends.": "通过 Warpzone 可以看到某人的账号是何时注册的：在列表中所选对局的名字旁边、你的房间里以及好友列表中。",
  "Repaired: starting the game twice no longer loses settings, \"Pause\" goes away when somebody else plays on, a waterworks no longer waits at water its worker cannot reach, and the Trojans' coal and sulfur are counted again.": "已修复：同时启动两次游戏不再丢失设置；其他人继续玩时“暂停”会消失；水厂不再守在工人走不到的水边；特洛伊人的煤和硫重新计入。",
+ "\"Report a problem or an idea\": in every menu, in the menu of every match and with Ctrl+F11. A few words are enough. One tick sends a picture, the match, the log and details of your device along, and a page shows exactly what is sent. Names and folders are taken out.": "“报告问题或建议”：在每个菜单、每场对局的菜单里，也可以按 Ctrl+F11。写几个字就够了。勾选一项即可附上画面、对局、日志和设备信息，还有一页准确列出发送的内容。姓名和文件夹会被去掉。",
+ "Without a connection a report waits and is sent later. If the game ended by itself, the next start asks whether you want to say something about it.": "没有网络时，报告会等待并稍后发送。如果游戏自行退出，下次启动时会问你是否想说点什么。",
+ "Pictures of the game no longer have red and blue swapped on some computers.": "在某些电脑上，游戏截图不再把红色和蓝色弄反。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
