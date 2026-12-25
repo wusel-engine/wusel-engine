@@ -403,7 +403,9 @@ impl Ui {
         let [ammo, number, tick] = AMMUNITION.map(|r| [x + r[0], y + r[1], r[2], r[3]]);
         let count = |tip: String| Extra { center: true, font: 3, tip, ..Extra::label(number, these.shots.to_string()) };
         if wusel_game::vehicle::shoots_with_mana(tribe) {
-            self.extras.push(count(tr!("ui-shots-mana", count = these.shots)));
+            let mana = tr!("ui-shots-mana", count = these.shots);
+            self.extras.push(Extra { image: Some(super::dark::MANA_ICON), tip: mana.clone(), ..Extra::label(ammo, "") });
+            self.extras.push(count(mana));
             return;
         }
         let bring = these.ids.iter().map(|&id| Command::RequestAmmo { id }).collect();
