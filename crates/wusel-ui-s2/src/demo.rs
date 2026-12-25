@@ -184,6 +184,8 @@ impl Demo {
             center: place::HEADQUARTERS,
             rules: Rules::default(),
             build_order: BuildOrder::default(),
+            goal: Vec::new(),
+            asked: None,
             outline: Arc::new(outline()),
         }
     }

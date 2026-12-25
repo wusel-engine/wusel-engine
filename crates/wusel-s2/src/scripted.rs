@@ -78,7 +78,7 @@ impl State {
         if !self.plays(player) {
             return false;
         }
-        if building.is_warehouse() {
+        if typ.is_warehouse() {
             self.add_to_stock(id, &[], &[(job, 1)]);
             return true;
         }
