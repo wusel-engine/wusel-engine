@@ -76,6 +76,7 @@ fn round_and_round() {
 fn shared_or_personal() {
     let rule = [
         "transport_plus",
+        "transport_order",
         "settler_limit",
         "big_selection",
         "make_way",

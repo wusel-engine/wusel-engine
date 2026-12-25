@@ -281,5 +281,7 @@
   "无需服务器的联网对局；掉线的玩家可以回到自己的定居点。",
   "三种预设，每项新增功能都是单独的选项。",
   "录像、分屏、手柄和触屏，以及自动更新。"
- ]
+ ],
+ "The Settlers III and IV, new option: a balanced order of transports. When carriers are short, every good gets some of them, building sites get first what they need to be finished, and the nearest carrier goes.": "《工人物语3》和《工人物语4》新选项：均衡的运输顺序。搬运工不足时，每种货物都能分到一些搬运工，工地先得到完工所缺的货物，并由最近的搬运工去搬。",
+ "The Settlers IV, Transport+: the goods take turns again as in the original, instead of all of one good before the next.": "《工人物语4》“运输+”：各种货物重新像原版那样轮流搬运，而不是搬完一种再搬下一种。"
 }
