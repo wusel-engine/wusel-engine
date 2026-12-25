@@ -1,4 +1,11 @@
 {
+ "The original menus are an option again, on all pages: pick The Settlers I, II, III, IV or Widelands from large pictures, and the menu looks and sounds like that game, from your own files.": "Los menús originales vuelven como opción, en todas las páginas: elige The Settlers I, II, III, IV o Widelands con imágenes grandes, y el menú se ve y suena como ese juego, con tus propios archivos.",
+ "The original menus come tidied up, with few entries, or exactly with the entries and map folders their game had.": "Los menús originales pueden verse ordenados, con pocas entradas, o exactamente con las entradas y carpetas de mapas de su juego.",
+ "\"Guests from the other games\" lets the campaigns, maps and tribes of the other games into the menu of the one you chose.": "«Invitados de los otros juegos» trae las campañas, los mapas y los pueblos de los otros juegos al menú del que elegiste.",
+ "Intro videos no longer run by themselves; an entry in the menu of their game shows them.": "Los vídeos de introducción ya no empiezan solos; una entrada en el menú de su juego los muestra.",
+ "With the HD patch in the folder of The Settlers IV its original menu is sharp on large screens.": "Con el parche HD en la carpeta de The Settlers IV, su menú original se ve nítido en pantallas grandes.",
+ "After a won mission \"Next mission\" is there again, and the closing words a map has for its end are shown.": "Tras ganar una misión vuelve a aparecer «Siguiente misión», y se muestran las palabras finales que tenga el mapa.",
+ "The picture of a map you have seen before appears at once in the menu.": "La imagen de un mapa que ya has visto aparece al instante en el menú.",
  "Two new looks for the menu: \"The carpenter's work\", carved boards above a valley, and \"Carved in stone\", a temple front with reliefs in the style of the people you played last (seven styles). Options, Main menu.": "Dos aspectos nuevos para el menú: «Roble», tablas talladas sobre un valle, y «Tallado en piedra», la fachada de un templo con relieves al estilo del último pueblo que jugaste (siete estilos). Opciones, Menú principal.",
  "Joining a match: the loading page no longer stays on the screen while the match already runs": "Al entrar en una partida, la página de carga ya no se queda en pantalla cuando la partida ya está en marcha.",
  "A match or replay that needs another release says which one, and one press fetches and starts it. Your own release, settings and savegames stay as they are.": "Una partida o repetición que necesita otra versión dice cuál, y una sola pulsación la descarga y la inicia. Tu versión, tus ajustes y tus partidas guardadas quedan como están.",
@@ -207,5 +214,10 @@
   "Partidas en red sin servidor; quien pierde la conexión vuelve a su colonia.",
   "Tres perfiles, y cada añadido es una opción aparte.",
   "Repeticiones, pantalla dividida, mandos y pantallas táctiles, actualizaciones automáticas."
- ]
+ ],
+ "In every match a \"?\" at the panel, or a key of your choice, opens the help: your keys, what the buttons do, buildings, numbers, the goal and the log.": "En cada partida, un «?» en el panel o la tecla que elijas abre la ayuda: tus teclas, qué hacen los botones, edificios, números, el objetivo y el registro.",
+ "The small \"?\" in a building's window shows right beside it what the building needs and makes, who brings it and who gets it.": "El pequeño «?» de la ventana de un edificio muestra justo al lado qué necesita y qué produce, quién lo trae y quién lo recibe.",
+ "Production chains are half as large in a match and look like the game that is played; nothing on them moves or is cut off.": "Las cadenas de producción ocupan la mitad en una partida y tienen el aspecto del juego que se juega; nada se mueve ni queda cortado.",
+ "Production chains: every tribe shows its own animals, and the times of The Settlers IV are those of a match.": "Cadenas de producción: cada pueblo muestra sus propios animales, y los tiempos de The Settlers IV son los de una partida.",
+ "Numbers have a decimal comma where your language writes one.": "Los números llevan coma decimal en los idiomas que la usan."
 }

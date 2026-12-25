@@ -1,4 +1,11 @@
 {
+ "The original menus are an option again, on all pages: pick The Settlers I, II, III, IV or Widelands from large pictures, and the menu looks and sounds like that game, from your own files.": "Die Menüs der Originale gibt es wieder zur Auswahl, auf allen Seiten: Wähle Die Siedler I, II, III, IV oder Widelands an großen Bildern, und das Menü sieht aus und klingt wie dieses Spiel, aus deinen eigenen Dateien.",
+ "The original menus come tidied up, with few entries, or exactly with the entries and map folders their game had.": "Die Menüs der Originale gibt es aufgeräumt mit wenigen Einträgen oder genau mit den Einträgen und Kartenordnern ihres Spiels.",
+ "\"Guests from the other games\" lets the campaigns, maps and tribes of the other games into the menu of the one you chose.": "„Gäste aus den anderen Spielen“ holt die Kampagnen, Karten und Völker der anderen Spiele in das Menü des gewählten.",
+ "Intro videos no longer run by themselves; an entry in the menu of their game shows them.": "Intro-Videos starten nicht mehr von selbst; ein Eintrag im Menü ihres Spiels zeigt sie.",
+ "With the HD patch in the folder of The Settlers IV its original menu is sharp on large screens.": "Mit dem HD-Patch im Ordner von Die Siedler IV ist dessen Originalmenü auf großen Bildschirmen scharf.",
+ "After a won mission \"Next mission\" is there again, and the closing words a map has for its end are shown.": "Nach einer gewonnenen Mission gibt es wieder „Nächste Mission“, und die Schlussworte einer Karte werden gezeigt.",
+ "The picture of a map you have seen before appears at once in the menu.": "Das Bild einer Karte, die du schon einmal gesehen hast, erscheint im Menü sofort.",
  "Two new looks for the menu: \"The carpenter's work\", carved boards above a valley, and \"Carved in stone\", a temple front with reliefs in the style of the people you played last (seven styles). Options, Main menu.": "Zwei neue Ansichten für das Menü: „Eichenholz“, geschnitzte Bretter über einem Tal, und „In Stein gehauen“, eine Tempelfront mit Reliefs im Stil des Volks, das du zuletzt gespielt hast (sieben Stile). Einstellungen, Hauptmenü.",
  "Joining a match: the loading page no longer stays on the screen while the match already runs": "Beim Beitreten zu einer Partie bleibt die Ladeseite nicht mehr stehen, während die Partie schon läuft.",
  "A match or replay that needs another release says which one, and one press fetches and starts it. Your own release, settings and savegames stay as they are.": "Eine Partie oder Wiederholung, die eine andere Version braucht, sagt welche, und ein Druck holt und startet sie. Deine eigene Version, Einstellungen und Spielstände bleiben, wie sie sind.",
@@ -207,5 +214,10 @@
   "Netzwerkspiele ohne Server; wer die Verbindung verliert, kommt in seine Siedlung zurück.",
   "Drei Profile und jede Ergänzung als eigene Einstellung.",
   "Wiederholungen, geteilter Bildschirm, Controller und Touch, automatische Aktualisierungen."
- ]
+ ],
+ "In every match a \"?\" at the panel, or a key of your choice, opens the help: your keys, what the buttons do, buildings, numbers, the goal and the log.": "In jeder Partie öffnet ein „?“ am Bedienfeld oder eine Taste deiner Wahl die Hilfe: deine Tasten, was die Knöpfe tun, Gebäude, Zahlen, das Ziel und das Protokoll.",
+ "The small \"?\" in a building's window shows right beside it what the building needs and makes, who brings it and who gets it.": "Das kleine „?“ im Fenster eines Gebäudes zeigt gleich daneben, was es braucht und macht, wer es bringt und wer es bekommt.",
+ "Production chains are half as large in a match and look like the game that is played; nothing on them moves or is cut off.": "Die Warenketten sind in einer Partie halb so groß und sehen aus wie das gespielte Spiel; nichts darauf springt oder ist abgeschnitten.",
+ "Production chains: every tribe shows its own animals, and the times of The Settlers IV are those of a match.": "Warenketten: Jedes Volk zeigt seine eigenen Tiere, und die Zeiten von Die Siedler IV sind die einer Partie.",
+ "Numbers have a decimal comma where your language writes one.": "Zahlen haben ein Dezimalkomma, wo deine Sprache eines schreibt."
 }

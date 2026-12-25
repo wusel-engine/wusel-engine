@@ -1,4 +1,11 @@
 {
+ "The original menus are an option again, on all pages: pick The Settlers I, II, III, IV or Widelands from large pictures, and the menu looks and sounds like that game, from your own files.": "原版菜单重新成为可选项，并覆盖所有页面：通过大图选择《工人物语》1、2、3、4 或 Widelands，菜单的外观和声音就与该游戏一致，全部取自你自己的文件。",
+ "The original menus come tidied up, with few entries, or exactly with the entries and map folders their game had.": "原版菜单可以是条目很少的精简版，也可以完全保留该游戏原有的条目和地图文件夹。",
+ "\"Guests from the other games\" lets the campaigns, maps and tribes of the other games into the menu of the one you chose.": "“来自其他游戏的客人”会把其他游戏的战役、地图和部族带入你所选游戏的菜单。",
+ "Intro videos no longer run by themselves; an entry in the menu of their game shows them.": "开场影片不再自动播放；可通过其游戏菜单中的条目观看。",
+ "With the HD patch in the folder of The Settlers IV its original menu is sharp on large screens.": "如果《工人物语4》的文件夹中有高清补丁，其原版菜单在大屏幕上也很清晰。",
+ "After a won mission \"Next mission\" is there again, and the closing words a map has for its end are shown.": "任务胜利后重新出现“下一个任务”，并会显示地图自带的结束语。",
+ "The picture of a map you have seen before appears at once in the menu.": "看过的地图，其图片会在菜单中立即显示。",
  "Two new looks for the menu: \"The carpenter's work\", carved boards above a valley, and \"Carved in stone\", a temple front with reliefs in the style of the people you played last (seven styles). Options, Main menu.": "菜单新增两种外观：“橡木”，山谷之上的雕花木板；“石刻”，神庙正面配有你最近使用的部族风格的浮雕（七种风格）。选项，主菜单。",
  "Joining a match: the loading page no longer stays on the screen while the match already runs": "加入对局时，对局已经开始后加载页面不再停留在屏幕上。",
  "A match or replay that needs another release says which one, and one press fetches and starts it. Your own release, settings and savegames stay as they are.": "需要其他版本的对局或录像会说明是哪个版本，按一下即可下载并启动。你自己的版本、设置和存档保持不变。",
@@ -207,5 +214,10 @@
   "无需服务器的联网对局；掉线的玩家可以回到自己的定居点。",
   "三种预设，每项新增功能都是单独的选项。",
   "录像、分屏、手柄和触屏，以及自动更新。"
- ]
+ ],
+ "In every match a \"?\" at the panel, or a key of your choice, opens the help: your keys, what the buttons do, buildings, numbers, the goal and the log.": "在每场对局中，面板上的“?”或你自选的按键都能打开帮助：你的按键、各按钮的作用、建筑、数值、目标和记录。",
+ "The small \"?\" in a building's window shows right beside it what the building needs and makes, who brings it and who gets it.": "建筑窗口里的小“?”会在旁边显示这座建筑需要什么、生产什么、由谁送来、又送给谁。",
+ "Production chains are half as large in a match and look like the game that is played; nothing on them moves or is cut off.": "对局中的生产链缩小了一半，外观与所玩的游戏一致；内容不会跳动，也不会被截断。",
+ "Production chains: every tribe shows its own animals, and the times of The Settlers IV are those of a match.": "生产链：每个民族显示自己的牲畜，《工人物语4》的耗时与对局中一致。",
+ "Numbers have a decimal comma where your language writes one.": "在使用小数逗号的语言中，数字会用逗号分隔小数。"
 }

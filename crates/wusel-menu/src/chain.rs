@@ -267,7 +267,7 @@ impl Tale {
     }
 }
 
-fn line(l: &Line, high: f32) -> Node {
+fn line(l: &Line, tight: bool) -> Node {
     let what = Mini { count: 0, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
     if !l.note.is_empty() {
@@ -275,11 +275,12 @@ fn line(l: &Line, high: f32) -> Node {
     }
     let names = column(names).gap(0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
+    let (high, gap) = if tight { (32.0, 7.0) } else { (38.0, 10.0) };
     let mut kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };
     if !l.count.is_empty() {
         kids.push(note(&l.count).lines(1));
     }
-    let n = row(kids).gap(8.0);
+    let n = row(kids).gap(gap);
     if l.id.is_none() { n } else { press(l.id, n).plate(Plate::Row).help(&l.help) }
 }
 
@@ -297,7 +298,7 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         // (both are on the sheet already)
     } else if fine || room.h < 700.0 {
         // every line counts: the picture beside the name, not above it
-        let look = t.pic.map(|p| whole(p, 120.0).width(Len::Units(120.0)).height(Len::Units(80.0))).or(t.sign.map(|s| sign(s, 56.0)));
+        let look = t.pic.map(|p| whole(p, 105.0).width(Len::Units(105.0)).height(Len::Units(70.0))).or(t.sign.map(|s| sign(s, 56.0)));
         kids.push(row(look.into_iter().chain([names.wide()]).collect()).gap(14.0).align(Align::Center, Align::Start));
     } else {
         match (t.pic, t.sign) {
@@ -307,9 +308,11 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         }
         kids.push(names);
     }
-    let one = |l: &Line| line(l, if fine { 32.0 } else { 38.0 });
-    let lines = |all: &[Line]| column(all.iter().map(one).collect()).gap(4.0);
-    let beside = |all: &[Line]| grid(if fine { 200.0 } else { 230.0 }, 3, all.iter().map(one).collect()).gap(4.0);
+    // (where it is narrow, a third of the page is all it has)
+    let tight = fine || room.w < 1200.0;
+    let each = |all: &[Line]| all.iter().map(|l| line(l, tight)).collect::<Vec<_>>();
+    let lines = |all: &[Line]| column(each(all)).gap(4.0);
+    let beside = |all: &[Line]| grid(if fine { 200.0 } else { 230.0 }, 3, each(all)).gap(4.0);
     for b in &t.bits {
         kids.push(match b {
             Bit::Head(h) => note(h).tone(Tone::Accent),
