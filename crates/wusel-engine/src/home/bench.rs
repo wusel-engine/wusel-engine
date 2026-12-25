@@ -6,8 +6,9 @@
 use super::{Act, Begin, Home, controls, fonts, ground, maps_to_read, screen};
 use crate::online::HostMap;
 use crate::session::Session;
-use crate::{options, platform, table};
+use crate::{options, platform, remembered, table};
 use anyhow::{Context, Result};
+use serde_json::json;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -28,6 +29,8 @@ use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Numbers, Picture, Recent};
 
+/// What [`remembered`] calls the tools of the editor.
+const TOOLS: &str = "editor";
 /// Frames until people can read that a match begins.
 const SHOWN: u8 = 3;
 
@@ -260,7 +263,7 @@ fn trial(t: Trial) -> Result<Begin> {
     let mut map = HostMap::open(&path)?;
     anyhow::ensure!(map.game() == game, "the file is of another game");
     map.title.clone_from(&t.title);
-    let name = platform::get().player_name();
+    let name = platform::own_name();
     let mut setup = map.setup(&name)?;
     let place = u8::try_from(t.player + 1).ok();
     if let Some(p) = place.filter(|p| setup.place(*p).is_some_and(|x| x.computer.is_some())) {
@@ -316,6 +319,7 @@ impl Home {
     /// The program ends: nothing gets lost.
     pub fn rescue(&mut self) {
         if let Some(b) = &mut self.bench {
+            remembered::set(TOOLS, json!(b.desk.tools()));
             b.desk.rescue();
         }
     }
@@ -334,6 +338,7 @@ impl Home {
     pub(super) fn leave_bench(&mut self) {
         if let Some(b) = self.bench.as_mut().filter(|b| !b.aside) {
             b.aside = true;
+            remembered::set(TOOLS, json!(b.desk.tools()));
             self.input.devices = b.desk.take_devices();
         }
     }
@@ -453,6 +458,7 @@ impl Home {
             controls: controls::read(),
             profile: Profile { paints: !options::on("editor_mouse"), ..Profile::new(defaults::Game::S4) },
             houses: Some(rulers()),
+            tools: serde_json::from_value(remembered::get(TOOLS)).unwrap_or_default(),
             ..With::new(self.look.skin.clone(), format, land)
         };
         Desk::new(d.doc, d.file, with)
@@ -543,11 +549,7 @@ impl Home {
                 Out::Fullscreen => self.acts.push(Act::Fullscreen),
                 Out::Screenshot => self.acts.push(Act::Screenshot),
                 Out::Pointer { x, y } => self.acts.push(Act::Pointer(x, y)),
-                Out::Sound(_) => {
-                    if let Some(a) = &mut self.audio {
-                        a.gui_click();
-                    }
-                }
+                Out::Sound(_) => self.click(),
             }
         }
     }

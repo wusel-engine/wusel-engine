@@ -41,9 +41,14 @@ pub struct Page {
     pub opens: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
+    /// Places worth a look on the sliders with these names, in their own numbers. No skin has to care.
+    pub marks: Vec<(Id, Rc<[(f32, crate::draw::Color)]>)>,
     /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
     /// lies over anything. No skin has to care: it gets a page that is a little lower.
     pub told: Option<Told>,
+    /// Ways to go that stand one page further, for looks whose scenery has a place for them. No skin
+    /// has to care.
+    pub aside: Vec<Item>,
 }
 
 /// See [`Page::told`].

@@ -50,7 +50,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 10] = [
+pub static FORMATS: [Format; 12] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -92,6 +92,23 @@ pub static FORMATS: [Format; 10] = [
     drawn(GameId::S3, "s3", |b| is_drawn(b, Game::S3), |p, _| ground_of(&MapData::open(GameId::S3, p)?)),
     drawn(GameId::S4, "s4", |b| is_drawn(b, Game::S4), |p, _| ground_of(&MapData::open(GameId::S4, p)?)),
     drawn(GameId::Wl, "wl", |b| is_drawn(b, Game::Widelands), |p, _| ground_of(&MapData::open(GameId::Wl, p)?)),
+    // (and the same for random maps that are made of a key)
+    Format {
+        game: GameId::S4,
+        source: "s4",
+        endings: &[wusel_mapkeys::s4::ENDING],
+        fits: <[u8]>::is_empty,
+        head: key_head,
+        ground: s4_ground,
+    },
+    Format {
+        game: GameId::S3,
+        source: "s3",
+        endings: &[wusel_mapkeys::s3::ENDING],
+        fits: <[u8]>::is_empty,
+        head: key_head,
+        ground: s3_ground,
+    },
 ];
 
 /// The files of the map editor, which has one kind for the maps of all games.
@@ -302,6 +319,7 @@ fn surface(id: u8) -> Surface {
         20 | 64 | 65 => Surface::Desert,
         21 | 80 | 81 => Surface::Swamp,
         23 | 144 | 145 => Surface::Mud,
+        24 | 25 => Surface::Dry,
         96..=99 => Surface::River,
         _ => Surface::Grass,
     }
@@ -386,7 +404,7 @@ fn s3_head(path: &Path) -> Result<Head, String> {
 }
 
 fn s3_ground(path: &Path, details: bool) -> Result<Ground, String> {
-    s3_ground_of(&s3::MapFile::open(path).map_err(text)?, details)
+    wusel_match::setup::random::settlers_iii(path).map_err(text).and_then(|m| s3_ground_of(&m, details))
 }
 
 fn s3_ground_of(map: &s3::MapFile, details: bool) -> Result<Ground, String> {
@@ -411,6 +429,19 @@ fn skewed(w: usize, h: usize, cells: Vec<Cell>, starts: impl Iterator<Item = (u3
     let starts = starts.enumerate().filter(inside);
     let starts = starts.map(|(i, (x, y))| Start { player: i as u8, x: x as f32 + 0.5, y: y as f32 + 0.5 }).collect();
     Ok(Ground { width: w, cells, grid: Grid::Skewed, starts, shelf: 12, relief: 0.12 })
+}
+
+/// All of it is in the key.
+fn key_head(path: &Path) -> Result<Head, String> {
+    let key = wusel_mapkeys::MapKey::from_path(path).ok_or_else(|| text(wusel_mapkeys::NoKey))?;
+    Ok(Head {
+        name: Some(key.title()),
+        width: key.size().into(),
+        height: key.size().into(),
+        players: key.players(),
+        single_player: key.players() == 1,
+        ..Head::default()
+    })
 }
 
 fn s4_head(path: &Path) -> Result<Head, String> {
@@ -481,7 +512,7 @@ fn part(map: &s4::MapFile, kind: u32, n: usize) -> Result<Vec<u8>, String> {
 
 fn s4_ground(path: &Path, details: bool) -> Result<Ground, String> {
     // also makes the land of a random map's name (`RD_…`)
-    let map = wusel_game::randmap::open_map(path).map_err(text)?;
+    let map = wusel_match::setup::random::settlers_iv(path).map_err(text)?;
     s4_ground_of(&map, details)
 }
 

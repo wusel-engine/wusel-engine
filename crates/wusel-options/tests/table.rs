@@ -76,6 +76,7 @@ fn round_and_round() {
 fn shared_or_personal() {
     let rule = [
         "transport_plus",
+        "transport_order",
         "settler_limit",
         "big_selection",
         "make_way",
@@ -87,6 +88,8 @@ fn shared_or_personal() {
         "cheats",
         "blow_counts",
         "trade_both_ways",
+        "small_repairs",
+        "sites_first",
         "first_fog",
         "more_tribes",
         "open_map",
@@ -106,6 +109,8 @@ fn shared_or_personal() {
         "quick_steps",
         "fire_duration",
         "shared_tribes",
+        // time passes as fast for everybody
+        "match_speed",
         "coop_campaign",
         "debug_build_key",
         "treaties",
@@ -127,6 +132,9 @@ fn shared_or_personal() {
     // orders the original allows as well; game speed: single player only
     let local = [
         "menu",
+        "menus_tidy",
+        // only what is proposed to the host: the match has "peace_time"
+        "random_peace",
         "menu_match",
         "menu_hour",
         "resizable_window",
@@ -135,6 +143,7 @@ fn shared_or_personal() {
         "hd_ground",
         "ground_set",
         "hd_memory",
+        "graphics_packs",
         "soft_fog",
         "match_settings",
         "chains_button",
@@ -144,12 +153,16 @@ fn shared_or_personal() {
         "map_search",
         "destination_list",
         "save_name",
+        "vehicle_details",
         "keys",
         "wasd_scroll",
         "game_speed",
         "after_match",
+        "cheats_ask",
         "split_screen",
         "frame_log",
+        // how a machine computes the match, never what comes out
+        "threads",
         "debug_view",
         "no_world",
         "look_buildings",
@@ -191,6 +204,8 @@ fn shared_or_personal() {
         "house_signs",
         // the circles are in the lists of numbers
         "ranges",
+        // the original shows it to anybody who sets it
+        "work_area",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
@@ -236,7 +251,7 @@ fn shared_or_personal() {
 fn nothing_released_changes() {
     let released = "resizable_window 0 1 1|fullscreen_key 0 1 1|hd_graphics 0 0 2 off small full|hd_ground 0 0 1 off map lava snow\
         |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
-        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
+        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
         let mut words = line.split_whitespace();
@@ -332,6 +347,13 @@ fn search_and_filter() {
     assert!(search("zzzz-nothing", &[], |k| text(&en, k)).is_empty());
     let word = de["opt-split-screen"].split_whitespace().next().unwrap().to_uppercase();
     assert!(keys(search(&word, &[], |k| text(&de, k))).contains(&"split_screen"));
+    // also by a word that stands in no name: what people call it, in every language
+    for lang in LANGUAGES {
+        let texts = catalog(lang);
+        assert!(keys(search("debug", &[], |k| text(&texts, k))).contains(&"debug_view"), "{lang}");
+    }
+    assert!(keys(search("diagnose", &[], |k| text(&de, k))).contains(&"debug_view"));
+    assert!(keys(search("mogeln", &[], |k| text(&de, k))).contains(&"cheats"));
     // by game
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));

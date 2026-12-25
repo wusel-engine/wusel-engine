@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::ops::ControlFlow;
 use std::path::Path;
 use zip::ZipArchive;
 use zip::result::ZipError;
@@ -27,12 +28,18 @@ pub struct Limits {
     /// Unpacked: all files together, and one of them.
     pub bytes: u64,
     pub file: u64,
+    /// The packed file itself.
+    pub packed: u64,
 }
 
 impl Limits {
-    pub const MAPS: Limits = Limits { files: 500, bytes: 256 << 20, file: 32 << 20 };
+    pub const MAPS: Limits = Limits { files: 500, bytes: 256 << 20, file: 32 << 20, packed: 64 << 20 };
     /// For the data of a whole game.
-    pub const DATA: Limits = Limits { files: 60_000, bytes: 3 << 30, file: 64 << 20 };
+    pub const DATA: Limits = Limits { files: 60_000, bytes: 3 << 30, file: 64 << 20, packed: 1 << 30 };
+    /// For what the player hands over: collections of thousands of maps.
+    pub const PACKS: Limits = Limits { files: 60_000, bytes: 8 << 30, file: 64 << 20, packed: 8 << 30 };
+    /// The same for a game with its films, or graphics in high resolution.
+    pub const LARGE: Limits = Limits { files: 100_000, bytes: 20 << 30, file: 2 << 30, packed: 20 << 30 };
 }
 
 /// More than this for every packed byte is a trap, not a map.
@@ -41,6 +48,9 @@ const RATIO: u64 = 200;
 const RATIO_FROM: u64 = 1 << 20;
 /// Folders in folders.
 const MAX_DEPTH: usize = 12;
+/// 7z archives say how much memory they need, in KB. Those of a normal
+/// program need 64 MB at most.
+const SEVEN_ZIP_MEMORY: usize = 256 << 10;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unpacked {
@@ -81,62 +91,158 @@ pub(crate) fn has_ending(name: &str, endings: &[&str]) -> bool {
     name.rsplit_once('.').is_some_and(|(_, e)| endings.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
+/// What to take out of an archive.
+#[derive(Clone, Copy)]
+pub enum Pick<'a> {
+    /// Files that can belong to a map, with safe names.
+    Maps,
+    /// The same for a collection: the function says what of it, and may leave
+    /// out folders at the beginning of the names.
+    Pack(&'a dyn Fn(&str) -> Option<String>),
+    /// These parts, with their own names; a name twice is an error.
+    Parts(&'a [Keep]),
+    /// What the function gives a name to, below the target folder.
+    Named(&'a dyn Fn(&str) -> Option<String>),
+}
+
+/// A file in an archive, as the archive tells it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// With `/`; made of what the archive says, so never a path to use.
+    pub name: String,
+    pub bytes: u64,
+    folder: bool,
+    link: bool,
+    locked: bool,
+}
+
+/// The names in an archive; nothing is unpacked.
+pub fn list(archive: &Path, limits: Limits) -> Result<Vec<Listed>> {
+    let mut all = match kind_of(archive)? {
+        FileKind::Zip => zip_list(&mut open_zip(archive, limits)?)?,
+        FileKind::Foreign(Foreign::SevenZip) => seven_zip_list(&open_seven_zip(archive, limits)?),
+        FileKind::Foreign(f) => return Err(Error::ForeignArchive(f)),
+        FileKind::Other => return Err(Error::BrokenArchive("no archive".into())),
+    };
+    all.iter_mut().for_each(|f| f.name = f.name.replace('\\', "/"));
+    all.retain(|f| !f.folder && !f.name.ends_with('/'));
+    Ok(all)
+}
+
 /// Unpacks into the empty folder `to`. `keep` empty: files that can belong to
 /// a map, with safe names; else the parts it lists, with their own names. If
 /// anything is wrong, the archive as a whole is refused; the caller throws the
 /// folder away.
 pub fn unpack(archive: &Path, to: &Path, keep: &[Keep], limits: Limits, watch: &Watch) -> Result<Vec<Unpacked>> {
-    let mut file = File::open(archive)?;
-    let packed = file.metadata()?.len();
-    check_end(&mut file, limits)?;
-    let mut zip = ZipArchive::new(BufReader::new(file)).map_err(broken)?;
-    if zip.len() > limits.files {
-        return Err(Error::UnsafeArchive("too many files".into()));
-    }
-    let most = limits.bytes.min((packed * RATIO).max(RATIO_FROM));
+    unpack_as(archive, to, if keep.is_empty() { Pick::Maps } else { Pick::Parts(keep) }, limits, watch)
+}
 
-    // First only look: a bad name at the end must not cost the work before.
-    let mut wanted: Vec<(usize, String, String)> = Vec::new();
+/// The same for zip and 7z, with a choice of what to take.
+pub fn unpack_as(archive: &Path, to: &Path, pick: Pick, limits: Limits, watch: &Watch) -> Result<Vec<Unpacked>> {
+    let packed = archive.metadata()?.len();
+    let most = limits.bytes.min((packed.saturating_mul(RATIO)).max(RATIO_FROM));
+    let mut write = Writing { to, limits, most, claimed: 0, sum: 0, part: vec![0; 128 << 10], out: Vec::new() };
+    match kind_of(archive)? {
+        FileKind::Zip => {
+            let mut zip = open_zip(archive, limits)?;
+            // First only look: a bad name at the end must not cost the work before.
+            let (wanted, claimed) = choose(&zip_list(&mut zip)?, pick, limits, most)?;
+            write.claimed = claimed;
+            for (i, name, was) in wanted {
+                let mut f = zip.by_index(i).map_err(broken)?;
+                write.file(&mut f, name, was, watch)?;
+            }
+        }
+        FileKind::Foreign(Foreign::SevenZip) => {
+            let mut open = open_seven_zip(archive, limits)?;
+            let all = seven_zip_list(&open);
+            // What is not wanted has to be unpacked with the rest, as it lies between.
+            if all.iter().map(|f| f.bytes).fold(0, u64::saturating_add) > most.saturating_mul(2) {
+                return Err(Error::UnsafeArchive("too large when unpacked".into()));
+            }
+            let (wanted, claimed) = choose(&all, pick, limits, most)?;
+            write.claimed = claimed;
+            let mut wanted: std::collections::HashMap<String, (String, String)> =
+                wanted.into_iter().map(|(i, name, was)| (all[i].name.clone(), (name, was))).collect();
+            let mut result = Ok(());
+            let read = open.for_each_entries(|e, from| {
+                let next = match wanted.remove(&e.name).filter(|_| !e.is_directory) {
+                    Some((name, was)) => write.file(from, name, was, watch),
+                    None => skip(from, watch),
+                };
+                Ok(match next {
+                    Ok(()) => ControlFlow::Continue(()),
+                    Err(e) => {
+                        result = Err(e);
+                        ControlFlow::Break(())
+                    }
+                }
+                .is_continue())
+            });
+            result?;
+            read.map_err(broken_seven_zip)?;
+            if !wanted.is_empty() {
+                return Err(Error::BrokenArchive("files are missing".into()));
+            }
+        }
+        FileKind::Foreign(f) => return Err(Error::ForeignArchive(f)),
+        FileKind::Other => return Err(Error::BrokenArchive("no archive".into())),
+    }
+    Ok(write.out)
+}
+
+type Wanted = Vec<(usize, String, String)>;
+
+/// Which files of an archive go where, and how large they say they are.
+fn choose(all: &[Listed], pick: Pick, limits: Limits, most: u64) -> Result<(Wanted, u64)> {
+    let mut wanted = Wanted::new();
     let mut names_taken = HashSet::new();
     let mut claimed = 0u64;
-    for i in 0..zip.len() {
-        let f = zip.by_index_raw(i).map_err(broken)?;
-        let was = name_of(f.name_raw());
-        let Some(name) = target(&was, keep)? else { continue };
-        if f.encrypted() {
+    for (i, f) in all.iter().enumerate() {
+        let was = &f.name;
+        let Some(name) = target(was, pick)? else { continue };
+        if f.locked {
             return Err(Error::Encrypted);
         }
-        // regular files, folders, or no information
-        if f.unix_mode().is_some_and(|m| !matches!(m & 0o170000, 0 | 0o100000 | 0o040000)) {
+        if f.link {
             return Err(Error::UnsafeArchive(format!("a link: {was}")));
         }
-        if f.is_dir() || was.ends_with('/') {
+        if f.folder || was.ends_with('/') {
             continue;
         }
-        claimed = claimed.saturating_add(f.size());
-        if f.size() > limits.file || claimed > most {
+        claimed = claimed.saturating_add(f.bytes);
+        if f.bytes > limits.file || claimed > most {
             return Err(Error::UnsafeArchive("too large when unpacked".into()));
         }
         // the same name twice, also for systems that ignore upper and lower case
         let mut free = name.clone();
         let mut n = 2;
         while !names_taken.insert(free.to_lowercase()) {
-            if !keep.is_empty() {
+            if !matches!(pick, Pick::Maps | Pick::Pack(_)) {
                 return Err(Error::UnsafeArchive(format!("twice: {name}")));
             }
             let (stem, ending) = name.rsplit_once('.').unwrap_or((&name, ""));
             free = format!("{stem}-{n}.{ending}");
             n += 1;
         }
-        wanted.push((i, free, was));
+        wanted.push((i, free, was.clone()));
     }
+    Ok((wanted, claimed))
+}
 
-    let mut out = Vec::with_capacity(wanted.len());
-    let mut sum = 0u64;
-    let mut part = vec![0; 128 << 10];
-    for (i, name, was) in wanted {
-        let mut f = zip.by_index(i).map_err(broken)?;
-        let path = to.join(&name);
+struct Writing<'a> {
+    to: &'a Path,
+    limits: Limits,
+    most: u64,
+    claimed: u64,
+    sum: u64,
+    part: Vec<u8>,
+    out: Vec<Unpacked>,
+}
+
+impl Writing<'_> {
+    fn file(&mut self, from: &mut dyn Read, name: String, was: String, watch: &Watch) -> Result<()> {
+        let path = self.to.join(&name);
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
@@ -144,23 +250,115 @@ pub fn unpack(archive: &Path, to: &Path, keep: &[Keep], limits: Limits, watch: &
         let (mut hash, mut bytes) = (Sha256::new(), 0u64);
         loop {
             watch.check()?;
-            let n = f.read(&mut part).map_err(|e| Error::BrokenArchive(e.to_string()))?;
+            let n = from.read(&mut self.part).map_err(|e| Error::BrokenArchive(e.to_string()))?;
             if n == 0 {
                 break;
             }
             bytes += n as u64;
-            sum += n as u64;
+            self.sum += n as u64;
             // the sizes in the archive may have been a lie
-            if bytes > limits.file || sum > most {
+            if bytes > self.limits.file || self.sum > self.most {
                 return Err(Error::UnsafeArchive("too large when unpacked".into()));
             }
-            hash.update(&part[..n]);
-            target.write_all(&part[..n])?;
+            hash.update(&self.part[..n]);
+            target.write_all(&self.part[..n])?;
         }
-        (watch.progress)(sum, claimed);
-        out.push(Unpacked { name, was, bytes, sha256: hex(&hash.finalize()) });
+        (watch.progress)(self.sum, self.claimed);
+        self.out.push(Unpacked { name, was, bytes, sha256: hex(&hash.finalize()) });
+        Ok(())
     }
-    Ok(out)
+}
+
+fn skip(from: &mut dyn Read, watch: &Watch) -> Result<()> {
+    let mut part = vec![0; 64 << 10];
+    loop {
+        watch.check()?;
+        if from.read(&mut part).map_err(|e| Error::BrokenArchive(e.to_string()))? == 0 {
+            return Ok(());
+        }
+    }
+}
+
+type Zip = ZipArchive<BufReader<File>>;
+
+fn open_zip(archive: &Path, limits: Limits) -> Result<Zip> {
+    let mut file = File::open(archive)?;
+    if file.metadata()?.len() > limits.packed {
+        return Err(Error::TooLarge);
+    }
+    check_end(&mut file, limits)?;
+    let zip = ZipArchive::new(BufReader::new(file)).map_err(broken)?;
+    if zip.len() > limits.files {
+        return Err(Error::UnsafeArchive("too many files".into()));
+    }
+    Ok(zip)
+}
+
+fn zip_list(zip: &mut Zip) -> Result<Vec<Listed>> {
+    let count = zip.len();
+    let one = |i: usize| {
+        let f = zip.by_index_raw(i).map_err(broken)?;
+        Ok(Listed {
+            name: name_of(f.name_raw()),
+            bytes: f.size(),
+            folder: f.is_dir(),
+            // regular files, folders, or no information
+            link: f.unix_mode().is_some_and(is_odd),
+            locked: f.encrypted(),
+        })
+    };
+    (0..count).map(one).collect()
+}
+
+/// Neither a file nor a folder: a link or a device.
+fn is_odd(mode: u32) -> bool {
+    !matches!(mode & 0o170000, 0 | 0o100000 | 0o040000)
+}
+
+type SevenZip = sevenz_rust2::ArchiveReader<BufReader<File>>;
+
+fn open_seven_zip(archive: &Path, limits: Limits) -> Result<SevenZip> {
+    let file = File::open(archive)?;
+    if file.metadata()?.len() > limits.packed {
+        return Err(Error::TooLarge);
+    }
+    let password = sevenz_rust2::Password::empty();
+    // Strangers' bytes: should the reader have a bug, it costs the archive and not the game.
+    let open = || sevenz_rust2::ArchiveReader::new_with_memory_limit(BufReader::new(file), password, SEVEN_ZIP_MEMORY);
+    let open = std::panic::catch_unwind(std::panic::AssertUnwindSafe(open));
+    let open = open.unwrap_or_else(|_| Err(sevenz_rust2::Error::Other("the reader failed".into()))).map_err(broken_seven_zip)?;
+    if open.archive().files.len() > limits.files {
+        return Err(Error::UnsafeArchive("too many files".into()));
+    }
+    Ok(open)
+}
+
+fn seven_zip_list(open: &SevenZip) -> Vec<Listed> {
+    let archive = open.archive();
+    let one = |(i, f): (usize, &sevenz_rust2::ArchiveEntry)| Listed {
+        name: f.name.clone(),
+        bytes: f.size,
+        folder: f.is_directory || f.is_anti_item,
+        // what Unix says stands in the upper half, and Windows has a mark for its own links
+        link: f.has_windows_attributes
+            && (f.windows_attributes & 0x8000 != 0 && is_odd(f.windows_attributes >> 16) || f.windows_attributes & 0x400 != 0),
+        locked: archive.is_file_encrypted(i),
+    };
+    archive.files.iter().enumerate().map(one).collect()
+}
+
+fn broken_seven_zip(e: sevenz_rust2::Error) -> Error {
+    use sevenz_rust2::Error as E;
+    match e {
+        E::PasswordRequired | E::MaybeBadPassword(_) => Error::Encrypted,
+        E::UnsupportedCompressionMethod(_) | E::Unsupported(_) | E::ExternalUnsupported | E::UnsupportedVersion { .. } => {
+            Error::ForeignArchive(Foreign::SevenZip)
+        }
+        E::MaxMemLimited { .. } | E::EntryLimitExceeded { .. } | E::TotalSizeLimitExceeded { .. } => {
+            Error::UnsafeArchive("too large when unpacked".into())
+        }
+        e => Error::BrokenArchive(e.to_string()),
+    }
 }
 
 fn broken(e: ZipError) -> Error {
@@ -173,7 +371,7 @@ fn broken(e: ZipError) -> Error {
 }
 
 /// Reads the number of files at the end of the archive before anything keeps
-/// a list of them. Archives over 4 GB have another end; we need none of those.
+/// a list of them. Archives over 4 GB have another end, with larger numbers.
 fn check_end(file: &mut File, limits: Limits) -> Result<()> {
     let size = file.metadata()?.len();
     let tail = size.min(22 + 65_535 + 20);
@@ -184,8 +382,19 @@ fn check_end(file: &mut File, limits: Limits) -> Result<()> {
     let at = end.windows(4).rposition(|w| w == b"PK\x05\x06").ok_or(Error::BrokenArchive("no end".into()))?;
     let field = end.get(at + 10..at + 12).ok_or(Error::BrokenArchive("cut off".into()))?;
     let count = u16::from_le_bytes([field[0], field[1]]);
-    let large = at >= 20 && &end[at - 20..at - 16] == b"PK\x06\x07";
-    if large || count as usize > limits.files {
+    let mut count = u64::from(count);
+    if at >= 20 && &end[at - 20..at - 16] == b"PK\x06\x07" {
+        let number = |b: &[u8]| b.try_into().map_or(u64::MAX, u64::from_le_bytes);
+        file.seek(SeekFrom::Start(number(&end[at - 12..at - 4])))?;
+        let mut large = Vec::new();
+        file.take(56).read_to_end(&mut large)?;
+        file.seek(SeekFrom::Start(0))?;
+        if large.len() < 56 || !large.starts_with(b"PK\x06\x06") {
+            return Err(Error::BrokenArchive("no end".into()));
+        }
+        count = number(&large[24..32]).max(number(&large[32..40]));
+    }
+    if count > limits.files as u64 {
         return Err(Error::UnsafeArchive("too many files".into()));
     }
     Ok(())
@@ -202,7 +411,7 @@ fn name_of(raw: &[u8]) -> String {
 }
 
 /// Where a file goes; `None`: it stays packed.
-fn target(was: &str, keep: &[Keep]) -> Result<Option<String>> {
+fn target(was: &str, pick: Pick) -> Result<Option<String>> {
     let bad = || Error::UnsafeArchive(format!("name: {}", was.chars().take(80).collect::<String>()));
     // old Windows programs write their own separator
     let path = was.replace('\\', "/");
@@ -212,26 +421,33 @@ fn target(was: &str, keep: &[Keep]) -> Result<Option<String>> {
     if path.split('/').count() > MAX_DEPTH {
         return Err(Error::UnsafeArchive("too many folders in folders".into()));
     }
-    if keep.is_empty() {
-        if path.ends_with('/') || !has_ending(&path, &ENDINGS) {
-            return Ok(None);
+    let portable = |name: &str| if name.split('/').all(names::is_portable) { Ok(Some(name.to_string())) } else { Err(bad()) };
+    match pick {
+        Pick::Maps if path.ends_with('/') || !has_ending(&path, &ENDINGS) => Ok(None),
+        Pick::Maps => Ok(Some(safe_path(&path))),
+        Pick::Pack(wanted) => Ok(wanted(&path).filter(|p| !p.ends_with('/')).map(|p| safe_path(&p))),
+        Pick::Named(name) => name(&path).map_or(Ok(None), |n| portable(&n)),
+        Pick::Parts(keep) => {
+            for k in keep {
+                let name = match path.strip_prefix(&k.from) {
+                    Some("") if !k.from.ends_with('/') => k.to.clone(),
+                    Some(rest) if k.from.ends_with('/') => format!("{}{rest}", k.to),
+                    _ => continue,
+                };
+                return portable(name.trim_end_matches('/'));
+            }
+            Ok(None)
         }
-        let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-        let file = names::safe_file(parts.pop().unwrap_or(""));
-        let mut out: Vec<String> = parts.iter().map(|p| names::safe(p)).filter(|p| !p.is_empty()).collect();
-        out.push(file);
-        return Ok(Some(out.join("/")));
     }
-    for k in keep {
-        let name = match path.strip_prefix(&k.from) {
-            Some("") if !k.from.ends_with('/') => k.to.clone(),
-            Some(rest) if k.from.ends_with('/') => format!("{}{rest}", k.to),
-            _ => continue,
-        };
-        let name = name.trim_end_matches('/');
-        return if name.split('/').all(names::is_portable) { Ok(Some(name.to_string())) } else { Err(bad()) };
-    }
-    Ok(None)
+}
+
+/// The same path with names that every system can keep.
+pub(crate) fn safe_path(path: &str) -> String {
+    let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let file = names::safe_file(parts.pop().unwrap_or(""));
+    let mut out: Vec<String> = parts.iter().map(|p| names::safe(p)).filter(|p| !p.is_empty()).collect();
+    out.push(file);
+    out.join("/")
 }
 
 /// One number for many files, whatever archive they came in: the hash of a

@@ -2,18 +2,19 @@
 
 //! What the client does when somebody presses something on the pages.
 
-use super::{Act, Home, Mission, Opened, Read, gather, last_setup, say};
+use super::{Act, Home, MENU, Mission, Opened, Read, folders::Wanted, gather, last_setup, say};
 use crate::menu::MenuAction;
 use crate::online::{self, HostMap, Target, friends};
 use crate::options::{self, Scope};
 use crate::platform::ToAccount;
 use crate::rooms::Room;
 use crate::session::Session;
-use crate::{outside, platform, replay, savegame, settings, spmenu, updater};
+use crate::{launch, outside, platform, remembered, replay, savegame, settings, updater};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use wusel_catalog::campaigns::Difficulty;
+use wusel_match::cheats::is_marked;
 use wusel_match::setup::{Device, Machine, MapData, Setup, Wish};
 use wusel_match::starts::Spots;
 use wusel_match::{GameId, files};
@@ -38,6 +39,7 @@ impl Home {
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
+            Out::OpenKey { key, teams } => self.read_map_with(key.path(), key.title(), None, false, key.teams(teams)),
             Out::Start(setup) => self.start(*setup),
             Out::Setup(setup) => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
@@ -117,6 +119,7 @@ impl Home {
                 let r = self.rooms.host_show(Path::new(&id), gather::vis(door), self.joining());
                 self.connecting(r);
             }
+            Out::ToReplay => self.acts.push(Act::ToReplay),
             Out::KeepReplay { id, keep } => {
                 let r = replay::keep(Path::new(&id), keep);
                 self.files_changed(r);
@@ -126,6 +129,7 @@ impl Home {
             Out::Describe(path) => self.describe(path),
             Out::Economy(tribe) => self.cook(tribe),
             Out::Generate(r) => self.generate(&r),
+            Out::MakeKey(key) => self.make_key(key),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
             Out::OtherGame(r, game) => self.other_game(&r, game),
             Out::CopyRecipe(r) => self.copy_recipe(&r),
@@ -141,9 +145,13 @@ impl Home {
             Out::ResetKey(id) => self.reset_key(&id),
             Out::ResetKeys(group) => self.reset_keys(group.as_deref()),
             Out::TakeKeys => self.take_keys(),
+            Out::CountParts => self.count_parts(),
+            Out::FirstDay(parts) => self.start_anew(crate::fresh::Order::Reset(parts)),
+            Out::BringBack(id) => self.start_anew(crate::fresh::Order::Back(id)),
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),
+            Out::ShowFolder(path) if path.is_dir() => _ = outside::folder(&path),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
             // ---- computer players ----
@@ -181,6 +189,17 @@ impl Home {
                 }
             }
             Out::SaveText { name, text } => self.save_text(&name, &text),
+            Out::Remember(m) => remembered::set(MENU, m.to_json()),
+            Out::SavePlan(p) => {
+                if let Err(e) = remembered::save_plan(&p) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::DeletePlan(id) => {
+                if let Err(e) = remembered::delete_plan(&id) {
+                    self.error(&e.to_string());
+                }
+            }
             Out::UsePreset(id) => {
                 if let Some(p) = options::store().load(&id) {
                     options::set_active(p);
@@ -189,7 +208,24 @@ impl Home {
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
             Out::Folder { tag, folder } => self.folder(&tag, &folder),
-            Out::ChooseFolder(tag) => self.ask_folder(tag),
+            Out::ChooseFolder(tag) => self.acts.push(Act::Choose(Wanted::Game(tag))),
+            Out::UseCopy { tag, folder } => self.use_copy(&tag, &folder),
+            Out::ForgetCopy(folder) => self.forget_copy(&folder),
+            Out::ChooseFile(source) => self.acts.push(Act::Choose(Wanted::Files(source))),
+            Out::ChooseShelf(source) => self.acts.push(Act::Choose(Wanted::Shelf(source))),
+            Out::HandOver { files, source, copy } => self.hand_over(files, source, copy),
+            Out::StopHanding => self.stop_handing(),
+            Out::LookInDownloads => self.look_in_downloads(),
+            Out::Switch { source, on } => self.switch(&source, on),
+            Out::IsCampaign { id, yes } => self.is_campaign(&id, yes),
+            Out::Forget(id) => match id.strip_prefix(super::own::ID) {
+                Some(copy) => self.drop_copies(vec![copy.into()], false),
+                None => self.forget(&id),
+            },
+            // (the look follows, see `Home::change_look`)
+            Out::Original(g) => settings::update(|s| s.original = Some(wusel_menu::world::tag(g).into())),
+            Out::Intro(g) => self.acts.push(Act::Intro(g)),
+            Out::Manual(g) => _ = files::folder(g).is_some_and(|f| outside::manual(&f)),
             Out::AskAccess => super::folders::ask_access(),
             Out::Rescan => {
                 super::folders::look_again();
@@ -217,6 +253,13 @@ impl Home {
                     self.acts.push(Act::Quit);
                 }
             }
+            Out::KeepBeside => self.keep_beside(),
+            Out::Install => match crate::setup::again() {
+                Ok(()) => self.acts.push(Act::Quit),
+                Err(e) => self.error(&e.to_string()),
+            },
+            Out::Installing(step) => self.setup_step(step),
+            Out::Own(step) => self.own_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
@@ -237,6 +280,8 @@ impl Home {
             Out::Again => self.again(),
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
+            Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -281,7 +326,7 @@ impl Home {
             let picture = mission.as_ref().map(|m| Picture::Mission(m.campaign.clone(), m.id.clone()));
             self.loading(title.clone(), picture, true);
         }
-        let host = platform::get().player_name();
+        let host = platform::own_name();
         let open = move || -> Result<Opened> {
             let mut map = HostMap::open(&path)?;
             map.title = title;
@@ -315,7 +360,7 @@ impl Home {
     pub(super) fn map_read(&mut self, read: Result<Opened, String>) {
         if self.rooms.room.as_ref().is_some_and(|r| !r.is_host()) {
             // asked for before we went to somebody else, who chooses the map
-            return;
+            return self.menu.forget_map();
         }
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
@@ -325,6 +370,8 @@ impl Home {
                 if mission.is_none() {
                     settings::update(|s| s.last_map = Some(map.path.clone()));
                 }
+                // (the page wants to know where a map is that was made for it)
+                self.menu.world.last_map = Some(map.path.clone());
                 (self.map, self.mission, self.surveying) = (Some(map), mission, None);
                 if !start {
                     return self.menu.map_opened(&mut self.ui, Ok(setup));
@@ -334,7 +381,7 @@ impl Home {
                     setup.apply(0, Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device });
                 }
                 if setup.people.is_empty() {
-                    let name = platform::get().player_name();
+                    let name = platform::own_name();
                     setup.apply(0, Wish::Join { local: 0, name, device: Device::Mouse });
                 }
                 (self.menu.world.setup, self.menu.world.machine) = (None, 0);
@@ -435,11 +482,22 @@ impl Home {
         Ok((Session::local(game, me), map.texture_set().into()))
     }
 
+    /// What the campaign goes on with after the mission played last: the one that follows it, else
+    /// one that is open and not won yet.
+    pub(super) fn mission_after(&self) -> Option<Mission> {
+        let m = self.mission.as_ref()?;
+        let (c, progress) = (self.menu.world.campaigns.iter().find(|c| c.id == m.campaign)?, &self.menu.world.progress);
+        let at = c.missions.iter().position(|x| x.id == m.id);
+        let follows = c.missions.iter().position(|x| x.after.iter().any(|n| Some(*n) == at));
+        let open = || progress.next_mission(c).filter(|&n| progress.win(&c.id, &c.missions[n].id).is_none());
+        let next = c.missions.get(follows.or_else(open)?).filter(|x| x.id != m.id)?;
+        Some(Mission { id: next.id.clone(), ..m.clone() })
+    }
+
     fn next_mission(&mut self) {
-        let Some(m) = self.mission.clone() else { return };
-        let Some(c) = self.menu.world.campaigns.iter().find(|c| c.id == m.campaign) else { return };
-        let Some(next) = self.menu.world.progress.next_mission(c).and_then(|n| c.missions.get(n)) else { return };
-        self.mission(Mission { id: next.id.clone(), ..m }, true);
+        if let Some(m) = self.mission_after() {
+            self.mission(m, true);
+        }
     }
 
     /// The same match once more.
@@ -497,8 +555,8 @@ impl Home {
     /// The people at this screen as others get to know them.
     pub(super) fn joining(&self) -> Vec<Wish> {
         let one = |p: &wusel_menu::world::Local| Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device };
-        // (the first one has the name of the account, and that is there already)
-        self.menu.world.people.iter().filter(|p| p.seat > 0).map(one).collect()
+        // (the first one has the name of the account, and that is there already, but for the mark)
+        self.menu.world.people.iter().filter(|p| p.seat > 0 || is_marked(&p.name)).map(one).collect()
     }
 
     /// The people at this screen as those who watch something.
@@ -566,13 +624,15 @@ impl Home {
         (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers(language));
         (w.can, w.no_access) = (gather::can(), super::folders::no_access());
         (w.maps, w.maps_done) = (Vec::new(), false);
+        self.look.ask_again();
         if self.awake {
-            // (the music and the clicks are those of Settlers IV)
+            // (the music and the clicks are those of a game)
             self.wake();
         }
         self.maps = wusel_catalog::MapList::start(super::maps_to_read());
         self.games_for_maps();
         self.library_campaigns();
+        self.shelf_changed();
         self.menu.refresh(&mut self.ui);
     }
 
@@ -591,8 +651,8 @@ impl Home {
             "language" => self.speak(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" => {
-                if let Some(a) = &mut self.audio {
-                    a.set_settings(settings::get().audio(a.settings));
+                if let Some(n) = &mut self.noise {
+                    n.set_levels();
                 }
             }
             _ => {}
@@ -659,7 +719,7 @@ impl Home {
 
 /// The match as the platform keeps it, to start it again on another machine.
 /// (Only Settlers IV has that yet.)
-fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
+fn launch(setup: &Setup, map: &HostMap) -> Option<launch::Launch> {
     let MapData::S4(_) = &*map.data else { return None };
     // (it could not be told about the copies; the savegame has all of them)
     if setup.games() != [GameId::S4] || !setup.repeat.is_once() {
@@ -667,7 +727,7 @@ fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
     }
     let free = !setup.campaign;
     let views = setup.players_of(0);
-    Some(spmenu::Launch {
+    Some(launch::Launch {
         map: map.path.clone(),
         difficulty: setup.difficulty,
         slots: free.then(|| setup.s4_slots()),

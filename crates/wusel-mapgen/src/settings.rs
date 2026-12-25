@@ -163,6 +163,15 @@ pub fn matters(id: &str, is_world: bool) -> bool {
     if is_world { OF_WORLD.contains(&id) } else { id != "world_size" }
 }
 
+/// Points along a side of the largest maps.
+pub const LARGEST: i32 = 2048;
+
+/// Up to here a map does not grow by itself, and nobody has to think about memory: as large as those
+/// of the original games, or a little larger.
+pub fn usual_largest(game: Game) -> i32 {
+    if game.has_rings() { 1024 } else { 512 }
+}
+
 pub const SYMMETRIES: [(&str, &str); 15] = [
     ("none", "None"),
     ("auto", "Fits the players"),
@@ -221,15 +230,15 @@ pub fn about(game: Game) -> Vec<Setting> {
     use Group::*;
     let sizes = match game {
         Game::S1 => (32, 512, 8),
-        Game::S2 => (32, 512, 8),
+        Game::S2 => (32, LARGEST, 8),
         // (what its own editor offers)
         Game::Widelands => (64, 512, 16),
-        _ => (128, 1024, 16),
+        _ => (128, LARGEST, 16),
     };
     add("size", Map, Kind::Amount { min: sizes.0, max: sizes.1, step: sizes.2, usual: if small { (96, 192) } else { (384, 768) } },
         if small { 128 } else { 512 }.into(), "Points from left to right (and from top to bottom)");
     if small {
-        add("height", Map, Kind::Amount { min: 0, max: 512, step: sizes.2, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
+        add("height", Map, Kind::Amount { min: 0, max: sizes.1, step: sizes.2, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
     }
     let mut all: Vec<(&'static str, &'static str)> = SYMMETRIES.to_vec();
     all.push(SIXTH);

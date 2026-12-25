@@ -6,8 +6,7 @@
 //!
 //! Slots: `tools` (signs, one below the other), beside them a panel with `drawer` (more tools),
 //! `kind` (small pictures to choose from), `set` (settings) and `act` (buttons), whichever there
-//! are; `play`, `time`, `seats` and `news` (somebody watches, at the upper edge: a slider, a list
-//! to choose from, buttons and what others have just done, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
+//! are; those of whoever watches, at the upper edge (`watch.rs`); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
 //! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
 //! middle of the screen, each with its place).
 //!
@@ -41,12 +40,12 @@ fn is_solid(theme: &Theme, p: Plate) -> bool {
     l.fill[3] > 60 || (!l.picture.is_empty() && p != Plate::Button)
 }
 
-fn bar_plate(theme: &Theme) -> Plate {
+pub(crate) fn bar_plate(theme: &Theme) -> Plate {
     if is_solid(theme, Plate::Strip) || is_solid(theme, Plate::Tab) { Plate::Strip } else { Plate::Bubble }
 }
 
 /// Below lines that have no plates of their own, whatever buttons look like.
-fn under_lines(theme: &Theme) -> Plate {
+pub(crate) fn under_lines(theme: &Theme) -> Plate {
     if is_solid(theme, Plate::Strip) { Plate::Strip } else { Plate::Bubble }
 }
 
@@ -103,7 +102,6 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         });
         layers.push(column(pictures.collect()).anchor(1.0, 1.0));
     }
-    let mut top = Vec::new();
     if let Some(Body::Story { title, text, .. }) = page.part("clock") {
         let mut kids = vec![label(&page.title), number(title)];
         if !text.is_empty() {
@@ -116,28 +114,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         let n = if small { row(kids).gap(14.0) } else { column(kids).gap(0.0) };
         layers.push(words(n.align(Align::Center, Align::Center), theme).anchor(0.5, 0.0));
     }
-    if let Some(Body::Options(o)) = page.part("time") {
-        top.extend(o.iter().map(|e| line(e).wide()));
-    }
-    if let Some(Body::Items(l)) = page.part("seats") {
-        top.push(label(&page.title).own(Align::Center));
-        let all = l.items.iter().enumerate().map(|(n, i)| named(i, l.chosen == Some(n))).collect();
-        let all = Node { id: l.id, ..column(all) }.gap(4.0);
-        // (the list moves, what is above and below it stays)
-        top.push(scroll(page.id.at(3), all).height(Len::Fit));
-    }
-    if let Some(Body::Items(l)) = page.part("play") {
-        let all = l.items.iter().map(|i| sign_button(i, false, room)).collect();
-        top.push(Node { id: l.id, ..row(all) }.gap(6.0));
-    }
-    if let Some(Body::Story { text, .. }) = page.part("news") {
-        top.push(note(text).own(Align::Center));
-    }
-    if !top.is_empty() {
-        let only_buttons = page.part("time").is_none() && page.part("seats").is_none();
-        let plate = if only_buttons { bar_plate(theme) } else { under_lines(theme) };
-        layers.push(column(top).gap(2.0).align(Align::Stretch, Align::Start).plate(plate).most(860.0, high).anchor(0.5, 0.0));
-    }
+    layers.extend(crate::watch::bar(page, room, theme, high));
     let free = room.w - 2.0 * rim - taken.0 - taken.1;
     let mut low = Vec::new();
     if let Some(Body::Story { title, text, .. }) = page.part("say") {
@@ -270,12 +247,12 @@ fn talk(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 }
 
 /// Least size of a button of the bars.
-fn button_side(room: &Room) -> (f32, f32) {
+pub(crate) fn button_side(room: &Room) -> (f32, f32) {
     if room.finger > 90.0 { (room.finger + 6.0, room.finger + 6.0) } else { (room.finger.max(58.0), 0.0) }
 }
 
 /// Buttons with a sign only; what they are called is their help.
-fn sign_button(i: &Item, chosen: bool, room: &Room) -> Node {
+pub(crate) fn sign_button(i: &Item, chosen: bool, room: &Room) -> Node {
     let size = if room.finger > 90.0 { 52.0 } else { 38.0 };
     let (w, h) = button_side(room);
     let mut kids = Vec::new();
@@ -284,7 +261,10 @@ fn sign_button(i: &Item, chosen: bool, room: &Room) -> Node {
         (None, Some(s)) => kids.push(sign(s, size)),
         (None, None) => kids.push(label(&i.name)),
     }
-    let mut n = press(i.id, row(kids).align(Align::Center, Align::Center)).plate(Plate::Tab).least(w, h).chosen(chosen).pad(-4.0, 0.0);
+    if !i.badge.is_empty() {
+        kids.push(label(&i.badge));
+    }
+    let mut n = press(i.id, row(kids).gap(6.0).align(Align::Center, Align::Center)).plate(Plate::Tab).least(w, h).chosen(chosen).pad(-4.0, 0.0);
     (n.key, n.off, n.hold) = (i.key, i.locked, i.hold);
     let shown = i.pic.is_none() && i.sign.is_none();
     n.help(if i.help.is_empty() && !shown { &i.name } else { &i.help })
@@ -353,7 +333,7 @@ fn tiles(l: &Items, room: &Room) -> Node {
 }
 
 /// A sign with its name.
-fn named(i: &Item, chosen: bool) -> Node {
+pub(crate) fn named(i: &Item, chosen: bool) -> Node {
     named_in(i, chosen, 1)
 }
 
@@ -369,7 +349,7 @@ fn named_in(i: &Item, chosen: bool, lines: u16) -> Node {
 }
 
 /// A setting in little width: the name above what it is set with.
-fn line(e: &Entry) -> Node {
+pub(crate) fn line(e: &Entry) -> Node {
     line_with(e, note(&e.name))
 }
 
@@ -388,7 +368,7 @@ fn line_with(e: &Entry, name: Node) -> Node {
     holds(column(vec![name, control]).gap(0.0), e)
 }
 
-fn holds(n: Node, e: &Entry) -> Node {
+pub(crate) fn holds(n: Node, e: &Entry) -> Node {
     Node { holds: true, ..n }.plate(Plate::Row).off(e.off).help(&e.help)
 }
 

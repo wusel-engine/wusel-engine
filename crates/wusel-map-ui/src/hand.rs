@@ -3,7 +3,7 @@
 //! The tool in somebody's hand: what is chosen in the bar and its settings.
 
 use crate::look::{self, Stock};
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
 use wusel_map::{
     brush::{Brush, Edge, MAX_RADIUS, Shape},
     doc::{Document, Game, Resource, ThingKind},
@@ -481,6 +481,64 @@ impl Hand {
         true
     }
 
+    /// What does not depend on the map, by name: `ground.size`, `step`. Numbers of choices are for ever.
+    pub fn kept(&self) -> BTreeMap<String, i32> {
+        let mut out = BTreeMap::new();
+        let mut add = |key: &str, n: usize| _ = out.insert(key.to_owned(), n as i32);
+        for (kit, b) in Kit::ALL.iter().zip(&self.brushes).filter(|k| k.0.has_brush()) {
+            let of = |key: &str| format!("{}.{key}", kit.key());
+            add(&of("size"), b.radius.into());
+            add(&of("shape"), SHAPES.iter().position(|s| s.0 == b.shape).unwrap_or(0));
+            add(&of("edge"), EDGES.iter().position(|e| e.0 == b.edge).unwrap_or(0));
+            add(&of("density"), b.density.into());
+        }
+        add("tool", self.kit as usize);
+        add("heights", HEIGHTS.iter().position(|h| *h == self.heights).unwrap_or(0));
+        add("grow", GROWS.iter().position(|g| g.0 == self.grow).unwrap_or(0));
+        let w = &self.what;
+        let switches = [
+            ("flood", self.flood),
+            ("from-start", self.from_start),
+            ("fitting", self.fitting),
+            ("replace", self.replace),
+            ("add", self.add),
+            ("follow", self.follow),
+            ("what-ground", w.ground),
+            ("what-heights", w.heights),
+            ("what-objects", w.objects),
+            ("what-resources", w.resources),
+            ("what-things", w.things),
+        ];
+        switches.iter().for_each(|(key, on)| add(key, (*on).into()));
+        for (key, n) in [("level", self.level), ("step", self.step), ("amount", self.amount)] {
+            add(key, n.max(0) as usize);
+        }
+        add("spacing", self.spacing.into());
+        add("count", self.count.into());
+        out
+    }
+
+    /// As it was another time, perhaps for another map.
+    pub fn take_up(&mut self, doc: &Document, kept: &BTreeMap<String, i32>) {
+        for (key, n) in kept {
+            // (what is not known here changes nothing)
+            let Some((kit, key)) = key.split_once('.') else {
+                self.set(doc, key, *n as f32);
+                continue;
+            };
+            if let Some(kit) = Kit::ALL.into_iter().find(|k| k.key() == kit) {
+                self.kit = kit;
+                self.set(doc, key, *n as f32);
+            }
+        }
+        let at = |key: &str| kept.get(key).and_then(|n| usize::try_from(*n).ok());
+        // (whoever chooses with an empty hand begins with one)
+        let tool = at("tool").and_then(|n| Kit::ALL.get(n)).copied();
+        self.kit = if self.rest == Kit::Select { Kit::Select } else { tool.unwrap_or(self.rest) };
+        self.heights = at("heights").and_then(|n| HEIGHTS.get(n)).copied().unwrap_or(self.heights);
+        self.fit(doc);
+    }
+
     /// Larger or smaller brush: small ones by one point, large ones faster.
     pub fn resize(&mut self, steps: i32) {
         let r = i32::from(self.brush().radius);
@@ -543,5 +601,43 @@ pub fn resource_key(r: Resource) -> &'static str {
         Resource::Sulfur => "sulfur",
         Resource::Gems => "gems",
         Resource::Water => "water",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tools_are_as_they_were() {
+        let s4 = Document::new(Game::S4, 0, 128, 128).unwrap();
+        let mut h = Hand::new(&s4);
+        let fresh = h.kept();
+        h.kit = Kit::Nature;
+        h.set(&s4, "size", 9.0);
+        h.set(&s4, "density", 65.0);
+        h.set(&s4, "spacing", 5.0);
+        h.kit = Kit::Things;
+        h.set(&s4, "count", 12.0);
+        (h.heights, h.what.things) = (Heights::Rough, false);
+        let kept = h.kept();
+        assert_ne!(kept, fresh);
+        let mut empty = Hand::new(&s4);
+        empty.take_up(&s4, &kept);
+        assert_eq!((empty.kit, empty.count, empty.brushes[Kit::Nature as usize].radius), (Kit::Select, 12, 9));
+        // whoever paints with the left button always has a tool
+        let mut other = Hand { rest: Kit::Ground, ..Hand::new(&s4) };
+        other.take_up(&s4, &kept);
+        assert_eq!(other.kept(), kept);
+        assert_eq!((other.kit, other.brushes[Kit::Nature as usize].radius, other.brushes[Kit::Ground as usize].radius), (Kit::Things, 9, 3));
+
+        // there are no things on maps of this game, and nobody has to understand everything
+        let s2 = Document::new(Game::S2, 0, 64, 64).unwrap();
+        let mut other = Hand { rest: Kit::Ground, ..Hand::new(&s2) };
+        let strange = [("tool", 99), ("sky.size", 7), ("colour", 3), ("ground.size", -4), ("ground.edge", 77), ("heights", -1)];
+        other.take_up(&s2, &kept.into_iter().chain(strange.map(|(k, n)| (k.to_string(), n))).collect());
+        assert_eq!((other.kit, other.heights, other.brushes[0].radius), (Kit::Ground, Heights::Raise, 0));
+        other.take_up(&s2, &BTreeMap::new());
+        assert_eq!(other.kit, Kit::Ground);
     }
 }

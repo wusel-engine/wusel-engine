@@ -28,6 +28,8 @@ pub struct Request {
     pub games: Option<Vec<(GameId, PathBuf)>>,
     /// The player's own folders, with the folders in them; maps of all games.
     pub own_folders: Vec<PathBuf>,
+    /// Folders in these that are left out: of sources that are switched off.
+    pub without: Vec<PathBuf>,
     /// Folder for the file of results; `None` = always read everything.
     pub cache: Option<PathBuf>,
     /// Kinds of map files.
@@ -36,7 +38,7 @@ pub struct Request {
 
 impl Request {
     pub fn new(language: Language) -> Self {
-        Request { language, games: None, own_folders: Vec::new(), cache: None, formats: FORMATS.to_vec() }
+        Request { language, games: None, own_folders: Vec::new(), without: Vec::new(), cache: None, formats: FORMATS.to_vec() }
     }
 }
 
@@ -223,7 +225,7 @@ fn write_cache(folder: Option<&Path>, files: HashMap<PathBuf, Known>) {
 /// More maps than this are not read.
 const MAX_FILES: usize = 20_000;
 /// Folders in folders; also ends a circle of links.
-const MAX_DEPTH: usize = 6;
+const MAX_DEPTH: usize = 12;
 /// So many maps are handed over at once.
 const BATCH: usize = 32;
 
@@ -261,7 +263,7 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
 
     let endings: Vec<&str> = request.formats.iter().flat_map(|f| f.endings).copied().collect();
     let mut files = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<PathBuf> = request.without.iter().filter_map(|f| f.canonicalize().ok()).collect();
     for (folder, own) in &places {
         collect(folder, *own, &endings, 0, &mut seen, &mut files);
     }

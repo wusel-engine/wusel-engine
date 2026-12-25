@@ -136,6 +136,38 @@ fn graphics_files_3() {
     graphics(2);
 }
 
+/// Graphics made by players stand in for the game's own, file by file.
+#[test]
+fn graphics_of_a_pack() {
+    let Some(folder) = data().and_then(|d| entry(&d, "GFX")) else {
+        return;
+    };
+    let own = Graphics::open(&folder).unwrap();
+    // two files with different contents
+    let readable = |n: &u8| own.file(*n).is_ok_and(|f| f.settler_count() > 0);
+    let all: Vec<u8> = own.numbers().into_iter().filter(readable).collect();
+    let count = |g: &Graphics, n: u8| {
+        let f = g.file(n).unwrap();
+        (f.settler_count(), f.gui_count(), f.landscape_count())
+    };
+    let a = all[0];
+    let b = *all.iter().find(|n| count(&own, **n) != count(&own, a)).unwrap();
+    let c = *all.iter().find(|n| ![a, b].contains(n)).unwrap();
+    let pack = std::env::temp_dir().join(format!("wusel-pack-s3-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&pack);
+    std::fs::create_dir_all(&pack).unwrap();
+    // b's pictures under the name of a, one that is damaged, one the game has nothing for
+    std::fs::copy(own.path(b).unwrap(), pack.join(name(own.path(a).unwrap()))).unwrap();
+    std::fs::write(pack.join(name(own.path(c).unwrap())), b"nothing").unwrap();
+    std::fs::copy(own.path(b).unwrap(), pack.join("Siedler3_99.f8007e01f.dat")).unwrap();
+    let with = Graphics::open(&folder).unwrap().with_pack(&pack);
+    assert_eq!(count(&with, a), count(&own, b));
+    assert_eq!(count(&with, b), count(&own, b));
+    assert_eq!(count(&with, c), count(&own, c));
+    assert_eq!(with.numbers(), own.numbers());
+    std::fs::remove_dir_all(&pack).unwrap();
+}
+
 #[test]
 fn sound_files() {
     let Some(folder) = data().and_then(|d| entry(&d, "SND")) else {

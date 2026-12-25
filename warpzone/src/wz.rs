@@ -38,8 +38,9 @@ pub struct WzTransport {
     /// The server confirmed that our room is gone (the host left for good).
     pub room_gone: bool,
     migration: Option<Migration>,
-    /// Peers we have seen join (a closed room drops them without PeerLeft).
-    peers: std::collections::BTreeSet<PeerId>,
+    /// Peers we have seen join (a closed room drops them without PeerLeft), and when their
+    /// accounts were made.
+    peers: std::collections::BTreeMap<PeerId, i64>,
     /// Our room is private (unlisted), so chat is allowed; see
     /// `Transport::chat_allowed`.
     private: bool,
@@ -52,9 +53,11 @@ pub struct WzTransport {
     /// The room we host: id, join code, invite link (`RoomHosted`).
     pub hosted: Option<(String, Option<String>, String)>,
     /// What the list of rooms says about ours: the map and whose it is.
-    announced: Option<(String, wusel_match::GameId, bool)>,
+    announced: Option<(String, wusel_match::GameId, bool, bool)>,
     /// People watch a replay in the room we host.
     pub replay: bool,
+    /// The rules of the match there allow cheats.
+    cheats: bool,
     /// Host: spectators who came or went (`SpectatorJoined`/`SpectatorLeft`)
     /// since the game's stream last looked.
     pub spectator_events: Vec<Event>,
@@ -109,6 +112,7 @@ impl WzTransport {
             hosted: None,
             announced: None,
             replay: false,
+            cheats: false,
             spectator_events: Vec::new(),
             spectator_delay_s: 0,
         })
@@ -267,14 +271,14 @@ impl Transport for WzTransport {
         let mut out = Vec::new();
         while let Some(e) = self.client.next_event() {
             match e {
-                Event::PeerJoined { peer, account, .. } => {
+                Event::PeerJoined { peer, account, since, .. } => {
                     if let Some(r) = &mut self.ranked
                         && !r.others.contains(&account)
                         && account != r.me
                     {
                         r.others.push(account);
                     }
-                    self.peers.insert(peer);
+                    self.peers.insert(peer, since);
                     out.push(NetEvent::PeerJoined(peer))
                 }
                 Event::PeerLeft { peer, .. } => {
@@ -337,7 +341,7 @@ impl Transport for WzTransport {
                             self.room_gone = true;
                             out.extend(
                                 std::mem::take(&mut self.peers)
-                                    .into_iter()
+                                    .into_keys()
                                     .map(NetEvent::PeerLeft),
                             );
                         }
@@ -365,6 +369,13 @@ impl Transport for WzTransport {
         self.client.peer_name(peer)
     }
 
+    fn since(&self, peer: Option<PeerId>) -> i64 {
+        match peer {
+            Some(peer) => self.peers.get(&peer).copied().unwrap_or(0),
+            None => self.client.account().map_or(0, |a| a.created),
+        }
+    }
+
     fn chat_allowed(&self) -> bool {
         self.private
     }
@@ -377,7 +388,7 @@ impl Link for WzTransport {
             match e {
                 Event::RoomHosted { code, .. } => out.push(LinkEvent::Code(code)),
                 // a continued game's room: only its players get in
-                Event::Knock { knock, account, username } => out.push(LinkEvent::Knock {
+                Event::Knock { knock, account, username, .. } => out.push(LinkEvent::Knock {
                     knock,
                     identity: account.to_string(),
                     name: username,
@@ -393,14 +404,20 @@ impl Link for WzTransport {
     fn shows_replay(&mut self, on: bool) {
         self.replay = on;
     }
+    fn allows_cheats(&mut self, on: bool) {
+        self.cheats = on;
+    }
     fn announce(&mut self, map: &str, game: wusel_match::GameId, _places: usize) {
-        if self.hosted.is_some() && self.announced.as_ref().is_none_or(|a| (a.0.as_str(), a.1, a.2) != (map, game, self.replay)) {
+        if self.hosted.is_some() && self.announced.as_ref().is_none_or(|a| (a.0.as_str(), a.1, a.2, a.3) != (map, game, self.replay, self.cheats)) {
             let mut about = crate::net::about(map, game);
             if self.replay {
                 about.insert(crate::net::REPLAY.into(), "1".into());
             }
+            if self.cheats {
+                about.insert(crate::net::CHEATS.into(), "1".into());
+            }
             self.client.set_metadata(about);
-            self.announced = Some((map.into(), game, self.replay));
+            self.announced = Some((map.into(), game, self.replay, self.cheats));
         }
     }
     fn plays(&mut self, games: &[wusel_match::GameId]) {

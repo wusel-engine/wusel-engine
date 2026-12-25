@@ -322,6 +322,23 @@ fn results_come_while_reading() {
     drop(MapList::start(Request { games: Some(vec![]), own_folders: vec![dir], ..Request::new(Language::German) }));
 }
 
+/// A source that is switched off lies in the folder of the others.
+#[test]
+fn folders_that_are_left_out() {
+    let dir = folder("left_out");
+    for f in ["su/a.map", "su/deep/er/and/deeper/still/deeper/b.map", "own/c.map"] {
+        write(&dir, f, &s3_map(10, false, 32, |_, _| 16));
+    }
+    let read = |without: Vec<PathBuf>| {
+        let mut list = MapList::start(Request { games: Some(vec![]), own_folders: vec![dir.clone()], without, ..Request::new(Language::German) });
+        list.wait();
+        list.maps.len()
+    };
+    assert_eq!(read(vec![]), 3);
+    assert_eq!(read(vec![dir.join("su"), dir.join("nowhere")]), 1);
+    assert_eq!(read(vec![dir.join("su/deep")]), 2);
+}
+
 /// A map of a kind this crate does not know: a folder with one file in it.
 #[test]
 fn another_format_needs_no_new_types() {

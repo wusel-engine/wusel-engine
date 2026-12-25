@@ -148,7 +148,7 @@ fn bombs() {
     // the archive says that it is small
     let real = zip(&[("a.map", &zeros[..8 << 20])]);
     let lie = patch(real, &(8u32 << 20).to_le_bytes(), &100u32.to_le_bytes());
-    let limits = Limits { files: 5, bytes: 4 << 20, file: 4 << 20 };
+    let limits = Limits { files: 5, bytes: 4 << 20, file: 4 << 20, packed: 64 << 20 };
     let result = open_with(&lie, &[], limits);
     assert!(matches!(result, Err(Error::UnsafeArchive(_) | Error::BrokenArchive(_))), "{result:?}");
     // too many files
@@ -207,6 +207,34 @@ fn only_the_wanted_parts() {
     }
     let twice = zip(&[("g/a", b"1"), ("g/A", b"2")]);
     assert!(is_unsafe(open_with(&twice, &[keep("g/", "data/")], Limits::DATA)));
+}
+
+#[test]
+fn seven_zip_is_no_less_careful() {
+    let good = seven_zip(&[("Mein Paket/Große Karte.MAP", b"one"), ("setup.exe", b"MZ"), ("Mein Paket/x.lua", &[5u8; 3000]), ("leer.txt", b"")]);
+    assert_eq!(names(&good), ["mein-paket/grosse-karte.map", "mein-paket/x.lua", "leer.txt"]);
+    for bad in ["../x.map", "a/../../x.map", "/x.map", "C:\\x.map", "..\\x.map", "a/b/c/d/e/f/g/h/i/j/k/l/m/x.map"] {
+        assert!(is_unsafe(open(&seven_zip(&[("good.map", b"1"), (bad, b"evil")]))), "{bad}");
+    }
+    // zeros without end, one file after the other
+    let zeros = vec![0u8; 40 << 20];
+    assert!(is_unsafe(open(&seven_zip(&[("a.map", &zeros)]))));
+    assert!(is_unsafe(open(&seven_zip(&[("a.map", &zeros[..20 << 20])]))));
+    assert!(is_unsafe(open(&seven_zip(&[("a.map", b"1"), ("film.bik", &zeros)]))), "what is not wanted has to be unpacked, too");
+    let crowd: Vec<String> = (0..501).map(|i| format!("{i}.map")).collect();
+    let crowd: Vec<(&str, &[u8])> = crowd.iter().map(|n| (n.as_str(), &b"1"[..])).collect();
+    assert!(is_unsafe(open(&seven_zip(&crowd))));
+    // cut off or with a wrong byte: an error or other files, never a panic
+    for end in (0..good.len()).step_by(3) {
+        assert!(open(&good[..end]).is_err(), "cut at {end}");
+    }
+    for i in 6..good.len() {
+        for bit in [1u8, 0x80] {
+            let mut bad = good.clone();
+            bad[i] ^= bit;
+            _ = open(&bad);
+        }
+    }
 }
 
 #[test]
