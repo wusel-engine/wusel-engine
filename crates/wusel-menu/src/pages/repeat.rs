@@ -35,7 +35,15 @@ impl Menu {
             let path = if self.world.host() { None } else { Some(path()?) };
             return Some(Picture::Repeated { map: s.map.name.clone(), path, across, down, mirrored });
         }
-        self.at.free.shown.clone().filter(|_| self.world.host()).or_else(|| path().map(Picture::Map))
+        // (what is made from a key can be seen by whoever has the game)
+        let keyed = || self.key_of(s).map(|k| Picture::Map(k.path()));
+        self.at.free.shown.clone().filter(|_| self.world.host()).or_else(|| path().map(Picture::Map)).or_else(keyed)
+    }
+
+    /// The key of the map of the match, if it is made of one.
+    fn key_of(&self, s: &Setup) -> Option<wusel_mapkeys::MapKey> {
+        let key = s.map.name.strip_prefix("RD_").filter(|_| self.key_games().contains(&s.map.game))?;
+        key.parse().ok().filter(|k| super::key::game_of(k) == s.map.game)
     }
 
     /// `16 players`: how many have room.
