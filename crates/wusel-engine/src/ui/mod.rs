@@ -1987,9 +1987,10 @@ mod tests {
     }
 
     /// The "?" covers nothing of the original in anything that stands at the panel (with the
-    /// installed game only).
+    /// installed game only), and not the numbers at the small map.
     #[test]
     fn the_way_to_the_help_has_room() {
+        const { assert!(told::PLACE[1] + told::PLACE[3] <= pulse::TOP) };
         let Some(dir) = wusel_formats::install::find() else { return };
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         for tribe in [0, 1, 2, 4] {

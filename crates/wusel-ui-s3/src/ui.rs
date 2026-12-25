@@ -315,6 +315,16 @@ impl Ui {
         (new.or(old), new.is_some())
     }
 
+    /// Whether the "?" is one of the buttons at the panel or in the strip.
+    fn has_help(&self) -> bool {
+        self.options.help && self.question.is_none()
+    }
+
+    /// Whether the numbers of the match have their place at the small map. The "?" takes it.
+    fn numbers_at_map(&self) -> bool {
+        !self.small && !self.has_help()
+    }
+
     /// The panel's own buttons.
     fn panel_items(&self, game: &dyn Game) -> Vec<Item> {
         let s = self.panel;
@@ -333,7 +343,7 @@ impl Ui {
             let tip = if self.options.help { cx.word(word) } else { "" };
             out.push(button(rect(at.0, at.1, p.map_button.0, p.map_button.1), cx.pic(link), tip, act));
         }
-        if self.options.help && self.question.is_none() {
+        if self.has_help() {
             let at = rect(p.help.0, p.help.1, p.map_button.0, p.map_button.1);
             out.push(words(at, "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help)));
         }
@@ -468,7 +478,7 @@ impl Ui {
             all.push((sized(bearer, Size::Small), selected, Act::Show(Page::Selected)));
         }
         let count = all.len() as i32;
-        let has_help = self.options.help && self.question.is_none();
+        let has_help = self.has_help();
         let area = self.strip_area(count + i32::from(has_help));
         let place = |i: i32| rect(area.x + 3 + STRIP_BUTTON * i, area.y + 3, STRIP_BUTTON, STRIP - 3);
         let help = words(place(count), "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help));
@@ -1547,7 +1557,7 @@ impl Ui {
         // of the map, which goes one to the left with each two down.
         let line = self.look.height(Font::Small, p.size);
         let mut y = places.buildings.1 + places.map_button.1 + 4;
-        for text in game.numbers() {
+        for text in game.numbers().into_iter().filter(|_| self.numbers_at_map()) {
             let edge = places.map.x + (places.map.bottom() - y - line) / 2 - 5;
             let x = (edge - self.look.width(Font::Small, p.size, &text)).max(4);
             p.text(Font::Small, &text, x, y, Align::Left, WHITE);
@@ -1639,9 +1649,9 @@ impl Ui {
                 }
             }
         }
-        // The time that is left; without the panel the numbers of the small map are here, too.
+        // The time that is left, and the numbers that have no place at the small map.
         let mut corner: Vec<String> = status.left.map(glance::time).into_iter().collect();
-        if self.small {
+        if !self.numbers_at_map() {
             corner.extend(game.numbers());
         }
         if !corner.is_empty() {
