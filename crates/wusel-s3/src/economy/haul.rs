@@ -14,7 +14,7 @@ use crate::movable::bearer;
 use crate::state::World;
 use crate::timer::SLICE;
 use std::collections::BTreeMap;
-use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip, site_need, store_need, work_need};
+use wusel_haul::{Job, NO_KIND, SITE_AGE, Share, Source, Town, Trip, site_need, store_need, work_need};
 
 /// A partition does this every so many of its turns.
 const TURNS: u32 = 10;
@@ -97,8 +97,7 @@ impl World<'_> {
                 if kind != NO_KIND && shares.is_some_and(|s| s.get(r.kind) == 0) {
                     continue;
                 }
-                let count = (self.room(r) - i32::from(r.coming)).min(self.still_needed(r));
-                if count <= 0 {
+                if !self.takes_more(r) {
                     full.push(key);
                     continue;
                 }
@@ -107,18 +106,16 @@ impl World<'_> {
                 let mut waited = ago(r.since);
                 let site = r.missing.is_some().then_some(r.building.0);
                 if site.is_some() {
-                    waited = waited.max(ago(r.asked).min(wusel_haul::tune("cap", 600)));
+                    waited = waited.max(ago(r.asked).min(SITE_AGE));
                 }
-                // (a workshop asks for one after the other, a site for all it lacks)
-                let count = if r.missing.is_some() && wusel_haul::tune("whole", 1) > 0 { count as u32 } else { 1 };
-                jobs.push(Job { good: slot as u8, count, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(r, &digs), waited, site });
+                jobs.push(Job { good: slot as u8, kind, to: place(r.at), from: None, not_stored: false, weight, need: self.need_of(r, &digs), waited, site });
                 whose.push(Some(key));
             }
             // what nobody wants goes to a stock
             if jobs.len() == before && self.nearest_stock(home, *good, Pos::default()).is_some() {
                 for (k, s) in sources.iter().enumerate().skip(from).filter(|(_, s)| !s.stored) {
                     let (from, need) = (Some(k as u32), store_need(s.left));
-                    jobs.push(Job { good: s.good, count: 1, kind: NO_KIND, to: s.at, from, not_stored: true, weight: weight.max(16), need, waited: 0, site: None });
+                    jobs.push(Job { good: s.good, kind: NO_KIND, to: s.at, from, not_stored: true, weight: weight.max(16), need, waited: 0, site: None });
                     whose.push(None);
                 }
             }
@@ -154,7 +151,7 @@ impl World<'_> {
         }
     }
 
-    /// How badly the place needs one more, 1 to 160.
+    /// How badly the place needs one more.
     fn need_of(&self, r: &Request, digs: &BTreeMap<BuildingId, u32>) -> u32 {
         let need = match r.missing {
             _ if r.stock.is_some() => 4,

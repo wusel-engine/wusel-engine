@@ -16,16 +16,6 @@
 
 mod near;
 
-/// TEMPORARY: numbers to compare, `WUSEL_HAUL="cap=600,group=1,whole=1"`.
-pub fn tune(name: &str, usual: u32) -> u32 {
-    static ALL: std::sync::OnceLock<Vec<(String, u32)>> = std::sync::OnceLock::new();
-    let all = ALL.get_or_init(|| {
-        let text = std::env::var("WUSEL_HAUL").unwrap_or_default();
-        text.split(',').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_string(), v.parse().expect("a number"))).collect()
-    });
-    all.iter().find(|x| x.0 == name).map_or(usual, |x| x.1)
-}
-
 pub use near::Near;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -39,13 +29,10 @@ pub fn steps(a: Place, b: Place) -> i32 {
     if (dx > 0) == (dy > 0) { dx.abs().max(dy.abs()) } else { dx.abs() + dy.abs() }
 }
 
-/// A place wants pieces of a good.
+/// A place wants a piece of a good.
 #[derive(Clone, Copy, Debug)]
 pub struct Job {
     pub good: u8,
-    /// So many of them, each worth the same: whoever got one is the first to get the next, so what
-    /// there is goes to a few places that can do something with it, not one piece to each.
-    pub count: u32,
     /// Whose share of the good it counts for (the kind of the building), if there are shares.
     pub kind: u16,
     pub to: Place,
@@ -106,6 +93,10 @@ pub trait Town {
 const HALF: u32 = 8;
 /// Whoever has waited so many seconds counts twice as much, after twice as many four times …
 const PATIENCE: u32 = 600;
+/// The age of a building site counts for each good it lacks, but not more than so many seconds: what
+/// it already has should not lie there for long, and yet a new site has its chance. (How long it
+/// waits for the next piece of a good counts without an end.)
+pub const SITE_AGE: u32 = 600;
 /// Steps that every trip takes besides the way: to pick up and put down.
 const HANDS: u32 = 8;
 
@@ -167,13 +158,12 @@ fn score(j: &Job, need: u32, way: i32) -> u64 {
 pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut impl Town) {
     let mut free = Near::new(carriers.to_vec());
     let mut left: Vec<u32> = sources.iter().map(|s| s.left).collect();
-    let mut wanted: Vec<u32> = jobs.iter().map(|j| j.count).collect();
+    let mut done = vec![false; jobs.len()];
     let mut need: Vec<(u32, u32)> = jobs.iter().map(|j| (j.need, 0)).collect();
     // where each job is, and those of each site
     let mut lies = vec![(0, 0); jobs.len()];
     let mut sites: Vec<(u32, u32)> = jobs.iter().enumerate().filter_map(|(i, j)| Some((j.site?, i as u32))).collect();
     sites.sort_unstable();
-    let grows = tune("group", 1) > 0;
     // by good
     let mut place = [usize::MAX; 256];
     let mut wares: Vec<Ware> = Vec::new();
@@ -190,9 +180,7 @@ pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut imp
         });
         lies[i] = (*at, j.kind);
         // (as if everything lay beside it: corrected when it is its turn)
-        if j.count > 0 {
-            queues[q].jobs.push((score(j, j.need, 0), Reverse(i as u32), 0));
-        }
+        queues[q].jobs.push((score(j, j.need, 0), Reverse(i as u32), 0));
     }
     for (i, s) in sources.iter().enumerate().filter(|(_, s)| s.left > 0) {
         if let Some(w) = wares.get_mut(place[usize::from(s.good)]) {
@@ -250,11 +238,8 @@ pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut imp
                 {
                     w.sources.remove(k);
                 }
-                wanted[job as usize] -= 1;
-                if wanted[job as usize] > 0 {
-                    w.queues[q].jobs.push((truly, Reverse(job), changes));
-                }
-                if let Some(site) = j.site.filter(|_| grows) {
+                done[job as usize] = true;
+                if let Some(site) = j.site {
                     let from = sites.partition_point(|x| x.0 < site);
                     others = from..from + sites[from..].iter().take_while(|x| x.0 == site).count();
                 }
@@ -265,7 +250,7 @@ pub fn plan(jobs: &[Job], sources: &[Source], carriers: &[Place], town: &mut imp
         for &(_, k) in &sites[others] {
             let now = town.need(k as usize);
             let (old, changes) = &mut need[k as usize];
-            if wanted[k as usize] > 0 && now > *old {
+            if !done[k as usize] && now > *old {
                 (*old, *changes) = (now, *changes + 1);
                 let (i, kind) = lies[k as usize];
                 if let Some(q) = wares[i].queues.iter_mut().find(|q| q.kind == kind) {
@@ -326,7 +311,7 @@ mod tests {
     }
 
     fn job(good: u8, to: Place, weight: u32, need: u32, waited: u32) -> Job {
-        Job { good, count: 1, kind: 0, to, from: None, not_stored: false, weight, need, waited, site: None }
+        Job { good, kind: 0, to, from: None, not_stored: false, weight, need, waited, site: None }
     }
 
     fn source(good: u8, at: Place, left: u32) -> Source {
@@ -371,22 +356,18 @@ mod tests {
     }
 
     #[test]
-    fn a_few_places_get_all_they_need() {
-        // ten sites lack four boards each, and there are only twelve boards
-        let jobs: Vec<Job> = (0..10).map(|i| Job { count: 4, ..job(1, (10 + 3 * i, 0), 16, 8, 0) }).collect();
-        let carriers: Vec<Place> = (0..30).map(|i| (i, 1)).collect();
-        let trips = sent(&jobs, &[source(1, (0, 0), 12)], &carriers);
-        assert_eq!(trips.iter().map(|t| t.job).collect::<Vec<_>>(), [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
-    }
-
-    #[test]
     fn boards_and_stones_for_the_same_site() {
-        // boards lie near the first site, stones near the second, there is enough for one of them
-        let at = |good, x, site| Job { count: 3, site: Some(site), ..job(good, (x, 0), 256, 8, 0) };
+        // boards lie near the first site, stones near the second, there is one of each
+        let at = |good, x, site| Job { site: Some(site), ..job(good, (x, 0), 256, 8, 0) };
         let jobs = [at(1, 10, 0), at(2, 10, 0), at(1, 30, 1), at(2, 30, 1)];
-        let trips = sent(&jobs, &[source(1, (8, 0), 3), source(2, (32, 0), 3)], &[(20, 0); 9]);
+        let trips = sent(&jobs, &[source(1, (8, 0), 1), source(2, (32, 0), 1)], &[(20, 0); 9]);
         let who: Vec<usize> = trips.iter().map(|t| t.job / 2).collect();
-        assert!(who.len() == 6 && who.iter().all(|&s| s == who[0]), "{who:?}");
+        assert!(who.len() == 2 && who[0] == who[1], "{who:?}");
+        // (without the site each would have gone where it is nearest)
+        let apart = jobs.map(|j| Job { site: None, ..j });
+        let trips = sent(&apart, &[source(1, (8, 0), 1), source(2, (32, 0), 1)], &[(20, 0); 9]);
+        assert_eq!(trips.len(), 2);
+        assert_ne!(trips[0].job / 2, trips[1].job / 2);
     }
 
     #[test]

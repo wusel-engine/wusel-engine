@@ -3,13 +3,12 @@
 //! Everything a settlement has to carry in one pass is laid side by side: what the houses and
 //! sites ask for, and what lies in the way where it was made and could go to a storage.
 
-use crate::entity::{Id, Kind, PileRole};
+use crate::entity::{Id, JobRun, Kind, PileRole};
 use crate::game::{Game, TICKS_PER_SECOND};
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
-use crate::entity::JobRun;
 use std::collections::BTreeMap;
-use wusel_haul::{Job, NO_KIND, Share, Source, Town, Trip, site_need, store_need, work_need};
+use wusel_haul::{Job, NO_KIND, SITE_AGE, Share, Source, Town, Trip, site_need, store_need, work_need};
 
 /// Since when a building waits for a good and when it asked last; in ticks. A site waits for all it
 /// lacks together, as good 0. Since a tick to come: nobody got there with the good (or, for a pile,
@@ -18,10 +17,6 @@ pub(crate) type Waits = BTreeMap<(Id, u8), (u32, u32)>;
 
 /// Whoever has not asked for so long does not wait any more (a pile asks every 31 ticks).
 const FORGOTTEN: u32 = 48;
-#[allow(non_snake_case)]
-fn CAP() -> u32 {
-    wusel_haul::tune("cap", 600)
-}
 /// So long nobody is sent where there was no way.
 const PAUSE: u32 = 30 * TICKS_PER_SECOND;
 
@@ -49,7 +44,7 @@ struct Pass<'a> {
 impl Town for Pass<'_> {
     fn need(&self, job: usize) -> u32 {
         let (b, g) = (self.whose[job], self.jobs[job].good);
-        self.g.input_pile(b, g).and_then(|p| self.g.need_at(b, p, g)).map_or(1, |n| n.0)
+        self.g.input_pile(b, g).and_then(|p| self.g.need_at(b, p, g)).unwrap_or(1)
     }
 
     fn share(&mut self, good: u8, kinds: &[u16]) -> Share {
@@ -142,7 +137,7 @@ impl Game {
             if weight == 0 {
                 continue;
             }
-            let Some((need, count)) = self.input_pile(b, g).and_then(|p| self.need_at(b, p, g)) else { continue };
+            let Some(need) = self.input_pile(b, g).and_then(|p| self.need_at(b, p, g)) else { continue };
             let kind = building::canonical(x.btype);
             let trades = kind == building::MARKETPLACE || kind == building::PORTA;
             if trades && !x.working {
@@ -159,17 +154,16 @@ impl Game {
             let mut waited = wait(g);
             let site = x.site.is_some().then_some(b);
             if site.is_some() {
-                waited = waited.max(wait(0).min(CAP()));
+                waited = waited.max(wait(0).min(SITE_AGE));
             }
-            let count = if wusel_haul::tune("whole", 1) > 0 { count } else { 1 };
-            jobs.push(Job { good: g, count, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited, site });
+            jobs.push(Job { good: g, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited, site });
             whose.push(b);
         }
         for &k in &region.full {
             let source = &region.piles[k].0;
             let need = store_need(if source.fresh { source.left } else { 0 });
             let weight = weights[usize::from(source.good)].max(16);
-            jobs.push(Job { good: source.good, count: 1, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0, site: None });
+            jobs.push(Job { good: source.good, kind: NO_KIND, to: source.at, from: Some(k as u32), not_stored: false, weight, need, waited: 0, site: None });
             whose.push(0);
         }
         if jobs.is_empty() || region.carriers.is_empty() {
@@ -227,17 +221,14 @@ impl Game {
         regions
     }
 
-    /// How badly a house or a site needs more of a good (1 to 48), and how many pieces it wants
-    /// now. `None`: it has no room.
-    fn need_at(&self, b: Id, pile: Id, g: u8) -> Option<(u32, u32)> {
-        let most = self.numbers().pile as u8;
-        let p = self.entities.pile(pile).filter(|p| p.has_space(most))?;
-        let has = u32::from(p.amount + p.coming);
+    /// How badly a house or a site needs one more of a good. `None`: it has no room.
+    fn need_at(&self, b: Id, pile: Id, g: u8) -> Option<u32> {
+        let p = self.entities.pile(pile).filter(|p| p.has_space(self.numbers().pile as u8))?;
         let x = self.entities.building(b)?;
         let Some(site) = &x.site else {
             // (what lies there counts twice as much as what is on its way, as in the original)
             let trades = p.role == PileRole::Trade;
-            return Some((if trades { 4 } else { work_need(p.amount.into(), p.coming.into()) }, 1));
+            return Some(if trades { 4 } else { work_need(p.amount.into(), p.coming.into()) });
         };
         let k = [good::BOARD, good::STONE, good::GOLDBAR].iter().position(|&x| x == g)?;
         let missing = self.missing(site);
@@ -247,7 +238,7 @@ impl Game {
         need = if x.priority { need * 4 } else { need };
         // the builders take one kind after the other: not yet
         need = need * 16 / (16 + missing[..k].iter().sum::<u32>());
-        Some((need.max(1), missing[k].min(u32::from(most).saturating_sub(has)).max(1)))
+        Some(need.max(1))
     }
 
     /// Boards, stones and gold that a site still needs and that are not on their way.
