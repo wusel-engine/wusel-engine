@@ -601,8 +601,11 @@ impl Lay<'_> {
             };
             let (mut least, natural) = (self.least(*k), self.natural(*k));
             // what stands beside a control keeps its line: the control gets narrower first (in a row
-            // that turns late everything may get narrower)
-            if matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late && !is_control(&self.t.items[*k].node.kind) {
+            // that turns late everything may get narrower, and so may what has a part of the row or is
+            // only begun)
+            let n = &self.t.items[*k].node;
+            let keeps = part.is_none() && !n.begun && !is_control(&n.kind);
+            if keeps && matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late {
                 least = least.max(natural);
             }
             of.push(match part {
@@ -701,8 +704,12 @@ impl Lay<'_> {
                 let rows = hs.chunks(cols).map(|r| r.iter().copied().fold(0.0, f32::max));
                 rows.sum::<f32>() + gap * kids.len().div_ceil(cols).saturating_sub(1) as f32
             }
-            // enough to see that there is something
-            Kind::Scroll { .. } if matches!(self.t.items[i].node.h, Len::Fill(_)) => 2.0 * m.target,
+            // enough to see that there is something, and not more than there is
+            Kind::Scroll { across } if matches!(self.t.items[i].node.h, Len::Fill(_)) => {
+                let across = *across;
+                let all = kids.first().filter(|_| !across).map_or(f32::INFINITY, |k| self.height(*k, w));
+                all.min(2.0 * m.target)
+            }
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
             Kind::Text(x) => {
                 let x = x.clone();

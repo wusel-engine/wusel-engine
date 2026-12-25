@@ -238,9 +238,10 @@ impl Tale {
     }
 }
 
-fn line(l: &Line, tight: bool) -> Node {
+/// `w`: of the whole page.
+fn line(l: &Line, w: f32) -> Node {
     // (a tall figure is as wide as it is high: it would take the room of the words)
-    let what = Mini { count: 0, tall: l.what.tall && !tight, ..l.what.clone() };
+    let what = Mini { count: 0, tall: l.what.tall && w >= 1500.0, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
@@ -249,7 +250,7 @@ fn line(l: &Line, tight: bool) -> Node {
     let least = if l.note.is_empty() { 0.0 } else { 110.0 };
     let names = column(names).gap(0.0).least(least, 0.0).wide();
     let has_look = what.pic.is_some() || what.sign.is_some();
-    let (high, gap) = if tight { (28.0, 7.0) } else { (38.0, 10.0) };
+    let (high, gap) = if w < 1200.0 { (32.0, 7.0) } else { (38.0, 10.0) };
     let kids = if has_look { vec![what.node(high).0, names] } else { vec![names] };
     let n = row(kids).gap(gap);
     if l.id.is_none() { n } else { press(l.id, n).plate(Plate::Row).help(&l.what.name) }
@@ -276,9 +277,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
         }
         kids.push(names);
     }
-    // (a third of this is all it has)
-    let tight = room.w < 1200.0;
-    let each = |all: &[Line]| all.iter().map(|l| line(l, tight)).collect::<Vec<_>>();
+    // (a third of the page is all it has)
+    let each = |all: &[Line]| all.iter().map(|l| line(l, room.w)).collect::<Vec<_>>();
     let lines = |all: &[Line]| column(each(all)).gap(4.0);
     let beside = |all: &[Line]| grid(230.0, 3, each(all)).gap(6.0);
     for b in &t.bits {
