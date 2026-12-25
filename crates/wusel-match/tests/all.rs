@@ -11,6 +11,7 @@ mod cheats;
 mod crowd;
 mod gifts;
 mod goals;
+mod handicap;
 mod maps;
 mod numbers;
 mod plans;
