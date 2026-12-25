@@ -858,6 +858,71 @@ fn choosing_what_is_counted() {
     }
 }
 
+/// Ready numbers are one press away, those of now can be kept, and pulling changes their order.
+#[test]
+fn ready_numbers_and_their_order() {
+    for view in VIEWS {
+        let (mut demo, mut ui) = counting(view);
+        let what = format!("{view:?}");
+        let choose = Word::WhatToCount.get(ui.look.language);
+        press(&mut demo, &mut ui, choose);
+        let (sets, keep) = demo.counter_sets();
+        let done = press(&mut demo, &mut ui, &sets[1].name);
+        assert_eq!(done, [Action::CountAll(sets[1].all.clone())], "{what}");
+        assert_eq!(demo.counted.as_ref(), Some(&sets[1].all));
+        check(&what, &demo, &ui, false);
+        assert_eq!(press(&mut demo, &mut ui, &keep.unwrap()), [Action::KeepCounters], "{what}");
+        let places: Vec<Rect> = {
+            let items = ui.shown(&demo).items;
+            items.iter().filter(|i| matches!(i.kind, Kind::Count { on: None, .. })).map(|i| i.at).collect()
+        };
+        assert_eq!(places.len(), 3, "{what}");
+        let [first, _, last] = [0, 1, 2].map(|i| middle(&ui, places[i]));
+        point(&mut demo, &mut ui, first);
+        send(&mut demo, &mut ui, Event::Pressed(Button::Left));
+        point(&mut demo, &mut ui, last);
+        ui.paint(&demo);
+        let done = send(&mut demo, &mut ui, Event::Released(Button::Left));
+        let all = &sets[1].all;
+        assert_eq!(done, [Action::CountAll(vec![all[1], all[2], all[0]])], "{what}");
+        assert!(ui.counting, "that was no press");
+    }
+}
+
+/// How much shall lie in stock is one quiet line until somebody presses it.
+#[test]
+fn what_shall_lie_in_stock() {
+    for look in &looks() {
+        for view in VIEWS {
+            let (mut demo, mut ui) = open(look, People::Roman, "stock", view, Options::all());
+            let what = format!("{view:?} {}", look.language as u8);
+            demo.has_targets = true;
+            // (in small views the page has several parts)
+            let has_line = |ui: &Ui, demo: &Demo| ui.shown(demo).items.iter().any(|i| i.act == Act::Targets);
+            ui.fold = (0..ui.shown(&demo).folds).find(|&fold| {
+                ui.fold = fold;
+                has_line(&ui, &demo)
+            }).unwrap_or_else(|| panic!("{what}: no line"));
+            demo.has_targets = false;
+            let without = ui.shown(&demo).items.len();
+            demo.has_targets = true;
+            let shown = ui.shown(&demo);
+            let (size, items) = (shown.size, shown.items);
+            assert_eq!(items.len(), without + 1, "{what}");
+            check(&what, &demo, &ui, false);
+            let line = items.iter().find(|i| i.act == Act::Targets).unwrap_or_else(|| panic!("{what}: no line"));
+            assert!(!line.tip.is_empty());
+            let Kind::Button(b) = &line.kind else { panic!("{what}: not to be pressed") };
+            let (_, words) = item::line(look, Font::Title, size, &b.label, item::label_width(line.at, b.plain), line.at.h);
+            assert!(words.iter().all(|w| !w.ends_with("...")), "{what}: {words:?}");
+            let at = middle(&ui, line.at);
+            click(&mut demo, &mut ui, at, Button::Left);
+            assert!(ui.shown(&demo).items.len() > without + 2, "{what}: nothing to change it with");
+            check(&what, &demo, &ui, false);
+        }
+    }
+}
+
 /// The strength is a button to the soldiers by arm and rank, which have their place in all
 /// languages and views.
 #[test]
