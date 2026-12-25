@@ -400,6 +400,7 @@ page-people = Wer spielt hier?
 page-people-count = { $n } an diesem Bildschirm
 page-people-ready = { $ready } von { $n } bereit
 page-people-done = Weiter zur Partie
+page-hold-to = Zum Bestätigen halten: { $name }
 page-people-leave = Aussteigen
 page-people-leave-help = Wer das drückt, steigt aus.
 page-press-to-join = Zum Mitspielen eine Taste drücken
@@ -1033,6 +1034,12 @@ page-defeat = Verloren
 page-next-mission = Nächste Mission
 page-again = Noch einmal
 page-to-start = Zum Menü
+page-statistics = Statistik
+page-look-on = Zuschauen
+page-play-on = Weiterspielen
+page-to-campaign = Zur Kampagne
+page-lost-text = Du kannst bleiben und zuschauen, gibst aber keine Befehle mehr.
+page-won-text = Du kannst weiterspielen, so lange du willst.
 
 # Thanks
 
@@ -1045,7 +1052,8 @@ page-credit-jsettlers-fork = Die Fassung von JSettlers, mit der wir gearbeitet h
 page-credit-widelands = Von ihnen kommt der Leser für seine Völker, Welten und Karten. Selbst ein wunderbares freies Spiel.
 page-credit-monosettlers = Seine Computerspieler spielen Die Siedler III in unserer Engine, und manche unserer neuen Karten formen wir so wie dieses Projekt.
 page-credit-settlers-ts = Von Thomas Zeugner. Es hat uns die Dateien von Siedler IV geöffnet.
-page-credit-settlers-united = Hält Siedler III und IV am Leben, mit Fehlerbehebungen, einer Lobby und der HD-Grafik, die unsere Engine zeichnen kann.
+page-credit-settlers-united = Hält Siedler III und IV am Leben, mit Fehlerbehebungen und einer Lobby.
+page-credit-hd-patch = Von WizzardMaker, Cydra und ihren Helfern: jeder Siedler, jedes Haus und jeder Baum von Siedler IV in hoher Auflösung. Wer ihn hat, dem zeichnet unsere Engine die Bilder.
 page-credit-players-wiki = Jahrelang haben Spieler von Siedler IV gezählt und gemessen; an ihren Zahlen prüfen wir unsere Regeln.
 page-credit-freeserf = Hat der Welt gezeigt, wie die ersten Siedler funktionieren.
 page-credit-portmaster = Bringt Spiele auf Handhelds.

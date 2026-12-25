@@ -66,6 +66,7 @@ pub fn offered(o: &Opt) -> bool {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
+        "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
         // these looks have no evening
         "menu_hour" => !(0..=3).contains(&value("menu")),
@@ -219,12 +220,26 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
-/// How much sharper the land is drawn, in percent.
-pub fn sharpen() -> i32 {
+/// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
+/// the original with them sharpens as much as this. The steps are far enough apart to be seen.
+pub fn sharpen(hd: bool) -> i32 {
     match value("sharpen") {
-        0 => 0,
         1 => 40,
-        _ => 90,
+        2 => 150,
+        3 if hd => 80,
+        _ => 0,
+    }
+}
+
+/// The next value of "sharpen" for a button that goes through them: each one sharper than the one
+/// before, and none that changes nothing ("HD only" while the HD graphics are off is "off").
+pub fn sharper(now: i32, hd: bool) -> i32 {
+    match (now, hd) {
+        (0, _) => 1,
+        (1, true) => 3,
+        (1, false) | (3, true) => 2,
+        (3, false) => 1,
+        _ => 0,
     }
 }
 
@@ -243,6 +258,14 @@ pub fn hides_world() -> bool {
 /// Choose the active preset (kept in settings.cfg).
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
+    // another preset brings the numbers it has for the matches along
+    if p.id != active().id {
+        for game in PINNED {
+            if let Some(all) = p.pinned(game) {
+                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+            }
+        }
+    }
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
     let new = Active { preset: p, session: None, campaign: None, shown: Default::default() };
     *w = Some(match w.take() {
@@ -256,6 +279,28 @@ pub fn set_active(p: Preset) {
     });
     drop(w);
     changed();
+}
+
+/// The games whose interface shows chosen numbers all the time ([`crate::glance`]).
+const PINNED: [&str; 2] = ["s3", "s4"];
+
+/// The player's presets with such numbers for a game: their names, and the numbers.
+pub fn pinned(game: &str) -> Vec<(String, String)> {
+    let all = store().list();
+    all.iter().filter(|p| p.custom).filter_map(|p| Some((title(p), p.pinned(game)?.to_owned()))).collect()
+}
+
+/// The active preset, if it is one of the player's own, keeps these numbers. Its name then.
+pub fn pin(game: &str, all: &str) -> Option<String> {
+    let mut p = Some(active()).filter(|p| p.custom)?;
+    p.set_pinned(game, all);
+    store().save(&p).ok()?;
+    let name = title(&p);
+    with_active(|_| ());
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.preset = p;
+    }
+    Some(name)
 }
 
 /// What one key changes, to other pictures and back.
@@ -617,6 +662,15 @@ fn summary_of(p: &Preset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The button of the side panel goes through all that can be seen, once each.
+    #[test]
+    fn each_step_of_sharpness_is_another_one() {
+        let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
+        assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
+        assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
+        assert_eq!(sharper(3, false), 1);
+    }
 
     /// The texts of the options and presets are tested in `wusel-options`;
     /// these are the client's own around them.

@@ -401,6 +401,7 @@ page-people = Who plays here?
 page-people-count = { $n } at this screen
 page-people-ready = { $ready } of { $n } ready
 page-people-done = On to the match
+page-hold-to = Hold to confirm: { $name }
 page-people-leave = Leave
 page-people-leave-help = Whoever presses this leaves the match.
 page-press-to-join = Press a button to join
@@ -1034,6 +1035,12 @@ page-defeat = Defeat
 page-next-mission = Next mission
 page-again = Again
 page-to-start = To the menu
+page-statistics = Statistics
+page-look-on = Look on
+page-play-on = Play on
+page-to-campaign = To the campaign
+page-lost-text = You can stay and look on, but you give no more orders.
+page-won-text = You can go on playing for as long as you like.
 
 # Thanks
 
@@ -1046,7 +1053,8 @@ page-credit-jsettlers-fork = The version of JSettlers we worked with.
 page-credit-widelands = The reader for its tribes, worlds and maps comes from them. A wonderful free game of its own.
 page-credit-monosettlers = Its computer players play Settlers III in our engine, and some of our new maps are shaped the way it does it.
 page-credit-settlers-ts = By Thomas Zeugner. It opened the files of Settlers IV for us.
-page-credit-settlers-united = Keeps Settlers III and IV alive with fixes, a lobby and the HD graphics our engine can draw.
+page-credit-settlers-united = Keeps Settlers III and IV alive with fixes and a lobby.
+page-credit-hd-patch = By WizzardMaker, Cydra and their helpers: every settler, house and tree of Settlers IV in high resolution. If you have it, our engine draws it.
 page-credit-players-wiki = Years of counting and timing by players of Settlers IV; we hold our rules against their numbers.
 page-credit-freeserf = Taught the world how the first Settlers works.
 page-credit-portmaster = Brings games to handhelds.

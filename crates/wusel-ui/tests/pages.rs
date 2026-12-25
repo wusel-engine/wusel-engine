@@ -382,12 +382,40 @@ fn holding_starts_and_letting_go_does_not() {
     assert_eq!(did(&e).len(), 1, "once: {e:?}");
     assert!(pressed(&e));
     d.pad(1, B::West, false);
-    // a mouse on the button itself
+    assert!(did(&d.wait(1.0)).is_empty(), "it has been held long enough");
+}
+
+/// Who lets go too early hears that it has to be held. A click, a tap and a key mean it.
+#[test]
+fn only_a_controller_has_to_hold() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("people");
+    let what = |e: &[Event]| did(e).iter().filter(|e| e.1 == id("begin")).map(|e| e.2.clone()).collect::<Vec<_>>();
+    // (the first push only shows where they are)
+    d.push(1, B::Up);
+    d.ui.focus(0, "begin", 0);
+    // on the button itself or with the button that is written on it
+    for button in [B::West, B::South] {
+        d.pad(1, button, true);
+        let mut e = d.wait(0.1);
+        d.pad(1, button, false);
+        e.extend(d.wait(1.0));
+        assert_eq!(what(&e), [What::Short], "{button:?}");
+    }
     let (x, y) = d.at("begin");
-    d.cursor(x, y);
-    d.button(true);
-    assert!(pressed(&d.wait(1.0)));
-    d.button(false);
+    let mut e = d.click(x, y);
+    e.extend(d.wait(0.1));
+    assert_eq!(what(&e), [What::Press], "a mouse");
+    let mut e = d.finger(TouchPhase::Down, x, y);
+    e.extend(d.finger(TouchPhase::Up, x, y));
+    e.extend(d.wait(0.1));
+    assert_eq!(what(&e), [What::Press], "a finger");
+    d.key(Key::ArrowUp);
+    d.ui.focus(0, "begin", 0);
+    let mut e = d.key(Key::Enter);
+    e.extend(d.wait(0.1));
+    assert_eq!(what(&e), [What::Press], "a key");
 }
 
 #[test]

@@ -164,6 +164,8 @@ pub(crate) enum Then {
     Control(String),
     Folder(String),
     ResetNumbers,
+    /// What the people do whose match has ended.
+    Ended,
     Account,
     /// Go to this page.
     Open(&'static str),
@@ -370,6 +372,7 @@ impl Menu {
         self.leave(ui);
         self.at.leaving = false;
         self.refresh(ui);
+        self.ask_after_match(ui);
     }
 
     /// `world` has changed: show it. Focus, scrolling and what is typed stay.
@@ -406,6 +409,10 @@ impl Menu {
     }
 
     fn build(&self, kind: &str) -> Page {
+        // (the match is to be seen there, below the question)
+        if kind == "start" && self.world.ended.is_some() {
+            return Page { id: id(kind), kind: EMPTY.into(), ..Page::default() };
+        }
         let p = match kind {
             "start" => self.start(),
             "extras" => self.extras(),
@@ -635,6 +642,12 @@ impl Menu {
         if let What::Seat(s) = e.what {
             self.seated(e.seat, Seated::from(s));
             return self.refresh(ui);
+        }
+        if e.what == What::Short {
+            if let Some(i) = self.shown().item(e.id) {
+                ui.notify(&self.tw("hold-to", &[("name", &i.name)]), 3.0);
+            }
+            return;
         }
         let name = self.name_of(e.id);
         if let Some(n) = self.sheets.iter().position(|s| s.id == e.page) {

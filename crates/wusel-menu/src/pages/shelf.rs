@@ -19,7 +19,8 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, former, in_order, short_list, working};
+use wusel_match::setup::RulesName;
+use wusel_options::{BUILTIN, clean_name, former, in_order, originals, short_list, working, working_id};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -161,7 +162,7 @@ impl Menu {
         match working(&p.id).or_else(|| former(&p.id)) {
             _ if p.built_in => self.t(&format!("preset-{}", p.id)),
             Some(base) => self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]),
-            None => p.name.clone(),
+            None => self.own_name(&p.name),
         }
     }
 
@@ -169,6 +170,36 @@ impl Menu {
     /// was made from (its line says that).
     pub(crate) fn short_name(&self, p: &Preset) -> String {
         if working(&p.id).is_some() { self.t("preset-mine") } else { self.preset_name(p) }
+    }
+
+    /// What somebody calls their own. The one of the first start has its name in the language of that
+    /// day: everybody reads it in theirs.
+    fn own_name(&self, name: &str) -> String {
+        originals(name).map_or_else(|| name.into(), |rest| self.t("manner-old") + rest)
+    }
+
+    /// What the preset of this machine is called, for the others.
+    pub(crate) fn rules_called(&self, changed: bool) -> RulesName {
+        let Some(p) = self.world.presets.get(self.world.preset) else { return RulesName::default() };
+        let of = working(&p.id).or_else(|| former(&p.id)).map(working_id);
+        match of.or_else(|| p.built_in.then(|| p.id.clone())) {
+            Some(id) => RulesName { id, name: String::new(), changed },
+            None => RulesName { id: String::new(), name: p.name.clone(), changed },
+        }
+    }
+
+    /// The same, read by anybody; `None` if the host's release does not say it.
+    pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
+        let built_in = |n: usize| self.t(&format!("preset-{}", BUILTIN[n]));
+        let changed = |name: String| self.tw("preset-own", &[("name", &name)]);
+        if let Some(base) = working(&c.id) {
+            return Some(changed(built_in(base)));
+        }
+        let name = match BUILTIN.iter().position(|b| *b == c.id) {
+            Some(n) => built_in(n),
+            None => Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty())?,
+        };
+        Some(if c.changed { changed(name) } else { name })
     }
 
     /// One line about it.
