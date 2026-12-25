@@ -1453,11 +1453,6 @@ impl Ui {
                     }
                 } else if k.kind == 10 {
                     health_bar(batch, &white, [kx, ky, k.width as f32, k.height as f32], st.value.unwrap_or(k.param2.max(0) as i32));
-                    let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);
-                    batch.push_rect(&white, [kx, ky, 1.0, h], dark);
-                    batch.push_rect(&white, [kx + w - 1.0, ky, 1.0, h], light);
-                    batch.push_rect(&white, [kx, ky, w, 1.0], dark);
-                    batch.push_rect(&white, [kx, ky + h - 1.0, w, 1.0], light);
                 } else if k.kind == 9 {
                     if let Some(graph) = &st.graph {
                         Self::draw_graph(
@@ -1725,6 +1720,11 @@ fn health_bar(batch: &mut Batch, white: &SpriteRef, [x0, y, w, h]: [f32; 4], per
             batch.push_rect(white, [x, y + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
         }
     }
+    let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);
+    batch.push_rect(white, [x0, y, 1.0, h], dark);
+    batch.push_rect(white, [x0 + w - 1.0, y, 1.0, h], light);
+    batch.push_rect(white, [x0, y, w, 1.0], dark);
+    batch.push_rect(white, [x0, y + h - 1.0, w, 1.0], light);
 }
 
 /// Labels (type 4) directly below a control, left to right.
