@@ -266,16 +266,30 @@ pub(crate) fn fitting(look: &Look, font: Font, size: Size, text: &str, width: i3
     smaller.into_iter().skip(font as usize).find(fits).unwrap_or(Font::Small)
 }
 
+/// Whether every word fits into a line, except in the languages that have no spaces.
+fn words_whole(look: &Look, font: Font, size: Size, text: &str, width: i32) -> bool {
+    text.split(' ').all(|word| look.width(font, size, word) <= width || word.chars().any(|c| c as u32 >= 0x3000))
+}
+
+/// The name on a picture in one line or two, in the smallest letters if need be.
+pub(crate) fn name_lines(look: &Look, size: Size, name: &str, width: i32) -> (Font, Vec<String>) {
+    for font in [Font::Small, Font::Tiny] {
+        let lines = look.wrap(font, size, name, width);
+        if lines.len() <= 2 && words_whole(look, font, size, name, width) {
+            return (font, lines);
+        }
+    }
+    (Font::Tiny, vec![look.shorten(Font::Tiny, size, name, width)])
+}
+
 /// `text` in one line, in a smaller font if need be; what is still too long
 /// gets two lines if there is room for them, or is cut off.
 pub(crate) fn line(look: &Look, font: Font, size: Size, text: &str, width: i32, height: i32) -> (Font, Vec<String>) {
     let font = fitting(look, font, size, text, width);
     if look.width(font, size, text) > width {
         let two = look.wrap(font, size, text, width);
-        // Words stay whole, except in the languages that have no spaces.
-        let whole = |word: &str| look.width(font, size, word) <= width || word.chars().any(|c| c as u32 >= 0x3000);
         // Nothing but the empty rows of the letters lies outside.
-        if two.len() == 2 && text.split(' ').all(whole) && 2 * look.height(font, size) <= height + 6 {
+        if two.len() == 2 && words_whole(look, font, size, text, width) && 2 * look.height(font, size) <= height + 6 {
             return (font, two);
         }
     }
@@ -511,11 +525,11 @@ fn draw_button(p: &mut Painter, at: Rect, b: &Button, off: bool, over: bool, dow
         p.text(Font::Small, &b.note, at.right() - 4, y, Align::Right, WHITE);
     }
     if !b.name.is_empty() {
-        let high = p.look.height(Font::Small, p.size);
-        let (_, lines) = line(p.look, Font::Small, p.size, &b.name, at.w - 2, 2 * high);
+        let (font, lines) = name_lines(p.look, p.size, &b.name, at.w);
+        let high = p.look.height(font, p.size);
         let color = if off || b.dark { GREY } else { WHITE };
         for (i, name) in lines.iter().rev().enumerate() {
-            p.text(Font::Small, name, at.x + at.w / 2, at.bottom() - high * (i as i32 + 1), Align::Center, color);
+            p.text(font, name, at.x + at.w / 2, at.bottom() - high * (i as i32 + 1), Align::Center, color);
         }
     }
     if let Some(mark) = b.mark {

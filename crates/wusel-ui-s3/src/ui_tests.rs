@@ -771,6 +771,8 @@ fn small_views() {
 #[test]
 fn few_texts_are_cut() {
     let mut cut = HashSet::new();
+    // (names on the buildings: some long ones in the smallest panel)
+    let (mut names, mut names_cut) = (HashSet::new(), HashSet::new());
     let mut count = 0;
     for look in looks().iter().skip(1) {
         for (scene, page, _) in scenes() {
@@ -782,6 +784,15 @@ fn few_texts_are_cut() {
                 let (demo, ui) = open(look, People::Roman, scene, view, Options::all());
                 let shown = ui.shown(&demo);
                 for i in &shown.items {
+                    if let Kind::Button(b) = &i.kind
+                        && !b.name.is_empty()
+                    {
+                        let what = format!("{} {:?}: {}", look.language as u8, shown.size, b.name);
+                        if item::name_lines(look, shown.size, &b.name, i.at.w).1.iter().any(|l| l.ends_with("...")) {
+                            names_cut.insert(what.clone());
+                        }
+                        names.insert(what);
+                    }
                     let (text, font, width) = match &i.kind {
                         Kind::Text { text, font, wrap: false, .. } => (text, *font, i.at.w),
                         Kind::Button(b) => (&b.label, Font::Title, item::label_width(i.at, b.plain)),
@@ -800,6 +811,8 @@ fn few_texts_are_cut() {
     cut.sort();
     assert!(cut.len() * 1000 <= count, "{} of {count}: {cut:#?}", cut.len());
     eprintln!("{} of {count} texts are cut: {cut:#?}", cut.len());
+    eprintln!("{} of {} names are cut: {names_cut:#?}", names_cut.len(), names.len());
+    assert!(names_cut.len() * 10 <= names.len());
 }
 
 /// Every message of the game fits on its page, in every language and size,

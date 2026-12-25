@@ -104,10 +104,12 @@ pub enum Font {
     Title,
     Text,
     Small,
+    /// For names on pictures that are too long for the others.
+    Tiny,
 }
 
 /// Font sizes, by [`Font`] and [`Size`].
-const PX: [[i32; 3]; 3] = [[14, 18, 23], [11, 13, 16], [10, 11, 13]];
+const PX: [[i32; 3]; 4] = [[14, 18, 23], [11, 13, 16], [10, 11, 13], [8, 9, 11]];
 
 /// The original has no letters of its own but uses the system's Times New Roman
 /// and Arial. These fonts have the same widths.
@@ -145,8 +147,7 @@ impl Fonts {
         };
         let faces: Vec<_> = [(SERIF, 0), (SANS, 0)].iter().chain(more).filter_map(open).collect();
         let mut fonts = Self { faces, widths: Vec::new() };
-        for n in 0..9 {
-            let (font, size) = ([Font::Title, Font::Text, Font::Small][n / 3], Size::ALL[n % 3]);
+        for (font, size) in [Font::Title, Font::Text, Font::Small, Font::Tiny].into_iter().flat_map(|f| Size::ALL.map(|s| (f, s))) {
             let mut widths = [0; KNOWN];
             for (code, w) in widths.iter_mut().enumerate() {
                 let c = char::from_u32(code as u32).unwrap_or(' ');
