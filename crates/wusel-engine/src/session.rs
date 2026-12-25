@@ -234,8 +234,12 @@ impl Session {
 
     /// Issue a command as player `issuer` (0 = debug/system, local only).
     pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
+        let cmd = cmd.into();
+        if self.running().is_too_late(issuer, &cmd) {
+            return;
+        }
         match self {
-            Session::Local { pending, .. } => pending.push((issuer, cmd.into())),
+            Session::Local { pending, .. } => pending.push((issuer, cmd)),
             Session::Replay(_) => {}
             // split screen: a player of this machine; else its first one
             Session::Host(h) if h.players.contains(&issuer) => h.command_as(issuer, cmd),

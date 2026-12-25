@@ -55,6 +55,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
     }
     r.over = None;
     old.waiting = std::mem::take(&mut r.waiting);
+    r.after = Default::default();
     wait(r, old, tr!("leaving-match"), To::Back(result, outcome));
 }
 

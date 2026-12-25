@@ -4,7 +4,7 @@
 //! what comes after a match.
 
 use crate::{
-    menu::{Menu, color},
+    menu::{Menu, Over, Then, color},
     out::Out,
     thanks,
     words::plain,
@@ -17,7 +17,7 @@ use wusel_ui::{
     node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, press, row, scroll},
     page::*,
     theme::Plate,
-    ui::{Event, Ui, What},
+    ui::{Event, Place, Ui, What},
 };
 
 /// The step for a scale up to `high` with about `parts` parts: 1, 2 or 5 with zeros.
@@ -291,8 +291,31 @@ impl Menu {
         add(r.again, "again", "again", None);
         add(true, "start", "to-start", None);
         add(r.replay.is_some(), "watch", "watch-replay", None);
+        if let Some(e) = &self.world.ended {
+            // (over the match itself; the next mission is behind it)
+            act = vec![self.main("away", if e.mission { "to-campaign" } else { "to-start" }, None)];
+        }
         let first = act.first().map_or(Id::NONE, |i| i.id);
         p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// Over a match that has ended for the people here: nobody is sent away from it.
+    pub fn ask_after_match(&mut self, ui: &mut Ui) {
+        let (Some(e), Some(r), "start") = (&self.world.ended, &self.world.result, self.page()) else { return };
+        let (title, text, stay) = match r.won {
+            Some(true) => ("victory", "won-text", "play-on"),
+            _ => ("defeat", "lost-text", "look-on"),
+        };
+        let away = if e.mission { "to-campaign" } else { "to-start" };
+        let mut ways = vec![stay, "statistics", away];
+        if self.world.to_replay {
+            ways.insert(2, "to-replay");
+        }
+        let mut q = self.question(title, text, &ways);
+        let time = self.tw("played", &[("time", &clock(r.seconds))]);
+        let lines = [r.text.as_str(), &time, &e.numbers, &q.text];
+        q.text = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Ended));
     }
 
     /// The curves that are shown: everybody's, or of a crowd the leading ones and those that
@@ -404,6 +427,7 @@ impl Menu {
                 }
             }
             ("result", "start") => self.open(ui, "start"),
+            ("result", "away") => self.out(Out::Ended { leave: true }),
             _ => {}
         }
     }

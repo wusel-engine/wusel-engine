@@ -1016,6 +1016,12 @@ page-defeat = Поражение
 page-next-mission = Следующая миссия
 page-again = Ещё раз
 page-to-start = В меню
+page-statistics = Статистика
+page-look-on = Наблюдать
+page-play-on = Играть дальше
+page-to-campaign = К кампании
+page-lost-text = Можно остаться и наблюдать, но приказов больше отдавать нельзя.
+page-won-text = Можно играть дальше сколько угодно.
 
 # Thanks
 

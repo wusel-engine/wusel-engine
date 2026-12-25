@@ -354,6 +354,8 @@ pub struct Play {
     panels: u8,
     /// What they come back to.
     kept: Option<Kept>,
+    /// The match has ended for the people here, and they see the whole land.
+    all: bool,
     format: wgpu::TextureFormat,
     signals: Signals,
     /// Made when somebody gives the first one.
@@ -433,6 +435,7 @@ impl Play {
             looked: None,
             panels: 0,
             kept: None,
+            all: false,
             format,
             signals: Signals::default(),
             signs: None,
@@ -922,6 +925,8 @@ impl Play {
             return;
         }
         let before = std::mem::replace(&mut self.view, view);
+        // (it is told anew, `show_all`)
+        self.all = false;
         self.tell_mode();
         let (players, open): (Vec<Option<u8>>, bool) = (self.view.0.iter().map(|v| (*v > 0).then_some(*v)).collect(), self.view.1);
         if let Session::Replay(v) = &mut self.session {
@@ -968,6 +973,16 @@ impl Play {
         (self.view, self.panels) = ((Vec::new(), false), 0);
         (self.mode, self.said, self.resyncs) = (None, self.session.chat().len(), self.session.resyncs());
         self.jumped();
+    }
+
+    /// The people here see the whole land, or not any more. `m`: the match, if somebody else runs it.
+    pub fn show_all(&mut self, gpu: &Gpu, m: Option<&Match>, on: bool) {
+        if on == self.all || self.looked.is_some() || self.kept.is_some() || self.session.is_replay() {
+            return;
+        }
+        self.all = on;
+        let players: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
+        self.table.watch(gpu, m.unwrap_or_else(|| self.session.running()), &players, on);
     }
 
     /// The first person looks at this player with the debug view; `None`: at their own again.
