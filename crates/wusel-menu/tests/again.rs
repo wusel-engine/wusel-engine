@@ -460,7 +460,8 @@ fn goods_at_the_start() {
         assert_eq!(setup(&d).goods, own as u8 + 1);
     }
     // a match from before this was known: what is not the map's number was chosen
-    for (goods, wanted) in [(of_map, 3), (1, 1)] {
+    let other = if of_map == 1 { 2 } else { 1 };
+    for (goods, wanted) in [(of_map, 3), (other, other)] {
         let mut w = with_option(later(&d));
         let plan = w.memory.now.as_mut().unwrap();
         plan.goods_chosen = None;
