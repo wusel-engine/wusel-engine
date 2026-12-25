@@ -199,6 +199,20 @@ pub struct Setup {
     pub rules: Option<GameId>,
     /// No new match: the people here watch a replay together.
     pub show: Option<Show>,
+    /// What the host calls the rules, for the others to read.
+    pub called: RulesName,
+}
+
+/// The preset a host plays with. It says nothing about the rules: they are in [`Setup::options`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RulesName {
+    /// Of a built-in one, or of the changed version of one: everybody reads its name in their language.
+    pub id: String,
+    /// Any other: what its owner calls it.
+    pub name: String,
+    /// The match has something else in places.
+    pub changed: bool,
 }
 
 /// A replay that the people of a room watch together. As long as they only do that, nobody has a
