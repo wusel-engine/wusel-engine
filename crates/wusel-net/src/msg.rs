@@ -23,7 +23,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 20;
+pub const PROTOCOL: u32 = 21;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -170,7 +170,7 @@ pub enum Msg {
         text: String,
     },
     /// Host → guests: a match that goes on from a replay begins after so many milliseconds
-    /// (since 20).
+    /// (since 21).
     Begins {
         ms: u16,
     },

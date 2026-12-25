@@ -249,6 +249,14 @@ impl Room {
         self.is_host() || self.setup().and_then(|s| s.show.as_ref()).is_some_and(|s| !s.host_steers)
     }
 
+    /// A match can go on from the replay. (A host of an older release does not know how.)
+    pub fn plays_on(&self) -> bool {
+        match self {
+            Room::Host { .. } => true,
+            Room::Guest(g) => g.host_release.as_ref().is_none_or(|r| r.protocol >= wusel_net::show::PROTOCOL),
+        }
+    }
+
     /// One of the people here wants something. False if they may not.
     pub fn ask(&mut self, local: u8, ask: Ask) -> bool {
         let may = self.may_steer();

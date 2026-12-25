@@ -1156,7 +1156,8 @@ impl Viewer {
         let may = !self.is_live() && self.may_steer();
         let steer = if may { &[Back, Slower, Pause, Faster, Forward][..] } else { &[] };
         let view = (self.views.len() == 1).then_some(View(0));
-        let last = [may.then_some(PlayOn), self.is_shared().then_some(People)];
+        let plays_on = may && self.room.as_ref().is_none_or(Room::plays_on);
+        let last = [plays_on.then_some(PlayOn), self.is_shared().then_some(People)];
         steer.iter().copied().chain(view).chain(last.into_iter().flatten()).collect()
     }
 
