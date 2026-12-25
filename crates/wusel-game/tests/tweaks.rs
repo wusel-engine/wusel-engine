@@ -4,7 +4,7 @@
 use std::sync::{Arc, OnceLock};
 use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
-use wusel_game::game::{Command, Game, Tweaks};
+use wusel_game::game::{Command, Game, PriorityMove, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
@@ -114,8 +114,11 @@ fn transport_plus_clears_the_coal_jam() {
         return;
     };
     let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }).unwrap();
-    eprintln!("coal for twelve smelters in 300 ticks (pieces, free carriers before, after): original {vanilla:?}, Transport+ {plus:?}");
+    let balanced = coal_after(Tweaks { transport_order: 1, ..Tweaks::default() }).unwrap();
+    eprintln!("coal for twelve smelters in 300 ticks (pieces, free carriers before, after): original {vanilla:?}, Transport+ {plus:?}, balanced {balanced:?}");
+    // (there are 96 pieces, both have them all on their way)
     assert!(plus.0 >= vanilla.0 * 3 / 2, "Transport+ moves more coal: {plus:?} vs {vanilla:?}");
+    assert!(balanced.0 >= vanilla.0 * 3 / 2, "so does the balanced order: {balanced:?} vs {vanilla:?}");
 }
 
 #[test]
@@ -134,6 +137,80 @@ fn transport_plus_is_deterministic() {
     };
     let Some(a) = run() else { return };
     assert_eq!(Some(a), run());
+}
+
+/// Boards and stones that eight sites have got (or that are on their way there) after two minutes,
+/// with few carriers and enough of both; where the stones are in the player's list.
+fn boards_and_stones(order: u8, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
+    let tweaks = Tweaks { transport_order: order, transport_plus: order == 0, ..Tweaks::default() };
+    let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    let start = g.players[0].start;
+    let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let sites = near.filter_map(|p| g.place_site(1, bt("RESIDENCEBIG"), p)).take(8).count();
+    assert_eq!(sites, 8);
+    let carriers: Vec<Id> = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == 1)).map(|e| e.id).collect();
+    carriers.into_iter().skip(6).for_each(|id| g.kill_entity(id, 0));
+    give(&mut g, gd("BOARD"), 60);
+    give(&mut g, gd("STONE"), 60);
+    // (they ask for goods when somebody has come to level the ground)
+    for _ in 0..8 {
+        let p = g.free_cell_near(start).unwrap();
+        g.spawn_settler(1, 2, p);
+    }
+    if let Some(to) = stones {
+        g.apply(1, &Command::MoveTransportPriority { player: 1, good: gd("STONE"), to });
+    }
+    for _ in 0..1700 {
+        g.step(&[]);
+    }
+    let sites: Vec<_> = g.entities.iter().filter_map(|e| g.entities.building(e.id)?.site.as_ref()).collect();
+    let sent = |k: usize| sites.iter().map(|s| u32::from(s.consumed[k]) + g.entities.pile(s.piles[k]).map_or(0, |p| u32::from(p.amount + p.coming))).sum();
+    Some((sent(0), sent(1)))
+}
+
+/// With few carriers and many sites nobody waits until all boards are there before the first stone
+/// comes: neither with Transport+, where the goods take turns, nor in the balanced order.
+#[test]
+fn boards_and_stones_come_side_by_side() {
+    for (order, name) in ["Transport+", "balanced"].into_iter().enumerate() {
+        let Some((boards, stones)) = boards_and_stones(order as u8, None) else { return };
+        println!("boards and stones after two minutes, {name}: {boards} and {stones}");
+        assert!(stones * 6 > boards && boards * 6 > stones && boards + stones > 10, "{name}: {boards} and {stones}");
+    }
+}
+
+#[test]
+fn what_the_player_moves_up_is_carried_more() {
+    let Some((_, last)) = boards_and_stones(1, Some(PriorityMove::Bottom)) else { return };
+    let (_, first) = boards_and_stones(1, Some(PriorityMove::Top)).unwrap();
+    println!("stones after two minutes: {first} as the first good, {last} as the last one");
+    assert!(first > last);
+}
+
+#[test]
+fn balanced_transports_are_deterministic_and_saved() {
+    let new = || {
+        let mut g = game("Map/Campaign/roman01.map", Tweaks { transport_order: 1, ..Tweaks::default() })?;
+        for _ in 0..4 {
+            place(&mut g, "SMELTIRON");
+        }
+        give(&mut g, gd("COAL"), 32);
+        give(&mut g, gd("IRONORE"), 32);
+        Some(g)
+    };
+    let Some(mut a) = new() else { return };
+    let mut b = new().unwrap();
+    for t in 0..1500 {
+        a.step(&[]);
+        b.step(&[]);
+        // (while some still wait)
+        if t % 250 == 100 {
+            let bytes = bincode::serialize(&b).unwrap();
+            b = bincode::deserialize(&bytes).unwrap();
+            b.rebuild_derived(rules());
+        }
+    }
+    assert_eq!(a.state_hash(), b.state_hash());
 }
 
 /// Soldiers that got a destination from one move order of 150.

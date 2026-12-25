@@ -762,6 +762,7 @@ impl Game {
         // reserved, afterwards only the destination)
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if run.return_to.is_some() {
+            self.no_way_for_goods(run, carrying);
             if carrying == 0 {
                 if let Some(p) = self.entities.pile_mut(run.source) {
                     p.leaving = p.leaving.saturating_sub(1);

@@ -32,6 +32,7 @@ const SUNK: Cut = (33, [19.0, 260.0, 150.0, 24.0]);
 /// Off and on, and how wide.
 const SWITCH: (u16, u16, f32) = (216, 217, 20.0);
 const CHOICE: (u16, u16, f32) = (324, 323, 17.0);
+
 /// The golden line between the parts of a page.
 pub(super) const LINE: Look = Look::Picture(852, 852);
 
