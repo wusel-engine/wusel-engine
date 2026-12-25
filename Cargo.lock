@@ -4637,6 +4637,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-formats-wl",
  "wusel-game",
+ "wusel-mapkeys",
  "wusel-match",
  "wusel-s2",
  "wusel-s3",
@@ -4716,6 +4717,7 @@ dependencies = [
  "wusel-map",
  "wusel-map-ui",
  "wusel-mapgen",
+ "wusel-mapkeys",
  "wusel-match",
  "wusel-menu",
  "wusel-mind",
@@ -4987,6 +4989,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-mapkeys"
+version = "0.5.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "wusel-formats",
+ "wusel-formats-s3",
+]
+
+[[package]]
 name = "wusel-match"
 version = "0.5.0"
 dependencies = [
@@ -5008,6 +5019,7 @@ dependencies = [
  "wusel-layout",
  "wusel-map",
  "wusel-mapgen",
+ "wusel-mapkeys",
  "wusel-mind",
  "wusel-net",
  "wusel-options",
@@ -5033,6 +5045,7 @@ dependencies = [
  "wusel-formats",
  "wusel-gpu",
  "wusel-input",
+ "wusel-mapkeys",
  "wusel-match",
  "wusel-options",
  "wusel-share",

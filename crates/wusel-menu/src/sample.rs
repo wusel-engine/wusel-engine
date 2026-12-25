@@ -21,7 +21,11 @@ use wusel_match::{
     starts::{self, Area, Rect, Spots},
 };
 use wusel_stats::{Changes, Stat, Subject, Unit};
-use wusel_ui::ui::Ui;
+use wusel_ui::{
+    draw::{Cmd, List},
+    geom::Rect as At,
+    ui::{Event, Ui, What as Did},
+};
 
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
@@ -309,9 +313,10 @@ fn dials() -> Vec<Dial> {
         dial("shape", "gen-land", "Shape", "What the land looks like from above.", choice(&["Mainland", "Islands", "Ring", "River", "By chance"]), name("mainland")),
         dial("mountains", "gen-land", "Mountains", "How much of the land is mountain.", amount(0, 60, 5, " %"), Setting::Number(20)),
         dial("trees", "gen-goods", "Trees", "How much forest there is.", amount(0, 100, 5, " %"), Setting::Number(40)),
-        dial("ore", "gen-goods", "Ore", "How long the mines last.", amount(25, 400, 25, " %"), Setting::Number(100)),
+        dial("richness", "gen-goods", "Ore", "How long the mines last.", amount(25, 400, 25, " %"), Setting::Number(100)),
         dial("fish", "gen-goods", "Fish", "Whether there is fish in the water.", DialKind::Switch, Setting::On(true)),
         dial("players", "gen-players", "Players", "How many can play on it.", amount(1, 8, 1, " "), Setting::Number(4)),
+        dial("teams", "gen-players", "Teams", "How many teams there are.", amount(0, 8, 1, " "), Setting::Number(0)),
         dial("near", "gen-players", "Neighbours", "How far everybody is from the next one.", choice(&["Near", "Usual", "Far"]), name("usual")),
         dial("fair", "gen-players", "Same for everybody", "Everybody has the same land around them.", DialKind::Switch, Setting::On(true)),
         dial("season", "gen-looks", "Season", "Only how it looks.", choice(&["Summer", "Autumn", "Winter"]), name("summer")),
@@ -547,7 +552,7 @@ pub fn full() -> World {
         },
         library: offers(),
         generator: Generator {
-            games: vec![GameId::S4, GameId::S2],
+            games: vec![GameId::S4, GameId::S2, GameId::S3],
             dials: dials(),
             presets: vec![
                 (Named::is("quick", "Quick"), BTreeMap::from([("size".into(), Setting::Number(256))])),
@@ -581,6 +586,46 @@ pub fn full() -> World {
         }),
         ..World::default()
     }
+}
+
+/// The pages on which somebody makes a map: the first of them also with a group behind "more".
+pub const MAP_PAGES: [(&str, usize); 3] = [("generator", 0), ("generator", 1), ("map-key", 0)];
+
+/// As many games and groups of settings as the client has: there these pages have the least room.
+pub fn maps_world() -> World {
+    let mut w = full();
+    let g = &mut w.generator;
+    g.games = vec![GameId::S4, GameId::S3, GameId::S2, GameId::S1];
+    let one = g.dials.iter().find(|d| d.id == "mountains").cloned();
+    let more = one.iter().flat_map(|d| (1..=5).map(|n| Dial { id: format!("more_{n}"), group: format!("Group {n}"), ..d.clone() }));
+    g.dials.extend(more);
+    w
+}
+
+/// Open one of the [`MAP_PAGES`].
+pub fn open_maps(menu: &mut Menu, ui: &mut Ui, (page, group): (&str, usize)) {
+    menu.open(ui, page);
+    if page == "generator" {
+        let e = Event { seat: 0, page: menu.top(), id: "group".into(), index: 0, what: Did::Choose(group) };
+        menu.event(ui, &e);
+    }
+}
+
+/// How much of the picture of the new map is seen (0 to 1), and where it is.
+pub fn map_seen(menu: &Menu, list: &List) -> Option<(f32, At)> {
+    let mut seen: Option<(f32, At)> = None;
+    list.each(|c, s| {
+        if let Cmd::Picture { pic, at, part, .. } = c
+            && matches!(menu.picture(*pic), Some(Picture::Generated(_)))
+        {
+            let at = s.rect(*at);
+            let share = at.cut(&s.clip).area() / at.area().max(1.0) * part.w * part.h;
+            if seen.is_none_or(|x| x.0 < share) {
+                seen = Some((share, at));
+            }
+        }
+    });
+    seen
 }
 
 /// Somebody who has been collecting for years: two thousand presets, and one that is only changed for now.
@@ -864,8 +909,18 @@ impl Client {
     fn answer(&mut self, menu: &mut Menu, ui: &mut Ui, o: &Out) {
         match o {
             Out::OpenMap { path, .. } => {
-                let found = menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup);
+                let keyed = wusel_mapkeys::MapKey::from_path(path).map(|k| {
+                    let side = u32::from(k.size());
+                    setup(&MapEntry { game: crate::pages::key::game_of(&k), name: Words::Game(k.title()), players: k.players(), width: side, height: side, coop: false, ..map(0) })
+                });
+                let found = keyed.or_else(|| menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup));
                 menu.map_opened(ui, found.ok_or_else(|| "This map cannot be read.".into()));
+            }
+            Out::OpenKey { key, teams } => {
+                self.answer(menu, ui, &Out::OpenMap { game: crate::pages::key::game_of(key), path: key.path(), name: key.title() });
+                if let Some(s) = &mut menu.world.setup {
+                    s.places.iter_mut().zip(key.teams(*teams)).for_each(|(p, t)| p.team = t);
+                }
             }
             Out::OpenGenerated(_) => {
                 let m = map(0);
@@ -896,6 +951,12 @@ impl Client {
                 let g = &mut menu.world.generator;
                 (g.picture, g.fairness) = (g.picture + 1, Some(93));
                 g.facts = vec![("Land".into(), "61 %".into()), ("Players".into(), "4".into())];
+                menu.refresh(ui);
+            }
+            Out::MakeKey(key) => {
+                let g = &mut menu.world.generator;
+                (g.picture, g.fairness) = (g.picture + 1, None);
+                g.facts = vec![("Size".into(), format!("{0} × {0}", key.size())), ("Players".into(), key.players().to_string())];
                 menu.refresh(ui);
             }
             Out::Surprise(r, kept) => {

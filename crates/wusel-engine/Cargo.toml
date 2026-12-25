@@ -36,6 +36,7 @@ wusel-library = { path = "../wusel-library" }
 wusel-map = { path = "../wusel-map" }
 wusel-map-ui = { path = "../wusel-map-ui" }
 wusel-mapgen = { path = "../wusel-mapgen" }
+wusel-mapkeys = { path = "../wusel-mapkeys" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-ai-s3 = { path = "../wusel-ai-s3" }
 wusel-ai-wl = { path = "../wusel-ai-wl" }
