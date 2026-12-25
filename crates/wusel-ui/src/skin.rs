@@ -703,7 +703,7 @@ mod tests {
 
     #[test]
     fn a_wide_list_says_more_or_has_two_columns() {
-        let room = |w: f32| Room { w, h: 1600.0, touch: false, finger: 0.0, screen: crate::geom::Rect::new(0.0, 0.0, w, 1600.0) };
+        let room = |w: f32| Room { w, h: 1600.0, touch: false, finger: 0.0, fine: 1.0, screen: crate::geom::Rect::new(0.0, 0.0, w, 1600.0) };
         let some = |n: usize, help: &dyn Fn(usize) -> String| -> Vec<Entry> {
             (0..n).map(|i| Entry::new(id("line").at(i), "A name", &help(i), Value::Switch(true))).collect()
         };
