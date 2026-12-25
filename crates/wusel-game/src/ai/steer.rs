@@ -6,7 +6,6 @@
 //! Without such an order nothing here has any effect.
 
 use super::eco::{EcoAi, Goal, b};
-use super::trial::trial;
 use super::{PlayerAi, SQ, info, sq_of, var};
 use crate::entity::{Id, Kind, Site};
 use crate::game::{Command, Game};
@@ -109,10 +108,7 @@ const FIRST_SITES: usize = 6;
 /// stones come out of the mountains now, and a stonecutter would have nothing to do.)
 fn missing(pa: &PlayerAi) -> impl Iterator<Item = (u16, usize)> {
     let has_mines = [b::COALMINE, b::STONEMINE].iter().any(|t| pa.census.built(*t) > 0);
-    let wood = trial(pa, "wood", 2) as usize;
-    let mills = trial(pa, "mills", 1) as usize;
-    let of = move |(t, n)| (t, match t { b::WOODCUTTER => wood, b::SAWMILL => mills, _ => n });
-    FOUNDATION.into_iter().map(of).filter(move |f| pa.census.built(f.0) < f.1 && !(f.0 == b::STONECUTTER && has_mines))
+    FOUNDATION.into_iter().filter(move |f| pa.census.built(f.0) < f.1 && !(f.0 == b::STONECUTTER && has_mines))
 }
 
 /// It still lacks what brings wood and stones.
@@ -126,10 +122,10 @@ pub(super) fn is_scarce(pa: &PlayerAi) -> bool {
 
 /// Building sites at the same time.
 pub(super) fn most_sites(g: &Game, pa: &PlayerAi) -> usize {
-    let most = pa.dial(dial::SITES).unwrap_or(trial(pa, "sites", 15)) as usize;
+    let most = pa.dial(dial::SITES).unwrap_or(15) as usize;
     match pa.sturdy(g) {
-        true if is_scarce(pa) => most.min(trial(pa, "scarcesites", SCARCE_SITES as i32) as usize),
-        true if begins(pa) => most.min(trial(pa, "firstsites", FIRST_SITES as i32) as usize),
+        true if is_scarce(pa) => most.min(SCARCE_SITES),
+        true if begins(pa) => most.min(FIRST_SITES),
         _ => most,
     }
 }
@@ -578,9 +574,9 @@ impl EcoAi {
         let towers = || c.buildings.iter().filter(|x| x.btype == bt::SMALL_TOWER);
         let open = towers().filter(|x| !c.occupied.iter().any(|o| o.0 == x.id)).count();
         let most = match pa.dial(dial::EXPAND).unwrap_or(100) {
-            _ if is_scarce(pa) || begins(pa) => trial(pa, "scarcetowers", pa.skill().short_towers) as usize,
+            _ if is_scarce(pa) || begins(pa) => pa.skill().short_towers as usize,
             ..=30 => 4,
-            ..=100 => trial(pa, "towers", 3) as usize,
+            ..=100 => 3,
             _ => 2,
         };
         let troop = pa.dial(dial::TROOP).unwrap_or(0) as usize;

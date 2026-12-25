@@ -6,7 +6,6 @@
 use super::PlayerAi;
 use super::eco::{EXPAND_CODES, EcoAi, b, prod, sq_amount};
 use super::steer::{SCARCE, begins, dial};
-use super::trial::trial;
 use crate::entity::{Entity, Id, Kind};
 use crate::folk;
 use crate::game::{Command, Game};
@@ -168,11 +167,10 @@ impl EcoAi {
         let short = |k: u8| pa.census.stock(k) < SCARCE;
         let war = Self::working(pa, b::BARRACKS) > 0 && !short(good::BOARD) && !short(good::STONE);
         match good_ {
-            good::BOARD if short(good::BOARD) => v.max(BOARDS).max(trial(pa, "boards", 0)) + later(trial(pa, "boardsfrom", 20_000) as u32, trial(pa, "boardsmore", 100)),
-            good::BOARD => v.max(trial(pa, "boards", 0)),
+            good::BOARD if short(good::BOARD) => v.max(BOARDS) + later(20_000, 100),
             good::STONE if short(good::STONE) => v + later(6000, 60),
-            good::SWORD if war => v + later(10_000, trial(pa, "swords", 200)),
-            good::GOLDBAR if war => v.max(trial(pa, "gold", 0)) + later(trial(pa, "goldfrom", 16_000) as u32, trial(pa, "goldmore", 75)),
+            good::SWORD if war => v + later(10_000, 200),
+            good::GOLDBAR if war => v + later(16_000, 75),
             _ if t > 5000 => v.max(Self::food_for_mines(pa, good_)),
             _ => v,
         }
@@ -195,8 +193,7 @@ impl EcoAi {
     /// It could do with another house: soon nobody will be left for the weapons there are.
     pub(super) fn wants_people(g: &Game, player: u8, pa: &PlayerAi) -> bool {
         let weapons = (pa.census.stock(good::SWORD) + pa.census.stock(good::BOW)).min(50) as usize;
-        let spare = trial(pa, "spare", SPARE as i32) as usize;
-        Self::idle(g, player, pa, spare + weapons) < spare + weapons
+        Self::idle(g, player, pa, SPARE + weapons) < SPARE + weapons
     }
 
     /// It has too few people to carry things, or to make soldiers of.
@@ -313,7 +310,7 @@ impl EcoAi {
             // (there long before any bread)
             good::FISH if must_eat => {
                 let mines = has(b::COALMINE) + has(b::IRONMINE) + has(b::GOLDMINE) + has(b::SULFURMINE);
-                (trial(pa, "fish", FISH_EACH) * (1 + mines)).min(trial(pa, "mostfish", MOST_FISH))
+                (FISH_EACH * (1 + mines)).min(MOST_FISH)
             }
             _ => 0,
         }

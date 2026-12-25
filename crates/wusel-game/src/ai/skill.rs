@@ -14,13 +14,15 @@ pub(super) struct Skill {
     pub short_towers: i32,
     /// Foresters for a hundred woodcutters.
     pub foresters: i32,
+    /// It tears down towers that stand far inside its land.
+    pub tears_down: bool,
 }
 
-const USUAL: Skill = Skill { think: 100, pioneers: 0, short_towers: 1, foresters: 100 };
+const USUAL: Skill = Skill { think: 100, pioneers: 0, short_towers: 1, foresters: 100, tears_down: false };
 const LEVELS: [Skill; 3] = [
     USUAL,
     USUAL,
-    Skill { think: 30, pioneers: 4, short_towers: 2, foresters: 100 },
+    Skill { think: 30, pioneers: 4, short_towers: 2, foresters: 100, tears_down: true },
 ];
 
 impl PlayerAi {

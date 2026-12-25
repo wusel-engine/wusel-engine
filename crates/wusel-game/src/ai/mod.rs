@@ -19,9 +19,8 @@ mod land;
 pub mod mil;
 mod needs;
 pub mod script_squads;
-pub mod steer;
 mod skill;
-mod trial;
+pub mod steer;
 pub mod tribe;
 
 use crate::entity::{Id, Kind, PileRole};

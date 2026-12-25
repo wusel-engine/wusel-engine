@@ -4,7 +4,6 @@
 //! (site search spread over many ticks).
 
 use super::steer::dial;
-use super::trial::trial;
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Id, Kind};
 use crate::game::Command;
@@ -1245,7 +1244,7 @@ impl EcoAi {
             *state = if ok || *state >= 4 { 1 } else { *state + 1 };
         }
         // the first time it looks at once, then every fifth time
-        let looks = *act % trial(pa, "looks", 5) as u32 == 0;
+        let looks = *act % 5 == 0;
         *act += 1;
         if !looks {
             return false;
@@ -1335,7 +1334,7 @@ impl EcoAi {
     /// waits.
     fn enough_begun(&self, pa: &PlayerAi) -> bool {
         let begun = self.entries.iter().filter(|(_, e)| matches!(e, Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER))).count();
-        begun >= if super::steer::is_scarce(pa) || super::steer::begins(pa) { trial(pa, "scarcetowers", pa.skill().short_towers) as usize } else { trial(pa, "begun", 2) as usize }
+        begun >= if super::steer::is_scarce(pa) || super::steer::begins(pa) { pa.skill().short_towers as usize } else { 2 }
     }
 
     pub(super) fn start_expansion(&mut self, code: i32, requester: u32) {
@@ -1578,9 +1577,9 @@ impl EcoAi {
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
             // (pioneers want shovels, too)
-            let pioneers = (trial(pa, "pioneers", pa.skill_if_sturdy(g).pioneers) - census.settlers(crate::specialists::PIONEER) as i32).max(0);
-            let want_sh = (trial(pa, "diggers", 10) - 2 * d + pioneers).clamp(0, 99) as u8;
-            let want_ha = (trial(pa, "builders", 15) - 2 * bl).clamp(0, 99) as u8;
+            let pioneers = (pa.skill_if_sturdy(g).pioneers - census.settlers(crate::specialists::PIONEER) as i32).max(0);
+            let want_sh = (10 - 2 * d + pioneers).clamp(0, 99) as u8;
+            let want_ha = (15 - 2 * bl).clamp(0, 99) as u8;
             if orders[good::SHOVEL as usize] < want_sh {
                 g.ai_cmd(
                     player,
@@ -1601,9 +1600,9 @@ impl EcoAi {
                     },
                 );
             }
-            (trial(pa, "diggers", 10) - d, trial(pa, "builders", 15) - bl)
+            (10 - d, 15 - bl)
         } else {
-            (trial(pa, "firstdiggers", 7), trial(pa, "firstbuilders", 7))
+            (7, 7)
         };
         // (also those somebody is on the way to: he is no builder yet, either)
         let lying = |g: &Game, good: u8| -> i32 {
@@ -1708,12 +1707,12 @@ impl EcoAi {
         if pa.sturdy(g) {
             self.feed_mines(g, player, pa);
             self.want_buildings(g, player, pa);
-            if trial(pa, "teardown", 0) > 0 {
+            let skill = pa.skill();
+            if skill.tears_down {
                 self.tear_down(g, player, pa);
             }
-            let pioneers = trial(pa, "pioneers", pa.skill().pioneers);
-            if pioneers > 0 {
-                self.pioneers(g, player, pa, pioneers as u32);
+            if skill.pioneers > 0 {
+                self.pioneers(g, player, pa, skill.pioneers as u32);
                 self.geologists(g, player);
             }
         }
@@ -1914,7 +1913,7 @@ impl EcoAi {
         while let Some(i) = self.exp_results.iter().position(|r| r.0 == key) {
             *outcome = if self.exp_results.remove(i).1 { 2 } else { 1 };
         }
-        let wait = pa.dial(dial::EXPAND).map_or(trial(pa, "wait", EXPAND_WAIT as i32) as u32, |p| (EXPAND_WAIT / 100 * p as u32).max(20));
+        let wait = pa.dial(dial::EXPAND).map_or(EXPAND_WAIT, |p| (EXPAND_WAIT / 100 * p as u32).max(20));
         if *outcome != 0 {
             let sturdy = pa.sturdy(g);
             let aims = if sturdy { self.aims(g, player, pa) } else { EXPAND_CODES.to_vec() };
@@ -2342,7 +2341,7 @@ impl EcoAi {
                 };
                 let enough = if pa.sturdy(g) {
                     // one forester does not keep more than one woodcutter going
-                    near(b::FORESTER) + planned(2) >= (near(b::WOODCUTTER) * trial(pa, "foresters", pa.skill().foresters) as usize).div_ceil(100) || self.count_all(pa, b::FORESTER) > pa.census.count(b::WOODCUTTER)
+                    near(b::FORESTER) + planned(2) >= (near(b::WOODCUTTER) * pa.skill().foresters as usize).div_ceil(100) || self.count_all(pa, b::FORESTER) > pa.census.count(b::WOODCUTTER)
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };
@@ -2362,7 +2361,7 @@ impl EcoAi {
                 });
                 // (several plant in the same wood: each of them may have as many)
                 let several = pa.census.buildings.iter().filter(|x| x.btype == b::FORESTER && x.built && x.pos.dist(c.pos) <= radius).count().clamp(1, 5);
-                let most = trial(pa, "saplings", 10) as usize * if pa.sturdy(g) { several } else { 1 };
+                let most = if pa.sturdy(g) { 10 * several } else { 10 };
                 if pa.sturdy(g) && !c.paused {
                     self.wood_elsewhere(g, player, c, work_center);
                 }
@@ -2742,7 +2741,7 @@ impl EcoAi {
             bbox: bbox_of(g, tribe, btype),
             ends: match job.everywhere {
                 true => g.tick,
-                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * trial(pa, "think", pa.skill_if_sturdy(g).think) as u32 / 100,
+                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * pa.skill_if_sturdy(g).think as u32 / 100,
             },
         }
     }
