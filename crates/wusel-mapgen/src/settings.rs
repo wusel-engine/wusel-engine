@@ -214,11 +214,12 @@ pub fn about(game: Game) -> Vec<Setting> {
     };
 
     use Group::*;
-    let sizes = if s2 { (32, 512, 8) } else { (128, 1024, 16) };
+    let longest = i32::from(wusel_map::memory::longest_side(game));
+    let sizes = if s2 { (32, longest, 8) } else { (128, longest, 16) };
     add("size", Map, Kind::Amount { min: sizes.0, max: sizes.1, step: sizes.2, usual: if s2 { (96, 192) } else { (384, 768) } },
         if s2 { 128 } else { 512 }.into(), "Points from left to right (and from top to bottom)");
     if s2 {
-        add("height", Map, Kind::Amount { min: 0, max: 512, step: 8, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
+        add("height", Map, Kind::Amount { min: 0, max: longest, step: 8, usual: (0, 0) }, 0.into(), "Rows of the map; 0 = as many as it is wide");
     }
     let mut all: Vec<(&'static str, &'static str)> = SYMMETRIES.to_vec();
     all.push(SIXTH);

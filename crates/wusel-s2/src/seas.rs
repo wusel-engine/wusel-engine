@@ -187,7 +187,7 @@ impl World {
                     seas[dir as usize] = sea;
                 }
             }
-            if seas != [0; 6] && self.seas.harbors.len() < 1000 {
+            if seas != [0; 6] && self.seas.harbors.len() < usize::from(u16::MAX) {
                 self.seas.harbors.push(HarborPlace { pos, seas, routes: Default::default() });
                 self.seas.harbor[size.index(pos)] = self.seas.harbors.len() as u16;
             }

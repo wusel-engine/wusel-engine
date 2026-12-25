@@ -1,6 +1,7 @@
 //! Mouse and keyboard on the map: who is selected by a click, a box or a number, and
 //! what the right button orders. All as in the original, whose manual has the table.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use wusel_game::entity::{Id, Kind};
@@ -39,6 +40,16 @@ impl Mods {
     pub fn new(shift: bool, ctrl: bool, alt: bool) -> Self {
         let alt = alt || (shift && ctrl);
         Self { shift: shift && !ctrl, ctrl: ctrl && !alt, alt }
+    }
+}
+
+/// `more` join `ids`, each once, until there are as many as one order reaches.
+fn add_to(ids: &mut Vec<Id>, more: impl Iterator<Item = Id>, limit: usize) {
+    let mut there: HashSet<Id> = ids.iter().copied().collect();
+    for id in more {
+        if ids.len() < limit && there.insert(id) {
+            ids.push(id);
+        }
     }
 }
 
@@ -189,11 +200,7 @@ impl Scene {
             // as many as one order reaches
             let limit = self.session.game().max_group();
             let mut ids = if present.is_some() { self.mil.selected.clone() } else { Vec::new() };
-            for (id, _) in found.into_iter().filter(|x| x.1.in_box_with(sort)) {
-                if ids.len() < limit && !ids.contains(&id) {
-                    ids.push(id);
-                }
-            }
+            add_to(&mut ids, found.into_iter().filter(|x| x.1.in_box_with(sort)).map(|x| x.0), limit);
             if !ids.is_empty() {
                 self.set_selection(ids);
                 return true;
@@ -253,7 +260,7 @@ impl Scene {
         if back {
             groups.reverse();
         }
-        let selected = &self.mil.selected;
+        let selected: HashSet<Id> = self.mil.selected.iter().copied().collect();
         let all = |ids: &[Id]| ids.len() == selected.len() && ids.iter().all(|id| selected.contains(id));
         let next = groups.iter().position(|g| all(&g.1)).map_or(0, |at| (at + 1) % groups.len());
         let Some((_, ids)) = groups.into_iter().nth(next) else { return false };
@@ -266,12 +273,8 @@ impl Scene {
         let Some(sort) = self.selected_sort() else { return self.select_group(n) };
         let limit = self.session.game().max_group();
         let mut ids = self.mil.selected.clone();
-        for id in self.group(n) {
-            let fits = sort_of(self.session.game(), self.player, id).is_some_and(|s| s.in_box_with(sort));
-            if fits && ids.len() < limit && !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
+        let fits = |id: &Id| sort_of(self.session.game(), self.player, *id).is_some_and(|s| s.in_box_with(sort));
+        add_to(&mut ids, self.group(n).into_iter().filter(fits), limit);
         self.set_selection(ids);
     }
 

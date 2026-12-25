@@ -449,7 +449,7 @@ mod tests {
         }});
         let (r, notes) = Recipe::from_json(&json).unwrap();
         assert_eq!(r.seed, "77");
-        assert_eq!(r.get("size"), Some(&Value::Number(512)));
+        assert_eq!(r.get("size"), Some(&Value::Number(2048)));
         assert_eq!(r.get("forest"), Some(&Value::Number(100)));
         assert_eq!(r.get("style"), Some(&setting(Game::S2, "style").unwrap().before));
         assert_eq!(notes.len(), 6, "{notes:?}");

@@ -70,6 +70,7 @@ pub(super) struct Snap {
     /// shown with the wanted ones as "+n" until they are done.
     pub converting: HashMap<u16, i16>,
     pub min_carriers: u16,
+    pub most_carriers: u16,
     pub tool_orders: Vec<u8>,
     pub weapon_orders: Vec<u8>,
     /// Target stocks per good.
@@ -386,6 +387,7 @@ impl Ui {
             }
         }
         self.snap.min_carriers = ps.min_carriers;
+        self.snap.most_carriers = g.most_kept_carriers();
         self.snap.tool_orders = ps.tool_orders.clone();
         self.snap.weapon_orders = ps.weapon_orders.clone();
         self.snap.targets = ps.targets.clone();
@@ -1520,8 +1522,9 @@ impl Ui {
             match self.sel.basic {
                 0 => {
                     let cur = self.snap.min_carriers as i32;
-                    let count = abs.map_or(cur + delta, |a| if a == 100 { 999 } else { a });
-                    let count = count.clamp(5, 999);
+                    let most = i32::from(self.snap.most_carriers);
+                    let count = abs.map_or(cur + delta, |a| if a == 100 { most } else { a });
+                    let count = count.clamp(5, most);
                     self.commands.push(Command::SetMinCarriers {
                         player,
                         count: count as u16,

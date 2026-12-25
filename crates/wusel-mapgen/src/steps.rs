@@ -135,6 +135,7 @@ impl Generator {
         let mut set = recipe.values();
         let mut notes = Vec::new();
         let (w, h) = size(game, &mut set, &mut notes);
+        wusel_map::memory::check_new(game, (w as u16, h as u16))?;
         let grid = Grid::new(game, w as u16, h as u16);
         if let Some(sketch) = recipe.sketch.as_ref().filter(|_| set.word("symmetry") == "auto") {
             // the drawing has one, or it has none
@@ -257,10 +258,14 @@ fn own_symmetry(sketch: &crate::Sketch, game: Game) -> &'static str {
 fn size(game: Game, set: &mut Values, notes: &mut Vec<Note>) -> (i32, i32) {
     let table = crate::settings::about(game);
     let limits = table.iter().find(|s| s.id == "size").map(|s| &s.kind);
-    let (step, most) = match limits {
+    let (step, longest) = match limits {
         Some(crate::settings::Kind::Amount { step, max, .. }) => (*step, *max),
         _ => (16, 512),
     };
+    // maps grow by themselves only as far as they did when there were no larger ones: the codes
+    // of that time give the same maps for ever
+    let usual = i32::from(wusel_map::memory::usual_side(game));
+    let most = if set.n("size").max(set.n("height")) > usual { longest } else { usual };
     let least = starts::least_size(game, set.n("players"), set.n("edge"));
     let least = ((least + step - 1) / step * step).min(most);
     let round = |n: i32| n / step * step;

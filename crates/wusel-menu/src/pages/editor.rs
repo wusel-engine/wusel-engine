@@ -5,7 +5,10 @@
 use super::List;
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_catalog::Land;
-use wusel_match::GameId;
+use wusel_match::{
+    GameId,
+    repeat::{gigabytes, longest_sides, memory_here, memory_of},
+};
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -30,9 +33,10 @@ impl Default for Editor {
 
 /// Smallest and largest side, and the steps between them.
 fn sides(g: GameId) -> (u32, u32, u32) {
+    let (_, longest) = longest_sides(g);
     match g {
-        GameId::S4 | GameId::S3 => (128, 1024, 64),
-        _ => (32, 512, 16),
+        GameId::S4 | GameId::S3 => (128, longest, 64),
+        _ => (32, longest, 16),
     }
 }
 
@@ -127,7 +131,12 @@ impl Menu {
         };
         let (from, to, step) = sides(game);
         let side = |v: u32| Value::Slider { v: v.clamp(from, to) as f32, from: from as f32, to: to as f32, step: step as f32, unit: " ".into() };
-        let entry = |name: &str, v: Value| Entry::new(self.id(name), &self.t(name), &self.known(&format!("{name}-help"), &[]).unwrap_or_default(), v);
+        let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
+        let memory = self.memory_of_land(game, (ed.size.0.clamp(from, to), high.clamp(from, to)));
+        let entry = |name: &str, v: Value| {
+            let help = if matches!(name, "new-size" | "new-width" | "new-height") { memory.clone() } else { None };
+            Entry::new(self.id(name), &self.t(name), &help.or_else(|| self.known(&format!("{name}-help"), &[])).unwrap_or_default(), v)
+        };
         let names = games.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
         let grounds = grounds(game);
         let ground_names = grounds.iter().map(|n| self.cat(&Land::ALL[*n].text()).into()).collect();
@@ -148,6 +157,19 @@ impl Menu {
         p.with("main", Body::Options(entries.into()))
             .with("act", Body::Items(Items::new("new-map-act", act)))
             .with("help", Body::Explain(2))
+    }
+
+    /// For land larger than the originals knew: what a match on it takes, and what is there.
+    pub(crate) fn memory_of_land(&self, game: GameId, size: (u32, u32)) -> Option<String> {
+        if size.0.max(size.1) <= longest_sides(game).0 {
+            return None;
+        }
+        let (need, have) = (memory_of(game, size), memory_here());
+        let mut text = self.tw("land-memory", &[("need", &gigabytes(need))]);
+        if have > 0 {
+            text = format!("{text} {}", self.tw("land-memory-here", &[("have", &gigabytes(have))]));
+        }
+        Some(text)
     }
 
     pub(crate) fn on_editor(&mut self, ui: &mut Ui, e: &Event, name: &str) {

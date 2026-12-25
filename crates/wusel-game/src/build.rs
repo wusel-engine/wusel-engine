@@ -398,9 +398,9 @@ impl Game {
         let info = self.building_info(tribe, btype)?;
         let levels = check.cost > 1 && !is_mine(&info);
         if levels {
-            let max_sites = self.numbers().levelling_sites as u16;
+            let max_sites = self.widened(self.numbers().levelling_sites as usize);
             let p = self.player_mut(player)?;
-            if p.levelling_sites >= max_sites {
+            if usize::from(p.levelling_sites) >= max_sites.min(u16::MAX.into()) {
                 return None;
             }
             p.levelling_sites += 1;
@@ -606,7 +606,7 @@ impl Game {
             .collect()
     }
 
-    /// Toggle a site's priority; at most 10 priority sites per eco-sector.
+    /// Toggle a site's priority; the original allows 10 of them per eco-sector.
     pub fn toggle_site_priority(&mut self, id: Id) {
         let Some(e) = self.entities.get(id) else { return };
         let owner = e.owner;
@@ -615,7 +615,7 @@ impl Game {
             return;
         }
         let on = !b.priority;
-        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= 10 {
+        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= self.widened(10) {
             return;
         }
         let goes_on = on && self.tweaks.small_repairs;

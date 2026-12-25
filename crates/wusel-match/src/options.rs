@@ -225,6 +225,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
         more_harbors: on("more_harbors"),
         catapults_hit_allies: on("catapults_hit_allies"),
         statistics: of(&COMPARISON, v("statistics_of_others")),
+        settler_limit: v("settler_limit") as u8,
     }
     .checked();
 }
@@ -310,6 +311,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
         ("more_harbors", o.more_harbors.into()),
         ("catapults_hit_allies", o.catapults_hit_allies.into()),
         ("statistics_of_others", at(&COMPARISON, &o.statistics)),
+        ("settler_limit", o.settler_limit.min(3).into()),
         ("economy_match", contest),
     ])
 }
