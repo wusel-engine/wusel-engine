@@ -143,6 +143,9 @@ pub fn theme(game: GameId) -> String {
     _ = writeln!(t, "chosen.fill = none\nchosen.ink = {:06x}\nchosen.note = {:06x}", c.ink, c.ink);
     _ = writeln!(t, "accent = {0:06x}\nring_color = {0:06x}", c.title);
     _ = writeln!(t, "bubble.fill = {:06x}f4\nbubble.line_color = {:06x}\nlook.switch.line_color = {1:06x}\nlook.switch.ink = {:06x}", c.field, c.metal[1], c.ink);
+    for name in ["small", "version", "name"] {
+        _ = writeln!(t, "look.{name}.ink = {:06x}\nlook.{name}.note = {0:06x}", c.ink);
+    }
     _ = writeln!(t, "groove.fill = {:06x}\nlevel.fill = {:06x}\nknob.fill = {:06x}\nknob.line_color = {:06x}", c.field, c.main, c.metal[0], c.metal[2]);
     _ = writeln!(t, "groove.line = 2\ngroove.line_color = {:06x}\ngrip.fill = {:06x}\ngrip.fill2 = {0:06x}", c.metal[1], c.metal[0]);
     t
@@ -198,10 +201,11 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
 fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let mut s = Start::of(page);
     (s.signs, s.size, s.letters) = (true, (34.0, 34.0), Role::Head);
-    // (what is seldom needed, and the way out, stand in one quiet row)
+    // what is seldom needed, and the way out, stand quietly below the others
+    let mut few = Vec::new();
     if s.is_tidy() {
-        let out = std::mem::take(&mut s.last);
-        s.small.extend(out);
+        few.append(&mut s.small);
+        few.append(&mut s.last);
     }
     let mut stage = Stage::new(room);
     let (low, slim) = (room.h < 760.0, room.w < 1000.0);
@@ -212,7 +216,9 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let last = s.all.iter().position(|i| i.id == id("continue") && i.pic.is_some());
     let last = last.filter(|_| room.w >= 1240.0 && room.h >= 640.0).map(|n| s.all.remove(n));
 
-    let broad = s.broad(440.0, 1.0, theme).min(room.w - 2.0 * edge).min(660.0);
+    let widest = few.iter().map(|i| board::wide(&i.name, Role::Label, theme)).fold(0.0, f32::max) + 30.0 + theme.gap + 34.0;
+    // (two of them side by side are as wide as one of the others)
+    let broad = s.broad(440f32.max(2.0 * widest + 8.0), 1.0, theme).min(room.w - 2.0 * edge).min(660.0);
     let x = if slim { (room.w - broad) / 2.0 } else { edge };
     let news = s.news.filter(|i| i.rank == Rank::Main);
     let top = edge * 0.6;
@@ -241,11 +247,27 @@ fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let lines = (s.all.len() + s.last.len()) as f32;
     let least = 58f32.max(room.finger);
     let small = if s.small.is_empty() { 0.0 } else { s.small_high(least, theme) + 2.0 * gap };
+    let few_high = 50f32.max(room.finger);
+    // (all of them in one line where the page is low)
+    let most = if slim { broad } else { (room.w - 2.0 * edge).min(2.0 * broad + gap) };
+    let few_wide = if low { most } else { broad };
+    let columns = [few.len(), 2].into_iter().find(|n| *n > 0 && (widest + 8.0) * *n as f32 - 8.0 <= few_wide).unwrap_or(1);
+    let few_lines = few.len().div_ceil(columns) as f32;
+    let below = if few.is_empty() { 0.0 } else { few_lines * (few_high + 8.0) + 2.0 * gap };
+    let to = to - below;
     let high = ((to - from - small - 24.0) / lines.max(1.0) - gap - 1.0).clamp(least, least.max(82.0));
     let dress = |i: &Item, n: Node| n.plate(if i.rank == Rank::Main && i.id == id("continue") { Plate::Main } else { Plate::Button });
-    let most = if slim { broad } else { (room.w - 2.0 * edge).min(2.0 * broad + gap) };
     let (list, wide, needed) = s.entries(page.id.at(1), (broad, high), (gap, 0.0), (most, to - from), theme, dress);
-    stage.put(list, x, from + ((to - from - needed) * 0.3).max(0.0), wide, needed);
+    let y = from + ((to - from - needed) * 0.3).max(0.0);
+    stage.put(list, x, y, wide, needed);
+    if !few.is_empty() {
+        let of = |i: &&Item| {
+            let word = label(&i.name).lines(1).wide();
+            acts(i, press(i.id, row(vec![sign(i.sign.unwrap_or(Sign::Right), 30.0), word])).look("small")).height(Len::Units(few_high)).wide()
+        };
+        let lines = few.chunks(columns).map(|some| row(some.iter().map(of).collect()).gap(8.0)).collect();
+        stage.put(column(lines).gap(8.0), x, y + needed + 2.0 * gap, if low { wide.max(broad).max((widest + 8.0) * columns as f32) } else { broad }, below - 2.0 * gap);
+    }
 
     let side = 500f32.min(room.w - 2.0 * edge);
     let right = room.w - edge - side;

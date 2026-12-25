@@ -79,11 +79,12 @@ down.fill = none
 down.ink = none
 down.note = none
 
+# (what is seldom needed: mere words on a dark ground)
 look.small = quiet
-look.small.fill = 000000a0
-look.small.fill2 = 000000a0
+look.small.fill = 000000a8
+look.small.fill2 = 000000a8
 look.small.radius = 8
-look.small.pad_x = 6
+look.small.pad_x = 14
 look.version = quiet
 look.name = quiet
 look.name.pad_x = 0
