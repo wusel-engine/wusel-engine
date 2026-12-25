@@ -192,7 +192,7 @@ const TABLE: &[Line] = {
         (A(Numbers), "", "", "", ""),
         (A(LargeMap), "", "", "", ""),
         (O(Own::Clock), "F7", "", "", ""),
-        (O(Own::SkipMinute), "F9", "", "", "PadNorth+PadRightTrigger"),
+        (O(Own::SkipMinute), "F9, F12", "", "", "PadNorth+PadRightTrigger"),
         (O(Own::Players), "F6", "", "", ""),
         (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
         (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
@@ -260,7 +260,6 @@ impl Rules {
             A(ZoomIn) if self.speed => "WheelUp, PageUp",
             A(ZoomOut) if self.speed => "WheelDown, PageDown",
             A(Faster | Slower) if !self.speed => "",
-            A(SwitchLook) if self.look => "Shift+F7",
             A(Chains) if self.chains => "Shift+F1",
             O(Own::Settings) if self.settings => "Shift+F12",
             O(Own::DebugBuild) if self.debug => "KeyB",
@@ -589,7 +588,8 @@ mod tests {
             (Key::F6, NONE, o(Own::Players)),
             (Key::F7, NONE, o(Own::Clock)),
             (Key::F7, SHIFT, o(Own::Clock)),
-            (Key::F12, SHIFT, nothing),
+            (Key::F12, NONE, o(Own::SkipMinute)),
+            (Key::F12, SHIFT, o(Own::SkipMinute)),
             (Key::Space, NONE, a(A::LastMessage)),
             (Key::KeyH, SHIFT, a(A::GoHome)),
             (Key::Home, NONE, a(A::GoHome)),
@@ -634,7 +634,7 @@ mod tests {
             (Key::NumpadAdd, NONE, a(A::Faster)),
             (Key::NumpadSubtract, NONE, a(A::Slower)),
             (Key::F11, NONE, a(A::Fullscreen)),
-            (Key::F7, SHIFT, a(A::SwitchLook)),
+            (Key::F7, SHIFT, o(Own::Clock)),
             (Key::F1, SHIFT, a(A::Chains)),
             (Key::F7, NONE, o(Own::Clock)),
             (Key::F12, SHIFT, o(Own::Settings)),
@@ -664,9 +664,8 @@ mod tests {
         let k = keys(rules);
         let o = |own| k.action(own);
         for (key, mods, action) in [
-            (Key::F7, NONE, A::SwitchLook),
+            (Key::F7, NONE, o(Own::Clock)),
             (Key::F1, SHIFT, A::Chains),
-            (Key::F7, SHIFT, o(Own::Clock)),
             (Key::F10, NONE, A::GameMenu),
             (Key::Escape, NONE, A::Cancel),
             (Key::KeyP, NONE, A::Pause),
@@ -679,7 +678,9 @@ mod tests {
             (Key::KeyI, NONE, o(Own::Page(2, 0))),
             (Key::KeyW, NONE, o(Own::Page(0, 1))),
             (Key::Enter, ALT, A::Fullscreen),
-            (Key::F12, NONE, A::Screenshot),
+            (Key::PrintScreen, NONE, A::Screenshot),
+            (Key::F9, NONE, o(Own::SkipMinute)),
+            (Key::F12, NONE, o(Own::SkipMinute)),
             (Key::F12, SHIFT, o(Own::Settings)),
         ] {
             let labels = Labels::default();

@@ -23,7 +23,10 @@ impl Pulse {
             time: (option > 0).then(|| crate::ui::script::hms(seconds)),
             rate: (option == ALL && rate > 0).then(|| format!("{rate} FPS")),
             delay: delay.filter(|_| option == ALL).map(|ms| format!("{ms} ms")),
-            speed: (option > 0 && (speed - 1.0).abs() > 0.01).then(|| format!("×{}", (speed * 100.0).round() / 100.0)),
+            speed: (option > 0 && (speed - 1.0).abs() > 0.01).then(|| match speed >= crate::pace::MOST {
+                true => "×\u{221e}".into(),
+                false => format!("×{}", (speed * 100.0).round() / 100.0),
+            }),
         }
     }
 
@@ -44,6 +47,7 @@ mod tests {
         assert_eq!(lines(1, 3723, 60, Some(40), 1.0), ["1:02:03"]);
         assert_eq!(lines(1, 5, 60, None, 0.5), ["0:00:05", "×0.5"]);
         assert_eq!(lines(2, 5, 60, Some(40), 2.0), ["0:00:05", "60 FPS", "40 ms", "×2"]);
+        assert_eq!(lines(1, 5, 60, None, crate::pace::MOST), ["0:00:05", "×\u{221e}"]);
         // (nothing has been counted yet)
         assert_eq!(lines(2, 5, 0, None, 1.0), ["0:00:05"]);
     }

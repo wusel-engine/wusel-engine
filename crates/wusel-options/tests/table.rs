@@ -14,8 +14,9 @@ fn keys_and_values() {
         assert_eq!(o.scope == Scope::Global, o.cat == Category::General, "{}", o.key);
         assert!(!o.games.is_empty(), "{}: for which games?", o.key);
         if o.in_presets() {
-            // (what the original shows as well, and can be switched off here)
-            let original = i32::from(o.key == "site_houses");
+            // (what the original shows as well and can be switched off here, and the key for
+            // the full screen, which is the same everywhere)
+            let original = i32::from(matches!(o.key, "site_houses" | "fullscreen_key"));
             assert_eq!(o.presets[VANILLA], original, "{} in Vanilla", o.key);
             for v in o.presets {
                 assert_eq!(o.clean(v), v, "{}", o.key);
@@ -213,6 +214,10 @@ fn shared_or_personal() {
         "explain_refusals",
         "edge_scroll",
         "drag_land",
+        "drag_hides_pointer",
+        "side_columns",
+        "message_kinds",
+        "fine_bars",
         "pad_strategy",
         "button_hints",
         "rumble",
@@ -234,7 +239,7 @@ fn shared_or_personal() {
 /// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
-    let released = "resizable_window 0 1 1|fullscreen_key 0 1 1|hd_graphics 0 0 2 off small full|hd_ground 0 0 1 off map lava snow\
+    let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 0 1 off map lava snow\
         |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
         |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";

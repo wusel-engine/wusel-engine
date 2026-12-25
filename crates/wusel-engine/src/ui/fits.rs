@@ -3,6 +3,7 @@
 //! installed game only).
 
 use super::plate::{self, Look};
+use super::sidebars::GROUPS;
 use super::{Context, Extra, Ui, label_right, tables};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::{Container, Control};
@@ -176,6 +177,9 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
             }
         }
     }
+    ui.open_tab(4, 0);
+    ui.open_page(super::settings_pages::OWN);
+    look(ui, "our settings".into());
     for &id in houses {
         ui.show_building(id);
         let kind = g.entities.building(id).map_or(0, |b| b.btype);
@@ -196,6 +200,11 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
         for view in 0..2 {
             ui.veh_view = view;
             look(ui, format!("units {i}, view {view}"));
+        }
+        if !ui.is_open(GROUPS) && ui.selection_panel(g) == 45 {
+            ui.toggle_sidebar(GROUPS);
+            look(ui, format!("units {i}, groups"));
+            ui.toggle_sidebar(GROUPS);
         }
         ui.units.clear();
         ui.context = Context::None;
@@ -220,6 +229,12 @@ fn nothing_of_ours_lies_on_something_else() {
         }
         g.tweaks.stock_targets = true;
         let (houses, groups) = everything(&mut g);
+        g.mil.players[0].groups.resize(10, Vec::new());
+        for (n, units) in groups.iter().take(9).enumerate() {
+            // (more than a hundred in one of them)
+            let many = units.iter().cycle().take(if n == 0 { 120 } else { units.len() });
+            g.mil.players[0].groups[n + 1] = many.copied().collect();
+        }
         assert!(houses.len() > 40, "{} houses", houses.len());
         let at = g.players[0].start.offset(12, -4);
         g.step(&[(1, Command::Build { player: 1, btype: wusel_game::ids::building::TOOLSMITH, at })]);

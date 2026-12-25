@@ -84,6 +84,8 @@ pub struct Ui {
     pub border: bool,
     /// Paints the pointer; off where the system's own is shown.
     pub show_pointer: bool,
+    /// The map is being dragged.
+    pub scrolls: bool,
     /// A finger is the pointer: it is over something only while it is down.
     pub touch: bool,
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
@@ -142,6 +144,7 @@ impl Ui {
             options,
             border: true,
             show_pointer: true,
+            scrolls: false,
             touch: false,
             aid: None,
             scale: 1,
@@ -1583,6 +1586,7 @@ impl Ui {
 
     pub fn cursor(&self) -> Part {
         match self.held {
+            _ if self.scrolls => Part::HandScroll,
             Some(Held::World { .. }) => Part::HandScroll,
             Some(_) => Part::HandDown,
             None if self.road.is_some() => Part::HandRoad,

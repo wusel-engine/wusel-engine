@@ -1509,7 +1509,9 @@ impl Table {
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
         let place = &mut self.places[i];
-        place.ui.show_pointer = !place.touch && !place.waiting;
+        let drags = place.drags_map().is_some();
+        place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
+        place.ui.scrolls = drags;
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let camera = place.eye.camera(place.ui.scale());
@@ -1536,6 +1538,12 @@ impl Table {
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     /// Pictures and bytes on the graphics card, for all views.

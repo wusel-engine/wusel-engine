@@ -425,8 +425,9 @@ impl Place {
     /// At the end of a frame the mouse goes back to where it began to move
     /// the view.
     pub fn end_frame(&mut self, a: Around) {
-        if let Some(Held::Map { last, origin, land: false }) = &mut self.held
+        if let Some(Held::Map { last, origin, .. }) = &mut self.held
             && a.can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;
@@ -704,6 +705,14 @@ impl Place {
         let item = shown.items.iter().rev().find(|i| i.at.contains(x, y) && i.is_live()).cloned();
         let page = at[0] < self.ui.panel_width() as f32 || [shown.window, shown.large].into_iter().flatten().any(|w| w.contains(x, y));
         (page || item.is_some(), item)
+    }
+
+    /// Where the hand began to drag the map, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Map { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
     }
 
     fn begin_drag(&mut self, a: Around) {

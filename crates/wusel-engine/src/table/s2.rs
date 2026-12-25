@@ -499,6 +499,9 @@ impl Table for Screen {
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
     }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
+    }
 
     fn is_typing(&self) -> bool {
         self.table.is_typing()
@@ -663,6 +666,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: on("drag_hides_pointer"),
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),

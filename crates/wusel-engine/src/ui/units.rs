@@ -6,6 +6,7 @@
 //! owner-drawn lines (`Extra`).
 
 use super::plate::Look;
+use super::sidebars::GROUPS;
 use super::{Extra, Ui, UiEvent, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Id, Kind};
@@ -182,7 +183,7 @@ impl Ui {
                     self.set_value(c, b, if max > 0 { (hp * 100 / max) as i32 } else { 0 });
                 }
             } else if n == "GUI_CT_SBGROUP_TT" {
-                self.set_pressed(c, k.id, self.is_open(55));
+                self.set_pressed(c, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SELBAD_TT" {
                 self.set_disabled(c, k.id, self.snap.wounded.is_empty());
             }
@@ -239,7 +240,7 @@ impl Ui {
                     self.units = self.snap.wounded.clone();
                 }
             }
-            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
+            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
             "GUI_CT_MORPH_TT" => {
                 // back into carriers
                 let ids = self.units.clone();
@@ -399,7 +400,7 @@ impl Ui {
                 "GUI_CT_LOAD_TT" => self.set_disabled(c, k.id, !single_load),
                 // escorting is not simulated
                 "GUI_CT_ESCORT_TT" => self.set_disabled(c, k.id, true),
-                "GUI_CT_SBGROUP_TT" => self.set_pressed(c, k.id, self.is_open(55)),
+                "GUI_CT_SBGROUP_TT" => self.set_pressed(c, k.id, self.is_open(GROUPS)),
                 _ => {}
             }
         }
@@ -436,7 +437,7 @@ impl Ui {
                     self.commands.push(Command::FoundSettlement { id });
                 }
             }
-            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
+            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
             _ => return None,
         }
         Some(UiEvent::Clicked)

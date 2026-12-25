@@ -523,6 +523,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "fullscreen" => s.fullscreen.or(crate::platform::get().defaults().fullscreen).unwrap_or(true) as i32,
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
+        "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
         "show_changelog" => s.show_changelog as i32,
@@ -538,6 +539,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "fullscreen" => s.fullscreen = Some(on),
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
+        "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,
         "show_changelog" => s.show_changelog = on,
@@ -701,7 +703,7 @@ mod tests {
         let mut a = new(Preset::builtin(1));
         press(&mut a, Pictures::Lands);
         assert!(LANDS.iter().all(|key| ask(&a, key) == 1) && PEOPLES.iter().all(|key| ask(&a, key) == 0));
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [0, 0], "only what was asked for");
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [2, 0], "only what was asked for");
         press(&mut a, Pictures::Lands);
         assert!(Pictures::Lands.keys().all(|key| ask(&a, key) == 0));
         // the player's own mixture comes back

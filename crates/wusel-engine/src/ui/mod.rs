@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod bars;
 mod crush;
 mod dark;
 mod fifty;
@@ -27,6 +28,7 @@ mod pulse;
 mod reasons;
 mod saves;
 pub mod script;
+mod settings_pages;
 mod sidebars;
 pub(crate) mod tables;
 mod targets;
@@ -79,6 +81,8 @@ struct Ctl {
     graph: Option<history::Graph>,
     /// Draw this vehicle (tribe, vehicle type, player) instead of the image.
     vehicle: Option<(u8, u8, u8)>,
+    /// The image is made to fit the control.
+    small: bool,
 }
 
 /// An owner-drawn text line inside a panel (absolute pixels); clickable
@@ -105,6 +109,8 @@ pub(super) struct Extra {
     pub look: Look,
     /// Its name at the pointer.
     pub tip: Option<String>,
+    /// The text ends at the right.
+    pub right: bool,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -153,6 +159,7 @@ impl Extra {
             wrap: false,
             look: Look::Plate,
             tip: None,
+            right: false,
         }
     }
 
@@ -237,6 +244,14 @@ pub enum Context {
     },
     /// Selected units (container 45).
     Units,
+}
+
+/// A savegame that is loaded if the player says yes.
+struct Asked {
+    path: std::path::PathBuf,
+    words: [String; 3],
+    /// What was open: the bar, and the pages of all bars.
+    before: (usize, HashMap<usize, usize>),
 }
 
 enum Held {
@@ -340,6 +355,9 @@ pub struct Ui {
     /// Open tab bar (3..8) and the page shown per tab bar.
     bar: usize,
     pages: HashMap<usize, usize>,
+    /// Whether to load a savegame, while that is asked.
+    asked: Option<Asked>,
+    bars: bars::Bars,
     sel: Sel,
     /// An economic contest: its goods have a page.
     economy: bool,
@@ -406,6 +424,14 @@ pub struct Ui {
     pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
     pub shaman_cast: Option<u8>,
+    /// Columns beside the panel that the player has shut: they do not open by themselves.
+    shut: Vec<usize>,
+    /// The page of the selected units has just opened; they were selected by the number of their
+    /// group in its column.
+    units_opened: bool,
+    by_group: bool,
+    /// Where the game has what is in the column of the groups.
+    group_places: Vec<(u16, [u16; 4])>,
     /// The small second view of the map, and how much of the interface lies below it.
     pub window: crate::scene::window::Window,
     visited: keys::Visited,
@@ -447,6 +473,7 @@ impl Ui {
         let (set, mut dat) = pages(folk::kin(tribe))?;
         leaves::add(&mut dat);
         map_sign::add(&mut dat);
+        settings_pages::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -575,6 +602,8 @@ impl Ui {
             good_tip,
             bar: 3,
             pages: HashMap::new(),
+            asked: None,
+            bars: Default::default(),
             sel: Sel::default(),
             economy: false,
             watches: false,
@@ -612,6 +641,10 @@ impl Ui {
             trade_pick: None,
             trade_refused: None,
             shaman_cast: None,
+            shut: Vec::new(),
+            units_opened: false,
+            by_group: false,
+            group_places: Vec::new(),
             window: Default::default(),
             visited: Default::default(),
             above_window: 0,
@@ -684,6 +717,10 @@ impl Ui {
             .get(&g)
             .map(|&t| self.text_id(t))
             .unwrap_or_else(|| format!("#{g}"))
+    }
+
+    pub fn name_of_good(&self, g: u8) -> String {
+        self.good_name(g)
     }
 
     fn dialog(&self, c: usize) -> Option<&Dialog> {
@@ -808,6 +845,7 @@ impl Ui {
         if self.is_open(i) {
             return;
         }
+        self.bars.forget(i);
         let dat = &self.dat;
         self.open.retain(|d| {
             dat.containers[d.container]
@@ -880,12 +918,18 @@ impl Ui {
     }
 
     fn open_page(&mut self, page: usize) {
+        self.asked = None;
         self.close_slot(3);
         self.open_container(page);
+        if page == tables::TOWN {
+            self.offer_column(tables::ORNAMENTS);
+        }
         self.pages.insert(self.bar, page);
         if let Some(&(name, _)) = tables::SUB_TABS.iter().find(|t| t.1 == if page == 77 { 35 } else { page }) {
             let bar = self.bar;
             self.press_tooltip(bar, name);
+        } else if page == settings_pages::OWN {
+            self.press_settings_tab();
         }
     }
 
@@ -917,6 +961,7 @@ impl Ui {
 
     /// Show the context panel of a building (filled by `update`).
     pub fn show_building(&mut self, id: Id) {
+        self.bars = Default::default();
         self.context = Context::Building { id };
         self.work_area = None;
         self.close_slot(3);
@@ -933,17 +978,18 @@ impl Ui {
     pub fn cancel_selection(&mut self) {
         self.selected_building = None;
         self.work_area = None;
-        if self.is_open(tables::ORNAMENTS) {
+        if self.is_open(tables::ORNAMENTS) && !self.keeps_ornaments() {
             self.close_slot(3);
         }
-        for c in 9..=13 {
-            let ids: Vec<u16> = self
-                .container(c)
-                .map(|k| k.controls.iter().map(|k| k.id).collect())
-                .unwrap_or_default();
-            for id in ids {
-                self.set_pressed(c, id, false);
-            }
+        for c in (9..=13).chain([tables::ORNAMENTS]) {
+            self.release_buttons(c);
+        }
+    }
+
+    /// No button of a page is pressed.
+    fn release_buttons(&mut self, c: usize) {
+        for k in self.open.iter_mut().filter(|d| d.container == c).flat_map(|d| d.ctl.values_mut()) {
+            k.pressed = false;
         }
     }
 
@@ -1436,6 +1482,13 @@ impl Ui {
                             [255; 4],
                         );
                     }
+                } else if let Some((image, _)) = st.image.filter(|_| st.small) {
+                    let frame = [k.width as f32, k.height as f32];
+                    let gfx = sets.get(self.set).unwrap();
+                    if let Some(s) = self.small_pic(device, queue, cache, gfx, (self.set, image as usize, false), frame) {
+                        let at = |i: usize| ((frame[i] - s.size[i]) / 2.0).round();
+                        batch.push(&s, [kx + at(0), ky + at(1)], [255; 4]);
+                    }
                 } else if k.kind == 10 {
                     let v = st.value.unwrap_or(k.param2.max(0) as i32) as f32 / 100.0;
                     // bottom n rows green, the rest red, each inner column
@@ -1443,7 +1496,10 @@ impl Ui {
                     let (w, h) = (k.width as f32, k.height as f32);
                     let pct = (v * 100.0).round().clamp(0.0, 100.0);
                     let ih = (h - 2.0).max(0.0);
-                    let n = (pct * (ih * 0.01) + 0.5).trunc().min(ih);
+                    let fine = crate::options::on("fine_bars").then(|| self.bars.shown((ci, k.id), pct, Instant::now()) * ih * 0.01);
+                    let n = fine.unwrap_or_else(|| (pct * (ih * 0.01) + 0.5).trunc()).min(ih);
+                    // (a part of a pixel is a paler one)
+                    let (n, part) = if fine.is_some() { (n.floor(), n.fract()) } else { (n, 0.0) };
                     let iw = (w - 2.0).max(1.0) as usize;
                     let ramp = |base: [f32; 3], e: usize| -> [u8; 4] {
                         let f = if e == 0 { 1.0 } else { 1.0 + (e as f32 - 1.0) * 0.08 };
@@ -1458,6 +1514,10 @@ impl Ui {
                         }
                         if n < ih {
                             batch.push_rect(&white, [x, ky + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
+                        }
+                        if part > 0.0 {
+                            let [r, g, b, _] = ramp([10.0, 150.0, 3.0], e);
+                            batch.push_rect(&white, [x, ky + h - 2.0 - n, 1.0, 1.0], [r, g, b, (part * 255.0) as u8]);
                         }
                     }
                     let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);

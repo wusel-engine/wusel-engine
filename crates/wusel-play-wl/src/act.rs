@@ -97,6 +97,8 @@ pub enum Sure {
     CancelTrade(u32),
     Resign,
     Leave,
+    /// The question, what it is about, and the keys for the answer, in the client's words.
+    Load([String; 3]),
 }
 
 /// What an entry of the encyclopedia is about.
@@ -171,6 +173,7 @@ pub enum Act {
     Slower,
     Save,
     Load,
+    LoadNow,
     Settings,
     /// What is made of what, from this kind of building.
     Chains(Option<BuildingId>),

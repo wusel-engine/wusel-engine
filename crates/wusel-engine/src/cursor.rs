@@ -96,6 +96,10 @@ pub struct Look {
     pub painted: bool,
 }
 
+/// Bitmap resource: stands where the hand began while the map is dragged, and which of its
+/// pixels is there.
+const DRAGGED: (u32, (u32, u32)) = (115, (8, 8));
+
 #[derive(Default)]
 pub struct Cursors {
     /// The installation whose pointers these are.
@@ -107,6 +111,9 @@ pub struct Cursors {
     /// To paint: the picture in its size.
     drawn: Option<Picture>,
     painter: Option<Pointer>,
+    /// [`DRAGGED`], and in the size it was last painted.
+    mark: Option<Picture>,
+    marked: Option<(u32, Picture)>,
 }
 
 impl Cursors {
@@ -117,7 +124,8 @@ impl Cursors {
         if cfg!(target_os = "android") || folder.is_none() || folder == self.folder {
             return;
         }
-        self.pictures = folder.as_deref().map(pictures).unwrap_or_default();
+        (self.pictures, self.mark) = folder.as_deref().map(pictures).unwrap_or_default();
+        self.marked = None;
         self.folder = folder;
         self.system.clear();
         match self.pictures.len() {
@@ -176,6 +184,18 @@ impl Cursors {
         }
     }
 
+    /// The original's mark where the hand began to drag the map.
+    pub fn paint_mark(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, frame: &wgpu::TextureView, screen: (u32, u32), at: (f32, f32)) {
+        let percent = percent();
+        if self.marked.as_ref().is_none_or(|m| m.0 != percent) {
+            let Some(mark) = self.mark.as_ref().or_else(|| self.pictures.get(&res::SCROLL)) else { return };
+            self.marked = Some((percent, mark.sized(percent)));
+        }
+        if let Some((_, picture)) = &self.marked {
+            self.painter.get_or_insert_with(|| Pointer::new(gpu, format)).draw(gpu, frame, screen, picture, at);
+        }
+    }
+
     /// Over the finished picture of the window, if the pointer is painted by us.
     pub fn paint(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, frame: &wgpu::TextureView, screen: (u32, u32), at: (f32, f32)) {
         if let Some(picture) = &self.drawn {
@@ -185,8 +205,8 @@ impl Cursors {
 }
 
 /// The pointers in the files of an installation. The History Edition keeps them in the exe, the
-/// Gold Edition in `GfxEngine.dll` beside it (same resource ids).
-fn pictures(folder: &Path) -> HashMap<u16, Picture> {
+/// Gold Edition in `GfxEngine.dll` beside it (same resource ids). With the mark for dragging.
+fn pictures(folder: &Path) -> (HashMap<u16, Picture>, Option<Picture>) {
     let places = [Some(folder.to_owned()), wusel_formats::text::find_ci(folder, "Exe")];
     let within = |name: &'static str| places.iter().flatten().filter_map(move |p| wusel_formats::text::find_ci(p, name));
     let files = ["S4_Main.exe", "GfxEngine.dll"].into_iter().flat_map(within);
@@ -202,9 +222,10 @@ fn pictures(folder: &Path) -> HashMap<u16, Picture> {
             let hot = (u32::from(c.hotspot.0).min(size.0 - 1), u32::from(c.hotspot.1).min(size.1 - 1));
             Some((id, Picture { size, hot, rgba: c.rgba }))
         };
-        return res::ALL.into_iter().filter_map(picture).collect();
+        let mark = pe.mark(DRAGGED.0).map(|m| Picture { size: (m.width.into(), m.height.into()), hot: DRAGGED.1, rgba: m.rgba });
+        return (res::ALL.into_iter().filter_map(picture).collect(), mark);
     }
-    HashMap::new()
+    Default::default()
 }
 
 /// The cursor for the scene's state.
@@ -282,7 +303,10 @@ mod tests {
             eprintln!("no game data: skipped");
             return;
         };
-        let all = pictures(&folder);
+        let (all, mark) = pictures(&folder);
+        let mark = mark.expect("no mark for dragging");
+        assert_eq!(mark.rgba[..4], [0, 0, 0, 255], "its frame begins in the corner");
+        assert_eq!(mark.rgba[mark.rgba.len() - 1], 0, "and below it nothing is drawn");
         for id in res::ALL {
             let p = all.get(&id).unwrap_or_else(|| panic!("no pointer {id}"));
             assert_eq!(p.rgba.len() as u32, p.size.0 * p.size.1 * 4);
@@ -293,6 +317,6 @@ mod tests {
 
     #[test]
     fn a_folder_without_a_game_has_none() {
-        assert!(pictures(Path::new("/nowhere")).is_empty());
+        assert!(pictures(Path::new("/nowhere")).0.is_empty());
     }
 }

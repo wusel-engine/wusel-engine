@@ -81,7 +81,8 @@ impl Ui {
     pub(super) fn set_words(&mut self, e: &Extra) -> (Align, f32) {
         let middle = e.center || (e.look == Look::Plate && e.clickable());
         let wide = e.text.split('\n').map(|l| self.text.line_width(l, e.font)).fold(1.0, f32::max);
-        (if middle { Align::Center } else { Align::Left }, (room(e)[2] / wide).clamp(SMALLEST, 1.0))
+        let align = if e.right { Align::Right } else if middle { Align::Center } else { Align::Left };
+        (align, (room(e)[2] / wide).clamp(SMALLEST, 1.0))
     }
 
     /// Lines and buttons of ours on the pages of the panel.

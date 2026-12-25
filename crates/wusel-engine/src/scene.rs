@@ -29,6 +29,7 @@ mod marks;
 mod near_work;
 mod preview;
 mod signals;
+mod stuck;
 pub mod window;
 
 /// Where a building's composite takes its worker's settler patch.
@@ -768,7 +769,7 @@ fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, lo
 }
 
 /// Fastest single-player game speed (`Scene::speed`).
-pub const MAX_SPEED: u8 = 4;
+pub const MAX_SPEED: u16 = 4;
 
 pub struct Scene {
     pub land: LandscapeMesh,
@@ -816,6 +817,7 @@ pub struct Scene {
     hand: hand::Hand,
     signs: signals::Signs,
     house_signs: house_signs::Signs,
+    stuck: stuck::Sites,
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
     land_refreshed: std::time::Instant,
@@ -840,8 +842,10 @@ pub struct Scene {
     pub hold: bool,
     /// Left for another game: nothing runs any more.
     pub frozen: bool,
-    /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
-    pub speed: u8,
+    /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option), or more ([`crate::pace`]).
+    pub speed: u16,
+    /// When the match was last saved or loaded, in its own seconds.
+    pub saved_at: u64,
     /// Milliseconds of the match that are to pass as fast as possible.
     pub skip: f32,
     /// Which button hints to draw (set by the window code each frame).
@@ -1085,6 +1089,7 @@ impl Scene {
 
     /// `parts`: made for this session's match and player.
     pub fn of_parts(parts: Parts, session: Session, center: Option<[f32; 2]>, zoom: f32) -> Self {
+        let saved_at = session.running().seconds();
         let Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests } = parts;
         let game = session.game();
         let (w, h) = (game.world.w, game.world.h);
@@ -1135,6 +1140,7 @@ impl Scene {
             hand: Default::default(),
             signs: Default::default(),
             house_signs: Default::default(),
+            stuck: Default::default(),
             site_dots: None,
             land_refreshed: std::time::Instant::now(),
             white: None,
@@ -1148,6 +1154,7 @@ impl Scene {
             hold: false,
             frozen: false,
             speed: 1,
+            saved_at,
             skip: 0.0,
             hints: crate::input::Hints::None,
             finger: cfg!(target_os = "android"),
@@ -1467,9 +1474,9 @@ impl Scene {
 
     /// How many times as fast as normal the game runs: only a single-player
     /// game with the `game_speed` option runs faster.
-    pub fn game_speed(&self) -> u8 {
+    pub fn game_speed(&self) -> u16 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() => self.speed.max(1),
+            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() => self.speed.max(1),
             Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(1, MAX_SPEED),
             _ => 1,
         }
@@ -1480,8 +1487,25 @@ impl Scene {
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
             return false;
         }
-        self.speed = if faster { (self.speed + 1).min(MAX_SPEED.max(self.speed)) } else { self.speed.saturating_sub(1).max(1) };
+        // (at a speed of the cheats one step down is one)
+        let (now, beyond) = (self.game_speed(), crate::pace::beyond());
+        let asked = match faster {
+            true => (now + 1).min(MAX_SPEED.max(now)),
+            false if beyond => (now - 1).clamp(1, MAX_SPEED),
+            false => (now - 1).max(1),
+        };
+        self.speed = crate::pace::step(now.into(), asked.into(), beyond) as u16;
         true
+    }
+
+    /// For the debug view: how fast it is to go, also while it is only watched.
+    pub fn speed_now(&self) -> Option<f32> {
+        match &self.session {
+            Session::Replay(v) if v.is_live() => None,
+            Session::Replay(v) => Some(v.speed()),
+            Session::Local { .. } => Some(self.game_speed().into()),
+            _ => None,
+        }
     }
 
     /// The match can go ahead by itself: nobody plays it over a network, and it is not watched
@@ -2879,6 +2903,7 @@ impl Scene {
                 self.ui.push_message(text, None, true);
             }
         }
+        self.tell_stuck_sites();
         // sounds of vehicle / Dark Tribe events
         for (id, p) in std::mem::take(&mut self.mil.sounds) {
             let g = self.session.game();
@@ -3208,7 +3233,7 @@ impl Scene {
         );
         // (it stands at the small map otherwise)
         if self.game_speed() > 1 && (self.ui.pulse.is_empty() || self.ui.pulse_hidden) {
-            let s = tr!("game-speed", speed = self.game_speed() as u32);
+            let s = crate::pace::label(self.game_speed().into());
             self.ui.text.draw(
                 &gpu.device,
                 &gpu.queue,

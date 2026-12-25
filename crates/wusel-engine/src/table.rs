@@ -13,6 +13,7 @@ use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
+use crate::pace;
 use crate::pulse::Pulse;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
@@ -102,6 +103,8 @@ pub enum Out {
     Skip(f32),
     Save(String),
     Load(PathBuf),
+    /// The same with one key: [`Table::ask_to_load`] first if that would lose something.
+    QuickLoad(PathBuf),
     /// The client's own settings screen.
     Settings,
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
@@ -189,6 +192,11 @@ pub trait Table {
     fn pulse(&mut self, pulse: Pulse);
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
+    /// Asks whether to load this savegame: the question, what it is about, and the keys for the
+    /// answer. Yes is [`Out::Load`]. False: it cannot ask.
+    fn ask_to_load(&mut self, _words: [String; 3]) -> bool {
+        false
+    }
     /// It is no longer true.
     fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
@@ -202,6 +210,11 @@ pub trait Table {
     /// It draws the pointers of the people itself.
     fn hides_pointer(&self) -> bool {
         false
+    }
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer has
+    /// to stay there ([`crate::hold`]).
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        None
     }
     // --- What allies show each other ([`crate::signals`]); places as the game's rules count ---
 
@@ -308,7 +321,7 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize
 }
 
 /// Skipping time may take so long of each frame.
-const SKIPPING: Duration = Duration::from_millis(25);
+const SKIPPING: Duration = pace::ROOM;
 const NOBODY: Seat = Seat { player: None, name: String::new(), device: String::new() };
 
 /// A match with the people at this screen.
@@ -328,6 +341,8 @@ pub struct Play {
     paused: bool,
     /// Chat lines shown so far.
     said: usize,
+    /// When the match was last saved or loaded, in its own seconds.
+    saved_at: u64,
     resyncs: u32,
     /// The tick when the computer players were asked what they think.
     listened: Option<u32>,
@@ -424,6 +439,7 @@ impl Play {
             session: crate::among::placeholder()?,
             seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
             said: session.chat().len(),
+            saved_at: session.running().seconds(),
             listened: None,
             resyncs: session.resyncs(),
             banner: None, title, named: None, mission: None, replay, autosave,
@@ -529,6 +545,7 @@ impl Play {
         };
         let Some(roster) = self.session.roster() else {
             savegame::save_with(&path, m, &crew, self.texture_set, &desk)?;
+            self.saved_at = m.seconds();
             crate::platform::get().saved(&path);
             return Ok(path);
         };
@@ -742,8 +759,18 @@ impl Play {
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
         let until = Instant::now() + SKIPPING;
-        self.pass(if self.paused { 0.0 } else { ms * self.speed });
         let tick = self.session.running().tick_ms() as f32;
+        let speed = if pace::beyond() { self.speed } else { self.speed.min(pace::USUAL) };
+        if self.paused || speed <= pace::USUAL {
+            self.pass(if self.paused { 0.0 } else { ms * speed });
+        } else {
+            for piece in pace::pieces(ms, speed, tick) {
+                self.pass(piece);
+                if Instant::now() >= until {
+                    break;
+                }
+            }
+        }
         while self.skip > 0.0 && Instant::now() < until {
             self.skip -= tick;
             self.pass(tick);
@@ -807,7 +834,9 @@ impl Play {
                     }
                 }
                 Out::Speed(speed) if !self.session.is_multiplayer() => {
-                    self.speed = speed.clamp(0.25, 16.0);
+                    let beyond = pace::beyond();
+                    let most = if beyond { pace::MOST } else { pace::USUAL };
+                    self.speed = pace::step(self.speed, speed, beyond).clamp(0.25, most);
                     self.tell_mode();
                 }
                 Out::Skip(ms) if !self.session.is_multiplayer() => {
@@ -815,6 +844,15 @@ impl Play {
                     self.skip += ms;
                 }
                 Out::Speed(_) | Out::Skip(_) => {}
+                Out::QuickLoad(path) => {
+                    let words = match self.session.is_multiplayer() {
+                        true => None,
+                        false => savegame::question(&path, self.session.running(), self.saved_at),
+                    };
+                    if !words.is_some_and(|w| self.table.ask_to_load(w)) {
+                        left.push(Out::Load(path));
+                    }
+                }
                 other => left.push(other),
             }
         }
@@ -1104,6 +1142,16 @@ impl Play {
         self.tell_mode();
     }
 
+    /// For the debug view: how fast it is to go.
+    pub fn speed(&self) -> Option<f32> {
+        match &self.session {
+            Session::Replay(v) if v.is_live() => None,
+            Session::Replay(v) => Some(v.speed()),
+            s if s.is_multiplayer() => None,
+            _ => Some(self.speed),
+        }
+    }
+
     fn tell_mode(&mut self) {
         let mode = Mode {
             paused: self.paused(),
@@ -1125,6 +1173,10 @@ impl Play {
         if let Some(backdrop) = &mut self.backdrop {
             backdrop.mute(on);
         }
+    }
+
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
     }
 
     pub fn hides_pointer(&self) -> bool {
@@ -1149,6 +1201,7 @@ impl Play {
             return false;
         }
         self.acc = 0.0;
+        self.saved_at = self.session.running().seconds();
         self.autosave = None;
         self.looked = None;
         self.table.reset(self.session.running());

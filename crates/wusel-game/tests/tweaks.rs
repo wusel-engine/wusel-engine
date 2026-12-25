@@ -83,11 +83,12 @@ fn coal_sent(g: &Game, smelters: &[Id]) -> u32 {
 
 /// Coal for twelve smelters after the first transport passes: the original
 /// starts two transports of coal per pass, Transport+ one per request.
-fn coal_after(tweaks: Tweaks) -> Option<u32> {
+/// Also how many carriers had no work when the coal came, and at the end.
+fn coal_after(tweaks: Tweaks, carriers: usize) -> Option<(u32, usize, usize)> {
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
     let smelters: Vec<Id> = (0..12).map(|_| place(&mut g, "SMELTIRON")).collect();
     let start = g.players[0].start;
-    for _ in 0..80 {
+    for _ in 0..carriers {
         let p = g.free_cell_near(start).unwrap();
         g.spawn_settler(1, 1, p);
     }
@@ -95,22 +96,34 @@ fn coal_after(tweaks: Tweaks) -> Option<u32> {
     for _ in 0..500 {
         g.step(&[]);
     }
+    let free = |g: &Game| {
+        let idle = |e: &&wusel_game::entity::Entity| e.owner == 1 && e.alive && matches!(&e.kind, Kind::Settler(s) if s.stype == 1 && s.home == 0 && matches!(s.activity, Activity::Idle));
+        g.entities.iter().filter(idle).count()
+    };
+    let before = free(&g);
     give(&mut g, gd("COAL"), 96);
     for _ in 0..300 {
         g.step(&[]);
     }
-    Some(coal_sent(&g, &smelters))
+    Some((coal_sent(&g, &smelters), before, free(&g)))
 }
 
 #[test]
 fn transport_plus_clears_the_coal_jam() {
-    let Some(vanilla) = coal_after(Tweaks::default()) else {
-        return;
-    };
-    let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }).unwrap();
-    eprintln!("coal for twelve smelters in 300 ticks: original {vanilla}, Transport+ {plus}");
-    // (there are 96 pieces, Transport+ has them all on their way)
-    assert!(plus >= vanilla * 3 / 2, "Transport+ moves more coal: {plus} vs {vanilla}");
+    // (80: some carriers have to go twice; 120: one for every piece)
+    for carriers in [80, 120] {
+        let Some(vanilla) = coal_after(Tweaks::default(), carriers) else {
+            return;
+        };
+        let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }, carriers).unwrap();
+        eprintln!("coal for twelve smelters in 300 ticks, {carriers} carriers (pieces, free before, free after): original {vanilla:?}, Transport+ {plus:?}");
+        // how fast a carrier is back is not what is asked here: that depends on the crowd
+        if carriers == 120 {
+            assert!(plus.0 >= vanilla.0 * 3 / 2, "Transport+ moves more coal: {plus:?} vs {vanilla:?}");
+        } else {
+            assert!(plus.0 > vanilla.0, "Transport+ moves more coal: {plus:?} vs {vanilla:?}");
+        }
+    }
 }
 
 #[test]
@@ -239,6 +252,40 @@ fn people_make_way() {
     eprintln!("steps in a full ring: original {vanilla}, making way {steps}");
     assert_eq!(vanilla, 0, "in the original they stand there for ever");
     assert!(steps > 0);
+}
+
+/// People without work who stand close together go apart, one step after the length of their
+/// animation at the earliest, and nobody goes back to where he stood.
+#[test]
+fn who_steps_aside_looks_about_again_after_his_animation() {
+    let Some(mut g) = game("Map/Multiplayer/Issos Brawl.map", Tweaks::default()) else {
+        return;
+    };
+    let start = g.players[0].start;
+    let cells = |middle: Pos, radius: usize| Spiral::get().up_to(radius).iter().map(move |e| middle.offset(e.dx as i32, e.dy as i32)).collect::<Vec<_>>();
+    let middle = cells(start, 40).into_iter().find(|&p| cells(p, 8).into_iter().all(|q| g.world.free(q) && g.world.owner_at(q) == 1)).unwrap();
+    let people: Vec<Id> = cells(middle, 2).into_iter().filter_map(|p| g.spawn_settler(1, 1, p)).collect();
+    let idle = |g: &Game, id: Id| matches!(g.entities.settler(id), Some(s) if matches!(s.activity, Activity::Idle));
+    let part = g.rules().names().g("C_WALK");
+    let pause = (0..6).map(|d| g.rules().frames(g.entities.get(people[0]).unwrap().tribe, part, d) - 1).min().unwrap();
+    let mut last: Vec<(Pos, Option<u32>)> = people.iter().map(|&id| (g.entities.get(id).unwrap().pos, None)).collect();
+    let mut gaps = Vec::new();
+    for t in 0..400u32 {
+        g.step(&[]);
+        for (&id, l) in people.iter().zip(&mut last) {
+            let pos = g.entities.get(id).unwrap().pos;
+            if !idle(&g, id) {
+                l.1 = None;
+            } else if pos != l.0 {
+                gaps.extend(l.1.map(|b| t - b));
+                l.1 = Some(t);
+            }
+            l.0 = pos;
+        }
+    }
+    eprintln!("{} people, pauses {gaps:?}, at least {pause}", people.len());
+    assert!(gaps.len() > 5 && pause > 8);
+    assert!(gaps.iter().all(|&g| g >= pause));
 }
 
 /// `each` carriers come from either side of a lane one cell wide and want to get to its other

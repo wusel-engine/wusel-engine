@@ -32,7 +32,7 @@ use wusel_match::setup::{Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
 use crate::along::Along;
-use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
+use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, USUAL, Who};
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
@@ -711,6 +711,12 @@ fn part_of(path: &Path, (from, bytes): (u64, usize)) -> Result<Vec<u8>> {
 
 // --------------------------------------------------------------- viewer
 
+/// The speeds one can choose from: the last ones only alone and with the debug view.
+fn speeds(alone: bool) -> &'static [f32] {
+    let all: &'static [f32] = &SPEEDS;
+    if alone && crate::pace::beyond() { all } else { &all[..USUAL] }
+}
+
 /// Who plays a seat when a game goes on from a replay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatChoice {
@@ -981,7 +987,13 @@ impl Viewer {
                 } else {
                     // (as fast as this machine can)
                     clock.waits = mine.is_none();
-                    let most = mine.unwrap_or(clock.tick()) + clock.ticks_in(1000.0) as u32 + 4;
+                    let mut lead = clock.ticks_in(1000.0) as u32;
+                    if usize::from(clock.speed) >= USUAL {
+                        // (no further ahead than it can calculate: every tick is to be played, not
+                        // jumped over)
+                        lead = lead.min(screen.half_a_second());
+                    }
+                    let most = mine.unwrap_or(clock.tick()) + lead + 4;
                     clock.run(ms, most);
                 }
                 self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;
@@ -1084,7 +1096,7 @@ impl Viewer {
 
     fn speed_by(&mut self, steps: i8) {
         let Way::Film { clock, .. } = &self.way else { return };
-        let to = (clock.speed as i8 + steps).clamp(0, SPEEDS.len() as i8 - 1);
+        let to = (clock.speed as i8 + steps).clamp(0, speeds(self.room.is_none()).len() as i8 - 1);
         self.ask(Ask::Speed(to as u8));
     }
 
@@ -1099,7 +1111,8 @@ impl Viewer {
     /// The nearest of the speeds there are.
     pub fn set_speed(&mut self, speed: f32) {
         let far = |s: f32| (s.log2() - speed.max(0.01).log2()).abs();
-        let nearest = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b])));
+        let speeds = speeds(self.room.is_none());
+        let nearest = (0..speeds.len()).min_by(|a, b| far(speeds[*a]).total_cmp(&far(speeds[*b])));
         self.ask(Ask::Speed(nearest.unwrap_or(1) as u8));
     }
 
@@ -1294,6 +1307,8 @@ impl Viewer {
             tr!("replay-paused")
         } else if speed < 1.0 {
             "½×".to_string()
+        } else if speed >= crate::pace::MOST {
+            crate::pace::label(speed)
         } else {
             format!("{speed}×")
         };

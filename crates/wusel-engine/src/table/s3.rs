@@ -470,6 +470,9 @@ impl Table for Screen {
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
     }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
+    }
 
     fn is_typing(&self) -> bool {
         self.table.is_typing()
@@ -569,6 +572,7 @@ fn options(treaties: bool) -> s3::Options {
         free_zoom: free,
         sharpen: crate::options::sharpen(),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: on("drag_hides_pointer"),
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,

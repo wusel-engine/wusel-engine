@@ -592,6 +592,7 @@ impl Place {
             Act::Slower => self.out.push(Out::Speed(speed(a.mode.speed, false))),
             Act::Save => self.out.push(Out::Save),
             Act::Load => self.out.push(Out::Load),
+            Act::LoadNow => self.out.push(Out::LoadNow),
             Act::Settings => self.out.push(Out::Settings),
             Act::Chains(house) => {
                 let player = self.seat.player.unwrap_or(0);
@@ -745,7 +746,7 @@ impl Place {
     }
 
     /// Opens a window beside the pointer, or brings it to the front.
-    fn show(&mut self, a: Around, topic: Topic) {
+    pub fn show(&mut self, a: Around, topic: Topic) {
         self.windows.retain(|w| !w.topic.is_place());
         if let Some(n) = self.windows.iter().position(|w| w.topic == topic) {
             let mut w = self.windows.remove(n);
@@ -1157,6 +1158,14 @@ impl Place {
         }
     }
 
+    /// Where the hand began to drag the land, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Land { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
+    }
+
     fn begin_drag(&mut self, a: Around) {
         let local = self.local();
         let hit = self.hit(local).map(|(s, at)| (s.id, s.scroll.most > 0.0 && s.scroll.area.is_some_and(|r| holds(r, at))));
@@ -1234,6 +1243,14 @@ impl Place {
                 _ => {}
             }
             return;
+        }
+        // (the key that has asked is a yes, too)
+        let sure = |w: &Window| matches!(w.topic, Topic::Sure(crate::act::Sure::Load(_))) && !w.minimal;
+        if let Some(id) = self.windows.iter().find(|w| sure(w)).map(|w| w.id)
+            && matches!(action, Do::Chat | Do::TeamChat | Do::QuickLoad)
+        {
+            self.close(id);
+            return self.out.push(Out::LoadNow);
         }
         let topic = match action {
             Do::Cancel => return self.back(a),
@@ -1390,8 +1407,9 @@ impl Place {
 
     /// At the end of a frame the mouse goes back to where it began to move the view.
     pub fn end_frame(&mut self, can_warp: bool) {
-        if let Some(Held::Land { last, origin, follows: false }) = &mut self.held
+        if let Some(Held::Land { last, origin, .. }) = &mut self.held
             && can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;
