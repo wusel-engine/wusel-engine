@@ -62,8 +62,17 @@ pub struct Ways {
 
 pub type WaysOf = fn(Building, People) -> Option<Ways>;
 
-/// For a tribe that has its own ground plans in the rules: land pixels per picture pixel.
-pub type PlansOf = fn(Building, Tribe) -> Option<f32>;
+/// How a tribe's own ground plan has a building.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plan {
+    /// Land pixels per picture pixel.
+    pub scale: f32,
+    /// Of the flag before its door.
+    pub flag: wusel_view_s3::look::Place,
+}
+
+/// For a tribe that has its own ground plans in the rules.
+pub type PlansOf = fn(Building, Tribe) -> Option<Plan>;
 
 /// What the looks of all tribes share.
 pub struct Source {

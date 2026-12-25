@@ -36,7 +36,7 @@ use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::equals::Tribe;
-use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
+use wusel_looks::s4_for_s3::{Plan, S4Look, Source, Ways, table::tribe_for};
 use wusel_players::ranges::Show as Rings;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
@@ -96,11 +96,13 @@ pub fn own_costume(people: People) -> Costume {
     Costume { tribe: home(people).unwrap_or_else(like), home: home(people).is_some() }
 }
 
-/// Land pixels for a pixel of the picture, as the ground plan of the tribe's own building has it.
-pub fn plan(kind: Building, tribe: Tribe) -> Option<f32> {
+/// The ground plan of the tribe's own building.
+pub fn plan(kind: Building, tribe: Tribe) -> Option<Plan> {
     let people = People::ALL.iter().copied().find(|&p| home(p) == Some(tribe))?;
     let data = wusel_s3::data::building(people, names::own_building(kind, people)?)?;
-    Some(data.scale as f32 / 100.0)
+    let (x, y) = (data.flag.0 as f32, data.flag.1 as f32);
+    let flag = wusel_view_s3::look::Place { at: wusel_view_s3::grid::to_land(x, y, 0.0), row: y };
+    Some(Plan { scale: data.scale as f32 / 100.0, flag })
 }
 
 /// What somebody of the match wears of Settlers IV.

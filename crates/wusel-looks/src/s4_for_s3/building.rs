@@ -9,7 +9,7 @@
 
 use super::drawings;
 use super::table::{self, Found};
-use super::{S4Look, Source, now, picture_id, put, shadow_id, tint_from};
+use super::{Plan, S4Look, Source, now, picture_id, put, shadow_id, tint_from};
 use crate::equals::Tribe;
 use crate::picture;
 use crate::s4::files::{Files, Frames, Trigger, set};
@@ -73,14 +73,14 @@ pub struct Model {
 }
 
 impl Model {
-    /// `home`: the tribe's own ground plan, land pixels per picture pixel.
+    /// `home`: the tribe's own ground plan.
     pub fn new(
         source: &Source,
         tribe: Tribe,
         kind: Building,
         own: Option<Own>,
         people: People,
-        home: Option<f32>,
+        home: Option<Plan>,
     ) -> Option<Self> {
         let Found { name, tribe: builder, wanted, .. } = table::building(kind, own, tribe);
         if let Some(drawing) = drawings::find(wanted, tribe).filter(|_| home.is_none()) {
@@ -97,12 +97,10 @@ impl Model {
         let info = files.data.buildings[builder as usize].get(&(id as i32))?;
         let what = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
         let ways = (source.ways)(kind, people).filter(|_| home.is_none());
+        let door = cell(info.door.0 as f32, info.door.1 as f32);
         let place = match home {
-            Some(scale) => Place { scale, origin: [0.0; 2] },
-            None => {
-                let door = cell(info.door.0 as f32, info.door.1 as f32);
-                fit(site(&*source.original, &what)?, body, ways.map(|w| (w.door, door)))
-            }
+            Some(plan) => Place { scale: plan.scale, origin: [0.0; 2] },
+            None => fit(site(&*source.original, &what)?, body, ways.map(|w| (w.door, door))),
         };
         let mut overlays: Vec<Overlayer> = info
             .patches
@@ -138,14 +136,22 @@ impl Model {
             })
             .collect();
         overlays.sort_by_key(|o| o.slot);
-        // Some flags have no useful place in the data: then on the roof.
-        let named: [i32; 2] = info.miniflag.into();
-        let useful = named != [0; 2] && picture::holds(&image, named);
-        let flag = if useful { named } else { picture::roof(&image)? }.map(|v| v as f32);
-        let military = matches!(kind, Building::Tower | Building::BigTower | Building::Castle);
-        let flag_kind = if military { FlagKind::Door } else { FlagKind::Roof };
         let at = |[x, y]: [f32; 2]| place.at(x, y);
         let original = source.original.places_of(&what);
+        // On the ground where Settlers III has it there, as far from the door: the small ones of
+        // Settlers IV are for roofs, and its towers show no cloth but a banner between the soldiers.
+        let before_the_door = original.and_then(|p| p.flag).filter(|f| f.0 == FlagKind::Door);
+        let flag = if let Some((kind, there)) = before_the_door {
+            let own_door = ways.map(|w| (at(door), w.door));
+            let there = home.map(|plan| plan.flag).unwrap_or_else(|| beside(there, own_door));
+            (kind, there)
+        } else {
+            // Some have no useful place in the data: then on the roof.
+            let named: [i32; 2] = info.miniflag.into();
+            let useful = named != [0; 2] && picture::holds(&image, named);
+            let spot = if useful { named } else { picture::roof(&image)? }.map(|v| v as f32);
+            (FlagKind::Roof, Place3 { at: at(spot), row: 0.6 })
+        };
         let smoke = original.and_then(|p| p.smoke).map(|(fire, _)| {
             let chimney = info.anim_lists.iter().find_map(|&l| chimney(files, builder, l));
             let from = chimney.unwrap_or([(body[0] + body[2]) / 2.0, body[1] + 12.0]);
@@ -163,7 +169,7 @@ impl Model {
             finished,
             overlays,
             places: BuildingPlaces {
-                flag: Some((flag_kind, Place3 { at: at(flag), row: 0.6 })),
+                flag: Some(flag),
                 smoke,
                 soldiers,
             },
@@ -270,6 +276,13 @@ fn fit(site: [f32; 4], body: [f32; 4], doors: Option<([f32; 2], [f32; 2])>) -> P
         y += (wanted[1] - (y + door[1] * scale)).clamp(-free, free);
     }
     Place { scale, origin: [x, y] }
+}
+
+/// A place before the door of the original as far from another door: `doors` are that one and the
+/// original's.
+fn beside(there: Place3, doors: Option<([f32; 2], [f32; 2])>) -> Place3 {
+    let ([x, y], [from_x, from_y]) = doors.unwrap_or_default();
+    Place3 { at: [there.at[0] + x - from_x, there.at[1] + y - from_y], ..there }
 }
 
 /// Where smoke rises while a tribe's worker does what is on its list.
@@ -388,22 +401,21 @@ impl S4Look {
 
     pub(super) fn draw_flag(&self, kind: FlagKind, at: Moment, out: &mut Parts) -> Option<()> {
         match kind {
-            // The large one of towers.
             FlagKind::Door => {
                 let f = self.object("OBJECT_FLAG_OBJECT")?;
                 let step = at.frame(WAVES, 1100 / WAVES, at.x as u32 * 5 + at.y as u32 * 3);
                 let flag = Picture::new(set::OBJECTS, f.first).paint(Paint::Wave(step as u8));
-                put(out, &Place { scale: 0.36, origin: [0.0; 2] }, flag, [0.0; 2]);
+                put(out, &Place { scale: 0.3, origin: [0.0; 2] }, flag, [0.0; 2]);
             }
             FlagKind::Roof => {
                 let f = self.object("OBJECT_FLAG01_OBJECT")?;
                 let frame = at.frame(f.count, 80, at.x as u32 * 5 + at.y as u32 * 3);
                 let flag = Picture::new(set::OBJECTS, f.first + frame).paint(Paint::PlayerFlag);
                 put(out, &Place { scale: 0.8, origin: [0.0; 2] }, flag, [0.0; 2]);
+                // A cloth on a roof casts no shadow on the ground before the house.
+                out.list.retain(|p| !p.shadow);
             }
         }
-        // A cloth on a roof casts no shadow on the ground before the house.
-        out.list.retain(|p| !p.shadow);
         Some(())
     }
 
@@ -436,6 +448,13 @@ mod tests {
         assert!((place.at(10.0, 20.0)[0] - 30.0).abs() < 0.01);
         let far = fit(site, body, Some(([90.0, 18.0], [10.0, 20.0])));
         assert!(far.at(50.0, 0.0)[0] < 70.0, "it stays on its site");
+    }
+
+    #[test]
+    fn a_flag_stands_beside_the_door() {
+        let there = Place3 { at: [32.0, 18.0], row: 2.0 };
+        assert_eq!(beside(there, Some(([-10.0, 12.0], [24.0, 9.0]))), Place3 { at: [-2.0, 21.0], row: 2.0 });
+        assert_eq!(beside(there, None), there);
     }
 
     #[test]
