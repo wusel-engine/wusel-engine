@@ -152,7 +152,7 @@ fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
         let mut more = true;
         while more && next.is_none() {
             more = g.step();
-            if !more || last.is_none_or(|l| l.elapsed() > PATIENCE) {
+            if !more || g.progress().0 > 1 && last.is_none_or(|l| l.elapsed() > PATIENCE) {
                 picture(&g);
                 last = Some(Instant::now());
             }
