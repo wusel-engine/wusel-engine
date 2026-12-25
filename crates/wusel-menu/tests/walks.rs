@@ -1078,6 +1078,8 @@ fn a_balance_of_ones_own() {
     let page = d.menu.shown();
     let Some(Body::Items(l)) = page.part("list") else { panic!("no list") };
     d.say(&d.menu.name_of(l.items[0].id).to_string(), What::Press);
+    // (not the same for all tribes: its line is closed at first)
+    d.say("open:s0.cost.stone", What::Press);
     d.say("stat:s0.cost.stone", What::Slide(9.0));
     d.say("", What::Back);
     assert_eq!((d.menu.page(), now(&d).numbers.len()), ("balance", 1));

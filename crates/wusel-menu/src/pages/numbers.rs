@@ -577,7 +577,7 @@ impl Menu {
             }
         }
         p = self.with_preset(p);
-        p.with("help", Body::Explain(3)).hint(Action::Details, &self.t("hint-type")).hint(Action::Search, &self.t("search"))
+        p.with("help", Body::Explain(3)).hint(Action::Confirm, &self.t("hint-type")).hint(Action::Details, &self.t("details")).hint(Action::Search, &self.t("search"))
     }
 
     /// Change numbers in the preset.

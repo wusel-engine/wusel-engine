@@ -827,7 +827,7 @@ page-take-over = Take over
 
 # Numbers
 
-page-numbers = All numbers
+page-numbers = All values
 page-numbers-help = Costs, times and strength of every building and unit.
 page-numbers-none = No numbers yet
 page-numbers-none-text = They are read from the files of your games.
