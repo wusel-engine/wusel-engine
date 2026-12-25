@@ -5,6 +5,7 @@ RENDERS has install.png … walk.png; SITE and PLACE are `brand.py site` and `br
 before there was one."""
 import os
 import sys
+import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,9 +43,23 @@ save(place, "place", 76)
 ground = site.crop((0, 680, 1920, 800)).resize((96, 54), Image.LANCZOS).filter(ImageFilter.GaussianBlur(9)).resize((480, 270), Image.BICUBIC)
 save(ImageEnhance.Brightness(ground).enhance(.5), "ground", 60)
 
+
+
+def rounded(img):
+    """The land under the wider scenes goes a little beyond the render: its lower edge as an arc."""
+    w, h = img.size
+    a = np.asarray(img).copy()
+    x, y = np.meshgrid(np.arange(w), np.arange(h))
+    edge = h - 1 - 26 * ((x - w / 2) / (w / 2)) ** 2 - 26 * np.abs((x - w / 2) / (w / 2)) ** 6
+    a[..., 3] = (a[..., 3] * np.clip(edge - y, 0, 1)).astype(np.uint8)
+    return Image.fromarray(a)
+
+
 W, H = 480, 280
 for name in ("install", "portable", "start", "update", "remove"):
     img = Image.open(os.path.join(renders, name + ".png")).convert("RGBA")
+    if np.asarray(img)[-1, :, 3].any():
+        img = rounded(img)
     img = img.crop(img.getchannel("A").getbbox())
     k = min(W / img.width, H / img.height)
     img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
