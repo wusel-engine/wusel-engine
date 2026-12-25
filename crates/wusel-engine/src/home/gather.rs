@@ -212,7 +212,11 @@ fn preset(p: &options::Preset, mark: Mark, offered: &[(&'static options::Opt, bo
         }
         if *here {
             values.insert(o.key.to_string(), shown(o, v));
-        } else if let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut() {
+        }
+        // (a choice that is not here, too: shown is what it comes to, kept is what was meant)
+        if (!here || options::there(o, v) != v)
+            && let Some(all) = unknown.entry("values").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        {
             all.insert(o.key.into(), p.written(o));
         }
     }
