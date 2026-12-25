@@ -66,6 +66,8 @@ pub(super) struct Snap {
     pub converting: HashMap<u16, i16>,
     pub min_carriers: u16,
     pub tool_orders: Vec<u8>,
+    /// The ordered tools, the next one first; nothing: they are made in turns.
+    pub tool_line: Option<Vec<u8>>,
     pub weapon_orders: Vec<u8>,
     /// Target stocks per good.
     pub targets: Vec<u8>,
@@ -176,6 +178,11 @@ impl Snap {
 /// The way to the chains in a building's panel, near the arrow to the next one: above it where
 /// the switch to stop the work is missing, else below it, left of what the original has there.
 pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
+    small_places(c, next)[0]
+}
+
+/// The same, and the next free place beside it.
+pub(super) fn small_places(c: &Container, next: &Control) -> [[f32; 4]; 2] {
     const SIZE: (i32, i32) = (24, 22);
     let free = |x: i32, y: i32| {
         c.controls.iter().all(|k| {
@@ -185,8 +192,11 @@ pub(super) fn chains_place(c: &Container, next: &Control) -> [f32; 4] {
     };
     let (right, top) = (i32::from(next.x) + i32::from(next.width) - 2 - SIZE.0, i32::from(next.y));
     let (above, below) = (top - SIZE.1 - 3, top + i32::from(next.height) + 6);
-    let (x, y) = if free(right, above) { (right, above) } else { ((0..=right).rev().find(|x| free(*x, below)).unwrap_or(right), below) };
-    [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32]
+    let left_of = |x: i32| (0..=x).rev().find(|x| free(*x, below));
+    let first = if free(right, above) { (right, above) } else { (left_of(right).unwrap_or(right), below) };
+    let from = if first.1 == below { first.0 - SIZE.0 - 4 } else { right };
+    let second = (left_of(from).unwrap_or(from), below);
+    [first, second].map(|(x, y)| [c.x as f32 + x as f32, c.y as f32 + y as f32, SIZE.0 as f32, SIZE.1 as f32])
 }
 
 fn icon32(k: &Control) -> bool {
@@ -384,6 +394,7 @@ impl Ui {
         }
         self.snap.min_carriers = ps.min_carriers;
         self.snap.tool_orders = ps.tool_orders.clone();
+        self.snap.tool_line = g.tweaks.tool_line.then(|| ps.tool_line());
         self.snap.weapon_orders = ps.weapon_orders.clone();
         self.snap.targets = ps.targets.clone();
         self.snap.tick = g.tick;
@@ -750,6 +761,18 @@ impl Ui {
         }
     }
 
+    /// The player may set up a house of this kind while it is still built, and there is something
+    /// to set up.
+    fn has_settings(&self, g: &Game, tribe: u8, btype: u16) -> bool {
+        g.tweaks.site_settings
+            && match self.context_container(g, tribe, btype, false) {
+                17 | 21..=24 => true,
+                19 if btype == wusel_game::ids::building::WEAPONSMITH => true,
+                15 | 16 => false,
+                _ => g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
+            }
+    }
+
     fn update_context(&mut self, g: &Game) {
         if self.context == super::Context::Units {
             self.update_units(g);
@@ -770,7 +793,13 @@ impl Ui {
             self.close_context();
             return;
         };
-        let c = match self.context_container(g, e.tribe, b.btype, b.site.is_some()) {
+        // the window of the finished house while it is still built
+        let early = b.site.is_some() && self.set_up == Some(id) && self.has_settings(g, e.tribe, b.btype);
+        if !early {
+            self.set_up = None;
+        }
+        let site = b.site.as_ref().filter(|_| !early);
+        let c = match self.context_container(g, e.tribe, b.btype, site.is_some()) {
             c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
             c => c,
         };
@@ -838,6 +867,9 @@ impl Ui {
                 // always enabled in the original
                 if crate::options::may_open_chains() {
                     self.extras.push(Extra::local(chains_place(&cont, k), "?", Local::Chains(Some(building::canonical(b.btype)))));
+                }
+                if early {
+                    self.extras.push(Extra { tip: tr!("ui-set-up-back"), ..Extra::local(small_places(&cont, k)[1], "<", Local::SetUp(None)) });
                 }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 self.set_disabled(c, k.id, !wa);
@@ -940,6 +972,9 @@ impl Ui {
                 }
             }
         }
+        if site.is_some() && self.has_settings(g, tribe, btype) {
+            self.way_to_all(c, 240.0, tr!("ui-set-up"), Local::SetUp(Some(id)));
+        }
         // small labels left of the picture: site progress
         let small: Vec<Control> = cont
             .controls
@@ -989,7 +1024,7 @@ impl Ui {
         // goods shown in the slots
         let mut ins: Vec<(u8, String)> = Vec::new();
         let mut outs: Vec<(u8, String)> = Vec::new();
-        if let Some(site) = &b.site {
+        if let Some(site) = site {
             // top row: delivered (arrow into the house); bottom row: missing ("!")
             let goods = [
                 wusel_game::ids::good::BOARD,
@@ -1739,6 +1774,35 @@ impl Ui {
         }
         if self.sel.tool == 0 {
             self.sel.tool = first.unwrap_or(0);
+        }
+        let Some(line) = self.snap.tool_line.clone() else { return };
+        // which one is next, in the corner of its picture
+        let (x, y) = (f32::from(cont.x), f32::from(cont.y));
+        for k in cont.controls.iter().filter(|k| k.kind == 2) {
+            let place = self.tip_good.get(&k.tooltip).and_then(|g| line.iter().position(|l| l == g));
+            if let Some(n) = place {
+                let rect = [x + f32::from(k.x) + 1.0, y + f32::from(k.y) + 18.0, 14.0, 14.0];
+                self.extras.push(Extra { font: 12, center: true, ..Extra::label(rect, format!("{}.", n + 1)) });
+            }
+        }
+        let place = line.iter().position(|&g| g == self.sel.tool);
+        if let Some(n) = place.filter(|_| line.len() > 1) {
+            if n > 0 {
+                self.extras.push(Extra::local([x + 8.0, y + 236.0, 58.0, 26.0], tr!("ui-tool-sooner"), Local::ToolSooner(true)));
+            }
+            if n + 1 < line.len() {
+                self.extras.push(Extra::local([x + 68.0, y + 236.0, 58.0, 26.0], tr!("ui-tool-later"), Local::ToolSooner(false)));
+            }
+        }
+    }
+
+    pub(super) fn move_tool(&mut self, sooner: bool) {
+        use wusel_game::game::{PriorityMove, move_priority};
+        let (good, to) = (self.sel.tool, if sooner { PriorityMove::Up } else { PriorityMove::Down });
+        self.commands.push(Command::MoveToolOrder { player: self.player, good, to });
+        // (seen at once)
+        if let Some(line) = &mut self.snap.tool_line {
+            move_priority(line, good, to);
         }
     }
 

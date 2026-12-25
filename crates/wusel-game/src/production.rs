@@ -171,8 +171,12 @@ impl Game {
                 }
                 let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
                 let enough: Vec<u8> = goods.iter().copied().filter(|&g| self.has_enough(id, g)).collect();
+                let line = self.tweaks.tool_line;
                 let product = if b.btype == building::TOOLSMITH {
                     let p = self.player_mut(owner).unwrap();
+                    let next = Some(p.tool_line()).filter(|_| line).and_then(|l| l.into_iter().find(|g| goods.contains(g)));
+                    // (alone it is the first in any case)
+                    let goods = next.map_or(goods, |g| vec![g]);
                     select_order(&goods, b.last_product, &mut p.tool_orders, &enough)
                 } else {
                     self.select_weapon(owner, tribe, &goods, b.last_product, &enough)

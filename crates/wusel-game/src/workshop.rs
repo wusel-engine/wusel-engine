@@ -71,7 +71,7 @@ impl Game {
         let Some(b) = self.entities.building(id) else {
             return;
         };
-        if b.site.is_some() || !products(b.btype).contains(&vtype) {
+        if (b.site.is_some() && !self.tweaks.site_settings) || !products(b.btype).contains(&vtype) {
             return;
         }
         let Some(w) = self.workshop_entry(id) else {

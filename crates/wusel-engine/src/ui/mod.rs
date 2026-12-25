@@ -136,6 +136,10 @@ pub(super) enum Local {
     Take(u8),
     /// The player has had enough of the match.
     GiveUp,
+    /// The window of the finished house for a building site, or that of the site again.
+    SetUp(Option<Id>),
+    /// The chosen tool is made before the one ahead of it in the line (`false`: after the next).
+    ToolSooner(bool),
 }
 
 /// For `Label::moved`: beyond all controls and numbers.
@@ -410,6 +414,8 @@ pub struct Ui {
     extras: Vec<Extra>,
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
+    /// The building site whose finished house's window is open.
+    set_up: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
     pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
@@ -616,6 +622,7 @@ impl Ui {
             ai_names: load_ai_names(),
             extras: Vec::new(),
             trade_pick: None,
+            set_up: None,
             trade_refused: None,
             shaman_cast: None,
             window: Default::default(),
@@ -1107,6 +1114,11 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::SetUp(site)) => {
+                    self.leave_modes();
+                    self.set_up = site;
+                }
+                Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
                 None => {}
             }
             return Some(match e.goto {
@@ -1887,14 +1899,18 @@ mod tests {
             for n in 14..=24 {
                 let c = ui.container(n).unwrap();
                 let next = c.controls.iter().find(|k| ui.tname(k.tooltip) == "GUI_CT_NEXT_TT").unwrap();
-                let [x, y, w, h] = panels::chains_place(c, next).map(|v| v as i32);
-                for k in &c.controls {
-                    let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
-                    let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
-                    assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
+                let places = panels::small_places(c, next).map(|place| place.map(|v| v as i32));
+                for [x, y, w, h] in places {
+                    for k in &c.controls {
+                        let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
+                        let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
+                        assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
+                    }
+                    // (inside of the panel's frame)
+                    assert!(x > i32::from(c.x) + 40 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
                 }
-                // (inside of the panel's frame)
-                assert!(x > i32::from(c.x) + 60 && y < i32::from(c.y) + 140, "tribe {tribe}, panel {n}: {x},{y}");
+                let [[x, y, ..], [bx, by, bw, bh]] = places;
+                assert!(x >= bx + bw || y >= by + bh || bx >= x + bw || by >= y + bh, "tribe {tribe}, panel {n}: one over the other");
             }
         }
     }

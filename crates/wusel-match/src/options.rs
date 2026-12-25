@@ -383,6 +383,8 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         small_repairs: v("small_repairs") != 0,
         sites_first: v("sites_first") != 0,
         healed_leave: v("healed_leave") != 0,
+        site_settings: v("site_settings") != 0,
+        tool_line: v("tool_line") != 0,
         houses_heal: v("houses_heal") != 0,
         // (matches from before format 9 only)
         beaten_command: false,
@@ -438,6 +440,8 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("small_repairs", t.small_repairs.into()),
         ("sites_first", t.sites_first.into()),
         ("healed_leave", t.healed_leave.into()),
+        ("site_settings", t.site_settings.into()),
+        ("tool_line", t.tool_line.into()),
         ("houses_heal", t.houses_heal.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),

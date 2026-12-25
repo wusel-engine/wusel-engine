@@ -151,6 +151,8 @@ pub enum Command {
     SetTarget { player: u8, good: u8, amount: u8 },
     /// A player has had enough (`agreed.rs`).
     GiveUp { player: u8 },
+    /// Another place in the line of the ordered tools (`Tweaks::tool_line`).
+    MoveToolOrder { player: u8, good: u8, to: PriorityMove },
 }
 
 /// Transport priority edits.
@@ -160,6 +162,20 @@ pub enum PriorityMove {
     Bottom,
     Up,
     Down,
+}
+
+/// So many of a tool were ordered; 100 is "always".
+const COUNTED: std::ops::Range<u8> = 1..100;
+
+impl PlayerState {
+    /// The tools of which a number was ordered, the next one first.
+    pub fn tool_line(&self) -> Vec<u8> {
+        let counted = |g: &u8| self.tool_orders.get(usize::from(*g)).is_some_and(|n| COUNTED.contains(n));
+        let mut line: Vec<u8> = self.tool_rank.iter().copied().filter(counted).collect();
+        let others: Vec<u8> = (0..self.tool_orders.len() as u8).filter(|g| counted(g) && !line.contains(g)).collect();
+        line.extend(others);
+        line
+    }
 }
 
 /// Apply a transport priority edit to the rank list (rank 1 first).
@@ -197,6 +213,7 @@ impl Command {
             | Command::Build { player, .. }
             | Command::WantSpecialists { player, .. }
             | Command::SetToolOrder { player, .. }
+            | Command::MoveToolOrder { player, .. }
             | Command::SetWeaponOrder { player, .. }
             | Command::SetWeaponPercent { player, .. }
             | Command::SetAutoWeapons { player, .. }
@@ -286,6 +303,8 @@ pub struct PlayerState {
     pub supply: BTreeMap<(u16, u8), u8>,
     /// Tool / weapon orders per good (0..99, 100 = continuously).
     pub tool_orders: Vec<u8>,
+    /// The ordered tools in the order in which they were asked for ([`Self::tool_line`]).
+    pub tool_rank: Vec<u8>,
     pub weapon_orders: Vec<u8>,
     /// Weaponsmith automatic production shares per good, and switch.
     pub weapon_pct: Vec<u8>,
@@ -431,6 +450,13 @@ pub struct Tweaks {
     pub healed_leave: bool,
     /// Damaged houses get better by themselves, not only towers.
     pub houses_heal: bool,
+    /// Workshops, market places and ports take orders while they are still built. (Stores, working
+    /// areas and barracks need nothing for it: what is set there stays.)
+    pub site_settings: bool,
+    /// The toolsmiths make the tools in the order in which they were asked for, one kind after the
+    /// other; those without a number when nothing else is left. (In the original one of each kind
+    /// in turns.)
+    pub tool_line: bool,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
     /// What the players have agreed on (`agreed.rs`).
@@ -549,6 +575,7 @@ impl Game {
                     want_special: vec![0; 5],
                     supply: crate::eco::default_supply(&rules, tribe),
                     tool_orders: vec![0; good::COUNT],
+                    tool_rank: Vec::new(),
                     weapon_orders: vec![0; good::COUNT],
                     weapon_pct: crate::production::default_weapon_pct(tribe),
                     auto_weapons: true,
@@ -1007,11 +1034,20 @@ impl Game {
                 good,
                 count,
             } => {
-                if let Some(o) = self
-                    .player_mut(player)
-                    .and_then(|p| p.tool_orders.get_mut(good as usize))
-                {
-                    *o = count.min(100);
+                let line = self.tweaks.tool_line;
+                let Some(p) = self.player_mut(player) else { return };
+                let Some(o) = p.tool_orders.get_mut(good as usize) else { return };
+                let before = std::mem::replace(o, count.min(100));
+                if line && !COUNTED.contains(&before) {
+                    // (whoever comes back to the line is the last)
+                    p.tool_rank.retain(|&g| g != good);
+                    p.tool_rank.push(good);
+                }
+            }
+            Command::MoveToolOrder { player, good, to } => {
+                if let Some(p) = self.player_mut(player) {
+                    p.tool_rank = p.tool_line();
+                    move_priority(&mut p.tool_rank, good, to);
                 }
             }
             Command::SetWeaponOrder {

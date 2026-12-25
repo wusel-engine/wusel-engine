@@ -429,3 +429,106 @@ fn houses_get_better_by_themselves() {
     assert_eq!(original, [20, 20, 20]);
     assert_eq!(after(true).unwrap(), [10, 0, 0]);
 }
+
+/// A site of player 1 is built to its end, with builders and material at hand.
+fn build(g: &mut Game, id: Id) {
+    let start = g.players[0].start;
+    for _ in 0..4 {
+        let p = g.free_cell_near(start).unwrap();
+        g.spawn_settler(1, 3, p);
+    }
+    for _ in 0..12_000 {
+        g.step(&[]);
+        let Some(s) = g.entities.building(id).unwrap().site.clone() else { return };
+        for k in (0..3).filter(|&k| s.piles[k] != 0) {
+            g.entities.pile_mut(s.piles[k]).unwrap().amount = (s.cost[k] - s.consumed[k]).min(8);
+        }
+    }
+    panic!("not finished");
+}
+
+/// What is set while a house is a building site holds when it is finished.
+#[test]
+fn houses_are_set_up_while_they_are_built() {
+    let set_up = |site_settings| {
+        let mut g = game("Map/Multiplayer/Arena.map", Tweaks { site_settings, ..Tweaks::default() })?;
+        let target = place(&mut g, "MARKETPLACE");
+        let mut site = |name: &str| {
+            let (t, start) = (bt(name), g.players[0].start);
+            let fits = |p: &Pos| g.world.inside(*p) && g.check_build(1, t, *p).is_some_and(|c| c.cost == 1);
+            let at = Spiral::get().up_to(50).iter().map(|e| start.offset(e.dx as i32, e.dy as i32)).find(fits).unwrap_or_else(|| panic!("no place for {name}"));
+            (g.place_site(1, t, at).unwrap(), at)
+        };
+        let ((hall, _), (market, _), (store, _), (hut, at)) = (site("VEHICLEHALL"), site("MARKETPLACE"), site("STORAGEAREA"), site("WOODCUTTERHUT"));
+        let (cart, board) = (wusel_game::vehicle::vt::CART, gd("BOARD"));
+        let orders = [
+            Command::WorkshopOrder { id: hall, vtype: cart, delta: 2 },
+            Command::SetTradeTarget { id: market, target },
+            Command::SetTradeOrder { id: market, good: board, count: 7 },
+            Command::SetStorageAccept { id: store, good: board, on: true },
+            Command::SetWorkArea { id: hut, at: at.offset(4, 4) },
+        ];
+        g.step(&orders.map(|o| (1, o)));
+        // (and a while in which nobody has forgotten it)
+        for _ in 0..200 {
+            g.step(&[]);
+        }
+        for id in [hall, market, store, hut] {
+            build(&mut g, id);
+        }
+        g.step(&[]);
+        let trade = g.trade_state(market).map_or((0, 0), |t| (t.target, t.leave[usize::from(board)]));
+        let made = g.workshop(hall).map_or(0, |w| w.orders[usize::from(cart)]);
+        let stored = g.entities.building(store).unwrap().accept & 1 << board != 0;
+        let area = g.entities.building(hut).unwrap().work_center;
+        assert!(trade.0 == 0 || trade.0 == target);
+        Some((trade.0 == target, trade.1, made, stored, area))
+    };
+    let Some(original) = set_up(false) else { return };
+    assert_eq!(original, (false, 0, 0, true, (4, 4)), "these two were always kept");
+    assert_eq!(set_up(true).unwrap(), (true, 7, 2, true, (4, 4)));
+}
+
+/// Which tools a smith makes one after the other: a saw and two hammers are ordered, axes without
+/// end, and then the hammers are moved to the front.
+fn tools_made(tool_line: bool) -> Option<Vec<u8>> {
+    let mut g = game("Map/Campaign/roman01.map", Tweaks { tool_line, ..Tweaks::default() })?;
+    let smith = place(&mut g, "TOOLSMITH");
+    let [saw, hammer, axe] = ["SAW", "HAMMER", "AXE"].map(gd);
+    let order = |good, count| (1, Command::SetToolOrder { player: 1, good, count });
+    g.step(&[order(axe, 100), order(saw, 2), order(hammer, 2)]);
+    if tool_line {
+        assert_eq!(g.players[0].tool_line(), [saw, hammer]);
+    }
+    g.step(&[(1, Command::MoveToolOrder { player: 1, good: hammer, to: PriorityMove::Top })]);
+    let mut made = Vec::new();
+    let mut before = [0; 3];
+    for t in 0..20_000 {
+        if t % 400 == 0 {
+            for good in ["IRONBAR", "COAL"] {
+                give(&mut g, gd(good), 2);
+            }
+        }
+        g.step(&[]);
+        let now = [saw, hammer, axe].map(|good| g.players[0].produced.get(usize::from(good)).copied().unwrap_or(0));
+        for (k, good) in [saw, hammer, axe].into_iter().enumerate() {
+            made.extend((before[k]..now[k]).map(|_| good));
+        }
+        before = now;
+        if made.len() >= 6 {
+            break;
+        }
+    }
+    assert!(made.len() >= 6, "{made:?}, {:?}", g.why_idle(smith));
+    Some(made.into_iter().map(|g| if g == saw { b's' } else if g == hammer { b'h' } else { b'a' }).collect())
+}
+
+#[test]
+fn tools_are_made_in_the_order_the_player_wants() {
+    let Some(original) = tools_made(false) else { return };
+    let line = tools_made(true).unwrap();
+    let text = |made: &[u8]| String::from_utf8(made.to_vec()).unwrap();
+    eprintln!("original {}, in line {}", text(&original), text(&line));
+    assert_eq!(text(&line), "hhssaa");
+    assert!(!text(&original).starts_with("hh"), "one of each in turns");
+}
