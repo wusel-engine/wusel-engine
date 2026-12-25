@@ -929,6 +929,9 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::Answer { question, choice } => {
+                self.out.extend(place.seat.player.map(|player| Out::Answer { player, question, choice }));
+            }
             Action::Headquarters(at) => {
                 if let Some(player) = place.seat.player {
                     self.out.push(Out::Cheat { player, cheat: crate::cheats::Cheat::Headquarters(at) });

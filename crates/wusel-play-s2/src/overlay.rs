@@ -166,7 +166,12 @@ fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font, color: [u8
 pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(String, bool)>, p: &mut Painter) {
     let (width, height) = place.ui.size();
     let language = a.shared.options.language;
-    let top = if place.ui.is_small() { 6 } else { 20 };
+    let mut top = if place.ui.is_small() { 6 } else { 20 };
+    if place.ui.is_small() {
+        // (no room beside them)
+        let game = a.shared.answers(a.state, place.viewpoint(a.shared));
+        top = place.ui.goal_lines(&game).last().map_or(top, |(at, _)| at.bottom() + 2);
+    }
     let mut y = top;
     if let Some((text, warns)) = sign {
         y = strip(p, text, 6, width, Font::Medium, if *warns { YELLOW } else { WHITE }).max(top);

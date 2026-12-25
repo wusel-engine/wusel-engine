@@ -58,6 +58,8 @@ pub struct Demo {
     pub center: Point,
     pub rules: Rules,
     pub build_order: BuildOrder,
+    pub goal: Vec<String>,
+    pub asked: Option<Asked>,
     outline: Arc<Image>,
 }
 
@@ -222,7 +224,20 @@ impl Demo {
             (Good::Ham, Building::Slaughterhouse, 8),
         ];
         demo.settings.distribution.extend(more.map(|(good, to, value)| Share { good, to, value }));
+        demo.goal = ["Livia: the hill 14:32", "Bjarne: the hill 09:05"].map(String::from).into();
+        demo.ask(1);
         demo
+    }
+
+    /// The match asks something.
+    pub fn ask(&mut self, id: u64) {
+        self.asked = Some(Asked {
+            id,
+            who: "Livia".into(),
+            text: "The bridge is open. Shall the merchants of the north come into your land, or do the guards send them away?".into(),
+            answers: ["Let them in", "Send them away", "Ask them for a toll of ten coins first"].map(String::from).into(),
+            left: Some(83),
+        });
     }
 
     /// Does what the player ordered as far as the windows show it.
@@ -563,6 +578,14 @@ impl Game for Demo {
         Some(Mission { text: text.into(), hint: Some(hint.into()), portrait: Some(241), diary: false, gate: true })
     }
 
+    fn goal(&self) -> Vec<String> {
+        self.goal.clone()
+    }
+
+    fn asked(&self) -> Option<Asked> {
+        self.asked.clone()
+    }
+
     fn saves(&self) -> Vec<Save> {
         self.saves.clone()
     }
@@ -605,6 +628,7 @@ impl Demo {
             ("help", Window::Help(Topic::Building(Building::Bakery))),
             ("help-window", Window::Help(Topic::Number(1003))),
             ("mission", Window::Mission),
+            ("asked", Window::Asked),
             ("diplomacy", Window::Diplomacy),
             ("letters", Window::Letters),
             ("world", Window::World(1)),

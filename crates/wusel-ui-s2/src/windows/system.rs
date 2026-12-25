@@ -10,7 +10,7 @@ use crate::{
     game::{Action, Mission, Player, Setting, Treaty},
     geom::rect,
     item::{Act, EVEN, Face, Item, Kind, Show, State, button, icon, pic, text, words},
-    layout::{Layout, WINDOW},
+    layout::{Layout, SMALL_BUTTON, WINDOW},
     look::{Font, Pic, PicSize},
     paint::{GREEN, GREY, YELLOW, ink},
     window::{Ctx, Topic, Window, game},
@@ -286,6 +286,32 @@ pub fn mission(cx: &Ctx) -> Layout {
         g.items[0].at.h = h;
     }
     l.foot(x, y, w, 26).add(words(rect(0, 0, w, 26), Green, cx.t(144), Font::Medium, Act::Close));
+    l
+}
+
+/// What the match asks, and the answers below it.
+pub fn asked(cx: &Ctx) -> Layout {
+    let Some(a) = cx.game.asked() else { return Layout::new("", (220, 60), WINDOW) };
+    let small = cx.is_small();
+    let w = cx.small.map_or(300, |s| (s.0 - 20).min(460));
+    let (columns, step) = if small { (if a.answers.len() > 2 { 2 } else { 1 }, SMALL_BUTTON + 2) } else { (1, 26) };
+    let buttons = (a.answers.len() as i32 + columns - 1) / columns * step;
+    let lines = cx.look.wrap(Font::Medium, a.text.trim_end(), w - 8 - crate::item::SCROLL_BAR);
+    let room = cx.small.map_or(240, |s| s.1 - 31 - 8 - buttons);
+    let h = (lines.len() as i32 * (cx.look.height(Font::Medium) + 2) + 8).min(room).max(40);
+    let time = a.left.map(clock).unwrap_or_default();
+    let who = cx.look.shorten(Font::Medium, &a.who, w - 60 - cx.look.width(Font::Medium, &time));
+    let mut l = Layout::new(format!("{who}  {time}").trim(), (w + 20, 22 + h + 8 + buttons + 9), WINDOW);
+    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: None };
+    l.group(10, 22, w, h).add(Item::new(rect(0, 0, w, h), kind));
+    let g = l.foot(10, 22 + h + 8, w, buttons - 2);
+    let wide = (w + 2) / columns;
+    for (n, label) in (0..).zip(&a.answers) {
+        let at = rect(n % columns * wide, n / columns * step, wide - 2, step - 2);
+        let act = game(Action::Answer { question: a.id, choice: n as u8 });
+        let shown = cx.look.shorten(Font::Medium, label, at.w - 8);
+        g.add(words(at, Grey, &shown, Font::Medium, act).tip(label.as_str()));
+    }
     l
 }
 

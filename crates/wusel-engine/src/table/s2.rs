@@ -48,6 +48,8 @@ pub struct Screen {
     /// Seconds until the volumes are looked at again: other screens can
     /// change them.
     levels_in: f32,
+    /// The same for the lines about the goal and for questions.
+    goal_in: f32,
     /// In a match with Settlers IV: the version of its land.
     land: Option<u64>,
     /// Nobody plays here.
@@ -145,6 +147,7 @@ impl Screen {
             files: Vec::new(),
             written: savegame::written(),
             levels_in: 0.0,
+            goal_in: 0.0,
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
             watched: false,
             open: false,
@@ -233,6 +236,7 @@ impl Screen {
                     None => Out::Say(text),
                 }
             }
+            s2::Out::Answer { player, question, choice } => Out::Order(player + 1, crate::told::answer(question, choice)),
             s2::Out::Pause(on) => Out::Pause(on),
             s2::Out::Speed(speed) => Out::Speed(speed),
             s2::Out::SkipMinute => Out::Skip(60_000.0),
@@ -405,6 +409,16 @@ impl Table for Screen {
                 self.table.refused(r.player - 1, command, why);
             }
         }
+        self.goal_in -= dt;
+        if (m.race().is_some() || m.scripts().is_some()) && self.goal_in <= 0.0 {
+            self.goal_in = 0.5;
+            let names = (1..).zip(self.table.shared().who.iter().map(|w| w.name.clone())).collect();
+            let all = std::iter::once(None).chain((1..=m.players()).map(Some));
+            let client = self.table.client();
+            client.goal = all.clone().map(|p| crate::goal::lines(m, p, &names)).collect();
+            // (only who plays can answer, not who watches or looks at somebody else)
+            client.asked = if self.watched { Vec::new() } else { all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect() };
+        }
         let wanted = self.table.frame(state, m.s2_news(self.seen), dt, part, size);
         self.seen = m.tick();
         let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
@@ -556,6 +570,11 @@ const OWN_COLORS: [(usize, [u8; 3]); 8] = [
     (7, [183, 175, 163]),
     (11, [79, 79, 79]),
 ];
+
+/// As the interface of Settlers II has it.
+fn question(a: crate::told::Asked) -> wusel_ui_s2::game::Asked {
+    wusel_ui_s2::game::Asked { id: a.id, who: a.who, text: a.text, answers: a.answers, left: a.left }
+}
 
 fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let computer = m.computer(player);
