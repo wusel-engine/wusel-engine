@@ -40,7 +40,7 @@ const SIGNS: [&str; 3] = ["@#&*+=/\\|~", "()[]{}<>%$", ".,:;!?\"'-_"];
 pub fn keys(language: &str, shift: bool, signs: bool, number: bool) -> Vec<Vec<Do>> {
     if number {
         let mut out: Vec<Vec<Do>> = ["789", "456", "123", "-0,"].iter().map(|r| r.chars().map(Do::Type).collect()).collect();
-        out.push(vec![Do::Left, Do::Right, Do::Delete, Do::Done]);
+        out.push(vec![Do::Delete, Do::Done]);
         return out;
     }
     let rows = if signs { SIGNS } else { letters(language) };
@@ -90,7 +90,7 @@ pub fn view(l: &Look, room: &Room) -> Node {
                 Do::Signs => (row(vec![label(if l.signs { "ABC" } else { "#+=" }).centered().wide()]), 1.4),
                 Do::Left => (sized(Sign::Left), 1.0),
                 Do::Right => (sized(Sign::Right), 1.0),
-                Do::Delete => (sized(Sign::Delete), 1.4),
+                Do::Delete => (sized(Sign::Delete), if l.number { 1.0 } else { 1.4 }),
                 Do::Done => (row(vec![label(l.done).centered().wide()]), 2.0),
             };
             let mut k = press(key_id(l.seat, r, n), inside).plate(if *d == Do::Done { Plate::Main } else { Plate::Key });
