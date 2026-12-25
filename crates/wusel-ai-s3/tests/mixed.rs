@@ -10,6 +10,9 @@ use wusel_match::ai::{Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Match, Rulebook, files};
 
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
+
 /// Towers taken by the player of Settlers III and the one of Settlers IV, and after how many ticks
 /// the first one was.
 type End = ([u32; 2], Option<u32>);
@@ -21,19 +24,22 @@ fn towers_change_hands_in_both_games() {
         return;
     };
     wusel_ai_s3::register();
-    // One match alone may end before the weaker side has taken anything.
-    let seeds: &[u32] = if cfg!(debug_assertions) { &[1] } else { &[1, 2] };
+    // One match alone may end before anybody has taken anything: then there is another.
+    // (`WUSEL_DEEP=1`: both.)
+    let seeds: &[u32] = if SLOW { &[1] } else { &[1, 2] };
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
     // (without optimization the fights would take minutes)
-    let end = if cfg!(debug_assertions) { 2_000 } else { 48_000 };
+    let end = if SLOW { 2_000 } else { 48_000 };
     // (at the usual pace the first attack comes much later)
-    let ends: Vec<End> = std::thread::scope(|scope| {
-        let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(of_s3, of_s4, seed, true, end))).collect();
-        runs.into_iter().map(|run| run.join().unwrap()).collect()
-    });
-    println!("{ends:?}");
-    if !cfg!(debug_assertions) {
-        assert!(ends.iter().any(|end| end.1.is_some()), "{ends:?}");
+    let taken = |ends: &[End]| ends.iter().any(|end| end.1.is_some());
+    let mut ends = Vec::new();
+    for &seed in seeds {
+        if deep || !taken(&ends) {
+            ends.push(one_match(of_s3, of_s4, seed, true, end));
+        }
     }
+    println!("{ends:?}");
+    assert!(SLOW || taken(&ends), "{ends:?}");
 }
 
 /// At the usual pace.
@@ -66,14 +72,22 @@ fn one_match(of_s3: &Path, of_s4: &Path, seed: u32, quick_steps: bool, end: u32)
     let mut m = setup.begin(&map, Some(&path), &book, seed.into()).unwrap();
     let mut crew = Crew::default();
 
-    let mut owners = BTreeMap::new();
+    let (mut owners, mut changed) = (BTreeMap::new(), BTreeMap::new());
     let (mut taken, mut first) = ([0; 2], None);
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
     while m.tick() < end - 1000 {
+        // a while after the first tower has changed hands all has been seen
+        if !deep && first.is_some_and(|t| t + 3000 < m.tick()) {
+            break;
+        }
         let orders = crew.think(&m);
         m.step(&orders);
         let mixed = m.mixed().unwrap();
         for pair in mixed.s3_pairs() {
             if owners.insert(pair.s3, pair.owner).is_some_and(|before| before != pair.owner) {
+                // (one that goes back at once was taken in one of the games only)
+                let before = changed.insert(pair.s3, m.tick());
+                assert!(before.is_none_or(|t| t + 20 < m.tick()), "tick {}: {pair:?} goes back and forth", m.tick());
                 taken[usize::from(pair.owner) - 1] += 1;
                 first = first.or(Some(m.tick()));
             }
@@ -91,6 +105,7 @@ fn one_match(of_s3: &Path, of_s4: &Path, seed: u32, quick_steps: bool, end: u32)
     // A match that is loaded goes on the same with the same orders.
     let mut again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
     assert_eq!(again.state_hash(), m.state_hash());
+    let end = m.tick() + 1000;
     while m.tick() < end {
         let orders = crew.think(&m);
         m.step(&orders);

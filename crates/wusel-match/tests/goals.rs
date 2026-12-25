@@ -87,49 +87,64 @@ fn build_something(m: &Match, player: u8) -> Vec<(u8, Order)> {
     vec![(player, wusel_game::game::Command::Build { player, btype, at }.into())]
 }
 
+/// Every goal on every pair of games begins and is stored; half an hour until somebody has won is
+/// played for each goal and each pair once, with `WUSEL_DEEP=1` for all nine of them.
 #[test]
 fn the_time_decides() {
-    let book = book();
-    for (game, other) in PAIRS {
-        for goal in [Goal::Collectors, Goal::MostSettlers, Goal::TerritorialTime] {
-            let Some(mut m) = begin(game, other, &book, goal, 30) else { continue };
-            run(&mut m, 6);
-            let race = m.race().unwrap();
-            assert_eq!((race.goal, race.minutes, race.teams.len()), (goal, 30, 2));
-            assert!(race.teams.iter().all(|t| t.number > 0) && race.teams[0].number >= race.teams[1].number, "{race:?}");
-            assert_eq!(goal.is_about_land(), race.land > 0);
-            // (two who have the same in the beginning: one of them uses some of the goods)
-            if race.teams[0].number == race.teams[1].number {
-                let loser = race.teams[1].players[0];
-                m.step(&build_something(&m, loser));
-            }
-            run(&mut m, 60);
-            let mut m = store(&m, &book);
-            let left = m.race().unwrap().left(m.race_time()).unwrap();
-            assert!((1700..1740).contains(&left), "{left}");
-            run(&mut m, left - 5);
-            assert!(m.race().unwrap().winners.is_empty());
-            run(&mut m, 11);
-            let race = m.race().unwrap();
-            let [first, second] = &race.teams[..] else { panic!("{race:?}") };
-            println!("{goal:?}: {} to {}", first.number, second.number);
-            if first.number == second.number {
-                assert!(race.winners.is_empty(), "it goes on until somebody is ahead");
-                continue;
-            }
-            assert_eq!(race.winners, first.players);
-            let (winner, loser) = (first.players[0], second.players[0]);
-            if let Some(g) = m.s4() {
-                assert_eq!(g.winner(), Some(g.alliance(winner)));
-            }
-            if let Some(g) = m.s3().filter(|_| m.s4().is_none()) {
-                let of = |p: u8| &g.players[usize::from(p) - 1];
-                assert!(of(winner).won && !of(winner).lost && of(loser).lost && !of(loser).won);
-            }
-            let m = store(&m, &book);
-            assert_eq!(m.race().unwrap().left(m.race_time()), None);
+    let (book, deep) = (book(), std::env::var_os("WUSEL_DEEP").is_some());
+    let goals = [Goal::Collectors, Goal::MostSettlers, Goal::TerritorialTime];
+    std::thread::scope(|scope| {
+        for (n, (game, other)) in PAIRS.into_iter().enumerate() {
+            let book = &book;
+            scope.spawn(move || {
+                for (k, goal) in goals.into_iter().enumerate() {
+                    half_an_hour(game, other, book, goal, deep || k == n);
+                }
+            });
         }
+    });
+}
+
+fn half_an_hour(game: GameId, other: GameId, book: &Rulebook, goal: Goal, to_the_end: bool) {
+    let Some(mut m) = begin(game, other, book, goal, 30) else { return };
+    run(&mut m, 6);
+    let race = m.race().unwrap();
+    assert_eq!((race.goal, race.minutes, race.teams.len()), (goal, 30, 2));
+    assert!(race.teams.iter().all(|t| t.number > 0) && race.teams[0].number >= race.teams[1].number, "{race:?}");
+    assert_eq!(goal.is_about_land(), race.land > 0);
+    // (two who have the same in the beginning: one of them uses some of the goods)
+    if race.teams[0].number == race.teams[1].number {
+        let loser = race.teams[1].players[0];
+        m.step(&build_something(&m, loser));
     }
+    run(&mut m, 60);
+    let mut m = store(&m, book);
+    let left = m.race().unwrap().left(m.race_time()).unwrap();
+    assert!((1700..1740).contains(&left), "{left}");
+    if !to_the_end {
+        return;
+    }
+    run(&mut m, left - 5);
+    assert!(m.race().unwrap().winners.is_empty());
+    run(&mut m, 11);
+    let race = m.race().unwrap();
+    let [first, second] = &race.teams[..] else { panic!("{race:?}") };
+    println!("{goal:?}: {} to {}", first.number, second.number);
+    if first.number == second.number {
+        assert!(race.winners.is_empty(), "it goes on until somebody is ahead");
+        return;
+    }
+    assert_eq!(race.winners, first.players);
+    let (winner, loser) = (first.players[0], second.players[0]);
+    if let Some(g) = m.s4() {
+        assert_eq!(g.winner(), Some(g.alliance(winner)));
+    }
+    if let Some(g) = m.s3().filter(|_| m.s4().is_none()) {
+        let of = |p: u8| &g.players[usize::from(p) - 1];
+        assert!(of(winner).won && !of(winner).lost && of(loser).lost && !of(loser).won);
+    }
+    let m = store(&m, book);
+    assert_eq!(m.race().unwrap().left(m.race_time()), None);
 }
 
 /// With the usual goal whoever has no tower is out at once; with this one there is
