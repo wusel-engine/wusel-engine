@@ -1301,19 +1301,32 @@ impl Ui {
 
     // --- Painting ---
 
-    /// The pointer: placing something, choosing the place of a miracle, or
-    /// the usual arrow.
-    pub fn cursor(&self) -> PictureRef {
-        let sequence = match self.state.mode {
-            Some(Mode::Build(_)) => 13,
-            Some(Mode::Miracle(_)) => 16,
-            _ => 14,
-        };
-        PictureRef::settler(4, sequence, 0)
+    /// The pointer. The original has the computer's own arrow, also while a house is placed; only
+    /// the place of a miracle is chosen with a picture.
+    pub fn cursor(&self) -> Pic {
+        match self.state.mode {
+            Some(Mode::Miracle(_)) => Pic::File(PictureRef::settler(4, 16, 0)),
+            _ => Pic::Arrow(self.options.pointer_size.clamp(10, 1000) as u16),
+        }
     }
 
-    /// Everything of one frame, in the interface's own pixels: enlarge it by
-    /// [`Self::scale`].
+    /// The pointer above everything else, in the pixels of the screen: it is not enlarged with the
+    /// interface.
+    pub fn paint_pointer(&self) -> Vec<Draw> {
+        let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) else { return Vec::new() };
+        let mut p = Painter::new(&self.look, Size::Small);
+        match self.cursor() {
+            arrow @ Pic::Arrow(_) => p.pic(arrow, at.0, at.1, [255; 4]),
+            pic => {
+                let s = self.look.size(pic);
+                p.pointer(pic, (-s.ox, -s.oy), at, self.options.pointer_size);
+            }
+        }
+        p.out
+    }
+
+    /// Everything of one frame but the pointer ([`Self::paint_pointer`]), in the interface's own
+    /// pixels: enlarge it by [`Self::scale`].
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let shown = self.shown(game);
         let mut p = Painter::new(&self.look, shown.size);
@@ -1370,9 +1383,6 @@ impl Ui {
             if let Some((i, at)) = hint {
                 self.paint_hint(&mut p, &shown.items[i].tip, at);
             }
-        }
-        if let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) {
-            p.pointer(Pic::File(self.cursor()), (0, 0), self.own(at), self.options.pointer_size);
         }
         p.out
     }

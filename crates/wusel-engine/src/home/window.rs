@@ -181,7 +181,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) => Ok(()),
+        Act::GiveUp(_) | Act::Ended { .. } => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -201,6 +201,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     replay::set_trial(trial);
     crate::pictures::begin(super::look::host(), &session.running().games());
     (r.bar, r.play_on) = (None, false);
+    r.after = Default::default();
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -316,7 +317,7 @@ fn mission_of(h: &Home, saved: &savegame::Loaded) -> Option<Mission> {
 }
 
 /// How the match has ended for a player, if it has.
-fn ended(m: &Match, player: u8) -> Option<bool> {
+pub(super) fn ended(m: &Match, player: u8) -> Option<bool> {
     use wusel_s2::campaign::Outcome as O;
     match m.s2().and_then(|g| g.mission.as_ref()).map(|m| m.outcome) {
         Some(O::Won) => return Some(true),
@@ -327,7 +328,10 @@ fn ended(m: &Match, player: u8) -> Option<bool> {
     if m.won(player) {
         return Some(true);
     }
-    if m.defeated(player) {
+    // (where pacts come and go, a neighbour of today is no ally who wins as well)
+    let pacts = m.s2().is_some_and(|g| !g.settings.locked_teams);
+    let ally = |p: &u8| !pacts && m.are_allies(player, *p);
+    if m.defeated(player) || (1..=m.players()).any(|p| p != player && m.won(p) && !ally(&p)) {
         return Some(false);
     }
     // (its win condition decides, and some matches never end)
@@ -335,7 +339,7 @@ fn ended(m: &Match, player: u8) -> Option<bool> {
         return None;
     }
     // (the others: those who had something to lose at all)
-    let mut others = (1..=m.players()).filter(|p| *p != player && m.computer(*p).is_some()).peekable();
+    let mut others = (1..=m.players()).filter(|p| *p != player && m.plays(*p) && !ally(p)).peekable();
     (others.peek().is_some() && others.all(|p| m.defeated(p))).then_some(true)
 }
 
@@ -389,16 +393,25 @@ fn of_goal(m: &Match, who: &[(u8, String, u8)]) -> Option<Score> {
     Some(Score { name: goal::title(race.goal), columns: vec![goal::counted(race.goal)], rows })
 }
 
-/// While a match of another game runs: a won mission is written down at once.
+/// While a match runs: a won mission is written down at once, whoever plays on or how it is left.
 pub fn follow(r: &mut Running) {
-    if let (Some((mission, written @ false)), Some(t)) = (&mut r.mission, &r.table) {
-        let m = t.session.running();
-        let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
-        if ended(m, player) == Some(true) {
-            *written = true;
-            won(mission, (!m.cheats().used()).then_some(m.seconds() as u32));
+    let Some((mission, written @ false)) = &mut r.mission else { return };
+    let (m, seconds) = match (&r.table, &r.scene) {
+        (Some(t), _) => {
+            let m = t.session.running();
+            let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
+            if ended(m, player) != Some(true) {
+                return;
+            }
+            (m, m.seconds() as u32)
         }
-    }
+        (None, Some(sc)) if !sc.session.is_replay() && sc.flow.ended.as_ref().is_some_and(|e| e.won) => {
+            (sc.session.running(), crate::ui::script::game_seconds(sc.game().tick).max(0) as u32)
+        }
+        _ => return,
+    };
+    *written = true;
+    won(mission, (!m.cheats().used()).then_some(seconds));
 }
 
 /// What the pages tell about the match that is left: nothing, if it has not

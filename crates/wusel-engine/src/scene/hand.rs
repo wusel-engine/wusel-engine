@@ -462,7 +462,8 @@ impl Scene {
         match kind {
             SelKind::Vehicles => {
                 let enemy = self.entity_near(to, 2, |e| {
-                    g.enemies(player, e.owner) && self.mil.fog_at(e.pos) < 3 && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
+                    // (nobody aims at somebody who is disguised, and nothing may tell that he is there)
+                    g.enemies(player, e.owner) && self.mil.fog_at(e.pos) < 3 && !g.is_disguised(e.id) && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
                 });
                 let fights = |id: &Id| {
                     let armed = g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_armed(v.vtype));

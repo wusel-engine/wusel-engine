@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use wusel_game::entity::Kind;
 use wusel_gpu::gpu::Gpu;
@@ -57,6 +58,20 @@ pub fn percent() -> u32 {
         0 => 100,
         v => v.unsigned_abs(),
     }
+}
+
+/// How large the system shows everything, in percent.
+static SCREEN: AtomicU32 = AtomicU32::new(100);
+
+/// Notes how large the system shows everything on this window's screen.
+pub fn measure(window: &Window) {
+    SCREEN.store((window.scale_factor() * 100.0).round().clamp(100.0, 400.0) as u32, Relaxed);
+}
+
+/// The same for pointers that we draw in the screen's pixels where the original has the
+/// system's: as large as the system's are on this screen.
+pub fn percent_here() -> u32 {
+    percent() * SCREEN.load(Relaxed) / 100
 }
 
 /// Which pointer.

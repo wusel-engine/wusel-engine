@@ -45,7 +45,7 @@ pub struct Options {
     /// A button at the small map for the page with everything one can look up; those beside it
     /// have names then, too.
     pub help: bool,
-    /// How large the pointer is, in percent.
+    /// How large the pointer is, in percent of its own size, whatever the interface's is.
     pub pointer_size: i32,
 }
 
