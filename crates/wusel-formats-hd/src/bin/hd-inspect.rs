@@ -5,6 +5,9 @@
 //! hd-inspect export <set> <picture> <folder> [--lite] [--player N] [--variant NAME]
 //! hd-inspect check <set> [--lite]
 //! hd-inspect speed <set> [--lite]
+//! hd-inspect single <set> [--lite]
+//! hd-inspect half <set>
+//! hd-inspect moved <set> [every n-th picture] [--lite]
 //! ```
 //!
 //! Set 2 is the ground: `<picture>` is then the ground page, 0 to 43. The
@@ -12,11 +15,11 @@
 //! Exported pictures belong to the makers of the HD graphics: for looking at,
 //! not for passing on.
 
-use std::{collections::BTreeMap, path::PathBuf, process::ExitCode, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, process::ExitCode, time::{Duration, Instant}};
 use wusel_formats::gfx::{GfxFile, PLAYER_COLORS};
 use wusel_formats_hd::{
     Error, Result,
-    compare::Outline,
+    compare::{Outline, moved},
     folder::{HdFolder, Size},
     ground::{Ground, Look},
     mask::{self, Strength},
@@ -74,6 +77,10 @@ fn main() -> ExitCode {
         ["list"] => list(&g).map(|_| true),
         ["export", set, picture, folder] => export(&g, &a, number(set), number(picture), folder.into()).map(|_| true),
         ["check", set] => check(&g, number(set), a.size).map(|_| true),
+        ["half", set] => halves(&g, number(set)).map(|_| true),
+        ["moved", set] => all_moved(&g, number(set), a.size, 1).map(|_| true),
+        ["moved", set, every] => all_moved(&g, number(set), a.size, number(every) as usize).map(|_| true),
+        ["single", set] => single(&g, number(set), a.size).map(|_| true),
         ["speed", set] => speed(&g, number(set), a.size).and_then(|_| single(&g, number(set), a.size)).map(|_| true),
         _ => Ok(false),
     });
@@ -88,7 +95,7 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("hd-inspect list | export <set> <picture> <folder> | check <set> | speed <set>");
+    eprintln!("hd-inspect list | export <set> <picture> <folder> | check <set> | speed <set> | single <set> | half <set> | moved <set> [every]");
     eprintln!("options: --lite, --player N, --variant Orig|S3|SnowOrig|Old");
     ExitCode::FAILURE
 }
@@ -166,28 +173,87 @@ fn export(g: &Game, a: &Args, set: u32, number: u32, folder: PathBuf) -> Result<
     Ok(())
 }
 
+/// Time this program has had from the processor: other programs do not count. (Linux only, else
+/// the time since `start`.)
+fn spent(start: Instant) -> Duration {
+    let own = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let nanos = own.and_then(|t| t.split(' ').next()?.parse().ok());
+    nanos.map_or_else(|| start.elapsed(), Duration::from_nanos)
+}
+
 /// Mean time and size of single pictures, best of three rounds.
 fn single(g: &Game, set: u32, size: Size) -> Result<()> {
+    let start = Instant::now();
     let own = g.gfx(set)?;
     let other = partner(set).map(|n| g.gfx(n)).transpose()?;
-    let t = Instant::now();
+    let t = spent(start);
     let s = Sprites::open(&g.hd, size, &own, other.as_ref())?;
-    println!("  open the set for single pictures            {:7.1} ms", t.elapsed().as_secs_f64() * 1e3);
+    println!("  open the set for single pictures            {:7.1} ms", (spent(start) - t).as_secs_f64() * 1e3);
+    if let Some(page) = g.hd.sheets(set, size, false)?.pages.iter().find(|p| p.file.extension().is_some_and(|x| x.eq_ignore_ascii_case("png"))) {
+        let t = spent(start);
+        let PageData::Rgba(p) = page.load()? else { return Ok(()) };
+        let read = spent(start) - t;
+        let t = spent(start);
+        let n = wusel_formats_hd::dds::compress(&p).blocks().len();
+        println!("  a PNG page: read in {read:.1?}, {} MB of blocks in {:.1?}", n >> 20, (spent(start) - t));
+    }
     // spread over the whole set
     let list: Vec<usize> = (0..own.len().min(500)).map(|i| i * 7919 % own.len()).collect();
     for levels in [1, 3] {
         let (mut best, mut bytes) = (f64::MAX, 0);
         for _ in 0..3 {
-            let t = Instant::now();
+            let t = spent(start);
             bytes = 0;
             for &i in &list {
                 bytes += s.load(i, levels)?.map_or(0, |p| p.bytes());
             }
-            best = best.min(t.elapsed().as_secs_f64() * 1e6 / list.len() as f64);
+            best = best.min((spent(start) - t).as_secs_f64() * 1e6 / list.len() as f64);
         }
         let each = bytes as f64 / 1024.0 / list.len() as f64;
         println!("  a single picture with mask, {levels} level(s)       {best:7.0} us, {each:.1} KB");
     }
+    Ok(())
+}
+
+/// Which small picture is nearer to the exact half of the full one: the installation's own, or
+/// the half this crate makes of the full one? Mean error of a visible pixel's channel, 0 to 255.
+fn halves(g: &Game, set: u32) -> Result<()> {
+    let own = g.gfx(set)?;
+    let other = partner(set).map(|n| g.gfx(n)).transpose()?;
+    let [full, lite] = [Size::Full, Size::Lite].map(|s| Sprites::open(&g.hd, s, &own, other.as_ref()));
+    let (full, lite) = (full?, lite?);
+    let error = |a: &Picture, b: &Picture, dx: i32, dy: i32| {
+        let (mut sum, mut n) = (0.0, 0u64);
+        for y in 0..a.height as i32 {
+            for x in 0..a.width as i32 {
+                let (u, v) = (x + dx, y + dy);
+                if u < 0 || v < 0 || u >= b.width as i32 || v >= b.height as i32 {
+                    continue;
+                }
+                let (p, q) = (a.pixel(x as u32, y as u32), b.pixel(u as u32, v as u32));
+                if p[3] > 250 && q[3] > 250 {
+                    sum += (0..3).map(|c| (p[c] as f64 - q[c] as f64).powi(2)).sum::<f64>() / 3.0;
+                    n += 1;
+                }
+            }
+        }
+        (n > 0).then(|| (sum / n as f64).sqrt())
+    };
+    let (mut sums, mut n) = ([0.0; 2], 0);
+    for image in (0..own.len().min(300)).map(|i| i * 7919 % own.len()) {
+        let (Some(f), Some(l)) = (full.load(image, 2)?, lite.load(image, 1)?) else { continue };
+        let (exact, ours) = (f.levels[0].decode().half(), f.levels[1].decode());
+        let theirs = l.picture(None)?;
+        let Some(a) = error(&exact, &ours, 0, 0) else { continue };
+        // where the small one lies is known to about a pixel
+        let near = (-1..=1).flat_map(|x| (-1..=1).map(move |y| (x, y)));
+        let at = [f.inner.x as i32 / 2, f.inner.y as i32 / 2];
+        let Some(b) = near.filter_map(|(x, y)| error(&exact, &theirs, x - at[0], y - at[1])).min_by(f64::total_cmp) else { continue };
+        sums = [sums[0] + a, sums[1] + b];
+        n += 1;
+    }
+    let n = n.max(1) as f64;
+    println!("set {set}: {n} pictures, made of the full ones {:.2}, the small ones {:.2}", sums[0] / n, sums[1] / n);
     Ok(())
 }
 
@@ -228,6 +294,34 @@ fn check(g: &Game, set: u32, size: Size) -> Result<()> {
     println!("  {count} compared, mean overlap {:.3}", sum / count.max(1) as f64);
     println!("  fit better one pixel away: {} {:?}", moved.len(), &moved[..moved.len().min(12)]);
     println!("  overlap below 70 %: {} {:?}", poor.len(), &poor[..poor.len().min(12)]);
+    Ok(())
+}
+
+/// How far the content of each HD picture lies from the original's, one line for each: number,
+/// what is to be added to its place (game pixels), difference before and after, covered pixels.
+fn all_moved(g: &Game, set: u32, size: Size, every: usize) -> Result<()> {
+    let own = g.gfx(set)?;
+    let other = partner(set).map(|n| g.gfx(n)).transpose()?;
+    let sprites = Sprites::open(&g.hd, size, &own, other.as_ref())?;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(every, std::sync::atomic::Ordering::Relaxed);
+                    if i >= own.len() {
+                        break;
+                    }
+                    let Ok(Some(hd)) = sprites.load(i, 1) else { continue };
+                    let (Some(o), Ok(im), Ok(p)) = (Original::read(&own, i), own.image(i), hd.picture(None)) else { continue };
+                    let im = Picture { width: im.width, height: im.height, rgba: im.rgba };
+                    let area = im.rgba.chunks_exact(4).filter(|c| c[3] > 63).count();
+                    let m = moved(&im, &o, &p, &hd.place, matches!(set, 4 | 36));
+                    println!("{i}\t{:.3}\t{:.3}\t{:.4}\t{:.4}\t{area}", m.by[0], m.by[1], m.error[0], m.error[1]);
+                }
+            });
+        }
+    });
     Ok(())
 }
 

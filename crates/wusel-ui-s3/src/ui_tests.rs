@@ -635,13 +635,34 @@ fn modes() {
         let cheap = crate::kinds::Miracle { people, guest: None, number: 0 };
         press(&mut demo, &mut ui, &format!("Text {}", cheap.text()));
         assert_eq!(ui.mode(), Some(Mode::Miracle(cheap)));
-        assert_ne!(ui.cursor(), PictureRef::settler(4, 14, 0));
+        assert_eq!(ui.cursor(), Pic::File(PictureRef::settler(4, 16, 0)));
         let done = click(&mut demo, &mut ui, (500, 300), Button::Left);
         assert_eq!(done, [Action::Miracle { miracle: cheap, at: spot }]);
         // Those that cost too much cannot be chosen.
         let dear = format!("Text {}", crate::kinds::Miracle { people, guest: None, number: 7 }.text());
         let items = ui.shown(&demo).items;
         assert!(items.iter().all(|i| i.tip != dear || !i.is_live()));
+    }
+}
+
+/// The pointer stays as large as it is while the interface is enlarged, and its tip is where the
+/// mouse is.
+#[test]
+fn the_pointer() {
+    let look = Arc::new(Look::plain());
+    for pointer_size in [100, 150, 300] {
+        let options = Options { pointer_size, ..Options::vanilla() };
+        let (mut demo, mut ui) = open(&look, People::Roman, "resources", VIEWS[1], options);
+        let size = |of: i32| of * pointer_size / 100;
+        for scale in 1..=3 {
+            ui.resize(1920, 1080, Seat::Desk, Some(scale));
+            point(&mut demo, &mut ui, (701, 503));
+            let drawn = ui.paint_pointer();
+            let [Draw::Quad { pic: Pic::Arrow(_), to, .. }] = drawn[..] else { panic!("{drawn:?}") };
+            assert_eq!(to, rect(701, 503, size(12), size(19)), "enlarged {scale} times");
+        }
+        ui.show_pointer = false;
+        assert!(ui.paint_pointer().is_empty());
     }
 }
 

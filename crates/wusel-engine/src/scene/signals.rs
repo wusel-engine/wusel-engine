@@ -24,9 +24,10 @@ pub struct Signs {
 }
 
 impl Scene {
-    /// Whose signals are to be seen; `None`: everybody's.
+    /// Whose eyes the map is seen with: their signals, and whom they are deceived by. `None`:
+    /// the whole map is shown, with everybody as they are.
     pub(super) fn viewer(&self) -> Option<u8> {
-        (!self.session.is_replay() || self.shown_view > 0).then_some(self.player)
+        (!self.outside).then_some(self.player)
     }
 
     /// The part of the view where the land is not under the panel.
