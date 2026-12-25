@@ -205,6 +205,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
     (r.bar, r.behind, r.people) = (None, None, seats.clone());
+    r.waiting.clear();
     r.after = Default::default();
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;

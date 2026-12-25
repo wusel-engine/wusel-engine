@@ -1532,11 +1532,18 @@ impl Scene {
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
-    /// sight, centred on their settlement.
+    /// sight, centred on their settlement. The panels are theirs, and stay so with the whole map.
     pub fn set_view(&mut self, view: u8) {
         self.shown_view = view;
         self.outside = view == 0;
-        self.player = view.max(1);
+        if view > 0 && view != self.player {
+            self.player = view;
+            self.clear_selection();
+            self.converting.clear();
+            self.ui.forget_player();
+            self.dress();
+        }
+        self.player = self.player.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
         self.looked = None;

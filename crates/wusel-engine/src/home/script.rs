@@ -46,6 +46,7 @@
 use super::{Act, Begin, Home, hit, monkey, over::Goal};
 use crate::gpu::Gpu;
 use crate::session::Session;
+use crate::screens::{self, On};
 use crate::split::Screen;
 use crate::replay::Viewer;
 use crate::{again, online, savegame, shot, table};
@@ -64,11 +65,6 @@ const FRAME: f32 = 1.0 / 60.0;
 const PATIENCE: Duration = Duration::from_secs(180);
 
 /// The match that `play` has shown.
-enum On {
-    Scene(Box<Screen>),
-    Table(Box<table::Play>),
-}
-
 impl On {
     fn open(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<On> {
         if table::wanted(&b.session, &b.seats) {
@@ -79,13 +75,6 @@ impl On {
         }
         let screen = Screen::open(gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
         Ok(On::Scene(Box::new(screen)))
-    }
-
-    fn session(&self) -> &Session {
-        match self {
-            On::Scene(s) => &s.scene.session,
-            On::Table(t) => &t.session,
-        }
     }
 
     fn frame(&mut self, size: (u32, u32)) {
@@ -107,6 +96,7 @@ struct Played {
     /// What a window keeps beside it, see `Running`.
     people: Vec<table::Seat>,
     behind: Option<Box<Viewer>>,
+    waiting: screens::Waiting,
     hashes: Hashes,
     gpu: Gpu,
     format: wgpu::TextureFormat,
@@ -115,7 +105,7 @@ struct Played {
 impl Played {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<Played> {
         let people = b.seats.clone();
-        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, hashes: Hashes::default(), gpu: gpu.clone(), format })
+        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), hashes: Hashes::default(), gpu: gpu.clone(), format })
     }
 
     /// As in a window, at its speed.
@@ -136,6 +126,13 @@ impl Played {
 
     fn run(&mut self, seconds: f32, size: (u32, u32)) -> Result<()> {
         for _ in 0..(seconds / FRAME).ceil() as u32 {
+            if let Some(player) = screens::due(self.on.session(), self.on.game()) {
+                let new = self.waiting.turn(&self.gpu, self.format, &mut self.on, player, &self.people)?;
+                if let (On::Table(t), true) = (&mut self.on, new) {
+                    t.read_keys();
+                }
+                println!("the screen of {:?} for player {player}, new: {new}", self.on.game());
+            }
             self.on.frame(size);
             self.hashes.print(self.on.session());
             if again::is_due(self.on.session()) {
@@ -147,11 +144,8 @@ impl Played {
 
     /// From a replay into the match, or back.
     fn change(&mut self) -> Result<()> {
-        let session = match &mut self.on {
-            On::Scene(s) => &mut s.scene.session,
-            On::Table(t) => &mut t.session,
-        };
-        let session = std::mem::replace(session, crate::among::placeholder()?);
+        self.waiting.clear();
+        let session = std::mem::replace(self.on.session_mut(), crate::among::placeholder()?);
         let again::Next::Go(go) = again::next(session, &mut self.behind)? else { bail!("the replay is not here") };
         let seats = go.seats(&self.people);
         let m = go.session.running();
@@ -413,11 +407,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let (p, n) = (played.as_mut().context("no match was played")?, first.parse()?);
                 let end = Instant::now() + PATIENCE;
                 loop {
-                    let session = match &p.on {
-                        On::Table(t) => &t.session,
-                        On::Scene(s) => &s.scene.session,
-                    };
-                    let Session::Replay(v) = session else { bail!("this is no replay") };
+                    let Session::Replay(v) = p.on.session() else { bail!("this is no replay") };
                     if v.company().len() >= n {
                         break;
                     }
