@@ -377,6 +377,8 @@ pub struct Ui {
     pub touch: bool,
     /// The buttons they have, and our own pictures on them in the sizes so far.
     pub fingers: Vec<crate::fingers::Button>,
+    /// Where the "?" is for them.
+    pub question: Option<crate::fingers::Area>,
     finger_pictures: Vec<(crate::fingers::Symbol, u32, SpriteRef)>,
     /// Nobody plays here: a replay, or a match of others.
     pub watches: bool,
@@ -414,7 +416,7 @@ pub struct Ui {
     /// Owner-drawn lines of the open panels (rebuilt every update).
     extras: Vec<Extra>,
     /// What is behind a "?", and the same with the pointer on it.
-    round: [Option<SpriteRef>; 2],
+    round: [Option<SpriteRef>; 4],
     /// Trade building waiting for a map click on its destination.
     pub trade_pick: Option<Id>,
     /// The building clicked last cannot be that destination, and why.
@@ -604,6 +606,7 @@ impl Ui {
             audio_cur: crate::audio::Settings::default(),
             touch: false,
             fingers: Vec::new(),
+            question: None,
             finger_pictures: Vec::new(),
             audio_saved: (100, 100),
             player: 1,
@@ -622,7 +625,7 @@ impl Ui {
             history: Default::default(),
             ai_names: load_ai_names(),
             extras: Vec::new(),
-            round: [None; 2],
+            round: [None; 4],
             trade_pick: None,
             trade_refused: None,
             shaman_cast: None,
@@ -1613,8 +1616,10 @@ impl Ui {
             } else if matches!(e.local, Some(Local::Help | Local::Chains(Some(_)))) {
                 let on = usize::from(e.contains(px, py));
                 // (drawn in twice the size: the interface may be shown larger)
-                const SIDE: u32 = 56;
-                let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &told::round(SIDE, on == 1), [0.0; 2]));
+                let large = e.rect[2] > 40.0;
+                let side = if large { 144 } else { 56 };
+                let round = &mut self.round[on + 2 * usize::from(large)];
+                let round = *round.get_or_insert_with(|| cache.atlas.add(device, queue, side, side, &told::round(side, on == 1), [0.0; 2]));
                 // (what stands beside the small map is of brass)
                 let metal = if matches!(e.local, Some(Local::Help)) { [255, 212, 138, 255] } else { [255; 4] };
                 batch.push_rect(&round, e.rect, metal);

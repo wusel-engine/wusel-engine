@@ -42,7 +42,9 @@ impl Ui {
     /// The button, if the options have one.
     pub(super) fn help_button(&mut self) {
         if crate::options::may_ask_for_help() {
-            self.extras.push(Extra::local(PLACE, "?", Local::Help));
+            // (for fingers it lies over the land, with larger letters)
+            let large = self.question.map(|at| Extra { font: 1, ..Extra::local(at.map(|v| v as f32), "?", Local::Help) });
+            self.extras.push(large.unwrap_or_else(|| Extra::local(PLACE, "?", Local::Help)));
         }
     }
 

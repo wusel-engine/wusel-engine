@@ -11,7 +11,7 @@ pub(crate) use wl::kept;
 
 use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
-use crate::fingers::{Button, Finger, Fingers, There};
+use crate::fingers::{Area, Button, Finger, Fingers, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
@@ -247,6 +247,8 @@ pub trait Table {
     /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
     /// window: the interface draws them as its own.
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
+    /// Where the "?" goes that is as large as a finger. (Widelands has its own in the bar.)
+    fn set_question(&mut self, _seat: usize, _at: Option<Area>) {}
     /// On the small maps of a seat.
     fn mark(&mut self, _seat: usize, _marks: Vec<Mark>) {}
     /// A line for a seat that leads there.
@@ -716,13 +718,14 @@ impl Play {
         self.fingers.resize_with(self.seats.len(), Default::default);
         let density = crate::home::folders::density();
         for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
-            let there = There { signals: self.has_button(i), ..There::default() };
+            let there = There { signals: self.has_button(i), question: self.table.touched(i), ..There::default() };
             let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
             let [side, top] = self.table.margin(i).map(|v| v as f32);
             let land = [x + side, y + top, w - 2.0 * side, h - top];
             let least = self.table.least_finger(i);
             let all = self.fingers[i].lay(there, land, density, least).to_vec();
             self.table.set_fingers(i, all);
+            self.table.set_question(i, self.fingers[i].question());
         }
     }
 

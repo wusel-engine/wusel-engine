@@ -30,6 +30,8 @@ pub struct Panel<'a> {
     pub aid: Option<bool>,
     /// A button for everything one can look up.
     pub help: bool,
+    /// See [`crate::ui::Ui::question`].
+    pub question: Option<Rect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,7 +163,8 @@ impl Panel<'_> {
         if self.help {
             // at the other end, on the boards, in a narrow view above it
             let right = at.x + at.w;
-            let at = if at.x >= 40 { rect(right + 6, at.y + 4, 32, 32) } else { rect(right - 34, at.y - 36, 32, 32) };
+            let beside = if at.x >= 40 { rect(right + 6, at.y + 4, 32, 32) } else { rect(right - 34, at.y - 36, 32, 32) };
+            let at = self.question.unwrap_or(beside);
             let show = Show::Pic(entry(icon(super::windows::sign::UNKNOWN)));
             out.push(Item::new(at, Kind::Button { face, show, on: false }).act(Act::Game(Action::Help)));
         }

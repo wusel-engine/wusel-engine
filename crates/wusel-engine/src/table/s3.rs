@@ -6,7 +6,7 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
-use crate::fingers::Button;
+use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
@@ -289,6 +289,10 @@ impl Table for Screen {
 
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         self.table.set_fingers(seat, all);
+    }
+
+    fn set_question(&mut self, seat: usize, at: Option<Area>) {
+        self.table.set_question(seat, at);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {

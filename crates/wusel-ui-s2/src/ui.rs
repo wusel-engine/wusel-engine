@@ -95,6 +95,8 @@ pub struct Ui {
     pub aid: Option<bool>,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
+    /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
+    pub question: Option<Rect>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -151,6 +153,7 @@ impl Ui {
             touch: false,
             aid: None,
             fingers: Vec::new(),
+            question: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -459,6 +462,7 @@ impl Ui {
                 lit: self.now / 600 % 2 == 0,
                 aid: self.aid,
                 help: self.options.help,
+                question: self.question,
             };
             return state.items(self.panel());
         }
@@ -469,7 +473,8 @@ impl Ui {
         let help = self.options.help.then(|| {
             // beside the bar, in a narrow view above its end
             let right = (self.size.0 + s.w) / 2;
-            let at = if right + 36 <= self.size.0 { rect(right + 2, self.size.1 - 34, 32, 32) } else { rect(right - 34, self.size.1 - s.h - 34, 32, 32) };
+            let beside = if right + 36 <= self.size.0 { rect(right + 2, self.size.1 - 34, 32, 32) } else { rect(right - 34, self.size.1 - s.h - 34, 32, 32) };
+            let at = self.question.unwrap_or(beside);
             item::icon(at, ButtonColor::Grey, io::HELP, Word::Help.get(self.look.language), Act::Game(Action::Help))
         });
         [

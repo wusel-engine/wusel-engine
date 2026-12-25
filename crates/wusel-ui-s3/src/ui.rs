@@ -78,6 +78,8 @@ pub struct Ui {
     pub touch: bool,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
+    /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
+    pub question: Option<Rect>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -147,6 +149,7 @@ impl Ui {
             show_pointer: true,
             touch: false,
             fingers: Vec::new(),
+            question: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -319,7 +322,7 @@ impl Ui {
             let tip = if self.options.help { cx.word(word) } else { "" };
             out.push(button(rect(at.0, at.1, p.map_button.0, p.map_button.1), cx.pic(link), tip, act));
         }
-        if self.options.help {
+        if self.options.help && self.question.is_none() {
             let at = rect(p.help.0, p.help.1, p.map_button.0, p.map_button.1);
             out.push(words(at, "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help)));
         }
@@ -388,11 +391,12 @@ impl Ui {
             all.push((sized(bearer, Size::Small), selected, Act::Show(Page::Selected)));
         }
         let count = all.len() as i32;
-        let area = self.strip_area(count + i32::from(self.options.help));
+        let has_help = self.options.help && self.question.is_none();
+        let area = self.strip_area(count + i32::from(has_help));
         let place = |i: i32| rect(area.x + 3 + STRIP_BUTTON * i, area.y + 3, STRIP_BUTTON, STRIP - 3);
         let help = words(place(count), "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help));
         let all = all.into_iter().enumerate().map(|(i, (pic, tip, act))| button(place(i as i32), pic, &tip, act));
-        all.chain(self.options.help.then_some(help)).collect()
+        all.chain(has_help.then_some(help)).collect()
     }
 
     fn placed(&self, game: &dyn Game) -> Option<Placed> {
@@ -444,9 +448,16 @@ impl Ui {
         }
     }
 
+    /// The "?" for fingers.
+    fn question_item(&self, game: &dyn Game) -> Option<Item> {
+        let hidden = self.page == Some(Page::End) || self.small && !self.strip_shown();
+        let at = self.question.filter(|_| self.options.help && !hidden)?;
+        Some(words(at, "?", Act::Game(Action::Help)).tip(self.ctx(game).word(crate::words::Word::Help)))
+    }
+
     /// How many of [`Self::shown`] belong to no page: they come first.
     pub(crate) fn lasting(&self, game: &dyn Game) -> usize {
-        self.edge_items(game).len() + self.glance(game).into_iter().map(|g| g.items.len()).sum::<usize>()
+        self.edge_items(game).len() + usize::from(self.question_item(game).is_some()) + self.glance(game).into_iter().map(|g| g.items.len()).sum::<usize>()
     }
 
     pub fn shown(&self, game: &dyn Game) -> Shown {
@@ -456,6 +467,7 @@ impl Ui {
         let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area);
         let (fold, folds) = placed.as_ref().map_or((0, 1), |p| (p.fold, p.folds));
         let strip = if self.strip_shown() { items.len() } else { 0 };
+        items.extend(self.question_item(game));
         items.extend(self.glance(game).into_iter().flat_map(|g| g.items));
         items.extend(placed.into_iter().flat_map(|p| p.items));
         Shown { page: self.page, window, items, strip, size, fold, folds }
@@ -638,7 +650,8 @@ impl Ui {
     /// Whether the interface lies over the map there.
     fn covers(&self, game: &dyn Game, at: Option<(i32, i32)>) -> bool {
         let Some((x, y)) = at.map(|p| self.own(p)) else { return false };
-        if self.page == Some(Page::End) || self.glance(game).is_some_and(|g| g.covers(x, y)) {
+        let on_question = || self.question_item(game).is_some_and(|i| i.at.contains(x, y));
+        if self.page == Some(Page::End) || self.glance(game).is_some_and(|g| g.covers(x, y)) || on_question() {
             return true;
         }
         if !self.small {
