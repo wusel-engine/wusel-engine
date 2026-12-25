@@ -41,6 +41,9 @@ impl Transport for Counted {
     fn peer_identity(&self, peer: PeerId) -> Option<String> {
         self.end.peer_identity(peer)
     }
+    fn real_time(&self) -> bool {
+        self.end.real_time()
+    }
 }
 
 fn identity(n: u32) -> String {

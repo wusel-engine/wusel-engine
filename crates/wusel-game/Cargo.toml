@@ -22,6 +22,7 @@ wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
 wusel-script = { path = "../wusel-script" }
 wusel-stats = { path = "../wusel-stats" }
+wusel-threads = { path = "../wusel-threads" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 thiserror.workspace = true

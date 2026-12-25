@@ -21,7 +21,11 @@ use wusel_match::{
     starts::{self, Area, Rect, Spots},
 };
 use wusel_stats::{Changes, Stat, Subject, Unit};
-use wusel_ui::ui::Ui;
+use wusel_ui::{
+    draw::{Cmd, List},
+    geom::Rect as At,
+    ui::{Event, Ui, What as Did},
+};
 
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
@@ -122,6 +126,10 @@ impl Brain for Asleep {
 impl Ai for Dummy {
     fn about(&self) -> &About {
         &self.0
+    }
+
+    fn has_tempers(&self) -> bool {
+        self.0.id != "gudrun"
     }
 
     fn begin(&self, _: ai::Seat, _: &Match, _: Option<&[u8]>) -> Box<dyn Brain> {
@@ -237,8 +245,14 @@ fn options() -> Vec<Opt> {
 }
 
 fn short() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
+    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom", "topic:places"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
     all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
+}
+
+/// The pages about one thing.
+fn topics() -> Vec<(String, Vec<String>)> {
+    let all: [(&str, &[&str]); 2] = [("places", &["hints", "repeat", "swamp"]), ("steering", &["zoom", "repeat", "speed"])];
+    all.into_iter().map(|(name, keys)| (name.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
 }
 
 fn news() -> Vec<News> {
@@ -303,9 +317,10 @@ fn dials() -> Vec<Dial> {
         dial("shape", "gen-land", "Shape", "What the land looks like from above.", choice(&["Mainland", "Islands", "Ring", "River", "By chance"]), name("mainland")),
         dial("mountains", "gen-land", "Mountains", "How much of the land is mountain.", amount(0, 60, 5, " %"), Setting::Number(20)),
         dial("trees", "gen-goods", "Trees", "How much forest there is.", amount(0, 100, 5, " %"), Setting::Number(40)),
-        dial("ore", "gen-goods", "Ore", "How long the mines last.", amount(25, 400, 25, " %"), Setting::Number(100)),
+        dial("richness", "gen-goods", "Ore", "How long the mines last.", amount(25, 400, 25, " %"), Setting::Number(100)),
         dial("fish", "gen-goods", "Fish", "Whether there is fish in the water.", DialKind::Switch, Setting::On(true)),
         dial("players", "gen-players", "Players", "How many can play on it.", amount(1, 8, 1, " "), Setting::Number(4)),
+        dial("teams", "gen-players", "Teams", "How many teams there are.", amount(0, 8, 1, " "), Setting::Number(0)),
         dial("near", "gen-players", "Neighbours", "How far everybody is from the next one.", choice(&["Near", "Usual", "Far"]), name("usual")),
         dial("fair", "gen-players", "Same for everybody", "Everybody has the same land around them.", DialKind::Switch, Setting::On(true)),
         dial("season", "gen-looks", "Season", "Only how it looks.", choice(&["Summer", "Autumn", "Winter"]), name("summer")),
@@ -514,6 +529,7 @@ pub fn full() -> World {
         replays: (0..45).map(replay).collect(),
         options: options(),
         short: short(),
+        topics: topics(),
         presets,
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
@@ -540,7 +556,7 @@ pub fn full() -> World {
         },
         library: offers(),
         generator: Generator {
-            games: vec![GameId::S4, GameId::S2],
+            games: vec![GameId::S4, GameId::S2, GameId::S3],
             dials: dials(),
             presets: vec![
                 (Named::is("quick", "Quick"), BTreeMap::from([("size".into(), Setting::Number(256))])),
@@ -549,12 +565,18 @@ pub fn full() -> World {
             ..Generator::default()
         },
         minds: (0..5).map(mind).collect(),
+        first_day: FirstDay {
+            parts: [("settings", 0), ("presets", 12), ("minds", 5), ("library", 3), ("saves", 40), ("replays", 17)].map(|(p, n)| (p.into(), n)).into(),
+            before: vec![Aside { id: "before-reset-2026-12-20".into(), when: "2026-12-20".into(), parts: vec!["settings".into(), "saves".into()] }],
+        },
         recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n), is_copy: n == 3 }).collect(),
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
         update: Update::Ready("0.3.1".into()),
         news: news(),
         welcome: vec!["updates".into(), "crashes".into()],
+        memory: Memory { last: plans().into_iter().next().map(|p| Plan { id: String::new(), name: String::new(), star: false, ..p }), ..Memory::default() },
+        plans: plans(),
         extra: Some(("My games".into(), "Back to the library of your games.".into())),
         loading: Loading { title: "Green Valley".into(), tip: "Foresters work for free. Build two for each woodcutter.".into(), picture: Some(Picture::Map("/maps/s4/0.map".into())), part: Some(0.6), can_stop: true },
         result: Some(Outcome {
@@ -570,6 +592,69 @@ pub fn full() -> World {
         }),
         ..World::default()
     }
+}
+
+/// Matches that somebody has given a name: on a map that is here, on one that is gone, and a random one.
+fn plans() -> Vec<Plan> {
+    let plan = |n: usize, name: &str, star: bool| {
+        let m = map(n);
+        let mut s = setup(&m);
+        s.apply(0, Wish::Join { local: 0, name: "Anna".into(), device: Device::Mouse });
+        for place in 2..=s.places.len().min(4) as u8 {
+            if let Some(c) = s.usual_computer(place) {
+                s.set_computer(place, Some(c));
+            }
+        }
+        let path = m.path().map(Into::into);
+        Plan { id: format!("match-{n:08x}"), name: name.into(), star, added: 1_760_000_000 + n as u64, setup: Some(s), path, preset: "vanilla".into(), ..Plan::default() }
+    };
+    let gone = |p: Plan| Plan { path: Some("/maps/gone.map".into()), setup: p.setup.map(|s| Setup { map: Place { name: "Sunken Island".into(), ..s.map }, ..s }), ..p };
+    let recipe = Recipe { seed: "alborfi42".into(), values: BTreeMap::from([("size".into(), Setting::Number(256))]), ..Recipe::default() };
+    vec![
+        plan(3, "Friday evening", true),
+        gone(plan(9, "The long one with all the friends", false)),
+        Plan { id: "match-000000ff".into(), name: "Many islands".into(), recipe: Some(recipe), ..Plan::default() },
+    ]
+}
+
+/// The pages on which somebody makes a map: the first of them also with a group behind "more".
+pub const MAP_PAGES: [(&str, usize); 3] = [("generator", 0), ("generator", 1), ("map-key", 0)];
+
+/// As many games and groups of settings as the client has: there these pages have the least room.
+pub fn maps_world() -> World {
+    let mut w = full();
+    let g = &mut w.generator;
+    g.games = vec![GameId::S4, GameId::S3, GameId::S2, GameId::S1];
+    let one = g.dials.iter().find(|d| d.id == "mountains").cloned();
+    let more = one.iter().flat_map(|d| (1..=5).map(|n| Dial { id: format!("more_{n}"), group: format!("Group {n}"), ..d.clone() }));
+    g.dials.extend(more);
+    w
+}
+
+/// Open one of the [`MAP_PAGES`].
+pub fn open_maps(menu: &mut Menu, ui: &mut Ui, (page, group): (&str, usize)) {
+    menu.open(ui, page);
+    if page == "generator" {
+        let e = Event { seat: 0, page: menu.top(), id: "group".into(), index: 0, what: Did::Choose(group) };
+        menu.event(ui, &e);
+    }
+}
+
+/// How much of the picture of the new map is seen (0 to 1), and where it is.
+pub fn map_seen(menu: &Menu, list: &List) -> Option<(f32, At)> {
+    let mut seen: Option<(f32, At)> = None;
+    list.each(|c, s| {
+        if let Cmd::Picture { pic, at, part, .. } = c
+            && matches!(menu.picture(*pic), Some(Picture::Generated(_)))
+        {
+            let at = s.rect(*at);
+            let share = at.cut(&s.clip).area() / at.area().max(1.0) * part.w * part.h;
+            if seen.is_none_or(|x| x.0 < share) {
+                seen = Some((share, at));
+            }
+        }
+    });
+    seen
 }
 
 /// Somebody who has been collecting for years: two thousand presets, and one that is only changed for now.
@@ -630,6 +715,7 @@ pub fn empty() -> World {
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         short: short(),
+        topics: topics(),
         presets: built_in(),
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],
@@ -681,7 +767,8 @@ pub fn setup(map: &MapEntry) -> Setup {
     let names = map.game.tribes();
     let fixed = |n: u8| (map.coop && n > 2).then(|| Tribe { game: map.game, number: names[n as usize % names.len()] });
     let Words::Game(name) = &map.name else { return Setup::default() };
-    let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
+    let checksum = name.bytes().fold(7u64, |sum, b| sum.wrapping_mul(31) + u64::from(b));
+    let map_of = Place { game: map.game, name: name.clone(), checksum };
     let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
     // (not what the machine has that makes the pictures)
     s.machines[0].memory = 0;
@@ -852,8 +939,18 @@ impl Client {
     fn answer(&mut self, menu: &mut Menu, ui: &mut Ui, o: &Out) {
         match o {
             Out::OpenMap { path, .. } => {
-                let found = menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup);
+                let keyed = wusel_mapkeys::MapKey::from_path(path).map(|k| {
+                    let side = u32::from(k.size());
+                    setup(&MapEntry { game: crate::pages::key::game_of(&k), name: Words::Game(k.title()), players: k.players(), width: side, height: side, coop: false, ..map(0) })
+                });
+                let found = keyed.or_else(|| menu.world.maps.iter().find(|m| m.path() == Some(path)).map(setup));
                 menu.map_opened(ui, found.ok_or_else(|| "This map cannot be read.".into()));
+            }
+            Out::OpenKey { key, teams } => {
+                self.answer(menu, ui, &Out::OpenMap { game: crate::pages::key::game_of(key), path: key.path(), name: key.title() });
+                if let Some(s) = &mut menu.world.setup {
+                    s.places.iter_mut().zip(key.teams(*teams)).for_each(|(p, t)| p.team = t);
+                }
             }
             Out::OpenGenerated(_) => {
                 let m = map(0);
@@ -886,9 +983,16 @@ impl Client {
                 g.facts = vec![("Land".into(), "61 %".into()), ("Players".into(), "4".into())];
                 menu.refresh(ui);
             }
+            Out::MakeKey(key) => {
+                let g = &mut menu.world.generator;
+                (g.picture, g.fairness) = (g.picture + 1, None);
+                g.facts = vec![("Size".into(), format!("{0} × {0}", key.size())), ("Players".into(), key.players().to_string())];
+                menu.refresh(ui);
+            }
             Out::Surprise(r, kept) => {
                 self.count += 1;
-                let mut r = Recipe { seed: format!("chance {}", self.count), ..r.clone() };
+                let seed = if kept.contains("seed") { r.seed.clone() } else { format!("chance {}", self.count) };
+                let mut r = Recipe { seed, ..r.clone() };
                 for d in menu.world.generator.dials.iter().filter(|d| !kept.contains(&d.id)) {
                     if let DialKind::Amount { from, to, .. } = d.kind {
                         r.values.insert(d.id.clone(), Setting::Number(from + self.count % (to - from)));

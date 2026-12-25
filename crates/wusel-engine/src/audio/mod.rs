@@ -873,7 +873,7 @@ impl Audio {
         }
         self.deco_version = w.deco_version;
         if self.trees.len() != w.deco_stage.len() {
-            self.trees = w.deco_stage.clone();
+            self.trees = w.deco_stage.to_vec();
             return;
         }
         let (y0, y1, x_of) = visible_cells(view, w);
@@ -888,7 +888,7 @@ impl Audio {
                 }
             }
         }
-        self.trees.copy_from_slice(&w.deco_stage);
+        self.trees = w.deco_stage.to_vec();
         for p in falls {
             self.play_at_cell(game, view, SOUND_WORK_TREEFALL, p);
         }

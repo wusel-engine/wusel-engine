@@ -122,7 +122,7 @@ impl Body {
     fn aim(&mut self, m: &Match) {
         let aims = &self.aims;
         let of = |t: Trait| aims.of(t);
-        let usual: Pace = LEVELS[self.level].1;
+        let usual: Pace = LEVELS[self.level].1.with(self.worker.seat.temper);
         let expanding = self.memory.expand.is_some_and(|e| e.1 > self.now && (self.memory.towers.len() + self.memory.begun.len()) < e.0 as usize);
         let busy = of(Trait::Economy).max(of(Trait::Expansion));
         let part = |n: u32, percent: i32| (n as i32 * percent / 100).max(1) as u32;
