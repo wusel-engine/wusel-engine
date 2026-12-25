@@ -30,9 +30,27 @@ fn gd(name: &str) -> u8 {
     rules().names().g(&format!("GOOD_{name}")) as u8
 }
 
+/// Runs on, and whoever goes into his house meanwhile does so at its door.
 fn run(g: &mut Game, ticks: u32) {
     for _ in 0..ticks {
+        let outside: Vec<Id> = g
+            .entities
+            .iter()
+            .filter(|e| e.alive && matches!(&e.kind, Kind::Settler(s) if s.visible && s.home != 0))
+            .map(|e| e.id)
+            .collect();
         g.step(&[]);
+        for id in outside {
+            let Some(e) = g.entities.get(id).filter(|e| e.alive) else { continue };
+            let Kind::Settler(s) = &e.kind else { continue };
+            let Some(house) = g.entities.get(s.home).filter(|h| h.alive) else { continue };
+            let Kind::Building(b) = &house.kind else { continue };
+            if s.visible || b.worker != id || !matches!(s.activity, Activity::Idle) {
+                continue;
+            }
+            let door = g.building_info(house.tribe, b.btype).unwrap().door;
+            assert_eq!(e.pos, house.pos.offset(door.0, door.1), "the worker of house {} at {:?}", b.btype, house.pos);
+        }
     }
 }
 

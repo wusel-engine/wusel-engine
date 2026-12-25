@@ -874,7 +874,8 @@ impl Game {
             return;
         };
         let door = bpos.offset(info.door.0, info.door.1);
-        match self.go(id, door, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+        // (in at the door, not from beside it; close to it when others stand in the way)
+        match self.go(id, door, wflag::CLOSE_ENOUGH) {
             Ok(Some(t)) => self.sched.register(id, t),
             Ok(None) => self.recruit_arrived(id, r.barracks, bpos, &info),
             Err(()) => self.cancel_recruit(id),

@@ -374,6 +374,8 @@ fn barracks_produce_soldiers() {
         }
     }
     let before = units_of(&g, player).len();
+    let door = g.building_info(g.players[0].tribe, bt::BARRACKS).unwrap().door;
+    let door = at.offset(door.0, door.1);
     // 2 L1 swordsmen, 1 L2 bowman (needs a gold bar), 1 squad leader
     for (slot, n) in [(0u8, 2i16), (4, 1), (9, 1)] {
         g.step(&[(
@@ -385,7 +387,12 @@ fn barracks_produce_soldiers() {
             },
         )]);
     }
+    // where they become soldiers: at the door, or close to it when somebody stands there
+    let (mut coming, mut armed) = (Vec::new(), Vec::new());
     let t = run_until(&mut g, 3000, |g| {
+        let now: Vec<Id> = units_of(g, player).into_iter().filter(|&u| g.unit(u).is_some_and(|x| x.recruit.is_some())).collect();
+        armed.extend(coming.iter().filter(|u| !now.contains(u)).filter_map(|&u| g.entities.get(u)).map(|e| e.pos.dist(door)));
+        coming = now;
         g.mil.players[0].soldiers_produced >= 4
             && units_of(g, player)
                 .iter()
@@ -395,8 +402,10 @@ fn barracks_produce_soldiers() {
         .iter()
         .filter_map(|&u| g.entities.settler(u).map(|s| s.stype))
         .collect();
-    eprintln!("recruited after {t:?}: {types:?}");
+    eprintln!("recruited after {t:?}: {types:?}, {armed:?} cells from the door");
     assert!(t.is_some());
+    assert_eq!((armed.len(), armed.first()), (4, Some(&0)));
+    assert!(armed.iter().all(|d| *d <= 3) && armed.iter().filter(|d| **d == 0).count() >= 2, "{armed:?}");
     assert_eq!(units_of(&g, player).len(), before + 4);
     assert_eq!(types.iter().filter(|&&s| s == 29).count() >= 2, true);
     assert!(types.contains(&33));

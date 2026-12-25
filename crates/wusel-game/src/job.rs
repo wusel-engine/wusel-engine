@@ -611,7 +611,8 @@ impl Game {
                     }
                 }
             }
-            Activity::GoTo { to, enter } => match self.go(id, to, wflag::CLOSE_ENOUGH) {
+            // (into a house only by its door)
+            Activity::GoTo { to, enter } => match self.go(id, to, if enter { 0 } else { wflag::CLOSE_ENOUGH }) {
                 Ok(Some(t)) => self.sched.register(id, t),
                 Ok(None) | Err(()) => {
                     let home = s.home;
@@ -938,7 +939,7 @@ impl Game {
                 (Some(w), Some(t)) if w != t => Some((w, 0)),
                 (_, t) => t.map(|t| (t, wflag::TARGET_OBJECT)),
             },
-            task::GO_TO_POS => Some((run.anchor.offset(node.x, node.y), wflag::CLOSE_ENOUGH)),
+            task::GO_TO_POS => Some((run.anchor.offset(node.x, node.y), 0)),
             task::GO_HOME => b_at.and_then(|at| {
                 let btype = self.entities.building(run.building)?.btype;
                 let info = self.building_info(tribe, btype)?;
@@ -977,7 +978,8 @@ impl Game {
                 return;
             }
             run.walking = true;
-            match self.go(id, to, f | wflag::CLOSE_ENOUGH) {
+            // to the very cell, or next to a pile: nobody takes a crowd before the door for it
+            match self.go(id, to, f) {
                 Ok(Some(t)) => {
                     self.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
                     self.sched.register(id, t);
