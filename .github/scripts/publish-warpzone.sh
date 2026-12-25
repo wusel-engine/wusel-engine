@@ -34,8 +34,14 @@ jq --arg v "$version" --rawfile notes "$notes" '
   first(.[] | select(.version == $v)) as $r
   | {($v): ({en: $notes} + ($r.words // {} | map_values(. + ($notes | ltrimstr($r.text)))))}' "$told" > "$work/notes.json"
 jq -e --arg v "$version" '.[$v].en | length > 0' "$work/notes.json" > /dev/null || { echo "::error::$told does not have $version"; exit 1; }
-"$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
-  --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-*
+# (the server may be restarting with a new version of its own: what was sent already is sent again)
+for i in 1 2 3 4 5; do
+  "$wz" publish wusel-engine "$version" --notes "$work/notes.json" "${rules[@]}" \
+    --descriptor packaging/warpzone/wusel-engine.toml "$dir"/wusel-engine-wz-* && break
+  [ "$i" -lt 5 ] || { echo "::error::$WARPZONE_SERVER did not take $version"; exit 1; }
+  echo "try $i failed, again in $i minutes"
+  sleep $((i * 60))
+done
 # the launcher's tile: our own picture (else it takes one of somebody else's from SteamGridDB)
 if curl -fsSL -o "$work/tile.png" https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/capsule.png; then
   "$wz" tile wusel-engine "$work/tile.png" || echo "::warning::the launcher's tile stays as it was"
