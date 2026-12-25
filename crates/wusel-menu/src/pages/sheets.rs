@@ -273,6 +273,10 @@ impl Menu {
             page = page.with("main", Body::Items(Items { chosen, ..Items::new("seat-who", main) }));
         }
         if let Some(c) = &p.computer {
+            if host && !s.campaign && ai::find(c).is_some_and(|a| a.has_tempers()) {
+                let at = Temper::ALL.iter().position(|t| *t == p.temper).unwrap_or_default();
+                page = page.with("temper", Body::Pick(self.pick("temper", "temper", self.temper_names(), at)));
+            }
             page = page.with("story", self.computer_story(c));
         }
         if let (Some(c), true) = (&p.computer, host)
@@ -294,10 +298,6 @@ impl Menu {
             if levels.len() > 1 && s.computers(n).first().is_none_or(|usual| usual.ai != c.ai) {
                 let names = levels.iter().map(|l| self.level_name(l)).collect();
                 page = page.with("level", Body::Pick(self.pick("level", "level", names, usize::from(c.level).saturating_sub(1))));
-            }
-            if ai.has_tempers() {
-                let at = Temper::ALL.iter().position(|t| *t == p.temper).unwrap_or_default();
-                page = page.with("temper", Body::Pick(self.pick("temper", "temper", self.temper_names(), at)));
             }
             if self.can_choose_tribe(s, n) {
                 page = page.with("tribe", Body::Items(self.tribe_items(s, n, "its-tribe")));
