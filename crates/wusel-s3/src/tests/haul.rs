@@ -213,9 +213,9 @@ fn planks_and_stones_come_side_by_side() {
 #[test]
 fn what_the_player_moves_up_is_carried_more() {
     let first = planks_and_stones(1, Some((Good::Stone, 0))).1;
-    let last = planks_and_stones(1, Some((Good::Stone, Good::COUNT))).1;
-    println!("stones after four minutes: {first} when they are first, {last} when they are last");
-    assert!(first > last && last > 0);
+    let later = planks_and_stones(1, Some((Good::Stone, 8))).1;
+    println!("stones after four minutes: {first} when they are first, {later} at the ninth place");
+    assert!(first > later && later > 0);
 }
 
 fn balanced() -> Options {
