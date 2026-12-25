@@ -358,6 +358,8 @@ impl Screen {
     }
 
     pub fn render(&mut self, gpu: &crate::gpu::Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
+        let rects = layout(self.views.len() + 1, self.beside.as_ref(), w, h).views;
+        stretch(std::iter::once(&mut self.scene).chain(self.views.iter_mut().map(|v| &mut v.scene)), &rects);
         render(gpu, target, w, h, &mut self.scene, &mut self.views, self.beside.as_mut());
         if let Some(bar) = &mut self.bar {
             bar.render(gpu, target, (w, h));
@@ -394,6 +396,13 @@ pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>
         for (_, mil) in mils {
             mil.sounds.clear();
         }
+    }
+}
+
+/// Tells the views how large their pixels are in the window; `rects`: where they are there.
+pub fn stretch<'a>(scenes: impl Iterator<Item = &'a mut Scene>, rects: &[[u32; 4]]) {
+    for (sc, rect) in scenes.zip(rects) {
+        sc.stretched = crate::upscale::factor(rect[3]);
     }
 }
 
