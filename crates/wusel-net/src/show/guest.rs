@@ -26,14 +26,14 @@ struct Load {
     parts: u32,
     asked: u32,
     waited: f32,
+    /// [`Clock::jumps`] when somebody wanted it.
+    jumps: u32,
 }
 
 pub struct Guest {
     /// What the film is to be: bytes and checksum.
     file: (u32, u64),
     load: Option<Load>,
-    /// The next state to fetch, once the film is here.
-    wanted: Option<u32>,
     pub film: Option<Arc<Film>>,
     pub(super) packed: Option<Arc<Vec<u8>>>,
     /// It arrived damaged, again and again.
@@ -59,7 +59,6 @@ impl Guest {
         let mut g = Guest {
             file: (show.size, show.checksum),
             load: None,
-            wanted: None,
             film: None,
             packed: None,
             broken: false,
@@ -86,8 +85,12 @@ impl Guest {
     }
 
     fn fetch(&mut self, file: u32) {
-        self.load = Some(Load { file, data: Vec::new(), next: 0, parts: 0, asked: 0, waited: 0.0 });
+        self.load = Some(Load { file, data: Vec::new(), next: 0, parts: 0, asked: 0, waited: 0.0, jumps: self.jumps() });
         self.ask_on();
+    }
+
+    fn jumps(&self) -> u32 {
+        self.clock.as_ref().map_or(0, Clock::jumps)
     }
 
     /// Ask for more parts when half of those on the way are here.
@@ -120,18 +123,13 @@ impl Guest {
         Some((have as u64 * 100 / u64::from(self.file.0.max(1))).min(99) as u8)
     }
 
-    /// The state of this tick would help. (Only the newest wish counts, one at a time is fetched.)
+    /// The state of this tick would help; to be said as long as it is so. One at a time is fetched.
     pub fn want(&mut self, tick: u32) {
         let known = self.film.as_ref().is_some_and(|f| f.states.contains(&tick));
-        if known && !self.shelf.has(tick) && self.load.as_ref().is_none_or(|l| l.file != tick) {
-            self.wanted = Some(tick);
-            self.next_state();
-        }
-    }
-
-    fn next_state(&mut self) {
-        // (a state that nobody wants any more is not waited for)
-        if self.film.is_some() && let Some(tick) = self.wanted.take() {
+        // The one that is on its way helps, too, if only the clock has run on since: on a slow line
+        // none would ever arrive otherwise. After a jump nobody waits for it.
+        let on_its_way = self.load.as_ref().is_some_and(|l| l.file == tick || l.file < tick && l.jumps == self.jumps());
+        if known && !self.shelf.has(tick) && !on_its_way {
             self.fetch(tick);
         }
     }
@@ -201,7 +199,6 @@ impl Guest {
         } else {
             log::warn!("the state of tick {file} arrived damaged");
         }
-        self.next_state();
     }
 
     fn film_is_here(&mut self, data: Vec<u8>) {
@@ -246,5 +243,39 @@ impl Guest {
 
     pub fn take(&mut self) -> Vec<Word> {
         std::mem::take(&mut self.out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Did, film::seal};
+    use super::*;
+
+    /// A slow line needs longer for a state than a fast clock from one to the next.
+    #[test]
+    fn a_state_on_its_way_arrives_although_the_clock_runs_on() {
+        let film = Film { end: 9000, first: vec![1], states: vec![2000, 4000, 6000, 8000], ..Film::default() }.pack();
+        let mut g = Guest::new(&Show { size: film.len() as u32, checksum: checksum(&film), ..Show::default() });
+        g.hear(Word::Part { file: FILM, parts: 1, index: 0, data: film });
+        g.set_tick_ms(50);
+        let state = seal(&[7; 9]);
+        let part = |file, index: u32| Word::Part { file, parts: 2, index, data: state.chunks(9).nth(index as usize).unwrap().to_vec() };
+        let asks = |g: &mut Guest| g.take().iter().filter_map(|w| if let Word::Need { file, .. } = w { Some(*file) } else { None }).collect::<Vec<_>>();
+        asks(&mut g);
+        g.want(2000);
+        g.hear(part(2000, 0));
+        g.want(4000);
+        g.want(6000);
+        g.hear(part(2000, 1));
+        assert!(g.shelf.has(2000), "it was half here");
+        // then the one that is wanted now
+        g.want(6000);
+        assert_eq!(asks(&mut g), [2000, 6000]);
+        // nobody waits for one that a jump has made useless, there or back
+        for (serial, tick, state) in [(1, 8100, 8000), (2, 4100, 4000)] {
+            g.hear(Word::Now(Now { serial, tick, did: Did::Jump, ..Now::default() }));
+            g.want(state);
+            assert_eq!(asks(&mut g), [state]);
+        }
     }
 }
