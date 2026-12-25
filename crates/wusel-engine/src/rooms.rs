@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use wusel_match::ai::Computer;
-use wusel_match::setup::{Problem, Setup, Tribe, Wish};
+use wusel_match::setup::{Machine, Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::{HOST, HostLobby};
@@ -89,6 +89,16 @@ impl Room {
 
     /// How every machine is doing, by its number, and whether the host is
     /// looking for something else to play.
+    /// When the account of a machine's first person was made; 0: not known. What the service says
+    /// here of the host counts more than what the host says of itself.
+    pub fn since(&self, m: &Machine) -> i64 {
+        let known = match self {
+            Room::Guest(g) if m.number == HOST => g.transport.since(Some(g.host)),
+            _ => 0,
+        };
+        if known > 0 { known } else { m.since }
+    }
+
     pub fn stands(&self) -> (Vec<(u32, Stand)>, bool) {
         match self {
             Room::Host { lobby, .. } => (lobby.stands(), lobby.chooses()),
@@ -151,7 +161,9 @@ impl Room {
                 // (the map may be another one, or repeated, since the room was opened)
                 let (title, watches) = (lobby.setup.title(), lobby.setup.show.is_some());
                 let places = if watches { online::WATCHERS } else { lobby.setup.places.len() };
+                let cheats = !watches && wusel_options::value_in(&lobby.setup.options, "cheats") != 0;
                 lobby.transport.shows_replay(watches);
+                lobby.transport.allows_cheats(cheats);
                 lobby.transport.announce(&title, lobby.setup.rules(), places);
                 lobby.transport.plays(&lobby.setup.games());
                 for e in lobby.transport.take_events() {
@@ -334,7 +346,7 @@ pub(crate) fn begin(lobby: HostLobby<DynLink>, code: Option<String>, game: Match
 /// Open a room for a replay.
 fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
     let (recording, of) = replay::read(path)?;
-    let (setup, tick_ms, games) = recording.set_up(&crate::platform::get().player_name())?;
+    let (setup, tick_ms, games) = recording.set_up(&crate::platform::own_name())?;
     let mut lobby = online::provider().host_show(setup, vis)?;
     lobby.show(recording.film, recording.shelf, tick_ms, games);
     lobby.change(|s| s.show.iter_mut().for_each(|s| s.of = of.unwrap_or(0)));

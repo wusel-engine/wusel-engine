@@ -189,6 +189,8 @@ pub struct Host<T: Transport> {
     /// Next tick a bundle will be created for.
     next_bundle: u32,
     pub delay: u32,
+    /// How fast the match runs, of its usual speed: a tick is that much shorter.
+    pub percent: u32,
     hashes: BTreeMap<u32, Hashes>,
     /// Those of this tick, in the making.
     hashing: Option<(u32, Later<Hashes>)>,
@@ -304,6 +306,7 @@ impl<T: Transport> Host<T> {
             bundles: BTreeMap::new(),
             next_bundle: next,
             delay: MIN_DELAY,
+            percent: 100,
             hashes: BTreeMap::new(),
             hashing: None,
             snapshot_id: 0,
@@ -507,7 +510,7 @@ impl<T: Transport> Host<T> {
         if !self.transport.chat_allowed() {
             return;
         }
-        let from = self.name.clone();
+        let from = self.game.known_as(self.player, &self.name);
         self.chat.push(Line::for_all(from.clone(), text.to_string()));
         self.broadcast(&Msg::Chat {
             from,
@@ -518,7 +521,7 @@ impl<T: Transport> Host<T> {
     /// Chat line from player `by` at this machine for the players `to` only.
     pub fn say_to(&mut self, by: u8, to: &[u8], text: &str) {
         if self.transport.chat_allowed() && self.players.contains(&by) {
-            self.hand_on(Line { from: self.name.clone(), by, text: text.to_string(), to: distinct(to) });
+            self.hand_on(Line { from: self.game.known_as(by, &self.name), by, text: text.to_string(), to: distinct(to) });
         }
     }
 
@@ -857,11 +860,13 @@ impl<T: Transport> Host<T> {
                                 .transport
                                 .peer_name(peer)
                                 .unwrap_or_else(|| format!("player {player}"));
+                            let from = self.game.known_as(player, &from);
                             self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         Msg::Talk { by, to, text, .. } if self.transport.chat_allowed() && by > 0 && players.contains(&by) => {
                             let from = self.transport.peer_name(peer).unwrap_or_else(|| format!("player {by}"));
+                            let from = self.game.known_as(by, &from);
                             self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
                         Msg::Pause { on, .. } => self.set_paused(on, player),
@@ -960,7 +965,7 @@ impl<T: Transport> Host<T> {
             .filter_map(|p| self.transport.rtt_ms(*p))
             .max()
             .unwrap_or(0);
-        let ms = self.game.tick_ms();
+        let ms = (self.game.tick_ms() * 100 / self.percent.max(1)).max(1);
         // a bundle must reach the guest (half RTT) before its tick comes up, plus margin
         let need =
             ((worst / 2 + ms).div_ceil(ms) + 1).clamp(MIN_DELAY, MAX_DELAY);

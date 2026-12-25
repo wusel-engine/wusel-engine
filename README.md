@@ -93,6 +93,11 @@ These are plain links: nobody pays us for them.
 - **HD graphics.** If you have the [HD patch](https://settlers4-hd.com/) (it
   also comes with [Settlers United](https://settlers-united.com/en/)) in your
   Settlers IV folder, the engine draws its sharp settlers, buildings and ground.
+- **Games and add-ons**: one page shows which games you have, and where to find
+  what players have made in more than 25 years: map packs, campaigns, other
+  graphics. It says who made each of them and opens their page. What you loaded
+  there you hand over as it is, also as a ZIP or 7z archive: the engine finds out
+  what it is, and its maps and missions stand beside those of the game.
 - **Gameplay helpers for Settlers IV, if you want them**: Transport+
   (carriers no longer jam on coal and other goods), no settler limit,
   selections of up to 2500 units, placing a building type several times in a
@@ -153,11 +158,28 @@ for at the moment; your other games are found by the engine itself.
 
 | System | File |
 |---|---|
-| Windows (64-bit) | `wusel-engine-…-windows-x86_64.zip` — unpack, start `wusel-engine.exe` |
-| Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz` — unpack, start `wusel-engine` |
+| **Windows** (64-bit) | **`wusel-engine-…-setup.exe`** — start it, press *Install* |
+| Windows, without installing | `wusel-engine-…-windows-x86_64.zip` — unpack, start `wusel-engine.exe` |
+| Linux, Steam Deck | `wusel-engine-…-linux-x86_64.tar.gz` — unpack, start `wusel-engine`, or `wusel-engine-setup` for an entry in the menu |
 | macOS (Apple Silicon and Intel) | `wusel-engine-…-macos-universal.zip` — unpack, open *Wusel Engine* |
 | Android (64-bit ARM) | `wusel-engine-…-android.apk` |
 | Handhelds (PortMaster, experimental) | `wusel-engine-…-portmaster.zip` |
+
+People who make maps find a small program for a terminal beside them,
+`wusel-tool-…-windows.zip` and `wusel-tool-…-linux.tar.gz`: it looks into maps and
+savegames and takes pictures and sounds out of your copy of the game. Nobody needs it
+to play.
+
+The setup needs no administrator and finds your games by itself. It can also put
+everything into one folder, or just start the game without installing anything. To
+remove it: *Settings → Apps*, as with any other program; your savegames stay if you
+want.
+
+Settings, savegames and downloads are kept in the usual place of your system. To
+have them beside the program instead, for example on a stick, make a folder named
+`portable` there (macOS: beside the app), or let the options do it: *Advanced*,
+*General*, *Keep everything beside the program*. Games in a folder `games` beside the
+program are found by themselves. `--home <folder>` names another place for one start.
 
 The macOS file may come a little later than the others. The programs are not signed
 with a company certificate, so Windows and macOS warn the first time you start them; the
@@ -170,8 +192,10 @@ to IV: the **History Edition** (Ubisoft), or for II, III and IV the edition from
 see [the links above](#the-games). None at hand? **Widelands** is free, and the engine
 downloads it for you.
 
-On Windows and Linux an installed copy is usually found by itself. If not, the page
-*Game files* lists the games and lets you choose their folders. On a Mac, copy the folders
+On Windows and Linux an installed copy is usually found by itself. If not, the first
+page of the menu lists the games and lets you choose their folders; later the page
+**Games and add-ons** does. If you have a game more than once, for example as the
+History Edition and from GOG, choose there which one is used. On a Mac, copy the folders
 from another computer into `Games` in your home folder. On Android, copy them to the
 device, best into a folder named `WuselEngine`. The
 [wiki](https://github.com/wusel-engine/wusel-engine/wiki/Game-files) has the details, also
@@ -224,6 +248,12 @@ This engine stands on years of work by people who love these games.
   — years of counting and timing, by people who wanted to know exactly; we
   hold our rules against their numbers.
 - **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
+
+**And everybody who makes maps, campaigns and graphics.** The page "Games and
+add-ons" names them and leads to their pages. They have nothing to do with this
+project, and we don't pass on their work: you load it from them. You are one of
+them and something about you is wrong, or you don't want to be listed?
+[Tell us](https://github.com/wusel-engine/wusel-engine/issues), and we change it.
 
 **We build with** [Rust](https://www.rust-lang.org/),
 [wgpu](https://github.com/gfx-rs/wgpu),

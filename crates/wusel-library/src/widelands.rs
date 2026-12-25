@@ -44,6 +44,15 @@ pub fn find(folders: &Folders) -> Vec<Data> {
     find_in(&given(), &folders.scan(), &program_folders())
 }
 
+/// Folders of games that are in ours, of all games: from the list, or from an
+/// archive of the player's; and Widelands wherever it is.
+pub fn games(folders: &Folders) -> Vec<PathBuf> {
+    let installed = folders.scan();
+    let handed = installed.iter().filter(|i| i.entry.unlocks.iter().any(|u| u.what == "game"));
+    let handed: Vec<PathBuf> = handed.map(|i| i.folder.clone()).collect();
+    find_in(&given(), &installed, &program_folders()).into_iter().map(|d| d.folder).chain(handed).collect()
+}
+
 pub(crate) fn given() -> Vec<PathBuf> {
     let list = std::env::var_os(VARIABLE).unwrap_or_default();
     std::env::split_paths(&list).filter(|f| !f.as_os_str().is_empty()).collect()

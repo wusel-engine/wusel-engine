@@ -2,7 +2,7 @@
 //! seconds to pack, and nobody should have to wait for that: the match hands over a copy of
 //! itself (which costs next to nothing) and goes on.
 
-use super::{KEYFRAME_TICKS, TICK_RATE, tick_bytes};
+use super::{KEYFRAME_TICKS, TICK_RATE, marks, tick_bytes};
 use anyhow::{Context, Result};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -19,6 +19,8 @@ pub struct Tick {
     pub checksum: Option<u64>,
     /// The match after the tick, where a keyframe is due.
     pub state: Option<Arc<Match>>,
+    /// What the lists say of it ([`marks`]), when that has changed.
+    pub marks: Option<Vec<u8>>,
 }
 
 /// What the other thread gets to do.
@@ -49,6 +51,7 @@ pub struct Behind {
     packing: bool,
     /// Ticks since the beginning.
     passed: u64,
+    marks: Vec<u8>,
     thread: Option<JoinHandle<Result<u64>>>,
 }
 
@@ -78,7 +81,7 @@ impl Behind {
             pack.finish()
         };
         let thread = std::thread::Builder::new().name("recording".into()).spawn(write)?;
-        Ok(Behind { work: Some(work), packed, packing: true, passed: 0, thread: Some(thread) })
+        Ok(Behind { work: Some(work), packed, packing: true, passed: 0, marks: vec![0], thread: Some(thread) })
     }
 
     /// One tick ran with `cmds`; `game` is the match after it.
@@ -90,17 +93,24 @@ impl Behind {
             // the thread has ended: that comes out below)
             let _ = self.packed.recv();
         }
+        let second = self.passed % u64::from(TICK_RATE) == 0;
+        let marks = (second || !cmds.is_empty()).then(|| marks(game)).filter(|m| *m != self.marks);
+        if let Some(m) = &marks {
+            self.marks.clone_from(m);
+        }
         let tick = Tick {
             tick: u64::from(game.tick()),
             orders: if cmds.is_empty() { Vec::new() } else { tick_bytes(cmds) },
-            checksum: (state || self.passed % u64::from(TICK_RATE) == 0).then(|| game.quick_hash()),
+            checksum: (state || second).then(|| game.quick_hash()),
             state: state.then(|| Arc::new(game.clone())),
+            marks,
         };
         self.send(Work::Tick(tick))
     }
 
     /// The match has taken another way: see [`Pack::turn`].
     pub fn turn(&mut self, tick: u32, film: Arc<Film>) -> Result<()> {
+        self.marks = vec![0];
         self.send(Work::Turn(tick, film))
     }
 

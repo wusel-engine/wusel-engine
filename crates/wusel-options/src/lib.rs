@@ -266,14 +266,16 @@ pub fn list(games: &[Game], cat: Option<Category>) -> impl Iterator<Item = &'sta
 }
 
 /// The options for `games` whose name, description or key contains every word of
-/// `query`, whatever the case. `text` gives the texts for a key.
+/// `query`, whatever the case; some have more words people look for them with (`opt-…-words`).
+/// `text` gives the texts for a key.
 pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec<&'static Opt> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return Vec::new();
     }
     let hit = |o: &&Opt| {
-        let all = format!("{} {} {}", text(&o.name_key()), text(&o.desc_key()), o.key).to_lowercase();
+        let more = text(&format!("{}-words", o.name_key()));
+        let all = format!("{} {} {} {more}", text(&o.name_key()), text(&o.desc_key()), o.key).to_lowercase();
         words.iter().all(|w| all.contains(w.as_str()))
     };
     list(games, None).filter(hit).collect()

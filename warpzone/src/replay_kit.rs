@@ -176,6 +176,9 @@ impl Pack for KitPack {
         if !t.orders.is_empty() {
             w.input(0, &t.orders)?;
         }
+        if let Some(marks) = t.marks {
+            w.record_event(CHEATS, &serde_json::json!({ "debug": &marks[1..] }))?;
+        }
         w.end_tick(&Recorded { state: t.state.as_deref(), checksum: t.checksum }, None)?;
         self.hand_over();
         Ok(())
@@ -250,14 +253,16 @@ impl Store for KitStore {
             .cloned()
             .filter_map(|path| {
                 let Name { started, multiplayer, map, .. } = parse_name(&path)?;
-                let r = ReplayReader::open(&path).ok()?;
+                let mut r = ReplayReader::open(&path).ok()?;
+                let (cheated, debug) = marks_of(&mut r);
                 let h = r.header();
-                let players = h.participants.iter().filter_map(|p| p.name.clone()).collect();
+                let known = |seat: u32, name: &str| if debug.contains(&seat) { wusel_match::cheats::marked(name) } else { name.to_owned() };
+                let players = h.participants.iter().filter_map(|p| Some(known(p.seat, p.name.as_ref()?))).collect();
                 let rules = crate::release::rules_of(&h.game_version, &h.build);
                 let seconds = wusel_engine::replay::seconds(r.duration_ticks(), &rules);
                 let needs = (!wusel_engine::replay::is_ours(&h.game_version, &rules)).then(|| h.game_version.clone());
                 let parent = h.parent.as_ref().map(|p| (began(&p.replay), wusel_engine::replay::seconds(p.tick, &rules)));
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs, parent })
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs, parent, cheated })
             })
             .collect()
     }
@@ -356,6 +361,18 @@ fn film(player: &mut ReplayPlayer<std::fs::File>, header: &Header) -> Result<Fil
     let begin = Match::from_bytes(&state, &wusel_engine::replay::rulebook(header)?).map_err(|e| anyhow::anyhow!("{e}"))?;
     film.begin_at(begin.tick());
     Ok(film)
+}
+
+/// The event when somebody has cheated: from then on the match counts for nothing. It holds who
+/// had the debug view until then.
+const CHEATS: &str = "cheats";
+
+/// Whether somebody cheated in it, and who had the debug view.
+fn marks_of<R: std::io::Read + std::io::Seek>(r: &mut ReplayReader<R>) -> (bool, Vec<u32>) {
+    let events = r.events().unwrap_or_default();
+    let of = |e: &warpzone_kit::replay::TimelineEvent| serde_json::from_value::<Vec<u32>>(e.data["debug"].clone()).unwrap_or_default();
+    let all: Vec<_> = events.iter().filter(|e| e.kind == CHEATS).collect();
+    (!all.is_empty(), all.into_iter().flat_map(of).collect())
 }
 
 impl Writer for KitWriter {

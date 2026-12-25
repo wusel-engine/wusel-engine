@@ -76,6 +76,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<play::Table> {
+    crate::home::sources::use_packs();
     let state = m.s2().context("no match of Settlers II")?;
     // (Settlers I needs nothing of the second game)
     let own = match (files::folder(GameId::S2), game(m)) {
@@ -472,7 +473,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }

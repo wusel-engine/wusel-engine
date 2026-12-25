@@ -333,14 +333,15 @@ impl Session {
     /// at what was: the match goes on from there.
     pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
         let cmd = cmd.into();
-        if self.running().is_too_late(issuer, &cmd) {
+        let m = self.running();
+        if m.is_too_late(issuer, &cmd) || !self.is_replay() && crate::home::cheating::holds_back(m, issuer, &cmd) {
             return;
         }
         match self {
             Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
                 // (nothing happens in the match by these)
                 (Order::Signal { .. }, Some(_)) => {}
-                (look @ Order::Cheat(Trick::Look), Some(turn)) => _ = turn.past.hold(issuer, look),
+                (look @ Order::Cheat(Trick::Look | Trick::DebugView), Some(turn)) => _ = turn.past.hold(issuer, look),
                 (order, _) => pending.push((issuer, order)),
             },
             Session::Replay(_) => {}
@@ -451,6 +452,7 @@ impl Session {
                 }
             }
             Session::Host(h) => {
+                h.percent = (crate::options::match_speed() * 100.0) as u32;
                 h.poll();
                 for e in h.transport.take_events() {
                     match e {
@@ -617,6 +619,8 @@ impl Session {
             }
         }
         out.retain(|_, n| !n.trim().is_empty());
+        let m = self.running();
+        out.iter_mut().for_each(|(p, n)| *n = m.known_as(*p, n));
         out
     }
 
@@ -684,8 +688,8 @@ impl Session {
             Said::Chat => {}
         }
         match self {
-            Session::Local { chat, .. } => {
-                chat.push(Line { from: crate::platform::get().player_name(), text: text.to_owned(), ..Line::default() })
+            Session::Local { chat, game, .. } => {
+                chat.push(Line { from: game.known_as(me, &crate::platform::own_name()), text: text.to_owned(), ..Line::default() })
             }
             Session::Replay(_) => {}
             Session::Host(h) => h.say(text),

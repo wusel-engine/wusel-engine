@@ -394,7 +394,7 @@ fn all_of(v: &dyn Timeline) -> Vec<Control> {
 impl Playback {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
         let size = screen((1280, 720));
-        let look = Look::new(size.unit());
+        let look = Look::new(size.unit(), None);
         let mut ui = Ui::new(look.skin.clone(), fonts(), size);
         ui.language = crate::tr::language();
         let bindings = super::controls::of_pages(&super::controls::Keys::new().changes);
@@ -624,7 +624,7 @@ impl Playback {
         }
         let game = v.game(self.game);
         let unit = self.ui.screen().unit();
-        if self.game != Some(game) || self.look.is_old(unit) {
+        if self.game != Some(game) || self.look.next(unit, None).is_some() {
             (self.game, self.look) = (Some(game), Look::over(game, unit));
             self.ui.wear(self.look.skin.clone());
         }

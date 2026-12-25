@@ -6,8 +6,9 @@
 //! | Step | |
 //! |---|---|
 //! | `open <page>` | go there |
-//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
+//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `slide <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
+//! | `scale <n>` | the system of the computer shows everything `n` times as large; 0: it is a television |
 //! | `wait <seconds>` | |
 //! | `until <page>` | at most three minutes |
 //! | `door` | wait until others can come in, and print the code |
@@ -18,6 +19,7 @@
 //! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
+//! | `hand <path>` | hand over this file or folder, as if somebody had dropped it, and wait until it is taken in; `WUSEL_DOWNLOADS` is the folder for `press downloads` |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
@@ -41,7 +43,7 @@
 //! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent to whom the lines are for |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
-//! | `result <file>` | the page after the match of a savegame, as if it had been won now |
+//! | `result <file>` | the page after the match of a savegame, as if it had been won now; `saved`: the one `save` wrote |
 
 use super::{Act, Begin, Home, hit, monkey, over::Goal};
 use crate::gpu::Gpu;
@@ -51,7 +53,7 @@ use crate::split::Screen;
 use crate::replay::Viewer;
 use crate::{again, online, savegame, shot, table};
 use anyhow::{Context, Result, bail, ensure};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
 use wusel_menu::world::{Ended, Net};
@@ -182,6 +184,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
     let mut h = Home::new(&gpu, format, size, false)?;
     let mut begun = Vec::new();
     let mut played = None;
+    let mut kept: Option<PathBuf> = None;
     let mut seat = 0;
     for step in steps().skip(usize::from(phone.is_some())) {
         let (what, rest) = step.split_once(' ').unwrap_or((step, ""));
@@ -197,8 +200,15 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 super::folders::set_density(rest.parse()?);
                 h = Home::new(&gpu, format, size, false)?;
             }
+            // what the system says about the screen: `scale 1.5`, `scale 0` for a television
+            "scale" => super::folders::set_scale(rest.parse()?),
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
+            "hand" => {
+                h.add_file(rest.into());
+                let end = Instant::now() + PATIENCE;
+                frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+            }
             "more" => event(rest, What::More),
             "as" => seat = rest.parse::<usize>()?.saturating_sub(1),
             "join" => {
@@ -235,6 +245,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
             "choose" => event(first, What::Choose(second.parse()?)),
+            "slide" => event(first, What::Slide(second.parse()?)),
             "type" => {
                 event(first, What::Text(second.into()));
                 event(first, What::Done);
@@ -332,6 +343,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
+                crate::pictures::begin(super::look::host(), &b.session.running().games());
                 println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
                 let seconds: f32 = first.parse()?;
                 let mut p = Played::new(&gpu, format, b)?;
@@ -501,6 +513,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.over_match(Goal::After, super::over::first_game(p.on.session()));
                 } else if asked {
                     h.menu.world.may_give_up = super::over::givers(p.on.session(), &[]);
+                    h.menu.world.players = super::cheating::players(p.on.session(), &table::people(p.on.session()), true);
                     crate::signals::set_people(match &p.on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),
@@ -532,12 +545,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                 };
                 println!("saved: {}", path.display());
+                kept = Some(path);
                 // (in a window the pages are made anew after a match)
                 h.menu.world.saves = super::gather::saves(&[]);
                 super::gather::previews(&mut h.menu.world);
             }
             "result" => {
-                let saved = savegame::load(Path::new(rest), online::rulebook(false)?)?;
+                let saved = savegame::load(kept.as_deref().filter(|_| rest == "saved").unwrap_or(Path::new(rest)), online::rulebook(false)?)?;
                 let names = saved.people().into_iter().collect();
                 h.result(super::window::after(&saved.game, &names, saved.desk.map.clone(), true), None);
             }

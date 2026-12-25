@@ -8,8 +8,7 @@
 use super::over::{self, Goal};
 use super::window;
 use crate::scene::Scene;
-use crate::{Running, campaign, options, table};
-use std::path::Path;
+use crate::{Running, options, table};
 use std::time::{Duration, Instant};
 use wusel_match::Match;
 use wusel_match::chronicle::Number;
@@ -77,19 +76,18 @@ fn verdict_here(r: &Running) -> Option<bool> {
 pub(super) fn look(r: &mut Running) {
     let now = verdict_here(r);
     match (now, r.after.seen) {
-        (None, None) => return,
+        (None, None) => return open_land(r, sees_by_cheat(r)),
         (None, _) => r.after = After::default(),
         (Some(won), Some((before, _))) if won == before => {}
         (Some(won), _) => {
             r.after = After { seen: Some((won, Instant::now())), asked: false };
-            note(r, won);
         }
     }
     window::follow(r);
     let since = r.after.seen.map_or(Duration::ZERO, |(_, since)| since.elapsed());
     // (a match that has just begun may look like a lost one until everybody has a house)
     let open = since >= Duration::from_secs(1) && now.is_some_and(|won| may_open(r, won));
-    open_land(r, open);
+    open_land(r, open || sees_by_cheat(r));
     // (whoever has the bar of the time open may want to go back from here)
     if since >= MOMENT && !r.after.asked && is_wanted() && !is_turning(r) {
         ask(r);
@@ -99,18 +97,6 @@ pub(super) fn look(r: &mut Running) {
 fn is_turning(r: &Running) -> bool {
     let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
     session.is_some_and(|s| s.is_turning())
-}
-
-/// The menu of Settlers IV writes a mission down when it shows the result; whoever plays on may
-/// never come there.
-fn note(r: &Running, won: bool) {
-    // (a match that goes on from a replay counts for nothing)
-    let mission = r.scene.as_ref().filter(|s| !s.session.is_again()).and_then(|s| s.flow.info.campaign);
-    if let Some((id, i)) = mission.filter(|_| won && !window::wanted())
-        && let Some(map) = campaign::by_id(id).and_then(|c| c.maps.get(i).map(|m| m.to_string()))
-    {
-        campaign::Progress::record_win(Path::new(&map));
-    }
 }
 
 fn may_open(r: &Running, won: bool) -> bool {
@@ -128,6 +114,16 @@ fn may_open(r: &Running, won: bool) -> bool {
     // as the original does it
     let original = four && (won || session.is_multiplayer());
     all && (is_wanted() || original)
+}
+
+/// Somebody at a table has the cheat that shows the whole map. (The scene of Settlers IV follows it
+/// itself.)
+fn sees_by_cheat(r: &Running) -> bool {
+    let sees = |t: &table::Play| {
+        let c = t.session.running().cheats();
+        t.seats.iter().filter_map(|s| s.player).any(|p| c.sees_all(p))
+    };
+    r.table.as_ref().is_some_and(sees)
 }
 
 fn open_land(r: &mut Running, on: bool) {

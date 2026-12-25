@@ -186,7 +186,7 @@ impl Beside {
 
     /// One frame, after the match has moved on. What comes back is for the client.
     pub fn frame(&mut self, scene: &mut Scene, dt: f32, size: (u32, u32), area: [u32; 4]) -> Vec<Out> {
-        let lead = Lead { paused: scene.paused(), speed: scene.game_speed().into(), acc: scene.acc_ms(), area };
+        let lead = Lead { paused: scene.paused(), speed: scene.game_speed(), pace: scene.pace, acc: scene.acc_ms(), area };
         self.with(scene, |play, _| play.frame_beside(dt, size, lead))
     }
 
@@ -394,7 +394,8 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
 /// can wait for.
 pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
     if primary.ahead.is_none() {
-        return advance(primary, views, beside, ms);
+        primary.advance_frame(ms, &mut followers(views, beside.as_deref_mut()));
+        return follow_jump(primary, views, beside);
     }
     let until = std::time::Instant::now() + crate::ahead::SLICE;
     let mut mils = followers(views, beside.as_deref_mut());

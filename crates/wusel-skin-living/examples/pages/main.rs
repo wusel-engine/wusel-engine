@@ -51,8 +51,8 @@ fn main() -> Try {
 /// Every size there is to look at.
 fn screens() -> Vec<(&'static str, Screen)> {
     let mut all = desk::screens();
-    all.push(("wqhd", Screen::new(2560.0, 1440.0)));
-    all.push(("uhd", Screen::new(3840.0, 2160.0)));
+    all.push(("wqhd", Screen::new(2560.0, 1440.0).at_desk(1.0)));
+    all.push(("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)));
     all
 }
 
