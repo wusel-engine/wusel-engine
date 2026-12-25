@@ -258,6 +258,7 @@ impl Home {
             Out::Next => self.next_mission(),
             Out::Again => self.again(),
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
+            Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }

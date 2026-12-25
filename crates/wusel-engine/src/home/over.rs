@@ -2,9 +2,10 @@
 
 //! Pages over a match that runs, the settings or the chains of goods: whoever changes a setting
 //! sees it at once behind them, and on closing them is back where they were. A match alone waits
-//! meanwhile, one with others in the network goes on.
+//! meanwhile, one with others in the network goes on. One that has ended asks here what comes
+//! next ([`after`]).
 
-use super::{Act, Home, Prepared, window};
+use super::{Act, Home, Prepared, after, window};
 use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -21,6 +22,8 @@ pub enum Goal {
     /// What the tribes of the match make of what, and the house they asked about. `part`: of a
     /// split screen, theirs who asked.
     Chains { all: Box<Chains>, house: Option<String>, part: Share },
+    /// It has ended for the people here: what now?
+    After,
 }
 
 /// A part of the window: x, y, width and height, each as a share of the window's.
@@ -152,7 +155,7 @@ pub(crate) fn ask(r: &mut Running, goal: Goal) -> bool {
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let part = match &goal {
-        Goal::Settings => WHOLE,
+        Goal::Settings | Goal::After => WHOLE,
         Goal::Chains { part, .. } => *part,
     };
     // (while a view of a split screen has an event, the window counts as large as the view)
@@ -177,6 +180,9 @@ pub(crate) fn pages_mut(r: &mut Running) -> Option<&mut Home> {
 
 /// Before each frame of a match: what was read may be there now.
 pub(crate) fn look(r: &mut Running) {
+    if r.table.is_some() || r.scene.is_some() {
+        after::look(r);
+    }
     let Some(o) = r.over.as_mut() else { return };
     if r.table.is_none() && r.scene.is_none() {
         r.over = None;
@@ -196,9 +202,17 @@ pub(crate) fn look(r: &mut Running) {
     let [.., w, h] = theirs(r);
     let size = (w, h);
     let givers = may_give_up(r);
+    let told = matches!(goal, Goal::After).then(|| after::told(r));
+    if let Some(None) = told {
+        r.over = None; // (somebody has loaded another match meanwhile)
+        return;
+    }
     match Home::with(&r.gpu, r.format, size, false, ready) {
         Ok(mut home) => {
             home.menu.world.may_give_up = givers;
+            if let Some((ended, outcome)) = told.flatten() {
+                (home.menu.world.ended, home.menu.world.result) = (Some(ended), Some(outcome));
+            }
             home.over_match(goal, game_of(r));
             if let Some(o) = r.over.as_mut() {
                 if let Some(player) = o.asks {
@@ -359,7 +373,8 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let acts = home.frame(dt.min(1.0), (w, h));
     // whoever came for the question has his answer
     let answered = r.over.as_ref().is_some_and(|o| o.asks.is_some()) && home.menu.asking().is_none();
-    let done = home.is_done() || answered || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
+    let after = acts.iter().find_map(|a| if let Act::Ended { leave } = a { Some(*leave) } else { None });
+    let done = home.is_done() || answered || after.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
     // the client does what they ask for in the place where it knows them
     let menu = r.home.replace(*home);
     for a in acts {
@@ -371,6 +386,14 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
         }
     }
     let home = std::mem::replace(&mut r.home, menu);
+    if let Some(leave) = after {
+        let missed = close(r);
+        match leave {
+            true => after::leave(r),
+            false => after::stay(r),
+        }
+        return missed;
+    }
     match (&mut r.over, home) {
         (Some(o), Some(home)) if !done => {
             o.home = Some(Box::new(home));

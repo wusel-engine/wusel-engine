@@ -6,6 +6,7 @@
 //! somebody presses something ([`act`]).
 
 mod act;
+pub(crate) mod after;
 pub mod bench;
 pub mod beside;
 pub(crate) mod chains;
@@ -94,6 +95,8 @@ pub enum Act {
     Pointer(f32, f32),
     /// This player has had enough of the match below.
     GiveUp(u8),
+    /// The match below has ended: away from it, or stay.
+    Ended { leave: bool },
     Quit,
 }
 
@@ -585,6 +588,11 @@ impl Home {
                 self.menu.world.keeping = beside::keeping(true);
                 self.open("options");
             }
+            over::Goal::After => {
+                // (there is nothing on the first page then)
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_after_match(&mut self.ui);
+            }
             over::Goal::Chains { all, house, .. } => {
                 let tribe = all.tribes.first().copied();
                 self.menu.world.chains = *all;
@@ -599,7 +607,8 @@ impl Home {
 
     /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
-        self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
+        // (after a match only an answer ends it)
+        self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
 
     /// The first page, and nothing going on.
