@@ -316,6 +316,20 @@ fn a_random_map() {
     assert_eq!(again, Some(made), "{:?}", d.client.done);
 }
 
+/// The random maps of the originals have no file and stand in no list.
+#[test]
+fn a_map_from_a_key() {
+    let mut d = desk(fresh());
+    d.show("generator");
+    d.say("map-key", What::Press);
+    d.say("take", What::Press);
+    let key = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::OpenKey { key, .. } = o { Some(*key) } else { None });
+    let made = key(&d).expect("it is opened");
+    let mut d = restart(&d);
+    d.show("free");
+    assert_eq!((key(&d), setup(&d).map.name), (Some(made), made.title()));
+}
+
 #[test]
 fn lists_as_they_were_left() {
     let mut d = desk(fresh());

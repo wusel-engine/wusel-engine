@@ -38,6 +38,7 @@ impl Home {
             Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
+            Out::OpenKey { key, teams } => self.read_map_with(key.path(), key.title(), None, false, key.teams(teams)),
             Out::Start(setup) => self.start(*setup),
             Out::Setup(setup) => {
                 if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
@@ -126,6 +127,7 @@ impl Home {
             Out::Describe(path) => self.describe(path),
             Out::Economy(tribe) => self.cook(tribe),
             Out::Generate(r) => self.generate(&r),
+            Out::MakeKey(key) => self.make_key(key),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
             Out::OtherGame(r, game) => self.other_game(&r, game),
             Out::CopyRecipe(r) => self.copy_recipe(&r),

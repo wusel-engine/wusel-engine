@@ -575,7 +575,7 @@ fn options(treaties: bool) -> s3::Options {
         ],
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,

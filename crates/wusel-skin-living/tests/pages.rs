@@ -8,7 +8,7 @@ use desk::Desk;
 use scene::{Look, SKIN, kinds, sit};
 use std::collections::HashSet;
 use wusel_input::device::PadButton as B;
-use wusel_menu::Out;
+use wusel_menu::{Out, sample};
 use wusel_ui::{
     node::id,
     screen::Screen,
@@ -100,11 +100,17 @@ fn nor_with_a_sketch() {
                 let mut out = Vec::new();
                 for (size, screen) in screens() {
                     let mut d = sit("generator", language, screen, Look::default());
+                    d.say("group", What::Choose(1));
                     d.say("sketch", What::Press);
                     d.say("reseed", What::Press);
                     d.wait(0.5);
                     assert_eq!(d.asked(|o| matches!(o, Out::Sketch(_))), 1, "{size}");
-                    out.extend(whole(&mut d, "generator").into_iter().map(|p| format!("{size} {language}: {p}")));
+                    // with all settings, and with the basics
+                    for group in [1, 0] {
+                        d.say("group", What::Choose(group));
+                        d.wait(0.5);
+                        out.extend(whole(&mut d, "generator").into_iter().map(|p| format!("{size} {language} {group}: {p}")));
+                    }
                 }
                 out
             })
@@ -234,4 +240,26 @@ fn twelve_people_at_one_page() {
 fn the_theme_is_read_without_a_mistake() {
     let mut t = Theme::default();
     assert_eq!(t.read(include_str!("../src/living.theme")), Ok(()));
+}
+
+/// While somebody turns the settings of a new map all of it is seen.
+#[test]
+fn a_new_map_stays_in_sight() {
+    let mut wrong = Vec::new();
+    for (w, h) in [(1600.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for language in ["en", "de"] {
+            // (before the page asks for a map: a new world has none yet)
+            let mut d = sit("start", language, Screen::new(w, h), Look::default());
+            d.menu.world.generator = sample::maps_world().generator;
+            for page in sample::MAP_PAGES {
+                sample::open_maps(&mut d.menu, &mut d.ui, page);
+                d.wait(1.0);
+                let seen = sample::map_seen(&d.menu, d.ui.paint(d.now).list);
+                if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.09) {
+                    wrong.push(format!("{page:?} {w} × {h} {language}: {seen:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

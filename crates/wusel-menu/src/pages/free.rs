@@ -2,16 +2,17 @@
 
 //! Free play: a match being arranged, alone or as a room for others.
 
-use super::start::device;
+use super::{key, start::device};
 use crate::{
     menu::{Menu, Over, color},
     out::{Errand, Out},
     words::plain,
     world::*,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
+use wusel_mapkeys::MapKey;
 use wusel_match::{
     GameId,
     ai::{self, Computer},
@@ -228,6 +229,9 @@ impl Menu {
     }
 
     fn open_map(&mut self, path: PathBuf) {
+        if let Some(key) = MapKey::from_path(&path) {
+            return self.open_key(key, 0);
+        }
         let Some(m) = self.world.maps.iter().find(|m| m.path() == Some(&path)) else { return };
         let (game, name) = (m.game, self.cat(&m.name));
         self.wait_for_map(&name);
@@ -236,6 +240,20 @@ impl Menu {
         self.at.free.coming = Ground { path: Some(path.clone()), ..Ground::default() };
         self.world.last_map = Some(path.clone());
         self.out(Out::OpenMap { game, path, name });
+    }
+
+    /// Play on this random map of an original.
+    pub(crate) fn take_key_map(&mut self, key: MapKey, teams: u8) {
+        (self.at.free.recall, self.at.free.recalled) = (None, false);
+        self.open_key(key, teams);
+    }
+
+    fn open_key(&mut self, key: MapKey, teams: u8) {
+        self.wait_for_map(&key.title());
+        self.at.free.shown = Some(Picture::Map(key.path()));
+        self.at.free.auto = false;
+        self.at.free.coming = Ground { path: Some(key.path()), ..Ground::default() };
+        self.out(Out::OpenKey { key, teams });
     }
 
     /// Play on the random map of this recipe.
@@ -271,7 +289,7 @@ impl Menu {
             return self.forget_map();
         }
         let path = r.plan.as_ref().and_then(|p| p.path.as_ref());
-        let here = path.is_some_and(|p| self.world.maps.iter().any(|m| m.path() == Some(p)));
+        let here = r.plan.as_ref().is_some_and(|p| self.key_of(p).is_some()) || path.is_some_and(|p| self.world.maps.iter().any(|m| m.path() == Some(p)));
         if !here && !self.world.maps_done {
             // the list is still being read
             let name = r.plan.as_ref().and_then(|p| p.setup.as_ref()).map_or(String::new(), |s| s.map.name.clone());
@@ -312,8 +330,16 @@ impl Menu {
         }
     }
 
+    /// The random map of an original on which it is: everything about it is in its name.
+    fn key_of(&self, p: &Plan) -> Option<MapKey> {
+        MapKey::from_path(Path::new(&p.file)).filter(|k| self.key_games().contains(&key::game_of(k)))
+    }
+
     /// Where the map of a match is that was arranged another time, or somewhere else.
     pub(crate) fn map_of(&self, p: &Plan) -> Where {
+        if let Some(key) = self.key_of(p) {
+            return Where::At(key.path());
+        }
         let maps = || self.world.maps.iter().filter(|m| m.game == p.game() && m.needs.is_none());
         let at = |m: &wusel_catalog::MapEntry| m.path().map(|p| Where::At(p.into()));
         if let Some(m) = p.path.as_ref().and_then(|path| maps().find(|m| m.path() == Some(path))) {
