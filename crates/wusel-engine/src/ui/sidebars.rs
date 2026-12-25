@@ -230,6 +230,8 @@ impl Ui {
             Columns::Click if by_group => self.open_container(GROUPS),
             Columns::Original | Columns::Click => {}
             Columns::Themselves if priest && !by_group && !self.shut.contains(&SPELLS) => self.offer_column(SPELLS),
+            // (the panel has them below: `glance`)
+            Columns::Themselves if self.glance.has_groups() => {}
             Columns::Themselves if by_group || self.groups(g).iter().any(|&(n, _)| n > 0) => self.offer_column(GROUPS),
             Columns::Themselves => {}
         }
@@ -425,7 +427,7 @@ impl Ui {
 
     /// The selected units have become a group: its column comes, unless spells are read there.
     pub fn made_group(&mut self) {
-        if self.is_open(45) && !self.is_open(SPELLS) {
+        if self.is_open(45) && !self.is_open(SPELLS) && !self.glance.has_groups() {
             self.offer_column(GROUPS);
         }
     }

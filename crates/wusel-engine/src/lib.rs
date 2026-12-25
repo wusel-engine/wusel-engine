@@ -2977,9 +2977,18 @@ fn run_all() -> Result<()> {
                         continue;
                     }
                     if let Some(n) = item.strip_prefix('g').and_then(|n| n.parse().ok()) {
-                        // "gN": the selected become group N
+                        // "gN": the selected become group N (then "t4": it is so)
                         scene.press_group(n, true);
                         scene.ui_frame();
+                        continue;
+                    }
+                    if let Some(b) = item.strip_prefix('b') {
+                        // "bX,Y,X2,Y2": a box around others
+                        let v: Vec<f32> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                        if let Ok(v) = <[f32; 4]>::try_from(v) {
+                            scene.select_units_in(v, args.size, false);
+                            scene.ui_frame();
+                        }
                         continue;
                     }
                     let (x, y) = item.split_once(',').unwrap_or(("0", "0"));

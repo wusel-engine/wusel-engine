@@ -291,6 +291,11 @@ impl Glance {
         self.drawn.as_ref().is_some_and(|d| d.clock)
     }
 
+    /// The block is there and has all groups, so that no column has to come for them.
+    pub(super) fn has_groups(&self) -> bool {
+        self.drawn.as_ref().is_some_and(|d| d.more.is_some() && d.groups.len() == self.groups.len())
+    }
+
     /// The group in the block at a point.
     pub(super) fn group_at(&self, x: f32, y: f32) -> Option<u8> {
         self.drawn.as_ref()?.groups.iter().find(|g| on(&g.0, (x, y))).map(|g| g.1)
