@@ -167,6 +167,9 @@
  "New page \"Production chains\": every building of every tribe with its recipe, workers, costs and time, sorted by chains of goods. It opens from the menu, and in a match from the game's menu or from a building's window, to see where it belongs.": "新页面“生产链”：按货物链列出每个民族的每座建筑，以及它的配方、工人、花费和时间。可以从菜单打开，在对局中也可以从游戏菜单或建筑窗口打开，查看这座建筑的位置。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
+ "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "有许多电脑玩家的对局不再使画面卡顿：它们同时在处理器的多个核心上思考，对局则在后台计算，所有游戏都是如此。",
+ "New under Options, Advanced: how many cores of the processor a match uses.": "“选项”的“高级”中新增：一场对局使用多少个处理器核心。",
+ "The picture no longer stands still for a moment while a replay is recorded, the game saves by itself or somebody joins a running match over the network.": "录制回放、游戏自动保存或有人通过网络加入进行中的对局时，画面不再短暂停住。",
  "0.4.357": [
   "Android：存档名称使用手机的本地时间。",
   "Android：返回键（或手势）在每款游戏中都会关闭窗口并打开游戏菜单。",

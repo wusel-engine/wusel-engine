@@ -167,6 +167,9 @@
  "New page \"Production chains\": every building of every tribe with its recipe, workers, costs and time, sorted by chains of goods. It opens from the menu, and in a match from the game's menu or from a building's window, to see where it belongs.": "Новая страница «Производство»: каждое здание каждого народа с рецептом, работниками, стоимостью и временем, по цепочкам товаров. Она открывается из меню, а во время партии из меню игры или из окна здания, чтобы увидеть, где его место.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Небольшие исправления и улучшения внутри движка, в этот раз ничего нового не видно.",
  "Small fixes and improvements.": "Небольшие исправления и улучшения.",
+ "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "Партии со множеством компьютерных игроков больше не вызывают рывков изображения: они думают одновременно на нескольких ядрах процессора, а сама партия рассчитывается в фоне, во всех играх.",
+ "New under Options, Advanced: how many cores of the processor a match uses.": "Новое в разделе «Настройки», «Дополнительно»: сколько ядер процессора использует партия.",
+ "The picture no longer stands still for a moment while a replay is recorded, the game saves by itself or somebody joins a running match over the network.": "Изображение больше не замирает на мгновение, когда записывается повтор, игра сохраняется сама или кто-то присоединяется по сети к идущей партии.",
  "0.4.357": [
   "Android: в имени сохранения стоит местное время телефона.",
   "Android: кнопка (или жест) «назад» закрывает окна и открывает меню в каждой игре.",

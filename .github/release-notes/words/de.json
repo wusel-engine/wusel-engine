@@ -167,6 +167,9 @@
  "New page \"Production chains\": every building of every tribe with its recipe, workers, costs and time, sorted by chains of goods. It opens from the menu, and in a match from the game's menu or from a building's window, to see where it belongs.": "Neue Seite „Warenketten“: jedes Gebäude jedes Volkes mit Rezept, Arbeitern, Kosten und Zeit, geordnet nach Warenketten. Du öffnest sie im Menü und während der Partie über das Menü des Spiels oder das Fenster eines Gebäudes, um zu sehen, wo es hingehört.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Kleine Verbesserungen und behobene Fehler im Inneren der Engine, diesmal gibt es nichts Neues zu sehen.",
  "Small fixes and improvements.": "Kleine Fehlerbehebungen und Verbesserungen.",
+ "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "Partien mit vielen Computerspielern bringen das Bild nicht mehr ins Stocken: Sie denken gleichzeitig auf mehreren Kernen des Prozessors, und die Partie wird im Hintergrund berechnet, in jedem Spiel.",
+ "New under Options, Advanced: how many cores of the processor a match uses.": "Neu unter Einstellungen, Erweitert: wie viele Kerne des Prozessors eine Partie nutzt.",
+ "The picture no longer stands still for a moment while a replay is recorded, the game saves by itself or somebody joins a running match over the network.": "Das Bild steht nicht mehr kurz still, während eine Wiederholung aufgezeichnet wird, das Spiel von selbst speichert oder jemand über das Netzwerk einer laufenden Partie beitritt.",
  "0.4.357": [
   "Android: Spielstände tragen die Uhrzeit des Handys im Namen.",
   "Android: Die Zurück-Taste (oder -Geste) schließt Fenster und öffnet in jedem Spiel das Spielmenü.",

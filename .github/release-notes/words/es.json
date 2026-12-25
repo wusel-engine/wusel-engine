@@ -167,6 +167,9 @@
  "New page \"Production chains\": every building of every tribe with its recipe, workers, costs and time, sorted by chains of goods. It opens from the menu, and in a match from the game's menu or from a building's window, to see where it belongs.": "Página nueva «Cadenas de producción»: cada edificio de cada pueblo con su receta, trabajadores, costes y tiempo, ordenado por cadenas de mercancías. Se abre desde el menú y, durante la partida, desde el menú del juego o la ventana de un edificio, para ver dónde encaja.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Pequeñas correcciones y mejoras dentro del motor; esta vez no hay nada nuevo que ver.",
  "Small fixes and improvements.": "Pequeñas correcciones y mejoras.",
+ "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "Las partidas con muchos jugadores del ordenador ya no hacen que la imagen vaya a tirones: piensan a la vez en varios núcleos del procesador y la partida se calcula en segundo plano, en todos los juegos.",
+ "New under Options, Advanced: how many cores of the processor a match uses.": "Nuevo en Opciones, Avanzado: cuántos núcleos del procesador usa una partida.",
+ "The picture no longer stands still for a moment while a replay is recorded, the game saves by itself or somebody joins a running match over the network.": "La imagen ya no se detiene un momento mientras se graba una repetición, el juego guarda por sí solo o alguien se une por la red a una partida en curso.",
  "0.4.357": [
   "Android: las partidas guardadas llevan en el nombre la hora local del móvil.",
   "Android: el botón (o gesto) de volver cierra ventanas y abre el menú en todos los juegos.",
