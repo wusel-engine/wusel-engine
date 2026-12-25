@@ -28,11 +28,8 @@ pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
-<<<<<<< HEAD
 pub mod edition;
-=======
 mod ahead;
->>>>>>> 39c229f8f218dfdbebcd843b99b93dc851712045
 pub mod end_table;
 pub mod goal;
 pub mod front;
