@@ -67,6 +67,13 @@ const CARTS: [(u8, u16); 4] = [(0, 616), (1, 972), (2, 985), (4, 1008)];
 /// The button "Foundation cart", crossed out, and pressed.
 const NO_FOUNDATION: (u16, u16) = (274, 275);
 
+/// Beside a picture of the general page, from the page's left edge and the picture's top:
+/// health; ammunition, the number of shots, whether they fetch ammunition.
+const HEALTH: [f32; 4] = [172.0, 4.0, 6.0, 41.0];
+const AMMUNITION: [[f32; 4]; 3] = [[9.0, 4.0, 32.0, 32.0], [5.0, 36.0, 40.0, 18.0], [15.0, 56.0, 20.0, 20.0]];
+/// Health left of the picture on the page of a single vehicle, from the page's corner.
+const HEALTH_OF_ONE: [f32; 4] = [17.0, 50.0, 6.0, 41.0];
+
 /// The selected of one kind of vehicle.
 #[derive(Default)]
 struct Chosen {
@@ -91,9 +98,9 @@ impl Chosen {
     }
 
     /// Their health as the soldiers' page shows it.
-    fn health(&self, [x, y]: [f32; 2]) -> Extra {
+    fn health(&self, [x, y]: [f32; 2], at: [f32; 4]) -> Extra {
         let percent = (self.hp * 100 / self.max.max(1)) as i32;
-        Extra { bar: Some(percent), tip: tr!("ui-health", percent = percent), ..Extra::label([x, y, 6.0, 41.0], "") }
+        Extra { bar: Some(percent), tip: tr!("ui-health", percent = percent), ..Extra::label([x + at[0], y + at[1], at[2], at[3]], "") }
     }
 }
 
@@ -365,9 +372,9 @@ impl Ui {
             }
             if details && !these.ids.is_empty() {
                 let (x, y) = (f32::from(cont.x), f32::from(cont.y) + f32::from(k.y));
-                self.extras.push(these.health([x + 172.0, y + 4.0]));
+                self.extras.push(these.health([x, y], HEALTH));
                 if is_armed(rows[i]) {
-                    self.ammunition(these, tribe, [x + 9.0, y + 4.0]);
+                    self.ammunition(these, tribe, [x, y]);
                 }
             }
         }
@@ -393,22 +400,23 @@ impl Ui {
     /// Beside the picture of what shoots: its ammunition (a click has more brought), the
     /// shots left and whether it fetches ammunition itself. The Vikings' take mana.
     fn ammunition(&mut self, these: &Chosen, tribe: u8, [x, y]: [f32; 2]) {
-        let number = |y: f32, tip: String| Extra { center: true, font: 3, tip, ..Extra::label([x - 4.0, y, 40.0, 18.0], these.shots.to_string()) };
+        let [ammo, number, tick] = AMMUNITION.map(|r| [x + r[0], y + r[1], r[2], r[3]]);
+        let count = |tip: String| Extra { center: true, font: 3, tip, ..Extra::label(number, these.shots.to_string()) };
         if wusel_game::vehicle::shoots_with_mana(tribe) {
-            self.extras.push(number(y + 32.0, tr!("ui-shots-mana", count = these.shots)));
+            self.extras.push(count(tr!("ui-shots-mana", count = these.shots)));
             return;
         }
         let bring = these.ids.iter().map(|&id| Command::RequestAmmo { id }).collect();
         let image = Game::ammo_good(tribe).and_then(|good| self.good_icon.get(&good).copied());
-        self.extras.push(Extra { image, tip: tr!("ui-request-ammo"), ..Extra::button([x, y, 32.0, 32.0], "", bring) });
-        self.extras.push(number(y + 32.0, tr!("ui-ammo", count = these.shots)));
+        self.extras.push(Extra { image, tip: tr!("ui-request-ammo"), ..Extra::button(ammo, "", bring) });
+        self.extras.push(count(tr!("ui-ammo", count = these.shots)));
         let on = these.fetching * 2 >= these.ids.len();
         let caption = self.text_or("GUI_CAPTION_AMMO_PICKUP", "Collect Ammunition");
         let turn = these.ids.iter().map(|&id| Command::SetVehicleAutoAmmo { id, on: !on }).collect();
         self.extras.push(Extra {
             image: Some(if on { super::wares::TICKED } else { super::wares::EMPTY }),
             tip: tr!(if on { "ui-ammo-pickup-on" } else { "ui-ammo-pickup-off" }, caption = &caption),
-            ..Extra::button([x + 6.0, y + 52.0, 20.0, 20.0], "", turn)
+            ..Extra::button(tick, "", turn)
         });
     }
 
@@ -481,7 +489,7 @@ impl Ui {
         if crate::options::on("vehicle_details") {
             let mut one = Chosen::default();
             one.add(g, id);
-            self.extras.push(one.health([f32::from(cont.x) + 17.0, f32::from(cont.y) + 50.0]));
+            self.extras.push(one.health([f32::from(cont.x), f32::from(cont.y)], HEALTH_OF_ONE));
         }
     }
 
@@ -755,7 +763,44 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::alike;
+    use super::*;
+
+    /// What the option adds to the pages of vehicles covers nothing of the original, there is
+    /// a picture of the ammunition and one of the cart (with the installed game only).
+    #[test]
+    fn details_of_vehicles_have_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for (tribe, cart) in CARTS {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            let picture = |k: &&Control| k.kind == 6 && k.width == 120 && k.height == 82;
+            let free = |c: usize, r: [f32; 4]| {
+                let under = |k: &&Control| {
+                    let k = [k.x, k.y, k.width, k.height].map(f32::from);
+                    r[0] < k[0] + k[2] && k[0] < r[0] + r[2] && r[1] < k[1] + k[3] && k[1] < r[1] + r[3]
+                };
+                let hit = ui.container(c).unwrap().controls.iter().find(under);
+                assert!(hit.is_none(), "tribe {tribe}, page {c}: {r:?} lies on {:?}", hit.map(|k| (k.id, k.x, k.y)));
+            };
+            let page = ui.container(40).unwrap();
+            assert_eq!(page.controls.iter().filter(picture).count(), GENERAL.len());
+            for k in page.controls.iter().filter(picture) {
+                for r in [HEALTH].iter().chain(&AMMUNITION) {
+                    free(40, [r[0], f32::from(k.y) + r[1], r[2], r[3]]);
+                }
+            }
+            for c in [41, 42] {
+                assert_eq!(ui.container(c).unwrap().controls.iter().filter(picture).count(), 1);
+                free(c, HEALTH_OF_ONE);
+            }
+            if let Some(good) = Game::ammo_good(tribe) {
+                assert!(ui.good_icon.contains_key(&good), "tribe {tribe}: no picture of its ammunition");
+            }
+            let pictures = wusel_formats::gfx::GfxFile::open(&dir.join("Gfx"), ui.set).unwrap();
+            let size = pictures.image(usize::from(cart)).map(|i| (i.width, i.height)).unwrap();
+            assert!((60..=120).contains(&size.0) && (60..=82).contains(&size.1), "tribe {tribe}: a cart of {size:?}");
+        }
+    }
 
     #[test]
     fn who_does_the_same_is_one_line() {
