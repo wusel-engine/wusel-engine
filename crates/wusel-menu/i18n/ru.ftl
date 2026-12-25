@@ -112,6 +112,7 @@ page-setup-update = Обновить
 page-setup-update-note = { $old } → { $new }
 page-setup-update-desc = Версия { $old } лежит в { $folder }. Твои настройки и сохранения останутся.
 page-setup-update-ok = Установить { $new }
+page-setup-again = Установить заново
 page-setup-remove = Удалить
 page-setup-remove-note = версия { $old }
 page-setup-remove-desc = Убирает с этого компьютера программу из { $folder } и её пункты в меню. Сначала тебя спросят о сохранениях. Твои игры не затрагиваются.

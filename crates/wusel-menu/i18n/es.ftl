@@ -111,6 +111,7 @@ page-setup-update = Ponerlo al día
 page-setup-update-note = { $old } → { $new }
 page-setup-update-desc = La versión { $old } está en { $folder }. Tus ajustes y partidas guardadas se quedan.
 page-setup-update-ok = Instalar { $new }
+page-setup-again = Instalar otra vez
 page-setup-remove = Quitarlo
 page-setup-remove-note = versión { $old }
 page-setup-remove-desc = Quita de este ordenador el programa de { $folder } y sus entradas. Antes se te pregunta por tus partidas guardadas. Tus juegos no se tocan.

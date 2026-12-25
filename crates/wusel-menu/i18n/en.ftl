@@ -111,6 +111,7 @@ page-setup-update = Bring it up to date
 page-setup-update-note = { $old } → { $new }
 page-setup-update-desc = Version { $old } is in { $folder }. Your settings and savegames stay.
 page-setup-update-ok = Install { $new }
+page-setup-again = Install it again
 page-setup-remove = Remove it
 page-setup-remove-note = version { $old }
 page-setup-remove-desc = Takes the program in { $folder } off this computer, with its entries. You are asked about your savegames first. Your games are not touched.

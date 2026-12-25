@@ -111,6 +111,7 @@ page-setup-update = Le mettre à jour
 page-setup-update-note = { $old } → { $new }
 page-setup-update-desc = La version { $old } est dans { $folder }. Tes réglages et sauvegardes restent.
 page-setup-update-ok = Installer { $new }
+page-setup-again = Réinstaller
 page-setup-remove = Le désinstaller
 page-setup-remove-note = version { $old }
 page-setup-remove-desc = Retire de cet ordinateur le programme dans { $folder } et ses entrées. On te demande d’abord pour tes sauvegardes. Tes jeux ne sont pas touchés.

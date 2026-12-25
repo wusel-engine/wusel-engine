@@ -94,7 +94,9 @@ impl Menu {
             _ if part < 0.8 => ("setup-installing", "setup-now-copy"),
             _ => ("setup-installing", "setup-now-last"),
         };
-        let bar = Item { progress: Some(part), locked: true, note: format!("{:.0} %", part * 100.0).into(), ..Item::new(self.id("setup-ok"), &self.t(title)) };
+        // (the sign says that it goes)
+        let sign = (ways[at] == "setup-remove").then_some(Sign::Cross);
+        let bar = Item { progress: Some(part), sign, locked: true, note: format!("{:.0} %", part * 100.0).into(), ..Item::new(self.id("setup-ok"), &self.t(title)) };
         page.with("story", story(title, now)).with("act", act(vec![bar])).first("setup-ok")
     }
 
@@ -110,13 +112,17 @@ impl Menu {
         let with = [("old", old), ("new", self.world.version.as_str()), ("folder", folder.as_str())];
         let of = |way: &str, part: &str| self.tw(&format!("{way}-{part}"), &with);
 
+        // (the very same version once more: that puts right what is missing)
+        let again = |way: &str| way == "setup-update" && old == self.world.version;
+        let name = |way: &str| self.t(if again(way) { "setup-again" } else { way });
+
         let failed = s.failed.as_ref().map(|why| format!("*{}*\n\n", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
-        let ok = Item { sign: Some(Sign::Check), ..self.main("setup-ok", &format!("{}-ok", ways[at]), None) };
+        let ok = Item { name: of(ways[at], "ok").into(), sign: Some(Sign::Check), ..self.main("setup-ok", "setup-start-ok", None) };
         let act = Body::Items(Items::new("setup-act", vec![ok]));
         let more = |key: &str, sign| Body::Items(Items::new("setup-more", vec![self.small("setup-more", key, Some(sign))]));
         let page = Page::new("setup", "setup", &self.t("setup")).first("setup-ok");
         if self.at.setup.1 {
-            let story = Body::Story { title: self.t(ways[at]).into(), text: format!("{failed}{}", plain(&of(ways[at], "desc"))).into(), pic: None };
+            let story = Body::Story { title: name(ways[at]).into(), text: format!("{failed}{}", plain(&of(ways[at], "desc"))).into(), pic: None };
             return page
                 .with("story", story)
                 .with("rules", Body::Options(self.setup_rules(s, ways[at], folder)))
@@ -126,8 +132,8 @@ impl Menu {
         }
 
         let item = |(n, way): (usize, &&str)| {
-            let item = Item::new(self.id(way), &self.t(way));
-            Item { help: of(way, "desc").into(), note: of(way, "note").into(), first: n == at, ..item }
+            let item = Item::new(self.id(way), &name(way));
+            Item { help: of(way, "desc").into(), note: of(if again(way) { "setup-remove" } else { way }, "note").into(), first: n == at, ..item }
         };
         let items = Items { chosen: Some(at), ..Items::new("setup-ways", ways.iter().enumerate().map(item).collect()) };
         let title = if s.installed.is_some() { "setup-there" } else { "setup-how" };

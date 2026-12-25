@@ -110,6 +110,7 @@ page-setup-update = 更新
 page-setup-update-note = { $old } → { $new }
 page-setup-update-desc = 版本 { $old } 位于 { $folder }。你的设置和存档会保留。
 page-setup-update-ok = 安装 { $new }
+page-setup-again = 重新安装
 page-setup-remove = 卸载
 page-setup-remove-note = 版本 { $old }
 page-setup-remove-desc = 从这台电脑移除 { $folder } 中的程序及其菜单入口。之前会先询问你的存档。你的游戏不受影响。

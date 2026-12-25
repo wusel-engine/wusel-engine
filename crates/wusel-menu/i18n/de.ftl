@@ -110,6 +110,7 @@ page-setup-update = Auf den neuen Stand bringen
 page-setup-update-note = { $old } → { $new }
 page-setup-update-desc = Version { $old } liegt in { $folder }. Deine Einstellungen und Spielstände bleiben.
 page-setup-update-ok = { $new } installieren
+page-setup-again = Noch einmal installieren
 page-setup-remove = Entfernen
 page-setup-remove-note = Version { $old }
 page-setup-remove-desc = Nimmt das Programm in { $folder } mit seinen Einträgen von diesem Rechner. Nach deinen Spielständen wirst du vorher gefragt. Deine Spiele werden nicht angefasst.

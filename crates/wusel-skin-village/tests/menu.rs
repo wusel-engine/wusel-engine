@@ -176,6 +176,7 @@ fn the_setup_is_seen_whole() {
                     if !d.ui.rect(id(button)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom() && r.y >= 0.0) {
                         out.push(format!("no {button}"));
                     }
+                    out.extend(d.texts().into_iter().filter(|t| t.contains("{$")).map(|t| format!("a gap in \"{t}\"")));
                     wrong.extend(out.into_iter().map(|p| format!("{size}, {state}, {language}: {p}")));
                 }
             }

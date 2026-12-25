@@ -56,7 +56,9 @@ const GAP: f32 = 14.0;
 /// The pictures of a page, to have them before it is shown.
 pub fn first(page: &Page) -> Vec<String> {
     let under_way = page.part("main").is_none() && page.part("rules").is_none();
-    [SITE, GROUND].into_iter().chain([PLACE, WALKER].into_iter().filter(|_| under_way)).map(String::from).collect()
+    let ways = WAYS.into_iter().filter(|w| items(page, "main").iter().any(|i| i.id == id(w.0))).map(|w| w.1);
+    let heads = page.part("games").map(|_| HEADS);
+    [SITE, GROUND].into_iter().chain([PLACE, WALKER].into_iter().filter(|_| under_way)).chain(ways).chain(heads).map(String::from).collect()
 }
 
 fn items<'a>(page: &'a Page, slot: &str) -> &'a [Item] {
@@ -103,7 +105,7 @@ enum Shows {
 }
 
 fn way_words(w: f32, shows: Shows) -> f32 {
-    w - 30.0 - if shows == Shows::Beside { 118.0 } else { 0.0 }
+    w - 30.0 - if shows == Shows::Beside { 118.0 + 22.0 } else { 0.0 }
 }
 
 fn way_h(i: &Item, w: f32, shows: Shows) -> f32 {
@@ -116,7 +118,7 @@ fn way_h(i: &Item, w: f32, shows: Shows) -> f32 {
     }
 }
 
-fn way(i: &Item, chosen: bool, shows: Shows) -> Node {
+fn way(i: &Item, chosen: bool, shows: Shows, w: f32) -> Node {
     let mut words = vec![label(&i.name).lines(2), note(&i.note).lines(2)];
     if shows != Shows::Beside {
         words = words.into_iter().map(Node::centered).collect();
@@ -125,10 +127,10 @@ fn way(i: &Item, chosen: bool, shows: Shows) -> Node {
     let pic = WAYS.iter().find(|w| id(w.0) == i.id).map(|w| w.1);
     let inside = match (shows, pic) {
         (Shows::Above(h), Some(p)) => column(vec![whole(p, 1.0, h).wide(), words]).gap(6.0).align(Align::Stretch, Align::Center),
-        (Shows::Beside, Some(p)) => row(vec![whole(p, 108.0, 72.0), words]).gap(10.0).align(Align::Center, Align::Start),
+        (Shows::Beside, Some(p)) => row(vec![whole(p, 108.0, 72.0), words, space().width(Len::Units(12.0))]).gap(10.0).align(Align::Center, Align::Start),
         _ => column(vec![words]).align(Align::Stretch, Align::Center),
     };
-    held(i, press(i.id, inside.fill()).plate(Plate::Card).chosen(chosen).width(Len::Fill(1.0)).tall())
+    held(i, press(i.id, inside.fill()).plate(Plate::Card).chosen(chosen).width(Len::Units(w)).tall())
 }
 
 /// What stands for a game where its whole name has no room.
@@ -156,7 +158,7 @@ fn game(i: &Item, w: f32) -> Node {
     };
     let help = if named { i.help.to_string() } else { format!("{}: {}. {}", i.name, i.note, i.help) };
     let n = press(i.id, inside.align(Align::Center, if words { Align::Start } else { Align::Center })).plate(Plate::Button).pad(-10.0, 0.0);
-    held(i, n).help(&help).width(Len::Fill(1.0)).tall()
+    held(i, n).help(&help).width(Len::Units(w)).tall()
 }
 
 /// The buttons at the lower edge: what can be done besides, a word about what somebody is at, and
@@ -201,21 +203,23 @@ fn on_paper(room: &Room, inside: Node, high: f32, built: f32, centred: bool) -> 
     stack(all).fill()
 }
 
-/// The plank that is being laid moves with the carrier.
-fn planks(part: f32, w: f32) -> Node {
+/// The plank that is being laid moves with the carrier. `away`: he takes them up instead.
+fn planks(part: f32, w: f32, away: bool) -> Node {
     const PLANKS: usize = 14;
     const MAN: f32 = 96.0;
     let part = part.clamp(0.0, 1.0);
-    let inner = w - 46.0;
-    let each = inner / PLANKS as f32;
-    let laid = part * PLANKS as f32;
+    let each = (w - 46.0) / PLANKS as f32;
+    let done = part * PLANKS as f32;
     let plank = |n: usize| {
-        let much = (laid - n as f32).clamp(0.0, 1.0);
+        let done = (done - n as f32).clamp(0.0, 1.0);
+        let much = if away { 1.0 - done } else { done };
         let pic: Pic = format!("village.plank{}", n % 4).as_str().into();
         picture(pic, (each - 3.0) * much, 30.0).part(0.0, 0.0, 0.12 * much.max(0.02), 1.0)
     };
-    let laid = (0..PLANKS).filter(|n| laid > *n as f32).map(plank).collect();
-    let bar = row(laid).gap(3.0).align(Align::Center, Align::Start).plate(Plate::Field).width(Len::Units(w)).height(Len::Units(72.0));
+    let gone = space().width(Len::Units(if away { (part * (w - 46.0) - 3.0).max(0.0) } else { 0.0 }));
+    let there = (0..PLANKS).filter(|n| if away { done < *n as f32 + 0.98 } else { done > *n as f32 }).map(plank);
+    let all = [gone].into_iter().filter(|_| away).chain(there).collect();
+    let bar = row(all).gap(3.0).align(Align::Center, Align::Start).plate(Plate::Field).width(Len::Units(w)).height(Len::Units(72.0));
     // (his feet stand where he is: a step is as wide as in the picture)
     let x = part * (w - MAN);
     let step = (x / 7.0) as usize % 12;
@@ -232,10 +236,10 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     };
     let act = items(page, "act");
     if let Some((i, part)) = act.iter().find_map(|i| Some((i, i.progress?))) {
-        let bar = w.min(1100.0);
-        let kids = vec![head(&title).centered().wide(), planks(part, bar).id(i.id), text_line(&text)];
+        let (bar, away) = (w.min(1100.0), i.sign == Some(Sign::Cross));
+        let kids = vec![head(&title).centered().wide(), planks(part, bar, away).id(i.id), text_line(&text)];
         let high = 46.0 + 154.0 + high(&text, w) + 2.0 * GAP;
-        return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, part * 0.95, true);
+        return on_paper(room, column(kids).gap(GAP).align(Align::Center, Align::Center), high, if away { 1.0 - part } else { part } * 0.95, true);
     }
 
     let button = if room.h < 620.0 { 80.0 } else { 96.0 };
@@ -255,7 +259,7 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     }
     if ways.is_empty() && games.is_empty() {
         kids.push(foot(page, w, button));
-        return on_paper(room, column(kids).gap(GAP).align(Align::Stretch, Align::Between), need, 1.0, true);
+        return on_paper(room, column(kids).gap(GAP).align(Align::Stretch, Align::Between), need, 0.0, true);
     }
 
     let games_h = if games.is_empty() { 0.0 } else { 86.0 };
@@ -271,7 +275,7 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
         let shows = [200.0, 180.0, 160.0, 140.0, 120.0, 100.0].map(Shows::Above).into_iter().chain([beside]).find(fits).unwrap_or(beside);
         ways_h = all(shows);
         need += ways_h + GAP;
-        let cards = ways.iter().enumerate().map(|(n, i)| way(i, chosen == Some(n), shows)).collect();
+        let cards = ways.iter().enumerate().map(|(n, i)| way(i, chosen == Some(n), shows, one)).collect();
         kids.push(row(cards).gap(GAP).align(Align::Stretch, Align::Start).wide().height(Len::Units(ways_h)).group());
     }
     if !games.is_empty() {
