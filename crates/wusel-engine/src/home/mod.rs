@@ -434,7 +434,7 @@ impl Home {
         let name = crate::platform::own_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
         world.news = gather::news(&world.update);
-        world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
+        world.welcome = ["auto_updates", "start_menu", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
         world.last_map = kept.last_map;
         world.last_tribe = kept.last_tribe.unwrap_or_default();

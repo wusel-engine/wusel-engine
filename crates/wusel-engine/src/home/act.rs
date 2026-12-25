@@ -265,6 +265,7 @@ impl Home {
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
             }
             Out::Welcomed => {
+                crate::desktop::settle();
                 settings::set_first_launch_done();
                 self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);

@@ -59,6 +59,8 @@ pub fn offered(o: &Opt) -> bool {
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
+        // (what is installed has asked before)
+        "start_menu" => crate::desktop::offered(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose(),
@@ -630,6 +632,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
+        "start_menu" => crate::desktop::is_on() as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
         "guests" => s.guests as i32,
@@ -648,6 +651,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,
+        "start_menu" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
         "guests" => s.guests = on,

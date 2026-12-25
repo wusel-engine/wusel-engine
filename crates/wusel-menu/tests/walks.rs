@@ -89,6 +89,13 @@ fn the_news_of_all_versions() {
     assert!(dots(&d).is_some());
     d.click("news:0.2.9");
     assert!(d.reads("Version 0.2.9") && d.reads("Small fixes and improvements."));
+    // one that cannot take the place of this one: where it is, and why it does not come by itself
+    d.menu.world.update = Update::Closed("0.3.1".into());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Nothing can be written to where the program lies"));
+    d.click("page");
+    assert_eq!(d.asked(|o| matches!(o, Out::Web(to) if to.ends_with("/wusel-engine/releases/latest"))), 1);
     d.menu.world.update = Update::None;
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);

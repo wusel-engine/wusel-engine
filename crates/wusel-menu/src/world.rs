@@ -1228,6 +1228,8 @@ pub enum Update {
     Loading(f32),
     /// This version starts next time.
     Ready(String),
+    /// There is this version, but nothing can be written to where the program lies.
+    Closed(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
