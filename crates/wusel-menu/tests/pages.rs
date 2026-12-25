@@ -3,8 +3,7 @@
 //! Every page in every size, skin and language, with a lot of data and with
 //! nearly none: nothing is cut, everything can be reached, back leads back.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, LANGUAGES, SKINS, screens};
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_menu::{KINDS, sample, world::World};
@@ -38,10 +37,11 @@ fn sizes() -> Vec<(&'static str, Screen)> {
 
 /// One thread per size.
 fn everywhere(worlds: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
-    everywhere_in(worlds, &SKINS, check);
+    on_pages(worlds, &SKINS, &|_, _| true, check);
 }
 
-fn everywhere_in(worlds: &[&str], skins: &[&'static str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
+/// `those`: the pages and languages that are built at all.
+fn on_pages(worlds: &[&str], skins: &[&'static str], those: &(dyn Fn(&str, &str) -> bool + Sync), check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
     let wrong: Vec<String> = std::thread::scope(|s| {
         let check = &check;
         let one = |(size, screen): (&'static str, Screen)| {
@@ -49,7 +49,7 @@ fn everywhere_in(worlds: &[&str], skins: &[&'static str], check: impl Fn(&mut De
                 let mut out = Vec::new();
                 for (world, make) in WORLDS.iter().filter(|w| worlds.contains(&w.0)) {
                     for (skin, language) in skins.iter().flat_map(|s| LANGUAGES.map(|l| (*s, l))) {
-                        for kind in kinds(world) {
+                        for kind in kinds(world).into_iter().filter(|k| those(k, language)) {
                             let mut d = Desk::new(skin, language, screen, make());
                             d.plug_pad(1);
                             d.show(kind);
@@ -73,42 +73,118 @@ fn small(d: &Desk, screen: Screen) -> Vec<String> {
     d.ui.texts().iter().filter(|t| t.size + 0.5 < least(&t.text)).map(|t| format!("small text: {:?} {}", t.text, t.size)).collect()
 }
 
-fn nothing_is_cut(world: &str) {
+/// Everything about a page as it stands, what can lie over it, and that B leads back to the start
+/// page from it. A page is built once for all of that: building takes longer than looking.
+fn whole(world: &str) {
     everywhere(&[world], |d, kind| {
         assert_eq!(d.menu.page(), kind);
         let mut out = d.ui.problems();
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} ({}) to {b:?} ({})", d.menu.name_of(a), d.menu.name_of(b))));
+        // every part is there or behind a button
+        let all = d.menu.shown();
+        match d.skin.arrange(&all, &d.ui.room()) {
+            Some(n) => out.extend(wusel_menu::usual::forgotten(&all, &n).into_iter().map(|s| format!("{kind} forgets {s}"))),
+            None => out.push("not arranged".into()),
+        }
         d.push(1, B::Down);
         d.wait(0.5);
         out.extend(d.ui.problems());
         out.extend(small(d, d.ui.screen()));
         out.dedup();
+        out.extend(sheets(d, kind));
+        out.extend(back(d, kind));
         out
     });
 }
 
-#[test]
-fn nothing_is_cut_where_there_is_much() {
-    nothing_is_cut("full");
+/// What lies over a page is whole as well, and can be left.
+fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let more: &[&str] = match kind {
+        "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
+        "saves" | "minds" => &["delete", "copy", "rename"],
+        "presets" => &["other", "filters"],
+        "preset" => &["filter:group"],
+        "advanced" => &["category", "game"],
+        _ => &[],
+    };
+    for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {
+        let page = d.menu.page();
+        if d.at(*name).is_none_or(|at| at == (0.0, 0.0)) {
+            continue;
+        }
+        d.click(name);
+        let over = ["behind", "seat", "message"].iter().any(|s| d.ui.is_open(*s)) || d.ui.is_open(Id::from("choose").at(0));
+        if !over && name.starts_with("behind") {
+            out.push(format!("{name} opens nothing"));
+        }
+        if !over || d.menu.page() != page {
+            // it did something else, such as copying a preset
+            continue;
+        }
+        out.extend(d.ui.problems().into_iter().map(|p| format!("{name}: {p}")));
+        out.extend(small(d, d.ui.screen()).into_iter().map(|p| format!("{name}: {p}")));
+        let lost = d.ui.unreachable(0).into_iter();
+        out.extend(lost.map(|(a, b)| format!("{name}: no way from {} to {}", d.menu.name_of(a), d.menu.name_of(b))));
+        d.push(1, B::East);
+        d.wait(0.3);
+        let over = ["behind", "seat", "message"].iter().any(|s| d.ui.is_open(*s)) || d.ui.is_open(Id::from("choose").at(0));
+        if over || d.menu.page() != page {
+            out.push(format!("{name}: does not close"));
+        }
+    }
+    out
+}
+
+/// B leads back to the start page from everywhere.
+fn back(d: &mut Desk, kind: &str) -> Option<String> {
+    if ["start", "welcome", "setup"].contains(&kind) {
+        return None;
+    }
+    for _ in 0..6 {
+        if d.menu.page() == "start" {
+            return None;
+        }
+        // this one is over when it is over
+        if d.menu.page() == "loading" && !d.menu.world.loading.can_stop {
+            return None;
+        }
+        d.push(1, B::East);
+        d.wait(0.3);
+        // the question whether to leave a room
+        if d.ui.is_open("message") {
+            d.click("answer:1");
+        }
+    }
+    if kind == "loading" && d.asked(|o| *o == wusel_menu::Out::StopLoading) > 0 {
+        return None;
+    }
+    Some(format!("back ends at {}", d.menu.page()))
 }
 
 #[test]
-fn nothing_is_cut_where_there_is_nothing() {
-    nothing_is_cut("empty");
+fn whole_where_there_is_much() {
+    whole("full");
 }
 
 #[test]
-fn nothing_is_cut_in_a_room() {
-    nothing_is_cut("room");
+fn whole_where_there_is_nothing() {
+    whole("empty");
 }
 
 #[test]
-fn nothing_is_cut_with_a_hundred_players() {
-    nothing_is_cut("crowd");
+fn whole_in_a_room() {
+    whole("room");
 }
 
 #[test]
-fn nothing_is_cut_with_thousands_of_presets() {
-    nothing_is_cut("many");
+fn whole_with_a_hundred_players() {
+    whole("crowd");
+}
+
+#[test]
+fn whole_with_thousands_of_presets() {
+    whole("many");
 }
 
 /// Over a running match the way out of it can be read on every screen, not only behind a button
@@ -134,59 +210,10 @@ fn giving_up_is_seen_at_once() {
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "empty", "room", "crowd", "many"], |d, _| {
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} ({}) to {b:?} ({})", d.menu.name_of(a), d.menu.name_of(b))).collect()
-    });
-}
-
-/// Every part of every page is there or behind a button, on every screen.
-#[test]
-fn nothing_is_forgotten() {
-    everywhere(&["full", "room", "crowd", "many"], |d, kind| {
-        let mut out = Vec::new();
-        let all = d.menu.shown();
-        match d.skin.arrange(&all, &d.ui.room()) {
-            Some(n) => out.extend(wusel_menu::usual::forgotten(&all, &n).into_iter().map(|s| format!("{kind} forgets {s}"))),
-            None => out.push("not arranged".into()),
-        }
-        out
-    });
-}
-
-/// B leads back to the start page from everywhere, also over sheets.
-#[test]
-fn back_leads_back() {
-    everywhere(&["full", "empty", "room"], |d, kind| {
-        if ["start", "welcome", "setup"].contains(&kind) {
-            return Vec::new();
-        }
-        for _ in 0..6 {
-            if d.menu.page() == "start" {
-                return Vec::new();
-            }
-            // this one is over when it is over
-            if d.menu.page() == "loading" && !d.menu.world.loading.can_stop {
-                return Vec::new();
-            }
-            d.push(1, B::East);
-            d.wait(0.3);
-            // the question whether to leave a room
-            if d.ui.is_open("message") {
-                d.click("answer:1");
-            }
-        }
-        if kind == "loading" && d.asked(|o| *o == wusel_menu::Out::StopLoading) > 0 {
-            return Vec::new();
-        }
-        vec![format!("ends at {}", d.menu.page())]
-    });
-}
-
-/// Whatever is pressed, nothing breaks: a walk by chance on every page.
+/// Whatever is pressed, nothing breaks: a walk by chance on every page, in one of the languages (it
+/// is the same in both).
 fn monkey(worlds: &[&str], skin: usize) {
-    everywhere_in(worlds, &SKINS[skin..=skin], |d, kind| {
+    on_pages(worlds, &SKINS[skin..=skin], &|k, l| (k.len() % 2 == 0) == (l == LANGUAGES[0]), |d, kind| {
         let mut n = kind.len() as u64 * 7919;
         let mut out: Vec<String> = Vec::new();
         for _ in 0..60 {
@@ -357,10 +384,7 @@ fn a_finger_can_press_everything() {
 /// How everybody was doing, as curves. No node says that they are cut, so this looks for them.
 #[test]
 fn curves() {
-    everywhere(&["full"], |d, kind| {
-        if kind != "result" {
-            return Vec::new();
-        }
+    on_pages(&["full"], &SKINS, &|k, _| k == "result", |d, _| {
         d.say("table", What::Choose(3));
         d.wait(0.5);
         let (mut out, mut lines) = (d.ui.problems(), 0);
@@ -377,48 +401,6 @@ fn curves() {
         });
         if lines < 4 * 88 {
             out.push(format!("only {lines} lines"));
-        }
-        out
-    });
-}
-
-/// What lies over a page is whole as well, and can be left.
-#[test]
-fn sheets() {
-    everywhere(&["full", "empty", "room", "many"], |d, kind| {
-        let mut out = Vec::new();
-        let more: &[&str] = match kind {
-            "free" => &["who:1", "who:2", "tribe:1", "tribe:2"],
-            "saves" | "minds" => &["delete", "copy", "rename"],
-            "presets" => &["other", "filters"],
-            "preset" => &["filter:group"],
-            "advanced" => &["category", "game"],
-            _ => &[],
-        };
-        for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {
-            let page = d.menu.page();
-            if d.at(*name).is_none_or(|at| at == (0.0, 0.0)) {
-                continue;
-            }
-            d.click(name);
-            let over = ["behind", "seat", "message"].iter().any(|s| d.ui.is_open(*s)) || d.ui.is_open(Id::from("choose").at(0));
-            if !over && name.starts_with("behind") {
-                out.push(format!("{name} opens nothing"));
-            }
-            if !over || d.menu.page() != page {
-                // it did something else, such as copying a preset
-                continue;
-            }
-            out.extend(d.ui.problems().into_iter().map(|p| format!("{name}: {p}")));
-            out.extend(small(d, d.ui.screen()).into_iter().map(|p| format!("{name}: {p}")));
-            let lost = d.ui.unreachable(0).into_iter();
-            out.extend(lost.map(|(a, b)| format!("{name}: no way from {} to {}", d.menu.name_of(a), d.menu.name_of(b))));
-            d.push(1, B::East);
-            d.wait(0.3);
-            let over = ["behind", "seat", "message"].iter().any(|s| d.ui.is_open(*s)) || d.ui.is_open(Id::from("choose").at(0));
-            if over || d.menu.page() != page {
-                out.push(format!("{name}: does not close"));
-            }
         }
         out
     });

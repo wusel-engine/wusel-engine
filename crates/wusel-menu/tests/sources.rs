@@ -4,9 +4,7 @@
 //! handing over what somebody has downloaded, and the ways to it from
 //! everywhere else.
 
-mod desk;
-
-use desk::Desk;
+use crate::desk::Desk;
 use std::path::PathBuf;
 use wusel_input::device::PadButton as B;
 use wusel_menu::{Out, sample, world::*};

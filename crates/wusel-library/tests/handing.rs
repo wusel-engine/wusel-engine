@@ -2,9 +2,7 @@
 
 //! What players hand over: archives and folders of every kind.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, Text};
 use wusel_library::known::Sort;

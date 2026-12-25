@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Community maps and campaigns: the list, downloads from their own pages, and what is installed"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 wusel-files = { path = "../wusel-files" }

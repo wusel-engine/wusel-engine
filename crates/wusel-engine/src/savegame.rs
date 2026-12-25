@@ -678,30 +678,38 @@ mod tests {
         _ = std::fs::remove_file(&path);
     }
 
-    /// They load and run on.
+    /// They load and run on: all of them, four at a time.
     #[test]
     fn old_releases_load() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let Some((rules, files)) = states_of_releases() else { return };
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         std::fs::create_dir_all(&out).unwrap();
-        for f in files {
-            let raw = std::fs::read(&f).unwrap();
-            let mut file = MAGIC_V1.to_vec();
-            file.extend_from_slice(&rules.hash.to_le_bytes());
-            file.extend_from_slice(&2u32.to_le_bytes());
-            file.extend_from_slice(&wusel_net::msg::compress(&raw));
-            let path = out.join("old-release.s4save");
-            std::fs::write(&path, &file).unwrap();
-            let mut g = load(&path, rules.clone()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display())).game;
-            for _ in 0..500 {
-                g.step(&[]);
+        let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let work = |worker: usize| {
+            let path = out.join(format!("old-release-{worker}.s4save"));
+            while let Some(f) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let raw = std::fs::read(f).unwrap();
+                let mut file = MAGIC_V1.to_vec();
+                file.extend_from_slice(&rules.hash.to_le_bytes());
+                file.extend_from_slice(&2u32.to_le_bytes());
+                file.extend_from_slice(&wusel_net::msg::compress(&raw));
+                std::fs::write(&path, &file).unwrap();
+                let mut g = load(&path, rules.clone()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display())).game;
+                for _ in 0..500 {
+                    g.step(&[]);
+                }
+                // and it saves and loads again in the current format
+                save(&path, &g, &[], 2).unwrap();
+                let h = load(&path, rules.clone()).unwrap().game;
+                assert_eq!(g.state_hash(), h.state_hash(), "{}", f.display());
+                eprintln!("{}: ok", f.display());
+                done.fetch_add(1, Ordering::Relaxed);
             }
-            // and it saves and loads again in the current format
-            save(&path, &g, &[], 2).unwrap();
-            let h = load(&path, rules.clone()).unwrap().game;
-            assert_eq!(g.state_hash(), h.state_hash(), "{}", f.display());
-            eprintln!("{}: ok", f.display());
-        }
+            _ = std::fs::remove_file(&path);
+        };
+        std::thread::scope(|s| (0..4).for_each(|worker| _ = s.spawn({ let work = &work; move || work(worker) })));
+        assert_eq!(done.into_inner(), files.len());
     }
 
     #[test]

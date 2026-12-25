@@ -2,8 +2,7 @@
 
 //! The library as the interface uses it.
 
-mod common;
-
+use crate::common;
 use common::*;
 use serde_json::{Value, json};
 use std::path::Path;

@@ -4,6 +4,11 @@ description = "A look for the menus: big thick pieces with little settlers on th
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 wusel-ui = { path = "../wusel-ui", default-features = false }

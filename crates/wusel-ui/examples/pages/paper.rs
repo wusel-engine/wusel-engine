@@ -3,12 +3,13 @@
 //! other page, sheet and list gets the usual one in its looks.
 
 use super::pictures;
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::LazyLock};
 use wusel_input::draw::Image;
 use wusel_ui::{
-    draw::State,
+    draw::{Pic, State},
     geom::Rect,
     node::*,
+    packed::{self, Picture},
     page::*,
     screen::Room,
     skin::*,
@@ -17,8 +18,11 @@ use wusel_ui::{
 
 pub struct Paper {
     theme: Theme,
-    pictures: Vec<(String, Image)>,
 }
+
+/// They are always the same: painted and packed once for all who wear it.
+static PICTURES: LazyLock<Vec<(String, Image)>> = LazyLock::new(drawn);
+static PACKED: LazyLock<Vec<(Pic, Picture)>> = LazyLock::new(|| packed::all(&PICTURES, 4));
 
 const LOOK: &str = include_str!("paper.theme");
 
@@ -29,7 +33,7 @@ impl Paper {
         if let Err(e) = t.read(LOOK) {
             eprintln!("paper.theme, {e}");
         }
-        Paper { theme: t, pictures: drawn() }
+        Paper { theme: t }
     }
 }
 
@@ -125,7 +129,11 @@ impl Skin for Paper {
     }
 
     fn pictures(&self) -> Vec<(String, Image)> {
-        self.pictures.clone()
+        PICTURES.clone()
+    }
+
+    fn packed(&self) -> Vec<(Pic, Picture)> {
+        PACKED.clone()
     }
 }
 
