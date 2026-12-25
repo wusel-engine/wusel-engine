@@ -162,9 +162,7 @@ impl Game {
     /// Convert goods: whole piles of the source good in the radius, lying about or in stock,
     /// become the destination good; about `limit` units, whoever owns them.
     fn spell_convert(&mut self, owner: u8, tribe: u8, at: Pos, r: i32, limit: usize) -> usize {
-        let (ds, dd) = CONVERT.get(tribe as usize).copied().unwrap_or_default();
-        let src = self.magic_key(tribe, "ConvertGood", "Src", ds).clamp(0, 255) as u8;
-        let dst = self.magic_key(tribe, "ConvertGood", "Dst", dd).clamp(0, 255) as u8;
+        let (src, dst) = self.converted_goods(tribe);
         if src == 0 || dst == 0 || dst as usize >= good::COUNT || src == dst {
             return 0;
         }
@@ -192,6 +190,13 @@ impl Game {
             }
         }
         done
+    }
+
+    /// The goods of a tribe's spell that turns one into another.
+    pub fn converted_goods(&self, tribe: u8) -> (u8, u8) {
+        let (src, dst) = CONVERT.get(tribe as usize).copied().unwrap_or_default();
+        let key = |suffix, usual| self.magic_key(tribe, "ConvertGood", suffix, usual).clamp(0, 255) as u8;
+        (key("Src", src), key("Dst", dst))
     }
 
     /// `<prefix><Tribe><suffix>` of `[MAGIC]`, e.g. `ConvertGoodRomanSrc`.

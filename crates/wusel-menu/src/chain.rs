@@ -239,7 +239,8 @@ impl Tale {
 }
 
 fn line(l: &Line, tight: bool) -> Node {
-    let what = Mini { count: 0, ..l.what.clone() };
+    // (a tall figure is as wide as it is high: it would take the room of the words)
+    let what = Mini { count: 0, tall: l.what.tall && !tight, ..l.what.clone() };
     let mut names = vec![label(if l.text.is_empty() { &l.what.name } else { &l.text }).lines(2)];
     if !l.note.is_empty() {
         names.push(note(&l.note).lines(2));
@@ -291,8 +292,8 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
                 if !to.is_empty() {
                     sides.push(row(vec![sign(Sign::Right, 30.0).tone(Tone::Accent), lines(to).wide()]).gap(8.0).wide());
                 }
-                // (below each other where it is too narrow for both)
-                let work = turning(sides).gap(8.0);
+                // (below each other where the words have no room beside each other)
+                let work = turning(sides).late().gap(8.0);
                 if n.is_empty() { work } else { column(vec![work, note(n).lines(3)]).gap(2.0) }
             }
         });

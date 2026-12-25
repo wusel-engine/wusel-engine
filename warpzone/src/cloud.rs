@@ -77,7 +77,9 @@ pub fn is_on() -> bool {
 
 fn enabled() -> bool {
     // vanilla mode: no sync prompts (the original has no accounts)
+    // (nor does a start with files of its own tell the account about them)
     !crate::warp::vanilla()
+        && !wusel_engine::fresh::is_clean()
         && std::env::var_os("WUSEL_NO_WARP").is_none()
         && !std::env::args().any(|a| a == "--shot" || a == "--headless")
 }

@@ -250,6 +250,23 @@ impl Game {
             .collect()
     }
 
+    /// Carriers of a player who are not about to learn a trade, those at work included: as many
+    /// as this more than the least number may be taken for something else.
+    pub(crate) fn carriers_left(&self, player: u8, eco: Option<u32>) -> usize {
+        let stays = |e: &crate::entity::Entity| match &e.kind {
+            Kind::Settler(s) => s.stype == settler::CARRIER && !matches!(s.activity, Activity::Convert { .. } | Activity::Military),
+            _ => false,
+        };
+        let there = |e: &crate::entity::Entity| eco.is_none_or(|eco| self.eco_of(e.pos) == eco);
+        self.entities.iter().filter(|e| e.alive && e.owner == player && stays(e) && there(e)).count()
+    }
+
+    /// Whether carriers of a player may be taken for something else.
+    pub(crate) fn may_take_carriers(&self, player: u8, eco: Option<u32>) -> bool {
+        let least = self.players.get(usize::from(player).wrapping_sub(1)).map_or(5, |p| usize::from(p.min_carriers));
+        self.carriers_left(player, eco) > least
+    }
+
     /// Carrier `c` carries one unit of `good` from pile `src` to pile `dest`.
     pub fn start_transport(&mut self, c: Id, src: Id, dest: Id, good: u8) {
         if let Some(p) = self.entities.pile_mut(src) {
@@ -417,11 +434,7 @@ impl Game {
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
             let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
-            let score = if site {
-                65536
-            } else {
-                urgency(pp.amount, pp.coming, d)
-            };
+            let score = if site { self.site_score() } else { urgency(pp.amount, pp.coming, d) };
             if score > 0 && best.is_none_or(|x| score > x.0) {
                 best = Some((score, b, pin, src));
             }
@@ -438,6 +451,11 @@ impl Game {
         }
         self.count_delivery(owner, allowed);
         self.start_transport(c, src, pin, g);
+    }
+
+    /// How urgent the wish of a building site is, beside the [`urgency`] of the others.
+    fn site_score(&self) -> u32 {
+        if self.tweaks.sites_first { u32::MAX } else { 65536 }
     }
 
     /// Transport+ (`Tweaks::transport_plus`): like `transport_good`, but
@@ -478,7 +496,7 @@ impl Game {
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
             let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
-            let score = if site { 65536 } else { urgency(pp.amount, pp.coming, d) };
+            let score = if site { self.site_score() } else { urgency(pp.amount, pp.coming, d) };
             if score > 0 {
                 open.push((score, i, b, pin));
             }
@@ -534,11 +552,10 @@ impl Game {
                     // the head of the carrier offer list: the most
                     // recently freed carrier (at game start the last one
                     // the map placed)
-                    let carriers = self.free_carriers(player);
-                    if carriers.len() <= self.players[pi].min_carriers as usize {
+                    if !self.may_take_carriers(player, None) {
                         continue;
                     }
-                    let Some(&(_, c, cpos)) = carriers.iter().max_by_key(|x| x.0)
+                    let Some((_, c, cpos)) = self.free_carriers(player).into_iter().max_by_key(|x| x.0)
                     else {
                         continue;
                     };
@@ -734,9 +751,10 @@ impl Game {
             self.update_big_temple(id, &b, &info);
             return;
         }
-        // a port has a worker too, but no work for him to do: he only has to be there (trade.rs)
-        let port = info.house_kind == house::TRADE && matches!(b.role, RoleState::NeedWorker);
-        if info.inhabitant <= 0 || !(port || crate::production::has_worker_role(info.house_kind)) {
+        // ports and lookout towers have a worker too, but no work for him to do: he only has to be
+        // there (trade.rs, tower.rs)
+        let stays = matches!(info.house_kind, house::TRADE | house::LOOKOUTTOWER) && matches!(b.role, RoleState::NeedWorker);
+        if info.inhabitant <= 0 || !(stays || crate::production::has_worker_role(info.house_kind)) {
             return;
         }
         match b.role {
@@ -822,12 +840,7 @@ impl Game {
             self.assign_worker(id, s, door);
             return true;
         }
-        let carriers = self.free_carriers(owner).len();
-        let min = self
-            .players
-            .get(owner as usize - 1)
-            .map_or(5, |p| p.min_carriers as usize);
-        if carriers <= min {
+        if !self.may_take_carriers(owner, None) {
             self.notice(owner, at, Notice::NoSettler);
             return false;
         }

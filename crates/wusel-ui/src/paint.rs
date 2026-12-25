@@ -637,6 +637,7 @@ impl<'a> Painter<'a> {
             return self.out.picture(own, at, 0.0, [255, 255, 255, color[3]]);
         }
         let pic = self.art.sign(s, px);
+        let color = s.color().map_or(color, |c| [c[0], c[1], c[2], color[3]]);
         self.out.picture(pic, at, 0.0, color);
     }
 

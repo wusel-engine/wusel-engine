@@ -36,6 +36,7 @@ wusel-library = { path = "../wusel-library" }
 wusel-map = { path = "../wusel-map" }
 wusel-map-ui = { path = "../wusel-map-ui" }
 wusel-mapgen = { path = "../wusel-mapgen" }
+wusel-mapkeys = { path = "../wusel-mapkeys" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-ai-s3 = { path = "../wusel-ai-s3" }
 wusel-ai-wl = { path = "../wusel-ai-wl" }
@@ -56,6 +57,7 @@ wusel-skin-stone = { path = "../wusel-skin-stone" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-sound = { path = "../wusel-sound" }
+wusel-threads = { path = "../wusel-threads" }
 wusel-drawings = { path = "../wusel-drawings" }
 wusel-looks = { path = "../wusel-looks" }
 wusel-view-s2 = { path = "../wusel-view-s2" }

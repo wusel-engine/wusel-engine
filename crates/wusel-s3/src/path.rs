@@ -11,6 +11,7 @@ use crate::geo::{Pos, at, grid_distance};
 use crate::ground::{Ground, Standing};
 use crate::kinds::{Landscape, Passage};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 
 /// Around the walker, tiles somebody stands on cost more.
 pub const NEAR: i32 = 10;
@@ -114,7 +115,17 @@ const MOST_TILES: u32 = 100_000;
 /// go over the whole continent, only to find that out.
 const DOUBT: u32 = 4096;
 
-/// Finds ways. Only holds working memory, nothing of the game's state.
+thread_local! {
+    static FINDER: RefCell<PathFinder> = RefCell::default();
+}
+
+/// With the working memory of this thread, whatever match it is for.
+pub(crate) fn with_finder<A>(find: impl FnOnce(&mut PathFinder) -> A) -> A {
+    FINDER.with_borrow_mut(find)
+}
+
+/// Finds ways. Only holds working memory, nothing of the game's state: what is found does not
+/// depend on earlier searches.
 #[derive(Clone, Debug, Default)]
 pub struct PathFinder {
     /// Marks the tiles seen in the current search.

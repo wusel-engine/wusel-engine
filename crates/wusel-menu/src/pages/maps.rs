@@ -124,13 +124,7 @@ impl Menu {
     /// Another tab. `random`: the page for random maps is open.
     pub(crate) fn take_folder(&mut self, ui: &mut Ui, n: usize, random: bool) {
         match self.map_tabs().get(n) {
-            Some(Tab::Random) if !random => {
-                self.at.generator.for_editor = false;
-                self.open(ui, "generator");
-                if let Some(g) = self.world.only {
-                    self.generator_for(g);
-                }
-            }
+            Some(Tab::Random) if !random => self.open_random(ui),
             Some(Tab::Folder(n)) => {
                 // (the tab of all maps leaves their kind as it is)
                 if *n > 0 {
@@ -265,6 +259,9 @@ impl Menu {
         let mut more = Vec::new();
         if self.world.can.generator && !self.games_with_maps().is_empty() && !self.map_tabs().contains(&Tab::Random) {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
+            if self.can_key() && !m.for_editor {
+                more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
+            }
         }
         if self.world.can.community {
             more.push(self.small("library", "library", None));

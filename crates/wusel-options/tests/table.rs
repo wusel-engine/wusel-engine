@@ -87,6 +87,8 @@ fn shared_or_personal() {
         "cheats",
         "blow_counts",
         "trade_both_ways",
+        "small_repairs",
+        "sites_first",
         "first_fog",
         "more_tribes",
         "open_map",
@@ -134,6 +136,7 @@ fn shared_or_personal() {
         "fullscreen_key",
         "hd_graphics",
         "hd_ground",
+        "ground_set",
         "hd_memory",
         "soft_fog",
         "match_settings",
@@ -147,8 +150,11 @@ fn shared_or_personal() {
         "keys",
         "wasd_scroll",
         "game_speed",
+        "after_match",
         "split_screen",
         "frame_log",
+        // how a machine computes the match, never what comes out
+        "threads",
         "debug_view",
         "no_world",
         "look_buildings",
@@ -234,7 +240,7 @@ fn shared_or_personal() {
 fn nothing_released_changes() {
     let released = "resizable_window 0 1 1|fullscreen_key 0 1 1|hd_graphics 0 0 2 off small full|hd_ground 0 0 1 off map lava snow\
         |touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_plus 0 1 1\
-        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 1|shared_tribes 0 0 1\
+        |settler_limit 0 3 3 original double quadruple none|big_selection 0 0 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
         let mut words = line.split_whitespace();

@@ -8,7 +8,7 @@
 //!
 //! Each kind of value has its own list over all nodes. What a value means for the objects
 //! standing there (blocking, roads as objects) is up to [`State`](crate::State); this file
-//! only knows ids.
+//! only knows ids. Copies of a match share the parts of the lists that are the same in them.
 
 use crate::arena::ObjId;
 use crate::data::Quality;
@@ -17,6 +17,7 @@ use crate::ground::{Ground, Land, ResourceKind, Surface, SurfaceKind, Use};
 use crate::seas::Seas;
 use crate::visibility::{Fog, Sight};
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 /// The road between two neighbouring nodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -37,26 +38,26 @@ pub struct World {
     pub land: Land,
     size: Size,
     /// To the east, south east and south west; the other three belong to the neighbours.
-    roads: Vec<[RoadLook; 3]>,
+    roads: Pieces<[RoadLook; 3]>,
     /// Player counted from 1, 0 for nobody.
-    owner: Vec<u8>,
+    owner: Pieces<u8>,
     /// Border stones on the node and half way to the east, south east and south west,
     /// as owners.
-    pub(crate) stones: Vec<[u8; 4]>,
-    pub(crate) quality: Vec<Quality>,
-    objects: Vec<Option<ObjId>>,
-    figures: Vec<Vec<ObjId>>,
+    pub(crate) stones: Pieces<[u8; 4]>,
+    pub(crate) quality: Pieces<Quality>,
+    objects: Pieces<Option<ObjId>, 256>,
+    figures: Pieces<Vec<ObjId>, 256>,
     /// Someone is on the way to work here.
-    reserved: Vec<bool>,
+    reserved: Pieces<bool>,
     pub seas: Seas,
     /// What each player knows, as savegames up to format 2 have it: now in `sight`.
     pub(crate) fog: Vec<Vec<Fog>>,
     /// Military buildings, headquarters and harbours by square of the map.
     squares: Vec<Vec<ObjId>>,
     /// What each player knows.
-    pub(crate) sight: Vec<Sight>,
+    pub(crate) sight: Pieces<Sight, 1>,
     /// The land before the start, if the players know it from the beginning.
-    pub(crate) first_look: Vec<Fog>,
+    pub(crate) first_look: Pieces<Fog>,
     /// How much gold lay in the ground when somebody counted it last, for the morale of the first game's knights.
     pub(crate) gold: u32,
 }
@@ -70,19 +71,19 @@ impl World {
         Self {
             land,
             size,
-            roads: vec![[RoadLook::None; 3]; count],
-            owner: vec![0; count],
-            stones: vec![[0; 4]; count],
-            quality: vec![Quality::Nothing; count],
-            objects: vec![None; count],
-            figures: vec![Vec::new(); count],
-            reserved: vec![false; count],
+            roads: Pieces::of([RoadLook::None; 3], count),
+            owner: Pieces::of(0, count),
+            stones: Pieces::of([0; 4], count),
+            quality: Pieces::of(Quality::Nothing, count),
+            objects: Pieces::of(None, count),
+            figures: Pieces::of(Vec::new(), count),
+            reserved: Pieces::of(false, count),
             seas: Seas::empty(count),
             fog: Vec::new(),
             squares: vec![Vec::new(); squares],
             gold: 0,
-            sight: vec![Sight::new(count, visible); players],
-            first_look: Vec::new(),
+            sight: Pieces::of(Sight::new(count, visible), players),
+            first_look: Pieces::default(),
         }
     }
 

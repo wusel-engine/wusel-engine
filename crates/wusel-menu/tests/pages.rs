@@ -400,3 +400,30 @@ fn curves() {
         out
     });
 }
+
+/// The question after a match can be read on every screen, in every look.
+#[test]
+fn the_question_after_a_match_fits() {
+    use wusel_menu::world::Ended;
+    let words = [("en", "Look on"), ("de", "Zuschauen"), ("fr", "Regarder"), ("es", "Mirar")];
+    let mut wrong = Vec::new();
+    for ((size, screen), (language, word)) in sizes().into_iter().flat_map(|s| words.map(|w| (s, w))) {
+        for skin in SKINS.iter() {
+            let mut world = sample::full();
+            if let Some(r) = &mut world.result {
+                r.won = Some(false);
+            }
+            let numbers = "Land: 12345 · Buildings: 678 · Beaten soldiers: 901".into();
+            world.ended = Some(Ended { mission: true, numbers });
+            let mut d = Desk::new(skin, language, screen, world);
+            d.menu.ask_after_match(&mut d.ui);
+            d.wait(0.7);
+            let mut out = d.ui.problems();
+            if !d.reads(word) || d.at("answer:2").is_none() {
+                out.push(format!("no question: {:?}", d.texts()));
+            }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}

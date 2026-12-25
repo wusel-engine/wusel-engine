@@ -298,4 +298,4 @@ files = ["Gfx/0.gfx"]
 # The HD patch under Plugins/ (5 GB, with a gfx folder of its own) is left out.
 copy = ["Config", "GameData", "Gfx", "Map", "Menu", "Script", "Snd", "Txt", "Video", "VideoEN", "VideoFR", "S4_Main.exe", "game.lib", "gfx.lib", "!Plugins"]
 gog = ["Settlers 4 Gold", "GOG Games/Settlers 4 Gold"]
-buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_4_gold_edition" }]
+buy = [{ label = "Ubisoft", url = "https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_4_gold_edition" }]

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Random maps. The generator describes its settings ([`Dial`]); this page
-//! only shows them.
+//! only shows them: first the few that the page of Settlers IV has, too, all
+//! others behind "more".
 
 use crate::{
     menu::{Menu, Over, Question, Then},
@@ -19,6 +20,7 @@ use wusel_ui::{
 
 #[derive(Default)]
 pub struct Workshop {
+    /// 0: the basics; from 1 on the groups of all other settings.
     pub group: usize,
     pub recipe: Recipe,
     /// Settings that "surprise me" leaves alone although it usually does not,
@@ -34,6 +36,14 @@ pub struct Workshop {
 /// The settings of the page "symmetry": how parts of the land repeat, and how often all of it is
 /// there.
 const SYMMETRY: [&str; 4] = ["symmetry", "tiles_across", "tiles_down", "tiles_mirrored"];
+
+/// What the page begins with, in this order (`symmetry`: the line that opens its page, `seed`: the
+/// name of the map). A game need not have all of them.
+const BASICS: [&str; 8] = ["size", "world_size", "water", "symmetry", "richness", "seed", "players", "teams"];
+
+fn is_basic(d: &Dial) -> bool {
+    BASICS.contains(&&*d.id) || SYMMETRY.contains(&&*d.id)
+}
 
 const SYLLABLES: [&str; 24] = [
     "al", "bo", "dan", "el", "fi", "gor", "hu", "il", "ka", "lo", "mir", "na", "ol", "pe", "ru", "sel", "ta", "ul", "ven", "wu", "yr",
@@ -52,9 +62,10 @@ impl Menu {
         format!("{out}{}", n % 100)
     }
 
+    /// The groups of the settings that do not stand among the basics.
     fn groups(&self) -> Vec<&str> {
         let mut all: Vec<&str> = Vec::new();
-        for d in &self.world.generator.dials {
+        for d in self.world.generator.dials.iter().filter(|d| !is_basic(d)) {
             if !all.contains(&d.group.as_str()) {
                 all.push(&d.group);
             }
@@ -89,6 +100,8 @@ impl Menu {
             let seed = self.new_seed();
             self.at.generator.recipe = Recipe { game, seed, values: self.usual_values(), ..Recipe::default() };
             self.generate();
+        } else if self.at.keyed.shown {
+            self.generate();
         }
     }
 
@@ -102,6 +115,7 @@ impl Menu {
 
     fn generate(&mut self) {
         let r = self.at.generator.recipe.clone();
+        self.at.keyed.shown = false;
         self.out(Out::Generate(r));
     }
 
@@ -123,6 +137,10 @@ impl Menu {
         }
     }
 
+    fn is_changed(&self, d: &Dial) -> bool {
+        self.setting(d) != d.usual
+    }
+
     fn dial_entry(&self, d: &Dial) -> Entry {
         let now = self.setting(d);
         let value = match (&d.kind, &now) {
@@ -136,11 +154,52 @@ impl Menu {
                 Value::Slider { v: v as f32, from: *from as f32, to: *to as f32, step: *step as f32, unit: unit.as_str().into() }
             }
         };
-        let mut name = self.text(&d.name);
-        if self.is_kept(d) {
-            name = self.tw("dial-kept", &[("name", &name)]);
+        Entry { changed: now != d.usual, ..Entry::new(self.id(&format!("dial:{}", d.id)), &self.text(&d.name), &self.text(&d.help), value) }
+    }
+
+    /// The same beside "surprise me": whether that leaves it alone.
+    fn marked_entry(&self, d: &Dial) -> Entry {
+        let e = self.dial_entry(d);
+        if self.is_kept(d) { Entry { name: self.tw("dial-kept", &[("name", &e.name)]).into(), ..e } } else { e }
+    }
+
+    /// The few settings that everybody has in mind.
+    fn basics(&self) -> Vec<Entry> {
+        let g = &self.at.generator;
+        let mut out = Vec::new();
+        for id in BASICS {
+            match id {
+                "symmetry" if SYMMETRY.iter().any(|id| self.dial(id).is_some()) => out.push(self.symmetry_line()),
+                "seed" => {
+                    let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
+                    out.push(Entry::new(self.id("seed"), &self.t("seed"), &self.t("seed-help"), seed));
+                }
+                _ => out.extend(self.dial(id).map(|d| self.dial_entry(d))),
+            }
         }
-        Entry { changed: now != d.usual, ..Entry::new(self.id(&format!("dial:{}", d.id)), &name, &self.text(&d.help), value) }
+        // (no marks at so few: they need the room)
+        out.iter_mut().for_each(|e| e.changed = false);
+        // (its maps are made anew from their key every time: nothing to work on in the editor)
+        if !g.for_editor {
+            out.extend(self.key_line(g.recipe.game));
+        }
+        out
+    }
+
+    /// Which of the ready recipes it is, or that it is none.
+    fn template(&self) -> Option<Entry> {
+        let w = &self.world.generator;
+        let same = |v: &BTreeMap<String, Setting>| w.dials.iter().all(|d| self.setting(d) == *v.get(&d.id).unwrap_or(&d.usual));
+        let at = w.presets.iter().position(|(_, v)| same(v));
+        let mut names: Vec<_> = w.presets.iter().map(|(n, _)| self.text(&n.text).into()).collect();
+        if names.is_empty() {
+            return None;
+        }
+        if at.is_none() {
+            names.push(self.t("own-settings").into());
+        }
+        let at = at.unwrap_or(names.len() - 1);
+        Some(Entry::new(self.id("recipe"), &self.t("template"), &self.t("template-help"), Value::Choice { names, at }))
     }
 
     fn dial(&self, id: &str) -> Option<&Dial> {
@@ -163,7 +222,7 @@ impl Menu {
         if across * down > 1 || now.is_empty() {
             now.push(format!("{across} × {down}"));
         }
-        let changed = SYMMETRY.iter().filter_map(|id| self.dial(id)).any(|d| self.setting(d) != d.usual);
+        let changed = SYMMETRY.iter().filter_map(|id| self.dial(id)).any(|d| self.is_changed(d));
         let line = Entry::new(self.id("symmetry"), &self.t("symmetry"), &self.t("symmetry-help"), Value::Press(now.join(" · ").into()));
         Entry { changed, ..line }
     }
@@ -208,7 +267,7 @@ impl Menu {
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let (across, down) = (self.times("tiles_across"), self.times("tiles_down"));
         let mut facts: Vec<String> = self.state(&w.state, "generating").into_iter().collect();
-        facts.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
+        facts.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")).chain(w.notes.iter().cloned()));
         let story = Body::Story { title: format!("{across} × {down}").into(), text: plain(&facts.join("\n")).into(), pic };
         p = p.with("story", story);
         p.with("act", Body::Items(Items::new("symmetry-act", vec![self.main("done", "starts-done", Some(Sign::Check))]))).with("help", Body::Explain(2))
@@ -242,76 +301,79 @@ impl Menu {
             p = p.with("folders", tabs);
         }
         let groups = self.groups();
-        let at = g.group.min(groups.len().saturating_sub(1));
-        let names = groups.iter().map(|k| self.theirs(k)).collect();
-        p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
+        let at = g.group.min(groups.len());
+        let basic = at == 0;
+        if !groups.is_empty() {
+            let mut names = vec![self.t("generator-basics")];
+            // (their names come when somebody wants more than the basics)
+            match basic {
+                true => names.push(self.t("generator-more")),
+                false => names.extend(groups.iter().map(|k| self.theirs(k))),
+            }
+            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
+        }
+        // (behind "more" the map needs the room)
         let games = self.games_with_maps();
-        if games.len() > 1 {
+        if basic && games.len() > 1 {
             let at = games.iter().position(|x| *x == g.recipe.game).unwrap_or(0);
             let names = games.iter().map(|x| badge(tag(*x)).to_string()).collect();
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
         }
-        let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
-        let mut entries = vec![Entry::new(self.id("seed"), &self.t("seed"), &self.t("seed-help"), seed)];
-        let here = |d: &&Dial| Some(&d.group.as_str()) == groups.get(at);
-        for d in w.dials.iter().filter(here) {
-            match SYMMETRY.iter().position(|id| *id == d.id) {
-                None => entries.push(self.dial_entry(d)),
-                // (one line for all of them, where the first one would be)
-                Some(_) if entries.iter().any(|e| e.id == self.id("symmetry")) => {}
-                Some(_) => entries.push(self.symmetry_line()),
+        let entries: Vec<Entry> = match basic {
+            true => self.basics(),
+            false => {
+                let dials = w.dials.iter().filter(|d| !is_basic(d) && d.group == groups[at - 1]);
+                self.template().filter(|_| at == 1).into_iter().chain(dials.map(|d| self.marked_entry(d))).collect()
             }
-        }
+        };
         p = p.with("main", Body::Options(entries.into()));
         let mut lines = Vec::new();
         if let Some(s) = self.state(&w.state, "generating") {
             lines.push(s);
         }
-        if g.recipe.sketch.is_some() {
+        if g.recipe.sketch.is_some() && basic {
             lines.push(self.t("has-sketch"));
         }
-        lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
+        lines.extend(w.facts.iter().filter(|_| basic).map(|(a, b)| format!("{a}: {b}")));
         if let Some(f) = w.fairness {
             lines.push(self.tw("fairness", &[("part", &f.to_string())]));
         }
+        let hidden = w.dials.iter().filter(|d| basic && !is_basic(d) && self.is_changed(d)).count();
+        if hidden > 0 {
+            lines.push(self.tw("generator-changed", &[("n", &hidden.to_string())]));
+        }
+        lines.extend(w.notes.iter().cloned());
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         p = p.with("story", Body::Story { title: g.recipe.seed.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
         let take = if g.for_editor { "generator-edit" } else { "generator-take" };
-        let mut act = vec![
-            self.main("take", take, Some(Sign::Check)),
-            self.small("surprise", "surprise", Some(Sign::Dice)),
-            self.small("reseed", "reseed", Some(Sign::Dice)),
-        ];
+        let mut act = vec![self.main("take", take, Some(Sign::Check)), self.small("reseed", "reseed", Some(Sign::Dice))];
+        if !basic {
+            act.insert(1, self.small("surprise", "surprise", Some(Sign::Dice)));
+        }
         if g.recipe.sketch.is_some() {
             act.push(self.small("no-sketch", "no-sketch", Some(Sign::Rubber)));
         }
         p = p.with("act", Body::Items(Items::new("generator-act", act)));
-        if !w.presets.is_empty() {
-            // which one it is, or that it is none
-            let same = |v: &BTreeMap<String, Setting>| w.dials.iter().all(|d| self.setting(d) == *v.get(&d.id).unwrap_or(&d.usual));
-            let at = w.presets.iter().position(|(_, v)| same(v));
-            let mut names: Vec<String> = w.presets.iter().map(|(n, _)| self.text(&n.text)).collect();
-            if at.is_none() {
-                names.push(self.t("own-settings"));
-            }
-            let at = at.unwrap_or(names.len() - 1);
-            p = p.with("preset", Body::Pick(self.pick("recipe", "template", names, at)));
-        }
         let locks = w.dials.iter().map(|d| {
             Entry::new(self.id(&format!("lock:{}", d.id)), &self.text(&d.name), &self.t("lock-help"), Value::Switch(self.is_kept(d)))
         });
         if g.locking {
             p = p.with("locks", Body::Options(locks.collect::<Vec<_>>().into()));
         }
-        let mut more = vec![self.small("locks", "locks", Some(Sign::Lock))];
-        if g.recipe.game != GameId::S1 {
-            more.insert(0, self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush)));
+        let mut more = Vec::new();
+        if basic {
+            // (the same words as on the page of the original's keys)
+            more.push(Item { help: self.t("copy-text-help").into(), ..self.small("copy", "key-copy", None) });
+            more.push(Item { help: self.t("paste-text-help").into(), ..self.small("paste", "key-paste", None) });
+        } else {
+            if g.recipe.game != GameId::S1 {
+                more.push(self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush)));
+            }
+            more.push(self.small("locks", "locks", Some(Sign::Lock)));
         }
         if !g.undo.is_empty() {
             more.push(self.small("undo", "undo", Some(Sign::Left)));
         }
-        more.push(self.small("copy", "copy-text", None));
-        more.push(self.small("paste", "paste-text", None));
         more.push(self.small("reset", "reset", None));
         p.with("more", self.small_items("generator-more", more)).with("help", Body::Explain(2)).first("take")
     }
@@ -356,7 +418,11 @@ impl Menu {
                 let seed = self.new_seed();
                 self.change_recipe(|r| (r.seed, r.version) = (seed, 0));
             }
-            (What::Press, "symmetry") => self.open(ui, "symmetry"),
+            (What::Press, "map-key") => {
+                self.key_for(self.at.generator.recipe.game);
+                self.follow(ui, e, name);
+            }
+            (What::Press, "symmetry") => _ = self.follow(ui, e, name),
             (What::Press, "locks") => {
                 self.at.generator.locking = true;
                 self.over(ui, None, Place::Center, Over::Behind("locks".into()));
@@ -384,7 +450,7 @@ impl Menu {
             (What::Press, "paste") => self.out(Out::Paste),
             (What::Switch(on), _) if name.starts_with("lock:") => self.keep_dial(&name[5..], *on),
             // "details" on a setting: keep it
-            (What::More, _) if name.starts_with("dial:") => {
+            (What::More, _) if name.starts_with("dial:") && self.at.generator.group > 0 => {
                 let on = self.world.generator.dials.iter().find(|d| d.id == name[5..]).is_some_and(|d| !self.is_kept(d));
                 self.keep_dial(&name[5..], on);
             }

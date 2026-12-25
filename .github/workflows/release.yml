@@ -147,11 +147,14 @@ jobs:
           name: windows
           path: wusel-engine-*-windows-x86_64.zip
 
+  # The release does not wait for this one, and it may fail: `macos-later` adds what comes late.
   macos:
     needs: prepare
     # on Linux, without Apple's SDK: this project gets no macOS machines
     # (AGENTS.md, "The macOS build")
     runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
     env:
       V: ${{ needs.prepare.outputs.version }}
     steps:
@@ -244,7 +247,7 @@ jobs:
           path: wusel-engine-*-portmaster.zip
 
   publish:
-    needs: [prepare, linux, windows, macos, android, portmaster]
+    needs: [prepare, linux, windows, android, portmaster]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -253,6 +256,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+      # (with the macOS version if that is ready by now)
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -261,7 +265,7 @@ jobs:
         run: |
           cd dist
           # (to be removed once somebody has played it on a Mac)
-          printf '\n_The macOS version is built on Linux and has not been started on a real Mac yet. If it does not start, please open an issue._\n' >> notes.md
+          printf '\n_The macOS version may come some minutes after the others. It is built on Linux and has not been started on a real Mac yet: if it does not start, please open an issue._\n' >> notes.md
           # (for programs: which rules it has)
           { cat notes.md; echo; cat rules.txt; } > release.md
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
@@ -282,3 +286,33 @@ jobs:
             exit 0
           fi
           .github/scripts/publish-warpzone.sh "$V" dist/notes.md dist/stamps.txt wz-dist
+
+  # The macOS version if it was not ready when the rest went out.
+  macos-later:
+    needs: [prepare, publish, macos]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
+      WARPZONE_SERVER: https://warpzone.gg
+    steps:
+      - uses: actions/checkout@v7
+      - id: built
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: macos
+          path: dist
+      - run: |
+          say() { printf '%s\n\n' "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ "${{ steps.built.outcome }}" != success ]; then
+            say "$V has no macOS version: it was not built (job macos)"
+            exit 0
+          fi
+          say "$(.github/scripts/add-to-release.sh "$V" "dist/wusel-engine-$V-macos-universal.zip" || echo "$V has no macOS version: it could not be added (job macos-later)")"
+          say "$(.github/scripts/add-to-warpzone.sh "$V" "dist/wusel-engine-wz-$V-macos-universal.zip" || echo "$V has no macOS version on warpzone.gg: it could not be added (job macos-later)")"

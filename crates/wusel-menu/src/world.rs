@@ -74,8 +74,10 @@ pub struct World {
 
     pub options: Vec<Opt>,
     /// The few that most people look for, by the parts of the page `options`: the text
-    /// `page-options-<part>` (none for an empty one), and keys.
+    /// `page-options-<part>` (none for an empty one), and keys, or `topic:<name>`.
     pub short: Vec<(String, Vec<String>)>,
+    /// Options that belong together, each with a page of their own: a name (`page-topic-<name>`), and keys.
+    pub topics: Vec<(String, Vec<String>)>,
     /// The pages lie over a match of this game: only its options are shown.
     pub over: Option<GameId>,
     /// The three built in come first. There may be thousands.
@@ -89,6 +91,7 @@ pub struct World {
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
     pub controls: Vec<Control>,
+    pub first_day: FirstDay,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
     pub other_keys: bool,
     pub pad: PadKind,
@@ -121,6 +124,17 @@ pub struct World {
     pub result: Option<Outcome>,
     /// The pages lie over a match, and these players of it, by name, can give up.
     pub may_give_up: Vec<(u8, String)>,
+    /// The pages lie over a match that has ended for the people at this screen, as `result` says.
+    pub ended: Option<Ended>,
+}
+
+/// See [`World::ended`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ended {
+    /// It was a mission: whoever leaves it can go on with the next one.
+    pub mission: bool,
+    /// How they have done, in a line.
+    pub numbers: String,
 }
 
 /// What this machine can bear, for warnings only.
@@ -186,6 +200,25 @@ impl Default for Can {
             people: 12,
         }
     }
+}
+
+/// What can be put aside so that everything is as on the first day.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FirstDay {
+    /// Those that are there: the text `page-part-<name>`, and how many things it is (0: no number).
+    /// Without any the page is not offered.
+    pub parts: Vec<(String, usize)>,
+    /// What was put aside before, the newest first.
+    pub before: Vec<Aside>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Aside {
+    pub id: String,
+    /// The day, ready to read.
+    pub when: String,
+    /// As in [`FirstDay::parts`].
+    pub parts: Vec<String>,
 }
 
 /// Where the files of a game are.
@@ -714,6 +747,8 @@ pub struct Generator {
     pub picture: u64,
     /// What came out: name and value, ready to read.
     pub facts: Vec<(String, String)>,
+    /// What could not be done as it was asked for, a line for each.
+    pub notes: Vec<String>,
     /// How equal the start places are, 0 to 100.
     pub fairness: Option<u8>,
 }

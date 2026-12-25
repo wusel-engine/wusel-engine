@@ -562,7 +562,8 @@ impl Lay<'_> {
         // controls may be narrower than they like (and a finger may need more than something likes)
         let kids = self.kids(i);
         let gaps = self.gap(i) * kids.len().saturating_sub(1) as f32;
-        let of = |s: &mut Self, k: usize| if is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
+        let late = self.t.items[i].node.late;
+        let of = |s: &mut Self, k: usize| if late || is_control(&s.t.items[k].node.kind) { s.least(k) } else { s.natural(k).max(s.least(k)) };
         kids.iter().map(|k| of(self, *k)).sum::<f32>() + gaps > w + 0.5
     }
 

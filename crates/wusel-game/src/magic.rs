@@ -72,6 +72,12 @@ impl Game {
             .unwrap_or_else(|| self.base_cost(self.tribe_of(player), k))
     }
 
+    /// How far around its target a spell works, and the most it does there.
+    pub fn spell_size(&self, tribe: u8, k: u8) -> (i32, i32) {
+        let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
+        (radius, self.magic_array("SpellLimitsMax", tribe, k, 10).clamp(1, 1000))
+    }
+
     /// Spell range: unlimited for the Maya defence and Trojan special spell.
     fn spell_range(&self, tribe: u8, k: u8) -> i32 {
         if matches!(folk::effect(tribe, k), Effect::Of(2, spell::DEFENCE) | Effect::Of(4, spell::SPECIAL) | Effect::CallHelp) {

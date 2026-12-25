@@ -14,7 +14,7 @@ use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
 use wusel_match::{
     GameId,
-    ai::{self, Computer},
+    ai::{self, Computer, Temper},
     setup::{Device, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame},
 };
 use wusel_ui::{
@@ -39,6 +39,8 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    /// The computer players that are not the game's usual one are in the list, too.
+    pub others: bool,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -358,6 +360,11 @@ impl Menu {
     /// "Anna (hard, cheats)": whoever cheats is marked, also where only the
     /// host has that computer player.
     pub(crate) fn computer_name(&self, c: &Computer) -> String {
+        self.computer_with(c, Temper::Usual)
+    }
+
+    /// The same with its temper, if that is another than usual.
+    pub(crate) fn computer_with(&self, c: &Computer, temper: Temper) -> String {
         let known = ai::find(c);
         let about = known.as_ref().map(|a| a.about());
         let name = about.map_or_else(|| c.name.clone(), |a| self.ai_title(a));
@@ -366,7 +373,8 @@ impl Menu {
             Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| self.level_name(l)),
             None => Some(c.level.to_string()),
         };
-        let more: Vec<String> = level.into_iter().chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        let level = level.into_iter().chain((temper != Temper::Usual).then(|| self.t(&format!("temper-{}", temper.name()))));
+        let more: Vec<String> = level.chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
         if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
     }
 
@@ -417,7 +425,7 @@ impl Menu {
         let who = if !names.is_empty() {
             names.join(" + ")
         } else if let Some(c) = &p.computer {
-            self.computer_name(c)
+            self.computer_with(c, s.temper(n))
         } else {
             self.t(if p.closed { "place-closed" } else { "place-open" })
         };
@@ -443,7 +451,9 @@ impl Menu {
     /// Ready, or what is missing: of people on other machines only the files
     /// and whether they are ready matter.
     fn state_cell(&self, s: &Setup, n: u8) -> Cell {
-        let Some(p) = s.at(n).next() else { return Cell::Sign(Sign::Computer) };
+        let Some(p) = s.at(n).next() else {
+            return Cell::Sign(s.place(n).and_then(|p| p.computer.as_ref()).map_or(Sign::Computer, super::computers::strength));
+        };
         let missing: Vec<GameId> = s
             .problems()
             .into_iter()
@@ -584,6 +594,8 @@ impl Menu {
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
                 let few = self.preset_pick();
                 let mut names = few.names;
+                // (to whoever has changed it here it is "My own", as on the page of presets)
+                let called = called.filter(|_| wusel_options::working(&s.called.id).is_none());
                 if let (Some(n), Some(name)) = (names.get_mut(few.at), called) {
                     *n = name.into();
                 }
