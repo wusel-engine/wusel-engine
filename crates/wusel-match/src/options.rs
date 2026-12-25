@@ -404,6 +404,11 @@ fn peace_of(values: &[(String, i32)]) -> u16 {
     PEACE.get(value_in(values, "peace_time").max(0) as usize).copied().unwrap_or(0)
 }
 
+/// The value of the option `peace_time` for so many minutes.
+pub fn peace_time(minutes: u16) -> i32 {
+    choice_of(&PEACE, minutes)
+}
+
 fn choice_of(list: &[u16], minutes: u16) -> i32 {
     list.iter().position(|m| *m == minutes).unwrap_or(0) as i32
 }

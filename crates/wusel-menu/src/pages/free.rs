@@ -39,7 +39,24 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    pub peace: Peace,
 }
+
+/// Where the peace time of the match comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Peace {
+    /// From the preset.
+    #[default]
+    Usual,
+    /// Proposed for a random map: this value of the option.
+    Proposed(i32),
+    /// Somebody chose it, and it stays.
+    Chosen,
+}
+
+/// Minutes of peace that a match on a random map proposes, by the strongest computer player: easy,
+/// normal, hard.
+const PEACE: [u16; 3] = [90, 60, 45];
 
 /// Somebody took a seat at this screen or left it.
 pub enum Seated {
@@ -156,6 +173,7 @@ impl Menu {
         s.share_tribes(None);
         self.mend_repeat(&before);
         self.mend_starts(&before);
+        self.mend_peace();
         self.name_rules();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
@@ -167,13 +185,48 @@ impl Menu {
     /// begin and how often the map is there are set for every match and shown on their own.)
     fn name_rules(&mut self) {
         let Some(s) = &self.world.setup else { return };
-        let of_preset = |o: &&Opt| o.rule && o.presets.is_some() && !o.key.starts_with("start_") && o.key != "repeat_map";
+        // (a proposed peace time comes from the preset, too)
+        let proposed = matches!(self.at.free.peace, Peace::Proposed(_));
+        let of_match = |key: &str| key.starts_with("start_") || key == "repeat_map" || (proposed && key == "peace_time");
+        let of_preset = |o: &&Opt| o.rule && o.presets.is_some() && !of_match(&o.key);
         let other = |p: &Preset| self.world.options.iter().filter(of_preset).any(|o| s.options.iter().any(|v| v.0 == o.key && v.1 != p.value(o)));
         let changed = self.world.presets.get(self.world.preset).is_some_and(other);
         let called = if s.campaign { Default::default() } else { self.rules_called(changed) };
         if let Some(s) = &mut self.world.setup {
             s.called = called;
         }
+    }
+
+    /// Peace at the beginning on a random map. It follows the computer players until somebody
+    /// chooses another one.
+    fn mend_peace(&mut self) {
+        let key = "peace_time";
+        let is = |s: &Setup| s.options.iter().find(|o| o.0 == key).map(|o| o.1);
+        let Some((s, now)) = self.world.setup.as_ref().and_then(|s| Some((s, is(s)?))) else { return };
+        match self.at.free.peace {
+            Peace::Chosen => return,
+            // (who has one in the preset keeps it)
+            Peace::Usual if now != 0 => return,
+            Peace::Proposed(p) if p != now => return self.at.free.peace = Peace::Chosen,
+            _ => {}
+        }
+        let new = self.proposed_peace(s);
+        self.at.free.peace = new.map_or(Peace::Usual, Peace::Proposed);
+        let new = new.unwrap_or(0);
+        self.world.setup.iter_mut().flat_map(|s| &mut s.options).filter(|o| o.0 == key).for_each(|o| o.1 = new);
+    }
+
+    fn proposed_peace(&self, s: &Setup) -> Option<i32> {
+        let random = match &self.at.free.shown {
+            Some(Picture::Generated(_)) => true,
+            Some(Picture::Map(path)) => wusel_match::setup::random::is_name(path),
+            _ => false,
+        };
+        let known = |key: &str| self.world.options.iter().find(|o| o.key == key);
+        let wanted = known("random_peace").zip(self.world.presets.get(self.world.preset)).is_some_and(|(o, p)| p.value(o) != 0);
+        let counts = known("peace_time").is_some_and(|o| self.fits_game(o, tag(s.rules())));
+        let level = s.strongest().filter(|_| random && wanted && counts && !s.campaign)?;
+        Some(wusel_match::options::peace_time(PEACE[usize::from(level.min(2))]))
     }
 
     pub(crate) fn others(&self) -> bool {
@@ -304,6 +357,7 @@ impl Menu {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
+        self.at.free.peace = Peace::Usual;
         self.change(|s| {
             s.set_options(rules);
             s.starts_as_optioned();
@@ -315,6 +369,9 @@ impl Menu {
     pub(crate) fn option_of_match(&mut self, key: &str, what: &What) {
         let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
         let Some(v) = self.new_value(o, what) else { return };
+        if key == "peace_time" {
+            self.at.free.peace = Peace::Chosen;
+        }
         self.change(|s| {
             let mut all = std::mem::take(&mut s.options);
             match all.iter_mut().find(|x| x.0 == key) {

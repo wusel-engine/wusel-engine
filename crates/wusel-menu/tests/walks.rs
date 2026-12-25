@@ -1429,6 +1429,65 @@ fn a_random_map() {
     assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
 }
 
+/// A match on a random map proposes peace at the beginning, the longer the easier the computer
+/// players are. Whoever chooses another time has the last word.
+#[test]
+fn a_random_match_proposes_peace() {
+    use wusel_match::options::peace_time;
+    let mut world = sample::full();
+    let like = world.options.iter().find(|o| o.key == "start_secret").unwrap().clone();
+    let times = (0..10).map(|n| Named::is(&n.to_string(), &n.to_string())).collect();
+    world.options.push(Opt { key: "peace_time".into(), kind: OptKind::Choice(times), presets: Some([0; 3]), ..like.clone() });
+    world.options.push(Opt { key: "random_peace".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), rule: false, lobby: false, ..like });
+    let peace = |d: &Desk| d.menu.world.setup.as_ref().unwrap().options.iter().find(|o| o.0 == "peace_time").unwrap().1;
+    let level = |d: &mut Desk, n: usize| {
+        d.click("everybody");
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: id("everybody"), id: id("all-level"), index: 0, what: What::Choose(n) });
+        d.wait(0.3);
+        d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: id("everybody"), id: BACK, index: 0, what: What::Back });
+        d.wait(0.3);
+    };
+    let choose = |d: &mut Desk, preset: &str| {
+        d.show("free");
+        d.say("preset", What::Press);
+        d.click(&format!("preset:{preset}"));
+        d.wait(0.3);
+    };
+    let random = |d: &mut Desk| {
+        d.show("generator");
+        d.click("take");
+        assert_eq!(d.menu.page(), "free");
+    };
+    let mut d = desk(world.clone());
+    choose(&mut d, "recommended");
+    random(&mut d);
+    let levels = |d: &Desk| d.menu.world.setup.as_ref().unwrap().strongest();
+    for (n, minutes) in [(0, 90), (2, 45), (1, 60)] {
+        level(&mut d, n);
+        assert_eq!(levels(&d), Some(n as u8));
+        assert_eq!(peace(&d), peace_time(minutes), "{n}");
+    }
+    // somebody chooses
+    d.say("opt:peace_time", What::Choose(1));
+    level(&mut d, 0);
+    random(&mut d);
+    assert_eq!(peace(&d), 1);
+    // another preset begins anew, and Vanilla proposes nothing
+    choose(&mut d, "vanilla");
+    assert_eq!(peace(&d), 0);
+    // nor does a map that is no random one
+    choose(&mut d, "recommended");
+    assert_eq!(peace(&d), peace_time(90));
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let row = format!("map:{}", m.path().unwrap().display());
+    d.show("maps");
+    d.say(&row, What::Press);
+    d.say(&row, What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    assert_eq!(peace(&d), 0);
+}
+
 /// The maps Settlers IV itself makes: everything is in the key.
 #[test]
 fn a_map_from_a_key() {

@@ -127,6 +127,8 @@ fn shared_or_personal() {
     // orders the original allows as well; game speed: single player only
     let local = [
         "menu",
+        // only what is proposed to the host: the match has "peace_time"
+        "random_peace",
         "menu_match",
         "menu_hour",
         "resizable_window",
