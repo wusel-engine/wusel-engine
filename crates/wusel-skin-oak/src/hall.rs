@@ -820,6 +820,7 @@ impl<'a> Maker<'a> {
                     let room = Room { w: s.inner(if single { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * 0.72), grows: 5.0, rank: 0, most: f32::MAX });
                 }
+                Body::Options(o) if o.is_empty() => {}
                 Body::Options(o) if p.slot == "main" => {
                     let (mut all, told) = settings(o, s.inner(if single { s.w } else { wr }), s.h > 700.0 && (self.page.told.is_none() || skin::tells(o, self.room, self.room.w)), self.room.finger);
                     if self.page.told.is_some() {
