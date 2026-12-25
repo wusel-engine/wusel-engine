@@ -3,6 +3,7 @@
 use crate::ahead::Ahead;
 use crate::camera::Camera;
 use crate::gpu::Gpu;
+use crate::disguise;
 use crate::guise::{self, Brush, Spot, Whose};
 use crate::landscape::{self, LandscapeMesh, LandscapePipeline};
 use crate::objects::{self, Sets, SpriteCache};
@@ -750,7 +751,9 @@ fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
 /// nearest-texel: at a zoom that is not a whole number, a sprite at a
 /// fractional position would have different texel columns and rows doubled
 /// every frame as it moves, so walking settlers (most of all a carrier's
-/// striped log) seemed to wobble and stutter.
+/// striped log) seemed to wobble and stutter. An HD picture goes with the
+/// original's `offset` too: with its own, the two would be rounded apart, and
+/// houses would move by a pixel when the HD graphics are switched.
 pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
     let o = [at[0] + offset[0], at[1] + offset[1]];
     let s = to_screen(cam, w, h, o);
@@ -868,6 +871,8 @@ pub struct Scene {
     shown_open: bool,
     /// What somebody comes back to who looks at another player.
     pub(crate) looked: Option<crate::look::Kept>,
+    /// The whole map is shown, to nobody who plays: see [`Scene::viewer`].
+    pub(crate) outside: bool,
     /// See [`Scene::watch_only`].
     bare: bool,
     /// Only the interface is drawn (`options::hides_world`).
@@ -1166,6 +1171,7 @@ impl Scene {
             rec_started: false,
             rec_resyncs: 0,
             ext: None,
+            outside: false,
             shown_view: 0,
             shown_open: false,
             looked: None,
@@ -1179,6 +1185,7 @@ impl Scene {
         };
         if s.session.is_replay() {
             // a replay shows the whole map
+            s.outside = true;
             s.mil.fog_on = false;
             s.mil.fog = None;
         }
@@ -1455,6 +1462,7 @@ impl Scene {
     /// the interface.
     pub fn watch_only(&mut self) {
         self.bare = true;
+        self.outside = true;
         self.mil.fog_on = false;
         self.mil.fog = None;
         self.world_version = u64::MAX;
@@ -1575,6 +1583,7 @@ impl Scene {
     /// sight, centred on their settlement.
     pub fn set_view(&mut self, view: u8) {
         self.shown_view = view;
+        self.outside = view == 0;
         self.player = view.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
@@ -1773,6 +1782,7 @@ impl Scene {
         let mut out = Vec::new();
         let mil = &self.mil;
         let player = self.player;
+        let viewer = self.viewer();
         let selected_building = match self.ui.context {
             crate::ui::Context::Building { id } => Some(id),
             _ => None,
@@ -1817,16 +1827,20 @@ impl Scene {
                     if !s.visible {
                         continue;
                     }
-                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(e.tribe, s.stype))) else {
+                    // enemies see somebody else in a disguised saboteur or thief
+                    let role = disguise::role(g, e, s, viewer);
+                    let (colour, tribe, stype, carrying) =
+                        role.map_or((e.owner, e.tribe, s.stype, s.carrying), |r| (r.owner, r.tribe, r.stype, r.carrying));
+                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(tribe, stype))) else {
                         continue;
                     };
                     let dir = s.dir as usize;
                     let pastime = pastime(g, e, s, tick_f as u32);
-                    let (anim, anim_start) = pastime.unwrap_or((s.anim, s.anim_start));
+                    let (anim, anim_start) = pastime.unwrap_or((role.map_or(s.anim, |r| r.anim), s.anim_start));
                     let job = if anim > 0 && gfx.first_frame(anim as usize, dir).is_some() {
                         Some(anim as usize)
                     } else {
-                        objects::group_job(gfx, wusel_game::folk::moves_like(s.stype) as usize, dir)
+                        objects::group_job(gfx, wusel_game::folk::moves_like(stype) as usize, dir)
                     };
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
@@ -1842,17 +1856,13 @@ impl Scene {
                     let age = (tick_f - anim_start as f32).max(0.0) as usize;
                     let frame = if moving {
                         walk_frame(age, frames)
+                    } else if role.is_some_and(|r| r.busy) {
+                        let own = g.rules().frames(e.tribe, i32::from(s.anim), i32::from(s.dir)).max(1) as usize;
+                        disguise::in_the_middle(age % own, own, frames)
                     } else if anim_job {
                         age % frames
                     } else {
                         0
-                    };
-                    // a disguised enemy thief/saboteur looks like one of
-                    // ours
-                    let colour = if e.owner != player && g.is_disguised(e.id) {
-                        player
-                    } else {
-                        e.owner
                     };
                     let target = s.vpos.unwrap_or(e.pos);
                     let a = hpos(s.from);
@@ -1866,10 +1876,10 @@ impl Scene {
                     let order = (e.pos.y as u32 * 4 + 1, e.pos.x as u32);
                     if let Some(people) = whose.get(colour) {
                         let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, puts_down(g, e.tribe, s));
-                        let pose = wusel_looks::s3_for_s4::pose(s.stype, anim, s.carrying, people, m);
+                        let pose = wusel_looks::s3_for_s4::pose(stype, anim, carrying, people, m);
                         let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
                         let mut draws = Vec::new();
-                        let ours = wusel_looks::s3_for_s4::figures::settler(s.stype, anim, s.carrying, s.dir, people, m);
+                        let ours = wusel_looks::s3_for_s4::figures::settler(stype, anim, carrying, s.dir, people, m);
                         let brush = Brush::new(&mut self.sprites, gpu, &mut draws);
                         let known = brush.is_some_and(|mut b| match (ours, pose) {
                             (Some(shot), _) => b.figure(spot, &shot, 1.0),
@@ -2811,6 +2821,7 @@ impl Scene {
     /// Before the views of a frame are drawn; `zoom`: the nearest one's.
     pub fn begin_frame(&mut self, gpu: &Gpu, zoom: f32) {
         self.sprites.begin_frame(&gpu.device, &gpu.queue, zoom);
+        self.land_pipe.choose(&gpu.device, &gpu.queue);
         self.land_pipe.update(&gpu.device, &gpu.queue);
     }
 
@@ -2835,7 +2846,7 @@ impl Scene {
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-        let land = self.sharpen.land(gpu, target, crate::options::sharpen());
+        let land = self.sharpen.land(gpu, target, crate::options::sharpen(crate::hd::on()));
         let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
@@ -2855,7 +2866,9 @@ impl Scene {
         }
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
-            self.sharpen.put(gpu, target, load, [rect]);
+            // (the HD graphics have two dots for each of the original's)
+            let dot = self.camera.zoom * part.0 as f32 / gw as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
+            self.sharpen.put(gpu, target, load, [rect], dot);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
             into_part(&mut pass);
@@ -3067,7 +3080,7 @@ impl Scene {
         self.batch.clear();
         self.rows.clear();
         for d in &draws {
-            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.drawn_offset());
+            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -3138,6 +3151,7 @@ impl Scene {
         let shown = crate::minimap::Shown {
             game: self.session.game(),
             me: self.player,
+            viewer: self.viewer(),
             fog: self.mil.fog.as_ref(),
             mask: self.ui.minimap_mask,
             numbered: self.numbered(),

@@ -13,6 +13,7 @@ use crate::production::Next;
 use crate::rng::Rand16;
 use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 /// Settler type of the hunter.
 pub const HUNTER: u16 = 11;
@@ -144,7 +145,7 @@ pub struct Animals {
     pub populated: bool,
     /// Cell → slot + 1 (derived, rebuilt after loading).
     #[serde(skip)]
-    at: Vec<u16>,
+    at: Pieces<u16, 256>,
 }
 
 impl Default for Animals {
@@ -154,7 +155,7 @@ impl Default for Animals {
             list: Vec::new(),
             next_uid: 1,
             populated: false,
-            at: Vec::new(),
+            at: Pieces::default(),
         }
     }
 }
@@ -209,7 +210,7 @@ impl Game {
     /// Rebuild the cell → animal index (derived; after loading).
     pub fn rebuild_animal_index(&mut self) {
         let n = self.world.cells();
-        let mut at = vec![0u16; n];
+        let mut at = Pieces::of(0u16, n);
         for (i, a) in self.animals.iter() {
             if self.world.inside(a.pos) {
                 at[self.world.idx(a.pos)] = i as u16 + 1;

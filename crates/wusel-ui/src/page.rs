@@ -13,6 +13,10 @@ pub use crate::party::{Guest, House, Party, Stand};
 use std::rc::Rc;
 use wusel_input::{action::Action, icon::Icon, kind::PadKind};
 
+/// The kind of a page without anything, in every look: only what is behind it is to be seen, and
+/// a sheet over it.
+pub const EMPTY: &str = "empty";
+
 #[derive(Clone, Default)]
 pub struct Page {
     pub id: Id,
@@ -40,6 +44,9 @@ pub struct Page {
     /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
     /// lies over anything. No skin has to care: it gets a page that is a little lower.
     pub told: Option<Told>,
+    /// Ways to go that stand one page further, for looks whose scenery has a place for them. No skin
+    /// has to care.
+    pub aside: Vec<Item>,
 }
 
 /// See [`Page::told`].

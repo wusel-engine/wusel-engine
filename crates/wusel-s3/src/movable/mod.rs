@@ -387,8 +387,10 @@ impl World<'_> {
     /// The movable stands at `p` from now on. `appears`: it was not next to it
     /// before, so everyone around should have a look.
     fn stand(&mut self, id: MovableId, p: Pos, appears: bool) {
+        self.count_out(p);
         self.g.set_standing(p, Standing::Own(id));
         let Some(m) = self.s.movables.get(id) else { return };
+        self.s.crowd.enter(p, m.player);
         let is_attackable = m.is_attackable();
         if m.kind == MovableKind::Bearer {
             self.g.tread(p);
@@ -400,7 +402,15 @@ impl World<'_> {
 
     fn unstand(&mut self, id: MovableId, p: Pos) {
         if self.g.standing(p) == Standing::Own(id) {
+            self.count_out(p);
             self.g.set_standing(p, Standing::Nobody);
+        }
+    }
+
+    /// Whoever stands at `p` will do so no more.
+    fn count_out(&mut self, p: Pos) {
+        if let Some(player) = self.movable_at(p).map(|m| m.player) {
+            self.s.crowd.leave(p, player);
         }
     }
 

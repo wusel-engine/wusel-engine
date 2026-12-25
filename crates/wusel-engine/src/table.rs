@@ -365,6 +365,8 @@ pub struct Play {
     looked: Option<u8>,
     /// What they come back to.
     kept: Option<Kept>,
+    /// The match has ended for the people here, and they see the whole land.
+    all: bool,
     /// They want to play on from here.
     play_on: bool,
     format: wgpu::TextureFormat,
@@ -445,6 +447,7 @@ impl Play {
             view: (vec![0], false),
             looked: None,
             kept: None,
+            all: false,
             play_on: false,
             format,
             signals: Signals::default(),
@@ -597,12 +600,12 @@ impl Play {
         if !self.is_kept() {
             return;
         }
-        let (m, crew) = (self.session.running().clone(), self.session.crew_memory());
+        let kept = self.session.kept();
         let desk = self.desk();
         let ground = self.texture_set;
-        let path = savegame::path_of("autosave", &m);
+        let path = savegame::path_of("autosave", &kept.game);
         let write = move || {
-            let done = savegame::save_with(&path, &m, &crew, ground, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ground, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() {
                 crate::platform::get().saved(&path);
@@ -991,6 +994,8 @@ impl Play {
             return;
         }
         let before = std::mem::replace(&mut self.view, view);
+        // (it is told anew, `show_all`)
+        self.all = false;
         self.tell_mode();
         let (players, open): (Vec<Option<u8>>, bool) = (self.view.0.iter().map(|v| (*v > 0).then_some(*v)).collect(), self.view.1);
         if let Session::Replay(v) = &mut self.session {
@@ -1025,6 +1030,16 @@ impl Play {
                 self.table.show_place(x, y);
             }
         }
+    }
+
+    /// The people here see the whole land, or not any more. `m`: the match, if somebody else runs it.
+    pub fn show_all(&mut self, gpu: &Gpu, m: Option<&Match>, on: bool) {
+        if on == self.all || self.looked.is_some() || self.kept.is_some() || self.session.is_replay() {
+            return;
+        }
+        self.all = on;
+        let players: Vec<Option<u8>> = self.seats.iter().map(|s| s.player).collect();
+        self.table.watch(gpu, m.unwrap_or_else(|| self.session.running()), &players, on);
     }
 
     /// The first person looks at this player with the debug view; `None`: at their own again.

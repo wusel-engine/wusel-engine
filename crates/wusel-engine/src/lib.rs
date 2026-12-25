@@ -7,12 +7,14 @@ pub mod android;
 #[macro_use]
 pub mod tr;
 pub mod fps;
+pub mod fresh;
 pub mod releases;
 pub mod replay;
 mod among;
 mod along;
 mod worn;
 mod guise;
+mod disguise;
 mod glance;
 pub mod audio;
 pub mod campaign;
@@ -185,6 +187,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
             "--no-world" => options::start_without_world(),
+            // (`fresh::clean` has seen to it)
+            "--clean" => {}
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
@@ -313,11 +317,11 @@ fn debug_guises(scene: &mut Scene, list: &str) {
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
 /// `v<type>` vehicle, `b<NAME>` finished building (`BUILDING_` omitted),
 /// `s<type>` settler (soldiers become units), `k` manakopter, `a<species>`
-/// animal, `g<NAME>:<n>` goods, `m<n>` mana; each optionally `@x,y` (else near the
+/// animal, `g<NAME>:<n>` goods, `m<n>` mana, `l<player>` in one team with them; each optionally `@x,y` (else near the
 /// player's start), `:p<player>`, `:a<ammo>` (vehicles). `c<cmd>` runs a
 /// command on the newest spawned entity: `cwork:<type>:<n>` workshop order,
 /// `ctrade:<GOOD>:<n>` export order, `ctarget` trade target = previous
-/// building. Returns the first spawn position.
+/// building, `chide[:<GOOD>]` a disguise, for a thief with his loot. Returns the first spawn position.
 fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
     use wusel_game::grid::{Pos, Spiral};
     let local = scene.player;
@@ -422,6 +426,13 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                 }
                 None
             }
+            "l" => {
+                let team = game.alliance(arg.parse().unwrap_or(player));
+                if let Some(p) = game.mil_player(player) {
+                    p.alliance = team;
+                }
+                None
+            }
             "a" => {
                 let sp: u8 = arg.parse().unwrap_or(4);
                 let p = near(game, &|c| game.world.free(c) && c.dist(start) > 8)?;
@@ -461,6 +472,15 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
                         let t = rest.first().and_then(|t| t.parse().ok()).unwrap_or(29);
                         let n = rest.get(1).and_then(|n| n.parse().ok()).unwrap_or(3);
                         game.add_settlers_to_ferry(last, t, n);
+                        None
+                    }
+                    "hide" => {
+                        let uid = game.entities.get(last).map_or(0, |e| e.uid);
+                        game.specialists.disguised.insert(last, uid);
+                        let good = rest.first().map_or(0, |g| game.rules().names().g(&format!("GOOD_{g}")).max(0));
+                        if let Some(s) = game.entities.settler_mut(last) {
+                            s.carrying = good as u8;
+                        }
                         None
                     }
                     "target" => Some(Command::SetTradeTarget {
@@ -719,8 +739,9 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
         };
     }
     let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
-    // (the worlds of Settlers I are no files)
-    if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
+    // (the worlds of Settlers I and random maps are no files)
+    let there = args.map.exists() || game == Some(wusel_match::GameId::S1) || wusel_match::setup::random::is_name(&args.map);
+    if args.host || args.join.is_some() || !there {
         return Ok(None);
     }
     // a repeated map is played like one of a lobby with somebody on every place
@@ -799,7 +820,7 @@ pub fn launch_game(
     l: &spmenu::Launch,
     rules: Arc<wusel_game::rules::Rules>,
 ) -> Result<(session::Session, u32)> {
-    let map = wusel_game::randmap::open_map(&l.map)
+    let map = wusel_match::setup::random::settlers_iv(&l.map)
         .with_context(|| format!("loading {}", l.map.display()))?;
     let texture_set = if map.general()?.mcd2_textures() {
         41
@@ -913,6 +934,8 @@ pub struct Running {
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
     pub(crate) over: Option<home::over::Over>,
+    /// The match has ended for the people here.
+    pub(crate) after: home::after::After,
     /// Whose event is being handled in a split screen: their part of the window.
     pub(crate) part: home::over::Share,
     /// A match was left, and the menu is not there yet.
@@ -1026,6 +1049,7 @@ impl App {
                     .with_visible(!platform::get().start_hidden()),
             )?,
         );
+        cursor::measure(&window);
         if self.args.fullscreen {
             log::info!("fullscreen");
         }
@@ -1133,6 +1157,7 @@ impl App {
             menu,
             home: None,
             over: None,
+            after: Default::default(),
             part: home::over::WHOLE,
             leaving: None,
             prepared: None,
@@ -2524,8 +2549,10 @@ pub fn run() -> Result<()> {
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
     )
     .init();
+    fresh::clean(std::env::args());
     crash::install();
     platform::get().init();
+    fresh::begin();
     let args = parse_args()?;
     home::window::use_folders();
     home::minds::install();
@@ -3107,7 +3134,7 @@ pub fn run() -> Result<()> {
         // WUSEL_SAVE_AT=<seconds>:<file>: a savegame then (busy late-game saves
         // for frame-time checks on devices: `--load` it there)
         if let session::Session::Local { game: g, .. } = &mut session {
-            seat_computers(g);
+            seat_computers(g.get_mut());
         }
         let mut save_at = std::env::var("WUSEL_SAVE_AT").ok().and_then(|v| {
             let (t, f) = v.split_once(':')?;
@@ -3209,6 +3236,7 @@ pub fn run() -> Result<()> {
     run_window(el, args)?;
     // another release, if somebody has chosen a match or a replay that needs it
     releases::run_next();
+    fresh::run_again();
     Ok(())
 }
 
@@ -3235,6 +3263,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
         run: None,
         error: None,
     };
+    session::set_watched(true);
     el.run_app(&mut app)?;
     platform::get().shutdown();
     app.error.or(app.run.and_then(|r| r.failed)).map_or(Ok(()), Err)
@@ -3244,11 +3273,15 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
 /// else ask whether to go back to the menu. False when the scene is gone.
 pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let sc = r.scene.as_mut().unwrap();
-    if sc.flow.ended.is_some() {
+    let ended = sc.flow.ended.is_some();
+    if ended && (sc.session.is_replay() || !home::after::is_wanted()) {
         sc.flow.exit = true;
         return true;
     }
     if sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+        return true;
+    }
+    if ended && home::after::ask(r) {
         return true;
     }
     // the side panel asks before a match ends, as in the original
@@ -3279,6 +3312,7 @@ fn debug_building(sc: &Scene, i: usize) -> u16 {
 
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
+    cursor::measure(&r.window);
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
@@ -3327,6 +3361,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
 pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     (r.scene, r.table, r.beside, r.mission) = (None, None, None, None);
     r.over = None;
+    r.after = Default::default();
     if home::window::wanted() {
         return home::window::open(r);
     }
@@ -3366,6 +3401,8 @@ fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
         *written = true;
         home::won(mission, None);
     }
+    let told = r.scene.as_ref().is_some_and(|s| s.flow.told);
+    let result = result.filter(|_| !told);
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
     let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
     home::leave::begin(r, old, result, outcome);
@@ -3516,13 +3553,13 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return false;
     };
     if sc.autosave_due() {
-        // written in the background (compressing takes a moment)
+        // written in the background (that takes a moment)
         let path = savegame::path_of("autosave", sc.session.running());
-        let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
+        let (kept, ts) = (sc.session.kept(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
         std::thread::spawn(move || {
-            let done = savegame::save_with(&path, &game, &crew, ts, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ts, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() && local {
                 platform::get().saved(&path);
@@ -3640,6 +3677,12 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             }
         }
         ui::UiEvent::Clicked => {}
+        // (they have been asked already, and it counts as played to the end)
+        ui::UiEvent::QuitToMenu if r.scene.as_ref().is_some_and(|s| s.flow.ended.is_some() && !s.session.is_replay()) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.flow.exit = true;
+            }
+        }
         ui::UiEvent::QuitToMenu => {
             leave_match(r, None);
             return true;
@@ -3675,6 +3718,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.tutorial_event(16, &[1711]);
             }
         }
+        ui::UiEvent::EndGame if home::after::ask(r) => {}
         ui::UiEvent::EndGame => {
             if let Some(sc) = r.scene.as_mut() {
                 if sc.flow.ended.is_some() {
@@ -3980,6 +4024,7 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 scene.audio.start();
                 r.views = split::make_views(&r.gpu, r.format, &scene, &views, args.zoom);
                 r.scene = Some(scene);
+                r.after = Default::default();
                 r.menu = None;
                 r.last_frame = std::time::Instant::now();
             }

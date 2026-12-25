@@ -115,6 +115,7 @@ pub mod house {
     pub const GATHER: i32 = 6;
     pub const MINE: i32 = 7;
     pub const FARM: i32 = 8;
+    pub const LOOKOUTTOWER: i32 = 9;
     pub const MILITARY: i32 = 10;
     pub const STORAGE: i32 = 12;
     pub const TRADE: i32 = 13;
