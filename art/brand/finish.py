@@ -117,7 +117,7 @@ def handheld(render, name1, out):
 
 def strip(render, out, to="hero.png"):
     pic = Image.open(render)
-    pic = shine(sky(pic, .30), soft=pic.height / 60)
+    pic = shine(sky(pic, .17), soft=pic.height / 60)
     packed(pic, f"{out}/{to}", 600_000)
 
 
