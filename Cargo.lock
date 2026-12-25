@@ -3785,8 +3785,8 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "warpzone-core"
-version = "0.3.89"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.89#69f17553828ca179fa441c1c02acddabf757144a"
+version = "0.3.90"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.90#0d2009ff805a0e325c9b1726ebebecae790767ad"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3817,8 +3817,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-kit"
-version = "0.3.89"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.89#69f17553828ca179fa441c1c02acddabf757144a"
+version = "0.3.90"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.90#0d2009ff805a0e325c9b1726ebebecae790767ad"
 dependencies = [
  "fluent-bundle",
  "hex",
@@ -3837,8 +3837,8 @@ dependencies = [
 
 [[package]]
 name = "warpzone-protocol"
-version = "0.3.89"
-source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.89#69f17553828ca179fa441c1c02acddabf757144a"
+version = "0.3.90"
+source = "git+https://github.com/warpzone-gg/warpzone?tag=v0.3.90#0d2009ff805a0e325c9b1726ebebecae790767ad"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
