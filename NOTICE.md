@@ -3,6 +3,9 @@
 Wusel Engine is free software under the GNU General Public License, version 3 or later
 (`LICENSE`). These parts of it come from other projects.
 
+The crates in `crates/kit-*` are our own work for games of any kind and are free under the MIT
+licence or the Apache License 2.0, as you like (`LICENSE-MIT` and `LICENSE-APACHE` in each of them).
+
 ## Settlers.ts — MIT License
 
 Parts of `crates/wusel-formats` (ARA stream cipher, map checksum, map container,
