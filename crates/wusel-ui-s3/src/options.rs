@@ -18,6 +18,8 @@ pub struct Options {
     pub building_counts: bool,
     /// The names of the buildings on their pictures there.
     pub menu_names: bool,
+    /// A button beside the small map that shows it larger, over the land.
+    pub large_map: bool,
     /// A button to the next building of the same kind.
     pub next_building: bool,
     /// The page of a workshop says why it stands still, and how the last pieces
@@ -56,6 +58,7 @@ impl Options {
             quick_bars: false,
             building_counts: false,
             menu_names: false,
+            large_map: false,
             next_building: false,
             reasons: false,
             ranks: false,
@@ -81,6 +84,7 @@ impl Options {
             quick_bars: true,
             building_counts: true,
             menu_names: true,
+            large_map: true,
             next_building: true,
             reasons: true,
             ranks: true,

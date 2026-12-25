@@ -551,6 +551,7 @@ fn options(treaties: bool) -> s3::Options {
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
             menu_names: on("menu_names"),
+            large_map: on("large_map"),
             pointer_size: crate::cursor::percent() as i32,
             ..ui
         },

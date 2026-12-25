@@ -68,6 +68,8 @@ pub enum Pic {
     Cloth,
     /// Bare stone, to be repeated.
     Stone,
+    /// A magnifier on the stone button of the small map's buildings.
+    Magnifier(Size),
     /// The same thing as on the map, for a player who has another look than
     /// their people's own; drawn to fit `w` x `h`. See [`crate::art::Lender`].
     Lent { look: u8, thing: Thing, w: u16, h: u16 },
@@ -282,6 +284,7 @@ impl Look {
             Pic::PanelEdge { size, extra } => of(8, panel(size).main_height + extra as i32),
             Pic::Cloth => of(2 * CLOTH.w, 2 * CLOTH.h),
             Pic::Stone => of(2 * STONE.w, 2 * STONE.h),
+            Pic::Magnifier(size) => of(panel(size).map_button.0, panel(size).map_button.1),
             Pic::Colored(p, _) => self.sizes.get(&Pic::File(p)).copied().unwrap_or(of(24, 24)),
             Pic::File(_) => self.sizes.get(&pic).copied().unwrap_or(of(24, 24)),
             Pic::Lent { w, h, .. } => of(w as i32, h as i32),

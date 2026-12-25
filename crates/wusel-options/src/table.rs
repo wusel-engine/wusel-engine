@@ -303,7 +303,7 @@ pub const OPTIONS: &[Opt] = &[
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
-    local("large_map", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),

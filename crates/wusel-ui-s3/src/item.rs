@@ -40,6 +40,8 @@ pub enum Act {
     MapLand,
     MapSettlers,
     MapBuildings,
+    /// The next size of the large map.
+    Enlarge,
     /// Opens or closes the list of what the bar over the land can count.
     Counting,
     /// The soldiers by rank instead of the recruits, and back.

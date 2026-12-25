@@ -54,6 +54,8 @@ struct Mini {
 const MINI_AGE: u32 = 1000;
 /// The same if it shall always be up to date.
 const LIVE_AGE: u32 = 100;
+/// Up to so many pixels.
+const LIVE_AREA: u32 = 320_000;
 /// Small maps of different sizes and layers that are kept.
 const MINIS: usize = 6;
 
@@ -65,7 +67,9 @@ impl Minis {
     fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32), numbers: bool, live: bool) -> Arc<Picture> {
         let mut list = self.list.borrow_mut();
         let now = state.now;
-        let age = if live { LIVE_AGE } else { MINI_AGE };
+        // A large one takes longer to draw and is drawn less often for that.
+        let times = (size.0 * size.1).div_ceil(LIVE_AREA).max(1);
+        let age = if live { (LIVE_AGE * times).min(MINI_AGE) } else { MINI_AGE };
         if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
             mini.used = now;
             if (mini.drawn..mini.drawn + age).contains(&now) {

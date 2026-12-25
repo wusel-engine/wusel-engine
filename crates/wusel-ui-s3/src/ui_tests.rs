@@ -559,6 +559,48 @@ fn the_small_map() {
 }
 
 #[test]
+fn the_large_map() {
+    let look = looks().remove(0);
+    let open = |options| open(&look, People::Roman, "resources", (1920, 1080, Seat::Desk), options);
+    let sign = |demo: &Demo, ui: &Ui| ui.shown(demo).items.into_iter().find(|i| matches!(i.act, Act::Enlarge)).map(|i| i.at);
+    let (demo, ui) = open(Options::vanilla());
+    assert!(sign(&demo, &ui).is_none());
+    let (mut demo, mut ui) = open(Options::plus());
+    let at = middle(&ui, sign(&demo, &ui).expect("a sign"));
+    let mut wide = panel(ui.panel).map.w;
+    for _ in 0..2 {
+        assert!(!click(&mut demo, &mut ui, at, Button::Left).iter().any(|a| matches!(a, Action::GoTo(_))));
+        let map = ui.shown(&demo).large.expect("a large map");
+        let free = ui.free();
+        assert!(map.w > wide && free.holds(map.inset(-MAP_RIM)), "{map:?} in {free:?}");
+        assert_eq!((map.w / 3, map.w % 3), (map.h / 2, 0));
+        wide = map.w;
+        check("large map", &demo, &ui, false);
+        // It does what the small one does.
+        let to = middle(&ui, map);
+        let near = |p: &Point| p.x.abs_diff(192) < 4 && p.y.abs_diff(192) < 4;
+        let done = click(&mut demo, &mut ui, to, Button::Left);
+        assert!(matches!(&done[..], [Action::GoTo(Spot::Map(p))] if near(p)), "{done:?}");
+        let done = click(&mut demo, &mut ui, to, Button::Right);
+        assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), .. }] if near(p)), "{done:?}");
+    }
+    click(&mut demo, &mut ui, at, Button::Left);
+    assert!(ui.shown(&demo).large.is_none());
+    // Escape closes it, too, and nothing else at once.
+    click(&mut demo, &mut ui, at, Button::Left);
+    let page = ui.page();
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert!(ui.shown(&demo).large.is_none() && ui.page() == page);
+    // Two fingers on it.
+    let map = panel(ui.panel).map.center();
+    point(&mut demo, &mut ui, (map.0 * ui.scale as i32, map.1 * ui.scale as i32));
+    assert!(ui.pinch_map(&demo, 2.0) && ui.large == 0 && ui.pinch_map(&demo, 1.5) && ui.large == 1);
+    assert!(ui.pinch_map(&demo, -3.0) && ui.large == 0);
+    point(&mut demo, &mut ui, (1800, 900));
+    assert!(!ui.pinch_map(&demo, 5.0));
+}
+
+#[test]
 fn modes() {
     let (mut demo, mut ui) = plain("resources");
     let house = crate::kinds::House::menu(0, People::Roman, None)[0];
