@@ -157,7 +157,7 @@ impl Ui {
             return (k.id == tables::CROSSHAIR).then_some(Jump::Window);
         }
         let Some(&btype) = self.build_buttons.get(&k.id) else {
-            if let Some(what) = self.counted_at(x, y).filter(|_| crate::glance::on()) {
+            if let Some(what) = self.counted_at(x, y).filter(|_| super::glance::active()) {
                 self.glance.toggle(what);
             }
             return None;

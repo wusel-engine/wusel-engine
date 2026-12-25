@@ -14,8 +14,9 @@ use std::time::Instant;
 /// Time-out of a normal message in decrements (one every 20
 /// frames,`DefaultMessageTimeOut / 2`).
 const MSG_TTL: i32 = 60;
-/// History limit (`MsgHistory` default).
+/// History limit (`MsgHistory` default), and with an archive (`news.rs`).
 const MSG_HISTORY: usize = 100;
+const ARCHIVE: usize = 2000;
 
 pub struct Msg {
     pub text: String,
@@ -218,7 +219,8 @@ impl Ui {
         if pos.is_some() {
             self.script.unread = pos;
         }
-        if self.script.messages.len() >= MSG_HISTORY {
+        let most = if self.has_chat() { ARCHIVE } else { MSG_HISTORY };
+        if self.script.messages.len() >= most {
             let done = self.script.messages.iter().position(|m| m.done);
             self.script.messages.remove(done.unwrap_or(0));
         }
@@ -249,8 +251,9 @@ impl Ui {
             return;
         }
         let open = self.message_window().is_some() || self.news.open;
-        // "Show messages" (PopupAllMsgs): every update pops the window open
-        let urgent = urgent || (new && crate::settings::get().show_messages);
+        // "Show messages" (PopupAllMsgs): every update pops the window open (the closed bar has a
+        // line for it: `news`)
+        let urgent = urgent || (new && crate::settings::get().show_messages && !self.has_chat());
         if urgent && !open {
             self.open_messages();
             return;
