@@ -137,7 +137,7 @@ impl Menu {
             let control = match &value {
                 Setting::Switch(on) => Value::Switch(*on),
                 Setting::Number(n) if c.to.saturating_sub(c.from) <= SLIDER => {
-                    Value::Slider { v: *n as f32, from: c.from as f32, to: c.to as f32, step: 1.0, unit: "".into() }
+                    Value::Slider { v: *n as f32, from: c.from as f32, to: c.to as f32, step: 1.0, unit: " ".into() }
                 }
                 Setting::Number(n) => Value::Press(n.to_string().into()),
                 Setting::Text(t) => Value::Choice {

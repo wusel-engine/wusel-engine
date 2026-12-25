@@ -126,7 +126,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     s.r.set(&s.gpu.device, &s.gpu.queue, id("live"), live.w, live.h, &live.rgba);
     for (size, screen) in screens() {
         for language in LANGUAGES {
-            let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people"].map(|k| ("room", k)));
+            let kinds = KINDS.iter().map(|k| ("menu", *k)).chain(["free", "people", "modes"].map(|k| ("room", k)));
             let kinds = kinds.chain(["free", "people", "repeat", "result"].map(|k| ("crowd", k)));
             let crowds = CROWDS.iter().flat_map(|c| [(c.0, "start"), (c.0, "people")]);
             for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))).chain(crowds) {
