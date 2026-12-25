@@ -2,7 +2,8 @@
 
 //! Random maps. The page shows the settings of `wusel-mapgen`'s own table; a
 //! thread draws the map of the newest recipe while people still turn the
-//! dials.
+//! dials. The same thread makes the random maps of the originals
+//! (`wusel-mapkeys`).
 
 use super::{Home, gather};
 use crate::tr;
@@ -14,6 +15,7 @@ use wusel_input::draw::Image;
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::{self, Kind, Value};
 use wusel_mapgen::{Generator, Map, Note, Recipe, Sketch, presets};
+use wusel_mapkeys::MapKey;
 use wusel_match::{GameId, files};
 use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
@@ -35,7 +37,14 @@ enum Made {
     Ready(Box<Map>),
     /// Settlers I makes its worlds itself: this is the name that stands for one.
     World(PathBuf),
+    /// The same for the random maps of the originals.
+    Keyed,
     Failed(String),
+}
+
+enum Wish {
+    Recipe(Recipe),
+    Key(MapKey),
 }
 
 enum Playable {
@@ -44,7 +53,7 @@ enum Playable {
 }
 
 pub struct Workshop {
-    ask: Sender<(u64, Recipe)>,
+    ask: Sender<(u64, Wish)>,
     made: Receiver<(u64, Made)>,
     /// Number of the newest recipe: answers to older ones come to nothing.
     newest: u64,
@@ -54,7 +63,8 @@ pub struct Workshop {
     wanted: bool,
     /// Not play, but work on it.
     edits: bool,
-    image: Option<Image>,
+    /// The newest pictures with their numbers. The page may ask for one after the next has come.
+    images: VecDeque<(u64, Image)>,
     /// Pictures on the graphics card, the oldest first.
     shown: VecDeque<Pic>,
 }
@@ -66,18 +76,53 @@ impl Default for Workshop {
         if let Err(e) = std::thread::Builder::new().name("random maps".into()).spawn(move || work(&asked, &send)) {
             log::error!("no thread for random maps: {e}");
         }
-        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, edits: false, image: None, shown: VecDeque::new() }
+        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, edits: false, images: VecDeque::new(), shown: VecDeque::new() }
+    }
+}
+
+impl Workshop {
+    fn keep(&mut self, number: u64, i: Image) {
+        self.images.push_back((number, i));
+        // (nobody asks for older ones any more)
+        if self.images.len() > 3 {
+            self.images.pop_front();
+        }
+    }
+
+    fn picture(&mut self, number: u64) -> Option<Image> {
+        let at = self.images.iter().position(|i| i.0 == number)?;
+        self.images.remove(at).map(|i| i.1)
     }
 }
 
 /// Only the newest recipe counts: between two steps there may be another.
-fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
+fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
     let mut next = None;
-    while let Some((n, recipe)) = next.take().or_else(|| asked.recv().ok()) {
-        let slanted = recipe.game().has_rings();
+    while let Some((n, wish)) = next.take().or_else(|| asked.recv().ok()) {
         let answer = |m| _ = send.send((n, m));
+        let recipe = match wish {
+            Wish::Recipe(r) => r,
+            Wish::Key(key) => {
+                // (the whole map takes a second or two; the original shows this until then)
+                if let MapKey::S4(key) = &key {
+                    answer(Made::Drawn(leaning(&wusel_mapkeys::s4::preview(key))));
+                }
+                next = asked.try_iter().last();
+                if next.is_none() {
+                    answer(match wusel_catalog::whole(&key.path(), SIDE as u32) {
+                        Ok(p) => {
+                            answer(Made::Drawn(spotted(p)));
+                            Made::Keyed
+                        }
+                        Err(e) => Made::Failed(e),
+                    });
+                }
+                continue;
+            }
+        };
+        let slanted = recipe.game().has_rings();
         let picture = |g: &Generator| {
-            answer(Made::Drawn(image(&g.preview(SIDE, slanted, false).with_starts())));
+            answer(Made::Drawn(numbered(g.preview(SIDE, slanted, false))));
         };
         let newer = || asked.try_iter().last();
         if recipe.game() == Game::S1 {
@@ -142,6 +187,81 @@ fn whole(m: &Map, slanted: bool) -> Image {
     };
     let starts = m.doc.info().players.iter().filter_map(|p| p.start).map(place).map(|(x, y)| (x, y, 0)).collect();
     image(&wusel_mapgen::Preview { picture: picture.clone(), starts }.with_starts())
+}
+
+/// The original's own small picture: it is a square and leans to the right like the map.
+fn leaning(p: &wusel_mapkeys::s4::Preview) -> Image {
+    // (as wide and as high as the large one will be)
+    let (side, w, h) = (p.side, SIDE, SIDE * 1000 / 1732);
+    let mut rgb = vec![0; w * h * 3];
+    for (i, dot) in rgb.chunks_exact_mut(3).enumerate() {
+        // (in halves of its pixels)
+        let (x, y) = (i % w * 3 * side / w, i / w * 2 * side / h);
+        let along = (x + y / 2).checked_sub(side).map(|x| x / 2).filter(|x| *x < side);
+        if let Some(x) = along {
+            dot.copy_from_slice(&p.rgb[(y / 2 * side + x) * 3..][..3]);
+        }
+    }
+    let place = |&(x, y): &(usize, usize)| ((2 * x + side - y) * w / (3 * side), y * h / side, 0);
+    let starts = p.starts.iter().map(place).collect();
+    numbered(wusel_mapgen::Preview { picture: wusel_map::picture::Picture { width: w, height: h, rgb }, starts })
+}
+
+/// The land of a map with a spot for every player.
+fn spotted(p: wusel_catalog::Picture) -> Image {
+    let rgb = p.rgba.chunks_exact(4).flat_map(|c| if c[3] > 0 { [c[0], c[1], c[2]] } else { [0; 3] }).collect();
+    let starts = p.starts.iter().map(|s| (s.x as usize, s.y as usize, 0)).collect();
+    let picture = wusel_map::picture::Picture { width: p.width as usize, height: p.height as usize, rgb };
+    numbered(wusel_mapgen::Preview { picture, starts })
+}
+
+/// Of more players there are only spots, for want of room.
+const NUMBERS: usize = 20;
+
+/// Where everybody begins: a spot in the player's colour with the number on it, as on the page of
+/// Settlers IV.
+fn numbered(p: wusel_mapgen::Preview) -> Image {
+    let starts = p.starts.clone();
+    let mut picture = p.with_starts();
+    for (n, &(x, y, _)) in starts.iter().enumerate().filter(|_| starts.len() <= NUMBERS) {
+        number(&mut picture, (x as i32, y as i32), n + 1);
+    }
+    image(&picture)
+}
+
+fn number(p: &mut wusel_map::picture::Picture, (x, y): (i32, i32), n: usize) {
+    /// Three dots across and five down, from the top left.
+    const DIGITS: [u16; 10] = [
+        0b111_101_101_101_111, 0b010_110_010_010_111, 0b111_001_111_100_111, 0b111_001_111_001_111, 0b101_101_111_001_001,
+        0b111_100_111_001_111, 0b111_100_111_101_111, 0b111_001_001_001_001, 0b111_101_111_101_111, 0b111_101_111_001_111,
+    ];
+    const RADIUS: i32 = 9;
+    let (w, h) = (p.width as i32, p.height as i32);
+    let mut dot = |x: i32, y: i32, c: [u8; 3]| {
+        if (0..w).contains(&x) && (0..h).contains(&y) {
+            p.rgb[(y * w + x) as usize * 3..][..3].copy_from_slice(&c);
+        }
+    };
+    let color = wusel_players::color::color(n - 1);
+    for (dx, dy) in (-RADIUS..=RADIUS).flat_map(|dy| (-RADIUS..=RADIUS).map(move |dx| (dx, dy))) {
+        match dx * dx + dy * dy {
+            // (not quite black: that is where a map has no land)
+            d if d > RADIUS * RADIUS => {}
+            d if d > (RADIUS - 1) * (RADIUS - 1) => dot(x + dx, y + dy, [8; 3]),
+            _ => dot(x + dx, y + dy, color),
+        }
+    }
+    let light = 3 * u32::from(color[0]) + 6 * u32::from(color[1]) + u32::from(color[2]);
+    let ink = if light > 1300 { [8; 3] } else { [255; 3] };
+    let digits: Vec<usize> = if n > 9 { vec![n / 10 % 10, n % 10] } else { vec![n] };
+    let left = x + 1 - 4 * digits.len() as i32;
+    for (k, d) in (0..).zip(digits) {
+        for i in (0..15).filter(|i| DIGITS[d] >> (14 - i) & 1 == 1) {
+            // (dots of two by two)
+            let (x, y) = (left + 8 * k + i % 3 * 2, y - 5 + i / 3 * 2);
+            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| dot(x + a, y + b, ink));
+        }
+    }
 }
 
 /// Nothing is seen where a slanted map has no land.
@@ -333,7 +453,24 @@ impl Home {
         w.newest += 1;
         (w.ready, w.wanted) = (None, false);
         w.recipe = Some(new.clone());
-        self.menu.world.generator.state = match w.ask.send((w.newest, new)) {
+        self.ask_for(Wish::Recipe(new));
+    }
+
+    /// The same for the random maps of the originals.
+    pub(super) fn make_key(&mut self, key: MapKey) {
+        let w = &mut self.workshop;
+        w.newest += 1;
+        // (the page's recipe stays, its map is made again)
+        (w.ready, w.wanted) = (None, false);
+        let g = &mut self.menu.world.generator;
+        (g.fairness, g.notes) = (None, Vec::new());
+        g.facts = vec![(tr!("gen-size-of"), format!("{0} × {0}", key.size())), (tr!("gen-players-on"), key.players().to_string())];
+        self.ask_for(Wish::Key(key));
+    }
+
+    fn ask_for(&mut self, wish: Wish) {
+        let w = &self.workshop;
+        self.menu.world.generator.state = match w.ask.send((w.newest, wish)) {
             Ok(()) => Net::Busy,
             Err(e) => Net::Failed(e.to_string()),
         };
@@ -434,7 +571,7 @@ impl Home {
             match made {
                 Made::Drawn(i) => {
                     g.picture += 1;
-                    self.workshop.image = Some(i);
+                    self.workshop.keep(g.picture, i);
                 }
                 Made::Ready(m) => {
                     (g.state, g.fairness) = (Net::Ready, Some((100 - m.report.difference).clamp(0, 100) as u8));
@@ -450,12 +587,12 @@ impl Home {
                     ];
                     let notes: Vec<String> = m.notes.iter().map(|n| note(n, &g.dials)).collect();
                     let troubles = m.troubles.iter().map(|t| trouble(t.what));
-                    g.facts.extend(notes.into_iter().chain(troubles).map(|n| (tr!("gen-note"), n)));
+                    g.notes = notes.into_iter().chain(troubles).map(|n| format!("{}: {n}", tr!("gen-note"))).collect();
                     self.workshop.ready = Some(Playable::Map(m));
                     self.take_generated();
                 }
                 Made::World(path) => {
-                    (g.state, g.fairness) = (Net::Ready, None);
+                    (g.state, g.fairness, g.notes) = (Net::Ready, None, Vec::new());
                     let number = self.workshop.recipe.as_ref().map(|r| r.world().0).unwrap_or_default();
                     g.facts = vec![(tr!("gen-world-number"), number)];
                     if let Some(f) = wusel_catalog::format_of(&path, &wusel_catalog::FORMATS)
@@ -467,6 +604,7 @@ impl Home {
                     self.workshop.ready = Some(Playable::World(path));
                     self.take_generated();
                 }
+                Made::Keyed => g.state = Net::Ready,
                 Made::Failed(why) => {
                     g.state = Net::Failed(why.clone());
                     if std::mem::take(&mut self.workshop.wanted) {
@@ -485,9 +623,9 @@ impl Home {
         self.fresh.push_back((pic, Image { w: p.width, h: p.height, rgba: p.rgba }));
     }
 
-    /// The newest picture, asked for by the page.
-    pub(super) fn generated_picture(&mut self, pic: Pic) {
-        let Some(i) = self.workshop.image.take() else { return };
+    /// A picture of the map that is made, asked for by the page.
+    pub(super) fn generated_picture(&mut self, pic: Pic, number: u64) {
+        let Some(i) = self.workshop.picture(number) else { return };
         self.ui.picture(pic, i.w as f32, i.h as f32);
         self.fresh.push_back((pic, i));
         self.workshop.shown.push_back(pic);
@@ -522,6 +660,32 @@ mod tests {
                 assert!(matches!((&d.kind, v), (DialKind::Switch, Setting::On(_)) | (DialKind::Choice(_), Setting::Name(_)) | (DialKind::Amount { .. }, Setting::Number(_))), "{}", d.id);
             }
         }
+    }
+
+    #[test]
+    fn a_picture_is_still_there_when_the_next_has_come() {
+        let mut w = Workshop::default();
+        let i = |w: u32| Image { w, h: 1, rgba: vec![0; 4 * w as usize] };
+        (1..=4).for_each(|n| w.keep(n, i(n as u32)));
+        // (each once, in any order)
+        for (n, there) in [(3, true), (4, true), (4, false), (1, false), (2, true)] {
+            assert_eq!(w.picture(n).map(|i| i.w), there.then_some(n as u32), "{n}");
+        }
+    }
+
+    #[test]
+    fn starts_have_numbers() {
+        let picture = |starts: &[(usize, usize, u8)]| {
+            let green = wusel_map::picture::Picture { width: 60, height: 40, rgb: [20, 120, 30].repeat(60 * 40) };
+            numbered(wusel_mapgen::Preview { picture: green, starts: starts.to_vec() })
+        };
+        let changed = |i: &Image| i.rgba.chunks_exact(4).filter(|c| c[..3] != [20, 120, 30]).count();
+        // (one at the very corner)
+        let (one, two) = (picture(&[(30, 20, 0)]), picture(&[(30, 20, 0), (0, 0, 0)]));
+        assert!((200..300).contains(&changed(&one)) && changed(&two) > changed(&one));
+        assert!(one.rgba.chunks_exact(4).any(|c| c[..3] == [255; 3]) || one.rgba.chunks_exact(4).any(|c| c[..3] == [8; 3]));
+        // where there is no room there are spots
+        assert!(changed(&picture(&[(30, 20, 0); NUMBERS + 1])) < 100);
     }
 
     #[test]

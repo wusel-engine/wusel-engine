@@ -1094,7 +1094,7 @@ impl Ui {
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
                 }
                 Some(Local::Sharper) => {
-                    let next = crate::options::find("sharpen").map_or(0, |o| crate::options::step(o, crate::options::value(o.key), 1));
+                    let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),

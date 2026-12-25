@@ -654,7 +654,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),

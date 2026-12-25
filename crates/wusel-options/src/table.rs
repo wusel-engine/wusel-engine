@@ -160,6 +160,14 @@ pub const OPTIONS: &[Opt] = &[
     ),
     // what the player has handed over: other ground for II, winter for III
     local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 0, 1]),
+    // only seen, of the installation's own two sets
+    local(
+        "ground_set",
+        C::Display,
+        &[S4],
+        Kind::Choice(&[("map", "opt-ground-set-map"), ("first", "opt-ground-set-first"), ("new-world", "opt-ground-set-new-world")]),
+        [0, 0, 0],
+    ),
     local("look_buildings", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_settlers", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
     local("look_goods", C::Display, &[S1, S2, S3, Widelands], LOOK, [0, 0, 0]),
@@ -183,8 +191,14 @@ pub const OPTIONS: &[Opt] = &[
         "sharpen",
         C::Display,
         ALL,
-        Kind::Choice(&[("off", "opt-sharpen-off"), ("light", "opt-sharpen-light"), ("strong", "opt-sharpen-strong")]),
-        [0, 0, 0],
+        Kind::Choice(&[
+            ("off", "opt-sharpen-off"),
+            ("light", "opt-sharpen-light"),
+            ("strong", "opt-sharpen-strong"),
+            // as much as they get in the original
+            ("hd", "opt-sharpen-hd"),
+        ]),
+        [0, 3, 3],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
