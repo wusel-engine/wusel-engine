@@ -426,6 +426,7 @@ impl Menu {
     fn leave_room(&mut self) {
         self.out(Out::Door(Door::Here));
         (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+        self.forget_map();
     }
 
     /// Leave the room or close it, if people say so, and then do `all`.
@@ -476,12 +477,16 @@ impl Menu {
             Then::Rename(..) if typed.is_empty() => {}
             Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
             Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
+            Then::Rename("plan", id) => self.rename_plan(&id, &typed),
             Then::Rename(_, id) => self.rename_preset(&id, &typed),
             Then::ShowPreset(id) => self.show_presets(ui, &id),
             Then::TakePresets(all, group) => self.take_presets(ui, all, &group),
             Then::Group(_) if typed.is_empty() => {}
             Then::Group(old) => self.group_named(&old, &typed),
             Then::TakeRecipe(r) => self.recipe(r),
+            Then::NamePlan => self.save_plan(ui, &typed),
+            Then::DropPlan(id) => self.drop_plan(&id),
+            Then::TakePlan(p) => self.add_plan(ui, *p),
             Then::TakeMind(m, row) => {
                 self.out(Out::TakeMind(m));
                 self.at.minds.chosen = row;

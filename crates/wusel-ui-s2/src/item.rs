@@ -88,6 +88,8 @@ pub enum Face {
     Hidden,
     /// Nothing but the picture: the first game's buttons.
     Bare,
+    /// The boards of the first game's panel with a round hollow for the picture, like its buttons.
+    Round,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -390,14 +392,7 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
         Kind::Button { face: Face::Bare, show, on: true } => {
             let face = Face::Bare;
             draw(p, &Item { kind: Kind::Button { face, show: show.clone(), on: false }, ..item.clone() }, state, touch);
-            for side in [
-                rect(at.x, at.y, at.w, 1),
-                rect(at.x, at.bottom() - 1, at.w, 1),
-                rect(at.x, at.y, 1, at.h),
-                rect(at.right() - 1, at.y, 1, at.h),
-            ] {
-                p.fill(side, [255, 215, 0, 255]);
-            }
+            p.golden(at);
         }
         Kind::Button { face, show, on } => {
             let down = over && touch.down;
@@ -416,6 +411,10 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
                     inner = at;
                 }
                 Face::Bare => inner = at,
+                Face::Round => {
+                    first::round(p, at, down, *on);
+                    inner = at.moved(0, down as i32);
+                }
                 Face::Plain => {
                     let (light, green) = ([91, 135, 19, 255], [47, 91, 7, 255]);
                     p.fill(at, [0, 0, 0, 255]);
@@ -437,7 +436,7 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
             }
             if down && *face == Face::Bare {
                 inner = inner.moved(0, 1);
-            } else if down {
+            } else if down && *face != Face::Round {
                 inner = rect(inner.x + 2, inner.y + 2, inner.w - 2, inner.h - 2);
             }
             let dim = if item.off { 0x55 } else { 255 };

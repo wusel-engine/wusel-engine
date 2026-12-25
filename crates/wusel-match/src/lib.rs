@@ -11,6 +11,7 @@
 //! Adding a computer player: see [`ai`].
 
 pub mod adopted;
+pub mod again;
 pub mod ai;
 pub mod cheats;
 pub mod chronicle;

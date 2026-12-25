@@ -44,6 +44,7 @@ pub mod memory;
 pub mod online;
 pub mod platform;
 pub mod input;
+mod fingers;
 mod hands;
 mod secret;
 mod signals;
@@ -52,6 +53,7 @@ pub mod netui;
 pub mod notice;
 pub mod options;
 pub mod outside;
+pub mod remembered;
 pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
@@ -108,6 +110,8 @@ pub struct Args {
     pub explicit: bool,
     /// Start fullscreen (`--fullscreen`/`--windowed`, the setting, Gaming Mode).
     fullscreen: bool,
+    /// Somebody wants the window in `size`. Else it is maximized whenever it is not fullscreen.
+    sized: bool,
     /// The platform starts this game straight away (`platform::Start`).
     start_launch: Option<spmenu::Launch>,
     /// `load` is a game the platform resumes (on failure it starts anew).
@@ -136,6 +140,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
     let mut shot = None;
     // the window size a launcher chose, else 1600×900
     let mut size = platform.defaults().size.unwrap_or((1600, 900));
+    let mut sized = platform.defaults().size.is_some();
     let mut center = None;
     let mut zoom = 1.0;
     let mut ticks = 0;
@@ -166,7 +171,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--size" => {
                 let v = it.next().context("--size WxH")?;
                 let (w, h) = v.split_once('x').context("--size WxH")?;
-                size = (w.parse()?, h.parse()?);
+                (size, sized) = ((w.parse()?, h.parse()?), true);
             }
             "--center" => {
                 let v = it.next().context("--center X,Y (map coords)")?;
@@ -251,6 +256,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
         load,
         explicit,
         fullscreen: fullscreen.unwrap_or_else(default_fullscreen),
+        sized,
         start_launch,
         resume,
         replay,
@@ -279,9 +285,30 @@ fn apply_display(r: &Running, fullscreen: Option<bool>) {
         return;
     }
     if let Some(on) = fullscreen.filter(|&on| on != r.window.fullscreen().is_some()) {
-        r.window.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+        fill_screen(r, on);
     }
-    r.window.set_resizable(options::on("resizable_window"));
+    if !r.growing.get() {
+        r.window.set_resizable(options::on("resizable_window"));
+    }
+}
+
+/// Fullscreen, or a window. The first time that is a maximized one, unless somebody wants it in a
+/// size; after that the system knows how large it was.
+fn fill_screen(r: &Running, on: bool) {
+    r.window.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+    if !on && r.maximize.take() {
+        r.window.set_resizable(true);
+        r.window.set_maximized(true);
+        r.growing.set(true);
+    }
+}
+
+/// Some systems do not maximize what cannot be resized: only now it is as the options say.
+fn has_grown(r: &Running) {
+    if r.growing.get() && r.window.is_maximized() {
+        r.growing.set(false);
+        r.window.set_resizable(options::on("resizable_window"));
+    }
 }
 
 /// F11 / the pad's Back button: fullscreen on or off, kept for next time.
@@ -291,8 +318,7 @@ pub fn toggle_fullscreen(r: &Running) {
     }
     let on = r.window.fullscreen().is_none();
     log::info!("fullscreen: {on}");
-    r.window
-        .set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+    fill_screen(r, on);
     settings::update(|s| s.fullscreen = Some(on));
 }
 
@@ -659,6 +685,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
                 return Ok((session::Session::local(r.game, r.me), ts));
             }
         }
+        v.as_last_time();
         let ts = v.texture_set;
         return Ok((session::Session::Replay(Box::new(v)), ts));
     }
@@ -911,6 +938,10 @@ const DEBUG_BUILDINGS: &[&str] = &[
 
 pub struct Running {
     pub window: Arc<Window>,
+    /// It has been fullscreen since the start: the window under it is maximized the first time.
+    maximize: std::cell::Cell<bool>,
+    /// Until it is maximized: [`has_grown`].
+    growing: std::cell::Cell<bool>,
     /// None while the app is in the background (Android drops the window).
     pub surface: Option<wgpu::Surface<'static>>,
     /// The last picture taken from it was not shown (yet), see [`next_frame`].
@@ -1031,6 +1062,7 @@ struct App {
 
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        let maximized = !self.args.sized && !cfg!(target_os = "android");
         let window = Arc::new(
             el.create_window(
                 Window::default_attributes()
@@ -1039,12 +1071,13 @@ impl App {
                         self.args.size.0,
                         self.args.size.1,
                     ))
+                    .with_maximized(maximized)
                     .with_fullscreen(
                         self.args
                             .fullscreen
                             .then_some(winit::window::Fullscreen::Borderless(None)),
                     )
-                    .with_resizable(options::on("resizable_window") || cfg!(target_os = "android"))
+                    .with_resizable(options::on("resizable_window") || maximized || cfg!(target_os = "android"))
                     // the platform may keep the window hidden at first
                     .with_visible(!platform::get().start_hidden()),
             )?,
@@ -1147,6 +1180,8 @@ impl App {
         let scale = upscale::factor(config.height);
         self.run = Some(Running {
             window,
+            maximize: (maximized && self.args.fullscreen).into(),
+            growing: (maximized && !self.args.fullscreen).into(),
             surface: Some(surface),
             unshown: false,
             config,
@@ -1635,6 +1670,42 @@ impl Running {
     }
 }
 
+/// The buttons for fingers take one for themselves, in any view of Settlers IV.
+fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> bool {
+    let (rects, idle) = (r.layout().views, r.touch.idle());
+    let starts = t.phase == winit::event::TouchPhase::Started;
+    let (x, y) = (t.location.x, t.location.y);
+    let mut on = None;
+    for (sc, rect) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects) {
+        let [left, top, w, h] = rect.map(f64::from);
+        let here = x >= left && x < left + w && y >= top && y < top + h;
+        if starts && here {
+            sc.touch_ui = true;
+        }
+        // (the second finger on the land zooms)
+        if on.is_none() && (!starts || here && idle) {
+            let k = f64::from(upscale::factor(rect[3]));
+            let mut own = *t;
+            own.location = ((x - left) / k, (y - top) / k).into();
+            on = sc.press_button(&own);
+        }
+        if here {
+            r.touch.select = sc.select_mode;
+        }
+    }
+    let Some(sc) = r.scene.as_mut() else { return on.is_some() };
+    match on {
+        Some(Some(fingers::Key::Minute)) => {
+            sc.skip_minute();
+        }
+        // (while the match goes ahead: one more minute there, anywhere else it stops)
+        Some(Some(_)) => sc.ahead = None,
+        None if starts && sc.ahead.take().is_some() => return true,
+        _ => {}
+    }
+    on.is_some()
+}
+
 /// Advance the game (and every view of a split screen).
 fn advance_scene(r: &mut Running, ms: f32) {
     check_views(r);
@@ -1833,6 +1904,9 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(r) = self.run.as_mut() else { return };
+        if matches!(event, WindowEvent::Resized(_)) {
+            has_grown(r);
+        }
         // hidden by the platform, or a game being left for another: no
         // input, nothing drawn
         if platform::get().hidden(r) || r.scene.as_ref().is_some_and(|s| s.frozen) {
@@ -1937,20 +2011,9 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Touch(t) = event {
             let menu = r.scene.is_none();
-            if let Some(sc) = r.scene.as_mut() {
-                sc.touch_ui = true;
-                // the top-right touch buttons take a finger for themselves
-                if t.phase == winit::event::TouchPhase::Started {
-                    let k = r.scale as f64;
-                    let w = (r.config.width as f64 / k) as u32;
-                    let (x, y) = (t.location.x / k, t.location.y / k);
-                    if r.touch.idle() && sc.touch_button(x as f32, y as f32, w) {
-                        r.touch.ignore(t.id);
-                        r.window.request_redraw();
-                        return;
-                    }
-                }
-                r.touch.select = sc.select_mode;
+            if on_buttons(r, &t) {
+                r.window.request_redraw();
+                return;
             }
             let events = r.touch.handle(t, menu);
             #[cfg(target_os = "android")]
@@ -2135,6 +2198,9 @@ impl ApplicationHandler for App {
                 let sc = r.scene.as_mut().unwrap();
                 sc.hints = r.mode.hints();
                 sc.finger = r.mode.mode() == input::InputMode::Touch;
+                let rects = r.layout().views;
+                let scenes = r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene));
+                split::stretch(scenes, &rects);
                 platform::get().before_draw(r, el);
                 if r.scene.is_none() {
                     return;
@@ -3939,7 +4005,8 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 return;
             }
             menu::MenuAction::Watch(p) => {
-                match replay::Viewer::open(&p).and_then(|v| {
+                match replay::Viewer::open(&p).and_then(|mut v| {
+                    v.as_last_time();
                     let ts = v.texture_set;
                     Scene::new(&r.gpu, r.format, session::Session::Replay(Box::new(v)), ts, None, args.zoom)
                 }) {

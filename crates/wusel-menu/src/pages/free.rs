@@ -2,16 +2,17 @@
 
 //! Free play: a match being arranged, alone or as a room for others.
 
-use super::start::device;
+use super::{key, start::device};
 use crate::{
     menu::{Menu, Over, color},
     out::{Errand, Out},
     words::plain,
     world::*,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use wusel_catalog::What as Map;
 use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
+use wusel_mapkeys::MapKey;
 use wusel_match::{
     GameId,
     ai::{self, Computer, Temper},
@@ -39,8 +40,41 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    /// What the match is on, and what the map that is being read is.
+    pub on: Ground,
+    pub coming: Ground,
+    /// This is being arranged again, or everything anew.
+    pub recall: Option<Recall>,
+    /// What stands there is from the last time.
+    pub recalled: bool,
     /// The computer players that are not the game's usual one are in the list, too.
     pub others: bool,
+}
+
+/// Where a map is from.
+#[derive(Clone, Debug, Default)]
+pub struct Ground {
+    /// Where this machine has it.
+    pub path: Option<PathBuf>,
+    /// How it was made, if it is a random one.
+    pub recipe: Option<Recipe>,
+    /// The map itself: a setup on another one is not ours to keep.
+    pub map: wusel_match::setup::Map,
+}
+
+/// A match that is arranged once more: first its map has to come.
+#[derive(Clone, Debug, Default)]
+pub struct Recall {
+    /// `None`: a clean start.
+    pub plan: Option<Plan>,
+    /// Somebody chose it: its rules count, and its door is opened, too.
+    pub asked: bool,
+    /// The map has been asked for.
+    opened: bool,
+    /// It was made anew from its recipe.
+    made: bool,
+    /// Its own map is not here: this is another one.
+    other: bool,
 }
 
 /// Somebody took a seat at this screen or left it.
@@ -128,13 +162,17 @@ impl Menu {
         }
     }
 
-    /// Everybody at this screen is in the match; without anybody the first
-    /// player is made up.
-    fn join_all(&mut self) {
+    fn make_up_somebody(&mut self) {
         if self.world.people.is_empty() {
             let name = self.tw("player-number", &[("n", "1")]);
             self.world.people.push(Local { seat: 0, name, device: Device::Mouse });
         }
+    }
+
+    /// Everybody at this screen is in the match; without anybody the first
+    /// player is made up.
+    fn join_all(&mut self) {
+        self.make_up_somebody();
         for p in self.world.people.clone() {
             if self.world.setup.as_ref().is_some_and(|s| s.person(self.world.machine, p.seat as u8).is_none()) {
                 self.wish(Wish::Join { local: p.seat as u8, name: p.name, device: p.device });
@@ -169,9 +207,7 @@ impl Menu {
     /// begin and how often the map is there are set for every match and shown on their own.)
     fn name_rules(&mut self) {
         let Some(s) = &self.world.setup else { return };
-        let of_preset = |o: &&Opt| o.rule && o.presets.is_some() && !o.key.starts_with("start_") && o.key != "repeat_map";
-        let other = |p: &Preset| self.world.options.iter().filter(of_preset).any(|o| s.options.iter().any(|v| v.0 == o.key && v.1 != p.value(o)));
-        let changed = self.world.presets.get(self.world.preset).is_some_and(other);
+        let changed = self.own_rules(s).keys().any(|key| !key.starts_with("start_") && key != "repeat_map");
         let called = if s.campaign { Default::default() } else { self.rules_called(changed) };
         if let Some(s) = &mut self.world.setup {
             s.called = called;
@@ -190,20 +226,272 @@ impl Menu {
 
     /// Play on this map.
     pub(crate) fn take_map(&mut self, path: PathBuf) {
+        (self.at.free.recall, self.at.free.recalled) = (None, false);
+        self.open_map(path);
+    }
+
+    fn open_map(&mut self, path: PathBuf) {
+        if let Some(key) = MapKey::from_path(&path) {
+            return self.open_key(key, 0);
+        }
         let Some(m) = self.world.maps.iter().find(|m| m.path() == Some(&path)) else { return };
         let (game, name) = (m.game, self.cat(&m.name));
         self.wait_for_map(&name);
         self.at.free.shown = Some(Picture::Map(path.clone()));
         self.at.free.auto = false;
+        self.at.free.coming = Ground { path: Some(path.clone()), ..Ground::default() };
         self.world.last_map = Some(path.clone());
         self.out(Out::OpenMap { game, path, name });
     }
 
-    /// A match without a map begins with the last one, or with one that fits.
+    /// Play on this random map of an original.
+    pub(crate) fn take_key_map(&mut self, key: MapKey, teams: u8) {
+        (self.at.free.recall, self.at.free.recalled) = (None, false);
+        self.open_key(key, teams);
+    }
+
+    fn open_key(&mut self, key: MapKey, teams: u8) {
+        self.wait_for_map(&key.title());
+        self.at.free.shown = Some(Picture::Map(key.path()));
+        self.at.free.auto = false;
+        self.at.free.coming = Ground { path: Some(key.path()), ..Ground::default() };
+        self.out(Out::OpenKey { key, teams });
+    }
+
+    /// Play on the random map of this recipe.
+    pub(crate) fn take_generated(&mut self, r: Recipe) {
+        (self.at.free.recall, self.at.free.recalled, self.at.free.auto) = (None, false, false);
+        self.open_generated(r);
+    }
+
+    fn open_generated(&mut self, r: Recipe) {
+        // (its picture is there already if somebody comes from the page that makes them)
+        let shown = self.at.generator.recipe == r && self.world.generator.picture > 0;
+        self.at.free.shown = shown.then_some(Picture::Generated(self.world.generator.picture));
+        let name = self.tw("map-generated", &[("seed", &r.seed)]);
+        self.wait_for_map(&name);
+        self.at.free.coming = Ground { recipe: Some(r.clone()), ..Ground::default() };
+        // (the client says where it is)
+        self.world.last_map = None;
+        self.out(Out::OpenGenerated(r));
+    }
+
+    // ---- as last time ----
+
+    /// Arrange the same match once more; `None`: begin anew with everything.
+    pub(crate) fn recall(&mut self, plan: Option<Plan>, asked: bool) {
+        (self.at.free.recall, self.at.free.recalled, self.at.free.failed) = (Some(Recall { plan, asked, ..Recall::default() }), false, None);
+        self.go_on_recalling();
+    }
+
+    /// Ask for its map as soon as it is known where it is.
+    fn go_on_recalling(&mut self) {
+        let Some(r) = self.at.free.recall.clone().filter(|r| !r.opened) else { return };
+        if !self.world.host() {
+            return self.forget_map();
+        }
+        let path = r.plan.as_ref().and_then(|p| p.path.as_ref());
+        let here = r.plan.as_ref().is_some_and(|p| self.key_of_plan(p).is_some()) || path.is_some_and(|p| self.world.maps.iter().any(|m| m.path() == Some(p)));
+        if !here && !self.world.maps_done {
+            // the list is still being read
+            let name = r.plan.as_ref().and_then(|p| p.setup.as_ref()).map_or(String::new(), |s| s.map.name.clone());
+            return self.wait_for_map(&name);
+        }
+        self.set_recall(|r| r.opened = true);
+        match r.plan.as_ref().map(|p| self.map_of(p)).unwrap_or_default() {
+            Where::At(path) => self.open_map(path),
+            Where::Made(recipe) => {
+                self.set_recall(|r| r.made = true);
+                self.open_generated(recipe);
+            }
+            Where::Nowhere => self.open_another(),
+        }
+        self.at.free.auto = !r.asked;
+    }
+
+    /// Its own map is gone.
+    fn open_another(&mut self) {
+        self.set_recall(|r| r.other = true);
+        match self.map_for_all() {
+            Some(path) => self.open_map(path),
+            None => {
+                self.forget_map();
+                self.at.free.failed = Some(self.t("free-no-maps"));
+            }
+        }
+    }
+
+    /// The map that was asked for does not come any more.
+    pub fn forget_map(&mut self) {
+        (self.at.free.waiting, self.at.free.recall) = (None, None);
+    }
+
+    fn set_recall(&mut self, f: impl FnOnce(&mut Recall)) {
+        if let Some(r) = &mut self.at.free.recall {
+            f(r);
+        }
+    }
+
+    /// The random map of an original on which it is: everything about it is in its name.
+    fn key_of_plan(&self, p: &Plan) -> Option<MapKey> {
+        MapKey::from_path(Path::new(&p.file)).filter(|k| self.key_games().contains(&key::game_of(k)))
+    }
+
+    /// Where the map of a match is that was arranged another time, or somewhere else.
+    pub(crate) fn map_of(&self, p: &Plan) -> Where {
+        if let Some(key) = self.key_of_plan(p) {
+            return Where::At(key.path());
+        }
+        let maps = || self.world.maps.iter().filter(|m| m.game == p.game() && m.needs.is_none());
+        let at = |m: &wusel_catalog::MapEntry| m.path().map(|p| Where::At(p.into()));
+        if let Some(m) = p.path.as_ref().and_then(|path| maps().find(|m| m.path() == Some(path))) {
+            return at(m).unwrap_or_default();
+        }
+        if let Some(r) = p.recipe.as_ref().filter(|r| self.world.can.generator && self.world.generator.games.contains(&r.game)) {
+            return Where::Made(r.clone());
+        }
+        let file = |m: &&wusel_catalog::MapEntry| m.path().and_then(|p| p.file_name()).is_some_and(|n| !p.file.is_empty() && n.to_string_lossy() == p.file);
+        let name = p.setup.as_ref().map_or("", |s| &s.map.name);
+        let named = |m: &&wusel_catalog::MapEntry| !name.is_empty() && self.cat(&m.name) == name;
+        let places = p.setup.as_ref().map_or(0, |s| s.repeat.places.len());
+        let named = || maps().filter(named).min_by_key(|m| usize::from(m.players).abs_diff(places));
+        maps().find(file).or_else(named).and_then(at).unwrap_or_default()
+    }
+
+    /// The rules for a match that was arranged another time.
+    fn rules_like(&self, p: &Plan, asked: bool) -> Vec<(String, i32)> {
+        let Some(now) = self.world.presets.get(self.world.preset) else {
+            return p.setup.as_ref().map(|s| s.options.clone()).unwrap_or_default();
+        };
+        let same = now.id == p.preset;
+        let old = p.setup.as_ref().map_or(&[][..], |s| &s.options);
+        let of = |o: &Opt| {
+            let own = p.own.get(&o.key).copied();
+            let v = match () {
+                _ if same => own.unwrap_or_else(|| now.value(o)),
+                // (what it does not mention came later: as if it did not exist)
+                _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
+                // another preset counts now, but this belongs to the match
+                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| now.value(o)),
+                _ => now.value(o),
+            };
+            (o.key.clone(), o.kind.limit(v))
+        };
+        self.world.options.iter().filter(|o| o.rule && o.presets.is_some()).map(of).collect()
+    }
+
+    /// The map for it is there. `new`: what that map says of itself.
+    fn recalled(&mut self, ui: &mut Ui, new: Setup, r: Recall) {
+        let old = r.plan.as_ref().and_then(|p| p.setup.clone());
+        // the file of a random map is another one now: made again it is as it was
+        if let (Some(p), Some(old)) = (&r.plan, &old)
+            && let Some(recipe) = &p.recipe
+            && !r.made && !r.other && !new.is_on_the_map_of(old)
+        {
+            self.at.free.recall = Some(Recall { made: true, ..r.clone() });
+            return self.open_generated(recipe.clone());
+        }
+        let mut s = new;
+        let mut people = Vec::new();
+        if let Some(now) = self.world.setup.take() {
+            // whoever is in the room stays
+            (s.machines, people) = (now.machines, now.people);
+        }
+        people.retain(|p| p.machine != 0);
+        self.make_up_somebody();
+        people.extend(self.world.people.iter().map(|p| wusel_match::setup::Person {
+            machine: 0,
+            local: p.seat as u8,
+            name: p.name.clone(),
+            device: p.device,
+            place: None,
+            ready: false,
+        }));
+        if let Some(m) = s.machines.first_mut() {
+            m.games = self.world.have();
+        }
+        let mut lost = Vec::new();
+        let mut watched = Vec::new();
+        let mut changes = None;
+        match (&r.plan, &old) {
+            (Some(p), Some(old)) => {
+                lost = s.arrange_like(old, self.rules_like(p, r.asked));
+                s.seat_as_before(people, old);
+                watched = old.people.iter().filter(|p| p.place.is_none()).map(|p| p.local).collect();
+                self.at.free.wl = s.wl.or(self.at.free.wl);
+                // (the numbers belong to the preset, too)
+                let here = self.world.presets.get(self.world.preset).is_some_and(|n| n.id == p.preset);
+                changes = (r.asked && !here).then(|| old.changes.clone());
+            }
+            _ if r.plan.is_none() => {
+                self.at.free.wl = None;
+                people.into_iter().for_each(|p| _ = s.apply(p.machine, Wish::Join { local: p.local, name: p.name, device: p.device }));
+            }
+            _ => people.into_iter().for_each(|p| _ = s.apply(p.machine, Wish::Join { local: p.local, name: p.name, device: p.device })),
+        }
+        let same = old.as_ref().is_some_and(|old| s.is_on_the_map_of(old));
+        self.world.setup = Some(s);
+        if same {
+            self.areas_are_drawn(r.plan.as_ref().is_some_and(|p| p.drawn));
+        }
+        for p in self.world.people.clone() {
+            let as_before = same && watched.contains(&(p.seat as u8));
+            if !as_before {
+                self.make_room(p.seat as u8);
+            }
+        }
+        if r.plan.is_none() || self.world.setup.as_ref().is_some_and(|s| s.options.is_empty()) {
+            self.set_rules();
+        }
+        // alone on purpose, or because the others are not here now?
+        let fewer = old.as_ref().is_some_and(|s| s.people.len() > self.world.people.len());
+        let waits = fewer || r.plan.as_ref().is_some_and(|p| p.door != Door::Here);
+        let alone = !self.others() && !(same && (r.asked || !waits));
+        self.change(|s| {
+            if let Some(changes) = changes {
+                s.changes = changes;
+            }
+            if alone && s.players().len() < 2 {
+                opponents(s);
+            }
+        });
+        self.at.free.recalled = r.plan.is_some() && !r.asked;
+        if let Some(s) = self.world.setup.clone() {
+            self.out(Out::Setup(Box::new(s)));
+        }
+        let mut words = Vec::new();
+        if let Some(old) = old.filter(|_| r.other) {
+            words.push(self.tw("plan-map-gone", &[("name", &old.map.name)]));
+        }
+        if !lost.is_empty() {
+            let names: Vec<String> = lost.iter().map(|t| format!("{} {}", badge(tag(t.game)), self.tribe_name(*t))).collect();
+            words.push(self.tw("plan-tribe-gone", &[("names", &names.join(", "))]));
+        }
+        if !words.is_empty() {
+            ui.notify(&words.join(" "), 7.0);
+        }
+        let door = r.plan.map_or(Door::Here, |p| p.door);
+        if r.asked && door != Door::Here && self.world.lobby.door == Door::Here && self.door_names().iter().any(|d| d.0 == door) {
+            self.set_door(door);
+        }
+    }
+
+    fn set_door(&mut self, door: Door) {
+        self.world.lobby = Lobby { door, ..Lobby::default() };
+        self.out(Out::Door(door));
+    }
+
+    /// A match without a map is the one of the last time, or on a map that fits.
     pub(crate) fn first_map(&mut self) {
+        if self.at.free.recall.as_ref().is_some_and(|r| !r.opened) {
+            return self.go_on_recalling();
+        }
         let f = &self.at.free;
         if !["free", "people", "starts", "repeat"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
             return;
+        }
+        if let Some(plan) = self.world.memory.now.clone().filter(|p| p.setup.is_some()) {
+            return self.recall(Some(plan), false);
         }
         let people = self.world.people.len() as u8;
         let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people);
@@ -236,7 +524,16 @@ impl Menu {
     /// `Setup::for_map` (or `set_campaign`). People, computers and rules stay.
     pub fn map_opened(&mut self, ui: &mut Ui, map: Result<Setup, String>) {
         self.at.free.waiting = None;
+        let recall = self.at.free.recall.take();
+        // (whoever only looks at the page has not chosen anything)
+        self.touched |= !self.at.free.auto || recall.as_ref().is_some_and(|r| r.plan.is_none());
         match map {
+            // (a file that is there and cannot be read is as good as gone)
+            Err(_) if recall.as_ref().is_some_and(|r| r.plan.is_some() && !r.other) => {
+                self.at.free.recall = recall;
+                self.open_another();
+                self.at.free.auto = true;
+            }
             Err(why) => {
                 if self.world.setup.is_none() {
                     self.at.free.failed = Some(why.clone());
@@ -246,6 +543,12 @@ impl Menu {
             Ok(new) => {
                 self.at.free.failed = None;
                 self.forget_land();
+                let on = std::mem::take(&mut self.at.free.coming);
+                self.at.free.on = Ground { path: on.path.or_else(|| self.world.last_map.clone()), map: new.map.clone(), ..on };
+                if let Some(r) = recall.filter(|_| !new.campaign) {
+                    self.recalled(ui, new, r);
+                    return self.refresh(ui);
+                }
                 let fresh = self.world.setup.is_none();
                 let setup = match self.world.setup.take() {
                     Some(mut old) if !old.campaign && !new.campaign => {
@@ -639,7 +942,7 @@ impl Menu {
     }
 
     /// How this match is won if that is not the usual way: nobody should have to open the rules to know.
-    fn other_goal(&self, s: &Setup) -> Option<String> {
+    pub(crate) fn other_goal(&self, s: &Setup) -> Option<String> {
         if s.campaign {
             return None;
         }
@@ -706,7 +1009,10 @@ impl Menu {
             }
         }
         let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
-        if let Some(s) = state.or_else(|| self.host_chooses()).or_else(|| self.other_goal(w.setup.as_ref()?)) {
+        let again = if self.at.free.recalled { self.t("plan-last") } else { String::new() };
+        let goal = w.setup.as_ref().and_then(|s| self.other_goal(s)).unwrap_or_default();
+        let usual = Some(Menu::line(&[&again, &goal])).filter(|l| !l.is_empty());
+        if let Some(s) = state.or_else(|| self.host_chooses()).or(usual) {
             p = p.note(&s);
         }
         let mut more = Vec::new();
@@ -724,6 +1030,12 @@ impl Menu {
         }
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
+        }
+        if self.at.free.recalled {
+            more.push(self.small("clean", "plan-clean", Some(Sign::Plus)));
+        }
+        if w.host() && !w.setup.as_ref().is_some_and(|s| s.campaign) {
+            more.push(self.small("plans", "plans", Some(Sign::Star)));
         }
         p.with("more", self.small_items("free-more", more))
             .with("help", Body::Explain(2))
@@ -744,6 +1056,8 @@ impl Menu {
                     self.wish(Wish::Ready { local, on });
                 }
             }
+            (What::Press, "clean") if host => self.recall(None, false),
+            (What::Press, "plans") if host => self.show_plans(ui, false),
             (What::Press, "maps") if host => {
                 self.at.maps.for_editor = false;
                 self.open(ui, "maps");
@@ -760,9 +1074,8 @@ impl Menu {
                 }
             }
             (What::Choose(n), "open") => {
-                if let Some((door, _)) = self.door_names().get(*n) {
-                    self.world.lobby = Lobby { door: *door, ..Lobby::default() };
-                    self.out(Out::Door(*door));
+                if let Some(door) = self.door_names().get(*n).map(|d| d.0) {
+                    self.set_door(door);
                 }
             }
             (What::Text(t), "say") => self.at.free.say = t.clone(),
@@ -836,6 +1149,11 @@ impl Menu {
         choices.sort();
         choices.dedup();
         s.draw_tribes(&choices, random);
+        // (as it was arranged: chance decides anew the next time)
+        if let Some(p) = self.plan_now() {
+            self.world.memory.last = Some(p);
+            (self.at.free.recalled, self.touched) = (false, true);
+        }
         self.out(Out::Start(Box::new(s)));
     }
 
@@ -843,6 +1161,16 @@ impl Menu {
         self.out(Out::Copy(text));
         ui.notify(&self.t("copied"), 2.5);
     }
+}
+
+/// Where the map of a [`Plan`] is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum Where {
+    At(PathBuf),
+    /// It is a random one, and has to be made.
+    Made(Recipe),
+    #[default]
+    Nowhere,
 }
 
 /// Somebody to play against: up to three computers at their middle level, on

@@ -631,6 +631,23 @@ page-paste-all-here = Alle diese Profile hast du schon.
 page-paste-some-here = Diese hast du schon: { $names }
 page-paste-bad = Nicht lesbar: { $n }
 page-paste-show = Zeigen
+page-plans = Vorlagen
+page-plans-help = Alles wie beim letzten Mal oder so, wie du es gespeichert hast.
+page-plans-none = Noch nichts gespeichert
+page-plans-none-text = „Speichern als …“ merkt sich die Einstellungen unter einem Namen.
+page-plan-last = Wie beim letzten Mal
+page-plan-clean = Ganz neu
+page-plan-clean-help = Alles wie üblich, nichts vom letzten Mal.
+page-plan-clean-text = Eine Partie auf einer passenden Karte, mit den üblichen Regeln und ohne alles, was vorher gewählt war.
+page-plan-take = Das nehmen
+page-plan-save = Speichern als …
+page-plan-save-help = Merkt sich unter einem Namen alles, was gerade gewählt ist.
+page-save = Speichern
+page-plan-star = Stern geben
+page-plan-star-help = Die mit Stern stehen oben.
+page-plan-no-map = Die Karte dazu ist nicht hier. Du bekommst eine andere, und was passt, bleibt.
+page-plan-map-gone = „{ $name }“ ist nicht mehr da: Das ist eine andere Karte.
+page-plan-tribe-gone = Nicht mehr da: { $names }. Stattdessen entscheidet der Zufall.
 
 # Online
 
@@ -789,7 +806,7 @@ page-first-day-comes = Kommt zurück: { $names }.
 page-first-day-again = Das Spiel schließt sich und geht neu auf.
 page-part-settings = Einstellungen und Tasten
 page-part-settings-help = Einstellungen, benutztes Profil, Tasten, Controller, Ton und wo deine Spiele sind. Die erste Seite fragt neu.
-page-part-presets = Eigene Profile
+page-part-presets = Eigene Profile und Vorlagen
 page-part-minds = Eigene Computerspieler
 page-part-library = Geladene Karten
 page-part-saves = Spielstände

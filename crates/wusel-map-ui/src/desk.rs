@@ -19,7 +19,7 @@ use crate::{
     words::{Names, Words},
 };
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     rc::Rc,
     sync::Arc,
@@ -82,6 +82,8 @@ pub struct With {
     /// What people have changed about their keys.
     pub controls: Controls,
     pub profile: Profile,
+    /// As [`Desk::tools`] was the last time.
+    pub tools: BTreeMap<String, i32>,
     /// No movements, only changes.
     pub calm: bool,
 }
@@ -101,6 +103,7 @@ impl With {
             author: String::new(),
             controls: Controls::default(),
             profile: Profile::new(defaults::Game::S4),
+            tools: BTreeMap::new(),
             calm: false,
         }
     }
@@ -327,7 +330,7 @@ const AUTOSAVE: f64 = 45.0;
 impl Desk {
     /// `file`: where the map comes from, if from the editor's own file.
     pub fn new(doc: Document, file: Option<PathBuf>, with: With) -> Desk {
-        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, calm } = with;
+        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, tools, calm } = with;
         let bindings = controls.bindings(profile, &Actions::new());
         let mut input = Input::new(Devices::simulated(), bindings, screen.touch);
         input.seats.single = true;
@@ -336,8 +339,10 @@ impl Desk {
         ui.language = language.clone();
         (ui.calm, ui.pointers, ui.pad_pointers) = (calm, true, true);
         let made = canvas(&doc);
+        let mut hand = Hand::new(&doc);
+        hand.take_up(&doc, &tools);
         let mut desk = Desk {
-            hand: Hand::new(&doc),
+            hand,
             ed: Editor::new(doc),
             words: Words::new(&language, names),
             ui,
@@ -510,6 +515,11 @@ impl Desk {
 
     pub fn set_devices(&mut self, devices: Devices) {
         self.input.devices = devices;
+    }
+
+    /// The tool in the hand and how all of them are set, for the next map.
+    pub fn tools(&self) -> BTreeMap<String, i32> {
+        self.hand.kept()
     }
 
     pub fn take_devices(&mut self) -> Devices {

@@ -632,6 +632,23 @@ page-paste-all-here = Ya tienes todos estos perfiles.
 page-paste-some-here = Estos ya los tienes: { $names }
 page-paste-bad = No se pudieron leer: { $n }
 page-paste-show = Mostrarlo
+page-plans = Plantillas
+page-plans-help = Todo como la última vez, o como lo guardaste.
+page-plans-none = Todavía no hay nada guardado
+page-plans-none-text = «Guardar como…» guarda los ajustes con un nombre.
+page-plan-last = Como la última vez
+page-plan-clean = Empezar de cero
+page-plan-clean-help = Todo como siempre, nada de la última vez.
+page-plan-clean-text = Una partida en un mapa adecuado, con las reglas habituales y nada de lo que se eligió antes.
+page-plan-take = Usar esta
+page-plan-save = Guardar como…
+page-plan-save-help = Guarda con un nombre todo lo que está elegido ahora.
+page-save = Guardar
+page-plan-star = Poner estrella
+page-plan-star-help = Las que tienen estrella van primero.
+page-plan-no-map = Su mapa no está aquí. Tendrás otro, y lo que encaje se queda.
+page-plan-map-gone = «{ $name }» ya no está: este es otro mapa.
+page-plan-tribe-gone = Ya no están: { $names }. En su lugar decide el azar.
 
 # Online
 
@@ -790,7 +807,7 @@ page-first-day-comes = Vuelve: { $names }.
 page-first-day-again = El juego se cierra y se abre de nuevo.
 page-part-settings = Ajustes y teclas
 page-part-settings-help = Opciones, perfil en uso, teclas, mando, sonido y dónde están tus juegos. La primera página vuelve a preguntar.
-page-part-presets = Mis perfiles
+page-part-presets = Mis perfiles y plantillas
 page-part-minds = Mis jugadores IA
 page-part-library = Mapas descargados
 page-part-saves = Partidas guardadas

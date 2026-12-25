@@ -97,6 +97,11 @@ pub enum Which {
 impl Which {
     const ALL: [Which; 7] = [Which::All, Which::BuiltIn, Which::Starred, Which::Used, Which::Own, Which::Received, Which::Deleted];
 
+    /// The one with this number.
+    pub(crate) fn of(n: usize) -> Which {
+        Which::ALL.get(n).copied().unwrap_or_default()
+    }
+
     fn key(self) -> &'static str {
         match self {
             Which::All => "presets-all",

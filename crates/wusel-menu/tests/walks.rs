@@ -1151,7 +1151,7 @@ fn as_on_the_first_day() {
     d.say("part-saves", What::Switch(true));
     d.say("reset", What::Press);
     d.wait(0.5);
-    assert!(d.ui.is_open("message") && d.reads("Goes: Settings and keys, Savegames") && d.reads("Stays: My own presets, My computer players"), "{:?}", d.ui.texts());
+    assert!(d.ui.is_open("message") && d.reads("Goes: Settings and keys, Savegames") && d.reads("Stays: My own presets and templates, My computer players"), "{:?}", d.ui.texts());
     // nothing has happened yet
     assert!(!d.client.done.iter().any(|o| matches!(o, Out::FirstDay(_))));
     d.click("answer:1");
@@ -1658,9 +1658,10 @@ fn a_random_map() {
     }
     assert_eq!(last(&d), first);
     d.client.clipboard = code;
+    d.click("plans");
     d.click("paste");
     d.click("answer:1");
-    assert_eq!(last(&d), recipe);
+    assert_eq!((d.menu.page(), last(&d)), ("generator", recipe.clone()));
     d.say("group", What::Choose(1));
     d.click("sketch");
     let drawn = Recipe { sketch: Some("land".into()), ..recipe.clone() };
