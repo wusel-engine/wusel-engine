@@ -433,7 +433,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.open("start");
                     let (m, me) = (on.session().running(), on.session().player());
                     let names = table::names(on.session(), &[]);
-                    h.menu.world.result = Some(super::window::after(m, &names, String::new(), house.first() == Some(&"won")));
+                    h.menu.world.result = Some(super::window::after(m, &names, String::new(), house.first() == Some(&"won"), |_| true));
                     h.menu.world.ended = Some(Ended { mission: house.len() > 1, numbers: super::after::numbers(m, me) });
                     h.over_match(Goal::After, super::over::first_game(on.session()));
                 } else if asked {

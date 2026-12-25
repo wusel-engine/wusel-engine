@@ -468,10 +468,16 @@ pub fn follow(r: &mut Running) {
 /// come to an end.
 pub fn outcome(r: &Running) -> Option<Outcome> {
     let t = r.table.as_ref()?;
+    let player = t.seats.first().and_then(|s| s.player)?;
+    outcome_for(r, |p| may_know(t.session.running(), t.session.is_multiplayer(), player, p))
+}
+
+/// The same for a reader who may know the numbers of these.
+pub(super) fn outcome_for(r: &Running, seen: impl Fn(u8) -> bool) -> Option<Outcome> {
+    let t = r.table.as_ref()?;
     let m = t.session.running();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
-    let seen = |p| may_know(m, t.session.is_multiplayer(), player, p);
     Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won, seen) })
 }
 
@@ -489,11 +495,16 @@ pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won:
 
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
+    let seen = |p| r.scene.as_ref().is_none_or(|s| may_know(s.session.running(), s.session.is_multiplayer(), s.player, p));
+    outcome_s4_for(r, res, seen)
+}
+
+pub(super) fn outcome_s4_for(r: &Running, res: &spmenu::GameResult, seen: impl Fn(u8) -> bool) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
     let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
         let m = s.session.running();
-        numbers(m, &table::names(&s.session, &table::people(&s.session)), |p| may_know(m, network, s.player, p))
+        numbers(m, &table::names(&s.session, &table::people(&s.session)), seen)
     });
     Outcome {
         won: Some(res.won),
