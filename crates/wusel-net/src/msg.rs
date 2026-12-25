@@ -27,6 +27,9 @@ pub const PROTOCOL: u32 = 20;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
+/// The first protocol with [`Msg::Talk`].
+pub const TALK: u32 = 20;
+
 /// How the people at a machine of a room are doing.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub enum Stand {
@@ -158,6 +161,14 @@ pub enum Msg {
     Release(Release),
     /// Either way: a replay that everybody watches together (since 20).
     Show(Word),
+    /// Either way, in a match: a chat line of player `by` that only the players `to` are to read (since
+    /// 20; [`TALK`]). The host hands it on to nobody else.
+    Talk {
+        by: u8,
+        from: String,
+        to: Vec<u8>,
+        text: String,
+    },
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -453,7 +464,7 @@ mod forms {
     use wusel_match::ai::{Cheat, Computer};
     use wusel_match::modes::Mode;
     use wusel_match::script::state::{Kind, Setting};
-    use wusel_match::setup::{Device, Map, Show, Tribe, WlGame};
+    use wusel_match::setup::{Device, Map, RulesName, Show, Tribe, WlGame};
     use wusel_match::signals::Signal;
     use crate::show::{Ask, Did, Eye, Now, Other as Watcher, Point, Who};
 
@@ -485,6 +496,7 @@ mod forms {
             ("stand", Msg::Stand(Stand::Away)),
             ("stands", Msg::Stands { chooses: true, stands: vec![(0, Stand::There), (1, Stand::Lost)] }),
             ("release", Msg::Release(release)),
+            ("talk", Msg::Talk { by: 1, from: text("a"), to: vec![2, 5], text: text("b") }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),
@@ -547,6 +559,7 @@ mod forms {
         assert!(s.add_mode(Mode::read(Kind::Mode, "mode", mode).unwrap()));
         assert!(s.choose(Some("mode"), "a", Setting::Number(3)));
         s.show = Some(Show { games: vec![GameId::S4], length: 60, size: 5, checksum: u64::MAX, from: Some(7), token: 1, of: 9, ..Show::default() });
+        s.called = RulesName { id: "vanilla".into(), name: "d".into(), changed: true };
         s
     }
 
