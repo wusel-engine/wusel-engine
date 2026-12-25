@@ -1214,7 +1214,10 @@ impl Game {
         let Some(e) = self.entities.get(id) else {
             return;
         };
-        let pos = e.pos;
+        let (pos, alive) = (e.pos, e.alive);
+        if alive {
+            self.never_arrives(id);
+        }
         self.release_spec_target(id);
         if self.world.inside(pos) {
             let i = self.world.idx(pos);

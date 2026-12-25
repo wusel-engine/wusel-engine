@@ -157,11 +157,22 @@ fn town(g: &Game, owner: u8, made: &mut Vec<u32>) -> String {
     };
     let mind = g.ai.players.get(usize::from(owner) - 1).and_then(|p| p.eco.as_ref()).map_or(String::new(), |e| {
         let paused = e.entries.iter().filter(|(_, x)| matches!(x, Entry::Controller(c) if c.paused)).count();
-        let sites: Vec<u8> = e.entries.iter().filter_map(|(_, x)| if let Entry::Site(s) = x { Some(s.state) } else { None }).collect();
+        // (1: it waits for a permission, 2: for the ground, 4: it is there, 5: it was stopped)
+        let site = |x: &Entry| if let Entry::Site(s) = x { Some(format!("{} {}", short(BUILDING_TYPES, usize::from(s.btype)), s.state)) } else { None };
+        let sites: Vec<String> = e.entries.iter().filter_map(|(_, x)| site(x)).collect();
         let wants = e.requests.len();
         let job = e.job.as_ref().map(|j| (j.kind, j.steps.iter().map(|t| short(BUILDING_TYPES, usize::from(*t))).collect::<Vec<_>>()));
         let without: Vec<String> = e.no_place.iter().map(|(t, _)| short(BUILDING_TYPES, usize::from(*t))).collect();
-        format!("alert {} since {}, {paused} controllers paused, sites {sites:?}, {wants} requests, job {job:?}, no place for {without:?}", e.alert, e.alert_since)
+        // what each manager waits for: goods and raw materials, and new land
+        let waits = |x: &Entry| match x {
+            Entry::Material { good, state, pending, exp, .. } if *state > 0 || pending.is_some() || *exp > 0 => {
+                Some(format!("{} {state}{}{}", short(GOODS, usize::from(*good)), if pending.is_some() { " asks" } else { "" }, if *exp > 0 { " land" } else { "" }))
+            }
+            Entry::Expand(x) => Some(format!("land for {}{}", x.code, if x.pending.is_some() { " asks" } else { "" })),
+            _ => None,
+        };
+        let waits: Vec<String> = e.entries.iter().filter_map(|(_, x)| waits(x)).collect();
+        format!("alert {} since {}, {paused} controllers paused, sites {sites:?}, {wants} requests, wanted {:?}, job {job:?}, no place for {without:?}, managers {waits:?}", e.alert, e.alert_since, e.wanted.map(|w| short(BUILDING_TYPES, usize::from(w.0))))
     });
     let land = g.world.owner.iter().filter(|o| **o == owner).count();
     [
@@ -175,6 +186,113 @@ fn town(g: &Game, owner: u8, made: &mut Vec<u32>) -> String {
         format!("mind: {mind}"),
     ]
     .join("\n      ")
+}
+
+/// Why nobody brings what is asked for although somebody has nothing to do: the parts of the land,
+/// and for some of those who wait which goods and which carrier would be the next, and what is wrong
+/// with the way.
+fn waiting(g: &Game, owner: u8) -> Vec<String> {
+    const BOARD_STONE_GOLD: [usize; 3] = [0, 1, 2];
+    #[derive(Default)]
+    struct Part {
+        idle: u32,
+        strike: u32,
+        carry: u32,
+        goods: u32,
+        houses: u32,
+        sites: u32,
+    }
+    let (w, t) = (&g.world, g.tiling());
+    let mut parts = BTreeMap::<u32, Part>::new();
+    let mut open: Vec<(u32, u8)> = Vec::new();
+    let materials = {
+        use wusel_formats::defines::GOODS;
+        let find = |n: &str| GOODS.iter().find(|(_, name)| *name == n).map_or(0, |x| x.0 as u8);
+        [find("GOOD_BOARD"), find("GOOD_STONE"), find("GOOD_GOLDBAR")]
+    };
+    for e in g.entities.iter().filter(|e| e.alive && e.owner == owner) {
+        let part = parts.entry(if matches!(e.kind, Kind::Building(_)) { g.entity_eco(e.id) } else { g.eco_of(e.pos) }).or_default();
+        match &e.kind {
+            Kind::Settler(s) if s.stype == 1 => {
+                part.strike += u32::from(s.strike);
+                part.idle += u32::from(s.is_idle() && !s.strike && s.carrying == 0 && s.home == 0);
+                part.carry += u32::from(!s.is_idle());
+            }
+            Kind::Pile(p) if matches!(p.role, PileRole::Anywhere | PileRole::Production | PileRole::Storage) => part.goods += u32::from(p.available()),
+            Kind::Building(b) => match &b.site {
+                Some(x) => {
+                    part.sites += 1;
+                    for k in BOARD_STONE_GOLD {
+                        let there = g.entities.pile(x.piles[k]).map_or(0, |p| p.amount + p.coming);
+                        if x.cost[k] > x.consumed[k].saturating_add(there) {
+                            open.push((e.id, materials[k]));
+                        }
+                    }
+                }
+                None => {
+                    part.houses += 1;
+                    open.extend(b.piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| p.role == PileRole::Deliver && p.amount + p.coming < 2).map(|p| (e.id, p.good)));
+                }
+            },
+            _ => {}
+        }
+    }
+    let mut out: Vec<String> = parts.iter().map(|(n, p)| format!("part {n}: {} idle, {} at work, {} on strike, {} goods, {} houses, {} sites", p.idle, p.carry, p.strike, p.goods, p.houses, p.sites)).collect();
+    // goods a pile waits for or keeps for somebody although nobody is on his way for it
+    let (mut to, mut out_of) = (BTreeMap::<u32, u8>::new(), BTreeMap::<u32, u8>::new());
+    for s in g.entities.iter().filter(|e| e.alive).filter_map(|e| if let Kind::Settler(s) = &e.kind { Some(s) } else { None }) {
+        match &s.activity {
+            Activity::Job(run) => {
+                *to.entry(run.dest).or_default() += 1;
+                *out_of.entry(run.source).or_default() += u8::from(s.carrying == 0);
+            }
+            Activity::Convert { tool_pile, .. } => *out_of.entry(*tool_pile).or_default() += 1,
+            _ => {}
+        }
+    }
+    let of = |all: &BTreeMap<u32, u8>, id: u32| all.get(&id).copied().unwrap_or(0);
+    let ghosts: Vec<String> = g.entities.iter().filter(|e| e.alive && e.owner == owner).filter_map(|e| {
+        let p = g.entities.pile(e.id)?;
+        let house = g.entities.building(p.building).map_or(0, |b| b.btype);
+        (p.coming > of(&to, e.id) || p.leaving > of(&out_of, e.id))
+            .then(|| format!("{} at {},{} ({:?} of {house}) has {}, coming {} of {}, leaving {} of {}", p.good, e.pos.x, e.pos.y, p.role, p.amount, of(&to, e.id), p.coming, of(&out_of, e.id), p.leaving))
+    }).collect();
+    if !ghosts.is_empty() {
+        out.push(format!("{} piles wait for nobody: {}", ghosts.len(), ghosts[..ghosts.len().min(6)].join("; ")));
+    }
+    let mut shown = 0;
+    for (b, good) in open {
+        let (Some(e), Some(x)) = (g.entities.get(b), g.entities.building(b)) else { continue };
+        let part = g.entity_eco(b);
+        let Some(pile) = g.nearest_offered_pile(owner, part, good, e.pos, 0) else { continue };
+        let from = g.entities.get(pile).unwrap().pos;
+        let asks = g.requests[usize::from(good)].contains(&b);
+        let Some(c) = g.nearest_free(owner, part, 1, from) else { continue };
+        let who = g.entities.get(c).unwrap().pos;
+        let kind = WalkerKind::Worker { owner };
+        let way = |a: Pos, z: Pos| {
+            let Some(way) = coarse_path(w, t, kind, a, z, false) else { return "no way" };
+            let nobody = |_: Pos| None;
+            match way.first() {
+                Some(p) if a != *p && a.dist(*p) <= 40 && fine_path(w, t, kind, &nobody, a, *p).is_none() => "no first step",
+                _ => "a way",
+            }
+        };
+        // (to where it is put down: the middle of a house that stands is never free)
+        let input = x.piles.iter().chain(x.site.iter().flat_map(|s| &s.piles)).find(|p| g.entities.pile(**p).is_some_and(|p| p.good == good && p.role == PileRole::Deliver));
+        let to = input.and_then(|p| g.entities.get(*p)).map_or(e.pos, |p| p.pos);
+        let stage = x.site.as_ref().map_or(-1, |s| i32::from(s.stage));
+        out.push(format!(
+            "good {good} for {} ({b} at {},{} part {part}, works {}, stage {stage}, asks {asks}): lies at {},{} ({pile}, building {}), carrier {c} at {},{}: {} to it, {} from there",
+            short(wusel_formats::defines::BUILDING_TYPES, usize::from(x.btype)), e.pos.x, e.pos.y, x.working, from.x, from.y,
+            g.entities.pile(pile).map_or(0, |p| p.building), who.x, who.y, way(who, from), way(from, to)
+        ));
+        shown += 1;
+        if shown == 8 {
+            break;
+        }
+    }
+    out
 }
 
 fn main() {
@@ -241,7 +359,10 @@ fn main() {
             let (all, most, at) = lying(g);
             println!("tick {tick}: {arrived} arrived, put down {reasons:?}; lying about {all}, at most {most} near {},{}", at.x, at.y);
             if word(7, "") == "towns" {
-                made.iter_mut().enumerate().for_each(|(n, made)| println!("  {}", town(g, n as u8 + 1, made)));
+                for (n, made) in made.iter_mut().enumerate() {
+                    println!("  {}", town(g, n as u8 + 1, made));
+                    waiting(g, n as u8 + 1).iter().for_each(|s| println!("      {s}"));
+                }
             }
         }
     }

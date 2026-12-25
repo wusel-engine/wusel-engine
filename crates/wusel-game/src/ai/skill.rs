@@ -16,15 +16,17 @@ pub(super) struct Skill {
     pub foresters: i32,
     /// It tears down towers that stand far inside its land.
     pub tears_down: bool,
+    /// How big its economy becomes, in percent of a big one (`growth.rs`).
+    pub economy: i32,
 }
 
-const USUAL: Skill = Skill { think: 100, pioneers: 0, short_towers: 1, foresters: 100, tears_down: false };
+const USUAL: Skill = Skill { think: 100, pioneers: 0, short_towers: 1, foresters: 100, tears_down: false, economy: 60 };
 /// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
 /// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
-    Skill { think: 250, ..USUAL },
+    Skill { think: 250, economy: 30, ..USUAL },
     USUAL,
-    Skill { think: 30, pioneers: 4, short_towers: 2, foresters: 100, tears_down: true },
+    Skill { think: 30, pioneers: 4, short_towers: 2, foresters: 100, tears_down: true, economy: 100 },
 ];
 
 impl PlayerAi {
