@@ -4,6 +4,7 @@
 //! line in the box beside the page about a good says what is set; a click opens it.
 
 use super::panels::Pend;
+use super::plate::Look;
 use super::{Extra, Local, Ui};
 use wusel_game::game::{Command, Game};
 use wusel_game::targets::MAX;
@@ -54,8 +55,8 @@ impl Ui {
         let step = (w - BUTTON.0) / (buttons.len() - 1) as f32;
         for (i, (tip, amount)) in buttons.into_iter().enumerate() {
             let rect = [(x + step * i as f32).round(), top + LINE, BUTTON.0, BUTTON.1];
-            let image = self.by_tip(TOOLS, tip).map(|k| k.image);
-            self.extras.push(Extra { image, ..Extra::local(rect, "", Local::Target { good, amount }) });
+            let Some(k) = self.by_tip(TOOLS, tip) else { continue };
+            self.extras.push(Extra { look: Look::Picture(k.image, k.pressed_image), ..Extra::local(rect, "", Local::Target { good, amount }) });
         }
         let about = if now == 0 { tr!("ui-target-about-any") } else { tr!("ui-target-about", n = now) };
         self.extras.push(Extra { wrap: true, font: 9, ..Extra::label([x, top + LINE + BUTTON.1 + 4.0, w, 60.0], about) });

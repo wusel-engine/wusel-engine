@@ -222,6 +222,7 @@ impl Place {
             edge_scroll: options.edge_scroll,
             hears: Hearers::All,
             marked: Default::default(),
+            no_numbers: false,
         };
         Self {
             me: Person {
@@ -559,6 +560,10 @@ impl Place {
             Do::BuildMenu => self.show(Page::Build(0)),
             Do::GameMenu => self.show(Page::System),
             Do::MinimapView if self.ui.is_small() => self.show(Page::Map),
+            Do::LargeMap if self.ui.is_small() || a.shared.options.ui.large_map => {
+                self.ui.enlarge_map(&self.me.answers(a.shared, a.state));
+            }
+            Do::Numbers => self.me.own.no_numbers = !self.me.own.no_numbers,
             Do::LastMessage => {
                 if let Some(at) = self.signal.take() {
                     self.me.eye.jump(at);
@@ -620,7 +625,7 @@ impl Place {
     /// A step back for somebody without a keyboard. The question whether to
     /// quit is in the menu; nobody wants it after one press too many.
     fn leave_one(&mut self, a: Around) {
-        let is_open = self.ui.is_small() && self.ui.page().is_some() || self.ui.wants_keys();
+        let is_open = self.ui.is_small() && self.ui.page().is_some() || self.ui.wants_keys() || self.ui.is_map_large();
         if is_open || self.ui.mode().is_some() || self.ui.is_typing() {
             self.feed(a, Event::Key(Key::Back));
         } else {
@@ -629,12 +634,16 @@ impl Place {
     }
 
     fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {
+        let by = way * input.amount.abs();
+        if self.touch && !list && input.phase == Phase::Step && self.ui.pinch_map(&self.me.answers(a.shared, a.state), by) {
+            return;
+        }
         // Held keys and sticks zoom in `glide`.
         if input.phase != Phase::Step || self.feed(a, Event::Wheel(way as i32)) || list {
             return;
         }
         if a.shared.options.free_zoom {
-            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(way * input.amount.abs()), self.local());
+            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(by), self.local());
         }
     }
 
@@ -699,7 +708,7 @@ impl Place {
         let scale = self.ui.scale() as f32;
         let [x, y] = at.map(|v| (v / scale) as i32);
         let item = shown.items.iter().rev().find(|i| i.at.contains(x, y) && i.is_live()).cloned();
-        let page = at[0] < self.ui.panel_width() as f32 || shown.window.is_some_and(|w| w.contains(x, y));
+        let page = at[0] < self.ui.panel_width() as f32 || [shown.window, shown.large].into_iter().flatten().any(|w| w.contains(x, y));
         (page || item.is_some(), item)
     }
 
@@ -1008,16 +1017,7 @@ impl Place {
     }
 }
 
-const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;
 
 /// The one after another in a list, or before it; it goes round.
 fn neighbour<T: Copy + Ord>(all: &[T], of: T, back: bool) -> Option<T> {

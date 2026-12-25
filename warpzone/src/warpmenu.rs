@@ -9,7 +9,7 @@
 //! to switch to, P the players page (computer control per settlement).
 //! A single-player game stands still while it is open.
 
-use wusel_engine::spmenu::{Launch, QuickMap, quick_tribes};
+use wusel_engine::launch::{Launch, QuickMap, quick_tribes};
 use wusel_engine::sprite::{Atlas, Batch, SpriteRef};
 use wusel_engine::text::{Align, TextRenderer};
 use wusel_game::script::Slot;
@@ -341,7 +341,7 @@ impl WarpUi {
                     let (tx, rx) = std::sync::mpsc::channel();
                     std::thread::spawn(move || {
                         let maps = wusel_formats::install::find()
-                            .map(|d| wusel_engine::spmenu::SpMenu::quick_maps(&d))
+                            .map(|d| wusel_engine::launch::quick_maps(&d))
                             .unwrap_or_default();
                         let _ = tx.send(ModePage::new(maps, crate::warp::last_launch().as_ref()));
                     });

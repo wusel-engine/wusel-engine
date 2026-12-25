@@ -11,6 +11,7 @@ use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
+use crate::pulse::Pulse;
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -70,6 +71,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<s3::Table> {
+    crate::home::sources::use_packs();
     let state = m.s3().context("no match of Settlers III")?;
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
@@ -457,8 +459,14 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn pulse(&mut self, pulse: Pulse) {
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
+    }
+
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
+        self.table.mode(s3::Mode { paused, speed, network, chat, told });
         self.paused = paused;
         self.tell_world();
     }
@@ -477,6 +485,10 @@ impl Table for Screen {
 
     fn sign(&mut self, text: Option<(String, bool)>) {
         self.table.sign(text);
+    }
+
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
     }
 
     fn blind(&mut self, on: bool) {
@@ -576,6 +588,8 @@ fn options(treaties: bool) -> s3::Options {
             chains: may_open_chains(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
+            menu_names: on("menu_names"),
+            large_map: on("large_map"),
             pointer_size: crate::cursor::percent_here() as i32,
             ..ui
         },

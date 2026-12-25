@@ -13,10 +13,10 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 |---|---|
 | **Files of the games** | |
 | `wusel-formats`, `-s1`, `-s2`, `-s3`, `-wl` | Readers for Settlers IV, I (with its generator of worlds), II, III and Widelands |
-| `wusel-formats-hd` | Reader for the HD graphics that some players have in their Settlers IV folder |
+| `wusel-formats-hd` | Reader for the HD graphics that some players have in their Settlers IV folder or hand over on the page "Games and add-ons". `hd-inspect` lists and checks them |
 | `wusel-lzhl` | The compression in maps and savegames of Settlers IV |
 | `wusel-catalog` | One list of the campaigns and maps of all installed games. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds |
-| `wusel-library` | Maps and campaigns of other people, and the data of Widelands: a signed list, downloads, a place on disk. At the moment the list has only the data of Widelands |
+| `wusel-library` | What others have made: where people get it (`library/known-sources.toml`), what they hand over is recognised by its contents, unpacked safely and kept; what has a free licence can be loaded with one press, from a signed list |
 | `wusel-portraits` | Single pictures of tribes and buildings for menus and help pages |
 | **Rules** (deterministic, no drawing) | |
 | `wusel-game` | Settlers IV |
@@ -51,6 +51,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
 | `wusel-ui` | Widgets, layout, focus and themes. A look of the menus is a `Skin` |
 | `wusel-skin-village`, `-storybook`, `-living`, `-toybox`, `-oak`, `-stone` | The looks. The village is what they begin with |
+| `wusel-skin-original` | The looks of the original games, made of the player's own files at run time (nothing of them is in here) |
 | `wusel-options` | The table of all options, presets and their files |
 | `wusel-share` | Presets, map recipes and computer players as a line of text |
 | `wusel-input` | Keyboard, mice, touch and controllers for up to twelve people |
@@ -59,7 +60,8 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | **Programs** | |
 | `wusel-net` | Lockstep multiplayer and its UDP transport |
 | `wusel-engine` | The game client. `src/home/` connects the menus, `src/table/` the matches of Settlers I to III and Widelands; Settlers IV is drawn here |
-| `wusel-tool` | Inspects and exports the files of Settlers IV |
+| `wusel-setup` | What the program needs to install and remove itself on Windows and Linux |
+| `wusel-tool` | Inspects and exports the files of Settlers IV; a download of its own (`wusel-tool-<version>-windows.zip`, `-linux.tar.gz`), in none of the players' packages |
 
 Besides: `android/` is the app around the client, `warpzone/` the layer for warpzone.gg
 ("Bundling the engine"), `packaging/` what the packages need, `art/` the programs that paint our
@@ -289,8 +291,23 @@ every `Link`.
   and three machines, late ones, slow ones and a host who leaves.
 - `replay::Viewer` is somebody who watches, alone or in a `rooms::Room`; `along.rs` is what they
   see of the others. A `replay::Store` gives a whole recording (`Recording`: film and shelf).
-- `home/playback.rs` is the bar, one for all games. A `Table` is told whom each person watches
-  (`watch`), where to look (`look_at`) and which buttons of a controller belong to the bar (`before`).
+- `home/playback.rs` is the bar, one for all games: a page of the kind `land` that
+  `wusel-menu/src/watch.rs` arranges. `home/matching.rs` makes its look from the panels of the game
+  below it, `moments.rs` finds the marks on the line of time in the match's chronicle. A `Table` is
+  told whom each person watches (`watch`), where to look (`look_at`) and which buttons of a controller
+  belong to the bar (`before`).
+- Seen as another player, everything is that player's, also the panels: `Table` keeps a set for each
+  person, `Scene::dress` (`ui/another.rs`) changes those of Settlers IV. The debug view
+  (`debug_view.rs`) looks around the same way. With the whole map the panels of the last one stay.
+  If that player plays another game of a mixed match, `screens.rs` hands the match over to the screen
+  of that game; the other one waits. (Several people at one screen stay with the first game's.)
+- Playing on (`wusel_net::again`, `setup/take.rs`, the engine's `again.rs`): with `Show::from` in the
+  set-up everybody chooses one of the settlements of that moment (`Setup::keeper` says who has it),
+  `Setup::go_on` makes the match, and `HostLobby::start` starts it as any other. The match keeps the
+  room (`again::Room`), so the host can go back to the replay with all who are there then. Whoever
+  watches alone does the same with a set-up of their own, and gets a room only if somebody is still to
+  come. The new recording names the old one (`Header::parent`). Such a match is played by the rules of
+  the replay, and `Session::is_again` says that it counts for nothing, also after saving and loading.
 - A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
   machine, and whoever has watched the one of a match they left cannot go back into it.
 
@@ -431,6 +448,33 @@ People may have thousands of presets. Each is one file in `presets/` of the play
 there are many: `cargo test -p wusel-menu --test all walks::thousands` measures it, and
 `wusel_menu::sample::many` is a world like that for tests and pictures.
 
+## Maps, campaigns and graphics of other people
+
+The page "Games and add-ons" (`crates/wusel-menu/src/pages/sources.rs`, filled by
+`crates/wusel-engine/src/home/sources.rs`) says what exists, whose it is and where
+it is found, opens that page in the browser, and takes what the player loaded there.
+
+**Adding a source** needs no code: one entry in
+`crates/wusel-library/library/known-sources.toml`, whose first lines explain every
+field, then `cargo test -p wusel-library`. The rules, which that test checks as far
+as it can:
+
+- Name whose it is, or say that nobody knows. What the page says about a licence goes
+  into `licence`, else `not-stated`; "found on a site with the words public domain" is no
+  licence of the author.
+- Without a free licence or a yes of its author there is only the address of the
+  page, never of a file. `one_press` is for free licences alone.
+- No pages with the original games, their maps or cracks; no pages behind a login;
+  nobody who does not want it. Whoever asks to be removed is removed, without a reason.
+- `names`, `holds`, `parts` help to recognise the archive. They are a hint which source it is;
+  what is in it our readers find out, never the name of a file.
+- All six languages, in plain words, and only what we have seen ourselves.
+
+Everything handed over is a stranger's data: `unpack.rs` checks names, sizes, numbers
+and links before a byte is written, and nothing is ever started. The folders of the
+player and of the games are only read. A new kind of things (say, computer
+players) is a new `Sort` in `known.rs`, a new `What` in `recognise.rs` and a group on the page.
+
 ## Clean room
 
 The engine is written from the games' own data files, from observed behaviour and from
@@ -452,10 +496,28 @@ distribution:
   through the `Platform` trait (`crates/wusel-engine/src/platform.rs`);
   multiplayer services implement `online::Online` and
   `wusel_net::transport::Link`;
-- there are two menus, the pages for all games and the original one of
-  Settlers IV. A platform talks to whichever is open through
-  `Running::front()` (`front.rs`): rooms, questions, savegames that are
-  elsewhere. Accounts are `Platform::accounts` and `use_account`;
+- a platform talks to the menu through `Running::front()` (`front.rs`):
+  rooms, questions, savegames that are elsewhere. Accounts are
+  `Platform::accounts` and `use_account`;
+- where the player's things are kept is decided in one place,
+  `wusel_formats::home`: `WUSEL_HOME` (or `--home <folder>`), else a folder
+  `portable` beside the program, else the system's usual place. A platform that
+  has its own rule calls `home::set_rule` in `Platform::init`. Folders in the
+  settings go through `home::written` and `home::read`, so that they move with a
+  portable program. Two running programs may share the folder: write files with
+  `wusel_files::replace`, and what has a fixed name with a name of
+  `home::instance`. Nothing is ever written into the folder of a game;
+- copies of the games that somebody has asked for (the page `own-copies`) lie in
+  `home::copies`, each with a note that says where it is from
+  (`wusel_files::carry`). Only what we read of a game is copied: whoever makes the
+  engine read another file or folder of a game adds it to `read_of` in
+  `wusel_match::copies`, or players with a copy do not have it;
+- the program is its own setup (`setup.rs`, crate `wusel-setup`, the page
+  `setup` of the menu): the same file with `-setup` in its name. With `--silent`
+  it installs without a window, see the top of `setup.rs`. A new file in the
+  packages of a release goes into the list in `wusel_setup`, or it stays behind
+  when somebody removes the program. `.github/scripts/test-setup.ps1` tries all
+  of it on Windows before each release;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a match or a replay may need another release (above, "Who can play with
@@ -472,6 +534,11 @@ distribution:
   version can join. `Online::join_lobby` may return a `release::Other` as its
   error: the menu then shows the way. `Rules::word` is one word for the rules of a
   match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
+- a service with accounts can say how old they are: `Transport::since` for the
+  people of a room, `RoomEntry::people` and `friends::Friend::since` for its lists. The
+  menus write "since December 2026" beside the names; 0 is "not known" and writes
+  nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
+  number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
@@ -514,9 +581,9 @@ new paragraph there.
 
 **Nothing waits for macOS.** A release goes out without it if it is late or does not build;
 the job `macos-later` adds the package and its line in `SHA256SUMS`, and the updater takes the
-newest release that has one until then. On warpzone.gg it is added in the same way as soon as
-`warpzone/Cargo.toml` pins Warpzone 0.3.89 or newer. `macos-check.yml` starts the newest release
-on a Mac if GitHub has one after all.
+newest release that has one until then. The version on warpzone.gg gets it in the same way
+(`add-to-warpzone.sh`). `macos-check.yml` starts the newest release on a Mac if GitHub has one
+after all.
 
 ## Tests
 

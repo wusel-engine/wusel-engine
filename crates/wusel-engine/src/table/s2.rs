@@ -9,6 +9,7 @@ use crate::among;
 use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
@@ -76,6 +77,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<play::Table> {
+    crate::home::sources::use_packs();
     let state = m.s2().context("no match of Settlers II")?;
     // (Settlers I needs nothing of the second game)
     let own = match (files::folder(GameId::S2), game(m)) {
@@ -472,7 +474,16 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
+    }
+
+    fn pulse(&mut self, pulse: Pulse) {
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
+    }
+
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }

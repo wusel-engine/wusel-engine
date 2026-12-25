@@ -24,8 +24,8 @@ fn hd() -> Screen {
 /// Those of the toolkit, and two sharper ones.
 fn screens() -> Vec<(&'static str, Screen)> {
     let mut all = desk::screens();
-    all.push(("wqhd", Screen::new(2560.0, 1440.0)));
-    all.push(("uhd", Screen::new(3840.0, 2160.0)));
+    all.push(("wqhd", Screen::new(2560.0, 1440.0).at_desk(1.0)));
+    all.push(("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)));
     all
 }
 
@@ -64,7 +64,7 @@ fn whole(d: &mut Desk, _: &str) -> Vec<String> {
     d.wait(0.5);
     out.extend(d.ui.problems());
     let s = d.ui.screen();
-    let least = 18.0 * (s.h / 720.0).min(s.w / 1280.0).max(1.0);
+    let least = s.least();
     // (a person's number stands on a disc or a banner and is a sign rather than a text)
     let least = |t: &str| if t.len() < 3 && t.parse::<u8>().is_ok() { least * 0.8 } else { least };
     out.extend(d.ui.texts().iter().filter(|t| t.size + 0.5 < least(&t.text)).map(|t| format!("small text: {:?} {}", t.text, t.size)));

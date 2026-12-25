@@ -98,7 +98,7 @@ pub(super) fn add(dat: &mut GuiDat) {
 
 impl Ui {
     /// Moves a control of a page.
-    fn place(&mut self, c: usize, id: u16, [x, y, width, height]: [u16; 4]) -> Option<&mut Control> {
+    pub(super) fn place(&mut self, c: usize, id: u16, [x, y, width, height]: [u16; 4]) -> Option<&mut Control> {
         let page = self.dat.containers.get_mut(c)?.as_mut()?;
         let k = page.controls.iter_mut().find(|k| k.id == id)?;
         (k.x, k.y, k.width, k.height) = (x, y, width, height);

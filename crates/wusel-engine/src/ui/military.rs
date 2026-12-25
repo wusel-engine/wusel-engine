@@ -46,23 +46,12 @@ impl Ui {
         }
         self.context = Context::Units;
         self.leave_modes();
-        self.veh_view = 0;
+        self.general_page = false;
         self.close_slot(3);
         self.close_slot(6);
         self.bars.forget(45);
         self.open_container(45);
         self.units_opened = true;
-    }
-
-    /// Soldier picture (30×47) for a settler type, from the unit panel.
-    #[allow(dead_code)]
-    fn soldier_icon(&self, stype: u16) -> Option<u16> {
-        let c = self.container(45)?;
-        c.controls
-            .iter()
-            .filter(|k| k.kind == 6)
-            .find(|k| soldier_of(self.tribe, self.tname(k.tooltip)).is_some_and(|s| s.0 == stype))
-            .map(|k| k.image)
     }
 
     pub(super) fn update_units(&mut self, g: &Game) {
@@ -343,11 +332,16 @@ impl Ui {
             self.press_radio(48, k.id);
             return Some(UiEvent::Clicked);
         }
+        let (delta, abs) = Self::step_of(&n)?;
+        self.recruit_step(delta, abs)
+    }
+
+    /// More or fewer of the soldiers chosen in the bar.
+    pub(super) fn recruit_step(&mut self, delta: i32, abs: Option<i32>) -> Option<UiEvent> {
         let id = self.snap.ctx.id;
         if self.snap.ctx.container != 22 || id == 0 {
             return None;
         }
-        let (delta, abs) = Self::step_of(&n)?;
         let slot = self.sel.recruit;
         let cur = self.snap.recruit[slot as usize] as i32;
         let target = match abs {
@@ -385,7 +379,7 @@ mod tests {
 
 /// Occupant image of a soldier type on the military building page, by the
 /// local player's tribe.
-fn soldier_image(tribe: u8, stype: u16) -> Option<u16> {
+pub(super) fn soldier_image(tribe: u8, stype: u16) -> Option<u16> {
     let stype = wusel_game::folk::moves_like(stype);
     let col = match wusel_game::folk::kin(tribe) {
         0 => 0,

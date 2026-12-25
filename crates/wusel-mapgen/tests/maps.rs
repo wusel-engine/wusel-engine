@@ -304,8 +304,8 @@ fn smallest_and_largest() {
     for game in GAMES {
         for s in about(game).into_iter().filter(|s| s.id == "size") {
             for (high, players) in [(false, 1), (false, 8), (true, if game == Game::S2 { 8 } else { 20 })] {
-                // one of the largest is enough: Settlers III and IV are alike
-                if !(high && game == Game::S3) {
+                // one of the largest is enough: Settlers III and IV are alike, and it takes long
+                if !high || game == Game::S4 || deep() {
                     let mut r = Recipe::new(game, "size");
                     r.set("size", if high { usual(game).into() } else { end(&s.kind, false) }).unwrap();
                     r.set("players", players).unwrap();

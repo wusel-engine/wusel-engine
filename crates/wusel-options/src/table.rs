@@ -54,6 +54,14 @@ const MINES: Kind = Kind::Choice(&[
 /// What captured military buildings do with coins or armour.
 const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
 
+/// When the panel asks before it pulls a building down. The first: as the original does.
+const ASK_CRUSH: Kind = Kind::Choice(&[
+    ("always", "opt-ask-always"),
+    ("twice", "opt-ask-twice"),
+    ("last", "opt-ask-last"),
+    ("never", "opt-ask-never"),
+]);
+
 /// Whose pictures are drawn. A game that has none of these shows its own.
 const LOOK: Kind =
     Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
@@ -106,6 +114,8 @@ impl Opt {
 pub const OPTIONS: &[Opt] = &[
     global("language", Kind::Language),
     global("fullscreen", Kind::Switch),
+    // how large everything on the pages is: a matter of this screen and of somebody's eyes
+    global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
     Opt { games: &[S4], ..global("own_music", Kind::Switch) },
@@ -129,6 +139,12 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 4, 4],
     ),
+    // the menu of one original game also has what the others have (of this machine, so that nobody
+    // needs a preset of their own to have friends over)
+    global("guests", Kind::Switch),
+    // … and has few entries, all campaigns behind one button and all maps in one list, not everything
+    // where that game had it
+    local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
     local(
@@ -159,6 +175,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    // what the player has handed over: other ground for II, winter for III
+    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 0, 1]),
     // only seen, of the installation's own two sets
     local(
         "ground_set",
@@ -200,7 +218,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 3, 3],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
+    local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
@@ -215,6 +233,7 @@ pub const OPTIONS: &[Opt] = &[
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("vehicle_details", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
     local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
@@ -250,7 +269,14 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
-    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    // (a switch in older files: on is the time)
+    local(
+        "clock",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("off", "sp-off"), ("time", "opt-clock-time"), ("all", "opt-clock-all")]),
+        [0, 1, 2],
+    ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
@@ -282,12 +308,25 @@ pub const OPTIONS: &[Opt] = &[
             ("towers", "opt-ranges-towers"),
             ("soldiers", "opt-ranges-soldiers"),
         ]),
-        [0, 0, 1],
+        [0, 0, 0],
+    ),
+    local(
+        "work_area",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[("choosing", "opt-work-area-choosing"), ("off", "sp-off"), ("chosen", "opt-work-area-chosen")]),
+        [0, 0, 0],
     ),
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)
-    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local(
+        "own_pointer",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("remote", "opt-own-pointer-remote"), ("on", "opt-ask-always"), ("off", "opt-ask-never")]),
+        [0, 0, 0],
+    ),
     local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
@@ -305,10 +344,17 @@ pub const OPTIONS: &[Opt] = &[
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
-    local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
+    local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     local("drag_hides_pointer", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -357,6 +403,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("sites_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
+    local("cheats_ask", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
@@ -384,6 +431,8 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    // (only what a new match proposes: the match has it in `peace_time`)
+    local("random_peace", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
@@ -696,6 +745,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
+    rule("match_speed", C::Multiplayer, ALL, amount(Unit::Percent, 100, (50, 400), 50), [0, 0, 0]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule(
         "same_tribes",
@@ -769,7 +819,7 @@ pub const OPTIONS: &[Opt] = &[
 /// is a line that opens those of [`TOPICS`].
 pub const SHORT: &[(&str, &[&str])] = &[
     ("", &["language"]),
-    ("picture", &["fullscreen", "menu", "hd_graphics", "topic:places"]),
+    ("picture", &["fullscreen", "menu_size", "menu", "hd_graphics", "topic:places"]),
     ("sound", &["music_volume", "fx_volume"]),
     ("controls", &["wasd_scroll"]),
 ];
@@ -777,7 +827,7 @@ pub const SHORT: &[(&str, &[&str])] = &[
 /// Options that belong together and have a page of their own behind one line, called
 /// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
 pub const TOPICS: &[(&str, &[&str])] = &[
-    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "building_ranges", "repeat_build"]),
+    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "work_area", "building_ranges", "ranges", "repeat_build"]),
     (
         "steering",
         &[

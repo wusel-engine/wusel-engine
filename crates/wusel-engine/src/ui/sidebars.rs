@@ -3,15 +3,19 @@
 //! them, or they come by themselves with the page they belong to (option `side_columns`); then
 //! only the groups that exist are listed, and the spells can be read without a priest.
 
+use super::guise::Shown;
+use super::military::soldier_image;
 use super::{Extra, Ui, UiEvent};
 use crate::mil_view::{SelKind, sel_kind};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use wusel_drawings::small::Spell as Drawn;
 use wusel_formats::guidat::{Control, GuiDat};
+use wusel_game::entity::Kind;
 use wusel_game::folk::{self, Effect, Folk};
 use wusel_game::game::Game;
 use wusel_game::ids::good;
 use wusel_game::magic::spell;
+use wusel_game::military::warrior_type;
 
 /// The container with the spells.
 pub(super) const SPELLS: usize = 56;
@@ -26,6 +30,37 @@ const NUMBERS: std::ops::RangeInclusive<u8> = 1..=9;
 const SWORDS: u16 = 355;
 const TOOLS: u16 = 354;
 const MACHINES: u16 = 356;
+
+/// In each row, as we lay it: who is in the group, its number, how many they are (from the left,
+/// and how wide).
+const WHO: (u16, u16) = (3, 30);
+const NUMBER: (u16, u16) = (27, 30);
+const COUNT: (f32, f32) = (54.0, 30.0);
+/// From one row to the next.
+const ROW: u16 = 37;
+
+/// Somebody in a group.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Member {
+    Settler(u16),
+    Vehicle(u8),
+}
+
+/// What most of them are: of the arm most of them belong to the most frequent rank, of two the
+/// higher one.
+fn most(all: &[Member]) -> Option<Member> {
+    let arm = |m: Member| match m {
+        Member::Settler(t) => (0, warrior_type(t)),
+        Member::Vehicle(v) => (1, v),
+    };
+    let mut arms = BTreeMap::new();
+    let mut kinds = BTreeMap::new();
+    for &m in all {
+        *arms.entry(arm(m)).or_insert(0) += 1;
+        *kinds.entry(m).or_insert(0) += 1;
+    }
+    kinds.into_iter().max_by_key(|&(m, n)| (arms[&arm(m)], arm(m), n, m)).map(|(m, _)| m)
+}
 
 /// The columns beside the panel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -201,6 +236,32 @@ impl Ui {
         NUMBERS.map(kinds).map(|k| (k.len(), k.first().copied())).collect()
     }
 
+    /// Who most of the members of a group are.
+    fn most_of(&self, g: &Game, group: usize) -> Option<Member> {
+        let mine = g.mil.players.get(usize::from(self.player.checked_sub(1)?))?;
+        let all: Vec<Member> = mine
+            .groups
+            .get(group)?
+            .iter()
+            .filter(|&&id| sel_kind(g, self.player, id).is_some())
+            .filter_map(|&id| match &g.entities.get(id)?.kind {
+                Kind::Settler(s) => Some(Member::Settler(s.stype)),
+                Kind::Vehicle(v) => Some(Member::Vehicle(v.vtype)),
+                _ => None,
+            })
+            .collect();
+        most(&all)
+    }
+
+    /// The game's picture of a settler one can give orders to.
+    fn member_image(&self, stype: u16) -> Option<u16> {
+        let seeks = || {
+            let all = self.container(29)?;
+            all.controls.iter().find(|k| self.sought(k.id) == Some(stype)).map(|k| k.image)
+        };
+        soldier_image(self.tribe, stype).or_else(seeks)
+    }
+
     pub(super) fn fill_magic(&mut self, g: &Game) {
         let Some(cont) = self.container(SPELLS).cloned() else {
             return;
@@ -267,12 +328,16 @@ impl Ui {
         let Some(cont) = self.container(GROUPS).cloned() else {
             return;
         };
+        if self.group_places.is_empty() {
+            self.group_places = cont.controls.iter().map(|k| (k.id, [k.x, k.y, k.width, k.height])).collect();
+        }
         let original = columns() == Columns::Original;
         let groups = self.groups(g);
         let shown = listed(&groups.iter().map(|g| g.0).collect::<Vec<_>>(), original);
         for k in &cont.controls {
             let Some(n) = group_of(self.tname(k.tooltip)).filter(|n| NUMBERS.contains(n)) else { continue };
             let (count, first) = groups[usize::from(n) - 1];
+            let row = usize::from(n);
             self.set_hidden(GROUPS, k.id, !shown[usize::from(n) - 1]);
             let tip = match count {
                 _ if original => None,
@@ -289,19 +354,38 @@ impl Ui {
                 .iter()
                 .find(|l| l.kind == 6 && l.x < k.x && (l.y as i32 - k.y as i32).abs() <= 8)
                 .map(|l| l.id);
-            let Some(s) = picture.and_then(|id| self.ctl(GROUPS, id)) else { continue };
-            s.hidden = first.is_none();
-            s.image = first.map(|kind| (portrait(kind), 0));
-        }
-        if original {
-            return;
-        }
-        // the number of its members, at the lower right of the picture
-        let (x, y) = (f32::from(cont.x), f32::from(cont.y));
-        for (i, &(count, _)) in groups.iter().enumerate().filter(|(_, g)| g.0 > 0) {
-            let Some(k) = cont.controls.iter().filter(|k| k.kind == 6).nth(i) else { continue };
-            let at = [x + f32::from(k.x) - 4.0, y + f32::from(k.y) + 10.0, f32::from(k.width) + 8.0, 16.0];
-            self.extras.push(Extra { font: 3, right: true, ..Extra::label(at, count.to_string()) });
+            let Some(picture) = picture else { continue };
+            let who = self.most_of(g, row).filter(|_| !original);
+            let image = match who {
+                Some(Member::Settler(t)) => self.member_image(t),
+                _ => None,
+            };
+            let (tribe, player) = (self.tribe, self.player.saturating_sub(1));
+            if let Some(s) = self.ctl(GROUPS, picture) {
+                s.hidden = first.is_none();
+                s.cut = image.is_some();
+                s.image = image.or(first.map(portrait)).map(|i| (i, 0));
+                (s.shown, s.vehicle) = match who {
+                    Some(Member::Settler(t)) => (Some(Shown::Settler(t)), None),
+                    Some(Member::Vehicle(v)) => (None, Some((tribe, v, player))),
+                    None => (None, None),
+                };
+            }
+            // who, the group's number, how many: each has a column of its own
+            let file = |id: u16| self.group_places.iter().find(|p| p.0 == id).map(|p| p.1);
+            let (Some(button), Some(sign)) = (file(k.id), file(picture)) else { continue };
+            let [_, y, _, high] = button;
+            if original {
+                self.place(GROUPS, k.id, button);
+                self.place(GROUPS, picture, sign);
+                continue;
+            }
+            self.place(GROUPS, k.id, [NUMBER.0, y, NUMBER.1, high]);
+            self.place(GROUPS, picture, [WHO.0, (y + high / 2).saturating_sub(ROW / 2), WHO.1, ROW - 1]);
+            if count > 0 {
+                let at = [f32::from(cont.x) + COUNT.0, f32::from(cont.y + y), COUNT.1, f32::from(high)];
+                self.extras.push(Extra { font: 3, right: true, ..Extra::label(at, count.to_string()) });
+            }
         }
     }
 
@@ -332,6 +416,16 @@ mod tests {
         assert_eq!(spell_of("GUI_CT_SPELLS_VIK08_TT"), Some(7));
         assert_eq!(spell_of("GUI_CT_SPELLS_ROM09_TT"), None);
         assert_eq!(group_of("GUI_GROUP_7_TT"), Some(7));
+    }
+
+    #[test]
+    fn what_most_of_a_group_are() {
+        use Member::{Settler, Vehicle};
+        assert_eq!(most(&[]), None);
+        // three swordsmen of different ranks are more than two bowmen
+        assert_eq!(most(&[Settler(32), Settler(32), Settler(29), Settler(30), Settler(31)]), Some(Settler(31)));
+        assert_eq!(most(&[Settler(29), Settler(29), Settler(31), Settler(44)]), Some(Settler(29)));
+        assert_eq!(most(&[Vehicle(1), Vehicle(1), Vehicle(2)]), Some(Vehicle(1)));
     }
 
     #[test]

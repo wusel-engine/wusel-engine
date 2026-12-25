@@ -194,6 +194,11 @@ impl<'a> Sheet<'a> {
     }
 }
 
+/// What windows are filled with, brown.
+pub fn filling() -> Pic {
+    entry(icon(pattern::BROWN))
+}
+
 pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
     let mut s = Sheet::new(cx);
     let own = || cx.game.first().unwrap_or_default();

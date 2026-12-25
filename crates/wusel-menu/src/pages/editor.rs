@@ -62,7 +62,7 @@ fn grounds(g: GameId) -> Vec<usize> {
 impl Menu {
     /// Games the editor can make maps for here.
     fn editor_games(&self) -> Vec<GameId> {
-        self.world.have().into_iter().filter(|g| *g != GameId::S1).collect()
+        self.own_first(self.world.have().into_iter().filter(|g| *g != GameId::S1))
     }
 
     /// What was chosen for a new map, to keep it.
@@ -88,7 +88,7 @@ impl Menu {
                 pic: self.pic(Picture::Map(r.path.clone())),
                 ..Item::new(self.id(&format!("recent:{}", r.path.display())), &self.recent_name(r))
             };
-            self.world.recent.iter().map(make).collect()
+            self.world.recent.iter().filter(|r| self.shows(r.game)).map(make).collect()
         })
     }
 

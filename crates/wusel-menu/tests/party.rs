@@ -35,8 +35,8 @@ fn worlds() -> Vec<(String, World)> {
 fn all_screens() -> Vec<(&'static str, Screen)> {
     let mut all = screens();
     all.push(("wide", Screen::new(2560.0, 1080.0)));
-    all.push(("wqhd", Screen::new(2560.0, 1440.0)));
-    all.push(("uhd", Screen::new(3840.0, 2160.0)));
+    all.push(("wqhd", Screen::new(2560.0, 1440.0).at_desk(1.0)));
+    all.push(("uhd", Screen::new(3840.0, 2160.0).at_desk(1.0)));
     all.push(("tablet", Screen::new(2560.0, 1600.0).touched(10.4)));
     all
 }

@@ -622,6 +622,11 @@ impl Table {
         self.sign = text;
     }
 
+    /// The speed stands beside the clock or at the small map, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        crate::overlay::has_clock(&self.shared) || !self.shared.client.numbers.is_empty()
+    }
+
     /// Without the world: the match goes on, and only the interface is drawn.
     pub fn blind(&mut self, on: bool) {
         self.shared.blind = on;
@@ -1439,6 +1444,12 @@ impl Table {
     pub fn ask(&mut self, state: &State, seat: usize, action: Action) {
         self.places[seat].todo.push(action);
         self.settle(state, seat);
+    }
+
+    /// The small map of a seat over the land, or its next size.
+    pub fn enlarge_map(&mut self, state: &State, seat: usize) {
+        let place = &mut self.places[seat];
+        place.ui.enlarge_map(&place.me.answers(&self.shared, state));
     }
 
     /// Begins to place a building. `false`: the seat's player cannot.

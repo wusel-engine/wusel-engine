@@ -40,6 +40,7 @@ pub struct Free {
     pub wl: Option<WlGame>,
     /// The computer player that somebody chose for all places.
     pub all: Option<Computer>,
+    pub peace: Peace,
     /// What the match is on, and what the map that is being read is.
     pub on: Ground,
     pub coming: Ground,
@@ -76,6 +77,22 @@ pub struct Recall {
     /// Its own map is not here: this is another one.
     other: bool,
 }
+
+/// Where the peace time of the match comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Peace {
+    /// From the preset.
+    #[default]
+    Usual,
+    /// Proposed for a random map: this value of the option.
+    Proposed(i32),
+    /// Somebody chose it, and it stays.
+    Chosen,
+}
+
+/// Minutes of peace that a match on a random map proposes, by the strongest computer player: easy,
+/// normal, hard.
+const PEACE: [u16; 3] = [90, 60, 45];
 
 /// Somebody took a seat at this screen or left it.
 pub enum Seated {
@@ -196,6 +213,7 @@ impl Menu {
         s.share_tribes(None);
         self.mend_repeat(&before);
         self.mend_starts(&before);
+        self.mend_peace();
         self.name_rules();
         if let Some(s) = self.world.setup.as_ref().filter(|s| **s != before) {
             let s = Box::new(s.clone());
@@ -212,6 +230,44 @@ impl Menu {
         if let Some(s) = &mut self.world.setup {
             s.called = called;
         }
+    }
+
+    /// Peace at the beginning on a random map. It follows the computer players until somebody
+    /// chooses another one.
+    fn mend_peace(&mut self) {
+        let key = "peace_time";
+        let is = |s: &Setup| s.options.iter().find(|o| o.0 == key).map(|o| o.1);
+        let Some((s, now)) = self.world.setup.as_ref().and_then(|s| Some((s, is(s)?))) else { return };
+        match self.at.free.peace {
+            Peace::Chosen => return,
+            // (who has one in the preset keeps it)
+            Peace::Usual if now != 0 => return,
+            Peace::Proposed(p) if p != now => return self.at.free.peace = Peace::Chosen,
+            _ => {}
+        }
+        let new = self.proposed_peace(s);
+        self.at.free.peace = new.map_or(Peace::Usual, Peace::Proposed);
+        let new = new.unwrap_or(0);
+        self.world.setup.iter_mut().flat_map(|s| &mut s.options).filter(|o| o.0 == key).for_each(|o| o.1 = new);
+    }
+
+    /// The peace time belongs to the match and not to its preset (for whoever arranges it again).
+    pub(crate) fn chosen_peace(&self, s: &Setup) -> Option<(String, i32)> {
+        s.options.iter().find(|o| o.0 == "peace_time" && self.at.free.peace == Peace::Chosen).cloned()
+    }
+
+    pub(crate) fn proposes_peace(&self) -> bool {
+        matches!(self.at.free.peace, Peace::Proposed(_))
+    }
+
+    fn proposed_peace(&self, s: &Setup) -> Option<i32> {
+        let on = &self.at.free.on;
+        let random = on.recipe.is_some() || on.path.as_deref().is_some_and(wusel_match::setup::random::is_name);
+        let known = |key: &str| self.world.options.iter().find(|o| o.key == key);
+        let wanted = known("random_peace").zip(self.world.presets.get(self.world.preset)).is_some_and(|(o, p)| p.value(o) != 0);
+        let counts = known("peace_time").is_some_and(|o| self.fits_game(o, tag(s.rules())));
+        let level = s.strongest().filter(|_| random && wanted && counts && !s.campaign)?;
+        Some(wusel_match::options::peace_time(PEACE[usize::from(level.min(2))]))
     }
 
     pub(crate) fn others(&self) -> bool {
@@ -368,12 +424,12 @@ impl Menu {
         let of = |o: &Opt| {
             let own = p.own.get(&o.key).copied();
             let v = match () {
-                _ if same => own.unwrap_or_else(|| now.value(o)),
+                _ if same => own.unwrap_or_else(|| self.usual_rule(now, o)),
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
                 // another preset counts now, but this belongs to the match
-                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| now.value(o)),
-                _ => now.value(o),
+                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| self.usual_rule(now, o)),
+                _ => self.usual_rule(now, o),
             };
             (o.key.clone(), o.kind.limit(v))
         };
@@ -421,6 +477,9 @@ impl Menu {
                 self.at.free.wl = s.wl.or(self.at.free.wl);
                 // (the numbers belong to the preset, too)
                 let here = self.world.presets.get(self.world.preset).is_some_and(|n| n.id == p.preset);
+                // (with another preset the rules are what they were, or all are new)
+                let chosen = if here { p.own.contains_key("peace_time") } else { r.asked };
+                self.at.free.peace = if chosen { Peace::Chosen } else { Peace::Usual };
                 changes = (r.asked && !here).then(|| old.changes.clone());
             }
             _ if r.plan.is_none() => {
@@ -490,11 +549,11 @@ impl Menu {
         if !["free", "people", "starts", "repeat"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
             return;
         }
-        if let Some(plan) = self.world.memory.now.clone().filter(|p| p.setup.is_some()) {
+        if let Some(plan) = self.world.memory.now.clone().filter(|p| p.setup.is_some() && self.shows(p.game())) {
             return self.recall(Some(plan), false);
         }
         let people = self.world.people.len() as u8;
-        let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people);
+        let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people && self.shows(m.game));
         let last = self.world.last_map.as_ref().filter(last).cloned();
         let known = last.is_some() || self.world.maps_done;
         match last.or_else(|| self.map_for_all()) {
@@ -517,7 +576,7 @@ impl Menu {
         };
         let maps = &self.world.maps;
         let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
-        [GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1].iter().find_map(of)?.path().map(PathBuf::from)
+        self.own_first([GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1]).iter().find_map(of)?.path().map(PathBuf::from)
     }
 
     /// The map that was asked for is there: a setup made with
@@ -608,7 +667,8 @@ impl Menu {
     pub(crate) fn set_rules(&mut self) {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
-        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
+        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), self.usual_rule(p, o))).collect();
+        self.at.free.peace = Peace::Usual;
         self.change(|s| {
             s.set_options(rules);
             s.starts_as_optioned();
@@ -620,6 +680,9 @@ impl Menu {
     pub(crate) fn option_of_match(&mut self, key: &str, what: &What) {
         let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
         let Some(v) = self.new_value(o, what) else { return };
+        if key == "peace_time" {
+            self.at.free.peace = Peace::Chosen;
+        }
         self.change(|s| {
             let mut all = std::mem::take(&mut s.options);
             match all.iter_mut().find(|x| x.0 == key) {
@@ -941,6 +1004,14 @@ impl Menu {
         out
     }
 
+    /// Peace at the beginning: nobody should have to open the rules to know.
+    fn peace_at_first(&self, s: &Setup) -> Option<String> {
+        let o = self.world.options.iter().find(|o| o.key == "peace_time" && !s.campaign && self.fits_game(o, tag(s.rules())))?;
+        let value = |key: &str| s.options.iter().find(|v| v.0 == key).map_or(0, |v| v.1);
+        let counts = value("peace_time") != 0 && value("peaceful") == 0;
+        counts.then(|| format!("{}: {}", self.option_name(o), self.value_name(o, value("peace_time"))))
+    }
+
     /// How this match is won if that is not the usual way: nobody should have to open the rules to know.
     pub(crate) fn other_goal(&self, s: &Setup) -> Option<String> {
         if s.campaign {
@@ -953,6 +1024,12 @@ impl Menu {
         let o = self.world.options.iter().find(|o| o.key == "goal" && self.fits_game(o, tag(s.map.game)))?;
         let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
         (value != 0).then(|| format!("{}: {}", self.option_name(o), self.value_name(o, value)))
+    }
+
+    /// Whoever comes to a match with others should know before it begins that its rules allow cheats.
+    fn with_cheats(&self) -> bool {
+        let agreed = |s: &Setup| s.options.iter().any(|v| v.0 == "cheats" && v.1 != 0);
+        self.world.setup.as_ref().is_some_and(agreed)
     }
 
     pub(crate) fn free(&self) -> Page {
@@ -1011,9 +1088,12 @@ impl Menu {
         let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
         let again = if self.at.free.recalled { self.t("plan-last") } else { String::new() };
         let goal = w.setup.as_ref().and_then(|s| self.other_goal(s)).unwrap_or_default();
-        let usual = Some(Menu::line(&[&again, &goal])).filter(|l| !l.is_empty());
-        if let Some(s) = state.or_else(|| self.host_chooses()).or(usual) {
-            p = p.note(&s);
+        let peace = w.setup.as_ref().and_then(|s| self.peace_at_first(s)).unwrap_or_default();
+        let rules = self.host_chooses().unwrap_or_else(|| Menu::line(&[&again, &goal, &peace]));
+        let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
+        let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats]));
+        if !note.is_empty() {
+            p = p.note(&note);
         }
         let mut more = Vec::new();
         if self.all_open() {
@@ -1116,7 +1196,7 @@ impl Menu {
         if !self.world.installed(tag(game)) {
             let name = self.t(&format!("game-{}", tag(game)));
             let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &name)]), self.t("files-how"));
-            return self.no_files(ui, &name, text);
+            return self.no_files(ui, &name, text, tag(game));
         }
         let wishes = self.at.free.wl;
         self.change(|s| {

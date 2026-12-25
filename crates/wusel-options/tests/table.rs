@@ -110,6 +110,8 @@ fn shared_or_personal() {
         "quick_steps",
         "fire_duration",
         "shared_tribes",
+        // time passes as fast for everybody
+        "match_speed",
         "coop_campaign",
         "debug_build_key",
         "treaties",
@@ -131,6 +133,9 @@ fn shared_or_personal() {
     // orders the original allows as well; game speed: single player only
     let local = [
         "menu",
+        "menus_tidy",
+        // only what is proposed to the host: the match has "peace_time"
+        "random_peace",
         "menu_match",
         "menu_hour",
         "resizable_window",
@@ -139,6 +144,7 @@ fn shared_or_personal() {
         "hd_ground",
         "ground_set",
         "hd_memory",
+        "graphics_packs",
         "soft_fog",
         "match_settings",
         "chains_button",
@@ -148,10 +154,12 @@ fn shared_or_personal() {
         "map_search",
         "destination_list",
         "save_name",
+        "vehicle_details",
         "keys",
         "wasd_scroll",
         "game_speed",
         "after_match",
+        "cheats_ask",
         "split_screen",
         "frame_log",
         // how a machine computes the match, never what comes out
@@ -197,6 +205,8 @@ fn shared_or_personal() {
         "house_signs",
         // the circles are in the lists of numbers
         "ranges",
+        // the original shows it to anybody who sets it
+        "work_area",
         // the message about it leads there
         "attack_marks",
         // allies could tell each other in the chat
@@ -211,6 +221,14 @@ fn shared_or_personal() {
         "computer_thoughts",
         "site_houses",
         "placement_preview",
+        "near_work",
+        "map_marks",
+        "large_map",
+        // (who is in the fog stays there)
+        "live_map",
+        "menu_names",
+        "fifty_at_once",
+        "ask_crush",
         "more_keys",
         "workshop_reasons",
         // everybody could count and multiply
@@ -341,6 +359,13 @@ fn search_and_filter() {
     assert!(search("zzzz-nothing", &[], |k| text(&en, k)).is_empty());
     let word = de["opt-split-screen"].split_whitespace().next().unwrap().to_uppercase();
     assert!(keys(search(&word, &[], |k| text(&de, k))).contains(&"split_screen"));
+    // also by a word that stands in no name: what people call it, in every language
+    for lang in LANGUAGES {
+        let texts = catalog(lang);
+        assert!(keys(search("debug", &[], |k| text(&texts, k))).contains(&"debug_view"), "{lang}");
+    }
+    assert!(keys(search("diagnose", &[], |k| text(&de, k))).contains(&"debug_view"));
+    assert!(keys(search("mogeln", &[], |k| text(&de, k))).contains(&"cheats"));
     // by game
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));

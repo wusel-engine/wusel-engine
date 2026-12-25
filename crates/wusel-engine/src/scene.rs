@@ -18,6 +18,7 @@ use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
+use wusel_input::speed::{self, Pace, RANGE};
 use wusel_match::{GameId, Match};
 use wusel_players::sites::{self, Palette};
 
@@ -26,7 +27,9 @@ mod area;
 mod extra;
 pub mod hand;
 mod house_signs;
+mod large_map;
 mod marks;
+mod near_work;
 mod preview;
 mod signals;
 pub(crate) mod stuck;
@@ -778,9 +781,6 @@ fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, lo
     })
 }
 
-/// Fastest single-player game speed (`Scene::speed`).
-pub const MAX_SPEED: u16 = 4;
-
 pub struct Scene {
     pub land: LandscapeMesh,
     pub land_pipe: LandscapePipeline,
@@ -819,6 +819,7 @@ pub struct Scene {
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
     minimap_sprite: Option<SpriteRef>,
+    large: large_map::LargeMap,
     /// Sound effects and music (silent until `audio.start()`).
     pub audio: crate::audio::Audio,
     /// Fog of war, missiles, angels, unit selection.
@@ -854,8 +855,9 @@ pub struct Scene {
     pub hold: bool,
     /// Left for another game: nothing runs any more.
     pub frozen: bool,
-    /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option), or more ([`crate::pace`]).
-    pub speed: u16,
+    /// Single player: times the normal speed (the `game_speed` option).
+    pub speed: f32,
+    pub pace: Pace,
     /// When the match was last saved or loaded, in its own seconds.
     pub saved_at: u64,
     /// The moment the match runs to as fast as it can.
@@ -1086,7 +1088,7 @@ impl Scene {
         let cp = Pos::new(c[0] as i32, c[1] as i32);
         let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
         let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
-        let minimap = crate::minimap::Minimap::new();
+        let minimap = crate::minimap::Minimap::default();
         let audio = crate::audio::Audio::new(&data, wusel_game::folk::kin(game.tribe_of(player)));
         let mut s = Self {
             land,
@@ -1117,6 +1119,7 @@ impl Scene {
             audio,
             minimap,
             minimap_sprite: None,
+            large: Default::default(),
             mil,
             hand: Default::default(),
             signs: Default::default(),
@@ -1136,7 +1139,8 @@ impl Scene {
             status_line: String::new(),
             hold: false,
             frozen: false,
-            speed: 1,
+            speed: 1.0,
+            pace: Pace::default(),
             saved_at,
             ahead: None,
             hints: crate::input::Hints::None,
@@ -1197,8 +1201,10 @@ impl Scene {
         }
         let g = self.session.game();
         let mut names = self.session.player_names();
-        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::get().player_name()));
+        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::own_name()));
         names.extend(self.company.iter().cloned());
+        let m = self.session.running();
+        names.iter_mut().for_each(|(p, n)| *n = m.known_as(*p, n));
         let seats: Vec<crate::replay::SeatInfo> = (1..=g.players.len() as u8)
             .map(|p| {
                 let n = names.get(&p).cloned();
@@ -1250,9 +1256,14 @@ impl Scene {
         best.map(|b| b.1)
     }
 
-    /// Open the context panel for building `id`.
+    /// Whether it is a building of the player's own.
+    pub(super) fn is_own_building(&self, id: Id) -> bool {
+        self.session.game().entities.get(id).is_some_and(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)))
+    }
+
+    /// Open the context panel for building `id`. Those of others have none.
     pub fn select(&mut self, id: Id) {
-        if self.session.game().entities.building(id).is_some() {
+        if self.is_own_building(id) {
             self.clear_selection();
             self.ui.show_building(id);
         }
@@ -1267,10 +1278,19 @@ impl Scene {
         }
     }
 
+    /// To one of the player's own vehicles, and its page.
+    pub fn show_unit(&mut self, id: Id, at: Pos) {
+        self.center_on(at);
+        self.set_selection(vec![id]);
+    }
+
     /// Refresh the interface from the game state and issue the commands
     /// and settings it produced.
     pub fn ui_frame(&mut self) {
         let player = self.player;
+        self.order_areas();
+        let seconds = crate::ui::script::game_seconds(self.session.game().tick);
+        self.ui.pulse = crate::pulse::Pulse::now(seconds, self.session.delay(), (self.game_speed(), self.pace.short())).lines();
         // the interface may narrow the selection (select wounded); the
         // scene drops dead units
         if self.ui.units != self.mil.selected {
@@ -1291,6 +1311,7 @@ impl Scene {
         }
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
+        self.follow_large_map();
         if let Some(zoom) = self.ui.share_zoom(self.camera.zoom) {
             self.camera.zoom = zoom;
         }
@@ -1328,12 +1349,16 @@ impl Scene {
     }
 
     /// Click on the minimap: the view's top-left corner goes to that cell,
-    /// like the original. Returns true if handled.
+    /// like the original; on the large map the view's middle does. Returns true if handled.
     pub fn minimap_click(&mut self, x: f32, y: f32) -> bool {
+        if let Some(p) = self.cell_on_large_map(x, y) {
+            self.center_on(p);
+            return true;
+        }
         if x >= crate::minimap::W as f32 || y >= crate::minimap::H as f32 {
             return false;
         }
-        let Some(p) = crate::minimap::Minimap::cell_at(&self.session.game().world, x, y) else {
+        let Some(p) = crate::minimap::SMALL.cell_at(self.land_size(), x, y) else {
             return false;
         };
         let (w, h) = self.ui.screen;
@@ -1380,8 +1405,9 @@ impl Scene {
     pub fn desk(&self) -> crate::savegame::Desk {
         let player = self.own_player();
         let known = || self.session.player_names().remove(&player);
-        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
-        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], memory: Vec::new(), mission: None }
+        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::own_name());
+        let name = self.session.running().known_as(player, &name);
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], again: self.session.is_again(), ..Default::default() }
     }
 
     /// Write a savegame of a match that is played alone.
@@ -1408,7 +1434,7 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() as f32 };
+        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold { 0.0 } else { ms * speed };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
@@ -1458,13 +1484,31 @@ impl Scene {
         self.session.take_script_output();
     }
 
-    /// How many times as fast as normal the game runs: only a single-player
-    /// game with the `game_speed` option runs faster.
-    pub fn game_speed(&self) -> u16 {
+    /// The time of a frame of the window: what a fast match cannot do in time is left out.
+    pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
+        let (until, speed) = (std::time::Instant::now() + crate::ahead::slice(ms), self.game_speed());
+        let mut left = ms;
+        loop {
+            let part = if speed > 1.0 { left.min(self.session.running().tick_ms() as f32 / speed) } else { left };
+            self.advance_views(part, views);
+            left -= part;
+            if left <= 0.0 || std::time::Instant::now() >= until {
+                break;
+            }
+        }
+        let stands = self.paused() || self.frozen || self.hold;
+        let m = self.session.running();
+        self.pace.look(std::time::Instant::now(), m.tick(), m.tick_ms(), if stands { 0.0 } else { speed });
+    }
+
+    /// How many times as fast as normal the game runs: what whoever plays alone has chosen (the
+    /// `game_speed` option), or the host for everybody.
+    pub fn game_speed(&self) -> f32 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() => self.speed.max(1),
-            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(1, MAX_SPEED),
-            _ => 1,
+            Session::Local { .. } if self.cheats_on() || crate::pace::beyond() => self.speed.max(RANGE.0),
+            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
+            Session::Host(_) | Session::Guest(_) => crate::options::match_speed(),
+            _ => 1.0,
         }
     }
 
@@ -1473,14 +1517,7 @@ impl Scene {
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
             return false;
         }
-        // (at a speed of the cheats one step down is one)
-        let (now, beyond) = (self.game_speed(), crate::pace::beyond());
-        let asked = match faster {
-            true => (now + 1).min(MAX_SPEED.max(now)),
-            false if beyond => (now - 1).clamp(1, MAX_SPEED),
-            false => (now - 1).max(1),
-        };
-        self.speed = crate::pace::step(now.into(), asked.into(), beyond) as u16;
+        self.speed = crate::pace::step(self.speed, speed::next(self.speed, faster), crate::pace::beyond());
         true
     }
 
@@ -1489,7 +1526,7 @@ impl Scene {
         match &self.session {
             Session::Replay(v) if v.is_live() => None,
             Session::Replay(v) => Some(v.speed()),
-            Session::Local { .. } => Some(self.game_speed().into()),
+            Session::Local { .. } => Some(self.game_speed()),
             _ => None,
         }
     }
@@ -1552,17 +1589,24 @@ impl Scene {
     pub fn normal_speed(&mut self) -> bool {
         let may = matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed");
         if may {
-            self.speed = 1;
+            self.speed = 1.0;
         }
         may
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
-    /// sight, centred on their settlement.
+    /// sight, centred on their settlement. The panels are theirs, and stay so with the whole map.
     pub fn set_view(&mut self, view: u8) {
         self.shown_view = view;
         self.outside = view == 0;
-        self.player = view.max(1);
+        if view > 0 && view != self.player {
+            self.player = view;
+            self.clear_selection();
+            self.converting.clear();
+            self.ui.forget_player();
+            self.dress();
+        }
+        self.player = self.player.max(1);
         let g = self.session.game();
         self.mil = crate::mil_view::MilView::new(g, self.player);
         self.looked = None;
@@ -3133,12 +3177,14 @@ impl Scene {
             viewer: self.viewer(),
             fog: self.mil.fog.as_ref(),
             mask: self.ui.minimap_mask,
+            live: crate::options::on("live_map"),
             numbered: self.numbered(),
             worn: &self.sprites.worn,
         };
         let others = || self.session.running().mixed().map(|m| m.people(GameId::S4)).unwrap_or_default();
         let begun = std::time::Instant::now();
         let img = self.minimap.update(&shown, begun, others);
+        let people = if shown.live { crate::minimap::people(crate::minimap::SMALL, &shown, &others()) } else { Vec::new() };
         log::trace!("the small map took {:?}", begun.elapsed());
         if let Some(img) = img {
             match &self.minimap_sprite {
@@ -3159,10 +3205,14 @@ impl Scene {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
         let white = self.white(gpu);
+        for ([x, y], [r, g, b]) in people {
+            self.ui_batch.push_rect(&white, [x, y, 1.0, 1.0], crate::sprite::linear([r, g, b, 255]));
+        }
         let size = (self.session.game().world.w, self.session.game().world.h);
-        for line in crate::minimap::Minimap::frame(size, self.minimap_view(w, h)) {
+        for line in crate::minimap::SMALL.frame(size, self.minimap_view(w, h)) {
             self.ui_batch.push_rect(&white, line, [255; 4]);
         }
+        self.draw_large_map(gpu, (w, h));
         self.mark_signals(gpu);
         crate::fps::lap(4);
         self.ui.draw_fingers(&gpu.device, &gpu.queue, &mut self.sprites, &mut self.sets, &mut self.ui_batch);
@@ -3181,6 +3231,10 @@ impl Scene {
             self.ui.push_state(why);
         }
         self.ui.script.ahead = self.minutes_left();
+        let speed = self.game_speed();
+        // (it stands at the small map otherwise)
+        let elsewhere = !self.ui.pulse.is_empty() && !self.ui.pulse_hidden;
+        self.ui.script.speed = (speed != 1.0 && !elsewhere).then(|| crate::pace::said(speed, self.pace.short()));
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
@@ -3239,21 +3293,6 @@ impl Scene {
             h,
             self.below,
         );
-        if self.game_speed() > 1 {
-            let s = crate::pace::label(self.game_speed().into());
-            self.ui.text.draw(
-                &gpu.device,
-                &gpu.queue,
-                &mut self.sprites.atlas,
-                &mut self.ui_batch,
-                &s,
-                1,
-                [0.0, 8.0, w as f32, 24.0],
-                crate::text::Align::Center,
-                true,
-                false,
-            );
-        }
         if let Some(msg) = self.session.banner() {
             self.ui.text.draw(
                 &gpu.device,

@@ -52,9 +52,9 @@ impl Menu {
     fn last_plan(&self) -> Option<Plan> {
         let m = &self.world.memory;
         if self.at.plans.for_generator {
-            return m.random.last.clone().map(|r| Plan { recipe: Some(r), ..Plan::default() });
+            return m.random.last.clone().filter(|r| self.shows(r.game)).map(|r| Plan { recipe: Some(r), ..Plan::default() });
         }
-        m.last.clone()
+        m.last.clone().filter(|p| self.shows(p.game()))
     }
 
     fn plan_at(&self, name: &str) -> Option<Row> {
@@ -98,7 +98,7 @@ impl Menu {
             if !l.for_generator && fits(&[&clean]) {
                 all.push(row("clean", &clean, Some(Sign::Plus), None));
             }
-            let mut own: Vec<&Plan> = self.world.plans.iter().filter(|p| !l.for_generator || p.recipe.is_some()).collect();
+            let mut own: Vec<&Plan> = self.world.plans.iter().filter(|p| self.shows(p.game()) && (!l.for_generator || p.recipe.is_some())).collect();
             own.retain(|p| fits(&[&p.name, &self.plan_map(p)]));
             // those with a star first, and then what somebody needed last
             own.sort_by_key(|p| (!p.star, std::cmp::Reverse(p.used.max(p.added)), p.name.clone()));
@@ -347,7 +347,7 @@ impl Menu {
         if !self.world.installed(game) {
             let name = self.t(&format!("game-{game}"));
             let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &name)]), self.t("files-how"));
-            return self.no_files(ui, &name, text);
+            return self.no_files(ui, &name, text, game);
         }
         if !p.id.is_empty() {
             self.change_plan(&p.id, |p| p.used = now());
@@ -378,6 +378,11 @@ impl Menu {
             let text = self.t("paste-damaged");
             return self.error(ui, &text);
         };
+        // (the menu of one original game has no place for a match of another)
+        if !self.shows(p.game()) {
+            let text = self.t("paste-none");
+            return self.error(ui, &text);
+        }
         let all = std::mem::take(&mut self.at.plans.for_generator);
         let mut lines = self.plan_lines(&p);
         self.at.plans.for_generator = all;

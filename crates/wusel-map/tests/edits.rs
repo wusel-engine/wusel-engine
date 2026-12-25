@@ -273,15 +273,18 @@ fn tells_what_to_draw() {
     assert_eq!(e.take_changes().cells, c.cells);
 }
 
-/// Every point of a map with more of them than are sorted at once.
+/// More points than any map of the games has, again and again: that takes a moment, not hours.
 #[test]
-fn a_step_over_a_very_large_map() {
-    let mut e = Editor::new(Document::new(Game::S4, 0, 1280, 1280).unwrap());
-    e.take_changes();
-    e.begin("all");
-    (0..1280 * 1280).for_each(|i| e.set(Layer::Resource, i, 5));
-    assert!(e.commit());
-    assert_eq!(e.take_changes().cells.len(), 1280 * 1280);
+fn much_at_once() {
+    let mut e = Editor::new(Document::new(Game::S4, 0, 1088, 1088).unwrap());
+    let all = e.grid().len();
+    for height in 1..=3 {
+        e.begin("all");
+        (0..all).for_each(|i| e.set(Layer::Height, i, height));
+        e.commit();
+    }
+    let changed = e.take_changes();
+    assert!(changed.cells.iter().copied().eq(0..all as u32) && changed.has(Layer::Height));
 }
 
 #[test]

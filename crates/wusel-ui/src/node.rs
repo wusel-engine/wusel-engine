@@ -145,6 +145,15 @@ pub enum Sign {
     Wait,
     /// Nobody is there now.
     Moon,
+    // of whoever watches
+    /// To an earlier moment.
+    Before,
+    Slower,
+    Pause,
+    Faster,
+    /// To a later moment.
+    After,
+    Eye,
     /// How strong somebody is: one, two or three marks, in colours of their own.
     Easy,
     Fair,
@@ -164,7 +173,7 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 47] = [
+pub const SIGNS: [(Sign, &str); 53] = [
     (Sign::Easy, "easy"),
     (Sign::Fair, "fair"),
     (Sign::Hard, "hard"),
@@ -212,6 +221,12 @@ pub const SIGNS: [(Sign, &str); 47] = [
     (Sign::Move, "move"),
     (Sign::Mirror, "mirror"),
     (Sign::Turn, "turn"),
+    (Sign::Before, "before"),
+    (Sign::Slower, "slower"),
+    (Sign::Pause, "pause"),
+    (Sign::Faster, "faster"),
+    (Sign::After, "after"),
+    (Sign::Eye, "eye"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -500,6 +515,9 @@ pub struct Node {
     /// A text that is left out, and its place left empty, unless all of it can
     /// be read.
     pub whole: bool,
+    /// A text of which only the beginning is told if not all of it fits: whole sentences, where
+    /// there is room for one. All of it can be read elsewhere.
+    pub begun: bool,
     /// A line that may be too long: it moves past when somebody is at it, and
     /// all of it can be read elsewhere.
     pub brief: bool,
@@ -519,11 +537,17 @@ pub struct Node {
     pub help: Rc<str>,
     /// Its box or picture reaches the edge of the screen, over the safe area.
     pub bleed: bool,
+    /// The picture of its button lies on its lower right corner and takes no room, as on signs.
+    pub hint_over: bool,
+    /// Of a text with a number of lines: never narrower than these lines need.
+    pub roomy: bool,
     /// Of a picture: only this rectangle, 0 to 1.
     pub part: Option<Rect>,
     /// Of a picture: others of the same size for the states of the button it
     /// stands in: with the focus, chosen, and when it cannot be used.
     pub stages: [Pic; 3],
+    /// Of a slider: places on it worth a look, in its own numbers.
+    pub marks: Rc<[(f32, Color)]>,
     /// It hangs on what contains it and needs no room there.
     pub float: Option<Float>,
     pub kids: Vec<Node>,
@@ -545,6 +569,7 @@ pub struct Float {
 thread_local! {
     /// The help of all that have none: there are hundreds of them on a page.
     static NOTHING: Rc<str> = "".into();
+    static MARKS: Rc<[(f32, Color)]> = Rc::from([]);
 }
 
 // (`inline`: skins and pages make hundreds of nodes in small steps, and a call would copy all of
@@ -595,6 +620,7 @@ impl Node {
             spare: false,
             late: false,
             whole: false,
+            begun: false,
             brief: false,
             tight: false,
             group: false,
@@ -603,8 +629,11 @@ impl Node {
             means: Id::NONE,
             help: NOTHING.with(Rc::clone),
             bleed: false,
+            hint_over: false,
+            roomy: false,
             part: None,
             stages: [Id::NONE; 3],
+            marks: MARKS.with(Rc::clone),
             float: None,
             kids: Vec::new(),
         }
@@ -823,6 +852,14 @@ impl Node {
         self
     }
 
+    /// A text of which only the beginning is told if not all of it fits. Only for what can be read
+    /// elsewhere as a whole.
+    #[inline]
+    pub fn begun(mut self) -> Node {
+        self.begun = true;
+        self
+    }
+
     #[inline]
     pub fn first(mut self) -> Node {
         self.first = true;
@@ -852,6 +889,16 @@ impl Node {
     #[inline]
     pub fn means(mut self, id: impl Into<Id>) -> Node {
         self.means = id.into();
+        self
+    }
+
+    pub fn roomy(mut self) -> Node {
+        self.roomy = true;
+        self
+    }
+
+    pub fn hint_over(mut self) -> Node {
+        self.hint_over = true;
         self
     }
 

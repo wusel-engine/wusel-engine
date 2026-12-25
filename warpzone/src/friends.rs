@@ -4,6 +4,7 @@
 //! browser's Warpzone session (net.rs `Browser`), which also sets our
 //! presence ("playing Wusel Engine") while the screens are open.
 
+use std::collections::BTreeMap;
 use warpzone_protocol::api::{FriendList, RoomInfo, Visibility};
 
 pub use wusel_engine::online::friends::{Friend, FriendRoom, Op, View};
@@ -17,8 +18,18 @@ fn full(name: &str, server: &Option<String>) -> String {
     }
 }
 
-/// The view from the server's friend list and the room list.
-pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &str) -> View {
+/// The next one whose account's age is to be asked for: those who want something from us first.
+/// (Of somebody on another server only that one knows it.)
+pub fn unknown(list: &FriendList, since: &BTreeMap<String, i64>) -> Option<String> {
+    let asking = list.incoming.iter().map(|r| (&r.username, &r.server));
+    let all = asking.chain(list.friends.iter().map(|f| (&f.username, &f.server)));
+    all.filter(|(_, server)| server.is_none()).map(|(name, _)| name).find(|n| !since.contains_key(*n)).cloned()
+}
+
+/// The view from the server's friend list and the room list, and when the accounts were made as
+/// far as it is known.
+pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &str, since: &BTreeMap<String, i64>) -> View {
+    let age = |name: &str| since.get(name).copied().unwrap_or(0);
     let mut friends: Vec<Friend> = list
         .friends
         .iter()
@@ -44,6 +55,7 @@ pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &
                 in_this_game,
                 other_game: f.game.clone().filter(|g| f.online && g != game),
                 room,
+                since: age(&full(&f.username, &f.server)),
             }
         })
         .collect();
@@ -55,6 +67,7 @@ pub fn view(list: &FriendList, rooms: &[RoomInfo], code: Option<String>, game: &
         incoming: list.incoming.iter().map(|r| (r.id, full(&r.username, &r.server))).collect(),
         outgoing: list.outgoing.iter().map(|r| (r.id, full(&r.username, &r.server))).collect(),
         code,
+        since: list.incoming.iter().map(|r| full(&r.username, &r.server)).map(|n| (n.clone(), age(&n))).collect(),
     }
 }
 
@@ -128,7 +141,17 @@ mod tests {
             room("r1", "cid", &["cid", "eve"], Visibility::Friends),
             room("r2", "ann", &["ann"], Visibility::Unlisted),
         ];
-        let v = view(&list, &rooms, Some("ABCD2345".into()), "wusel-engine");
+        // who asks us comes first, and everybody only once
+        let mut since = BTreeMap::new();
+        let mut asked = Vec::new();
+        while let Some(name) = unknown(&list, &since) {
+            since.insert(name.clone(), if name == "bob" { 0 } else { 1_700_000_000 + asked.len() as i64 });
+            asked.push(name);
+        }
+        assert_eq!(asked, ["dan", "zoe", "ann", "bob", "cid"]);
+        let v = view(&list, &rooms, Some("ABCD2345".into()), "wusel-engine", &since);
+        assert_eq!(v.friends.iter().map(|f| f.since).collect::<Vec<_>>(), [1_700_000_004, 1_700_000_002, 0, 1_700_000_001]);
+        assert_eq!(v.since, [("dan".to_string(), 1_700_000_000)].into());
         let names: Vec<&str> = v.friends.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["cid", "ann", "bob", "zoe"]);
         assert_eq!(v.friends[0].room.as_ref().map(|r| r.id.as_str()), Some("r1"));

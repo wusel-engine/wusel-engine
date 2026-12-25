@@ -3,6 +3,7 @@
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
+use crate::ui::zoom::Reach;
 use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, options, outside, quick_load, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -18,8 +19,6 @@ const SLOP: f64 = 6.0;
 const STILL: f64 = 4.0;
 /// The map moves so far with each press of a key (screen pixels).
 const STEP: f32 = 200.0;
-/// One step of the wheel.
-const ZOOM: f32 = 1.15;
 
 /// What a button, or a key in its place, began and goes on until it is let go.
 #[derive(Clone, Debug)]
@@ -129,6 +128,12 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
         sc.tutorial_event(7, &[]);
     }
     if e.repeat && r.begun.iter().any(|b| inputs.contains(&b.input)) {
+        return;
+    }
+    if matches!(e.physical_key, PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter)) && !e.repeat
+        && r.scene.as_mut().is_some_and(|sc| sc.ui.answer_crush(true).is_some())
+    {
+        r.window.request_redraw();
         return;
     }
     let actions = keys(r).pressed(&inputs, held, e.repeat);
@@ -347,9 +352,12 @@ pub(crate) fn zoom(r: &mut Running, steps: f32) {
     let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
     let anchored = r.drag.is_some();
     let Some(sc) = r.scene.as_mut() else { return };
+    if anchored && sc.pinch_map((r.cursor.0 as f32, r.cursor.1 as f32), steps) {
+        return;
+    }
     let cam = &mut sc.camera;
     let z0 = cam.zoom;
-    cam.zoom = (z0 * ZOOM.powf(steps)).clamp(0.05, 8.0);
+    cam.zoom = Reach::now().stepped(z0, steps, anchored);
     if anchored {
         cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
         cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
@@ -386,7 +394,7 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::TeamChat => sc.net.open_team_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),
-        Action::QuickLoad => quick_load(r, &savegame::latest("quicksave")),
+        Action::QuickLoad => quick_load(r, &savegame::latest(&savegame::slot("quicksave"))),
         Action::ScrollLeft => sc.camera.center[0] -= step,
         Action::ScrollRight => sc.camera.center[0] += step,
         Action::ScrollUp => sc.camera.center[1] -= step,

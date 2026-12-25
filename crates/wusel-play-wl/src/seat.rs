@@ -174,6 +174,8 @@ pub struct Place {
     pub lines: Vec<Said>,
     pub typing: Option<Typing>,
     pub guide: Guide,
+    /// The numbers beside the time are hidden.
+    pub no_numbers: bool,
     pub worlds: HashMap<u32, World>,
     pub hints: Hints,
     pub touch: bool,
@@ -245,6 +247,7 @@ impl Place {
             lines: Vec::new(),
             typing: None,
             guide: Guide::default(),
+            no_numbers: false,
             worlds: HashMap::new(),
             hints: Hints::None,
             touch: false,
@@ -1281,6 +1284,10 @@ impl Place {
             }
             Do::BuildingSites => return self.act(a, None, Act::Toggle(crate::act::Switch::Places)),
             Do::MinimapView => Topic::SmallMap,
+            Do::Numbers => {
+                self.no_numbers = !self.no_numbers;
+                return;
+            }
             Do::Messages if self.seat.player.is_some() => Topic::Messages,
             Do::GoodsMenu => Topic::Stock,
             Do::Statistics => Topic::Statistics,
@@ -1462,16 +1469,7 @@ fn nearest_person(a: Around, eye: &Eye) -> Option<Id> {
     people.min_by_key(|(p, _)| ground.distance(middle, *p)).map(|b| b.1)
 }
 
-const SPEEDS: [f32; 8] = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;
 
 #[cfg(test)]
 mod tests {
@@ -1481,7 +1479,7 @@ mod tests {
     fn speeds() {
         assert_eq!(speed(1.0, true), 2.0);
         assert_eq!(speed(1.0, false), 0.5);
-        assert_eq!(speed(20.0, true), 20.0);
+        assert_eq!(speed(60.0, true), 60.0);
     }
 
     #[test]

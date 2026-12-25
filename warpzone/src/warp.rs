@@ -9,7 +9,7 @@
 //! game starts, is saved or ends. Leaving a running game writes a save
 //! (`LAST_GAME`) so there is always something to resume.
 
-use wusel_engine::spmenu::Launch;
+use wusel_engine::launch::Launch;
 use wusel_match::ai::{Computer, S4_OWN};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -244,7 +244,7 @@ fn start_new(state: Option<&WarpState>) -> Option<Launch> {
         return Some(l);
     }
     log::info!("warp: no game recorded yet; a random free game");
-    wusel_engine::spmenu::SpMenu::random_free_game(&data)
+    wusel_engine::launch::random_free_game(&data)
 }
 
 /// The settings of the last single-player game (the warp menu's mode page
@@ -520,14 +520,14 @@ mod tests {
         let Some(d) = wusel_formats::install::find() else {
             return;
         };
-        let l = wusel_engine::spmenu::SpMenu::random_free_game(&d).expect("a solo map with conflict mode");
+        let l = wusel_engine::launch::random_free_game(&d).expect("a solo map with conflict mode");
         assert!(l.map.is_file());
         let slots = l.slots.unwrap();
         assert_eq!(slots.len(), l.tribes.len());
         assert_eq!((slots[0].kind, slots[1].kind), (1, 3));
         assert_eq!(l.mode, Some(1));
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
-        assert!(wusel_engine::launch_game(&wusel_engine::spmenu::Launch { slots: Some(slots), ..l }, rules).is_ok());
+        assert!(wusel_engine::launch_game(&wusel_engine::launch::Launch { slots: Some(slots), ..l }, rules).is_ok());
     }
 
     /// A map that is made from a key has no file, only its name.
@@ -537,10 +537,10 @@ mod tests {
         let Some(d) = wusel_formats::install::find() else {
             return;
         };
-        let l = wusel_engine::spmenu::SpMenu::random_free_game(&d).expect("a solo map with conflict mode");
+        let l = wusel_engine::launch::random_free_game(&d).expect("a solo map with conflict mode");
         let map = first_online().map.unwrap();
         assert!(map.extension().is_some_and(|e| e == "s4world"), "{}", map.display());
-        let found = launch_from_json(&launch_json(&wusel_engine::spmenu::Launch { map: map.clone(), ..l }), &d);
+        let found = launch_from_json(&launch_json(&wusel_engine::launch::Launch { map: map.clone(), ..l }), &d);
         assert_eq!(found.map(|l| l.map), Some(map));
     }
 

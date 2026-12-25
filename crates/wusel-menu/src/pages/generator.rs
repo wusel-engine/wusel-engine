@@ -75,9 +75,9 @@ impl Menu {
     }
 
     /// Games there are random maps for; nobody can work on the worlds of Settlers I.
-    fn games_with_maps(&self) -> Vec<GameId> {
+    pub(crate) fn games_with_maps(&self) -> Vec<GameId> {
         let of_editor = |g: &GameId| !self.at.generator.for_editor || *g != GameId::S1;
-        self.world.generator.games.iter().copied().filter(of_editor).collect()
+        self.own_first(self.world.generator.games.iter().copied().filter(of_editor))
     }
 
     /// Whoever asked for a random map of a game gets the settings for that game.
@@ -95,7 +95,8 @@ impl Menu {
 
     /// First visit: as last time with a new seed, or the usual values.
     pub(crate) fn start_generator(&mut self) {
-        let Some(game) = self.world.generator.games.first().copied() else { return };
+        let games = &self.world.generator.games;
+        let Some(game) = self.own_first(games.iter().copied()).first().or(games.first()).copied() else { return };
         if self.at.generator.recipe.seed.is_empty() {
             let games = self.games_with_maps();
             let last = self.world.memory.random.recipe.clone().filter(|r| games.contains(&r.game));
@@ -307,6 +308,12 @@ impl Menu {
         if w.dials.is_empty() {
             return p.with("story", self.empty("generator-none", "generator-none-text"));
         }
+        // (it is one of the tabs of the maps)
+        if self.comes_from("generator", "maps")
+            && let Some(tabs) = self.map_folders(true)
+        {
+            p = p.with("folders", tabs);
+        }
         let groups = self.groups();
         let at = g.group.min(groups.len());
         let basic = at == 0;
@@ -396,6 +403,7 @@ impl Menu {
                     self.change_recipe(|r| (r.values, r.version) = (values, 0));
                 }
             }
+            (What::Choose(n), "folders") => self.take_folder(ui, *n, true),
             (What::Choose(n), "game") => {
                 if let Some(game) = self.games_with_maps().get(*n).copied() {
                     self.generator_for(game);

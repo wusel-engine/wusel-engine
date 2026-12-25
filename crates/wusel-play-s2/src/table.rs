@@ -23,7 +23,7 @@ use crate::sounds;
 use crate::terrain::Terrain;
 use crate::words::{self, Word};
 use anyhow::Context as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wusel_formats_s2::Image;
@@ -158,6 +158,23 @@ impl First {
             texts: FirstTexts(texts.by_name),
         })
     }
+}
+
+/// What the windows of the second game are filled with; can be repeated in both directions.
+pub fn ground_of_second(root: &Path) -> Option<Image> {
+    use wusel_formats_s2::{archive::Archive, content, palette::Palette, resolve};
+    let archive = Archive::open(&resolve(root, content::RESOURCE_ARCHIVE)).ok()?;
+    let palette = Palette::open(&resolve(root, content::PALETTE)).ok()?;
+    Some(archive.picture_named(content::resource::WINDOW_BACKGROUND)?.rgba(&palette))
+}
+
+/// What the windows of the first game are filled with; can be repeated in both directions.
+pub fn ground_of_first(root: &Path) -> Option<Image> {
+    use wusel_formats_s1::{Game, Language as Tongue};
+    let game = Game::open(root).ok()?;
+    let archive = [Tongue::English, Tongue::German, Tongue::French].into_iter().find_map(|t| game.archive(t).ok())?;
+    let art = FirstArt::new(Arc::new(archive)).ok()?;
+    art.image(wusel_ui_s2::first::windows::filling(), false)
 }
 
 impl Table {
@@ -501,6 +518,11 @@ impl Table {
 
     pub fn mode(&mut self, mode: Mode) {
         self.shared.mode = mode;
+    }
+
+    /// The speed stands at the small map, not in the sign.
+    pub fn tells_speed(&self) -> bool {
+        !self.shared.client.numbers.is_empty()
     }
 
     /// Saved games, volumes, pieces of music, the text of a map.

@@ -39,7 +39,7 @@ impl Stop {
         self.0.load(Ordering::Relaxed) == 1
     }
 
-    fn stopped(&self) -> bool {
+    pub(crate) fn stopped(&self) -> bool {
         self.0.load(Ordering::Relaxed) != 0
     }
 }

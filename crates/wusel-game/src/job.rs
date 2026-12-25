@@ -543,6 +543,11 @@ impl Game {
         };
         match s.activity.clone() {
             Activity::Idle => {
+                // (priests of a temple in saves up to format 10)
+                if crate::military::is_unit(s.stype) && !self.mil.units.contains_key(&id) {
+                    self.make_unit(id);
+                    return;
+                }
                 // gardeners, Dark Tribe workers and slaves work on their own (dark/)
                 if !s.wander
                     && s.home == 0

@@ -11,7 +11,6 @@
 //! The scene runs the match, and the table borrows it like the views do.
 
 use crate::home::playback::Playback;
-use crate::pace;
 use crate::savegame::Desk;
 use crate::scene::Scene;
 use crate::session::Session;
@@ -187,7 +186,7 @@ impl Beside {
 
     /// One frame, after the match has moved on. What comes back is for the client.
     pub fn frame(&mut self, scene: &mut Scene, dt: f32, size: (u32, u32), area: [u32; 4]) -> Vec<Out> {
-        let lead = Lead { paused: scene.paused(), speed: scene.game_speed().into(), acc: scene.acc_ms(), area };
+        let lead = Lead { paused: scene.paused(), speed: scene.game_speed(), pace: scene.pace, acc: scene.acc_ms(), area };
         self.with(scene, |play, _| play.frame_beside(dt, size, lead))
     }
 
@@ -334,6 +333,9 @@ impl Screen {
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
         let bar = scene.session.is_replay().then(|| Playback::new(gpu, format));
+        if let Session::Replay(v) = &mut scene.session {
+            v.sit(seats.iter().take(views.len() + 1).map(|s| s.name.clone()).collect());
+        }
         Ok(Screen { scene, views, beside, bar })
     }
 
@@ -387,21 +389,9 @@ pub fn desk(scene: &Scene, views: &[View], beside: Option<&mut Beside>) -> Desk 
 
 /// The time of a frame passes, or, where somebody goes ahead (alone) or plays faster than a frame
 /// has room for, as much of that as the window can wait for.
-pub fn pass(primary: &mut Scene, views: &mut [View], mut beside: Option<&mut Beside>, ms: f32) {
+pub fn pass(primary: &mut Scene, views: &mut [View], beside: Option<&mut Beside>, ms: f32) {
     if primary.ahead.is_none() {
-        let speed = f32::from(primary.game_speed());
-        if speed <= pace::USUAL || primary.paused() || primary.hold {
-            return advance(primary, views, beside, ms);
-        }
-        let until = std::time::Instant::now() + pace::ROOM;
-        let tick = primary.session.running().tick_ms() as f32;
-        for piece in pace::pieces(ms, speed, tick) {
-            advance(primary, views, beside.as_deref_mut(), piece / speed);
-            if std::time::Instant::now() >= until {
-                break;
-            }
-        }
-        return;
+        return primary.advance_frame(ms, &mut followers(views, beside));
     }
     let until = std::time::Instant::now() + crate::ahead::SLICE;
     let mut mils = followers(views, beside);

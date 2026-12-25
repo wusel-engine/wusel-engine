@@ -56,6 +56,8 @@ pub struct ScriptUi {
     pub(super) peace: Option<wusel_match::agreed::Peace>,
     /// The minutes the match still runs ahead, and how much of the first of them is over.
     pub ahead: Option<(u32, f32)>,
+    /// How fast the match runs, if not as usual.
+    pub speed: Option<String>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -659,9 +661,8 @@ impl Ui {
         white: &SpriteRef,
     ) {
         // clock
-        let always = !self.script.clock_off && crate::options::on("clock");
         // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || !self.glance.has_clock());
+        let clock = self.script.clock.filter(|&target| target != 0 || !self.glance.has_clock());
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
@@ -689,8 +690,17 @@ impl Ui {
                 false,
             );
         }
+        // how fast it runs, beside the clock or in its place
+        if let Some(text) = &self.script.speed {
+            let [x, y, w, h] = self.clock_rect();
+            let wide = (self.text.line_width(text, 6) + 14.0).ceil();
+            let right = if clock.is_some() { x - 2.0 } else { x + w };
+            let r = [right - wide, y, wide, h];
+            batch.push_rect(white, r, [0, 0, 0, 128]);
+            self.text.draw(device, queue, &mut cache.atlas, batch, text, 6, r, crate::text::Align::Center, true, false);
+        }
         // the goal of a match, in the same corner
-        let mut y = if clock.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
+        let mut y = if clock.is_some() || self.script.speed.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
         for (n, line) in self.script.goal.clone().into_iter().enumerate() {
             let font = if n == 0 { 6 } else { 9 };
             let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));

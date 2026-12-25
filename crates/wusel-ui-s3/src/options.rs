@@ -16,6 +16,10 @@ pub struct Options {
     pub quick_bars: bool,
     /// How many buildings of a kind there are, in the building menus.
     pub building_counts: bool,
+    /// The names of the buildings on their pictures there.
+    pub menu_names: bool,
+    /// A button beside the small map that shows it larger, over the land.
+    pub large_map: bool,
     /// A button to the next building of the same kind.
     pub next_building: bool,
     /// The page of a workshop says why it stands still, and how the last pieces
@@ -30,8 +34,6 @@ pub struct Options {
     /// A double click selects all of the same kind nearby, like a click with
     /// Alt.
     pub double_click: bool,
-    /// The time played, also when the game has no limit.
-    pub clock: bool,
     /// Alliances can be made and ended during the game.
     pub diplomacy: bool,
     /// A button in the game menu for the pictures of another game, and back.
@@ -55,13 +57,14 @@ impl Options {
             show_keys: false,
             quick_bars: false,
             building_counts: false,
+            menu_names: false,
+            large_map: false,
             next_building: false,
             reasons: false,
             ranks: false,
             keep_placing: false,
             old_messages: false,
             double_click: false,
-            clock: false,
             diplomacy: false,
             look_switch: false,
             all_settings: false,
@@ -80,13 +83,14 @@ impl Options {
             show_keys: true,
             quick_bars: true,
             building_counts: true,
+            menu_names: true,
+            large_map: true,
             next_building: true,
             reasons: true,
             ranks: true,
             keep_placing: true,
             old_messages: true,
             double_click: true,
-            clock: true,
             ..Self::vanilla()
         }
     }

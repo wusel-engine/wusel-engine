@@ -7,6 +7,7 @@ use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{may_open_chains, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
@@ -340,8 +341,13 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
-        self.table.mode(wl::Mode { paused, speed, network, chat, watches });
+    fn pulse(&mut self, pulse: Pulse) {
+        // (time and speed are there anyway, as in the original)
+        self.table.client().numbers = Pulse { time: None, speed: None, ..pulse }.lines();
+    }
+
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches });
     }
 
     fn message(&mut self, text: &str) {

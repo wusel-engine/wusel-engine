@@ -7,20 +7,29 @@
 //! game symbols.
 
 mod ahead;
+mod another;
 mod bars;
+mod crush;
 mod dark;
 mod edges;
 pub mod fingers;
+mod fifty;
+#[cfg(test)]
+mod fits;
 pub mod glance;
 pub mod guise;
 mod history;
 pub mod keys;
 mod leaves;
+mod map_sign;
+mod menu_names;
 mod military;
 pub mod news;
 mod own_names;
 mod panels;
 pub(crate) mod peace;
+mod plate;
+mod pulse;
 mod reasons;
 mod saves;
 pub mod script;
@@ -36,6 +45,7 @@ pub mod zoom;
 pub use dark::titles as dark_titles;
 pub use own_names::own_titles;
 use crate::guise::SpellLook;
+use plate::Look;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};
@@ -77,6 +87,8 @@ struct Ctl {
     graph: Option<history::Graph>,
     /// Draw this vehicle (tribe, vehicle type, player) instead of the image.
     vehicle: Option<(u8, u8, u8)>,
+    /// Of the image only as much from above as the control has room for.
+    cut: bool,
 }
 
 /// An owner-drawn text line inside a panel (absolute pixels); clickable
@@ -94,18 +106,21 @@ pub(super) struct Extra {
     pub on: bool,
     /// Interface-only action.
     pub local: Option<Local>,
+    /// There, but nothing to press at present: as dark as the game's own buttons then.
+    pub off: bool,
     /// Only a frame around what is there already.
     pub clear: bool,
     /// The text is in the middle even if nothing can be clicked.
     pub center: bool,
     /// In as many lines as it needs, in the middle.
     pub wrap: bool,
+    pub look: Look,
+    /// Its name at the pointer.
+    pub tip: Option<String>,
     /// The text ends at the right.
     pub right: bool,
-    /// A picture of the interface instead of a frame and ground.
-    pub image: Option<u16>,
-    /// What the label at the pointer says about it.
-    pub tip: String,
+    /// The original's health bar instead of a text, so many percent of it green.
+    pub bar: Option<i32>,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -113,8 +128,6 @@ pub(super) struct Extra {
 pub(super) enum Local {
     /// Choose / unchoose a shaman cast for the next map click.
     ShamanCast(u8),
-    /// Switch the vehicle panel view (0 list, 1 cargo).
-    VehView(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(Id),
     /// Other pictures, or the original's again.
@@ -139,6 +152,10 @@ pub(super) enum Local {
     Take(u8),
     /// The player has had enough of the match.
     GiveUp,
+    /// How often the match is saved by itself: the next of the choices.
+    Autosave,
+    /// So many people more or fewer (`fifty.rs`).
+    Many { page: usize, by: i32 },
 }
 
 /// For `Label::moved`: beyond all controls and numbers.
@@ -155,12 +172,14 @@ impl Extra {
             goto: None,
             on: false,
             local: None,
+            off: false,
             clear: false,
             center: false,
             wrap: false,
+            look: Look::Plate,
+            tip: None,
             right: false,
-            image: None,
-            tip: String::new(),
+            bar: None,
         }
     }
 
@@ -181,7 +200,7 @@ impl Extra {
     }
 
     fn clickable(&self) -> bool {
-        !self.act.is_empty() || self.goto.is_some() || self.local.is_some()
+        !self.off && (!self.act.is_empty() || self.goto.is_some() || self.local.is_some())
     }
 
     fn contains(&self, x: f32, y: f32) -> bool {
@@ -213,6 +232,8 @@ pub enum UiEvent {
     GoTo(wusel_game::grid::Pos),
     /// The same, and choose the building there.
     Visit(wusel_game::grid::Pos, Option<Id>),
+    /// The same, and choose the vehicle there.
+    Unit(Id, wusel_game::grid::Pos),
     /// A line for the others.
     Write,
     /// Whom it is for: the next ones.
@@ -268,6 +289,8 @@ enum Held {
     Repeat(usize, u16, Instant),
     /// Slider being dragged (container, track id).
     Slider(usize, u16),
+    /// A button of ours, which has done its work already.
+    Extra([f32; 4]),
 }
 
 /// Selections inside panels (what the +/- buttons apply to).
@@ -368,6 +391,14 @@ pub struct Ui {
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
+    hold: Option<fifty::Hold>,
+    /// The numbers at the small map (`crate::pulse`), and whether the player hides them.
+    pub pulse: Vec<String>,
+    pub pulse_hidden: bool,
+    /// The sign at the small map was pressed.
+    pub enlarge: bool,
+    /// What the panel asks before it pulls a building down.
+    question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
     tip: Option<(u16, u16, Option<String>)>,
     pub ext_tips: bool,
@@ -432,12 +463,14 @@ pub struct Ui {
     /// group in its column.
     units_opened: bool,
     by_group: bool,
+    /// Where the game has what is in the column of the groups.
+    group_places: Vec<(u16, [u16; 4])>,
     /// The small second view of the map, and how much of the interface lies below it.
     pub window: crate::scene::window::Window,
     visited: keys::Visited,
     pub(crate) above_window: usize,
-    /// Vehicle panels: 0 = list (40), 1 = cargo (41/42).
-    veh_view: u8,
+    /// A ferry shows the general page of vehicles (40) and not its own (42).
+    general_page: bool,
     /// Vehicle type chosen in the workshop bar (51); category and good
     /// chosen in the trade bar (53).
     veh_type: u8,
@@ -472,6 +505,7 @@ impl Ui {
         };
         let (set, mut dat) = pages(folk::kin(tribe))?;
         leaves::add(&mut dat);
+        map_sign::add(&mut dat);
         settings_pages::add(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
@@ -582,6 +616,10 @@ impl Ui {
             bindings: Vec::new(),
             trp_slots: None,
             context: Context::None,
+            question: None,
+            pulse: Vec::new(),
+            pulse_hidden: false,
+            enlarge: false,
             work_area: None,
             units: Vec::new(),
             patrol: false,
@@ -603,11 +641,12 @@ impl Ui {
             economy: false,
             watches: false,
             view_center: None,
-            minimap_mask: 7,
+            minimap_mask: panels::first_marks(),
             zoom_wish: None,
             snap: panels::Snap::default(),
             hover: None,
             held: None,
+            hold: None,
             tip: None,
             ext_tips: crate::settings::get().ext_tips,
             map_title: String::new(),
@@ -642,10 +681,11 @@ impl Ui {
             shut: Vec::new(),
             units_opened: false,
             by_group: false,
+            group_places: Vec::new(),
             window: Default::default(),
             visited: Default::default(),
             above_window: 0,
-            veh_view: 0,
+            general_page: false,
             veh_type: 0,
             trade_cat: 0,
             trade_good: 0,
@@ -781,10 +821,11 @@ impl Ui {
     /// new zoom, if the player moves the slider.
     pub fn share_zoom(&mut self, zoom: f32) -> Option<f32> {
         let held = matches!(self.held, Some(Held::Slider(0, ZOOM_TRACK))).then(|| self.value(0, ZOOM_TRACK));
-        match self.zoom_wish.take().or(held).filter(|v| *v != zoom::to_slider(zoom)) {
-            Some(v) => Some(zoom::of_slider(v)),
+        let reach = zoom::Reach::now();
+        match self.zoom_wish.take().or(held).filter(|v| *v != reach.to_slider(zoom)) {
+            Some(v) => Some(reach.of_slider(v)),
             None => {
-                self.set_value(0, ZOOM_TRACK, zoom::to_slider(zoom));
+                self.set_value(0, ZOOM_TRACK, reach.to_slider(zoom));
                 None
             }
         }
@@ -934,9 +975,25 @@ impl Ui {
         if self.context != Context::None {
             self.context = Context::None;
             self.work_area = None;
-            self.close_slot(3);
-            let (bar, page) = (self.bar, *self.pages.get(&self.bar).unwrap_or(&9));
-            self.open_bar(bar, page);
+            self.show_main_tab(tables::MAIN_TABS[0]);
+        }
+    }
+
+    /// The first page of a main tab: the game's panel does not keep which one was open last.
+    fn show_main_tab(&mut self, (name, bar, page): (&str, usize, usize)) {
+        self.press_tooltip(0, name);
+        self.close_slot(3);
+        // an economic contest shows its goods there
+        self.pages.insert(bar, if bar == 8 && self.economy { 77 } else { page });
+        self.open_bar(bar, page);
+    }
+
+    /// Nothing was clicked but the land: whatever the panel showed gives way to the pages for
+    /// building.
+    pub fn land_clicked(&mut self) {
+        let builds = (9..=13).chain([tables::ORNAMENTS]).any(|c| self.is_open(c));
+        if self.context == Context::None && !builds {
+            self.show_main_tab(tables::MAIN_TABS[0]);
         }
     }
 
@@ -1040,8 +1097,8 @@ impl Ui {
             let on = self.tip.is_some().then_some(NEWS + n);
             return self.label.moved(on, (x, y));
         }
-        if let Some((n, e)) = self.extras.iter().enumerate().find(|(_, e)| !e.tip.is_empty() && e.contains(x, y)) {
-            (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(e.tip.clone()))));
+        if let Some((n, e)) = self.extras.iter().enumerate().find(|(_, e)| e.tip.is_some() && e.contains(x, y)) {
+            (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, e.tip.clone())));
             return self.label.moved(Some(EXTRAS + n as u64), (x, y));
         }
         let hit = self.control_at(x, y);
@@ -1049,14 +1106,7 @@ impl Ui {
             .as_ref()
             .filter(|(_, k)| matches!(k.kind, 0..=3 | 5 | 7 | 8 | 13 | 17 | 18 | 19 | 20))
             .map(|(c, k)| (*c, k.id));
-        let ours = self.extras.iter().find(|e| matches!(e.local, Some(Local::Chains(Some(_)))) && e.contains(x, y));
-        let on = hit.as_ref().filter(|_| ours.is_none()).map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
-        self.label.moved(on.or(ours.map(|_| u64::MAX)), (x, y));
-        if ours.is_some() {
-            (self.hover, self.about) = (None, None);
-            self.tip = Some((0xFFFF, 0xFFFF, Some(tr!("ui-chains-house"))));
-            return;
-        }
+        self.label.moved(hit.as_ref().map(|(c, k)| (*c as u64) << 16 | u64::from(k.id)), (x, y));
         self.about = hit.as_ref().and_then(|(c, k)| self.ctl_ref(*c, k.id)?.about.clone());
         self.tip = hit.and_then(|(c, k)| {
             let custom = self.ctl_ref(c, k.id).and_then(|s| s.tip.clone()).or_else(|| self.own_tip(c, &k));
@@ -1100,12 +1150,6 @@ impl Ui {
         if let Some(event) = self.news_click(x, y) {
             return Some(event);
         }
-        if let Some(r) = self.autosave_rect() {
-            if x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] {
-                self.autosave_click();
-                return Some(UiEvent::Clicked);
-            }
-        }
         if !on_name_field(self, x, y) {
             self.saves.editing = false;
         }
@@ -1115,6 +1159,7 @@ impl Ui {
             .find(|e| e.clickable() && e.contains(x, y))
             .cloned()
         {
+            self.held = Some(Held::Extra(e.rect));
             self.commands.extend(e.act);
             match e.local {
                 Some(Local::ShamanCast(s)) => {
@@ -1122,7 +1167,6 @@ impl Ui {
                     self.leave_modes();
                     self.shaman_cast = on.then_some(s);
                 }
-                Some(Local::VehView(v)) => self.veh_view = v,
                 Some(Local::TradePick(id)) => {
                     let on = self.trade_pick != Some(id);
                     self.leave_modes();
@@ -1136,6 +1180,11 @@ impl Ui {
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
+                Some(Local::Autosave) => self.autosave_click(),
+                Some(Local::Many { page, by }) => {
+                    self.hold(Some((page, by)));
+                    self.many(page, by);
+                }
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
@@ -1161,6 +1210,9 @@ impl Ui {
             0 | 13 | 19 => {
                 self.held = Some(Held::Button(c, k.id));
                 self.set_pressed(c, k.id, true);
+                if matches!(Self::step_of(self.tname(k.tooltip)), Some((_, None))) {
+                    self.hold(None);
+                }
                 Some(UiEvent::Clicked)
             }
             17 | 18 => {
@@ -1195,6 +1247,7 @@ impl Ui {
 
     /// Mouse button released.
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
+        let went = self.let_go();
         match self.glance.let_go(x, y) {
             Some(glance::What::Good(good)) if crate::options::on("ware_pages") => self.open_ware(good),
             Some(_) => self.glance.turn_list(),
@@ -1204,7 +1257,7 @@ impl Ui {
             Held::Button(c, id) => {
                 self.set_pressed(c, id, false);
                 let (hc, k) = self.control_at(x, y)?;
-                (hc == c && k.id == id)
+                (hc == c && k.id == id && !went)
                     .then(|| self.action(c, &k))
                     .flatten()
             }
@@ -1212,6 +1265,7 @@ impl Ui {
                 self.set_pressed(c, id, false);
                 None
             }
+            Held::Extra(_) => None,
             Held::Slider(c, id) => {
                 let v = self.value(c, id);
                 self.slider_released(c, id, v);
@@ -1331,27 +1385,7 @@ impl Ui {
                 lines.push(para.to_string());
                 continue;
             }
-            // word wrap at the rectangle width
-            let mut cur = String::new();
-            for w in para.split(' ') {
-                let cand = if cur.is_empty() {
-                    w.to_string()
-                } else {
-                    format!("{cur} {w}")
-                };
-                if !cur.is_empty()
-                    && self
-                        .text
-                        .width(device, queue, &mut cache.atlas, &cand, font)
-                        > rect[2]
-                {
-                    lines.push(std::mem::take(&mut cur));
-                    cur = w.to_string();
-                } else {
-                    cur = cand;
-                }
-            }
-            lines.push(cur);
+            lines.extend(crate::painter::wrap(para, rect[2], |s| self.text.line_width(s, font)));
         }
         if vc && lines.len() == 1 {
             self.text.draw(
@@ -1400,6 +1434,8 @@ impl Ui {
         self.fill_message_rows(device, queue, cache);
         // building pictures need the tribe's building set
         let mut pics: Vec<(u16, [f32; 4], bool)> = Vec::new();
+        let mut names: Vec<(String, [f32; 4], bool)> = Vec::new();
+        let with_names = crate::options::on("menu_names");
         let mut texts: Vec<(String, u8, [f32; 4], u8, bool)> = Vec::new();
         let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
         for ci in open {
@@ -1439,6 +1475,9 @@ impl Ui {
                 }
                 let (kx, ky) = (cx + k.x as f32, cy + k.y as f32);
                 let hover = self.hover == Some((ci, k.id));
+                if let Some(name) = with_names.then(|| self.menu_name(ci, k)).flatten() {
+                    names.push((name, [kx, ky, k.width as f32, k.height as f32], st.disabled));
+                }
                 // whoever has a guise sees his own buildings, settlers and goods
                 let own = self.guise.zip(self.shown(ci, k, &st)).map_or_else(Vec::new, |(people, what)| {
                     cache.icon((device, queue), what, people, self.player.saturating_sub(1), st.disabled)
@@ -1470,12 +1509,7 @@ impl Ui {
                 } else if let Some((tribe, vtype, player)) = st.vehicle {
                     let r = [kx, ky, k.width as f32, k.height as f32];
                     if st.pressed {
-                        batch.push_rect(&white, r, [200, 160, 60, 255]);
-                        batch.push_rect(
-                            &white,
-                            [r[0] + 2.0, r[1] + 2.0, r[2] - 4.0, r[3] - 4.0],
-                            [40, 32, 20, 255],
-                        );
+                        batch.push_rect(&white, r, [200, 160, 60, 150]);
                     }
                     // (whoever has a guise sees his own in it)
                     let guise = self.guise.filter(|_| tribe == self.tribe);
@@ -1496,42 +1530,16 @@ impl Ui {
                             [255; 4],
                         );
                     }
-                } else if k.kind == 10 {
-                    let v = st.value.unwrap_or(k.param2.max(0) as i32) as f32 / 100.0;
-                    // bottom n rows green, the rest red, each inner column
-                    // shaded by its ramp entry; sunken frame
-                    let (w, h) = (k.width as f32, k.height as f32);
-                    let pct = (v * 100.0).round().clamp(0.0, 100.0);
-                    let ih = (h - 2.0).max(0.0);
-                    let fine = crate::options::on("fine_bars").then(|| self.bars.shown((ci, k.id), pct, Instant::now()) * ih * 0.01);
-                    let n = fine.unwrap_or_else(|| (pct * (ih * 0.01) + 0.5).trunc()).min(ih);
-                    // (a part of a pixel is a paler one)
-                    let (n, part) = if fine.is_some() { (n.floor(), n.fract()) } else { (n, 0.0) };
-                    let iw = (w - 2.0).max(1.0) as usize;
-                    let ramp = |base: [f32; 3], e: usize| -> [u8; 4] {
-                        let f = if e == 0 { 1.0 } else { 1.0 + (e as f32 - 1.0) * 0.08 };
-                        let c = base.map(|b| (b * f).trunc().min(255.0) as u8);
-                        [c[0], c[1], c[2], 255]
-                    };
-                    for col in 0..iw {
-                        let e = col * 16 / iw;
-                        let x = kx + 1.0 + col as f32;
-                        if n > 0.0 {
-                            batch.push_rect(&white, [x, ky + h - 1.0 - n, 1.0, n], ramp([10.0, 150.0, 3.0], e));
-                        }
-                        if n < ih {
-                            batch.push_rect(&white, [x, ky + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
-                        }
-                        if part > 0.0 {
-                            let [r, g, b, _] = ramp([10.0, 150.0, 3.0], e);
-                            batch.push_rect(&white, [x, ky + h - 2.0 - n, 1.0, 1.0], [r, g, b, (part * 255.0) as u8]);
-                        }
+                } else if let Some((image, _)) = st.image.filter(|_| st.cut) {
+                    let gfx = sets.get(self.set).unwrap();
+                    if let Some(s) = self.image(device, queue, cache, gfx, image, 0) {
+                        batch.push_top(&s, [kx + ((k.width as f32 - s.size[0]) / 2.0).round(), ky], k.height as f32, [255; 4]);
                     }
-                    let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);
-                    batch.push_rect(&white, [kx, ky, 1.0, h], dark);
-                    batch.push_rect(&white, [kx + w - 1.0, ky, 1.0, h], light);
-                    batch.push_rect(&white, [kx, ky, w, 1.0], dark);
-                    batch.push_rect(&white, [kx, ky + h - 1.0, w, 1.0], light);
+                } else if k.kind == 10 {
+                    let value = st.value.unwrap_or(k.param2.max(0) as i32).clamp(0, 100) as f32;
+                    let fine = crate::options::on("fine_bars");
+                    let value = if fine { self.bars.shown((ci, k.id), value, Instant::now()) } else { value };
+                    health_bar(batch, &white, [kx, ky, k.width as f32, k.height as f32], value, fine);
                 } else if k.kind == 9 {
                     if let Some(graph) = &st.graph {
                         Self::draw_graph(
@@ -1655,40 +1663,25 @@ impl Ui {
                 }
             }
         }
+        for (name, [x, y, w, h], dim) in names {
+            use menu_names::{FONT, LINE, SCALE};
+            let (lines, small) = menu_names::lines(&name, w - 2.0, |s| self.text.line_width(s, FONT) * SCALE);
+            let top = y + h - LINE * lines.len() as f32 - 1.0;
+            for (i, line) in lines.iter().enumerate() {
+                let r = [x, top + LINE * i as f32, w, LINE];
+                self.text.draw_styled(device, queue, &mut cache.atlas, batch, line, FONT, r, Align::Center, false, SCALE * small, false, dim);
+            }
+        }
         for (s, font, rect, fmt, dis) in texts {
             self.draw_text(device, queue, cache, batch, &s, font, rect, fmt, dis);
         }
-        // owner-drawn lines
-        let (px, py) = self.pointer;
-        for e in self.extras.clone() {
-            if let Some(image) = e.image {
-                let lit = u8::from(e.contains(px, py));
-                let gfx = sets.get(self.set).unwrap();
-                if let Some(s) = self.image(device, queue, cache, gfx, image, lit) {
-                    batch.push(&s, [e.rect[0], e.rect[1]], [255; 4]);
-                }
-            } else if e.clear {
-                if e.on || e.contains(px, py) {
-                    glance::outline(batch, &white, e.rect, if e.on { glance::CHOSEN } else { glance::UNDER });
-                }
-            } else if e.clickable() || e.on {
-                let hover = e.clickable() && e.contains(px, py);
-                self.draw_button((device, queue), cache, sets, batch, &white, e.rect, e.on, hover);
-            }
-            let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
-            let fmt = match e {
-                Extra { wrap: true, .. } => 7,
-                Extra { right: true, .. } => 5,
-                _ if e.clickable() && !e.clear || e.center => 4,
-                _ => 3,
-            };
-            self.draw_text(device, queue, cache, batch, &e.text, e.font, r, fmt, false);
-        }
+        self.draw_extras(device, queue, cache, sets, batch, &white);
         if let Some(r) = self.autosave_rect() {
             let t = self.autosave_text();
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.above_window = batch.len();
+        self.draw_pulse(device, queue, cache, batch);
         self.draw_waiting((device, queue), cache, batch);
         self.draw_news((device, queue), cache, sets, batch, &white);
         self.draw_glance(device, queue, cache, sets, batch, &white);
@@ -1775,6 +1768,40 @@ impl Ui {
             crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
+}
+
+/// The original's health bar: the lower part green, the rest red, each inner column shaded
+/// by its ramp entry, in a sunken frame. `fine`: also parts of a pixel.
+fn health_bar(batch: &mut Batch, white: &SpriteRef, [x0, y, w, h]: [f32; 4], percent: f32, fine: bool) {
+    let ih = (h - 2.0).max(0.0);
+    let n = percent.clamp(0.0, 100.0) * (ih * 0.01);
+    // (a part of a pixel is a paler one)
+    let (n, part) = if fine { (n.floor(), n.fract()) } else { ((n + 0.5).trunc().min(ih), 0.0) };
+    let iw = (w - 2.0).max(1.0) as usize;
+    let ramp = |base: [f32; 3], e: usize| -> [u8; 4] {
+        let f = if e == 0 { 1.0 } else { 1.0 + (e as f32 - 1.0) * 0.08 };
+        let c = base.map(|b| (b * f).trunc().min(255.0) as u8);
+        [c[0], c[1], c[2], 255]
+    };
+    for col in 0..iw {
+        let e = col * 16 / iw;
+        let x = x0 + 1.0 + col as f32;
+        if n > 0.0 {
+            batch.push_rect(white, [x, y + h - 1.0 - n, 1.0, n], ramp([10.0, 150.0, 3.0], e));
+        }
+        if n < ih {
+            batch.push_rect(white, [x, y + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
+        }
+        if part > 0.0 {
+            let [r, g, b, _] = ramp([10.0, 150.0, 3.0], e);
+            batch.push_rect(white, [x, y + h - 2.0 - n, 1.0, 1.0], [r, g, b, (part * 255.0) as u8]);
+        }
+    }
+    let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);
+    batch.push_rect(white, [x0, y, 1.0, h], dark);
+    batch.push_rect(white, [x0 + w - 1.0, y, 1.0, h], light);
+    batch.push_rect(white, [x0, y, w, 1.0], dark);
+    batch.push_rect(white, [x0, y + h - 1.0, w, 1.0], light);
 }
 
 /// Labels (type 4) directly below a control, left to right.

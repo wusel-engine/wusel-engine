@@ -85,6 +85,8 @@ pub struct Place {
     pub aid: Option<bool>,
     pub names: bool,
     pub productivity: bool,
+    /// The numbers in the corner are hidden.
+    pub no_numbers: bool,
     pub lines: Vec<Line>,
     pub typing: Option<Typing>,
     pub worlds: HashMap<u32, World>,
@@ -156,6 +158,7 @@ impl Place {
             outside: false,
             aid: None,
             names: false,
+            no_numbers: false,
             productivity: false,
             lines: Vec::new(),
             typing: None,
@@ -460,6 +463,7 @@ impl Place {
                 self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::Numbers if down => self.no_numbers = !self.no_numbers,
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
                 if !self.over_window(a) {
                     let Point { x, y } = self.node(a.shared);
@@ -849,13 +853,4 @@ fn is_large(kind: &Kind) -> bool {
     matches!(kind, Kind::List { .. } | Kind::Page { .. } | Kind::World { .. } | Kind::Map { .. })
 }
 
-const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;
