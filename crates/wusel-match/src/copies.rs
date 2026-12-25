@@ -140,6 +140,16 @@ pub fn needed(game: GameId, folder: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The same for one file that is still packed, by its path in the folder of the game.
+pub fn is_needed(game: GameId, path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or(path);
+    read_of(game).iter().chain(&MARKS).any(|w| match w.contains('/') {
+        // (a folder with all that is in it, or this file)
+        true => path.get(..w.len()).is_some_and(|p| p.eq_ignore_ascii_case(w)) && matches!(path.as_bytes().get(w.len()), None | Some(b'/')),
+        false => fits(first, w),
+    })
+}
+
 fn fits(name: &str, wanted: &str) -> bool {
     let (name, wanted) = (name.to_lowercase(), wanted.to_lowercase());
     let Some((first, last)) = wanted.split_once('*') else { return name == wanted };

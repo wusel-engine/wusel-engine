@@ -4,6 +4,10 @@
 //! each. A new file needs a line here. `cargo test -p wusel-library --test all archives::` runs one of them.
 
 mod common;
+/// Makes setups, for the crate that reads them and for us.
+#[path = "../../wusel-inno/tests/maker.rs"]
+#[allow(dead_code)]
+mod maker;
 
 mod archives;
 mod downloads;
