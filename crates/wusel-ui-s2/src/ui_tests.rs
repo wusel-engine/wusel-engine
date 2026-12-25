@@ -682,8 +682,9 @@ fn first_game() {
         use crate::{gpu::Pictures, look::Pic};
         let hollow = art.image(Pic::Hollow, false).expect("the buttons of the panel");
         assert_eq!((hollow.width, hollow.height), (32, 32));
-        // nothing but wood, and one dark ground in the middle
-        assert!(hollow.rgba.chunks_exact(4).all(|c| c[0] > c[2] && c[3] == 255));
+        // nothing but wood with a grey glint at the lower edge, and one dark ground in the middle
+        assert!(hollow.rgba.chunks_exact(4).all(|c| c[3] == 255));
+        assert_eq!(hollow.rgba.chunks_exact(4).filter(|c| c[0] <= c[2]).count(), 1);
         let at = |x: usize, y: usize| &hollow.rgba[4 * (32 * y + x)..][..3];
         assert_eq!(at(16, 16), at(8, 20));
         assert!(at(0, 0)[0] > at(16, 16)[0]);
