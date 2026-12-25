@@ -207,6 +207,7 @@ impl Online for Lan {
                             friends: false,
                             watchable: false,
                             replay: g.replay,
+                            people: Vec::new(),
                         })
                         .collect();
                     if tx.send(BrowserMsg::Rooms(Ok(rooms))).is_err() {

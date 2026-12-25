@@ -375,6 +375,7 @@ fn room(n: usize) -> Room {
         running: n % 4 == 2,
         needs: (n % 3 == 2).then(|| needs(n / 3)),
         replay: n % 5 == 3,
+        people: if n < 2 { Vec::new() } else { ["Anna", "Bruno", "Clara with a rather long name", "Dietmar"].iter().take(1 + n % 4).map(|p| (p.to_string(), "December 2026".into())).collect() },
     }
 }
 
@@ -463,7 +464,7 @@ pub fn full() -> World {
             others: (n == 5).then(|| "IV".into()),
         }
     };
-    let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), state };
+    let friend = |n: usize, name: &str, state| Friend { id: format!("friend-{n}"), name: name.into(), since: if n == 4 { String::new() } else { "November 2025".into() }, state };
     let rung = |n: i32| Rung { name: format!("Player {}", n + 1), rating: 1900 - 13 * n, won: (90 - n) as u32, played: 120 };
     let files = |t: &str, edition: &str, folder: &str| GameFiles { tag: t.into(), edition: edition.into(), folder: Some(folder.into()), problem: None };
     let honour = |n: usize| Honour {
@@ -530,6 +531,7 @@ pub fn full() -> World {
             ],
             incoming: vec![("req-1".into(), "Gustav".into())],
             outgoing: vec![("req-2".into(), "Hanna".into())],
+            since: [("Gustav".into(), "December 2026".into())].into(),
             friend_code: Some("WOLF-7731".into()),
             account: Some(Account { names: vec!["Anna".into()], at: 0, sync: true }),
             ladders: vec![
@@ -732,6 +734,7 @@ pub fn room_world() -> World {
         address: Some("192.0.2.7:47625".into()),
         chat: vec![("Bruno".into(), "Hello! Give me a minute.".into()), ("Clara with a rather long name".into(), "Which tribe do you take?".into())],
         may_chat: true,
+        since: vec![(0, "November 2025".into()), (1, "December 2026".into()), (2, "September 2026".into())],
         ..Lobby::default()
     };
     w.setup = Some(s);

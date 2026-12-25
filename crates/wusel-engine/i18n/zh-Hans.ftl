@@ -366,6 +366,9 @@ save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $year }/{ $month }/{ $day }
+# the month in which an account was made, as it stands after "since" (page-name-since of the menu)
+since-months = 1 2 3 4 5 6 7 8 9 10 11 12
+since-month = { $year } 年 { $month } 月
 opt-menu = 主菜单
 opt-menu-desc = 所有游戏共用的菜单，有多种风格，也可以使用《工人物语4》的原版菜单。使用原版菜单时只能启动《工人物语4》。
 opt-menu-living = 活地图

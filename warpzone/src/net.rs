@@ -185,6 +185,12 @@ pub fn game_of(metadata: &std::collections::BTreeMap<String, String>) -> GameId 
     metadata.get("game").and_then(|g| GameId::from_number(g.parse().ok()?)).unwrap_or_default()
 }
 
+/// Who is in a room, the host first, and when their accounts were made (0: the server is older).
+fn people(r: &warpzone_protocol::api::RoomInfo) -> Vec<(String, i64)> {
+    let others = r.members.iter().chain(&r.local_players).filter(|n| **n != r.host);
+    std::iter::once(&r.host).chain(others).map(|n| (n.clone(), r.since.get(n).copied().unwrap_or(0))).collect()
+}
+
 fn start_join(target: &Target, t: &mut WzTransport) {
     match target {
         Target::Code(c) => {
@@ -517,6 +523,9 @@ pub fn browser() -> Browser {
                 let code = api.friend_code().ok().map(|c| c.code);
                 let mut raw: Vec<warpzone_protocol::api::RoomInfo> = Vec::new();
                 let mut friend_list = None;
+                // when the accounts of friends were made: asked once for each, one after the other
+                let mut since = std::collections::BTreeMap::new();
+                let mut asked = Instant::now();
                 let mut last: Option<Instant> = None;
                 while !stopped() {
                     if last.is_none_or(|l| l.elapsed() > Duration::from_secs(4)) {
@@ -558,6 +567,7 @@ pub fn browser() -> Browser {
                                         friends: r.visibility == Visibility::Friends,
                                         watchable: r.spectators != Spectators::Nobody,
                                         replay: r.metadata.contains_key(REPLAY),
+                                        people: people(r),
                                     })
                                     .collect();
                                 raw = rooms;
@@ -576,8 +586,15 @@ pub fn browser() -> Browser {
                             _ => {}
                         }
                     }
+                    if asked.elapsed() > Duration::from_millis(200)
+                        && let Some(name) = friend_list.as_ref().and_then(|l| crate::friends::unknown(l, &since))
+                    {
+                        since.insert(name.clone(), api.profile(&name).map_or(0, |p| p.created));
+                        asked = Instant::now();
+                        changed = true;
+                    }
                     if changed && let Some(l) = &friend_list {
-                        let v = crate::friends::view(l, &raw, code.clone(), crate::wz::GAME_ID);
+                        let v = crate::friends::view(l, &raw, code.clone(), crate::wz::GAME_ID, &since);
                         if tx.send(BrowserMsg::Friends(v)).is_err() {
                             return;
                         }

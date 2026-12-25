@@ -38,8 +38,9 @@ pub struct WzTransport {
     /// The server confirmed that our room is gone (the host left for good).
     pub room_gone: bool,
     migration: Option<Migration>,
-    /// Peers we have seen join (a closed room drops them without PeerLeft).
-    peers: std::collections::BTreeSet<PeerId>,
+    /// Peers we have seen join (a closed room drops them without PeerLeft), and when their
+    /// accounts were made.
+    peers: std::collections::BTreeMap<PeerId, i64>,
     /// Our room is private (unlisted), so chat is allowed; see
     /// `Transport::chat_allowed`.
     private: bool,
@@ -267,14 +268,14 @@ impl Transport for WzTransport {
         let mut out = Vec::new();
         while let Some(e) = self.client.next_event() {
             match e {
-                Event::PeerJoined { peer, account, .. } => {
+                Event::PeerJoined { peer, account, since, .. } => {
                     if let Some(r) = &mut self.ranked
                         && !r.others.contains(&account)
                         && account != r.me
                     {
                         r.others.push(account);
                     }
-                    self.peers.insert(peer);
+                    self.peers.insert(peer, since);
                     out.push(NetEvent::PeerJoined(peer))
                 }
                 Event::PeerLeft { peer, .. } => {
@@ -337,7 +338,7 @@ impl Transport for WzTransport {
                             self.room_gone = true;
                             out.extend(
                                 std::mem::take(&mut self.peers)
-                                    .into_iter()
+                                    .into_keys()
                                     .map(NetEvent::PeerLeft),
                             );
                         }
@@ -365,6 +366,13 @@ impl Transport for WzTransport {
         self.client.peer_name(peer)
     }
 
+    fn since(&self, peer: Option<PeerId>) -> i64 {
+        match peer {
+            Some(peer) => self.peers.get(&peer).copied().unwrap_or(0),
+            None => self.client.account().map_or(0, |a| a.created),
+        }
+    }
+
     fn chat_allowed(&self) -> bool {
         self.private
     }
@@ -377,7 +385,7 @@ impl Link for WzTransport {
             match e {
                 Event::RoomHosted { code, .. } => out.push(LinkEvent::Code(code)),
                 // a continued game's room: only its players get in
-                Event::Knock { knock, account, username } => out.push(LinkEvent::Knock {
+                Event::Knock { knock, account, username, .. } => out.push(LinkEvent::Knock {
                     knock,
                     identity: account.to_string(),
                     name: username,

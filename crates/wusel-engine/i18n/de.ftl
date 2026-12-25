@@ -366,6 +366,9 @@ save-date = { $day }. { $month } { $time }
 save-months = Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }.{ $month }.{ $year }
+# the month in which an account was made, as it stands after "since" (page-name-since of the menu)
+since-months = Januar Februar März April Mai Juni Juli August September Oktober November Dezember
+since-month = { $month } { $year }
 opt-menu = Hauptmenü
 opt-menu-desc = Das Menü für alle Spiele in einem von mehreren Stilen oder das Original-Menü von Siedler IV. Mit dem Original-Menü lässt sich nur Siedler IV starten.
 opt-menu-living = Lebendige Karte

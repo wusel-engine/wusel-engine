@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use wusel_match::ai::Computer;
-use wusel_match::setup::{Problem, Setup, Tribe, Wish};
+use wusel_match::setup::{Machine, Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::{HOST, HostLobby};
@@ -85,6 +85,16 @@ impl Room {
 
     /// How every machine is doing, by its number, and whether the host is
     /// looking for something else to play.
+    /// When the account of a machine's first person was made; 0: not known. What the service says
+    /// here of the host counts more than what the host says of itself.
+    pub fn since(&self, m: &Machine) -> i64 {
+        let known = match self {
+            Room::Guest(g) if m.number == HOST => g.transport.since(Some(g.host)),
+            _ => 0,
+        };
+        if known > 0 { known } else { m.since }
+    }
+
     pub fn stands(&self) -> (Vec<(u32, Stand)>, bool) {
         match self {
             Room::Host { lobby, .. } => (lobby.stands(), lobby.chooses()),

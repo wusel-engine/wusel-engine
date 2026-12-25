@@ -455,6 +455,11 @@ patch or a distribution package:
   version can join. `Online::join_lobby` may return a `release::Other` as its
   error: the menu then shows the way. `Rules::word` is one word for the rules of a
   match, for ladders and tournaments; `HostLobby::wants` holds a room to it;
+- a service with accounts can say how old they are: `Transport::since` for the
+  people of a room, `RoomEntry::people` and `friends::Friend::since` for its lists. The
+  menus write "since December 2026" beside the names; 0 is "not known" and writes
+  nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
+  number of the account), never by the name: people can change that;
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 

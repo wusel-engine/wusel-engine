@@ -979,6 +979,8 @@ impl Home {
         (w.setup, w.machine) = (Some(setup.clone()), room.machine());
         (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
         w.lobby.needs = room.host_release().map(|v| crate::releases::needs(v, false));
+        let since = setup.machines.iter().map(|m| (m.number, crate::dates::month(room.since(m))));
+        w.lobby.since = since.filter(|s| !s.1.is_empty()).collect();
         match online::provider().caps().address {
             true => w.lobby.address = code,
             false => w.lobby.code = code,
