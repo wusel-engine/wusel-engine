@@ -37,7 +37,7 @@ class Eye:
     def __init__(self, w, h, target, far, high, wide, turn=0.0, shift=(0, 0)):
         self.W, self.H = w, h
         cam = bpy.data.cameras.new("cam")
-        cam.sensor_width, cam.lens = 36, 36 * far / wide
+        cam.sensor_fit, cam.sensor_width, cam.lens = "HORIZONTAL", 36, 36 * far / wide
         cam.clip_end, cam.shift_x, cam.shift_y = 90000, *shift
         o = bpy.data.objects.new("cam", cam)
         bpy.context.scene.collection.objects.link(o)
@@ -53,11 +53,12 @@ class Eye:
 
 class Ground:
     """Land of the village, in units from the middle: right and away."""
-    def __init__(self, wide, deep, roads=(), yards=(), shore=None, hills=(), step=4.5):
+    def __init__(self, wide, deep, roads=(), yards=(), shore=None, hills=(), step=4.5, mounds=()):
         self.v = View(wide, deep * SIN, 1.0)
         q = self.px
         self.land = Land(self.v, [([q(*p) for p in pts], w) for pts, w in roads], [(*q(x, a), rx, ry * SIN) for x, a, rx, ry in yards],
-                         shore and (lambda X, Y: shore(X - wide / 2, (deep * SIN / 2 - Y) / SIN)), [(*q(x, a), rx, ry * SIN, z) for x, a, rx, ry, z in hills], step=step)
+                         shore and (lambda X, Y: shore(X - wide / 2, (deep * SIN / 2 - Y) / SIN)), [(*q(x, a), rx, ry * SIN, z) for x, a, rx, ry, z in hills], step=step,
+                         mounds=[(*q(x, a), rx, ry * SIN, z) for x, a, rx, ry, z in mounds])
 
     def px(self, x, a):
         return self.v.w / 2 + x, self.v.h / 2 - a * SIN
@@ -289,6 +290,76 @@ def site(w, h, letters=True):
     Eye(w, h, P(22, 16, 88), 1900, 21, 1310 if low else 1075, 0, (0, .036 if low else (h / w - 620 / 1920) * .32))
     light(**DUSK)
     sky((1.0, .56, .22), (.93, .40, .30), (.24, .20, .42))
+
+
+# ---- the upright tile: friends of four peoples and the way to the castle ---------------------------------------------------
+
+CLOSE = dict(footL=(.6, 3.2, 0, 0, 8), footR=(-.6, -3.2, 0, 0, -8))
+HAIL = lambda b: stand(b, handR=(1.6, -8.4, 8.6), elbowR=(0, -1, -.2), handL=(1.2, 6.4, -8.0), **CLOSE)
+STAND = lambda b: stand(b, **CLOSE, handR=(3.2, -6.6, -3.0), handL=(2.0, 6.4, -6.0))
+TILES = {
+    # how far before the friends the camera stands and how high; the castle's x, the height of its hill, its size;
+    # friends: (who, pose, x, how far behind the first, heading, team, size)
+    "tile": (400, 273, 40, 90, 1.2, [("s4-roman-pikeman2", HAIL, -53, 0, 70, RED, 1.6), ("s4-viking-pikeman2", STAND, -23, 12, 84, BLUE, 1.6),
+                                     ("s3-amazon-servant", STAND, 25, 14, 98, PURPLE, 1.45), ("s4-mayan-officer", STAND, 52, 0, 108, GREEN, 1.6)]),
+    "tile-wall": (285, 243, 10, 126, .95, [("s4-roman-pikeman2", HAIL, -33, 0, 70, RED, 1.6), ("s4-viking-pikeman2", STAND, -12, 12, 84, BLUE, 1.6),
+                                          ("s3-amazon-servant", STAND, 12, 15, 98, PURPLE, 1.45), ("s4-mayan-officer", STAND, 33, 0, 108, GREEN, 1.6)]),
+    "tile-one": (400, 273, 100, 90, 1.2, [("s4-roman-burner", None, -34, 0, 66, RED, 2.75)]),
+}
+
+
+def tile(w, h, which="tile"):
+    """From a knoll with the friends over a valley to the castle on its hill. The place of the camera is told in pixels of a
+    picture 600 wide: `f` of them for a unit at the distance of one unit."""
+    near, wall, f = -1100, which == "tile-wall", 1590
+    back, high, cx, hill, large, friends = TILES[which]
+    way = [(4, near - 160), (6, near + 40), (60, near + 260), (-90, -640), (-150, -430), (-60, -350), (110, -300), (150, -236), (30, -190), (-90, -140), (-50, -84), (30, -50), (40, 20)]
+    g = Ground(2600, 3300, [(way, 38)], [(40, 60, 210, 90), (0, near, 60, 40)], None,
+               [(-640, 1300, 520, 260, 420), (150, 1500, 520, 240, 250), (760, 1250, 560, 260, 470)], 5, [(0, near - 60, 520, 330, 150), (40, 130, 520, 420, hill)])
+    house(g, "headquarters", cx, 130, large, None, (250, 220))
+    if which != "tile-one":
+        house(g, "inn", -205, -60, .8, None, (110, 100))
+    men(g, [(R4, "walk_plank", 4, 100, -304, 190, RED, 1.35), (R4, "walk_plank", 10, 140, -262, 230, RED, 1.35), (T4, "walk_coal", 3, -30, -168, 200, YELLOW, 1.35), (M4, "walk", 5, -84, -122, 300, GREEN, 1.35),
+            (AL, "walk", 4, -120, -372, 330, BLUE, 1.35), ("s3-roman-vehiclemaker", "work", 5, 210, -210, 160, RED, 1.35), (R4, WAVE, 0, -190, -250, 70, PURPLE, 1.35)])
+    cart_at(g.at(6, -330), 0, RED, "roman", 1.3)
+    base_ = g.at(0, near).z
+    for kind, pose, x, a, head, team, size in friends:
+        if pose is None:
+            o = man(kind, "walk_plank", 6, P(x, near + a), head, team, size)
+            o.matrix_world.translation.z = g.at(x, near + a).z - min(v.co.z for v in o.data.vertices) * size - .4   # his sole on the ground
+            continue
+        posed(kind, f"f{id(pose)}", pose, P(x, near + a, g.at(x, near + a).z + .3), head, team, size)
+    if wall:
+        put(thing("wall", low_wall, 190, 21), P(-95, near - 20, base_ - 1))
+    for x, a, z, power in ((cx, -40, 60, 260000), (-196, -140, 50, 80000 if which != "tile-one" else 0), (-110, near - 200, base_ + 120, 190000), (90, near - 210, base_ + 70, 70000)):
+        lamp(P(x, a, z), power, (1, .62, .30), 10)
+    p = plants()
+    g.keep(0, near, 260, 110)
+    g.keep(20, -230, 190, 170)
+    g.scatter(p["firs"], 230, 11, near=[(x, a_, 140) for x, a_ in ((-520, 60), (-420, 330), (-240, 470), (40, 520), (320, 480), (520, 300), (560, 60), (-560, -240), (580, -240), (-400, -440), (430, -420))], sizes=(1.0, 1.6), rock_=.95)
+    g.scatter(p["oaks"], 12, 12, near=[(-330, -190, 70), (330, -230, 70), (-250, -480, 60), (270, -470, 60)], sizes=(1.0, 1.5))
+    green(g, p, 2600, 160, 26)
+    pitch, far = math.radians(3), 1440
+    Eye(w, h, P(0, near - back + far * math.cos(pitch), high - far * math.sin(pitch)), far, 3, far * 600 / f)
+    light(**dict(DUSK, travel=(.95, .10, -.60)))
+    sky(*[(1.0, .56, .22)] * 3)                             # finish.py makes the evening sky of it
+    haze(1900, 2400, (1.0, .56, .22), .5)
+
+
+def low_wall(long, high):
+    """A wall of field stones with flat ones on top."""
+    rng = random.Random(5)
+    for row in range(3):
+        x = -rng.random() * 8
+        while x < long:
+            wide = rng.uniform(9, 14)
+            rock("stone", P(x + wide / 2, rng.uniform(-1, 1), high * (row + .5) / 3.4), (wide * .53, 6, high / 3.4 * .58), vary=.14)
+            x += wide
+    x = -4
+    while x < long:
+        wide = rng.uniform(13, 20)
+        rock("stone", P(x + wide / 2, 0, high * .95), (wide * .52, 8, 2.6), vary=.14)
+        x += wide
 
 
 # ---- the evening by the sea --------------------------------------------------------------------------------------------
@@ -537,7 +608,7 @@ def icon_gear(w, h, small=False):
     base.light(**dict(DUSK, travel=(.95, -.55, -.85), sun=4.2, sun_color=(1, .74, .48), sky=.95, sky_color=(.75, .74, .95)))
 
 
-SCENES = {"site": (site, 1920, 620, False), "place": (lambda w, h: site(w, h, False), 1920, 620, False), "shore": (shore, 1920, 620, False), "gear": (gear, 1920, 620, True), "name": (name, 1600, 260, True),
+SCENES = {**{q: (lambda w, h, q=q: tile(w, h, q), 1200, 1800, False) for q in TILES}, "site": (site, 1920, 620, False), "place": (lambda w, h: site(w, h, False), 1920, 620, False), "shore": (shore, 1920, 620, False), "gear": (gear, 1920, 620, True), "name": (name, 1600, 260, True),
           "name2": (lambda w, h: name(w, h, ("Wusel", "Engine")), 1000, 520, True), "icon-letter": (icon_letter, 512, 512, True), "icon-settler": (icon_settler, 512, 512, True), "icon-gear": (icon_gear, 512, 512, True),
           "icon-letter-small": (lambda w, h: icon_letter(w, h, True), 256, 256, True), "icon-gear-small": (lambda w, h: icon_gear(w, h, True), 256, 256, True)}
 
