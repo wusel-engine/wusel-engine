@@ -83,6 +83,7 @@ impl State {
             peaceful: false,
             truce: false,
             script_decides: false,
+            now: BTreeMap::new(),
             parts: Default::default(),
             trades: Vec::new(),
             last_trade: 0,

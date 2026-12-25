@@ -66,8 +66,10 @@ pub(super) fn worker_thing(data: &Data, kind: WorkerId) -> Thing {
     Thing::UnitWl(names_wl::known(&data.workers[kind.index()].object.name))
 }
 
-/// (One that is being taken down is gone already.)
-pub(super) fn house(g: &Wl, id: Id) -> Option<HouseInfo> {
+/// (One that is being taken down is gone already.) A script knows a house by its first name, here
+/// and below: with a new owner it is another one for the rules.
+pub(super) fn house(g: &Wl, name: Id) -> Option<HouseInfo> {
+    let id = g.by_first_name(name);
     let b = g.as_building(id)?;
     let finished = match b.site() {
         None => true,
@@ -79,17 +81,17 @@ pub(super) fn house(g: &Wl, id: Id) -> Option<HouseInfo> {
 
 /// What stands or is built at a place.
 pub(super) fn house_at(g: &Wl, at: Pt) -> Option<Id> {
-    g.thing_at(at).map(|t| t.0).filter(|&id| house(g, id).is_some())
+    g.thing_at(at).map(|t| g.first_name(t.0)).filter(|&name| house(g, name).is_some())
 }
 
 /// A house for soldiers, with soldiers inside.
-pub(super) fn is_tower(g: &Wl, id: Id) -> bool {
-    g.as_building(id).and_then(|b| b.military()).is_some()
+pub(super) fn is_tower(g: &Wl, name: Id) -> bool {
+    g.as_building(g.by_first_name(name)).and_then(|b| b.military()).is_some()
 }
 
 /// Its flag.
-pub(super) fn door(g: &Wl, id: Id) -> Option<At> {
-    let flag = g.as_building(id)?.flag;
+pub(super) fn door(g: &Wl, name: Id) -> Option<At> {
+    let flag = g.as_building(g.by_first_name(name))?.flag;
     g.as_flag(flag).map(|f| at_wl(f.at))
 }
 
@@ -102,7 +104,7 @@ pub(super) fn houses(g: &Wl, player: u8, what: &InWl, finished: bool, near: impl
         let Some(b) = g.as_building(*id).filter(|b| wanted[b.meant().index()]) else { return false };
         (b.site().is_none() || !finished && b.construction().is_some()) && near(at_wl(b.at))
     };
-    let mut all: Vec<Id> = g.flags_and_buildings(player).into_iter().map(|x| x.0).filter(fits).collect();
+    let mut all: Vec<Id> = g.flags_and_buildings(player).into_iter().map(|x| x.0).filter(fits).map(|id| g.first_name(id)).collect();
     all.sort_unstable();
     all
 }
@@ -202,7 +204,8 @@ pub(super) fn build(g: &mut Wl, player: u8, what: &InWl, at: At, ring: u16, fini
 }
 
 /// Whether somebody went in.
-pub(super) fn man(g: &mut Wl, id: Id, what: &InWl, level: u8) -> bool {
+pub(super) fn man(g: &mut Wl, name: Id, what: &InWl, level: u8) -> bool {
+    let id = g.by_first_name(name);
     soldiers_are_among(g, g.owner(id), what) && g.script_man(id, level)
 }
 

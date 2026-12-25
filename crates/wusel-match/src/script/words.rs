@@ -504,16 +504,25 @@ pub enum Thing {
 /// The name that all games have for it if there is one, else that of its own game.
 pub fn name_of(thing: Thing) -> &'static str {
     static NAMES: LazyLock<HashMap<Thing, &'static str>> = LazyLock::new(|| {
+        fn is_later(t: &Thing) -> bool {
+            use Thing::{Good2, GoodWl, House2, HouseWl, Ship2, ShipWl, Unit2, UnitWl};
+            matches!(t, Good2(_) | House2(_) | Unit2(_) | Ship2 | GoodWl(_) | HouseWl(_) | UnitWl(_) | ShipWl)
+        }
         let mut words: Vec<&Word> = all().iter().filter(|w| !w.is_group).collect();
         // (beer is a drink for the temple, too: the narrower word says more)
         let size = |w: &Word| things(&w.what).len();
         words.sort_by_key(|w| (w.text.is_none(), size(w)));
         let mut names = HashMap::new();
-        for w in words {
-            for thing in things(&w.what) {
-                names.entry(thing).or_insert(w.name.as_str());
+        let mut call = |words: &[&'static Word], fits: fn(&Thing) -> bool| {
+            for w in words {
+                things(&w.what).into_iter().filter(fits).for_each(|t| _ = names.entry(t).or_insert(w.name.as_str()));
             }
-        }
+        };
+        call(&words, |t| !is_later(t));
+        // (a watchtower is a tower, as in all other games)
+        let missing = |w: &Word| [GameId::S2, GameId::S3, GameId::S4, GameId::Wl].into_iter().filter(|g| !w.what.is_in(*g)).count();
+        words.sort_by_key(|w| (w.text.is_none(), missing(w), size(w)));
+        call(&words, is_later);
         names
     });
     NAMES.get(&thing).copied().unwrap_or("")
@@ -634,14 +643,14 @@ mod tests {
             (Thing::Unit3(MovableKind::Stonecutter), "s3:stonecutter_worker"),
             (Thing::Spell3(Spell::RomanEye), "s3:spell_roman_eye"),
             (Thing::House2(House2::Barracks), "hut"),
-            (Thing::House2(House2::Watchtower), "watchtower"),
+            (Thing::House2(House2::Watchtower), "tower"),
             (Thing::House2(House2::Headquarters), "s2:headquarters"),
             (Thing::Unit2(Job::General), "swordsman"),
             (Thing::Unit2(Job::Woodcutter), "s2:woodcutter_worker"),
             (Thing::Good2(Good2::ShieldRomans), "shield"),
             (Thing::Ship2, "trade_ship"),
             (Thing::HouseWl("barbarians_lumberjacks_hut"), "woodcutter"),
-            (Thing::HouseWl("empire_tower"), "watchtower"),
+            (Thing::HouseWl("empire_tower"), "tower"),
             (Thing::HouseWl("empire_barrier"), "wl:empire_barrier"),
             (Thing::HouseWl("amazons_furnace"), "gold_smelter"),
             (Thing::UnitWl("atlanteans_soldier"), "swordsman"),

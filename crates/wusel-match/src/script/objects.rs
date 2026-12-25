@@ -785,7 +785,7 @@ impl Match {
             House::S4(id, _) if self.game_of(heir) == GameId::S4 => self.s4_mut().is_some_and(|g| g.script_give_tower(id, heir)),
             House::S3(id) if self.game_of(heir) == GameId::S3 => self.s3_mut().is_some_and(|g| g.script_give_tower(id, heir - 1)),
             House::S2(id) => self.s2_mut().is_some_and(|g| g.script_give_tower(id, heir - 1)),
-            House::Wl(id) => self.wl_mut().is_some_and(|g| g.script_give_tower(id, heir)),
+            House::Wl(id) => self.wl_mut().is_some_and(|g| g.script_give_tower(g.by_first_name(id), heir)),
             _ => return Err("only somebody who plays the same game can have it".into()),
         };
         if done { Ok(()) } else { Err("only finished towers can be given away".into()) }
@@ -803,7 +803,7 @@ impl Match {
             House::S4(id, _) => self.s4_mut().into_iter().for_each(|g| g.script_remove_building(id)),
             House::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_remove_building(id)),
             House::S2(id) => self.s2_mut().into_iter().for_each(|g| g.script_remove_building(id)),
-            House::Wl(id) => self.wl_mut().into_iter().for_each(|g| g.script_remove_building(id)),
+            House::Wl(id) => self.wl_mut().into_iter().for_each(|g| g.script_remove_building(g.by_first_name(id))),
         }
         match (house, both) {
             (House::S4(..), Some((_, there))) => self.s3_mut().into_iter().for_each(|g| g.remove_guest_tower(there)),

@@ -290,7 +290,7 @@ rows! {
             Ok(n.map_or(Value::Nil, |n| object((class::TEAM, n as u64))))
         });
         "alive" ("") Truth "Whether the player is still in it." "print(player(1).alive)" Read(|d, _, h| Ok(d.is_in(h.1 as u8).into()));
-        "start" ("") Other "The place where the player began." "player(1):look(player(1).start)" Read(|d, _, h| Ok(d.m.start_of(h.1 as u8).map_or(Value::Nil, super::desk::place)));
+        "start" ("") Other "The place where the player began. In The Settlers I there is none until the castle stands." "player(1):look(player(1).start)" Read(|d, _, h| Ok(d.m.start_of(h.1 as u8).map_or(Value::Nil, super::desk::place)));
         "count" ("what, area?") Number "How many the player has: goods in stock, finished buildings, people, or points of land with \"land\"." "print(player(1):count(\"board\"))" Do(|d, lua, me, a| {
             let (p, what) = (one(me), d.what(lua, a.get(0))?);
             let area = d.area_or_all(lua, a.get(1))?;

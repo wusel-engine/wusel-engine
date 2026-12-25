@@ -471,9 +471,10 @@ impl State {
             return false;
         }
         // the enemy gets it as it is
-        let (at, former) = (self.building(id).at, self.building(id).former.clone());
+        let (at, former, name) = (self.building(id).at, self.building(id).former.clone(), self.first_name(id));
         self.remove(id);
         let new = self.force_building(winner, at, former);
+        self.goes_on_as(name, new);
         self.note_deed(Deed::Taken { player: winner, from: loser, at, kind });
         if self.building(new).military().is_some() {
             self.take_land(new);

@@ -364,7 +364,9 @@ impl State {
                 let s = s.clone();
                 let mut former = former;
                 former.push(Former::Building(s.becomes));
+                let name = self.first_name(id);
                 let new = self.create_building(owner, at, s.becomes, false, former);
+                self.goes_on_as(name, new);
                 if let Some(b) = s.builder.filter(|b| self.as_worker(*b).is_some()) {
                     self.reset_tasks(b);
                     self.set_location(b, Some(new));

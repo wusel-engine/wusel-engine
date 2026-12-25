@@ -233,6 +233,22 @@ impl State {
         Some(id)
     }
 
+    /// What a script knows a house by, from its site to its end: finished, made larger or with a
+    /// new owner it is another thing for the rules.
+    pub fn first_name(&self, id: Id) -> Id {
+        self.as_building(id).and_then(|b| b.first).unwrap_or(id)
+    }
+
+    /// What a script knows by this name now, if it still stands.
+    pub fn by_first_name(&self, name: Id) -> Id {
+        self.now.get(&name).copied().unwrap_or(name)
+    }
+
+    pub(crate) fn goes_on_as(&mut self, name: Id, new: Id) {
+        self.building_mut(new).first = Some(name);
+        self.now.insert(name, new);
+    }
+
     /// It burns down.
     pub fn script_remove_building(&mut self, id: Id) {
         if self.as_building(id).is_some() {
@@ -260,6 +276,7 @@ impl State {
         soldiers.into_iter().for_each(|s| self.remove(s));
         let b = self.building(id);
         let (at, kind, former) = (b.at, b.kind, b.former.clone());
+        let name = self.first_name(id);
         // (the land goes to the heir, but nobody was beaten)
         let counts = [owner, heir].map(|p| self.players[usize::from(p)].counts.clone());
         self.building_mut(id).defeated_by = Some(heir);
@@ -268,6 +285,7 @@ impl State {
             self.players[usize::from(p)].counts = counts;
         }
         let new = self.force_building(heir, at, former);
+        self.goes_on_as(name, new);
         if learned.is_empty() {
             self.script_man(new, 1);
         }

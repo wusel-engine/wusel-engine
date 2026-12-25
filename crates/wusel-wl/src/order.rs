@@ -492,10 +492,12 @@ impl State {
                 self.warehouse_forgets(building, *w);
             }
         }
+        let name = self.first_name(building);
         self.remove(building);
         let new = match into {
             Some(kind) => {
                 let id = self.create_building(player, at, kind, true, former);
+                self.goes_on_as(name, id);
                 self.adopt_settings(id, &settings);
                 self.add_spare(id, wares);
                 self.note_deed(Deed::Placed { player, at, kind });

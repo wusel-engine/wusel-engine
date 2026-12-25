@@ -167,6 +167,9 @@ pub struct State {
     pub(crate) truce: bool,
     /// Such a script says who wins and loses, not the win condition.
     pub(crate) script_decides: bool,
+    /// Houses that are another thing than they were at first, by what they were then: finished,
+    /// made larger, or with a new owner.
+    pub(crate) now: BTreeMap<Id, Id>,
     pub(crate) trades: Vec<crate::market::Trade>,
     pub(crate) last_trade: u32,
     pub(crate) extensions: Vec<crate::market::Extension>,
@@ -359,7 +362,13 @@ impl State {
             }
             What::Flag(_) => self.clean_flag(id),
             What::Road(_) => self.clean_road(id),
-            What::Building(_) => self.clean_building(id),
+            What::Building(_) => {
+                self.clean_building(id);
+                let first = self.first_name(id);
+                if self.now.get(&first) == Some(&id) {
+                    self.now.remove(&first);
+                }
+            }
             What::Bob(_) => self.clean_bob(id),
             What::Ware(_) => self.clean_ware(id),
             What::Battle(_) => self.clean_battle(id),

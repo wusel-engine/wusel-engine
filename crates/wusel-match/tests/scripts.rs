@@ -48,6 +48,16 @@ fn two((first, second): (GameId, GameId)) -> Option<Crowd> {
         p.tribe = Some(Tribe { game: second, number: 0 });
         p.computer = p.tribe.and_then(ai::stand_in);
     }
+    if first == GameId::S1 {
+        // (a person chooses the place of the castle when the match has begun)
+        let m = c.begin(3);
+        let g = m.s2().unwrap();
+        let castles = [g.best_castle(), g.players[1].hq].map(|p| p.expect("room for a castle"));
+        c.setup.starts.kind = wusel_match::starts::Kind::Free;
+        for (place, castle) in c.setup.places.iter_mut().zip(castles) {
+            place.at = Some((castle.x, castle.y));
+        }
+    }
     Some(c)
 }
 
@@ -308,7 +318,9 @@ fn waves() {
 #[test]
 fn cup() {
     in_all(|games, c| {
-        let begin = |m: &mut Match| m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("cup", &quick(CUP, 1)) }])).unwrap();
+        // (where nobody does anything it is a tie until somebody gets a point)
+        let help = mode("help", "wait(110)\nplayer(1):give(\"gold\", 3)");
+        let begin = |m: &mut Match| m.begin_scripts(start(vec![Source { kind: Kind::Map, ..mode("cup", &quick(CUP, 1)) }, help.clone()])).unwrap();
         let mut m = twice(&c, begin, 90);
         assert!(!has_won(&m, 1) && !has_won(&m, 2), "{games:?}: {:?}", log(&m));
         assert!(until(&mut m, 300, |m| has_won(m, 1) || has_won(m, 2)), "{games:?}: {:?}", log(&m));

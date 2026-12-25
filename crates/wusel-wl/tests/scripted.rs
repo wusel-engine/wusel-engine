@@ -62,7 +62,7 @@ fn houses_stand_at_once_and_change_their_owner() {
             let name = s.data.buildings[kind.index()].object.name.clone();
             told(&mut s);
             // (some need a place at the water)
-            let Some(tower) = s.script_building(1, kind, home, 12, true) else { continue };
+            let Some(tower) = s.script_building(1, kind, home, 40, true) else { continue };
             built += 1;
             assert_eq!((s.owner(tower), s.stationed_soldiers(tower).len()), (1, 1), "{name}");
             assert!(s.script_man(tower, 3) || s.stationed_soldiers(tower).len() == 1, "{name}");
@@ -70,10 +70,11 @@ fn houses_stand_at_once_and_change_their_owner() {
             let at = s.as_building(tower).unwrap().at;
             assert!(s.script_give_tower(tower, 2), "{name}");
             let new = s.ground[at].standing.unwrap().id;
+            assert_eq!((s.first_name(new), s.by_first_name(tower)), (tower, new), "{name}: a script knows it as before");
             assert_eq!((s.owner(new), s.stationed_soldiers(new).len(), s.ground[at].owner), (2, inside, 2), "{name}");
             assert_eq!(told(&mut s), [Deed::Finished { player: 1, at, kind }, Deed::Taken { player: 2, from: 1, at, kind }], "{name}");
             s.script_remove_building(new);
-            assert!(s.as_building(new).is_none(), "{name}");
+            assert!(s.as_building(s.by_first_name(tower)).is_none(), "{name}");
             minutes(&mut s, 1);
         }
         assert!(built >= 4, "{tribe}: {built}");
@@ -89,9 +90,11 @@ fn a_script_hears_of_a_house() {
     let Some(mut s) = begin("Crater.wmf", &["barbarians"], 1) else { return };
     let at = build(&mut s, 1, "barbarians_lumberjacks_hut").unwrap();
     let kind = s.data.building("barbarians_lumberjacks_hut").unwrap();
+    let site = s.ground[at].standing.unwrap().id;
     let heard = deeds(&mut s, 20 * 60);
     assert!(heard.contains(&Deed::Finished { player: 1, at, kind }), "{heard:?}");
     let house = s.ground[at].standing.unwrap().id;
+    assert!(house != site && s.first_name(house) == site && s.by_first_name(site) == house);
     assert!(s.obey(1, &Order::Remove { id: house, all: false }));
     assert!(deeds(&mut s, 60).contains(&Deed::Gone { player: 1, at, kind, by: 0 }));
 }

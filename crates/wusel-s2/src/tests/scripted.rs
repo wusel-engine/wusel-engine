@@ -231,7 +231,8 @@ fn fights_and_recruits_are_news() {
         run(&mut war.state, 1);
         attacked |= war.state.obj(towers[1]).is_some() && war.state.attackers_of(towers[1]).contains(0usize);
         died.extend(war.state.take_notes().into_iter().filter(|n| matches!(n, Note::SoldierDied { .. })));
-        if war.state.node(towers[1]).player == 0 {
+        // (whoever has won goes in while the other one still falls)
+        if war.state.node(towers[1]).player == 0 && !died.is_empty() {
             break;
         }
     }
