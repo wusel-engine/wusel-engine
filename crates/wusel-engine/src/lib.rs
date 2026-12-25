@@ -27,6 +27,7 @@ pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
+mod ahead;
 pub mod end_table;
 pub mod goal;
 pub mod front;
@@ -982,6 +983,8 @@ pub struct Running {
     /// drawn smaller and stretched, see `upscale`).
     pub scale: f32,
     pub upscale: Option<upscale::Upscale>,
+    /// What is seen while the match goes ahead.
+    pub(crate) still: Option<ahead::Still>,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
     /// The match draws the pointers of its people itself.
@@ -1186,6 +1189,7 @@ impl App {
             touch,
             scale,
             upscale: None,
+            still: None,
             paused_by_suspend: false,
             pointer_hidden: false,
             ime: false,
@@ -2019,6 +2023,9 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
             return;
         }
+        if hands::stops(r, &event) {
+            return;
+        }
         let cam = &mut r.scene.as_mut().unwrap().camera;
         match event {
             WindowEvent::CloseRequested => request_exit(r, el),
@@ -2098,6 +2105,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { delta, .. } => hands::wheel(r, el, delta, self.from_pad || self.of_finger),
             WindowEvent::RedrawRequested => {
                 home::over::look(r);
+                if ahead::frame(r, el) {
+                    return;
+                }
                 let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
@@ -2456,7 +2466,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Skip(ms) => {
             if alone {
-                sc.skip_ahead(ms);
+                sc.skip_ahead(ms as u64);
             }
             return;
         }

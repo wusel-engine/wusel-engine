@@ -56,6 +56,8 @@ pub struct ScriptUi {
     pub(super) asked: Option<super::asked::Shown>,
     /// The peace the players have agreed on.
     pub(super) peace: Option<wusel_match::agreed::Peace>,
+    /// The minutes the match still runs ahead, and how much of the first of them is over.
+    pub ahead: Option<(u32, f32)>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -696,6 +698,7 @@ impl Ui {
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
         self.draw_peace(device, queue, cache, batch, white);
+        self.draw_ahead((device, queue), cache, sets, batch, white);
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {
             let r = self.banner_rect();
