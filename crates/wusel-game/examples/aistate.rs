@@ -56,7 +56,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn show(g: &wusel_game::game::Game, player: u8, minute: u32) {
-    let ai = &g.ai.players[player as usize - 1];
+    let Some(ai) = g.ai.players.get(player as usize - 1) else { return };
     let c = &ai.census;
     println!("\n== {minute} min, tribe {}, land {}", g.players[player as usize - 1].tribe, g.world.owner.iter().filter(|o| **o == player).count() / 9);
     let mut built: BTreeMap<u16, u32> = BTreeMap::new();

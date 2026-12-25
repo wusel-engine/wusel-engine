@@ -6,10 +6,13 @@
 mod desk;
 mod looks;
 
+mod again;
 mod choosing;
 mod first;
 mod help;
 mod memory;
 mod pages;
 mod party;
+mod sources;
 mod walks;
+mod watching;

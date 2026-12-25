@@ -6,8 +6,9 @@
 //! | Step | |
 //! |---|---|
 //! | `open <page>` | go there |
-//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
+//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `slide <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `phone <n>` | from the beginning, on a phone with `n` pixels per millimetre |
+//! | `scale <n>` | the system of the computer shows everything `n` times as large; 0: it is a television |
 //! | `wait <seconds>` | |
 //! | `until <page>` | at most three minutes |
 //! | `door` | wait until others can come in, and print the code |
@@ -18,6 +19,7 @@
 //! | `pad <up, down, left, right, a, b, x, y, lb or rb>` | a button of a controller |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
+//! | `hand <path>` | hand over this file or folder, as if somebody had dropped it, and wait until it is taken in; `WUSEL_DOWNLOADS` is the folder for `press downloads` |
 //! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor and on the land; places in parts of the window (on the land: of the person's view), from 0 to 1 |
 //! | `until land` | everybody can choose where to begin |
@@ -32,22 +34,26 @@
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `after <file> <won or lost> [mission]` | the same with the question that comes when the match has ended |
-//! | `hit <key> <x> <y>`, `tap <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger |
+//! | `hit <key> <x> <y>`, `tap <x> <y>`, `hold <x> <y>` | on what `play` has shown: a key (`Shift+KeyN`, `MouseLeft`) with the pointer at a point (parts of the window, of the first view in Settlers IV), a finger, one that stays |
 //! | `signal <player> <look, attack or help> <x> <y>` | somebody shows the allies a place, so many nodes from the middle of the first view |
-//! | `bar <id>`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar, or a jump |
-//! | `with <n>` | ... and wait until so many others watch, too |
+//! | `bar <id> [<n>]`, `bar go <seconds>` | when `play` has shown a replay: a button of its bar (the settlement `n`; it waits until there is one), or a jump |
+//! | `until plays`, `until watches` | the replay has become a match that goes on, or that a replay again |
+//! | `back` | a match that goes on from a replay: back to that |
+//! | `with <n>` | on a replay: wait until so many others watch, too |
 //! | `write <text>`, `say <text>` | the first person types a line in what `play` has shown: it is still open, or sent to whom the lines are for |
 //! | `go <seconds> <file>`, `run <seconds> <file>` | `play` goes on, with another picture; as fast as it can |
 //! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
-//! | `result <file>` | the page after the match of a savegame, as if it had been won now |
+//! | `result <file>` | the page after the match of a savegame, as if it had been won now; `saved`: the one `save` wrote |
 
-use super::{Act, Home, hit, monkey, over::Goal};
+use super::{Act, Begin, Home, hit, monkey, over::Goal};
 use crate::gpu::Gpu;
 use crate::session::Session;
+use crate::screens::{self, On};
 use crate::split::Screen;
-use crate::{online, savegame, shot, table};
+use crate::replay::Viewer;
+use crate::{again, online, savegame, shot, table};
 use anyhow::{Context, Result, bail, ensure};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
 use wusel_menu::world::{Ended, Net};
@@ -61,41 +67,101 @@ const FRAME: f32 = 1.0 / 60.0;
 const PATIENCE: Duration = Duration::from_secs(180);
 
 /// The match that `play` has shown.
-enum On {
-    Scene(Box<Screen>),
-    Table(Box<table::Play>),
+impl On {
+    fn open(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<On> {
+        if table::wanted(&b.session, &b.seats) {
+            let mut t = table::Play::new(gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
+            t.mission = b.mission.map(|m| (m.campaign, m.id));
+            t.read_keys();
+            return Ok(On::Table(Box::new(t)));
+        }
+        let screen = Screen::open(gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
+        Ok(On::Scene(Box::new(screen)))
+    }
+
+    fn frame(&mut self, size: (u32, u32)) {
+        match self {
+            On::Table(t) => {
+                t.frame(FRAME, size);
+            }
+            On::Scene(s) => {
+                s.advance(FRAME * 1000.0);
+                s.frame(FRAME, size);
+                s.scene.ui_frame();
+            }
+        }
+    }
 }
 
-impl On {
-    fn session(&self) -> &Session {
-        match self {
-            On::Scene(s) => &s.scene.session,
-            On::Table(t) => &t.session,
-        }
+struct Played {
+    on: On,
+    /// What a window keeps beside it, see `Running`.
+    people: Vec<table::Seat>,
+    behind: Option<Box<Viewer>>,
+    waiting: screens::Waiting,
+    hashes: Hashes,
+    gpu: Gpu,
+    format: wgpu::TextureFormat,
+}
+
+impl Played {
+    fn new(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<Played> {
+        let people = b.seats.clone();
+        Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), hashes: Hashes::default(), gpu: gpu.clone(), format })
     }
 
     /// As in a window, at its speed.
-    fn go(&mut self, seconds: f32, size: (u32, u32)) {
-        let end = Instant::now() + Duration::from_secs_f32(seconds);
-        while Instant::now() < end {
-            self.run(FRAME, size);
-            std::thread::sleep(Duration::from_secs_f32(FRAME));
-        }
-    }
-
-    fn run(&mut self, seconds: f32, size: (u32, u32)) {
-        for _ in 0..(seconds / FRAME).ceil() as u32 {
-            match self {
-                On::Table(t) => {
-                    t.frame(FRAME, size);
-                }
-                On::Scene(s) => {
-                    s.advance(FRAME * 1000.0);
-                    s.frame(FRAME, size);
-                    s.scene.ui_frame();
+    fn go(&mut self, seconds: f32, size: (u32, u32)) -> Result<()> {
+        let (from, mut played) = (Instant::now(), 0.0);
+        while played < seconds {
+            // (as fast as time, also where a frame takes long)
+            for _ in 0..8 {
+                if played < from.elapsed().as_secs_f32() {
+                    self.run(FRAME, size)?;
+                    played += FRAME;
                 }
             }
+            std::thread::sleep(Duration::from_secs_f32(FRAME));
         }
+        Ok(())
+    }
+
+    fn run(&mut self, seconds: f32, size: (u32, u32)) -> Result<()> {
+        for _ in 0..(seconds / FRAME).ceil() as u32 {
+            if let Some(player) = screens::due(self.on.session(), self.on.game()) {
+                let new = self.waiting.turn(&self.gpu, self.format, &mut self.on, player, &self.people)?;
+                if let (On::Table(t), true) = (&mut self.on, new) {
+                    t.read_keys();
+                }
+                println!("the screen of {:?} for player {player}, new: {new}", self.on.game());
+            }
+            self.on.frame(size);
+            self.hashes.print(self.on.session());
+            if again::is_due(self.on.session()) {
+                self.change()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// From a replay into the match, or back.
+    fn change(&mut self) -> Result<()> {
+        self.waiting.clear();
+        let session = std::mem::replace(self.on.session_mut(), crate::among::placeholder()?);
+        let again::Next::Go(go) = again::next(session, &mut self.behind)? else { bail!("the replay is not here") };
+        let seats = go.seats(&self.people);
+        let m = go.session.running();
+        println!("{} at tick {}: {:016x}, seats {seats:?}", if go.session.is_replay() { "watches" } else { "plays on" }, m.tick(), m.state_hash());
+        let begin = Begin { session: go.session, texture_set: go.texture_set, title: go.title, map: None, seats, mission: None, trial: false };
+        self.on = On::open(&self.gpu, self.format, begin)?;
+        Ok(())
+    }
+
+    fn shot(&mut self, size: (u32, u32), file: &str) -> Result<()> {
+        shot::render_to_png(&self.gpu, self.format, size, Path::new(file), |view, w, x| match &mut self.on {
+            On::Table(t) => t.render(&self.gpu, view, (w, x)),
+            On::Scene(s) => s.render(&self.gpu, view, w, x),
+        })
     }
 }
 
@@ -118,6 +184,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
     let mut h = Home::new(&gpu, format, size, false)?;
     let mut begun = Vec::new();
     let mut played = None;
+    let mut kept: Option<PathBuf> = None;
     let mut seat = 0;
     for step in steps().skip(usize::from(phone.is_some())) {
         let (what, rest) = step.split_once(' ').unwrap_or((step, ""));
@@ -133,8 +200,15 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 super::folders::set_density(rest.parse()?);
                 h = Home::new(&gpu, format, size, false)?;
             }
+            // what the system says about the screen: `scale 1.5`, `scale 0` for a television
+            "scale" => super::folders::set_scale(rest.parse()?),
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
+            "hand" => {
+                h.add_file(rest.into());
+                let end = Instant::now() + PATIENCE;
+                frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+            }
             "more" => event(rest, What::More),
             "as" => seat = rest.parse::<usize>()?.saturating_sub(1),
             "join" => {
@@ -171,6 +245,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
             }
             "choose" => event(first, What::Choose(second.parse()?)),
+            "slide" => event(first, What::Slide(second.parse()?)),
             "type" => {
                 event(first, What::Text(second.into()));
                 event(first, What::Done);
@@ -185,7 +260,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             // (the lists of files are read beside the menu)
             "until" if rest == "replay" => frames(&mut h, size, &mut begun, |h| !h.menu.world.replays.is_empty())?,
             "until" if rest == "land" => frames(&mut h, size, &mut begun, Home::is_choosing)?,
-            "until" => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
+            "until" if !["plays", "watches"].contains(&rest) => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
             "door" => {
                 frames(&mut h, size, &mut begun, |h| h.menu.world.lobby.state != Net::Busy && h.shown.is_some())?;
                 println!("open: {:?}", h.menu.world.lobby.address.as_ref().or(h.menu.world.lobby.code.as_ref()));
@@ -264,100 +339,97 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let b = match begun.pop() {
                     Some(Act::Begin(b)) => *b,
                     Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
+                    Some(Act::Watch(path)) => super::window::watched(&path, h.watchers())?,
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
+                crate::pictures::begin(super::look::host(), &b.session.running().games());
                 println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
                 let seconds: f32 = first.parse()?;
-                let on = if table::wanted(&b.session, &b.seats) {
-                    let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
-                    t.mission = b.mission.map(|m| (m.campaign, m.id));
-                    t.read_keys();
-                    let end = Instant::now() + Duration::from_secs_f32(seconds);
-                    let mut hashes = Hashes::default();
-                    while Instant::now() < end {
-                        t.frame(FRAME, size);
-                        hashes.print(&t.session);
-                        std::thread::sleep(Duration::from_secs_f32(FRAME));
-                    }
-                    // (pictures are read when they are needed)
-                    for _ in 0..4 {
-                        shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
-                        std::thread::sleep(Duration::from_millis(200));
-                    }
-                    On::Table(Box::new(t))
-                } else {
-                    let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?.named(&b.title);
-                    let mut hashes = Hashes::default();
-                    for _ in 0..(seconds / FRAME) as u32 {
-                        screen.advance(FRAME * 1000.0);
-                        screen.frame(FRAME, size);
-                        hashes.print(&screen.scene.session);
-                        if screen.scene.session.is_shared() {
-                            std::thread::sleep(Duration::from_secs_f32(FRAME));
-                        }
-                    }
-                    shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| screen.render(&gpu, view, w, x))?;
-                    On::Scene(Box::new(screen))
-                };
+                let mut p = Played::new(&gpu, format, b)?;
+                // (a scene alone does not have to wait for the clock)
+                match p.on {
+                    On::Scene(_) if !p.on.session().is_shared() => p.run(seconds, size)?,
+                    _ => p.go(seconds, size)?,
+                }
+                // (pictures of a table are read when they are needed)
+                for _ in 0..if matches!(p.on, On::Table(_)) { 4 } else { 1 } {
+                    p.shot(size, second)?;
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                let on = &p.on;
                 let m = on.session().running();
                 let computers = (1..=m.players()).filter(|p| m.computer(*p).is_some()).count();
                 println!("tick {}, players {}, computers {computers}, player {}", m.tick(), m.players(), on.session().player());
-                played = Some(on);
+                played = Some(p);
             }
-            "hit" | "tap" | "signal" => {
+            "hit" | "tap" | "hold" | "signal" => {
                 let parts: Vec<&str> = rest.split(' ').collect();
-                let on = played.as_mut().context("no match was played")?;
+                let p = played.as_mut().context("no match was played")?;
                 let part = |n: usize| parts.get(n).and_then(|p| p.parse::<f32>().ok()).context("what and where?");
                 let at = |n: usize, (w, h): (u32, u32)| anyhow::Ok((part(n)? * w as f32, part(n + 1)? * h as f32));
                 let by = || anyhow::Ok((part(2)? as i32, part(3)? as i32));
-                match on {
+                match &mut p.on {
                     On::Table(t) => match what {
                         "hit" => hit::at_table(t, first, at(1, size)?)?,
-                        "tap" => hit::finger_at_table(t, at(0, size)?),
+                        "tap" | "hold" => hit::finger_at_table(t, at(0, size)?, what == "hold"),
                         _ => hit::signal_at_table(t, first.parse()?, parts.get(1).copied().unwrap_or_default(), by()?)?,
                     },
                     On::Scene(s) => {
                         let size = monkey::view_of(s, size);
                         match what {
                             "hit" => hit::at_scene(&mut s.scene, first, at(1, size)?, size)?,
-                            "tap" => hit::finger_at_scene(&mut s.scene, at(0, size)?, size),
+                            "tap" | "hold" => hit::finger_at_scene(&mut s.scene, at(0, size)?, size, what == "hold"),
                             _ => hit::signal_at_scene(&mut s.scene, first.parse()?, parts.get(1).copied().unwrap_or_default(), by()?, size)?,
                         }
                     }
                 }
-                on.go(0.1, size);
+                p.go(0.1, size)?;
             }
             "bar" => {
-                let (session, bar) = match played.as_mut().context("no match was played")? {
-                    On::Table(t) => t.bar(),
-                    On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
-                };
-                let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
-                match second {
-                    "" => ensure!(bar.press(v, first), "nothing on the bar is called {first}"),
-                    seconds => v.go_to(seconds.parse()?),
+                let p = played.as_mut().context("no match was played")?;
+                let end = Instant::now() + PATIENCE;
+                loop {
+                    let (session, bar) = match &mut p.on {
+                        On::Table(t) => t.bar(),
+                        On::Scene(s) => (&mut s.scene.session, s.bar.as_mut()),
+                    };
+                    let (Session::Replay(v), Some(bar)) = (session, bar) else { bail!("this is no replay") };
+                    if first == "go" {
+                        v.go_to(second.parse()?);
+                        break;
+                    }
+                    if bar.press(v, first, second.parse().ok()) {
+                        break;
+                    }
+                    ensure!(Instant::now() < end, "nothing on the bar is called {rest}");
+                    p.go(0.2, size)?;
+                }
+            }
+            // (from a replay into the match, or back)
+            "until" if ["plays", "watches"].contains(&rest) => {
+                let p = played.as_mut().context("no match was played")?;
+                let end = Instant::now() + PATIENCE;
+                while p.on.session().is_replay() != (rest == "watches") {
+                    ensure!(Instant::now() < end, "nobody {rest}");
+                    p.go(0.2, size)?;
                 }
             }
             "with" => {
-                let (on, n) = (played.as_mut().context("no match was played")?, first.parse()?);
+                let (p, n) = (played.as_mut().context("no match was played")?, first.parse()?);
                 let end = Instant::now() + PATIENCE;
                 loop {
-                    let session = match &*on {
-                        On::Table(t) => &t.session,
-                        On::Scene(s) => &s.scene.session,
-                    };
-                    let Session::Replay(v) = session else { bail!("this is no replay") };
+                    let Session::Replay(v) = p.on.session() else { bail!("this is no replay") };
                     if v.company().len() >= n {
                         break;
                     }
                     ensure!(Instant::now() < end, "nobody else came");
-                    on.go(0.2, size);
+                    p.go(0.2, size)?;
                 }
             }
             "write" | "say" => {
-                let on = played.as_mut().context("no match was played")?;
-                match on {
+                let p = played.as_mut().context("no match was played")?;
+                match &mut p.on {
                     On::Scene(s) if what == "write" => {
                         s.scene.net.open_chat(&s.scene.session);
                         s.scene.net.input = s.scene.net.input.take().map(|_| rest.into());
@@ -369,21 +441,23 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                     On::Table(_) => bail!("only in Settlers IV"),
                 }
-                on.go(0.1, size);
+                p.go(0.1, size)?;
             }
             "go" | "run" => {
-                let on = played.as_mut().context("no match was played")?;
+                let p = played.as_mut().context("no match was played")?;
                 let seconds = first.parse()?;
-                if what == "go" { on.go(seconds, size) } else { on.run(seconds, size) }
-                shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| match on {
-                    On::Table(t) => t.render(&gpu, view, (w, x)),
-                    On::Scene(s) => s.render(&gpu, view, w, x),
-                })?;
+                if what == "go" { p.go(seconds, size)? } else { p.run(seconds, size)? }
+                p.shot(size, second)?;
+            }
+            "back" => {
+                let p = played.as_mut().context("no match was played")?;
+                ensure!(again::can_go_back(p.on.session(), p.behind.as_deref()), "there is no way back");
+                p.change()?;
             }
             "monkey" => {
                 let (steps, file) = second.split_once(' ').context("monkey <seed> <steps> <file>")?;
                 let (seed, steps) = (first.parse()?, steps.parse()?);
-                match played.as_mut() {
+                match played.as_mut().map(|p| &mut p.on) {
                     Some(On::Table(t)) => monkey::table(t, &gpu, format, size, seed, steps, file)?,
                     Some(On::Scene(s)) => monkey::scene(s, &gpu, format, size, seed, steps, file)?,
                     None => monkey::home(&mut h, &gpu, format, size, seed, steps, file)?,
@@ -391,7 +465,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             }
             "switch" => {
                 let started = Instant::now();
-                let text = match played.as_mut().context("no match was played")? {
+                let text = match &mut played.as_mut().context("no match was played")?.on {
                     On::Table(t) => {
                         let text = crate::pictures::switch_lands(&t.session.running().games()).unwrap_or_default();
                         t.finish(&gpu);
@@ -411,7 +485,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
             "settings" | "chains" | "after" => {
-                let on = played.as_mut().context("no match was played")?;
+                let p = played.as_mut().context("no match was played")?;
                 let mut words = rest.split(' ');
                 let file = words.next().unwrap_or_default();
                 let (parts, house): (Vec<&str>, Vec<&str>) = words.partition(|w| w.contains('/'));
@@ -420,37 +494,40 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let part = part.unwrap_or([0, 0, size.0, size.1]);
                 let asked = h.is_done() || h.below.is_none();
                 if what == "chains" && asked {
-                    let all = super::chains::of_match(on.session().running(), 1);
-                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(on.session()));
+                    let all = super::chains::of_match(p.on.session().running(), 1);
+                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(p.on.session()));
                 } else if what == "after" && asked {
-                    match on {
+                    match &mut p.on {
                         On::Table(t) => t.show_all(&gpu, None, true),
                         On::Scene(s) => super::after::reveal(&mut s.scene),
                     }
                     // (Settlers IV lifts the fog slowly)
-                    on.run(3.5, size);
+                    p.run(3.5, size)?;
                     h.open("start");
-                    let (m, me) = (on.session().running(), on.session().player());
-                    let names = table::names(on.session(), &[]);
+                    let (m, me) = (p.on.session().running(), p.on.session().player());
+                    let names = table::names(p.on.session(), &[]);
                     h.menu.world.result = Some(super::window::after(m, &names, String::new(), house.first() == Some(&"won")));
                     h.menu.world.ended = Some(Ended { mission: house.len() > 1, numbers: super::after::numbers(m, me) });
-                    h.over_match(Goal::After, super::over::first_game(on.session()));
+                    h.menu.world.to_replay = again::can_go_back(p.on.session(), p.behind.as_deref());
+                    h.over_match(Goal::After, super::over::first_game(p.on.session()));
                 } else if asked {
-                    h.menu.world.may_give_up = super::over::givers(on.session(), &[]);
-                    crate::signals::set_people(match on {
+                    h.menu.world.may_give_up = super::over::givers(p.on.session(), &[]);
+                    h.menu.world.players = super::cheating::players(p.on.session(), &table::people(p.on.session()), true);
+                    crate::signals::set_people(match &p.on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),
                     });
                     h.menu.world.options = super::gather::options();
-                    h.over_match(Goal::Settings, super::over::first_game(on.session()));
+                    h.menu.world.to_replay = again::can_go_back(p.on.session(), p.behind.as_deref());
+                    h.over_match(Goal::Settings, super::over::first_game(p.on.session()));
                 }
                 frames(&mut h, (part[2], part[3]), &mut begun, |_| true)?;
                 h.take_fresh(&gpu, PATIENCE);
-                if let On::Table(t) = on {
+                if let On::Table(t) = &mut p.on {
                     t.finish(&gpu);
                 }
                 shot::render_to_png(&gpu, format, size, Path::new(file), |view, w, x| {
-                    match on {
+                    match &mut p.on {
                         On::Table(t) => t.render(&gpu, view, (w, x)),
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
@@ -458,7 +535,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 })?;
             }
             "save" => {
-                let path = match played.as_mut().context("no match was played")? {
+                let path = match &mut played.as_mut().context("no match was played")?.on {
                     On::Table(t) => t.save(rest)?,
                     On::Scene(s) => {
                         let path = savegame::path_of(rest, s.scene.session.running());
@@ -467,12 +544,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     }
                 };
                 println!("saved: {}", path.display());
+                kept = Some(path);
                 // (in a window the pages are made anew after a match)
                 h.menu.world.saves = super::gather::saves(&[]);
                 super::gather::previews(&mut h.menu.world);
             }
             "result" => {
-                let saved = savegame::load(Path::new(rest), online::rulebook(false)?)?;
+                let saved = savegame::load(kept.as_deref().filter(|_| rest == "saved").unwrap_or(Path::new(rest)), online::rulebook(false)?)?;
                 let names = saved.people().into_iter().collect();
                 h.result(super::window::after(&saved.game, &names, saved.desk.map.clone(), true), None);
             }

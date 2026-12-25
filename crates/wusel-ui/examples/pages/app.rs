@@ -54,7 +54,7 @@ const CATEGORIES: [(&str, &str); 6] = [
     ("optcat-interface", "touch-buttons replays repeat-build map-search big-selection game-speed"),
     ("optcat-gameplay", "transport-plus settler-limit"),
     ("optcat-multiplayer", "split-screen shared-tribes coop-campaign"),
-    ("optcat-advanced", "frame-log hd-memory debug-build-key"),
+    ("optcat-advanced", "frame-log hd-memory threads debug-build-key"),
 ];
 
 const KEYS: [(&str, Key, PadButton); 14] = [

@@ -14,6 +14,7 @@ use crate::world::ground;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::sync::Arc;
 
 /// Vehicle types (`VehicleInfo.xml` ids).
 pub mod vt {
@@ -288,7 +289,7 @@ pub struct VehicleState {
     /// Settlers under `Activity::Courier` (trade.rs).
     pub couriers: BTreeMap<Id, crate::trade::Courier>,
     #[serde(skip)]
-    pub water: Option<WaterMap>,
+    pub water: Option<Arc<WaterMap>>,
     #[serde(skip)]
     pub events: Vec<VehEvent>,
 }
@@ -489,7 +490,7 @@ impl Game {
             }
         }
         let wet = (0..cells).map(|i| water_kind(self, i)).collect();
-        self.veh.water = Some(WaterMap { nav, sea, wet });
+        self.veh.water = Some(Arc::new(WaterMap { nav, sea, wet }));
         self.world.ground_dirty = Some(Vec::new());
     }
 
@@ -1533,6 +1534,18 @@ impl Game {
         self.sched.register(id, aim);
     }
 
+    /// Nothing has left the vehicle: what the shot cost is there again.
+    fn take_shot_back(&mut self, id: Id, owner: u8, tribe: u8) {
+        if shoots_with_mana(tribe) {
+            let cost = self.viking_shot_cost();
+            if let Some(p) = self.player_mut(owner) {
+                p.mana = p.mana.saturating_add(cost);
+            }
+        } else if let Some(v) = self.entities.vehicle_mut(id) {
+            v.ammo = v.ammo.saturating_add(1);
+        }
+    }
+
     /// The missile leaves: damage from the vehicle's own cell strength,
     /// delivered when the missile effect ends.
     fn vehicle_launch(&mut self, id: Id) {
@@ -1545,6 +1558,9 @@ impl Game {
         self.entities.vehicle_mut(id).unwrap().fire_at = 0;
         let (t, uid) = (v.fire_target, v.fire_uid);
         if !self.target_alive(t, uid) || !self.on_map(t) {
+            if self.tweaks.small_repairs {
+                self.take_shot_back(id, owner, tribe);
+            }
             return;
         }
         let Some(info) = self.vehicle_info(tribe, v.vtype) else {
@@ -1713,6 +1729,9 @@ impl Game {
                         .find(|&o| {
                             o >= 7 && self.vehicle_target_prio(*player, warship, o).is_some()
                         });
+                    // (a big house reaches farther from its middle than that)
+                    let whole = || self.house_at(*at).filter(|&o| self.vehicle_target_prio(*player, warship, o).is_some());
+                    let t = t.or_else(|| self.tweaks.small_repairs.then(whole)?);
                     let Some(t) = t else { continue };
                     let uid = self.entities.get(t).unwrap().uid;
                     self.cancel_vehicle_order(id);

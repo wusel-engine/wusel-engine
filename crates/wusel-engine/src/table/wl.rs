@@ -4,6 +4,7 @@
 //! together with the client's match, settings and savegames.
 
 use super::{Land, Mode, Out, Seat, Table, player_at};
+use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{may_open_chains, may_switch_pictures, on, value};
 use crate::savegame;
@@ -198,6 +199,14 @@ impl Table for Screen {
         self.table.touched(seat)
     }
 
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
+    }
+
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
         self.table.mark(seat, marks);
     }
@@ -344,8 +353,8 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
-        self.table.mode(wl::Mode { paused, speed, network, chat, watches });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches });
     }
 
     fn message(&mut self, text: &str) {

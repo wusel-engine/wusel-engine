@@ -15,6 +15,7 @@ use crate::object::Kind;
 use crate::settings::Exploration;
 use crate::world::{RoadLook, World};
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 
 /// What a player knows of a node.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +50,7 @@ pub enum Seen {
 /// What one player knows of the land, in pieces of [`Sight::PIECE`] nodes: with many players
 /// each of them never sees most of it, and that shall cost next to nothing.
 #[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct Sight(Vec<Piece>);
+pub(crate) struct Sight(Pieces<Piece, 64>);
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Piece {
@@ -64,7 +65,7 @@ impl Sight {
     const PIECE: usize = 32;
 
     pub fn new(nodes: usize, visible: bool) -> Self {
-        Self(vec![if visible { Piece::Visible } else { Piece::Unseen }; nodes.div_ceil(Self::PIECE)])
+        Self(Pieces::of(if visible { Piece::Visible } else { Piece::Unseen }, nodes.div_ceil(Self::PIECE)))
     }
 
     /// From a list of all nodes.
@@ -83,7 +84,7 @@ impl Sight {
         Self(nodes.chunks(Self::PIECE).map(piece).collect())
     }
 
-    fn get<'a>(&'a self, node: usize, first: &'a [Fog]) -> &'a Fog {
+    fn get<'a>(&'a self, node: usize, first: &'a Pieces<Fog>) -> &'a Fog {
         match &self.0[node / Self::PIECE] {
             Piece::Unseen => &Fog::Unseen,
             Piece::First => &first[node],
@@ -92,7 +93,7 @@ impl Sight {
         }
     }
 
-    fn set(&mut self, node: usize, fog: Fog, first: &[Fog]) {
+    fn set(&mut self, node: usize, fog: Fog, first: &Pieces<Fog>) {
         let piece = &mut self.0[node / Self::PIECE];
         let mut nodes = match piece {
             Piece::Unseen => vec![Fog::Unseen; Self::PIECE],
@@ -100,9 +101,7 @@ impl Sight {
             Piece::Visible => vec![Fog::Visible; Self::PIECE],
             Piece::First => {
                 let from = node - node % Self::PIECE;
-                let mut nodes = first[from..first.len().min(from + Self::PIECE)].to_vec();
-                nodes.resize(Self::PIECE, Fog::Unseen);
-                nodes
+                (from..from + Self::PIECE).map(|i| first.get(i).cloned().unwrap_or(Fog::Unseen)).collect()
             }
             Piece::Mixed(nodes) => std::mem::take(nodes),
         };
@@ -122,12 +121,14 @@ impl Sight {
     }
 
     /// What was not seen up to now is remembered as it was at the start.
-    fn know_everything(&mut self, first: &[Fog]) {
-        for (piece, first) in self.0.iter_mut().zip(first.chunks(Self::PIECE)) {
+    fn know_everything(&mut self, first: &Pieces<Fog>) {
+        for (n, piece) in self.0.iter_mut().enumerate() {
             match piece {
                 Piece::Mixed(nodes) => {
-                    for (node, first) in nodes.iter_mut().zip(first).filter(|(n, _)| **n != Fog::Visible) {
-                        node.clone_from(first);
+                    for (i, node) in nodes.iter_mut().enumerate().filter(|(_, node)| **node != Fog::Visible) {
+                        if let Some(first) = first.get(n * Self::PIECE + i) {
+                            node.clone_from(first);
+                        }
                     }
                 }
                 Piece::Unseen => *piece = Piece::First,
@@ -195,8 +196,8 @@ impl State {
 
     /// With explored fog of war the players remember the map as it is before the start.
     pub(crate) fn remember_all(&mut self) {
-        let first: Vec<_> = self.world.size().points().map(|p| Fog::Remembered(Box::new(self.remember(p)))).collect();
-        for sight in &mut self.world.sight {
+        let first: Pieces<_> = self.world.size().points().map(|p| Fog::Remembered(Box::new(self.remember(p)))).collect();
+        for sight in self.world.sight.iter_mut() {
             sight.know_everything(&first);
         }
         self.world.first_look = first;
@@ -361,7 +362,7 @@ mod tests {
         for known in [false, true] {
             let mut list = vec![Fog::Unseen; NODES];
             let mut sight = Sight::new(NODES, false);
-            let mut first = Vec::new();
+            let mut first = Pieces::default();
             let mut turn = 0;
             for around in [40, 100, 40, 170, 10] {
                 for _ in 0..600 {
@@ -383,7 +384,7 @@ mod tests {
                 assert!((0..NODES).all(|i| *again.get(i, &first) == list[i]), "{known} {around}");
             }
             (0..NODES).for_each(|i| sight.set(i, Fog::Visible, &first));
-            assert!(sight.0[..5].iter().all(|p| *p == Piece::Visible), "a piece in full view needs no list");
+            assert!(sight.0.iter().take(5).all(|p| *p == Piece::Visible), "a piece in full view needs no list");
         }
     }
 }

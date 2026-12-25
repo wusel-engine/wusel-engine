@@ -132,6 +132,7 @@ pub mod key;
 pub mod kind;
 pub mod mapper;
 pub mod seat;
+pub mod speed;
 mod sys;
 pub mod touch;
 #[cfg(feature = "winit")]

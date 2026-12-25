@@ -8,6 +8,7 @@
 //! choice made with keys or a controller, and the road being built.
 
 use crate::{
+    fingers,
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
     game::{Action, Asked, BuildOrder, Cargo, Click, Game, Point, Road, Setting, Sought},
@@ -91,6 +92,8 @@ pub struct Ui {
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
+    /// Buttons for fingers over the land, with their places in the interface's own pixels.
+    pub fingers: Vec<wusel_players::fingers::Button>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -149,6 +152,7 @@ impl Ui {
             show_pointer: true,
             touch: false,
             aid: None,
+            fingers: Vec::new(),
             scale: 1,
             size: (0, 0),
             small: false,
@@ -1655,6 +1659,17 @@ impl Ui {
         }
     }
 
+    /// So many pixels at the left and right, and at the top, are under the frame of the view.
+    pub fn margin(&self) -> (i32, i32) {
+        let part = |p| self.look.size(Pic::Part(p));
+        match () {
+            _ if !self.border => (0, 0),
+            _ if self.is_first() => first::FRAME,
+            _ if self.small => (0, 0),
+            _ => (part(Part::ScreenSide).w, part(Part::ScreenTop).h),
+        }
+    }
+
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let mut p = Painter::new(&self.look);
         let view = self.view();
@@ -1673,6 +1688,12 @@ impl Ui {
         }
         if self.paused && !self.options.busy_pause {
             p.shade(view, PAUSE);
+        }
+        for b in &self.fingers {
+            fingers::draw(&mut p, b);
+            if b.held {
+                hint = Some((b.name.clone(), fingers::area(b)));
+            }
         }
         let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         let over = if self.keys { None } else { self.over_window(game) };

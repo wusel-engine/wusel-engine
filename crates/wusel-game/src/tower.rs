@@ -1197,7 +1197,7 @@ impl Game {
             .map(|e| (e.id, e.uid, e.owner, e.pos))
             .collect();
         for (id, uid, owner, at) in towers {
-            let near = self.enemy_fighter_within(at, owner, 32);
+            let near = self.enemy_fighter_within(at, owner, 32) || self.tweaks.small_repairs && self.enemy_machine_within(at, owner, 32);
             let on = self
                 .mil
                 .lookouts

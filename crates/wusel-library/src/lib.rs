@@ -45,6 +45,37 @@
 //! let _folders = library.map_folders();
 //! ```
 //!
+//! # What the player hands over
+//!
+//! Most of what players have made comes without a word about its licence. The
+//! program names it ([`known::all`]: one entry each in
+//! `library/known-sources.toml`, no code needed) and opens its page; the player
+//! loads it there and hands over the file or folder:
+//!
+//! ```no_run
+//! # fn f(library: &mut wusel_library::Library) {
+//! use wusel_library::Order;
+//!
+//! library.hand_over(Order { path: "campaign.7z".into(), source: None, copy: false });
+//! // later, every frame
+//! while let Some(added) = library.take_added() {
+//!     match added.result {
+//!         Ok(got) => println!("{:?}, {} maps", got.what, got.maps),
+//!         Err(why) => println!("{}: {why}", added.path.display()),
+//!     }
+//! }
+//! // What is here, from which source, how many maps, how large.
+//! for h in library.holdings() {
+//!     println!("{}: {} maps in {}", h.title, h.maps, h.folder.display());
+//! }
+//! # }
+//! ```
+//!
+//! What it is, its contents say ([`recognise`]); its name only helps to guess the
+//! source. Archives and single maps are copied; a folder stays where it is
+//! and is looked at again at every start, unless `copy` is set. A game is only
+//! recognised: its folder is the player's.
+//!
 //! # Rules
 //!
 //! - Nothing is loaded before the player opens the list; a map only when the
@@ -62,8 +93,9 @@
 //!
 //! | Folder | What |
 //! |---|---|
-//! | `library/<id>/<version>/` | a map or campaign and `entry.json` |
+//! | `library/<id>/<version>/` | a map or campaign and `entry.json`; in the middle of the id is its source, or `own` for what the player handed over |
 //! | `data/<id>/<version>/` | the data of a free game, `entry.json`, `SOURCE.txt` |
+//! | `library/sources.json` | folders that are only watched, and what is switched off |
 //! | `library/.list/` | the list, its signature, sketches, pictures |
 //! | `library/.work/`, `data/.work/` | unfinished work and parts of downloads |
 
@@ -73,12 +105,16 @@ pub mod download;
 pub mod entry;
 mod error;
 pub mod facts;
+mod hand;
 pub mod http;
 pub mod index;
+pub mod kept;
+pub mod known;
 mod library;
 mod list;
 pub mod names;
 mod preview;
+pub mod recognise;
 pub mod sign;
 pub mod sketch;
 pub mod store;
@@ -89,7 +125,8 @@ pub mod widelands;
 pub use entry::{Credits, Entry, Index, Kind, Licence, Permission, Source, Words};
 pub use error::{Error, Foreign, Result};
 pub use index::Trust;
-pub use library::{Added, Config, Library, ListStatus, State, Versions};
+pub use hand::{Candidate, Got, Order, candidates};
+pub use library::{Added, Config, Holding, Library, ListStatus, State, Versions};
 pub use list::{Filter, SortBy, find};
 pub use preview::Preview;
 pub use store::{Folders, Installed, InstalledMap};

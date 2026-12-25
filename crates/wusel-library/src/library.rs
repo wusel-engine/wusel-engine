@@ -7,16 +7,20 @@ use crate::download::{self, Stop, Want, Watch};
 use crate::entry::{Entry, Get, Index, Kind};
 use crate::error::{Error, Result};
 use crate::http::Client;
-use crate::index::{self, OWN, Trust};
+use crate::index::{OWN, Trust};
 use crate::preview::{self, Key as PictureKey, Pictures, Preview};
 use crate::sign::Key;
-use crate::store::{Check, Content, Folders, Installed, InstalledMap};
+use crate::hand::{self, Candidate, Got, Hand, Order};
+use crate::kept::{self, Kept};
+use crate::known::{self, Sort};
+use crate::recognise::Graphics;
+use crate::store::{Check, Content, Folders, Installed};
 use crate::unpack::{self, Limits, Unpacked};
 use crate::update::{ListAddress, Lists, Sketches};
 use crate::widelands::{self, Data};
-use crate::{address, campaign, facts, names, store};
+use crate::{address, campaign, facts, store};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -34,6 +38,9 @@ pub struct Config {
     pub built_in: (Cow<'static, [u8]>, Cow<'static, [u8]>),
     pub trust: Trust,
     pub check: Check,
+    /// The same for collections of thousands: only what stands at the
+    /// beginning of a map.
+    pub glance: Check,
     /// The name we give to web sites. Nothing about the player belongs here.
     pub client_name: String,
     /// Where the player says Widelands' data is; see [`widelands::VARIABLE`].
@@ -55,6 +62,7 @@ impl Config {
             ),
             trust: Trust::Published,
             check: Arc::new(facts::read),
+            glance: Arc::new(facts::glance),
             client_name: "wusel-engine".into(),
             widelands_given: widelands::given(),
             widelands_programs: widelands::program_folders(),
@@ -115,14 +123,40 @@ pub enum Versions {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Added {
     pub path: PathBuf,
-    /// Ids of what is installed now; those of the list have credits and page.
-    pub result: std::result::Result<Vec<String>, Error>,
+    pub result: std::result::Result<Got, Error>,
+}
+
+/// Something of a source that is here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Holding {
+    /// For [`Library::forget`].
+    pub id: String,
+    /// Id of the known source, or [`OWN`].
+    pub source: String,
+    pub title: String,
+    pub kind: Sort,
+    /// `s1` … `wl`; empty for nothing.
+    pub game: String,
+    pub folder: PathBuf,
+    /// The player's own folder; else a copy of ours.
+    pub watched: bool,
+    /// The folder is not there now: a stick that is not plugged in.
+    pub gone: bool,
+    pub maps: usize,
+    /// 0: not counted.
+    pub bytes: u64,
+    /// Seconds since 1970.
+    pub since: u64,
+    /// The player says its maps are a campaign.
+    pub campaign: bool,
+    /// It is loaded from the list, not handed over.
+    pub loaded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 enum What {
     Entry(String),
-    File(PathBuf),
+    Hand(Order),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +187,7 @@ struct Inner {
     /// Asked for before the list was open.
     refresh_wanted: Option<bool>,
     installed: Arc<Vec<Installed>>,
+    kept: Kept,
     widelands: Arc<Vec<Data>>,
     jobs: Vec<Job>,
     next_job: u64,
@@ -166,6 +201,8 @@ struct Shared {
     client: Client,
     /// Held only for moments, never while something is read or loaded.
     inner: Mutex<Inner>,
+    /// Held while the file with the player's choices is written.
+    writing: Mutex<()>,
     changes: AtomicU64,
 }
 
@@ -182,7 +219,7 @@ impl Library {
     /// network is not touched before [`Library::refresh`].
     pub fn start(config: Config) -> Library {
         let client = Client::new(&config.client_name);
-        let shared = Arc::new(Shared { config, client, inner: Mutex::default(), changes: AtomicU64::new(0) });
+        let shared = Arc::new(Shared { config, client, inner: Mutex::default(), writing: Mutex::default(), changes: AtomicU64::new(0) });
         shared.spawn("library", Shared::open);
         Library { shared, seen: 0 }
     }
@@ -239,7 +276,7 @@ impl Library {
 
     /// Folders for `wusel_catalog::Request::own_folders`.
     pub fn map_folders(&self) -> Vec<PathBuf> {
-        self.shared.config.folders.map_folders()
+        self.map_places().0
     }
 
     /// Where Widelands' data is, the best first.
@@ -308,11 +345,16 @@ impl Library {
         self.shared.spawn("library", move |s| s.remove(gone));
     }
 
-    /// A map or an archive the player loaded with a browser or got from a
-    /// friend. The answer comes with [`Library::take_added`].
+    /// A map, an archive or a folder the player loaded with a browser or got
+    /// from a friend. The answer comes with [`Library::take_added`].
     pub fn add_file(&self, path: PathBuf) {
+        self.hand_over(Order { path, ..Order::default() });
+    }
+
+    /// The same with what the player said about it.
+    pub fn hand_over(&self, order: Order) {
         let mut inner = self.shared.lock();
-        inner.push(What::File(path), String::new());
+        inner.push(What::Hand(order), String::new());
         drop(inner);
         self.shared.changed();
         self.shared.start_jobs();
@@ -320,6 +362,81 @@ impl Library {
 
     pub fn take_added(&self) -> Option<Added> {
         self.shared.lock().added.pop_front()
+    }
+
+    /// What is being taken over: the paths, and how far they are together.
+    pub fn handing(&self) -> Option<(Vec<PathBuf>, f32)> {
+        let inner = self.shared.lock();
+        let of = |j: &Job| if let What::Hand(o) = &j.what { Some((o.path.clone(), j.part())) } else { None };
+        let (paths, parts): (Vec<_>, Vec<f32>) = inner.jobs.iter().filter_map(of).unzip();
+        (!paths.is_empty()).then(|| (paths, parts.iter().sum::<f32>() / parts.len() as f32))
+    }
+
+    pub fn stop_handing(&self) {
+        let mut inner = self.shared.lock();
+        let of = |j: &Job| matches!(j.what, What::Hand(_));
+        inner.jobs.iter().filter(|j| of(j)).for_each(|j| j.stop.cancel());
+        inner.jobs.retain(|j| !of(j) || j.running);
+        drop(inner);
+        self.shared.changed();
+    }
+
+    /// Everything of all sources that is here, also what is switched off.
+    pub fn holdings(&self) -> Vec<Holding> {
+        self.shared.lock().holdings()
+    }
+
+    pub fn is_on(&self, source: &str) -> bool {
+        self.shared.lock().kept.is_on(source)
+    }
+
+    /// Maps, campaigns and graphics of a source that is off stay on the disk
+    /// and are seen nowhere.
+    pub fn switch(&self, source: &str, on: bool) {
+        let source = source.to_string();
+        self.shared.keep(move |k| if on { _ = k.off.remove(&source) } else { _ = k.off.insert(source) });
+    }
+
+    /// The maps of a pack belong together and are played in order.
+    pub fn is_campaign(&self, holding: &str, yes: bool) {
+        let id = holding.to_string();
+        self.shared.keep(move |k| if yes { _ = k.campaigns.insert(id) } else { _ = k.campaigns.remove(&id) });
+    }
+
+    /// Of a watched folder only that we know it; else our copy is deleted.
+    pub fn forget(&self, holding: &str) {
+        let inner = self.shared.lock();
+        let Some(h) = inner.holdings().into_iter().find(|h| h.id == holding) else { return };
+        drop(inner);
+        if h.watched {
+            self.shared.keep(move |k| k.watched.retain(|w| w.folder != h.folder));
+        } else {
+            self.remove(holding, Versions::All);
+        }
+    }
+
+    /// Is what somebody has downloaded here already?
+    pub fn has(&self, c: &Candidate) -> bool {
+        let inner = self.shared.lock();
+        inner.installed.iter().any(|i| match &*c.number {
+            "" => i.watched && i.folder == c.path,
+            n => i.entry.known.iter().any(|k| k == n) || i.maps.iter().any(|m| m.sha256 == n),
+        })
+    }
+
+    /// Folders with graphics in place of a game's own, the newest first.
+    pub fn graphics(&self, which: Graphics) -> Vec<PathBuf> {
+        let mut all = self.shared.lock().holdings();
+        let game = facts::game_name(which.game());
+        all.retain(|h| h.kind == Sort::Pictures && h.game == game && !h.gone && self.is_on(&h.source));
+        all.sort_by_key(|h| std::cmp::Reverse(h.since));
+        all.into_iter().map(|h| h.folder).collect()
+    }
+
+    /// Folders for `wusel_catalog::Request`: where to look, and what in them
+    /// to leave out.
+    pub fn map_places(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        kept::places(&self.shared.config.folders, &self.shared.lock().kept)
     }
 
     /// A picture that fits into this size: of the installed map, else from
@@ -364,7 +481,13 @@ impl Library {
             out.extend(made.filter(|c| out.iter().all(|o| o.id != c.id)));
         };
         inner.index.entries.iter().filter(|e| e.kind == Kind::Campaign).for_each(|e| add(e, installed(&e.id)));
-        inner.installed.iter().for_each(|i| add(&i.entry, Some(i)));
+        inner.installed.iter().filter(|i| !i.entry.missions.is_empty()).for_each(|i| add(&i.entry, Some(i)));
+        let here: Vec<&Installed> = inner.installed.iter().filter(|i| inner.kept.is_on(source_of(&i.entry))).collect();
+        for c in campaign::of_maps(&here, &inner.kept, language, games) {
+            if out.iter().all(|o| o.id != c.id) {
+                out.push(c);
+            }
+        }
         out
     }
 }
@@ -381,11 +504,60 @@ impl Job {
     fn is(&self, id: &str) -> bool {
         matches!(&self.what, What::Entry(e) if e == id) && !self.stop.is_cancelled()
     }
+
+    fn part(&self) -> f32 {
+        let (done, all) = (self.done.0.load(Ordering::Relaxed), self.done.1.load(Ordering::Relaxed));
+        if self.stage == Stage::Checking { 0.95 } else { 0.9 * done as f32 / all.max(1) as f32 }
+    }
 }
 
 impl Inner {
     fn entry(&self, id: &str) -> Option<&Entry> {
         self.index.entries.get(*self.by_id.get(id)?)
+    }
+
+    fn holdings(&self) -> Vec<Holding> {
+        let copies = self.installed.iter().map(|i| {
+            let source = source_of(&i.entry);
+            let graphics = i.entry.unlocks.iter().any(|u| u.what == "graphics");
+            Holding {
+                id: i.entry.id.clone(),
+                source: source.into(),
+                title: i.entry.title.show(Language::English).into(),
+                kind: match known::find(source).map(|k| k.kind) {
+                    _ if graphics => Sort::Pictures,
+                    Some(k) if k != Sort::Pictures => k,
+                    _ if i.entry.kind == Kind::Campaign => Sort::Campaign,
+                    _ if matches!(i.entry.kind, Kind::Data | Kind::AddOn) => Sort::AddOns,
+                    _ => Sort::Maps,
+                },
+                game: i.entry.game.clone(),
+                folder: i.folder.clone(),
+                watched: i.watched,
+                gone: i.watched && !i.folder.is_dir(),
+                maps: i.maps.len(),
+                bytes: i.bytes,
+                since: i.installed,
+                campaign: self.kept.campaigns.contains(&i.entry.id),
+                loaded: i.entry.get.is_some(),
+            }
+        });
+        let graphics = self.kept.watched.iter().filter(|w| w.what == kept::GRAPHICS).map(|w| Holding {
+            id: w.folder.to_string_lossy().into_owned(),
+            source: w.source.clone(),
+            title: w.folder.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            kind: Sort::Pictures,
+            game: w.game.clone(),
+            folder: w.folder.clone(),
+            watched: true,
+            gone: !w.folder.is_dir(),
+            maps: 0,
+            bytes: 0,
+            since: w.added,
+            campaign: false,
+            loaded: false,
+        });
+        copies.chain(graphics).collect()
     }
 
     /// The version the list has now, or the newest installed one.
@@ -611,11 +783,32 @@ impl Shared {
 
     /// Reads anew what is installed.
     fn look_at_disk(&self) {
-        let installed = self.config.folders.scan();
+        let kept = Kept::read(&self.config.folders);
+        let mut installed = self.config.folders.scan();
+        installed.extend(kept.watched.iter().filter(|w| w.what == kept::MAPS).map(hand::watched));
         let data = widelands::find_in(&self.config.widelands_given, &installed, &self.config.widelands_programs);
         let mut inner = self.lock();
         inner.installed = Arc::new(installed);
         inner.widelands = Arc::new(data);
+        inner.kept = kept;
+    }
+
+    /// Changes what the player has decided, and looks at the disk again.
+    fn keep(self: &Arc<Self>, change: impl FnOnce(&mut Kept) + Send + 'static) {
+        self.spawn("library", move |s| {
+            s.keep_now(change);
+            s.look_at_disk();
+            s.changed();
+        });
+    }
+
+    fn keep_now(&self, change: impl FnOnce(&mut Kept)) {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let mut kept = Kept::read(&self.config.folders);
+        change(&mut kept);
+        if let Err(e) = kept.write(&self.config.folders) {
+            log::warn!("what the player decided about sources: {e}");
+        }
     }
 
     // ---- jobs ----
@@ -649,8 +842,8 @@ impl Shared {
             self.changed();
         };
         let result = match &what {
-            What::Entry(id) => self.load_entry(id, &watch, &stage).map(|_| vec![id.clone()]),
-            What::File(path) => self.add(path, &watch, &stage),
+            What::Entry(id) => self.load_entry(id, &watch, &stage).map(|_| None),
+            What::Hand(order) => self.take(order, &watch, &stage).map(Some),
         };
         if result.is_ok() {
             self.look_at_disk();
@@ -667,7 +860,15 @@ impl Shared {
             }
         }
         match (&what, result) {
-            (What::File(path), result) => inner.added.push_back(Added { path: path.clone(), result }),
+            (What::Hand(o), Ok(Some(got))) => {
+                inner.pictures.forget(None);
+                inner.added.push_back(Added { path: o.path.clone(), result: Ok(got) });
+            }
+            (What::Hand(o), Err(e)) if e != Error::Stopped => {
+                log::info!("{}: {e}", o.path.display());
+                inner.added.push_back(Added { path: o.path.clone(), result: Err(e) });
+            }
+            (What::Hand(_), _) => {}
             (What::Entry(id), Ok(_)) => inner.pictures.forget(Some(id)),
             (_, Err(Error::Stopped)) => {}
             (What::Entry(id), Err(e)) => {
@@ -690,7 +891,7 @@ impl Shared {
         let work = folders.work(entry.kind)?;
         if !get.files.is_empty() {
             let content = self.load_files(entry, get, hosts, &work, watch)?;
-            return self.finish(entry, work, content, stage);
+            return self.finish(entry, work, content, watch.stop, stage);
         }
 
         let want = Want { url: &get.url, hosts, bytes: get.bytes, sha256: &get.sha256, repacked: get.contents.is_some() };
@@ -714,7 +915,7 @@ impl Shared {
         if !keep {
             download::remove_part(&part);
         }
-        self.finish(entry, work, content?, stage)
+        self.finish(entry, work, content?, watch.stop, stage)
     }
 
     fn load_files(&self, entry: &Entry, get: &Get, hosts: &[String], work: &store::Work, watch: &Watch) -> Result<Content> {
@@ -743,11 +944,11 @@ impl Shared {
         Ok(Content { files })
     }
 
-    fn finish(&self, entry: &Entry, work: store::Work, mut content: Content, stage: &dyn Fn(Stage)) -> Result<Installed> {
+    fn finish(&self, entry: &Entry, work: store::Work, mut content: Content, stop: &Stop, stage: &dyn Fn(Stage)) -> Result<Installed> {
         stage(Stage::Checking);
         let mut maps = Vec::new();
         if matches!(entry.kind, Kind::Map | Kind::Campaign) {
-            maps = store::check_maps(&work, &mut content, &self.config.check)?;
+            maps = store::check_maps(&work, &mut content, &self.config.check, stop)?;
             if maps.iter().any(|m| m.facts.game != entry.game) {
                 return Err(Error::NotAMap("it belongs to another game".into()));
             }
@@ -784,50 +985,18 @@ impl Shared {
 
     // ---- files of the player ----
 
-    fn add(&self, path: &Path, watch: &Watch, stage: &dyn Fn(Stage)) -> Result<Vec<String>> {
+    fn take(&self, order: &Order, watch: &Watch, stage: &dyn Fn(Stage)) -> Result<Got> {
         stage(Stage::Unpacking);
-        let bytes = path.metadata()?.len();
-        if bytes > index::MAX_ARCHIVE {
-            return Err(Error::TooLarge);
-        }
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let folders = &self.config.folders;
-        let work = folders.work(Kind::Map)?;
-        let mut content = store::unfold(&work, path, &name, None, Limits::MAPS, watch)?;
-        let hash = facts::sha256_of(path)?;
-        stage(Stage::Checking);
-        let maps = store::check_maps(&work, &mut content, &self.config.check)?;
         let index = self.lock().index.clone();
-
-        // the whole archive is known, or each map for itself
-        let whole = by_hash(&index, &hash);
-        let mut groups: BTreeMap<Option<&str>, Vec<InstalledMap>> = BTreeMap::new();
-        for m in maps {
-            let entry = whole.or_else(|| recognise(&index, &m));
-            groups.entry(entry.map(|e| e.id.as_str())).or_default().push(m);
+        let Config { folders, check, glance, .. } = &self.config;
+        let got = Hand { folders, check, glance, index: &index, watch, checking: &|| stage(Stage::Checking) }.take(order)?;
+        if let Some(new) = got.watched.clone() {
+            self.keep_now(move |k| {
+                k.watched.retain(|w| w.folder != new.folder);
+                k.watched.push(new);
+            });
         }
-        let put = |work: store::Work, files: Vec<Unpacked>, id: Option<&str>, maps: Vec<InstalledMap>| -> Result<String> {
-            let entry = id.and_then(|id| index.get(id)).cloned().unwrap_or_else(|| own_entry(&name, &hash, &maps));
-            let version = version_of(&entry, &hash, &maps);
-            Ok(store::install(folders, work, &entry, &version, &Content { files }, maps)?.entry.id)
-        };
-        if groups.len() == 1 {
-            let (id, maps) = groups.pop_first().unwrap_or_default();
-            return Ok(vec![put(work, content.files, id, maps)?]);
-        }
-        // An archive of several known maps, such as a campaign: each goes to
-        // its own entry, and what nobody knows stays together.
-        let unknown = groups.remove(&None);
-        let mut ids = Vec::new();
-        for (id, maps) in groups {
-            let own = folders.work(Kind::Map)?;
-            let files = move_maps(&work, &own, &maps, &mut content)?;
-            ids.push(put(own, files, id, maps)?);
-        }
-        if let Some(maps) = unknown {
-            ids.push(put(work, content.files, None, maps)?);
-        }
-        Ok(ids)
+        Ok(got)
     }
 
     // ---- pictures ----
@@ -861,78 +1030,10 @@ fn escape(path: &str) -> String {
     path.bytes().map(|b| if plain(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-fn by_hash<'a>(index: &'a Index, sha256: &str) -> Option<&'a Entry> {
-    let same = |h: &String| h.eq_ignore_ascii_case(sha256);
-    index.entries.iter().find(|e| e.get.as_ref().is_some_and(|g| same(&g.sha256)) || e.known.iter().any(same))
-}
-
-/// By its hash, else by title and size if only one entry has both.
-fn recognise<'a>(index: &'a Index, map: &InstalledMap) -> Option<&'a Entry> {
-    if let Some(e) = by_hash(index, &map.sha256) {
-        return Some(e);
-    }
-    let plain = |t: &str| wusel_catalog::fold(t).chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-    let stem = map.file.rsplit('/').next().and_then(|f| f.rsplit_once('.')).map_or("", |f| f.0);
-    let names: HashSet<String> =
-        [map.facts.title.as_deref().unwrap_or(""), stem].iter().map(|t| plain(t)).filter(|t| t.chars().count() >= 4).collect();
-    let f = &map.facts;
-    let mut fitting = index.entries.iter().filter(|e| {
-        e.kind == Kind::Map
-            && e.game == f.game
-            && (e.width, e.height) == (f.width, f.height)
-            && (e.players == 0 || e.players == f.players)
-            && e.title.0.values().any(|t| names.contains(&plain(t)))
-    });
-    let first = fitting.next()?;
-    fitting.next().is_none().then_some(first)
-}
-
-/// For a file nobody knows. The number in the id keeps two maps with the same
-/// name apart, and the same file is the same entry when added again.
-fn own_entry(name: &str, hash: &str, maps: &[InstalledMap]) -> Entry {
-    let stem = name.rsplit_once('.').map_or(name, |n| n.0);
-    let only = if let [m] = maps { Some(&m.facts) } else { None };
-    let game = maps.first().map_or("s4", |m| m.facts.game.as_str()).to_string();
-    let title = only.and_then(|f| f.title.clone()).unwrap_or_else(|| stem.replace('_', " "));
-    let mut slug = names::safe(stem).replace('.', "-");
-    slug.truncate(40);
-    let id = format!("{game}/{OWN}/{}-{}", if slug.is_empty() { "map" } else { slug.trim_end_matches('-') }, &hash[..6]);
-    let mut e = Entry {
-        id,
-        title: crate::entry::Words::name(index::clean(&title, 120)),
-        authors: only.and_then(|f| f.author.as_deref()).map(|a| index::clean(a, 80)).filter(|a| !a.is_empty()).into_iter().collect(),
-        licence: "not-stated".into(),
-        source: OWN.into(),
-        known: vec![hash.to_string()],
-        game,
-        ..Entry::default()
-    };
-    e.authors_from = if e.authors.is_empty() { "unknown" } else { "file" }.into();
-    if let Some(f) = only {
-        (e.width, e.height, e.players, e.land) = (f.width, f.height, f.players, f.land);
-        (e.single_player, e.coop, e.scripted) = (f.single_player, f.coop, f.scripted);
-        e.needs = f.needs.clone().into_iter().collect();
-    }
-    e
-}
-
-/// The same name as if the list had loaded it, so that it does not count as
-/// an old version.
-fn version_of(entry: &Entry, file: &str, maps: &[InstalledMap]) -> String {
-    let hash = entry.get.as_ref().map(|g| g.sha256.as_str()).filter(|h| *h == file || maps.iter().any(|m| m.sha256 == *h));
-    let only = if let [m] = maps { m.sha256.as_str() } else { file };
-    crate::entry::short(hash.unwrap_or(only))
-}
-
-fn move_maps(from: &store::Work, to: &store::Work, maps: &[InstalledMap], content: &mut Content) -> Result<Vec<Unpacked>> {
-    let mine = |f: &mut Unpacked| maps.iter().any(|m| m.file == f.name);
-    let files: Vec<Unpacked> = content.files.extract_if(.., mine).collect();
-    for f in &files {
-        let new = to.path().join(&f.name);
-        if let Some(folder) = new.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        std::fs::rename(from.path().join(&f.name), new)?;
-    }
-    Ok(files)
+/// Which source something is from: by the middle of its id, as entries of the
+/// list know nothing of our sources.
+fn source_of(entry: &Entry) -> &str {
+    let part = entry.id.split('/').nth(1).unwrap_or(OWN);
+    let mine = |k: &&known::Known| k.owns(part) && k.games.contains(&entry.game);
+    known::all().iter().find(mine).map_or(part, |k| &k.id)
 }

@@ -27,11 +27,15 @@ import android.view.WindowManager;
  */
 public class MainActivity extends NativeActivity {
     /** What we ask other activities for. */
-    private static final int FOLDER = 1, FILES = 2;
+    private static final int FOLDER = 1, FILES = 2, CHOSEN = 3;
 
     private volatile boolean newIntent;
     /** The address of the folder the player chose; empty: none; null: no answer yet. */
     private volatile String folder;
+    /** Files the player chose in the system's window, and those that came from other apps. */
+    private final HandedFiles chosen = new HandedFiles(), handed = new HandedFiles();
+    /** The window for files is open for somebody who waits (else the system had ended us meanwhile). */
+    private volatile boolean waits;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -50,6 +54,17 @@ public class MainActivity extends NativeActivity {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         immersive();
+        HandedFiles.clean(this);
+        if (state == null) hand(getIntent());
+    }
+
+    /** Another app opens a file with us, or shares it: no start by the player's own icon. */
+    private boolean hand(Intent intent) {
+        if (!HandedFiles.in(intent)) return false;
+        handed.take(this, intent, false);
+        // (a later start with the current intent must not take them again)
+        if (intent == getIntent()) setIntent(new Intent(Intent.ACTION_MAIN).setClass(this, MainActivity.class));
+        return true;
     }
 
     /**
@@ -165,9 +180,40 @@ public class MainActivity extends NativeActivity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == CHOSEN) {
+            (waits ? chosen : handed).take(this, result == RESULT_OK ? data : null, waits);
+            waits = false;
+        }
         if (request != FOLDER) return;
         Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
         folder = tree != null ? tree.toString() : "";
+    }
+
+    /** Show the system's window for files (takeFiles() has the answer); false if there is none. */
+    @SuppressWarnings("deprecation")
+    public boolean chooseFiles() {
+        chosen.take();
+        // (nobody but us knows what a .map or .s2m is: show all)
+        Intent ask = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        waits = true;
+        try {
+            startActivityForResult(ask, CHOSEN);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            waits = false;
+            return false;
+        }
+    }
+
+    /** What chooseFiles() came to, once: paths of copies, one in each line; empty: none chosen. */
+    public String takeFiles() {
+        return chosen.take();
+    }
+
+    /** The same for files from other apps. */
+    public String takeHanded() {
+        return handed.take();
     }
 
     /** What chooseFolder() came to, once. */

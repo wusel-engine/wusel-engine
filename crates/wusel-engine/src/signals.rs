@@ -16,9 +16,9 @@ use wusel_input::action::Action;
 use wusel_match::signals::{Shown, Signal};
 use wusel_match::{Match, Order};
 use wusel_players::color::ink;
+use wusel_players::fingers::{Symbol, shape};
 use wusel_players::marks::Mark;
 use wusel_sound::signal::Kind;
-use winit::event::{Touch, TouchPhase};
 
 /// Seconds a signal is seen.
 const STAY: f32 = 6.0;
@@ -56,6 +56,15 @@ pub fn line(signal: Signal, who: &str) -> String {
         Signal::Look => tr!("signal-look", who = who),
         Signal::Attack => tr!("signal-attack", who = who),
         Signal::Help => tr!("signal-help", who = who),
+    }
+}
+
+/// Its sign, on the land and on the button for fingers.
+pub fn symbol(signal: Signal) -> Symbol {
+    match signal {
+        Signal::Look => Symbol::Look,
+        Signal::Attack => Symbol::Attack,
+        Signal::Help => Symbol::Help,
     }
 }
 
@@ -317,7 +326,7 @@ impl Pictures {
     pub fn new(gpu: &Gpu, atlas: &mut Atlas) -> Self {
         const SIDE: u32 = 160;
         let mut all = vec![picture(SIDE, |x, y| ((x.hypot(y) - 0.86).abs() - 0.07, 0.05))];
-        all.extend(Signal::ALL.map(|s| picture(SIDE / 2, move |x, y| (sign(s, x, y), 0.0))));
+        all.extend(Signal::ALL.map(|s| picture(SIDE / 2, move |x, y| (shape(symbol(s), x, y), 0.0))));
         for way in 0..WAYS {
             let (sin, cos) = (way as f32 / WAYS as f32 * std::f32::consts::TAU).sin_cos();
             all.push(picture(SIDE, move |x, y| {
@@ -340,13 +349,6 @@ impl Pictures {
         }
     }
 
-    /// The button for fingers, see [`Button`].
-    pub fn draw_button(&self, batch: &mut Batch, button: &Button, open: [f32; 4]) {
-        for Stamp(n, rect, tint) in button.stamps(open) {
-            batch.push_rect(&self.0[n], rect, tint);
-        }
-    }
-
     /// On the small map: the same ring as in the pictures of the others' small maps.
     pub fn draw_mark(&self, batch: &mut Batch, [r, g, b]: [u8; 3], age: f32, at: [f32; 2]) {
         let part = (age / 1.2).fract();
@@ -355,116 +357,6 @@ impl Pictures {
             let n = if size > 7.0 { RING } else { DISC };
             batch.push_rect(&self.0[n], [at[0] - size / 2.0, at[1] - size / 2.0, size, size], tint);
         }
-    }
-}
-
-/// For fingers, which have no keys: a button at the right edge of a view. It opens the three
-/// signs, and the next tap on the land sends the one that was chosen.
-#[derive(Default)]
-pub struct Button {
-    open: bool,
-    armed: Option<Signal>,
-    /// A finger that is on the button.
-    pressed: Option<u64>,
-    /// One that has come down on the land for the signal: where, and what it did so far.
-    held: Option<(u64, [f32; 2], Vec<Touch>)>,
-}
-
-/// What a finger did, in [`Button::finger`].
-#[derive(Debug, PartialEq)]
-pub enum Finger {
-    /// It is for the view.
-    Pass(Vec<Touch>),
-    Taken,
-    /// A signal for this point of the window. The touches are for the view if it has something
-    /// else there.
-    Show(Signal, [f32; 2], Vec<Touch>),
-}
-
-impl Button {
-    /// The round pictures: middle, width, and what they are for (`None`: the button itself).
-    fn places(&self, [x, y, w, h]: [f32; 4]) -> Vec<([f32; 2], f32, Option<Signal>)> {
-        let size = (h.min(1.6 * w) * 0.085).max(44.0);
-        let middle = [x + w - size * 0.75, y + h * 0.36];
-        let mut all = vec![(middle, size, None)];
-        if self.open {
-            all.extend(Signal::ALL.iter().zip(1..).map(|(s, i)| ([middle[0] - i as f32 * size * 1.2, middle[1]], size, Some(*s))));
-        }
-        all
-    }
-
-    /// What the next tap on the land is to say.
-    pub fn armed(&self) -> Option<Signal> {
-        self.armed
-    }
-
-    pub fn disarm(&mut self) {
-        (self.armed, self.open) = (None, false);
-    }
-
-    /// A tap; true if it was for the button.
-    pub fn tap(&mut self, open: [f32; 4], x: f32, y: f32) -> bool {
-        let hit = self.places(open).into_iter().find(|(m, size, _)| (x - m[0]).hypot(y - m[1]) <= size * 0.6);
-        match hit {
-            Some((_, _, None)) if self.armed.is_some() || self.open => self.disarm(),
-            Some((_, _, None)) => self.open = true,
-            Some((_, _, signal)) => (self.armed, self.open) = (signal, false),
-            // (it is not in the way of anything else)
-            None => self.open = false,
-        }
-        hit.is_some()
-    }
-
-    /// For the tables, which look themselves what fingers mean. `slop`: so far a finger that
-    /// taps may move.
-    pub fn finger(&mut self, t: &Touch, open: [f32; 4], slop: f32) -> Finger {
-        let at = [t.location.x as f32, t.location.y as f32];
-        let over = matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled);
-        if self.pressed == Some(t.id) {
-            self.pressed = self.pressed.filter(|_| !over);
-            return Finger::Taken;
-        }
-        if t.phase == TouchPhase::Started {
-            // (two fingers move the land)
-            if let Some((_, _, mut before)) = self.held.take() {
-                before.push(*t);
-                return Finger::Pass(before);
-            }
-            if self.tap(open, at[0], at[1]) {
-                self.pressed = Some(t.id);
-                return Finger::Taken;
-            }
-            if self.armed.is_some() {
-                self.held = Some((t.id, at, vec![*t]));
-                return Finger::Taken;
-            }
-            return Finger::Pass(vec![*t]);
-        }
-        let Some((_, from, mut before)) = self.held.take_if(|h| h.0 == t.id) else { return Finger::Pass(vec![*t]) };
-        before.push(*t);
-        match (t.phase, self.armed) {
-            (TouchPhase::Ended, Some(signal)) => Finger::Show(signal, from, before),
-            (TouchPhase::Moved, _) if (at[0] - from[0]).hypot(at[1] - from[1]) <= slop => {
-                self.held = Some((t.id, from, before));
-                Finger::Taken
-            }
-            _ => Finger::Pass(before),
-        }
-    }
-
-    fn stamps(&self, open: [f32; 4]) -> Vec<Stamp> {
-        const DARK: [u8; 3] = [38, 42, 52];
-        const GOLD: [u8; 3] = [255, 206, 84];
-        let square = |c: [f32; 2], size: f32| [c[0] - size / 2.0, c[1] - size / 2.0, size, size];
-        let mut out = Vec::new();
-        for (middle, size, what) in self.places(open) {
-            let lit = what.is_none() && (self.open || self.armed.is_some());
-            let sign = SIGNS + what.or(self.armed).unwrap_or(Signal::Look) as usize;
-            let (disc, ink) = if lit { (GOLD, DARK) } else { (DARK, GOLD) };
-            out.push(Stamp(DISC, square(middle, size * 1.1), [disc[0], disc[1], disc[2], 225]));
-            out.push(Stamp(sign, square(middle, size * 0.6), [ink[0], ink[1], ink[2], 255]));
-        }
-        out
     }
 }
 
@@ -483,42 +375,6 @@ fn pin(along: f32, across: f32) -> f32 {
         across.hypot(along - h) - r2
     } else {
         across * a + along * b - r1
-    }
-}
-
-fn line_to(x: f32, y: f32, [ax, ay]: [f32; 2], [bx, by]: [f32; 2]) -> f32 {
-    let (px, py, dx, dy) = (x - ax, y - ay, bx - ax, by - ay);
-    let t = ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-    (px - dx * t).hypot(py - dy * t)
-}
-
-/// Distance to the sign of a signal, which goes from -1 to 1 both ways.
-fn sign(signal: Signal, x: f32, y: f32) -> f32 {
-    match signal {
-        // an eye
-        Signal::Look => {
-            let lens = x.hypot(y.abs() + 0.52) - 0.98;
-            let hole = x.hypot(y) - 0.33;
-            let pupil = x.hypot(y) - 0.18;
-            lens.max(-hole).min(pupil)
-        }
-        // two crossed swords
-        Signal::Attack => {
-            let sword = |x: f32| {
-                let blade = line_to(x, y, [-0.6, -0.62], [0.52, 0.5]) - 0.1;
-                let guard = line_to(x, y, [0.12, 0.62], [0.64, 0.1]) - 0.08;
-                let grip = line_to(x, y, [0.4, 0.38], [0.72, 0.7]) - 0.1;
-                blade.min(guard).min(grip)
-            };
-            sword(x).min(sword(-x))
-        }
-        // a shield with a cross
-        Signal::Help => {
-            let side = (x.abs() + 0.35).hypot((y + 0.28).max(0.0)) - 1.02;
-            let shield = side.max(-0.78 - y).max(x.abs() - 0.67);
-            let cross = (x.abs() - 0.1).max((y + 0.12).abs() - 0.42).min(((y + 0.2).abs() - 0.1).max(x.abs() - 0.38));
-            shield.max(-cross)
-        }
     }
 }
 
@@ -549,8 +405,6 @@ pub struct Eye {
     pub height: f32,
     /// Where the signals are, in the window, in the order of [`Signals::of`].
     pub spots: Vec<Option<[f32; 2]>>,
-    /// The button of the one who sits there, if it is to be seen.
-    pub button: bool,
 }
 
 /// Draws them over a picture that is finished otherwise: the tables of the other games have
@@ -569,12 +423,9 @@ impl Paint {
         Self { pipe: SpritePipeline::new(&gpu.device, format, &atlas), atlas, pictures, batch: Batch::default() }
     }
 
-    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), signals: &Signals, buttons: &[Button], m: &Match, eyes: &[Eye]) {
+    pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), signals: &Signals, m: &Match, eyes: &[Eye]) {
         self.batch.clear();
-        for (i, e) in eyes.iter().enumerate() {
-            if let Some(b) = buttons.get(i).filter(|_| e.button) {
-                self.pictures.draw_button(&mut self.batch, b, e.open);
-            }
+        for e in eyes {
             let k = scale(e.height);
             self.pictures.draw(&mut self.batch, signals.of(m, e.viewer).zip(e.spots.iter().copied()), e.open, k, LINES * k.max(1.0));
         }
@@ -662,45 +513,10 @@ mod tests {
         assert_eq!((alpha(1.0), alpha(STAY)), (255, 0));
     }
 
-    fn touch(id: u64, phase: TouchPhase, [x, y]: [f32; 2]) -> Touch {
-        let location = winit::dpi::PhysicalPosition::new(x.into(), y.into());
-        Touch { device_id: winit::event::DeviceId::dummy(), phase, location, force: None, id }
-    }
-
-    /// The button, a sign, a place: that is a signal. A finger that moves goes on moving the
-    /// land in between.
-    #[test]
-    fn with_a_finger() {
-        use TouchPhase::*;
-        let open = [0.0, 0.0, 800.0, 600.0];
-        let mut b = Button::default();
-        let place = |b: &Button, n: usize| b.places(open)[n].0;
-        let land = [200.0, 400.0];
-        assert!(matches!(b.finger(&touch(1, Started, land), open, 12.0), Finger::Pass(t) if t.len() == 1));
-        assert!(matches!(b.finger(&touch(1, Ended, land), open, 12.0), Finger::Pass(_)));
-        for n in [0, 2] {
-            let at = place(&b, n);
-            assert_eq!(b.finger(&touch(1, Started, at), open, 12.0), Finger::Taken);
-            assert_eq!(b.finger(&touch(1, Ended, at), open, 12.0), Finger::Taken);
-        }
-        assert_eq!((b.armed(), b.places(open).len()), (Some(Signal::Attack), 1));
-        // moving the land
-        assert_eq!(b.finger(&touch(1, Started, land), open, 12.0), Finger::Taken);
-        assert_eq!(b.finger(&touch(1, Moved, [205.0, 400.0]), open, 12.0), Finger::Taken);
-        assert!(matches!(b.finger(&touch(1, Moved, [260.0, 400.0]), open, 12.0), Finger::Pass(t) if t.len() == 3));
-        assert!(matches!(b.finger(&touch(1, Ended, [260.0, 400.0]), open, 12.0), Finger::Pass(t) if t.len() == 1));
-        // the signal
-        assert_eq!(b.finger(&touch(1, Started, land), open, 12.0), Finger::Taken);
-        assert!(matches!(b.finger(&touch(1, Ended, land), open, 12.0), Finger::Show(Signal::Attack, at, t) if at == land && t.len() == 2));
-        // the button again: nothing after all
-        let at = place(&b, 0);
-        assert!(b.tap(open, at[0], at[1]) && b.armed().is_none());
-    }
-
     /// The signs fill their pictures and can be told apart.
     #[test]
     fn three_signs() {
-        let all = Signal::ALL.map(|s| picture(48, move |x, y| (sign(s, x, y), 0.0)).1);
+        let all = Signal::ALL.map(|s| picture(48, move |x, y| (shape(symbol(s), x, y), 0.0)).1);
         for (i, a) in all.iter().enumerate() {
             let filled = a.chunks(4).filter(|p| p[3] > 128).count();
             assert!((300..1500).contains(&filled), "{i}: {filled}");

@@ -262,8 +262,8 @@ impl Ui {
 }
 
 /// The original's box to tick, empty and ticked.
-const EMPTY: u16 = 216;
-const TICKED: u16 = 217;
+pub(super) const EMPTY: u16 = 216;
+pub(super) const TICKED: u16 = 217;
 
 #[cfg(test)]
 mod tests {

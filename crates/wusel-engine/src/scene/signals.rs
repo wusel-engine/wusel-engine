@@ -1,24 +1,25 @@
 //! Signals between allies ([`crate::signals`]) in the view of Settlers IV: the keys and the
 //! button that give them, the lines among the messages, the pictures on the land and on the
-//! small map.
+//! small map. Also the other buttons for fingers.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
 
 use wusel_game::grid::Pos;
 use wusel_match::signals::Signal;
+use winit::event::{Touch, TouchPhase};
 use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
+use crate::fingers::{Key, There};
 use crate::minimap::{self, Minimap};
 use crate::session::Session;
-use crate::signals::{self, Button, Pictures, Signals};
+use crate::signals::{self, Pictures, Signals};
 
 #[derive(Default)]
 pub struct Signs {
     all: Signals,
     pictures: Option<Pictures>,
-    button: Button,
     /// The last frame.
     last: Option<Instant>,
 }
@@ -62,19 +63,38 @@ impl Scene {
         true
     }
 
-    /// A finger comes down; true if it is on the button.
-    pub fn signal_tap(&mut self, x: f32, y: f32) -> bool {
-        let open = self.open_land(self.ui.screen);
-        self.has_signal_button() && self.signs.button.tap(open, x, y)
+    /// The buttons for fingers, as they are now.
+    pub fn lay_fingers(&mut self) {
+        let has = self.touch_ui && crate::options::on("touch_buttons");
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button() };
+        let density = crate::home::folders::density() / self.stretched.max(0.1);
+        self.ui.fingers = self.fingers.lay(there, self.open_land(self.ui.screen), density, crate::ui::fingers::LEAST).to_vec();
+    }
+
+    /// A finger on the view, in the game's pixels: whether it is on one of the buttons, and which
+    /// one it has pressed.
+    pub fn press_button(&mut self, t: &Touch) -> Option<Option<Key>> {
+        let (x, y) = (t.location.x as f32, t.location.y as f32);
+        // (windows are above them)
+        if t.phase == TouchPhase::Started && self.ui.covers(x, y) {
+            return None;
+        }
+        let pressed = self.fingers.press(t);
+        match pressed {
+            Some(Some(Key::Zoom)) => self.camera.zoom = 1.0,
+            Some(Some(Key::Drag)) => self.select_mode = !self.select_mode,
+            _ => {}
+        }
+        pressed
     }
 
     /// The land was tapped or clicked after a signal was chosen with the button.
     pub fn signal_chosen(&mut self, x: f32, y: f32) -> bool {
-        let Some(signal) = self.signs.button.armed() else { return false };
+        let Some(signal) = self.fingers.armed() else { return false };
         if self.shown_cell(x, y).is_none() {
             return false;
         }
-        self.signs.button.disarm();
+        self.fingers.disarm();
         self.give_signal(signal, (x, y));
         true
     }
@@ -170,7 +190,7 @@ impl Scene {
 
     /// On the land, under the interface.
     pub(super) fn draw_signals(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
-        if self.signs.all.is_empty() && !self.has_signal_button() {
+        if self.signs.all.is_empty() {
             return;
         }
         let (viewer, mut open) = (self.viewer(), self.open_land((w, h)));
@@ -204,16 +224,6 @@ impl Scene {
         for s in self.signs.all.of(m, self.viewer()) {
             let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
             pictures.draw_mark(&mut self.ui_batch, s.color, s.age, at);
-        }
-    }
-
-    /// Above the interface.
-    pub(super) fn draw_signal_button(&mut self, (w, h): (u32, u32)) {
-        let open = self.open_land((w, h));
-        if !self.has_signal_button() {
-            self.signs.button.disarm();
-        } else if let Some(pictures) = &self.signs.pictures {
-            pictures.draw_button(&mut self.ui_batch, &self.signs.button, open);
         }
     }
 

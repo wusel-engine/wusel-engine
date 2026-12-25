@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use wusel_ai::chance::Chance;
 use wusel_ai::s3::MINUTE;
+use wusel_match::ai::Temper;
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, at, rings};
 use wusel_s3::ground::Ground;
@@ -222,10 +223,10 @@ impl Mind {
 
     /// Whether this is a time for attacks.
     fn is_in_the_mood(&mut self, now: u32) -> bool {
-        if now < self.level().calm * MINUTE {
+        if now < self.level().calm * MINUTE * self.temper.of(2, 2, 1) / 2 {
             return false;
         }
-        if !self.has(Habit::Waves) {
+        if !self.has(Habit::Waves) || self.temper == Temper::Aggressive {
             return true;
         }
         if now >= self.war.turn {
@@ -242,6 +243,9 @@ impl Mind {
     }
 
     pub(super) fn begin_campaign<'a>(&mut self, f: &Field<'a>, free: &mut Vec<&'a Movable>) {
+        if self.temper == Temper::Peaceful {
+            return;
+        }
         // Who does not see everything takes everybody to be weak in the beginning, and nobody comes
         // for the soldiers who die before there are weapons.
         let has_new = f.s.v.sees_all() || f.has_recruits();
