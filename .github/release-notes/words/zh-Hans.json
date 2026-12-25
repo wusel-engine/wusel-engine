@@ -362,6 +362,8 @@
  "\"Report a problem or an idea\": in every menu, in the menu of every match and with Ctrl+F11. A few words are enough. One tick sends a picture, the match, the log and details of your device along, and a page shows exactly what is sent. Names and folders are taken out.": "“报告问题或建议”：在每个菜单、每场对局的菜单里，也可以按 Ctrl+F11。写几个字就够了。勾选一项即可附上画面、对局、日志和设备信息，还有一页准确列出发送的内容。姓名和文件夹会被去掉。",
  "Without a connection a report waits and is sent later. If the game ended by itself, the next start asks whether you want to say something about it.": "没有网络时，报告会等待并稍后发送。如果游戏自行退出，下次启动时会问你是否想说点什么。",
  "Pictures of the game no longer have red and blue swapped on some computers.": "在某些电脑上，游戏截图不再把红色和蓝色弄反。",
+ "Settlers IV: messages and chat are one bar at the lower edge with three lists (everything, chat, messages) and an archive of the whole match; closed, one line stays, an attack before anything else": "《工人物语 IV》：消息和聊天合为下边缘的一条横栏，有三个列表（全部、聊天、消息）和整局对战的存档；收起时保留一行，遭到攻击的消息优先显示",
+ "Settlers IV: the lower part of the side panel is one block: numbers of your choice, with \"+\" to choose them, and below them your groups with their number and health. The original's overview and second view of the map come back with \"As the original\" in its list": "《工人物语 IV》：侧边栏下部合为一个区块：用“+”选择的数字，下面是你的编队及其人数和生命值。在列表中选“与原版相同”可恢复原版的概览和第二地图视图",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
