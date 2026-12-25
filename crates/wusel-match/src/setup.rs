@@ -10,6 +10,7 @@
 pub mod random;
 
 use crate::ai::{self, Computer, Temper};
+use crate::cheats::{MARK, is_marked, marked};
 use crate::mixed::{Mixed, PartS2, PartS3};
 use crate::repeat::{Repeat, most_players};
 use crate::starts::{Node, Starts};
@@ -872,6 +873,11 @@ impl Setup {
                     };
                     self.people.push(Person { machine, local, name: name(&n), device, place, ready: false });
                     self.people.sort_by_key(|p| (p.machine, p.local));
+                } else if is_marked(&n)
+                    && let Some(p) = self.person_mut(machine, local)
+                {
+                    // (the name an account gives them comes without it)
+                    p.name = marked(&p.name);
                 }
             }
             Wish::Leave { local } => self.people.retain(|p| (p.machine, p.local) != (machine, local)),
@@ -1408,6 +1414,7 @@ impl Setup {
         s.check_guises();
         m.set_guises(s.places.iter().map(|p| p.guise).collect());
         m.agree_on_cheats(wusel_options::value_in(&s.options, "cheats") != 0);
+        m.mark(s.people.iter().filter(|p| is_marked(&p.name)).filter_map(|p| p.place));
         if !s.campaign && matches!(map.game(), GameId::S3 | GameId::S4) {
             m.set_goal(&s.options);
         }
@@ -1870,7 +1877,8 @@ pub fn is_campaign_map(path: &Path) -> bool {
 }
 
 pub(crate) fn name(s: &str) -> String {
-    let s: String = s.chars().filter(|c| !c.is_control()).take(NAME).collect();
+    let most = NAME + if is_marked(s) { MARK.len() } else { 0 };
+    let s: String = s.chars().filter(|c| !c.is_control()).take(most).collect();
     s.trim().to_string()
 }
 

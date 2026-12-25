@@ -193,7 +193,7 @@ fn trial(t: Trial) -> Result<Begin> {
     let mut map = HostMap::open(&path)?;
     anyhow::ensure!(map.game() == game, "the file is of another game");
     map.title.clone_from(&t.title);
-    let name = platform::get().player_name();
+    let name = platform::own_name();
     let mut setup = map.setup(&name)?;
     let place = u8::try_from(t.player + 1).ok();
     if let Some(p) = place.filter(|p| setup.place(*p).is_some_and(|x| x.computer.is_some())) {

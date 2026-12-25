@@ -197,6 +197,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--no-world" => options::start_without_world(),
             // (`fresh::clean` has seen to it)
             "--clean" => {}
+            "--debug" => options::start_with_debug(),
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
@@ -789,7 +790,7 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     let text = |e: String| anyhow::anyhow!("{}: {e}", args.map.display());
     let map = MapData::open(game, &args.map).map_err(text)?;
     let mut setup = Setup::for_map(&map, &title, "", wusel_match::files::installed()).map_err(text)?;
-    setup.apply(0, Wish::Join { local: 0, name: platform::get().player_name(), device: Device::Mouse });
+    setup.apply(0, Wish::Join { local: 0, name: platform::own_name(), device: Device::Mouse });
     // the same picture every time in tests
     let seed = match args.shot.is_some() || args.headless.is_some() {
         true => 1,
@@ -2266,6 +2267,12 @@ fn looks(r: &Running) -> debug_view::Looks {
 }
 
 fn look_at(r: &mut Running, player: Option<u8>) {
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    if let (Some(session), Some(player)) = (session, player)
+        && home::cheating::waits(session, home::cheating::Later::Look(player))
+    {
+        return;
+    }
     if let Some(t) = &mut r.table {
         t.look_at(player);
     } else if let Some(sc) = &mut r.scene {
@@ -2286,7 +2293,7 @@ fn look_further(r: &mut Running, back: bool) {
 /// The page for whoever looks for a fault, over the match.
 fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
     let (size, looks) = ((r.config.width, r.config.height), looks(r));
-    if looks.plays && looks.at.is_some() && !options::on("debug_view") {
+    if looks.plays && looks.at.is_some() && !r.debug.is_there() {
         look_at(r, None);
     }
     let (session, under) = if let Some(t) = &r.table {
@@ -3227,6 +3234,7 @@ pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     (r.scene, r.table, r.beside, r.mission) = (None, None, None, None);
     r.over = None;
     r.after = Default::default();
+    home::cheating::forget(&mut r.debug);
     home::window::open(r)
 }
 

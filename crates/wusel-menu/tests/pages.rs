@@ -281,8 +281,10 @@ fn the_table_says_all_slots_and_ids() {
     let row = |kind: &str| docs.lines().rfind(|l| l.starts_with(&format!("//! | `{kind}` | "))).unwrap_or_else(|| panic!("no row for {kind}"));
     let mut wrong = std::collections::BTreeSet::new();
     let mut seen = std::collections::BTreeSet::new();
-    for (world, make) in WORLDS {
-        for kind in kinds(world) {
+    // (cheats are allowed in one of them, the page of players needs it)
+    let cheats = || World { players: sample::somebodies(), ..sample::full() };
+    for (world, make) in WORLDS.into_iter().chain([("cheats", cheats as fn() -> World)]) {
+        for kind in if world == "cheats" { vec!["players"] } else { kinds(world) } {
             let mut d = Desk::new("paper", "en", Screen::new(1920.0, 1080.0), make());
             d.show(kind);
             for part in d.menu.shown().parts {
@@ -421,6 +423,44 @@ fn the_question_after_a_match_fits() {
             let mut out = d.ui.problems();
             if !d.reads(word) || d.at("answer:2").is_none() {
                 out.push(format!("no question: {:?}", d.texts()));
+            }
+            wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}: {p}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The page of players and cheats, its list of cheats and the question before the first one fit
+/// everywhere.
+#[test]
+fn the_page_of_players_fits() {
+    let mut wrong = Vec::new();
+    for ((size, screen), language) in sizes().into_iter().flat_map(|s| ["en", "de", "fr", "ru"].map(|l| (s, l))) {
+        for skin in SKINS.iter() {
+            let mut world = sample::full();
+            world.players = sample::somebodies();
+            let mut d = Desk::new(skin, language, screen, world);
+            d.show("players");
+            d.wait(0.7);
+            let mut out = d.ui.problems();
+            if !d.reads("Anna") {
+                out.push(format!("no players: {:?}", d.texts()));
+            }
+            if d.at("tricks").is_some() {
+                d.click("tricks");
+                d.wait(0.7);
+                out.extend(d.ui.problems());
+                if d.at("win").is_none() {
+                    out.push(format!("no cheats: {:?}", d.texts()));
+                }
+                d.key(Key::Escape);
+                d.wait(0.5);
+            }
+            d.menu.ask_cheats(&mut d.ui);
+            d.wait(0.7);
+            out.extend(d.ui.problems());
+            if d.at("answer:1").is_none() {
+                out.push("no question".into());
             }
             wrong.extend(out.into_iter().map(|p| format!("{skin} {size} {language}: {p}")));
         }

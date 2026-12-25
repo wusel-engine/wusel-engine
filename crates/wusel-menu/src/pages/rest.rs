@@ -243,6 +243,13 @@ impl Menu {
         p
     }
 
+    /// How long the match was, and whether somebody cheated in it.
+    fn played(&self, r: &Outcome) -> String {
+        let cheated = if r.cheated { self.t("cheated") } else { String::new() };
+        let all = [self.tw("played", &[("time", &clock(r.seconds))]), cheated];
+        all.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ")
+    }
+
     pub(crate) fn result(&self) -> Page {
         let Some(r) = &self.world.result else {
             let act = vec![self.main("start", "to-start", None)];
@@ -254,7 +261,7 @@ impl Menu {
             None => "result",
         });
         let mut p = Page::new("result", "result", &title);
-        let time = self.tw("played", &[("time", &clock(r.seconds))]);
+        let time = self.played(r);
         if r.text.is_empty() && !(r.tables.is_empty() && r.courses.is_empty()) {
             // room for the numbers
             p = p.note(&[r.title.as_str(), &time].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "));
@@ -309,7 +316,7 @@ impl Menu {
             _ => ("defeat", "lost-text", "look-on"),
         };
         let mut q = self.question(title, text, &[stay, "statistics", if e.mission { "to-campaign" } else { "to-start" }]);
-        let time = self.tw("played", &[("time", &clock(r.seconds))]);
+        let time = self.played(r);
         let lines = [r.text.as_str(), &time, &e.numbers, &q.text];
         q.text = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Ended));

@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wusel_match::cheats::{is_marked, marked};
 use wusel_match::setup::{Device, Setup, Show, Wish};
 use wusel_match::starts::{No, Spots};
 use wusel_match::{GameId, Match, Rulebook};
@@ -521,13 +522,15 @@ impl<T: Transport> HostLobby<T> {
         self.publish();
     }
 
-    /// The first person of a machine has the name its connection gave it.
+    /// The first person of a machine has the name its connection gave it; only that they have the
+    /// debug view they say themselves.
     /// Where free text is not allowed, the others are numbered.
     fn checked(&self, machine: u32, wish: Wish) -> Wish {
         match wish {
             Wish::Join { local, name, device } => {
                 let own = || self.setup.machines.iter().find(|m| m.number == machine).map(|m| m.name.clone()).unwrap_or_default();
                 let name = match local {
+                    0 if is_marked(&name) => marked(&own()),
                     0 => own(),
                     _ if !self.transport.chat_allowed() || name.trim().is_empty() => format!("{} ({})", own(), local + 1),
                     _ => name,

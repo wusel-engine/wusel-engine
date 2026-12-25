@@ -245,6 +245,11 @@ pub enum Out {
     GiveUp(u8),
     /// The match under the pages has ended (`World::ended`): away from it, or stay there.
     Ended { leave: bool },
+    /// Something for this player of the match below, one of `Somebody::tricks`; `debug`: the
+    /// debug view, for whoever asks.
+    Trick { player: u8, trick: String },
+    /// Whether the first cheat of the match is to be done.
+    Cheats(bool),
     Quit,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),

@@ -72,10 +72,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 42] = [
+pub const KINDS: [&str; 43] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "plans", "sources", "own-copies", "setup",
+    "news", "welcome", "loading", "result", "minds", "mind", "plans", "sources", "own-copies", "setup", "players",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -134,6 +134,8 @@ pub(crate) enum Over {
     /// A short list next to a cell: its name (`tribe:3`), and who opened it.
     Choose(Rc<str>, usize),
     Seat(u8),
+    /// What can be done for this player of the match below.
+    Tricks(u8),
     /// All places at once.
     Everybody,
     Behind(String),
@@ -178,6 +180,8 @@ pub(crate) enum Then {
     ResetNumbers,
     /// What the people do whose match has ended.
     Ended,
+    /// The last answer: they do want to cheat in the match below.
+    Cheats,
     Account,
     /// What the page `sources` says about this game (`s2`) or source.
     Source(String),
@@ -456,7 +460,7 @@ impl Menu {
 
     fn build(&self, kind: &str) -> Page {
         // (the match is to be seen there, below the question)
-        if kind == "start" && self.world.ended.is_some() {
+        if kind == "start" && (self.world.ended.is_some() || self.world.bare) {
             return Page { id: id(kind), kind: EMPTY.into(), ..Page::default() };
         }
         let mut p = match kind {
@@ -501,6 +505,7 @@ impl Menu {
             "result" => self.result(),
             "minds" => self.minds(),
             "plans" => self.plans(),
+            "players" => self.players(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
         // a skin may put any slot behind a button: see `behind`
@@ -539,7 +544,7 @@ impl Menu {
     pub(crate) fn over(&mut self, ui: &mut Ui, seat: Option<usize>, at: Place, over: Over) {
         let name = match &over {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
-            Over::Seat(_) => id("seat"),
+            Over::Seat(_) | Over::Tricks(_) => id("seat"),
             Over::Everybody => id("everybody"),
             Over::Behind(_) => id("behind"),
             Over::Ask(..) => id("message"),
@@ -560,6 +565,7 @@ impl Menu {
         let mut p = match &s.over {
             Over::Choose(cell, seat) => self.choose(cell, *seat)?,
             Over::Seat(place) => self.place_sheet(*place)?,
+            Over::Tricks(player) => self.trick_sheet(*player)?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
@@ -668,6 +674,14 @@ impl Menu {
                     self.close(ui, sheet);
                 }
                 self.refresh(ui);
+            }
+            Over::Tricks(player) => {
+                let player = *player;
+                if e.what == What::Press {
+                    self.close(ui, sheet);
+                    self.on_trick(player, name);
+                    self.refresh(ui);
+                }
             }
             Over::Everybody => {
                 self.on_all(e, name);
@@ -789,6 +803,7 @@ impl Menu {
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
+            "players" => self.on_players(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }

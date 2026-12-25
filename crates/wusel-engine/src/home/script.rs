@@ -446,6 +446,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.over_match(Goal::After, super::over::first_game(on.session()));
                 } else if asked {
                     h.menu.world.may_give_up = super::over::givers(on.session(), &[]);
+                    h.menu.world.players = super::cheating::players(on.session(), &table::people(on.session()), true);
                     crate::signals::set_people(match on {
                         On::Table(t) => t.mates(),
                         On::Scene(s) => s.scene.mates(),

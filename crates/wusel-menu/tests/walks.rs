@@ -2870,3 +2870,86 @@ fn nobody_is_sent_away_after_a_match() {
     d.click("away");
     assert_eq!(left(&d), [0, 1]);
 }
+
+/// Whoever may cheat gets to everybody in the match, and from there to all that can be done for
+/// one of them.
+#[test]
+fn the_page_of_players() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert_eq!(d.at("players"), None, "nobody may cheat there");
+    d.menu.world.players = sample::somebodies();
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    d.click("players");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "players");
+    assert!(d.reads("Anna") && d.reads("Land: 1204"), "{:?}", d.texts());
+    let did = |d: &Desk, player: u8, trick: &str| d.asked(|o| *o == Out::Trick { player, trick: trick.into() });
+    // one's own: there is nobody to become, only the cheats
+    assert_eq!((d.at("play"), d.at("look")), (None, None));
+    d.click("tricks");
+    d.wait(0.5);
+    assert!(d.reads("!incubation2") && d.reads("Show the whole map"), "{:?}", d.texts());
+    d.click("win");
+    assert_eq!(did(&d, 1, "win"), 1);
+    d.wait(0.5);
+    d.click("player:2");
+    d.wait(0.3);
+    assert_eq!(did(&d, 2, "play"), 0, "the first press only shows them");
+    d.say("player:1", What::Focus);
+    let told = d.menu.shown().part("story").map(|b| if let Body::Story { title, .. } = b { title.to_string() } else { String::new() });
+    assert!(told.is_some_and(|t| t.starts_with('2')), "the text is of the one whom the buttons mean");
+    d.click("look");
+    assert_eq!(did(&d, 2, "look"), 1);
+    d.click("player:2");
+    assert_eq!(did(&d, 2, "play"), 1);
+    d.click("debug");
+    assert_eq!(did(&d, 0, "debug"), 1);
+}
+
+/// Only the last answer is a yes.
+#[test]
+fn cheats_are_asked_for_once() {
+    let mut d = desk(sample::full());
+    d.menu.world.bare = true;
+    d.menu.refresh(&mut d.ui);
+    d.menu.ask_cheats(&mut d.ui);
+    d.wait(0.5);
+    assert!(d.reads("Really cheat?") && !d.reads("Campaigns"), "{:?}", d.texts());
+    let said = |d: &Desk| [false, true].map(|yes| d.asked(|o| *o == Out::Cheats(yes)));
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!(said(&d), [1, 0]);
+    d.menu.ask_cheats(&mut d.ui);
+    d.wait(0.5);
+    d.click("answer:1");
+    assert_eq!(said(&d), [1, 1]);
+}
+
+/// Wherever a match is listed, everybody reads that somebody cheated in it, or may.
+#[test]
+fn cheats_are_told_of() {
+    let full = || {
+        let mut w = sample::full();
+        (w.saves[0].cheated, w.replays[0].cheated, w.online.rooms[0].cheats) = (true, true, true);
+        w.result.iter_mut().for_each(|r| r.cheated = true);
+        w
+    };
+    for (page, words) in [("saves", "With cheats"), ("replays", "With cheats"), ("result", "With cheats"), ("online", "cheats allowed")] {
+        let mut d = desk(full());
+        d.show(page);
+        d.wait(0.3);
+        assert!(d.reads(words), "{page}: {:?}", d.texts());
+    }
+    // before a match with others, but not where somebody plays alone
+    for allowed in [false, true] {
+        let mut w = sample::room_world();
+        if let Some(s) = &mut w.setup {
+            s.options.push(("cheats".into(), allowed.into()));
+        }
+        let mut d = desk(w);
+        d.show("free");
+        assert_eq!(d.reads("cheats allowed"), allowed, "{:?}", d.texts());
+    }
+}

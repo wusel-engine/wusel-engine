@@ -14,6 +14,7 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use wusel_catalog::campaigns::Difficulty;
+use wusel_match::cheats::is_marked;
 use wusel_match::setup::{Device, Machine, MapData, Setup, Wish};
 use wusel_match::starts::Spots;
 use wusel_match::{GameId, files};
@@ -278,6 +279,8 @@ impl Home {
             Out::Again => self.again(),
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
+            Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
+            Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -322,7 +325,7 @@ impl Home {
             let picture = mission.as_ref().map(|m| Picture::Mission(m.campaign.clone(), m.id.clone()));
             self.loading(title.clone(), picture, true);
         }
-        let host = platform::get().player_name();
+        let host = platform::own_name();
         let open = move || -> Result<Opened> {
             let mut map = HostMap::open(&path)?;
             map.title = title;
@@ -377,7 +380,7 @@ impl Home {
                     setup.apply(0, Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device });
                 }
                 if setup.people.is_empty() {
-                    let name = platform::get().player_name();
+                    let name = platform::own_name();
                     setup.apply(0, Wish::Join { local: 0, name, device: Device::Mouse });
                 }
                 (self.menu.world.setup, self.menu.world.machine) = (None, 0);
@@ -551,8 +554,8 @@ impl Home {
     /// The people at this screen as others get to know them.
     pub(super) fn joining(&self) -> Vec<Wish> {
         let one = |p: &wusel_menu::world::Local| Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device };
-        // (the first one has the name of the account, and that is there already)
-        self.menu.world.people.iter().filter(|p| p.seat > 0).map(one).collect()
+        // (the first one has the name of the account, and that is there already, but for the mark)
+        self.menu.world.people.iter().filter(|p| p.seat > 0 || is_marked(&p.name)).map(one).collect()
     }
 
     /// The people at this screen as those who watch something.

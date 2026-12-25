@@ -728,39 +728,43 @@ impl Match {
         let seats = (0u8..).zip(&self.computers);
         let due: Vec<(u8, ai::Gift)> = seats.flat_map(|(i, c)| c.iter().flat_map(move |c| c.gifts_at(tick, ms).map(move |g| (i, g)))).collect();
         for (i, gift) in due {
-            let n = gift.amount;
-            let game = self.game_of(i + 1);
-            let (mut s4, mut s2, mut s3) = (None, None, None);
-            match &mut self.part {
-                Part::S4(g) => s4 = Some(&mut **g),
-                Part::S2(g) => s2 = Some(&mut **g),
-                Part::S3(g) => s3 = Some(&mut **g),
-                Part::Wl(_) => {}
-                // (only by the rules the player plays by)
-                Part::Mixed(m) => match game {
-                    GameId::S2 => s2 = m.s2.as_mut(),
-                    GameId::S3 => s3 = m.s3.as_mut().map(|(g, _)| g),
-                    _ => s4 = Some(&mut m.s4),
-                },
+            self.give(i, gift.cheat, gift.amount);
+        }
+    }
+
+    /// Player `i`, counted from 0, gets so much for nothing. (In Widelands nobody does.)
+    pub(crate) fn give(&mut self, i: u8, what: Cheat, n: u16) {
+        let game = self.game_of(i + 1);
+        let (mut s4, mut s2, mut s3) = (None, None, None);
+        match &mut self.part {
+            Part::S4(g) => s4 = Some(&mut **g),
+            Part::S2(g) => s2 = Some(&mut **g),
+            Part::S3(g) => s3 = Some(&mut **g),
+            Part::Wl(_) => {}
+            // (only by the rules the player plays by)
+            Part::Mixed(m) => match game {
+                GameId::S2 => s2 = m.s2.as_mut(),
+                GameId::S3 => s3 = m.s3.as_mut().map(|(g, _)| g),
+                _ => s4 = Some(&mut m.s4),
+            },
+        }
+        match what {
+            Cheat::Goods => {
+                s4.into_iter().for_each(|g| g.gift_goods(i + 1, n));
+                s2.into_iter().for_each(|g| g.gift_goods(i, n));
+                s3.into_iter().for_each(|g| g.gift_goods(i, n));
             }
-            match gift.cheat {
-                Cheat::Goods => {
-                    s4.into_iter().for_each(|g| g.gift_goods(i + 1, n));
-                    s2.into_iter().for_each(|g| g.gift_goods(i, n));
-                    s3.into_iter().for_each(|g| g.gift_goods(i, n));
-                }
-                Cheat::Soldiers => {
-                    s4.into_iter().for_each(|g| g.gift_soldiers(i + 1, n));
-                    s2.into_iter().for_each(|g| g.gift_soldiers(i, n));
-                    s3.into_iter().for_each(|g| g.gift_soldiers(i, n));
-                }
-                Cheat::Settlers => {
-                    s4.into_iter().for_each(|g| g.gift_settlers(i + 1, n));
-                    s2.into_iter().for_each(|g| g.gift_settlers(i, n));
-                    s3.into_iter().for_each(|g| g.gift_settlers(i, n));
-                }
-                Cheat::Sight | Cheat::Mines | Cheat::Strength => {}
+            Cheat::Soldiers => {
+                s4.into_iter().for_each(|g| g.gift_soldiers(i + 1, n));
+                s2.into_iter().for_each(|g| g.gift_soldiers(i, n));
+                s3.into_iter().for_each(|g| g.gift_soldiers(i, n));
             }
+            Cheat::Settlers => {
+                s4.into_iter().for_each(|g| g.gift_settlers(i + 1, n));
+                s2.into_iter().for_each(|g| g.gift_settlers(i, n));
+                s3.into_iter().for_each(|g| g.gift_settlers(i, n));
+            }
+            Cheat::Sight | Cheat::Mines | Cheat::Strength => {}
         }
     }
 

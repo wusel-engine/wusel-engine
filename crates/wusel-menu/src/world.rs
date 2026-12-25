@@ -148,6 +148,28 @@ pub struct World {
     pub may_give_up: Vec<(u8, String)>,
     /// The pages lie over a match that has ended for the people at this screen, as `result` says.
     pub ended: Option<Ended>,
+    /// Only a question lies over the match, so nothing stands on the first page.
+    pub bare: bool,
+    /// Everybody in the match below, where people may cheat; empty: they may not.
+    pub players: Vec<Somebody>,
+}
+
+/// See [`World::players`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Somebody {
+    /// Counted from 1.
+    pub player: u8,
+    pub name: String,
+    pub tribe: Option<Tribe>,
+    pub color: u8,
+    pub computer: bool,
+    /// Somebody at this screen plays it.
+    pub own: bool,
+    /// What there is to tell of it, in lines.
+    pub about: Vec<String>,
+    /// What can be done, by the name of its texts (`trick-<name>`), with what the original wants
+    /// to be typed or pressed for it.
+    pub tricks: Vec<(&'static str, String)>,
 }
 
 /// See [`World::ended`].
@@ -521,6 +543,8 @@ pub struct Save {
     pub broken: Option<String>,
     /// Of the map it is from, if that is here.
     pub picture: Option<Picture>,
+    /// Somebody cheated in the match.
+    pub cheated: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -543,6 +567,8 @@ pub struct Replay {
     /// into it.
     pub parent: Option<(String, u64)>,
     pub still: Still,
+    /// As in [`Save`].
+    pub cheated: bool,
 }
 
 /// A replay shows what the match hides from its players.
@@ -859,6 +885,8 @@ pub struct Room {
     pub running: bool,
     /// People watch a replay together there: `players` are those who watch.
     pub replay: bool,
+    /// The rules of the match allow cheats.
+    pub cheats: bool,
     /// Only another release can take part.
     pub needs: Option<Needs>,
 }
@@ -1110,6 +1138,8 @@ pub struct Outcome {
     pub again: bool,
     /// Id of its replay.
     pub replay: Option<String>,
+    /// Somebody cheated: it counts for nothing.
+    pub cheated: bool,
 }
 
 /// A table of numbers: buildings, settlers, soldiers …
