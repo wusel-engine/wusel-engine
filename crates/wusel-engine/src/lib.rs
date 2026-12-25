@@ -960,6 +960,8 @@ pub struct Running {
     pub upscale: Option<upscale::Upscale>,
     /// What is seen while the match goes ahead.
     pub(crate) still: Option<ahead::Still>,
+    /// The last picture of a match of the other games.
+    turn: ahead::Turn,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
     /// The match draws the pointers of its people itself.
@@ -1163,6 +1165,7 @@ impl App {
             scale,
             upscale: None,
             still: None,
+            turn: ahead::Turn::of(std::time::Instant::now()),
             paused_by_suspend: false,
             pointer_hidden: false,
             ime: false,
@@ -2307,11 +2310,13 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         WindowEvent::RedrawRequested => {
             home::over::look(r);
             // (a match that goes ahead needs the time for itself)
-            if let Some(t) = r.table.as_mut() && t.goes_ahead() && r.last_frame.elapsed() < ahead::FEW {
+            if let Some(t) = r.table.as_mut() && t.goes_ahead() && !r.turn.over(ahead::FEW, 3) {
                 t.advance(0.0);
+                r.last_frame = std::time::Instant::now();
                 r.window.request_redraw();
                 return;
             }
+            let began = std::time::Instant::now();
             let Some(frame) = next_frame(r) else { return };
             let size = (r.config.width, r.config.height);
             let now = std::time::Instant::now();
@@ -2329,6 +2334,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             t.render(&r.gpu, &view, size);
             draw_debug(r, &view);
             show(r, frame);
+            r.turn = ahead::Turn::of(began);
             r.fps.frame(interval, now.elapsed(), sim);
             r.debug.frame(interval, now.elapsed());
             r.window.request_redraw();

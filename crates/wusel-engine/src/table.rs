@@ -9,7 +9,7 @@ mod wl;
 pub(crate) use s2::{guise, styles};
 pub(crate) use wl::kept;
 
-use crate::ahead::{Ahead, SLICE};
+use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
@@ -768,7 +768,7 @@ impl Play {
 
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
-        let until = Instant::now() + SLICE;
+        let until = Instant::now() + if self.ahead.is_some() { ahead::SLICE } else { ahead::slice(ms) };
         if self.ahead.is_some() {
             while self.step_ahead() && Instant::now() < until {}
         } else {

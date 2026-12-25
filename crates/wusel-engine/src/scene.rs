@@ -1474,7 +1474,7 @@ impl Scene {
 
     /// The time of a frame of the window: what a fast match cannot do in time is left out.
     pub(crate) fn advance_frame(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
-        let (until, speed) = (std::time::Instant::now() + crate::ahead::SLICE, self.game_speed());
+        let (until, speed) = (std::time::Instant::now() + crate::ahead::slice(ms), self.game_speed());
         let mut left = ms;
         loop {
             let part = if speed > 1.0 { left.min(self.session.running().tick_ms() as f32 / speed) } else { left };
