@@ -201,6 +201,11 @@ pub trait Table {
     /// A small sign at the top as long as there is something to say, `true`: as a warning.
     fn sign(&mut self, _text: Option<(String, bool)>) {}
 
+    /// Its view shows the speed itself.
+    fn tells_speed(&self) -> bool {
+        false
+    }
+
     /// Without the world: only the interface is drawn.
     fn blind(&mut self, on: bool);
     fn mute(&mut self, on: bool);
@@ -910,7 +915,7 @@ impl Play {
         let mut signs: Vec<String> = peace.map(crate::ui::peace::text).into_iter().collect();
         if let Some(Mode { ahead: Some(n), .. }) = self.mode {
             signs.push(tr!("minutes-ahead", n = n));
-        } else if let Some(m) = self.mode.filter(|m| m.speed != 1.0 && !m.watches) {
+        } else if let Some(m) = self.mode.filter(|m| m.speed != 1.0 && !m.watches && !self.table.tells_speed()) {
             signs.push(tr!("game-speed", speed = speed::said(m.speed, m.reached).as_str()));
         }
         self.table.sign((!signs.is_empty()).then(|| (signs.join("   "), peace.is_some_and(|p| p.warns()))));
