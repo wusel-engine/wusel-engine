@@ -789,6 +789,51 @@ fn help_in_its_place() {
     assert!(d.ui.is_open("message") && d.ui.texts().iter().any(|t| t.text.contains("Vanilla+: ")), "{:?}", d.ui.texts());
 }
 
+/// Everything as on the first day: only the settings are ticked, one question says what goes and what
+/// stays, and what went before comes back the same way.
+#[test]
+fn as_on_the_first_day() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    d.say("advanced", What::Press);
+    d.say("first-day", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "first-day");
+    assert!(d.client.done.iter().any(|o| matches!(o, Out::CountParts)));
+    let on = |d: &Desk| -> Vec<bool> {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { return Vec::new() };
+        all.iter().filter_map(|e| if let Value::Switch(on) = e.value { Some(on) } else { None }).collect()
+    };
+    assert_eq!(on(&d), [true, false, false, false, false, false]);
+    d.say("part-saves", What::Switch(true));
+    d.say("reset", What::Press);
+    d.wait(0.5);
+    assert!(d.ui.is_open("message") && d.reads("Goes: Settings and keys, Savegames") && d.reads("Stays: My own presets, My computer players"), "{:?}", d.ui.texts());
+    // nothing has happened yet
+    assert!(!d.client.done.iter().any(|o| matches!(o, Out::FirstDay(_))));
+    d.click("answer:1");
+    d.wait(0.5);
+    assert!(d.client.done.iter().any(|o| *o == Out::FirstDay(vec!["settings".into(), "saves".into()])), "{:?}", d.client.done);
+    // with nothing ticked the button does nothing
+    d.say("part-settings", What::Switch(false));
+    d.say("part-saves", What::Switch(false));
+    d.say("reset", What::Press);
+    assert!(!d.ui.is_open("message"));
+    d.say("before:before-reset-2026-12-20", What::Press);
+    d.wait(0.5);
+    d.click("answer:1");
+    d.wait(0.5);
+    assert!(d.client.done.iter().any(|o| *o == Out::BringBack("before-reset-2026-12-20".into())), "{:?}", d.client.done);
+    // the search finds the way, and over a match there is none
+    d.menu.open(&mut d.ui, "options");
+    d.say("search", What::Text("first day".into()));
+    let there = |d: &Desk| d.menu.shown().part("main").is_some_and(|b| matches!(b, Body::Options(all) if all.iter().any(|e| &*d.menu.name_of(e.id) == "first-day")));
+    assert!(there(&d));
+    d.menu.world.over = Some(GameId::S2);
+    assert!(!there(&d));
+}
+
 /// The parts of the page with the keys: with the first key at hand, and all of them in a list.
 #[test]
 fn parts_of_the_keys() {

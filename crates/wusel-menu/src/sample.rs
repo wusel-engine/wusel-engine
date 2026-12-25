@@ -545,6 +545,10 @@ pub fn full() -> World {
             ..Generator::default()
         },
         minds: (0..5).map(mind).collect(),
+        first_day: FirstDay {
+            parts: [("settings", 0), ("presets", 12), ("minds", 5), ("library", 3), ("saves", 40), ("replays", 17)].map(|(p, n)| (p.into(), n)).into(),
+            before: vec![Aside { id: "before-reset-2026-12-20".into(), when: "2026-12-20".into(), parts: vec!["settings".into(), "saves".into()] }],
+        },
         recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n), is_copy: n == 3 }).collect(),
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],

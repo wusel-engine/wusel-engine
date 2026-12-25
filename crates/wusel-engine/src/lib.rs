@@ -7,6 +7,7 @@ pub mod android;
 #[macro_use]
 pub mod tr;
 pub mod fps;
+pub mod fresh;
 pub mod releases;
 pub mod replay;
 mod among;
@@ -181,6 +182,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
             "--no-world" => options::start_without_world(),
+            // (`fresh::clean` has seen to it)
+            "--clean" => {}
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
@@ -2435,8 +2438,10 @@ pub fn run() -> Result<()> {
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
     )
     .init();
+    fresh::clean(std::env::args());
     crash::install();
     platform::get().init();
+    fresh::begin();
     let args = parse_args()?;
     home::window::use_folders();
     home::minds::install();
@@ -3119,6 +3124,7 @@ pub fn run() -> Result<()> {
     run_window(el, args)?;
     // another release, if somebody has chosen a match or a replay that needs it
     releases::run_next();
+    fresh::run_again();
     Ok(())
 }
 

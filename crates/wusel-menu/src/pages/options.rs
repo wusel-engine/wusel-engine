@@ -304,6 +304,7 @@ impl Menu {
         let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
         all.extend(self.by_games(there.into_iter(), |x, games| format!("{} ({games})", self.theirs(&x.category))));
+        all.extend(self.first_day_entry().filter(|e| Menu::fits(text, &[&e.name, &e.help])));
         all
     }
 
@@ -375,7 +376,7 @@ impl Menu {
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
-    fn told(&self, idle: &str, more: Rc<[Id]>) -> Told {
+    pub(crate) fn told(&self, idle: &str, more: Rc<[Id]>) -> Told {
         let word = |key: &str| self.t(key).into();
         Told { idle: word(idle), more, word: word("details"), mouse: word("details-mouse"), touch: word("details-touch") }
     }
@@ -420,6 +421,9 @@ impl Menu {
                     all.push(Entry::new(self.id("game"), &self.t("options-game"), &self.t("options-game-help"), Value::Choice { names, at }));
                 }
                 all.extend(self.by_games(of, |_, games| if game.is_empty() { games.into() } else { String::new() }));
+                if categories.first() == Some(&category) {
+                    all.extend(self.first_day_entry());
+                }
                 all
             }
         };

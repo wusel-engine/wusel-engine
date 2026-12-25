@@ -74,6 +74,8 @@ with an installation they run too (`WUSEL_DATA=<game folder>`).
 without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
+`--clean` starts as on the very first day, with an empty folder instead of
+yours, which it leaves alone (Android: `adb shell setprop debug.wusel.clean 1`).
 `--no-world` leaves out the land and everybody on it, on the screen too: for
 computers with a weak graphics card and to try the interface. The option
 `debug_view` puts a page over a match (ticks, times, pictures, memory, seed and

@@ -67,9 +67,9 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 33] = [
+pub const KINDS: [&str; 34] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
+    "options", "advanced", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
     "welcome", "loading", "result", "minds", "mind",
 ];
 
@@ -309,6 +309,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
+            "first-day" => self.start_first_day(),
             "people" => {
                 self.first_map();
                 self.out(Out::Joining(true));
@@ -422,6 +423,7 @@ impl Menu {
             "replays" => self.replays(),
             "options" => self.options(),
             "advanced" => self.advanced(),
+            "first-day" => self.first_day(),
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
@@ -698,6 +700,7 @@ impl Menu {
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
             "options" | "advanced" => self.on_options(ui, e, name),
+            "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),

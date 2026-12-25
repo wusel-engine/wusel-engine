@@ -84,6 +84,7 @@ pub struct World {
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
     pub controls: Vec<Control>,
+    pub first_day: FirstDay,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
     pub other_keys: bool,
     pub pad: PadKind,
@@ -179,6 +180,25 @@ impl Default for Can {
             people: 12,
         }
     }
+}
+
+/// What can be put aside so that everything is as on the first day.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FirstDay {
+    /// Those that are there: the text `page-part-<name>`, and how many things it is (0: no number).
+    /// Without any the page is not offered.
+    pub parts: Vec<(String, usize)>,
+    /// What was put aside before, the newest first.
+    pub before: Vec<Aside>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Aside {
+    pub id: String,
+    /// The day, ready to read.
+    pub when: String,
+    /// As in [`FirstDay::parts`].
+    pub parts: Vec<String>,
 }
 
 /// Where the files of a game are.

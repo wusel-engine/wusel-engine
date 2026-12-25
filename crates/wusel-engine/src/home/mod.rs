@@ -11,6 +11,7 @@ pub(crate) mod chains;
 mod choosing;
 pub mod controls;
 mod drawn;
+mod first_day;
 pub mod folders;
 mod gather;
 mod generator;
@@ -396,6 +397,7 @@ impl Home {
             World {
                 power: gather::power(),
                 first: !settings::first_launch_done(),
+                first_day: first_day::offered(),
                 campaigns: gather::campaigns(language),
                 progress: progress(),
                 numbers: gather::numbers(language),
