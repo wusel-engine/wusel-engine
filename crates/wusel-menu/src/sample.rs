@@ -729,6 +729,8 @@ pub fn room_world() -> World {
     s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0), ("handicap".into(), 1)];
     s.set_handicap(1, wusel_match::Handicap { strength: -20, health: -10, settlers: 0 });
     s.set_handicap(4, wusel_match::Handicap::HARDCORE);
+    // (the preset they play with allows it, so nothing is changed for this match only)
+    w.presets.iter_mut().filter(|p| !p.built_in).for_each(|p| _ = p.values.insert("handicap".into(), 1));
     w.land = Some(land(GameId::S4));
     w.lobby = Lobby {
         door: Door::Public,

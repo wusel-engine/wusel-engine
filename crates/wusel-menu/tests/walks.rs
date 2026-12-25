@@ -1223,10 +1223,12 @@ fn a_balance_of_ones_own() {
     d.show("numbers");
     d.click("balance");
     assert_eq!((now(&d).id == made.id, d.menu.world.presets.len()), (true, before + 1));
-    assert!(d.at("part:costs").is_some());
+    assert!(d.reads("Costs and building"));
     // the page with the numbers was open before the guide: it comes over it now, and back is the guide
     d.say("part:soldiers", What::Press);
-    assert_eq!((d.menu.page(), d.at("balance")), ("numbers", None));
+    let page = d.menu.shown();
+    let leads_on = matches!(page.part("act"), Some(Body::Items(l)) if l.items.iter().any(|i| i.id == wusel_ui::node::id("balance")));
+    assert_eq!((d.menu.page(), leads_on), ("numbers", false));
     d.say("", What::Back);
     assert_eq!(d.menu.page(), "balance");
     d.say("balance:step", What::Choose(3));
