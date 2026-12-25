@@ -201,6 +201,7 @@ fn shared_or_personal() {
         // F7 shows it to anybody
         "clock",
         "counters",
+        "side_block",
         "to_the_edges",
         "message_list",
         "chat_see_through",

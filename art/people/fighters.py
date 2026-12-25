@@ -127,7 +127,8 @@ def casque(s, b, mat="steel", rim="steel2", tall=1.08, face=56, nape=True, cheek
                 q[..., 1] = p[..., 1] * out * (1 + .10 * low)
                 q[..., 2] -= 2.4 * low
             return q
-        s.cap(at, R, (r * .95, r * .95, r * 1.0), lambda a: 6 - (82 if long else 62) * smooth(*((66, 90) if long else (92, 118)), abs(a)), .75, mat, top=8, n=(10, 44), form=flare)
+        up = 30 if FRIENDLY[0] else 6                       # (its edge would lie before the eyes)
+        s.cap(at, R, (r * .95, r * .95, r * 1.0), lambda a: up - (up + (76 if long else 56)) * smooth(*((66, 90) if long else (92, 118)), abs(a)), .75, mat, top=up + 2, n=(10, 44), form=flare)
     if cheeks:
         for m in (1, -1):
             s.tube([at + R @ V(*q) for q in ((r * .08, m * r * 1.02, r * .16), (r * .16, m * r * .98, -r * .35), (r * .36, m * r * .72, -r * .85))], [(1.0, .4), (1.05, .4), (.6, .35)], mat, 9, 3, side=R[:, 0])
@@ -229,12 +230,12 @@ def _(s, b, x, rank):
     """Steel cap and leather; then hoops of steel; then the brush on the helmet."""
     face(s, b, brow="hair", nose=1.1)
     limbs(s, b, shoes="sandals", sleeve=("team", .36, .45), cuffs="brace" if rank < 3 else "steel")
-    tunic(s, b, "team", low=-3.4)
+    tunic(s, b, "team", low=-3.4, more=.7 if FRIENDLY[0] else 0)   # (large, one would see the hips through it)
     if rank == 1:
         vest(s, b, "brace", low=.1, gap=0, out=.3)
         belt(s, b, "brown", .12, .5, 1.3)
     else:
-        banded(s, b, straps="brace", low=.1)
+        banded(s, b, straps="brace", low=.1, breast=not FRIENDLY[0], bands=5 if FRIENDLY[0] else 3)
     if rank == 3:
         caps(s, b, "steel", .95)
         greaves(s, b, "steel")

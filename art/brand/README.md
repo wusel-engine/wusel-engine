@@ -6,7 +6,7 @@ the original games.
 
 | File | What |
 |---|---|
-| `brand.py` | the scenes: `site` (settlers put up the name: the banner), `place` (the same without the name), `shore` (the evening by the sea, not used), the golden letters alone (`name`, `name2`) and the icons (`icon-gear` is the one in use) |
+| `brand.py` | the scenes: `site` (settlers put up the name: the banner), `place` (the same without the name), `tile-one` (upright: a builder with his planks, behind him the way to the castle; `tile` and `tile-wall`, friends of four peoples in his place, are not used), `shore` (the evening by the sea, not used), the golden letters alone (`name`, `name2`) and the icons (`icon-gear` is the one in use) |
 | `compose.py` | gradient and dark rim of the letters, evening sky, shadow and glow; a sheet that shows a banner and an icon as small as they are used |
 | `finish.py` | the finished pictures: the README's banner, the picture for links to the project, Warpzone's and Steam's pictures, the picture for handhelds |
 | `icons.py` | the icon in all sizes and places |
@@ -18,6 +18,7 @@ The banner and its relatives (the large ones are not in this branch but in `bran
     blender -b --python brand.py -- place place.png 100 14 size=1920x960
     blender -b --python brand.py -- place strip.png 100 16 size=1920x620
     blender -b --python brand.py -- site card.png 100 24 size=1240x400
+    blender -b --python brand.py -- tile-one tile.png 100 16    # 1200x1800, for brand/capsule.png
     blender -b --python brand.py -- name name.png 100 12        # and name2 for two rows
     python3 compose.py name name.png name1.png 1
     python3 compose.py name name2.png name2-done.png 2
@@ -34,8 +35,8 @@ It writes `packaging/icon.png` (also the source of the Mac's icon), `packaging/i
 `packaging/windows/icon.ico` and both Android apps' pictures. A house cannot be recognised at 16 to 24 pixels: there
 the icon is a golden W on the same blue, and at 32 to 48 pixels a house with fewer and larger parts.
 
-`part=x0,y0,x1,y1` renders only a piece of a scene again. In these pictures the people smile (`FRIENDLY` in
-`art/people/dress.py`); in the games they are too small for that.
+`part=x0,y0,x1,y1` renders only a piece of a scene again. In these pictures the people smile and their chests are
+smooth (`FRIENDLY` in `art/people/dress.py`); in the games they are too small for that.
 
 Licence of the scripts and of all pictures: GPL-3.0-or-later or CC-BY-SA-4.0, as you like, as for `art/buildings`.
 Letters: Alegreya SC, SIL Open Font License 1.1 (`art/menu/village/fonts/OFL.txt`).

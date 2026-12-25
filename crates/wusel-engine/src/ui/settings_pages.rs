@@ -36,8 +36,8 @@ const FIRST: u16 = 60_061;
 
 /// The options on it, by their keys. (Those that are not there yet, or not on this machine, are
 /// left out.)
-const WHILE_PLAYING: [&str; 7] =
-    ["counters", "house_signs", "ranges", "attack_marks", "placement_preview", "message_kinds", "side_columns"];
+const WHILE_PLAYING: [&str; 8] =
+    ["side_block", "counters", "house_signs", "ranges", "attack_marks", "placement_preview", "message_kinds", "side_columns"];
 
 /// The voice chat, which this engine does not have, with its two volumes, and the player's own
 /// music, which is among all settings.
