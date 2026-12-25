@@ -4,10 +4,12 @@
 //! together with the client's match, settings, savegames and sound. Players
 //! count from 1 in a match, from 0 there.
 
-use super::{Land, Mode, Out, Seat, Table, Volumes};
+use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
+use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
@@ -74,6 +76,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<play::Table> {
+    crate::home::sources::use_packs();
     let state = m.s2().context("no match of Settlers II")?;
     // (Settlers I needs nothing of the second game)
     let own = match (files::folder(GameId::S2), game(m)) {
@@ -222,15 +225,15 @@ impl Screen {
                 Cheat::Headquarters(at) => Trick::Headquarters { at: [at.x, at.y] },
             })),
             s2::Out::Say { seat, text, team } => {
-                if team {
-                    // everybody would read it
-                    self.table.message(&tr!("chat-no-team"));
-                    return None;
-                }
                 // several people at one screen have one line to the others
-                match self.people.get(seat).filter(|_| self.people.len() > 1) {
-                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
-                    None => Out::Say(text),
+                let text = match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => format!("{}: {text}", who.name),
+                    None => text,
+                };
+                if team {
+                    Out::Tell(player_at(&self.people, seat), Hearers::Allies, text)
+                } else {
+                    Out::Say(text)
                 }
             }
             s2::Out::Pause(on) => Out::Pause(on),
@@ -301,6 +304,18 @@ impl Table for Screen {
 
     fn touched(&self, seat: usize) -> bool {
         self.table.touched(seat)
+    }
+
+    fn margin(&self, seat: usize) -> [u32; 2] {
+        self.table.margin(seat)
+    }
+
+    fn least_finger(&self, seat: usize) -> f32 {
+        self.table.least_finger(seat)
+    }
+
+    fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        self.table.set_fingers(seat, all);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
@@ -458,7 +473,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, watches }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }
@@ -652,7 +667,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         first: guise("look_first"),
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(),
+        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),

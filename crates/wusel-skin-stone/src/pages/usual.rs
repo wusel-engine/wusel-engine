@@ -84,7 +84,8 @@ fn names_in(b: &Body) -> Vec<String> {
         }
         Body::Options(o) => {
             let heads: Vec<String> = o.iter().filter(|e| matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
-            if heads.is_empty() { o.iter().map(|e| e.name.to_string()).collect() } else { heads }
+            let all = || if heads.is_empty() { o.iter().map(|e| e.name.to_string()).collect() } else { heads };
+            leading(o).map_or_else(all, |l| vec![l])
         }
         Body::Search { hint, .. } => vec![hint.to_string()],
         Body::Story { title, .. } => vec![title.to_string()],
@@ -297,20 +298,22 @@ impl Build<'_> {
     /// Options, under each other.
     pub(super) fn entries(&self, slot: &str, all: &Rc<[Entry]>) -> Node {
         let told = self.told(all);
-        let line = |e: &Entry| {
-            let mut n = skin::entry(e);
-            if let Some(more) = told {
-                n = n.pad(0.0, more - 2.0);
-                let name = n.kids.remove(0);
-                let words = column(vec![name, note(in_short(&e.help)).tone(Tone::Ink).lines(2)]).gap(1.0).wide();
-                // (what can be set stays beside it)
-                n.kids.insert(0, words.most(self.told_w(e), 0.0));
-                // the plinth has the rest of it
-                return if in_short(&e.help) == &*e.help { n.help("") } else { n };
-            }
-            n
+        let line = |e: &Entry, more: f32| {
+            let mut n = skin::entry(e).pad(0.0, more - 2.0);
+            let name = n.kids.remove(0);
+            let words = column(vec![name, note(in_short(&e.help)).tone(Tone::Ink).lines(2)]).gap(1.0).wide();
+            // (what can be set stays beside it)
+            n.kids.insert(0, words.most(self.told_w(e), 0.0));
+            // the plinth has the rest of it
+            if in_short(&e.help) == &*e.help { n.help("") } else { n }
         };
-        let kids = all.iter().map(line).collect();
+        let kids = match told {
+            Some(more) => all.iter().map(|e| line(e, more)).collect(),
+            // between the tabs and words of its own a list stays narrow
+            None if self.page.part("tabs").is_some() && self.page.part("story").is_some() => skin::entries(all, self.room, 0.0),
+            // (the narrowest wide list: that of a match, beside its map)
+            None => skin::entries(all, self.room, (self.room.w * 0.5).clamp(1120.0, 1200.0)),
+        };
         // room at the right for the sign of the button at the edge of a row
         let mut inside = column(kids).gap(4.0).pad(0.0, 2.0);
         inside.pad = Sides { left: 0.0, right: 10.0, top: 2.0, bottom: 10.0 };
@@ -794,6 +797,11 @@ impl Build<'_> {
     /// Whether so few options are there that each can say below its name what
     /// it does; then: how many units each may have more above and below.
     fn told(&self, all: &[Entry]) -> Option<f32> {
+        self.spare(all).map(|s| (s / 2.0 / all.len() as f32).min(12.0))
+    }
+
+    /// The same: how many units are left.
+    fn spare(&self, all: &[Entry]) -> Option<f32> {
         // (elsewhere there is more on the page than the options)
         if &*self.page.kind != "options" || self.low() || self.small() || !self.explains() {
             return None;
@@ -804,7 +812,7 @@ impl Build<'_> {
             return None;
         }
         let spare = self.body_h(0.0) - 46.0 - all.iter().map(high).sum::<f32>();
-        (spare >= 0.0).then(|| (spare / 2.0 / all.len() as f32).min(12.0))
+        (spare >= 0.0).then_some(spare)
     }
 
     /// Units for the words of such an option: without the tabs beside the
@@ -834,7 +842,8 @@ impl Build<'_> {
             }
             Body::Options(o) => {
                 let mut n = self.whole_entries(slot, o);
-                if self.told(o).is_some_and(|more| more > 11.0) || self.short(b) {
+                // (all that they may have more, the gaps, and a little for what the letters really need)
+                if self.spare(o).is_some_and(|s| s > 44.0 * o.len() as f32) || self.short(b) {
                     n.kids.iter_mut().for_each(|k| k.h = Len::Fit);
                 }
                 n

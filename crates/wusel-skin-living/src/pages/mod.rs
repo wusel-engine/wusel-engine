@@ -315,7 +315,10 @@ fn asleep() -> Node {
 
 /// A line of the options, on the same trail.
 fn entry(e: &Entry) -> Node {
-    let mut n = wusel_ui::skin::entry(e);
+    on_trail(wusel_ui::skin::entry(e))
+}
+
+fn on_trail(mut n: Node) -> Node {
     if n.plate == Some(Plate::Row) {
         n.pad.right = -24.0;
     } else {
@@ -326,6 +329,11 @@ fn entry(e: &Entry) -> Node {
 
 fn options(slot: Id, all: &[Entry]) -> Node {
     scroll(slot, column(all.iter().map(entry).collect()).gap(4.0))
+}
+
+/// The same as wide as the page, with what each of them does where there is room.
+fn options_wide(slot: Id, all: &[Entry], room: &Room) -> Node {
+    scroll(slot, column(wusel_ui::skin::entries_in(all, room, room.w * 0.8, on_trail)).gap(4.0))
 }
 
 /// People as a table without lines: what stands in a row belongs together.
@@ -364,7 +372,7 @@ fn behind_button(slot: &str, parts: &[&Part]) -> Node {
         match &p.body {
             Body::Items(l) => names.extend(l.items.iter().take(3).map(|i| &*i.name)),
             Body::Pick(k) => names.push(&k.name),
-            Body::Options(o) => names.extend(o.iter().take(2).map(|e| &*e.name)),
+            Body::Options(o) => names.extend(o.iter().filter(|e| e.leads).chain(o.iter().filter(|e| !e.leads)).take(2).map(|e| &*e.name)),
             Body::Search { hint, .. } => names.push(hint),
             Body::Story { title, .. } => names.push(title),
             _ => {}
@@ -384,7 +392,7 @@ fn rules_button(slot: &str, all: &[Entry]) -> Node {
         _ if e.changed => Some(e.name.to_string()),
         _ => None,
     };
-    let mut names: Vec<String> = all.iter().filter_map(set).collect();
+    let mut names: Vec<String> = leading(all).into_iter().chain(all.iter().filter(|e| !e.leads).filter_map(set)).collect();
     if names.is_empty() {
         names = all.iter().filter(|e| !matches!(e.value, Value::Head)).map(|e| e.name.to_string()).collect();
     }

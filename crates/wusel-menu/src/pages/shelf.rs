@@ -19,7 +19,8 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, former, in_order, short_list, working};
+use wusel_match::setup::RulesName;
+use wusel_options::{BUILTIN, clean_name, former, in_order, originals, short_list, working, working_id};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -96,6 +97,11 @@ pub enum Which {
 impl Which {
     const ALL: [Which; 7] = [Which::All, Which::BuiltIn, Which::Starred, Which::Used, Which::Own, Which::Received, Which::Deleted];
 
+    /// The one with this number.
+    pub(crate) fn of(n: usize) -> Which {
+        Which::ALL.get(n).copied().unwrap_or_default()
+    }
+
     fn key(self) -> &'static str {
         match self {
             Which::All => "presets-all",
@@ -140,6 +146,8 @@ pub struct Chooser {
     pub shown: Shown,
     /// Not to use it: the page `presets` compares another one with it.
     pub compares: bool,
+    /// Only those at hand, and a way to all of them.
+    pub few: bool,
 }
 
 fn games_of(tags: impl Iterator<Item = &'static str>) -> u8 {
@@ -159,8 +167,44 @@ impl Menu {
         match working(&p.id).or_else(|| former(&p.id)) {
             _ if p.built_in => self.t(&format!("preset-{}", p.id)),
             Some(base) => self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]),
-            None => p.name.clone(),
+            None => self.own_name(&p.name),
         }
+    }
+
+    /// The same where there are only a few to choose from: what somebody changed is theirs, whatever it
+    /// was made from (its line says that).
+    pub(crate) fn short_name(&self, p: &Preset) -> String {
+        if working(&p.id).is_some() { self.t("preset-mine") } else { self.preset_name(p) }
+    }
+
+    /// What somebody calls their own. The one of the first start has its name in the language of that
+    /// day: everybody reads it in theirs.
+    fn own_name(&self, name: &str) -> String {
+        originals(name).map_or_else(|| name.into(), |rest| self.t("manner-old") + rest)
+    }
+
+    /// What the preset of this machine is called, for the others.
+    pub(crate) fn rules_called(&self, changed: bool) -> RulesName {
+        let Some(p) = self.world.presets.get(self.world.preset) else { return RulesName::default() };
+        let of = working(&p.id).or_else(|| former(&p.id)).map(working_id);
+        match of.or_else(|| p.built_in.then(|| p.id.clone())) {
+            Some(id) => RulesName { id, name: String::new(), changed },
+            None => RulesName { id: String::new(), name: p.name.clone(), changed },
+        }
+    }
+
+    /// The same, read by anybody; `None` if the host's release does not say it.
+    pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
+        let built_in = |n: usize| self.t(&format!("preset-{}", BUILTIN[n]));
+        let changed = |name: String| self.tw("preset-own", &[("name", &name)]);
+        if let Some(base) = working(&c.id) {
+            return Some(changed(built_in(base)));
+        }
+        let name = match BUILTIN.iter().position(|b| *b == c.id) {
+            Some(n) => built_in(n),
+            None => Some(self.own_name(&clean_name(&c.name))).filter(|n| !n.is_empty())?,
+        };
+        Some(if c.changed { changed(name) } else { name })
     }
 
     /// One line about it.
@@ -197,7 +241,8 @@ impl Menu {
         let by = if p.author.is_empty() { String::new() } else { self.tw("preset-by", &[("name", &p.author)]) };
         let name = self.preset_name(p);
         let mut who = fold(&name);
-        for more in std::iter::once(&p.author).chain(&p.mark.groups).filter(|t| !t.is_empty()) {
+        let mine = working(&p.id).map(|_| self.t("preset-mine"));
+        for more in std::iter::once(&p.author).chain(&p.mark.groups).chain(&mine).filter(|t| !t.is_empty()) {
             who.push('\n');
             who.push_str(&fold(more));
         }
@@ -324,16 +369,23 @@ impl Menu {
 
     // ---- the few that arrows go through ----
 
-    /// Numbers of presets.
+    /// Numbers of presets: Vanilla, Recommended, those with a star, and one of the player's own, which is
+    /// the one that counts or the one that did last. Vanilla+ is there while it counts. All others are one
+    /// step further, on the page that chooses one.
     pub(crate) fn presets_at_hand(&self) -> Vec<usize> {
-        let all: Vec<(&str, bool, &Mark)> = self.world.presets.iter().map(|p| (p.name.as_str(), p.built_in, &p.mark)).collect();
-        short_list(&all, self.world.preset)
+        let (all, now) = (&self.world.presets, self.world.preset);
+        let marks: Vec<(&str, bool, &Mark)> = all.iter().map(|p| (p.name.as_str(), p.built_in, &p.mark)).collect();
+        let mut few = short_list(&marks, now);
+        let own = few.iter().copied().filter(|n| !all[*n].built_in && !all[*n].mark.star);
+        let own = own.max_by_key(|n| (*n == now, all[*n].mark.used));
+        few.retain(|n| *n == now || Some(*n) == own || all[*n].mark.star || (all[*n].built_in && all[*n].id != BUILTIN[1]));
+        few
     }
 
     /// Arrows through a few, and all of them behind the name.
     pub(crate) fn preset_pick(&self) -> Pick {
         let few = self.presets_at_hand();
-        let names = few.iter().map(|n| self.preset_name(&self.world.presets[*n])).collect();
+        let names = few.iter().map(|n| self.short_name(&self.world.presets[*n])).collect();
         let at = few.iter().position(|n| *n == self.world.preset).unwrap_or(0);
         let pick = self.pick("preset", "preset-word", names, at);
         match (&self.world.preset_fixed, self.world.presets.get(self.world.preset)) {
@@ -366,7 +418,7 @@ impl Menu {
         }
         let c = &mut self.at.preset;
         let chosen = self.world.presets.get(self.world.preset).map_or(String::new(), |p| format!("preset:{}", p.id));
-        (c.compares, c.list) = (compares, List { chosen, ..List::default() });
+        (c.compares, c.few, c.list) = (compares, !compares, List { chosen, ..List::default() });
         self.open(ui, "preset");
     }
 
@@ -374,6 +426,9 @@ impl Menu {
 
     pub(crate) fn preset_page(&self) -> Page {
         let c = &self.at.preset;
+        if c.few {
+            return self.few_presets(&c.list);
+        }
         let items = self.preset_items("preset-choice", &c.list, &c.shown, None);
         let mut p = Page::new("preset", "preset", &self.t(if c.compares { "preset-compare" } else { "preset-choose" }));
         let seen = self.seen_row(&items, &c.list).and_then(|n| self.preset_named(&n));
@@ -398,6 +453,31 @@ impl Menu {
         p.with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
 
+    /// What most people choose from. All others are behind one button.
+    fn few_presets(&self, l: &List) -> Page {
+        let items = self.kept("preset-few", l, || {
+            let row = |n: usize| {
+                let p = &self.world.presets[n];
+                let used = n == self.world.preset;
+                let sign = if used { Some(Sign::Check) } else { p.mark.star.then_some(Sign::Star) };
+                let line = if p.built_in { self.t(&format!("preset-{}-short", p.id)) } else { self.preset_text(p) };
+                let in_use = if used { self.t("preset-in-use") } else { String::new() };
+                let note = Menu::line(&[&in_use, &line]);
+                Item { sign, note: note.into(), ..Item::new(self.id(&format!("preset:{}", p.id)), &self.short_name(p)) }
+            };
+            self.presets_at_hand().into_iter().map(row).collect()
+        });
+        let first = items.chosen.map_or(Id::NONE, |n| items.items[n].id);
+        let seen = self.seen_row(&items, l).and_then(|n| self.preset_named(&n));
+        let mut p = Page::new("preset", "preset", &self.t("preset-choose")).with("list", Body::Items(items)).first(first);
+        if let Some(x) = seen {
+            p = p.with("story", Body::Story { title: self.short_name(x).into(), text: self.preset_differences(x, None).into(), pic: None });
+        }
+        p.with("more", self.small_items("preset-more", vec![self.small("all-presets", "presets-every", None)]))
+            .with("help", Body::Explain(2))
+            .hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
     pub(crate) fn preset_story(&self, p: &Preset, with: Option<&Preset>) -> Body {
         Body::Story { title: self.preset_name(p).into(), text: self.preset_differences(p, with).into(), pic: None }
     }
@@ -412,6 +492,16 @@ impl Menu {
             (What::Choose(n), "filter:group") => self.at.preset.shown.group = self.group_at(*n),
             (What::Press, "filter:group") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Press, "paste") => self.out(Out::Paste),
+            (What::Press, "all-presets") => {
+                self.at.preset.few = false;
+                self.refresh(ui);
+                // on the one that counts, as when a page opens (not on the button that is here now)
+                let items = self.preset_items("preset-choice", &self.at.preset.list, &self.at.preset.shown, None);
+                if let Some(n) = items.chosen {
+                    ui.focus(e.seat, "preset-choice", n);
+                    ui.focus(e.seat, items.items[n].id, 0);
+                }
+            }
             (What::Press, _) if name.starts_with("preset:") => {
                 let Some(n) = self.preset_at(&name[7..]) else { return };
                 if self.at.preset.compares {

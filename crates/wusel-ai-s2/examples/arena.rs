@@ -109,7 +109,7 @@ fn options(text: &str) -> Result<Vec<(String, i32)>, String> {
 /// Every option of the rules, set to its `n`th other value.
 fn all_options(n: i32) -> Vec<(String, i32)> {
     // of the lobby, not of the rules
-    let elsewhere = ["shared_tribes", "coop_campaign"];
+    let elsewhere = ["shared_tribes", "match_speed", "coop_campaign"];
     let ours = wusel_options::OPTIONS.iter().filter(|o| {
         o.scope == wusel_options::Scope::Rule && o.fits(&[wusel_options::Game::S2]) && !elsewhere.contains(&o.key)
     });

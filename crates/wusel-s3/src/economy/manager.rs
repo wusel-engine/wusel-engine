@@ -109,7 +109,7 @@ impl World<'_> {
         if self.partition(home).is_none() {
             return; // it was joined to another one, or is gone
         }
-        self.distribute_goods(home);
+        if self.s.options.transport_order > 0 { self.balanced_goods(home) } else { self.distribute_goods(home) }
         self.send_digger(home);
         self.send_bricklayer(home);
         self.send_worker(home);

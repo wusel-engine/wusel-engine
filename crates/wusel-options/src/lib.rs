@@ -50,10 +50,10 @@ pub mod store;
 pub mod table;
 pub mod text;
 
-pub use preset::{BUILTIN, DEFAULT, Difference, Preset, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, working, working_id};
+pub use preset::{BUILTIN, DEFAULT, Difference, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, clean_name, former, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
-pub use table::{OPTIONS, SHORT};
+pub use table::{OPTIONS, SHORT, TOPICS};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -266,14 +266,16 @@ pub fn list(games: &[Game], cat: Option<Category>) -> impl Iterator<Item = &'sta
 }
 
 /// The options for `games` whose name, description or key contains every word of
-/// `query`, whatever the case. `text` gives the texts for a key.
+/// `query`, whatever the case; some have more words people look for them with (`opt-…-words`).
+/// `text` gives the texts for a key.
 pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec<&'static Opt> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return Vec::new();
     }
     let hit = |o: &&Opt| {
-        let all = format!("{} {} {}", text(&o.name_key()), text(&o.desc_key()), o.key).to_lowercase();
+        let more = text(&format!("{}-words", o.name_key()));
+        let all = format!("{} {} {} {more}", text(&o.name_key()), text(&o.desc_key()), o.key).to_lowercase();
         words.iter().all(|w| all.contains(w.as_str()))
     };
     list(games, None).filter(hit).collect()

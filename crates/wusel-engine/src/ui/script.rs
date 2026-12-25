@@ -4,6 +4,7 @@
 //! briefing page (container 35). The scene feeds `ScriptOutput`s in;
 //! positions in the window follow the original's.
 
+use super::news::{self, Spot};
 use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
@@ -29,6 +30,13 @@ pub struct Msg {
     pub ttl: i32,
     /// Clicked away (still blocks duplicates until it expires).
     pub hidden: bool,
+    /// Tick of the match when it came.
+    pub tick: u32,
+    /// Apart from the chat (`news.rs`): nothing to do about it any more, where it comes from, and
+    /// how often somebody has gone there.
+    pub done: bool,
+    pub spots: Vec<Spot>,
+    pub visits: usize,
 }
 
 #[derive(Default)]
@@ -46,6 +54,10 @@ pub struct ScriptUi {
     pub goal: Vec<String>,
     /// The peace the players have agreed on.
     pub(super) peace: Option<wusel_match::agreed::Peace>,
+    /// The minutes the match still runs ahead, and how much of the first of them is over.
+    pub ahead: Option<(u32, f32)>,
+    /// How fast the match runs, if not as usual.
+    pub speed: Option<String>,
     /// Win/loss banner text.
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
@@ -63,6 +75,8 @@ pub struct ScriptUi {
     /// row's message, and per row the visible message index shown there.
     pub bottom: usize,
     rows: [Option<usize>; 4],
+    /// The windows as they are in the files, as those on the screen are made wider.
+    pub(super) windows: std::collections::HashMap<usize, wusel_formats::guidat::Container>,
     /// The icon blinks (new messages).
     pub blink: bool,
     /// Frame counter for blinking and time-outs.
@@ -116,14 +130,15 @@ impl Ui {
             return;
         }
         self.messages_changed(false, false);
-        if self.script.messages.iter().all(|m| m.hidden) {
+        if self.script.messages.iter().all(|m| m.hidden || m.done) {
             self.close_messages();
         }
     }
 
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
-    pub fn push_warning(&mut self, name: &str, at: Pos, kind: u32) {
+    pub fn push_warning(&mut self, name: &str, kind: u32, spot: Spot) {
+        let at = spot.at;
         if !crate::warnings::wanted(kind, crate::settings::get().msg_mask) {
             return;
         }
@@ -133,10 +148,27 @@ impl Ui {
         };
         // (the Trojans' machine has no text in some languages)
         let text = known(name).or_else(|| known("GUI_MSG_CATAPULT").filter(|_| name == "AO_GUI_MSG_BALIST"));
-        if let Some(text) = text {
-            self.push_msg(text, Some(at), crate::warnings::icon(kind), false, false);
-            if let Some(m) = self.script.messages.last_mut().filter(|m| m.pos == Some(at)) {
-                m.kind = kind;
+        let Some(text) = text else { return };
+        // (from several places: one line)
+        let same = |m: &Msg| !m.done && !m.hidden && !m.spots.is_empty() && m.text == text;
+        if self.has_chat()
+            && let Some(n) = self.script.messages.iter().position(same)
+        {
+            let mut m = self.script.messages.remove(n);
+            let known = m.spots.iter().any(|s| s.at == at);
+            m.spots.retain(|s| s.at != at);
+            m.spots.push(spot);
+            (m.tick, m.pos) = (spot.tick, Some(at));
+            self.script.messages.push(m);
+            self.script.unread = Some(at);
+            return self.messages_changed(!known, false);
+        }
+        self.push_msg(text, Some(at), crate::warnings::icon(kind), false, false);
+        let apart = self.has_chat();
+        if let Some(m) = self.script.messages.last_mut().filter(|m| m.pos == Some(at)) {
+            m.kind = kind;
+            if apart {
+                (m.spots, m.ttl) = (vec![spot], -1);
             }
         }
     }
@@ -174,15 +206,17 @@ impl Ui {
             return;
         }
         // duplicates (same text and position as any stored entry) are dropped
-        if !forced && self.script.messages.iter().any(|m| m.text == text && m.pos == pos) {
+        if !forced && self.script.messages.iter().any(|m| !m.done && m.text == text && m.pos == pos) {
             return;
         }
         if pos.is_some() {
             self.script.unread = pos;
         }
         if self.script.messages.len() >= MSG_HISTORY {
-            self.script.messages.remove(0);
+            let done = self.script.messages.iter().position(|m| m.done);
+            self.script.messages.remove(done.unwrap_or(0));
         }
+        let tick = self.script.tick;
         self.script.messages.push(Msg {
             text,
             pos,
@@ -191,6 +225,10 @@ impl Ui {
             kind: 0,
             ttl: if permanent { -1 } else { MSG_TTL },
             hidden: false,
+            tick,
+            done: false,
+            spots: Vec::new(),
+            visits: 0,
         });
         self.messages_changed(true, forced);
     }
@@ -199,12 +237,12 @@ impl Ui {
     /// the icon, ring the bell for new messages, pop the window for urgent
     /// ones.
     fn messages_changed(&mut self, new: bool, urgent: bool) {
-        let n = self.script.messages.iter().filter(|m| !m.hidden).count();
+        let n = self.script.messages.iter().filter(|m| !m.hidden && !m.done).count();
         self.script.bottom = n.saturating_sub(1);
         if self.script.tutorial_game {
             return;
         }
-        let open = self.message_window().is_some();
+        let open = self.message_window().is_some() || self.news.open;
         // "Show messages" (PopupAllMsgs): every update pops the window open
         let urgent = urgent || (new && crate::settings::get().show_messages);
         if urgent && !open {
@@ -226,7 +264,13 @@ impl Ui {
 
     /// Where the open message window begins.
     pub fn messages_top(&self) -> Option<f32> {
-        self.container(self.message_window()?).map(|c| f32::from(c.y))
+        self.news.top().or_else(|| self.container(self.message_window()?).map(|c| f32::from(c.y)))
+    }
+
+    /// The same if it reaches as far to the right as this.
+    pub(super) fn messages_top_at(&self, x: f32) -> Option<f32> {
+        let window = self.message_window().and_then(|c| self.container(c)).map(|c| f32::from(c.x) + f32::from(c.width));
+        window.or(self.news.end()).filter(|end| *end > x).and_then(|_| self.messages_top())
     }
 
     /// Message window container for the screen width and the extended
@@ -254,6 +298,12 @@ impl Ui {
 
     /// Show the message window (replaces the icon).
     pub(super) fn open_messages(&mut self) {
+        if self.has_chat() {
+            self.news.open = true;
+            self.script.blink = false;
+            self.open.retain(|d| d.container != 59);
+            return;
+        }
         let c = self.message_container();
         let x = self.container(c).map_or(206, |k| k.x as i32);
         self.place_bottom(c, x);
@@ -268,12 +318,13 @@ impl Ui {
         if let Some(c) = self.message_window() {
             self.open.retain(|d| d.container != c);
         }
+        self.news.open = false;
         self.script.blink = false;
         self.show_message_icon();
     }
 
     fn show_message_icon(&mut self) {
-        if self.script.tutorial_game || self.message_window().is_some() {
+        if self.script.tutorial_game || self.message_window().is_some() || self.news.open {
             return;
         }
         self.place_bottom(59, 209);
@@ -285,10 +336,13 @@ impl Ui {
     pub(super) fn messages_frame(&mut self) {
         self.script.frame = self.script.frame.wrapping_add(1);
         if self.script.frame % 20 == 0 {
-            let before = self.script.messages.len();
+            let (before, apart) = (self.script.messages.len(), self.has_chat());
             for m in self.script.messages.iter_mut() {
                 if m.ttl > 0 {
                     m.ttl -= 1;
+                }
+                if apart && m.ttl == 0 {
+                    (m.ttl, m.done) = (-1, true);
                 }
             }
             self.script.messages.retain(|m| m.ttl != 0);
@@ -297,6 +351,7 @@ impl Ui {
             }
         }
         self.show_message_icon();
+        self.fit_messages();
         let on = self.script.blink && (self.script.frame / 5) % 2 == 1;
         if let Some(k) = self.ctl(59, 891) {
             k.image = on.then_some((330, 331));
@@ -326,8 +381,18 @@ impl Ui {
     }
 
     /// A click on a message: it goes, and the view goes where it tells of.
-    fn follow_message(&mut self, idx: usize) -> UiEvent {
+    pub(super) fn follow_message(&mut self, idx: usize) -> UiEvent {
+        let apart = self.has_chat();
         let m = &mut self.script.messages[idx];
+        if apart {
+            // (one place after the other)
+            let spot = m.spots.get(m.visits % m.spots.len().max(1)).copied();
+            m.visits += 1;
+            m.done |= m.spots.is_empty() && m.pos.is_none();
+            let pos = spot.map(|s| s.at).or(m.pos);
+            self.script.unread = None;
+            return pos.map_or(UiEvent::Clicked, |at| UiEvent::Visit(at, spot.and_then(|s| s.house).map(|h| h.0)));
+        }
         let pos = m.pos;
         if m.ttl >= 0 {
             m.hidden = true;
@@ -342,7 +407,7 @@ impl Ui {
 
     /// The same for the message that came last.
     pub fn newest_message(&mut self) -> Option<UiEvent> {
-        let idx = self.script.messages.iter().rposition(|m| !m.hidden)?;
+        let idx = self.script.messages.iter().rposition(|m| !m.hidden && !m.done)?;
         Some(self.follow_message(idx))
     }
 
@@ -394,7 +459,7 @@ impl Ui {
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
         // (beside the buttons for fingers)
-        let right = if self.touch { crate::scene::Scene::touch_buttons(self.screen.0)[0][0] } else { self.screen.0 as f32 };
+        let right = self.finger_row().map_or(self.screen.0 as f32, |r| r[0]);
         // (and below the bar)
         [right - w, self.glance.height(), w, h]
     }
@@ -473,12 +538,16 @@ impl Ui {
             .iter()
             .find(|k| k.id == 958)
             .map_or(240.0, |k| k.width as f32 - 4.0);
+        let with_time = news::with_time();
         let visible: Vec<(String, u16)> = self
             .script
             .messages
             .iter()
             .filter(|m| !m.hidden)
-            .map(|m| (m.text.clone(), m.icon))
+            .map(|m| {
+                let time = if with_time { format!("{}  ", hms(game_seconds(m.tick))) } else { String::new() };
+                (time + &m.text, m.icon)
+            })
             .collect();
         let hovered = match self.hover {
             Some((hc, id)) if hc == c && (958..=961).contains(&id) => {
@@ -588,7 +657,7 @@ impl Ui {
         // clock
         let always = !self.script.clock_off && crate::options::on("clock");
         // (the bar has one of its own; what a script counts down stays)
-        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || self.glance.height() == 0.0);
+        let clock = self.script.clock.or(always.then_some(0)).filter(|&target| target != 0 || !self.glance.has_clock());
         if let Some(target) = clock {
             let r = self.clock_rect();
             let now = game_seconds(self.script.tick);
@@ -616,8 +685,17 @@ impl Ui {
                 false,
             );
         }
+        // how fast it runs, beside the clock or in its place
+        if let Some(text) = &self.script.speed {
+            let [x, y, w, h] = self.clock_rect();
+            let wide = (self.text.line_width(text, 6) + 14.0).ceil();
+            let right = if clock.is_some() { x - 2.0 } else { x + w };
+            let r = [right - wide, y, wide, h];
+            batch.push_rect(white, r, [0, 0, 0, 128]);
+            self.text.draw(device, queue, &mut cache.atlas, batch, text, 6, r, crate::text::Align::Center, true, false);
+        }
         // the goal of a match, in the same corner
-        let mut y = if clock.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
+        let mut y = if clock.is_some() || self.script.speed.is_some() { self.clock_rect()[1] + self.clock_rect()[3] } else { self.glance.height() };
         for (n, line) in self.script.goal.clone().into_iter().enumerate() {
             let font = if n == 0 { 6 } else { 9 };
             let text = self.shortened(&line, font, (self.screen.0 as f32 - 220.0).max(120.0));
@@ -628,6 +706,7 @@ impl Ui {
             self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, r, crate::text::Align::Center, true, false);
         }
         self.draw_peace(device, queue, cache, batch, white);
+        self.draw_ahead((device, queue), cache, sets, batch, white);
         // win/loss banner
         if let Some(text) = self.script.banner.clone() {
             let r = self.banner_rect();

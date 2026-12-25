@@ -19,8 +19,8 @@ pub static HISTORY: History = History {
     root: "Game",
     current: crate::SAVE_FORMAT,
     layouts: &[
-        layout!(12, "0.5 after the peace at the beginning", "12.json"),
-        layout!(11, "0.5 with the peace at the beginning", "11.json"),
+        layout!(12, "0.6.0 –", "12.json"),
+        layout!(11, "0.5.2137", "11.json"),
         layout!(10, "0.5 after 0.5.1477", "10.json"),
         layout!(9, "0.5 with network protocol 19", "9.json"),
         layout!(8, "0.5 with network protocol 17", "8.json"),
@@ -88,6 +88,30 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
         // as it always was in these matches: the original does neither
         g.tweaks.blow_counts = true;
         g.tweaks.beaten_command = true;
+    }
+    if from < 11 {
+        // lookout towers never asked for somebody to stand on them
+        let lookouts: Vec<_> = (g.entities.iter())
+            .filter(|e| e.alive)
+            .filter(|e| matches!(&e.kind, crate::entity::Kind::Building(b) if b.site.is_none() && b.btype == crate::military::bt::LOOKOUT))
+            .map(|e| e.id)
+            .collect();
+        for id in lookouts {
+            g.sched.register(id, crate::eco::PILE_TICKS);
+        }
+        // ground that was off by a single step kept the marks of a levelling that never was, and
+        // nothing could be built there any more
+        let levelled: std::collections::BTreeSet<usize> = (g.entities.iter())
+            .filter(|e| e.alive)
+            .filter_map(|e| match &e.kind {
+                crate::entity::Kind::Building(b) => b.site.as_ref(),
+                _ => None,
+            })
+            .flat_map(|s| s.dig.iter().map(|d| g.world.idx(d.0)))
+            .collect();
+        for i in (0..g.world.cells()).filter(|i| !levelled.contains(i)) {
+            g.world.flags[i] &= !crate::world::flag::DIG;
+        }
     }
     if from < 7 && !g.ai.res.sq.is_empty() {
         // whose land the squares are was a table with a place for each of twenty players

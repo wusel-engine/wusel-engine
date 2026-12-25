@@ -1,14 +1,17 @@
 //! In-game mouse cursors: the cursor resources of the user's own
-//! `S4_Main.exe`, chosen from the mode and the selection. The system shows
-//! them, or we paint them into the window (option `own_pointer`).
+//! `S4_Main.exe`, chosen from the mode and the selection, and the pointers of
+//! the other games over the pages that look like them. The system shows them,
+//! or we paint them into the window (option `own_pointer`).
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use wusel_game::entity::Kind;
 use wusel_gpu::gpu::Gpu;
 use wusel_gpu::pointer::{Picture, Pointer};
+use wusel_match::GameId;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CustomCursor, Window};
 
@@ -57,11 +60,43 @@ pub fn percent() -> u32 {
     }
 }
 
+/// Which pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// One of Settlers IV, by its number in [`res`].
+    Four(u16),
+    /// The one another game has.
+    Of(GameId),
+}
+
+impl Shown {
+    fn game(self) -> GameId {
+        match self {
+            Shown::Four(_) => GameId::S4,
+            Shown::Of(game) => game,
+        }
+    }
+}
+
+/// How large the system shows everything, in percent.
+static SCREEN: AtomicU32 = AtomicU32::new(100);
+
+/// Notes how large the system shows everything on this window's screen.
+pub fn measure(window: &Window) {
+    SCREEN.store((window.scale_factor() * 100.0).round().clamp(100.0, 400.0) as u32, Relaxed);
+}
+
+/// The same for pointers that we draw in the screen's pixels where the original has the
+/// system's: as large as the system's are on this screen.
+pub fn percent_here() -> u32 {
+    percent() * SCREEN.load(Relaxed) / 100
+}
+
 /// What is to be seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
-    /// A pointer of the game; `None`: the system's arrow.
-    pub id: Option<u16>,
+    /// A pointer of a game; `None`: the system's arrow.
+    pub shown: Option<Shown>,
     /// Its size.
     pub percent: u32,
     /// We paint it ourselves.
@@ -70,11 +105,11 @@ pub struct Look {
 
 #[derive(Default)]
 pub struct Cursors {
-    /// The installation whose pointers these are.
-    folder: Option<PathBuf>,
-    pictures: HashMap<u16, Picture>,
+    /// The installations whose pointers these are.
+    folders: HashMap<GameId, PathBuf>,
+    pictures: HashMap<Shown, Picture>,
     /// Those that the system has, by their size.
-    system: HashMap<(u16, u32), CustomCursor>,
+    system: HashMap<(Shown, u32), CustomCursor>,
     shown: Option<Look>,
     /// To paint: the picture in its size.
     drawn: Option<Picture>,
@@ -82,20 +117,26 @@ pub struct Cursors {
 }
 
 impl Cursors {
-    /// Take the pointers of the game as it is installed now: the player may have told us only
+    /// Take the pointers of a game as it is installed now: the player may have told us only
     /// after the start where it is.
-    fn load(&mut self) {
-        let folder = wusel_formats::install::find();
-        if cfg!(target_os = "android") || folder.is_none() || folder == self.folder {
-            return;
+    fn load(&mut self, game: GameId) {
+        let folder = match game {
+            GameId::S4 => wusel_formats::install::find(),
+            _ => wusel_match::files::folder(game),
+        };
+        let Some(folder) = folder.filter(|f| !cfg!(target_os = "android") && self.folders.get(&game) != Some(f)) else { return };
+        let there: HashMap<Shown, Picture> = match game {
+            GameId::S4 => pictures(&folder).into_iter().map(|(id, p)| (Shown::Four(id), p)).collect(),
+            _ => wusel_skin_original::pointer(game, &folder).map(|p| (Shown::Of(game), Picture { size: (p.image.w, p.image.h), hot: p.at, rgba: p.image.rgba })).into_iter().collect(),
+        };
+        match there.len() {
+            0 => log::warn!("no pointers in the files of {game:?}"),
+            n => log::info!("{n} pointers from the files of {game:?}"),
         }
-        self.pictures = folder.as_deref().map(pictures).unwrap_or_default();
-        self.folder = folder;
-        self.system.clear();
-        match self.pictures.len() {
-            0 => log::warn!("the game's exe has no pointers"),
-            n => log::info!("{n} pointers from the game's exe"),
-        }
+        self.pictures.retain(|s, _| s.game() != game);
+        self.system.retain(|(s, _), _| s.game() != game);
+        self.pictures.extend(there);
+        self.folders.insert(game, folder);
     }
 
     /// What [`Self::paint`] shall paint, if anything. `false`: it is that already.
@@ -103,11 +144,12 @@ impl Cursors {
         if self.shown == Some(look) {
             return false;
         }
-        if look.id.is_some() && self.shown.is_none_or(|s| s.id.is_none()) {
-            self.load();
+        let game = |l: Look| l.shown.map(Shown::game);
+        if let Some(g) = game(look).filter(|g| self.shown.and_then(game) != Some(*g)) {
+            self.load(g);
         }
         self.shown = Some(look);
-        let picture = || look.id.and_then(|i| self.pictures.get(&i)).map_or_else(Picture::arrow, Picture::clone);
+        let picture = || look.shown.and_then(|s| self.pictures.get(&s)).map_or_else(Picture::arrow, Picture::clone);
         self.drawn = look.painted.then(|| picture().sized(look.percent));
         true
     }
@@ -116,10 +158,10 @@ impl Cursors {
         if !self.choose(look) || look.painted {
             return;
         }
-        let (Some(id), Some(picture)) = (look.id, look.id.and_then(|i| self.pictures.get(&i))) else {
+        let (Some(shown), Some(picture)) = (look.shown, look.shown.and_then(|s| self.pictures.get(&s))) else {
             return window.set_cursor(winit::window::CursorIcon::Default);
         };
-        let cursor = match self.system.entry((id, look.percent)) {
+        let cursor = match self.system.entry((shown, look.percent)) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => {
                 let Picture { size, hot, rgba } = picture.sized(look.percent);
@@ -127,7 +169,7 @@ impl Cursors {
                 match CustomCursor::from_rgba(rgba, w, h, x, y) {
                     Ok(source) => e.insert(el.create_custom_cursor(source)),
                     Err(why) => {
-                        log::warn!("pointer {id}: {why}");
+                        log::warn!("pointer {shown:?}: {why}");
                         return window.set_cursor(winit::window::CursorIcon::Default);
                     }
                 }

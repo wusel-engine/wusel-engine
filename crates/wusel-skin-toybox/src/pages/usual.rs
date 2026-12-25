@@ -64,7 +64,7 @@ fn contents(b: &Body) -> String {
         }
         Body::Options(o) => {
             let heads: Vec<&str> = o.iter().filter(|e| matches!(e.value, Value::Head)).map(|e| &*e.name).collect();
-            if heads.is_empty() { some(o.iter().map(|e| &*e.name).collect()) } else { some(heads) }
+            leading(o).unwrap_or_else(|| some(if heads.is_empty() { o.iter().map(|e| &*e.name).collect() } else { heads }))
         }
         Body::Search { hint, .. } => hint.to_string(),
         Body::Story { title, .. } => title.to_string(),
@@ -235,7 +235,8 @@ impl Build<'_> {
 
     /// Options, under each other.
     pub(super) fn entries(&self, slot: &str, all: &Rc<[Entry]>) -> Node {
-        let kids = all.iter().map(skin::entry).collect();
+        // (the narrowest wide list: that of a match, beside its map)
+        let kids = skin::entries(all, self.room, self.w * 0.6);
         // room at the right for the sign of the button at the edge of a row
         let mut inside = column(kids).gap(4.0).pad(0.0, 2.0);
         inside.pad = Sides { left: 0.0, right: 10.0, top: 2.0, bottom: 10.0 };

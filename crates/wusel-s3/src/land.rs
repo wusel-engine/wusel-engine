@@ -15,6 +15,7 @@ use crate::rng::Rng;
 use crate::rows::Rows;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use wusel_threads::pieces::Pieces;
 
 const BLOCKED: u8 = 1;
 const PROTECTED: u8 = 2;
@@ -196,23 +197,23 @@ impl Default for Tile {
 pub struct S3Ground {
     width: i32,
     height: i32,
-    heights: Vec<u8>,
-    landscapes: Vec<Landscape8>,
-    flags: Vec<u8>,
+    heights: Pieces<u8>,
+    landscapes: Pieces<Landscape8>,
+    flags: Pieces<u8>,
     /// How trodden a tile is.
-    trodden: Vec<i8>,
+    trodden: Pieces<i8, 256>,
     /// Paths that may grow over.
     paths: Vec<Pos>,
-    resources: Vec<Resource8>,
-    amounts: Vec<u8>,
+    resources: Pieces<Resource8>,
+    amounts: Pieces<u8>,
     /// Island (above 0) or water (below 0) of every tile; 0: neither.
-    regions: Vec<i32>,
+    regions: Pieces<i32>,
     /// Islands and waters that have become one: number → the number now used.
     joined: BTreeMap<i32, i32>,
     next_island: i32,
     next_water: i32,
-    owners: Vec<u8>,
-    standing: Vec<u32>,
+    owners: Pieces<u8>,
+    standing: Pieces<u32, 256>,
     nature: Things<Nature>,
     /// When something changes: (time, order of planning).
     changes: BTreeMap<(u32, u32), (Key, Change)>,
@@ -241,16 +242,16 @@ impl S3Ground {
             heights: tiles.iter().map(|t| t.height).collect(),
             landscapes: tiles.iter().map(|t| t.landscape as u8).collect(),
             flags: tiles.iter().map(|t| if t.landscape.is_blocking() { BLOCKED | PROTECTED } else { 0 }).collect(),
-            trodden: vec![0; count],
+            trodden: Pieces::of(0, count),
             paths: Vec::new(),
             resources: tiles.iter().map(|t| t.resource as u8).collect(),
             amounts: tiles.iter().map(|t| t.amount.min(MAX_RESOURCE)).collect(),
-            regions: vec![0; count],
+            regions: Pieces::of(0, count),
             joined: BTreeMap::new(),
             next_island: 1,
             next_water: -1,
-            owners: vec![0; count],
-            standing: vec![0; count],
+            owners: Pieces::of(0, count),
+            standing: Pieces::of(0, count),
             nature: Things::new(count),
             changes: BTreeMap::new(),
             planned: 0,

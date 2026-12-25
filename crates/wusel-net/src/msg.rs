@@ -23,9 +23,12 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 20;
+pub const PROTOCOL: u32 = 21;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
+
+/// The first protocol with [`Msg::Talk`].
+pub const TALK: u32 = 20;
 
 /// How the people at a machine of a room are doing.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -158,6 +161,19 @@ pub enum Msg {
     Release(Release),
     /// Either way: a replay that everybody watches together (since 20).
     Show(Word),
+    /// Either way, in a match: a chat line of player `by` that only the players `to` are to read (since
+    /// 20; [`TALK`]). The host hands it on to nobody else.
+    Talk {
+        by: u8,
+        from: String,
+        to: Vec<u8>,
+        text: String,
+    },
+    /// Host → guests: a match that goes on from a replay begins after so many milliseconds
+    /// (since 21).
+    Begins {
+        ms: u16,
+    },
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -451,7 +467,7 @@ mod forms {
     use super::*;
     use wusel_match::GameId;
     use wusel_match::ai::{Cheat, Computer};
-    use wusel_match::setup::{Device, Map, Show, Tribe, WlGame};
+    use wusel_match::setup::{Device, Map, RulesName, Show, Tribe, WlGame};
     use wusel_match::signals::Signal;
     use crate::show::{Ask, Did, Eye, Now, Other as Watcher, Point, Who};
 
@@ -483,6 +499,8 @@ mod forms {
             ("stand", Msg::Stand(Stand::Away)),
             ("stands", Msg::Stands { chooses: true, stands: vec![(0, Stand::There), (1, Stand::Lost)] }),
             ("release", Msg::Release(release)),
+            ("talk", Msg::Talk { by: 1, from: text("a"), to: vec![2, 5], text: text("b") }),
+            ("begins", Msg::Begins { ms: 3000 }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),
@@ -508,6 +526,8 @@ mod forms {
             ("show-ask-pause", Word::Ask { local: 1, ask: Ask::Pause(true) }),
             ("show-ask-speed", Word::Ask { local: 0, ask: Ask::Speed(4) }),
             ("show-ask-go", Word::Ask { local: 0, ask: Ask::Go(5000) }),
+            ("show-ask-take", Word::Ask { local: 0, ask: Ask::Take(true) }),
+            ("show-now-take", Word::Now(Now { did: Did::Take, ..now })),
             ("show-at", Word::At(Some(77))),
             ("show-eye", Word::Eye { local: 1, eye }),
             ("show-others", Word::Others(vec![Watcher { who, eye: Some(eye), behind: None }])),
@@ -521,7 +541,7 @@ mod forms {
     fn setup() -> Setup {
         let map = Map { game: GameId::S4, name: "Map".into(), checksum: u64::MAX };
         let mut s = Setup::new(map, vec![Some(Tribe { game: GameId::S4, number: 1 }), None, None], "Host", vec![GameId::S4]);
-        s.machines[0].memory = 1;
+        (s.machines[0].memory, s.machines[0].since) = (1, 9);
         s.add_machine(1, "Guest");
         s.apply(1, Wish::Files { games: vec![GameId::S2] });
         s.apply(0, Wish::Join { local: 0, name: "Host".into(), device: Device::Mouse });
@@ -533,6 +553,7 @@ mod forms {
         s.wl = Some(WlGame::default());
         s.rules = Some(GameId::Wl);
         s.show = Some(Show { games: vec![GameId::S4], length: 60, size: 5, checksum: u64::MAX, from: Some(7), token: 1, of: 9, ..Show::default() });
+        s.called = RulesName { id: "vanilla".into(), name: "d".into(), changed: true };
         s
     }
 

@@ -331,7 +331,8 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     } else if name + least <= w - 36.0 {
         t.max(88.0)
     } else {
-        t + 58.0 + star
+        // (a long name takes two lines there, too)
+        t + 58.0 + star + if wide(&e.name, 28.0) * 1.05 > w - 36.0 { 36.0 } else { 0.0 }
     }
 }
 
@@ -574,7 +575,7 @@ pub fn door(slot: &str, b: &Body, w: f32, h: f32) -> Node {
                 Value::Choice { names, at } => names.get(*at).map(|n| n.to_string()),
                 _ => None,
             });
-            (Sign::Gear, first.or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
+            (Sign::Gear, leading(o).or(first).or_else(|| o.first().map(|e| e.name.to_string())).unwrap_or_default())
         }
         Body::Story { title, .. } => (Sign::Flag, title.to_string()),
         Body::Items(l) => {

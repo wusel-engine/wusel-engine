@@ -15,6 +15,7 @@
 
 use crate::arena::{BuildingId, Key, MovableId, Slots};
 use crate::building::tower;
+use crate::crowd::Near;
 use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::{Influence, Spell};
@@ -199,6 +200,11 @@ impl World<'_> {
         self.movable_at(p).filter(|m| self.is_target(m) && self.at_war(m.player, player))
     }
 
+    /// Where there may be enemies of `player` up to `radius` tiles away: no need to look elsewhere.
+    fn enemies_around(&self, from: Pos, radius: i32, player: u8) -> Option<Near> {
+        self.s.crowd.around(from, radius, |p| self.at_war(p, player))
+    }
+
     /// Somebody made a step or `appears`: enemies who can see each other
     /// become alert.
     pub(crate) fn seen(&mut self, id: MovableId, appears: bool) {
@@ -210,7 +216,9 @@ impl World<'_> {
         let ring = |sight: i32| if appears { (1, sight) } else { (sight - 1, sight - 1) };
         let (min, max) = ring(self.s.numbers.soldier_sight);
         let mut found = false;
-        for p in rings(at, min, max) {
+        let near = self.enemies_around(at, max, player);
+        let places = near.map(|near| rings(at, min.max(near.from), max).filter(move |p| near.may_be_at(*p)));
+        for p in places.into_iter().flatten() {
             let Some(enemy) = self.enemy_at(p, player).map(|m| m.id) else { continue };
             if is_seen {
                 soldier::alert(self, enemy);
@@ -241,12 +249,11 @@ impl World<'_> {
         let Look { player, from, min, max, bowman, towers, guests } = look;
         let door = |&(door, id): &(Pos, BuildingId)| {
             let distance = door.distance(from);
+            if distance <= 0 || !(min..=max).contains(&distance) {
+                return None;
+            }
             let b = self.s.buildings.get(id)?;
-            let fits = distance > 0
-                && (min..=max).contains(&distance)
-                && self.at_war(b.player, player)
-                && self.movable_at(door).is_none();
-            fits.then_some((distance, id))
+            (self.at_war(b.player, player) && self.movable_at(door).is_none()).then_some((distance, id))
         };
         let tower = if towers && !bowman { self.s.war.towers.iter().filter_map(door).min() } else { None };
         let max = tower.map_or(max, |t| t.0);
@@ -254,10 +261,11 @@ impl World<'_> {
         let hidden = |m: &Movable| {
             bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team) || !guests && self.s.is_guest(m.player)
         };
-        rings(from, min.max(1), max)
-            .find_map(|p| self.enemy_at(p, player).filter(|m| !hidden(m)))
-            .map(|m| Target::Movable(m.id))
-            .or(tower.map(|t| Target::Tower(t.1)))
+        let person = self.enemies_around(from, max, player).and_then(|near| {
+            let mut places = rings(from, min.max(near.from).max(1), max).filter(|p| near.may_be_at(*p));
+            places.find_map(|p| self.enemy_at(p, player).filter(|m| !hidden(m)))
+        });
+        person.map(|m| Target::Movable(m.id)).or(tower.map(|t| Target::Tower(t.1)))
     }
 
     /// Where a target of `player` is; `None` if it is gone or no enemy any

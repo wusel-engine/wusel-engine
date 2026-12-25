@@ -58,6 +58,16 @@ pub enum Error {
     #[error("a saved game, not a map")]
     SavedGame,
 
+    /// Neither a game nor maps nor anything else we know.
+    #[error("nothing we know")]
+    Unknown,
+    /// An add-on for Widelands without maps.
+    #[error("an add-on we cannot use yet")]
+    AddOn,
+    /// A folder of our own, or one we watch already.
+    #[error("already here")]
+    AlreadyHere,
+
     // ---- the list ----
     #[error("the list is damaged: {0}")]
     BrokenList(String),

@@ -5,7 +5,7 @@
 
 use std::sync::Once;
 use std::sync::Arc;
-use wusel_match::ai::{self, About, Ai, Brain, Cheat, Computer, Crew, Seat};
+use wusel_match::ai::{self, About, Ai, Brain, Cheat, Computer, Crew, Seat, Temper};
 use wusel_match::setup::{Device, Map, Setup, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_s2::State;
@@ -104,6 +104,7 @@ fn it_plays_with_orders_like_people() {
     let mut m = a_match(Nation::Vikings);
     m.set_computer(2, Some(woodman(3)));
     assert_eq!((m.computer(1), m.computer(2), m.ai_level(2)), (None, Some(woodman(3)), 3));
+    m.set_tempers(vec![Temper::Usual, Temper::Peaceful]);
     let (mut crew, mut orders) = (Crew::default(), Vec::new());
     run(&mut m, &mut crew, &mut orders, 40);
     assert_eq!((sites(&m, 1), sites(&m, 2)), (0, 1), "the second one is ordered, but not there yet");
@@ -114,6 +115,7 @@ fn it_plays_with_orders_like_people() {
     let (state, memory) = (m.to_bytes(), crew.to_bytes());
     let mut again = Match::from_bytes(&state, &Rulebook::default()).unwrap();
     assert_eq!(again.computer(2), Some(woodman(3)));
+    assert_eq!([1, 2, 3].map(|n| again.temper(n)), [Temper::Usual, Temper::Peaceful, Temper::Usual]);
     let mut its_crew = Crew::from_bytes(&memory);
     // saving at once, before anybody has thought, loses nothing
     assert_eq!(its_crew.to_bytes(), memory);

@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Readers for the original Settlers II data file formats"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "s2-inspect"

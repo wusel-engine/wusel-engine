@@ -39,7 +39,8 @@ fn check(d: &mut Desk, top: &mut Option<f32>) -> Vec<String> {
         d.wait(1.5);
         out.extend(d.ui.problems());
         out.extend(d.ui.floating().iter().map(|t| format!("over the page: {:?}", t.text)));
-        let Some(at) = d.ui.texts().iter().find(|t| t.text == help).map(|t| t.at) else {
+        // (a wide list tells it beside the name as well)
+        let Some(at) = d.ui.texts().iter().filter(|t| t.text == help).map(|t| t.at).max_by(|a, b| a.y.total_cmp(&b.y)) else {
             out.push(format!("nowhere: {help:?}"));
             continue;
         };
@@ -69,7 +70,7 @@ fn everywhere(languages: &[&str], long: Option<&'static str>) {
                         let say = sample::say(language);
                         d.menu.speak(&mut d.ui, Rc::new(move |key, with| if key.ends_with("-desc") { Some(long.into()) } else { say(key, with) }));
                     }
-                    for kind in ["options", "advanced", "controls"] {
+                    for kind in ["options", "advanced", "topic", "controls"] {
                         d.show(kind);
                         let mut top = None;
                         let mut all = check(&mut d, &mut top);
@@ -122,4 +123,55 @@ fn a_sheet_leaves_it_alone() {
             assert!(d.ui.places().iter().all(|(_, r)| r.bottom() <= strip.y + 1.0), "{look} {size}: the sheet reaches into the strip");
         }
     }
+}
+
+/// A large window at a desk shows more, not the same larger: what an option does stands beside its
+/// name, in all rows at the same place.
+#[test]
+fn a_large_window_says_more() {
+    let size = |name: &str| screens().into_iter().find(|s| s.0 == name).unwrap().1;
+    for look in LOOKS {
+        let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", size("uhd"), sample::full());
+        wear(&mut d, look, "en");
+        d.show("advanced");
+        d.cursor(1.0, 1.0);
+        d.wait(0.5);
+        let helps = helps(&d);
+        let told: Vec<_> = d.ui.texts().iter().filter(|t| helps.iter().any(|h| h.1 == t.text)).collect();
+        assert!(told.len() > 1, "{look}: nothing is told in the rows");
+        assert!(told.iter().all(|t| (t.at.x - told[0].at.x).abs() < 2.0 && t.fits), "{look}: {told:?}");
+        assert!(d.ui.screen().unit() < size("tv").unit());
+    }
+}
+
+/// The few presets most people choose from, and the way to all of them.
+#[test]
+fn the_few_presets_in_every_look() {
+    let mut wrong = Vec::new();
+    for look in LOOKS {
+        for (size, screen) in screens() {
+            for language in ["en", "de"] {
+                let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::full());
+                wear(&mut d, look, language);
+                d.show("options");
+                d.say("preset", What::Press);
+                d.wait(0.5);
+                assert_eq!(d.menu.page(), "preset");
+                let all = d.menu.shown();
+                let mut out = d.ui.problems();
+                match d.skin.arrange(&all, &d.ui.room()) {
+                    Some(n) => out.extend(wusel_menu::usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
+                    None => out.push("not arranged".into()),
+                }
+                d.plug_pad(1);
+                d.push(1, B::Down);
+                d.wait(0.5);
+                out.extend(d.ui.problems());
+                out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {:?} to {:?}", d.menu.name_of(a), d.menu.name_of(b))));
+                out.dedup();
+                wrong.extend(out.into_iter().map(|p| format!("{look} {size} {language}: {p}")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
 }

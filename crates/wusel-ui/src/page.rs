@@ -13,6 +13,10 @@ pub use crate::party::{Guest, House, Party, Stand};
 use std::rc::Rc;
 use wusel_input::{action::Action, icon::Icon, kind::PadKind};
 
+/// The kind of a page without anything, in every look: only what is behind it is to be seen, and
+/// a sheet over it.
+pub const EMPTY: &str = "empty";
+
 #[derive(Clone, Default)]
 pub struct Page {
     pub id: Id,
@@ -37,9 +41,14 @@ pub struct Page {
     pub opens: Vec<Id>,
     /// The same for rows of [`People`]: the tribe each of them plays with, by the id of the row.
     pub folks: Vec<(Id, Rc<str>)>,
+    /// Places worth a look on the sliders with these names, in their own numbers. No skin has to care.
+    pub marks: Vec<(Id, Rc<[(f32, crate::draw::Color)]>)>,
     /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
     /// lies over anything. No skin has to care: it gets a page that is a little lower.
     pub told: Option<Told>,
+    /// Ways to go that stand one page further, for looks whose scenery has a place for them. No skin
+    /// has to care.
+    pub aside: Vec<Item>,
 }
 
 /// See [`Page::told`].
@@ -131,7 +140,7 @@ pub struct Item {
     pub locked: bool,
     pub first: bool,
     pub key: Option<Action>,
-    /// Seconds to hold "confirm".
+    /// Seconds to hold "confirm" on a controller, see [`Node::hold`].
     pub hold: f32,
     pub rank: Rank,
 }
@@ -160,6 +169,8 @@ pub struct Entry {
     pub changed: bool,
     /// Visible, but nobody can change it now.
     pub off: bool,
+    /// It stands for all of them where there is only room for one line, see [`leading`].
+    pub leads: bool,
 }
 
 #[derive(Clone)]
@@ -304,6 +315,13 @@ impl Items {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false }
     }
+}
+
+/// What a button says that these are behind: the name and the value of the one that stands for them.
+pub fn leading(all: &[Entry]) -> Option<String> {
+    let e = all.iter().find(|e| e.leads)?;
+    let Value::Choice { names, at } = &e.value else { return Some(e.name.to_string()) };
+    Some(names.get(*at).map_or_else(|| e.name.to_string(), |n| format!("{}: {}", e.name, n.trim_end())))
 }

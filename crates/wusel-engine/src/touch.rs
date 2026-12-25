@@ -78,8 +78,6 @@ pub struct TouchInput {
     /// Select mode (touch button): a one-finger drag draws a selection box
     /// instead of moving the map.
     pub select: bool,
-    /// A finger on a touch button: its events are not gestures.
-    ignored: Option<u64>,
 }
 
 impl Default for TouchInput {
@@ -95,7 +93,6 @@ impl Default for TouchInput {
             last: (0.0, 0.0),
             slop: 24.0,
             select: false,
-            ignored: None,
         }
     }
 }
@@ -178,12 +175,7 @@ impl TouchInput {
     /// The fingers belong to somebody else now.
     pub fn let_go(&mut self) {
         self.fingers.clear();
-        (self.mode, self.ignored) = (Mode::Idle, None);
-    }
-
-    /// Ignore finger `id` until it lifts (it pressed a touch button).
-    pub fn ignore(&mut self, id: u64) {
-        self.ignored = Some(id);
+        self.mode = Mode::Idle;
     }
 
     /// The mouse events for one touch event. `menu`: the main menu is shown
@@ -191,12 +183,6 @@ impl TouchInput {
     pub fn handle(&mut self, t: Touch, menu: bool) -> Vec<WindowEvent> {
         let p = (t.location.x, t.location.y);
         let mut out = Vec::new();
-        if self.ignored == Some(t.id) {
-            if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                self.ignored = None;
-            }
-            return out;
-        }
         match t.phase {
             TouchPhase::Started => {
                 self.fingers.retain(|f| f.0 != t.id);

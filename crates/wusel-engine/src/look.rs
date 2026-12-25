@@ -190,6 +190,20 @@ impl Scene {
         self.converting.clear();
         self.ui.selected_building = None;
         self.world_version = u64::MAX;
+        self.dress();
+    }
+
+    /// The panels are those of the player whose view this is.
+    pub(crate) fn dress(&mut self) {
+        let game = self.session.game();
+        // (the people of another game have their panels on a table of their own)
+        if game.is_guest(self.player) {
+            return;
+        }
+        let dress = wusel_formats::install::find().map(|data| self.ui.of_tribe(&data, game.tribe_of(self.player), game.rules().names()));
+        if let Some(Err(e)) = dress {
+            log::warn!("the panels of player {}: {e:#}", self.player);
+        }
     }
 }
 

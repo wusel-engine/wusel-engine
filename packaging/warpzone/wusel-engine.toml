@@ -294,8 +294,11 @@ id = "game"
 label = { en = "The Settlers IV game files (History Edition or Gold Edition)", de = "Die Spieldateien von Die Siedler IV (History Edition oder Gold Edition)", fr = "Les fichiers de The Settlers IV (History Edition ou Gold Edition)", es = "Los archivos de The Settlers IV (History Edition o Gold Edition)", zh-Hans = "《工人物语4》的游戏文件（History Edition 或 Gold Edition）", ru = "Файлы игры The Settlers IV (History Edition или Gold Edition)" }
 description = { en = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied.", de = "Eine installierte Kopie von Die Siedler IV: die History Edition von Ubisoft Connect oder die Gold Edition von GOG. Wusel Engine liest die Dateien dort, wo sie liegen; nichts wird kopiert.", fr = "Une copie installée de The Settlers IV : la History Edition d'Ubisoft Connect ou la Gold Edition de GOG. Wusel Engine lit ses fichiers là où ils sont ; rien n'est copié.", es = "Una copia instalada de The Settlers IV: la History Edition de Ubisoft Connect o la Gold Edition de GOG. Wusel Engine lee sus archivos donde están; no se copia nada.", zh-Hans = "已安装的《工人物语4》：Ubisoft Connect 的 History Edition 或 GOG 的 Gold Edition。Wusel Engine 直接在原处读取文件，不会复制任何内容。", ru = "Установленная копия The Settlers IV: History Edition из Ubisoft Connect или Gold Edition из GOG. Wusel Engine читает файлы там, где они лежат; ничего не копируется." }
 files = ["Gfx/0.gfx"]
+# Whoever has only one of the other games plays that: Wusel Engine finds those itself, and
+# without any of them it begins with its own page for the games' files.
+optional = true
 # What Wusel Engine reads (Send to my other devices / copy_to copy only this; Warpzone 0.3.28).
 # The HD patch under Plugins/ (5 GB, with a gfx folder of its own) is left out.
 copy = ["Config", "GameData", "Gfx", "Map", "Menu", "Script", "Snd", "Txt", "Video", "VideoEN", "VideoFR", "S4_Main.exe", "game.lib", "gfx.lib", "!Plugins"]
 gog = ["Settlers 4 Gold", "GOG Games/Settlers 4 Gold"]
-buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_4_gold_edition" }]
+buy = [{ label = "Ubisoft", url = "https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_4_gold_edition" }]

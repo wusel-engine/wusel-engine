@@ -135,6 +135,10 @@ impl Generator {
         let mut set = recipe.values();
         let mut notes = Vec::new();
         let (w, h) = size(game, &mut set, &mut notes);
+        // (this machine is asked before it works for long on land that it cannot play on)
+        if w.max(h) > crate::settings::usual_largest(game) {
+            wusel_map::memory::check(game, w as u64 * h as u64, set.n("players").max(1) as u64)?;
+        }
         let grid = Grid::new(game, w as u16, h as u16);
         if let Some(sketch) = recipe.sketch.as_ref().filter(|_| set.word("symmetry") == "auto") {
             // the drawing has one, or it has none
@@ -261,6 +265,8 @@ fn size(game: Game, set: &mut Values, notes: &mut Vec<Note>) -> (i32, i32) {
         Some(crate::settings::Kind::Amount { step, max, .. }) => (*step, *max),
         _ => (16, 512),
     };
+    // (more people do not make it larger than usual, only who wants that does)
+    let most = most.min(crate::settings::usual_largest(game).max(set.n("size")).max(set.n("height")));
     let least = starts::least_size(game, set.n("players"), set.n("edge"));
     let least = ((least + step - 1) / step * step).min(most);
     let round = |n: i32| n / step * step;

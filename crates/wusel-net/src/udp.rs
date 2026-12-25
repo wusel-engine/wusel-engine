@@ -170,6 +170,8 @@ struct Info {
     rules: Rules,
     /// They watch a replay. (Since protocol 20.)
     replay: bool,
+    /// The rules allow cheats. (Since protocol 21.)
+    cheats: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -475,6 +477,7 @@ struct HostSide {
     discovery: Option<UdpSocket>,
     advert: Option<Advert>,
     replay: bool,
+    cheats: bool,
     /// Continuation of this game (host migration): admits its knocks.
     token: Option<u64>,
     max_peers: usize,
@@ -554,6 +557,7 @@ impl UdpHost {
             discovery,
             advert: None,
             replay: false,
+            cheats: false,
             token: None,
             max_peers: MAX_PEERS,
             last_members: None,
@@ -971,6 +975,7 @@ impl UdpTransport {
             oldest: self.release.oldest,
             rules: self.release.rules.clone(),
             replay: h.replay,
+            cheats: h.cheats,
         };
         let p = packet(K_INFO, &bincode::serialize(&info).unwrap_or_default());
         let socket = match (&h.discovery, discovery) {
@@ -1145,6 +1150,12 @@ impl Link for UdpTransport {
         }
     }
 
+    fn allows_cheats(&mut self, on: bool) {
+        if let Role::Host(h) = &mut self.role {
+            h.cheats = on;
+        }
+    }
+
     fn announce(&mut self, map: &str, game: wusel_match::GameId, places: usize) {
         if let Role::Host(h) = &mut self.role
             && let Some(a) = &mut h.advert
@@ -1221,6 +1232,7 @@ impl Link for UdpTransport {
             discovery: None,
             advert: None,
             replay: false,
+            cheats: false,
             token: Some(token),
             max_peers: (max_players as usize).clamp(1, MAX_PEERS),
             last_members: None,
@@ -1263,6 +1275,8 @@ pub mod discovery {
         pub advert: Advert,
         /// People watch a replay there.
         pub replay: bool,
+        /// The rules of the match allow cheats.
+        pub cheats: bool,
         pub release: Release,
         /// When the host last answered.
         pub seen: Instant,
@@ -1339,6 +1353,7 @@ pub mod discovery {
                             addr,
                             advert: info.advert.clone(),
                             replay: info.replay,
+                            cheats: info.cheats,
                             release: release.clone(),
                             seen: Instant::now(),
                             instance: info.instance,
@@ -1347,7 +1362,7 @@ pub mod discovery {
                         if !addr.ip().is_loopback() || g.addr.ip().is_loopback() {
                             g.addr = addr;
                         }
-                        (g.advert, g.replay) = (info.advert, info.replay);
+                        (g.advert, g.replay, g.cheats) = (info.advert, info.replay, info.cheats);
                         g.release = release;
                         g.seen = Instant::now();
                     }

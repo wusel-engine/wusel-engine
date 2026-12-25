@@ -50,6 +50,28 @@ pub fn read(path: &Path) -> Result<Facts, String> {
     Ok(read_with_land(path)?.0)
 }
 
+/// Only what stands at its beginning, for collections of thousands.
+pub fn glance(path: &Path) -> Result<Facts, String> {
+    let format = format_of(path, &FORMATS).ok_or("not a map")?;
+    let head = (format.head)(path)?;
+    if head.width == 0 || head.height == 0 {
+        return Err("no land".into());
+    }
+    Ok(Facts {
+        game: game_name(format.game).into(),
+        title: head.name,
+        author: head.author,
+        width: head.width,
+        height: head.height,
+        players: head.players,
+        land: head.land,
+        single_player: head.single_player,
+        coop: head.coop,
+        needs: head.needs,
+        scripted: false,
+    })
+}
+
 /// The facts and the land they were taken from.
 pub fn read_with_land(path: &Path) -> Result<(Facts, Ground), String> {
     let format = format_of(path, &FORMATS).ok_or("not a map")?;
@@ -128,6 +150,24 @@ pub fn hex(bytes: &[u8]) -> String {
 pub fn sha256_of(path: &Path) -> std::io::Result<String> {
     let mut hash = Sha256::new();
     std::io::copy(&mut std::fs::File::open(path)?, &mut hash)?;
+    Ok(hex(&hash.finalize()))
+}
+
+/// To know a file again: its hash, or for one of gigabytes that of its size,
+/// beginning and end.
+pub(crate) fn number_of(path: &Path) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const PART: u64 = 1 << 20;
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    if size <= 64 << 20 {
+        return sha256_of(path);
+    }
+    let mut hash = Sha256::new();
+    hash.update(size.to_le_bytes());
+    std::io::copy(&mut (&mut file).take(PART), &mut hash)?;
+    file.seek(SeekFrom::Start(size - PART))?;
+    std::io::copy(&mut file, &mut hash)?;
     Ok(hex(&hash.finalize()))
 }
 

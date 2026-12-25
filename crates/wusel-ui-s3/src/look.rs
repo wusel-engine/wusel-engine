@@ -7,6 +7,7 @@
 //! files; [`Look::plain`] is a stand-in without them.
 
 use crate::{
+    fingers::FACE,
     game::Color,
     geom::{Rect, rect},
     words::Language,
@@ -17,6 +18,7 @@ use std::{
 };
 use wusel_formats_s3::contents::{Building, Good, People, PictureRef, Settler};
 use wusel_gpu::letters::font_with;
+use wusel_players::fingers::Symbol;
 
 /// The game has all pictures of its interface in three sizes, for the screens
 /// of its time. Places are given in pixels of the middle one, where the others
@@ -51,6 +53,11 @@ impl Size {
     }
 }
 
+/// [`Pic::Arrow`]. Its first pixel points.
+pub fn arrow(percent: u16) -> wusel_gpu::pointer::Picture {
+    wusel_gpu::pointer::Picture::arrow().sized(percent.into())
+}
+
 /// A picture the interface draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pic {
@@ -68,9 +75,15 @@ pub enum Pic {
     Cloth,
     /// Bare stone, to be repeated.
     Stone,
+    /// The arrow that computers have for a pointer, in percent of its usual size.
+    Arrow(u16),
     /// The same thing as on the map, for a player who has another look than
     /// their people's own; drawn to fit `w` x `h`. See [`crate::art::Lender`].
     Lent { look: u8, thing: Thing, w: u16, h: u16 },
+    /// The stone of a button, to be repeated.
+    Slab,
+    /// What is on a button for fingers, in a square of this size.
+    Symbol(Symbol, u16),
 }
 
 /// What a lent picture shows, with the player's colour.
@@ -282,9 +295,15 @@ impl Look {
             Pic::PanelEdge { size, extra } => of(8, panel(size).main_height + extra as i32),
             Pic::Cloth => of(2 * CLOTH.w, 2 * CLOTH.h),
             Pic::Stone => of(2 * STONE.w, 2 * STONE.h),
+            Pic::Arrow(percent) => {
+                let (w, h) = arrow(percent).size;
+                of(w as i32, h as i32)
+            }
             Pic::Colored(p, _) => self.sizes.get(&Pic::File(p)).copied().unwrap_or(of(24, 24)),
             Pic::File(_) => self.sizes.get(&pic).copied().unwrap_or(of(24, 24)),
             Pic::Lent { w, h, .. } => of(w as i32, h as i32),
+            Pic::Slab => of(2 * FACE.w, 2 * FACE.h),
+            Pic::Symbol(_, side) => of(side.into(), side.into()),
         }
     }
 

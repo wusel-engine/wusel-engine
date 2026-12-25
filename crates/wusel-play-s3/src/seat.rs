@@ -202,6 +202,11 @@ fn start_of(state: &State, player: u8) -> Option<Pos> {
 }
 
 impl Place {
+    /// The players marked as those who are to read a line.
+    pub fn marked(&self) -> &wusel_s3::Players {
+        &self.me.own.marked
+    }
+
     pub fn new(shared: &Shared, state: &State, seat: Seat, viewer: usize, index: usize) -> Self {
         let (width, height) = state.size();
         let first = seat.player.and_then(|p| start_of(state, p));
@@ -880,11 +885,15 @@ impl Place {
         let people = state.players[usize::from(player)].people;
         let ware = if let Counted::Good(good) = what { names::own_good(good, people) } else { None };
         let who = crate::census::counted(what);
-        let idle = state.movables.iter().filter(|m| m.player == player && who.is_some() && crate::census::idle(m) == who);
+        let is_it = |m: &&Movable| match what {
+            Counted::Soldiers | Counted::Strength => m.kind.is_soldier(),
+            _ => who.is_some() && crate::census::idle(m) == who,
+        };
+        let found = state.movables.iter().filter(|m| m.player == player).filter(is_it);
         let offers = state.economy.offers.iter().map(|o| o.1);
         let lies = offers.filter(|o| Some(o.good) == ware && o.amount > o.promised && reader.owner(o.at) == Some(player));
         let place = |p: Pos| (p.y as u32, p.x as u32);
-        let all: Vec<_> = idle.map(|m| ((m.id.0, 0), m.pos)).chain(lies.map(|o| (place(o.at), o.at))).collect();
+        let all: Vec<_> = found.map(|m| ((m.id.0, 0), m.pos)).chain(lies.map(|o| (place(o.at), o.at))).collect();
         let last = self.found.filter(|f| f.0 == what).map(|f| f.1);
         let Some(next) = wusel_players::glance::next(all.iter().map(|x| x.0), last) else { return };
         self.found = Some((what, next));
@@ -990,16 +999,7 @@ impl Place {
     }
 }
 
-const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;
 
 /// The one after another in a list, or before it; it goes round.
 fn neighbour<T: Copy + Ord>(all: &[T], of: T, back: bool) -> Option<T> {

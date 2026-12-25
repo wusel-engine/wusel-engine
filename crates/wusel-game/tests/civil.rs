@@ -256,7 +256,7 @@ fn fish_migration_keeps_the_total() {
             .sum()
     };
     let before = fish(&g);
-    let cells: Vec<u8> = g.world.resource.clone();
+    let cells: Vec<u8> = g.world.resource.to_vec();
     run(&mut g, 2100);
     assert_eq!(fish(&g), before, "fish only migrate");
     let changed = cells
