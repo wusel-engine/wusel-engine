@@ -142,31 +142,64 @@ fn way(i: &Item, chosen: bool, shows: Shows, w: f32) -> Node {
 /// What stands for a game where its whole name has no room.
 const SHORT: [&str; 5] = ["I", "II", "III", "IV", "Widelands"];
 /// A game's button without its words.
-const GAME: f32 = 68.0 + 30.0 + 2.0 * 8.0 + 2.0 * 22.0;
+const GAME: f32 = 68.0 + 30.0 + 2.0 * 8.0 + 2.0 * 14.0;
 /// Where not even the head and its mark have room side by side.
 const TINY: f32 = 134.0;
+/// Between two games.
+const BESIDE: f32 = 10.0;
+
+/// How much is said about the games: for all of them the same.
+#[derive(Clone, Copy, PartialEq)]
+enum Says {
+    /// The name, and below it what is known about it.
+    All,
+    Name,
+    Short,
+}
+
+/// The games side by side.
+fn games_row(games: &[Item], w: f32, high: f32) -> Node {
+    let many = games.len() as f32;
+    let each = (w - BESIDE * (many - 1.0)) / many;
+    let fit = |s: &str, size: f32| wide(s, size) * 1.05 < each - GAME;
+    let says = match () {
+        _ if !games.iter().all(|i| fit(&i.name, 30.0)) => Says::Short,
+        _ if !games.iter().all(|i| fit(&i.note, 27.0)) => Says::Name,
+        _ => Says::All,
+    };
+    // (the last one has a longer name than a number)
+    let last = each.max(wide(SHORT[4], 30.0) * 1.05 + GAME + 4.0);
+    let first = (w - last) / (many - 1.0) - BESIDE;
+    let (first, last) = if says == Says::Short && first - GAME > wide(SHORT[2], 40.0) * 1.05 { (first, last) } else { (each, each) };
+    let all = games.iter().map(|i| game(i, if i.id == id(GAMES[4]) { last } else { first }, says)).collect();
+    row(all).gap(BESIDE).align(Align::Stretch, Align::Start).wide().height(Len::Units(high)).group()
+}
 
 /// A game: its head in colours if it is here, in stone if not. `w`: how wide it is.
-fn game(i: &Item, w: f32) -> Node {
+fn game(i: &Item, w: f32, says: Says) -> Node {
     let there = matches!(i.sign, Some(Sign::Check | Sign::Cross));
     let n = GAMES.iter().position(|g| id(g) == i.id).unwrap_or(0);
     let head = whole(HEADS, 68.0, 68.0).part(n as f32 / 5.0, if there { 0.0 } else { 0.5 }, 0.2, 0.5);
     let mark = i.sign.map(|s| if s == Sign::Check { sign(s, 30.0).tone(Tone::Good) } else { sign(s, 26.0) });
-    let left = w - GAME;
-    let named = wide(&i.name, 30.0) * 1.05 < left;
-    let name = if named { &*i.name } else { SHORT[n] };
-    let words = wide(name, 30.0) < left;
+    let name = match says {
+        Says::Short if n < 4 => label(SHORT[n]).role(Role::Head),
+        Says::Short => label(SHORT[n]),
+        _ => label(&i.name),
+    };
+    let words = says != Says::Short || wide(SHORT[n], if n < 4 { 40.0 } else { 30.0 }) * 1.05 < w - GAME;
     let inside = if words {
-        let said = note(&i.note).whole();
-        let said = if i.sign == Some(Sign::Cross) { said.tone(Tone::Warn) } else { said };
-        let names = column(vec![label(name).brief(), said]).gap(0.0).wide();
-        row([head, names].into_iter().chain(mark).collect()).gap(8.0)
+        let mut names = vec![name.brief()];
+        if says == Says::All {
+            let said = note(&i.note).whole();
+            names.push(if i.sign == Some(Sign::Cross) { said.tone(Tone::Warn) } else { said });
+        }
+        row([head, column(names).gap(0.0).wide()].into_iter().chain(mark).collect()).gap(8.0)
     } else if w < TINY {
         stack([head].into_iter().chain(mark.map(|m| m.anchor(1.0, 1.0))).collect()).width(Len::Units(76.0))
     } else {
         row([head].into_iter().chain(mark).collect()).gap(4.0)
     };
-    let help = if named { i.help.to_string() } else { format!("{}: {}. {}", i.name, i.note, i.help) };
+    let help = if says == Says::All { i.help.to_string() } else { format!("{}: {}. {}", i.name, i.note, i.help) };
     let n = press(i.id, inside.align(Align::Center, if words { Align::Start } else { Align::Center })).plate(Plate::Button).pad(-10.0, 0.0);
     held(i, n).help(&help).width(Len::Units(w)).tall()
 }
@@ -272,7 +305,7 @@ fn choices(page: &Page, room: &Room, w: f32, mut need: f32) -> (Vec<Node>, f32) 
         });
     }
     if !games.is_empty() {
-        kids.push(row(games.iter().map(|i| game(i, (w - 4.0 * 10.0) / 5.0)).collect()).gap(10.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(games_h)).group());
+        kids.push(games_row(games, w, games_h));
     }
     (kids, need)
 }

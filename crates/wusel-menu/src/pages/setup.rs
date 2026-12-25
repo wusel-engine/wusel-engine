@@ -117,7 +117,7 @@ impl Menu {
         let again = |way: &str| way == "setup-update" && old == self.world.version;
         let name = |way: &str| self.t(if again(way) { "setup-again" } else { way });
 
-        let failed = s.failed.as_ref().map(|why| format!("*{}*\n\n", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
+        let failed = s.failed.as_ref().map(|why| format!("*{}*\n", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
         let ok = Item { name: of(ways[at], "ok").into(), sign: Some(Sign::Check), ..self.main("setup-ok", "setup-start-ok", None) };
         let act = Body::Items(Items::new("setup-act", vec![ok]));
         let more = |key: &str, sign| Body::Items(Items::new("setup-more", vec![self.small("setup-more", key, Some(sign))]));
