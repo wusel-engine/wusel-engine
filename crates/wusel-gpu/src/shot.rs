@@ -75,11 +75,31 @@ pub fn render_to_png(
     let sheet = Sheet::new(gpu, format, (w, h));
     draw(&sheet.view(), w, h);
     let pixels = sheet.read(gpu)?;
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let file = std::io::BufWriter::new(create(path)?);
     let mut enc = png::Encoder::new(file, w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(&pixels)?;
     log::info!("wrote {}", path.display());
     Ok(())
+}
+
+/// A new file, with the folder it goes into if that is not there yet.
+fn create(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::File::create(path)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_first_picture_makes_its_folder() {
+        let dir = std::env::temp_dir().join(format!("wusel-shot-{}", std::process::id()));
+        let path = dir.join("screenshots").join("first.png");
+        assert!(super::create(&path).is_ok() && path.is_file());
+        assert!(super::create(&path).is_ok(), "the second one finds it");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

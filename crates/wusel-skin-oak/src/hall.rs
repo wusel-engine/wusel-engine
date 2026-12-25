@@ -575,7 +575,7 @@ impl<'a> Maker<'a> {
         let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
         let mut most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
         // many under each other: rather long names on two lines
-        if most == 1 && l.len() > 3 && l.iter().all(|i| Self::need(i) - wide(&i.name, 28.0) * 1.06 + word(&i.name, 28.0) * 1.06 <= (w - 12.0) / 2.0) {
+        if most == 1 && l.len() > 3 && l.iter().all(|i| has_room(i, (w - 12.0) / 2.0)) {
             most = 2;
         }
         let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;

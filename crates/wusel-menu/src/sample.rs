@@ -102,15 +102,12 @@ const TEXTS: &[(&str, &str, &str)] = &[
 pub fn say(language: &str) -> Say {
     let de = language == "de";
     let own = if de { words::GERMAN } else { words::OTHERS.iter().find(|o| o.0 == language).map_or(words::ENGLISH, |o| o.1) };
-    let mut all: HashMap<&str, &str> = words::lines(own).collect();
-    all.extend(TEXTS.iter().map(|t| (t.0, if de { t.2 } else { t.1 })));
-    let of = wusel_catalog::messages::CATALOGS.iter().map(|c| c.0).find(|c| *c == language).unwrap_or("en");
-    Rc::new(move |key, with| match all.get(key) {
-        Some(t) => Some(words::fill(t, with)),
-        None => {
-            let texts = wusel_catalog::messages::CATALOGS.iter().find(|c| c.0 == of)?.1;
-            words::find(texts, key, with)
-        }
+    let client: HashMap<&str, &str> = TEXTS.iter().map(|t| (t.0, if de { t.2 } else { t.1 })).collect();
+    let names = |l: &str| wusel_catalog::messages::CATALOGS.iter().find(|c| c.0 == l).map(|c| words::index(c.1));
+    let (own, names) = (words::index(own), names(language).or_else(|| names("en")).unwrap_or_default());
+    Rc::new(move |key, with| {
+        let text = client.get(key).or_else(|| own.get(key)).or_else(|| names.get(key))?;
+        Some(words::fill(text, with))
     })
 }
 

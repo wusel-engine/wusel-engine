@@ -4,9 +4,7 @@
 //! in every language it is whole, large enough to read on a phone, and every
 //! button of it does something for a stick, a mouse and a finger.
 
-mod desk;
-mod looks;
-
+use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
 use wusel_input::device::PadButton as B;

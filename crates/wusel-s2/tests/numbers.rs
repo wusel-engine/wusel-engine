@@ -2,8 +2,7 @@
 
 //! The numbers people can change ([`wusel_s2::numbers`]).
 
-mod common;
-
+use crate::common;
 use common::{Story, play};
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_s2::State;

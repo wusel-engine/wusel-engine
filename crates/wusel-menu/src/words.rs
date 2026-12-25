@@ -9,7 +9,7 @@
 //! controls, and whatever the generator's settings name. They live with what
 //! they describe.
 
-use std::rc::Rc;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use wusel_catalog::Language;
 
 /// Key, and what to fill in: name and value. `None`: no such text.
@@ -35,10 +35,25 @@ pub fn keys() -> Vec<&'static str> {
     lines(ENGLISH).map(|l| l.0).filter(|k| base(k).is_none()).collect()
 }
 
+/// The texts of such a file by their keys. It is read through once: a page asks for a hundred.
+pub fn index(file: &'static str) -> Rc<HashMap<&'static str, &'static str>> {
+    type Index = Rc<HashMap<&'static str, &'static str>>;
+    thread_local! {
+        static KNOWN: RefCell<Vec<(&'static str, Index)>> = const { RefCell::new(Vec::new()) };
+    }
+    KNOWN.with_borrow_mut(|all| {
+        if let Some(known) = all.iter().find(|k| std::ptr::eq(k.0, file)) {
+            return known.1.clone();
+        }
+        let new: Index = Rc::new(lines(file).collect());
+        all.push((file, new.clone()));
+        new
+    })
+}
+
 /// A text of such a file, filled in.
-pub fn find(file: &str, key: &str, with: &[(&str, &str)]) -> Option<String> {
-    let text = lines(file).find(|l| l.0 == key)?.1;
-    Some(fill(text, with))
+pub fn find(file: &'static str, key: &str, with: &[(&str, &str)]) -> Option<String> {
+    Some(fill(index(file).get(key)?, with))
 }
 
 pub fn fill(text: &str, with: &[(&str, &str)]) -> String {
@@ -60,9 +75,8 @@ pub fn fill(text: &str, with: &[(&str, &str)]) -> String {
 }
 
 /// A text function made from the files of this crate, for tests and examples.
-/// Fast enough for them only: it searches from the beginning every time.
 pub fn of_file(file: &'static str) -> Say {
-    let all: std::collections::HashMap<&str, &str> = lines(file).collect();
+    let all = index(file);
     let language = if file == GERMAN { "de" } else { "en" };
     Rc::new(move |key, with| {
         let one = numbered(language, key, with);
