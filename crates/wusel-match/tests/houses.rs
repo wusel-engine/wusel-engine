@@ -331,6 +331,28 @@ fn the_same_answers_as_a_match_of_iii() {
     same_answers(Game::S3, "s3:amazon");
 }
 
+/// Small trees look as if there was room beside them: people hear what is in the way.
+#[test]
+fn a_tree_in_the_way() {
+    for (game, tribe, tower, hut, tree) in [
+        (Game::S3, "s3:roman", "s3:tower", "s3:lumberjack", "s3:tree_1"),
+        (Game::S4, "s4:roman", "s4:guardtowersmall", "s4:woodcutterhut", "s4:tree01a"),
+    ] {
+        let Some(b) = bench(game) else { continue };
+        let mut e = island(game, &[tribe]);
+        let grid = *e.grid();
+        let at = |x: u16| grid.index(x, 96).unwrap();
+        b.build(&mut e, tower, 1, at(70)).unwrap();
+        assert_eq!(b.build(&mut e, hut, 1, at(70)), Err(Obstacle::Taken), "{game:?}");
+        let grow = Tool::Objects { mix: vec![(tree.into(), 1)], spacing: 1, fitting: true, replace: false };
+        e.fill(&grow, &[at(84)], 100, 1).unwrap();
+        assert!(!e.doc().object(at(84)).is_empty(), "{game:?}");
+        assert_eq!(b.build(&mut e, hut, 1, at(84)), Err(Obstacle::Grown), "{game:?}");
+        e.undo();
+        b.build(&mut e, hut, 1, at(84)).unwrap();
+    }
+}
+
 /// Two players next to each other: nobody builds on the land of the other one, and a guard house
 /// that goes away leaves its land to the other one.
 #[test]

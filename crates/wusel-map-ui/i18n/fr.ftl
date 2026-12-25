@@ -261,6 +261,7 @@ map-no-place-shore = Cela se construit au bord de l’eau, avec de l’eau libre
 map-no-place-mountain = Cela se construit sur une montagne.
 map-no-place-ground = On ne peut pas construire sur ce sol.
 map-no-place-taken = Il y a déjà autre chose.
+map-no-place-grown = Un arbre ou une pierre est trop près.
 map-no-place-nobody = Ce terrain n’est à personne. Pose d’abord un poste de garde, ou donne le terrain au joueur.
 map-no-place-foreign = Ce terrain appartient à un autre joueur.
 map-no-place-steep = C’est trop raide ici.

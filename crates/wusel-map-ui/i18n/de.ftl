@@ -261,6 +261,7 @@ map-no-place-shore = Das gehört ans Ufer, mit freiem Wasser davor.
 map-no-place-mountain = Das gehört auf einen Berg.
 map-no-place-ground = Auf diesem Boden kann niemand bauen.
 map-no-place-taken = Dort ist schon etwas anderes.
+map-no-place-grown = Ein Baum oder ein Stein ist zu nah.
 map-no-place-nobody = Dieses Land gehört niemandem. Setze zuerst ein Wachhaus oder gib dem Spieler das Land.
 map-no-place-foreign = Dieses Land gehört einem anderen Spieler.
 map-no-place-steep = Hier ist es zu steil.

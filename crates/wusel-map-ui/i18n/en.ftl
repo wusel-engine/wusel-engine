@@ -261,6 +261,7 @@ map-no-place-shore = This belongs at the shore, with free water in front of it.
 map-no-place-mountain = This belongs on a mountain.
 map-no-place-ground = Nobody can build on this ground.
 map-no-place-taken = Something else is there.
+map-no-place-grown = A tree or a stone is too close.
 map-no-place-nobody = This land is nobody's. First put down a guard house, or give the land to the player.
 map-no-place-foreign = This land is another player's.
 map-no-place-steep = Too steep here.

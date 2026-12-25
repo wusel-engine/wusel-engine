@@ -67,6 +67,7 @@ pub(crate) fn obstacle_key(o: Obstacle) -> &'static str {
         Obstacle::Mountain => "mountain",
         Obstacle::Ground => "ground",
         Obstacle::Taken => "taken",
+        Obstacle::Grown => "grown",
         Obstacle::Nobody => "nobody",
         Obstacle::Foreign => "foreign",
         Obstacle::Steep => "steep",

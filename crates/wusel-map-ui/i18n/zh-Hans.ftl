@@ -261,6 +261,7 @@ map-no-place-shore = 必须建在岸边，前方有开阔水面。
 map-no-place-mountain = 必须建在山地上。
 map-no-place-ground = 这种地面无法建造。
 map-no-place-taken = 那里已被占用。
+map-no-place-grown = 离树木或石头太近。
 map-no-place-nobody = 这片土地无主。请先放置岗哨，或将土地划给玩家。
 map-no-place-foreign = 这片土地属于其他玩家。
 map-no-place-steep = 此处太陡。

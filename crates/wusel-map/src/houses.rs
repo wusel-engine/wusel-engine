@@ -45,6 +45,8 @@ pub enum Obstacle {
     Ground,
     /// Something else is there.
     Taken,
+    /// A tree or a stone is too close. (Small ones look as if there was room.)
+    Grown,
     /// The land is nobody's.
     Nobody,
     /// The land is another player's.
@@ -54,9 +56,9 @@ pub enum Obstacle {
 }
 
 impl Obstacle {
-    pub const ALL: [Obstacle; 9] = {
+    pub const ALL: [Obstacle; 10] = {
         use Obstacle::*;
-        [Edge, Tribe, Shore, Mountain, Ground, Taken, Nobody, Foreign, Steep]
+        [Edge, Tribe, Shore, Mountain, Ground, Taken, Grown, Nobody, Foreign, Steep]
     };
 }
 
@@ -247,7 +249,28 @@ impl Editor {
                 Err(_) => {}
             }
         }
-        Err(why)
+        Err(if why == Obstacle::Taken { self.in_the_way(houses, wish) } else { why })
+    }
+
+    /// Whether it is a building or only something that grows there that takes the place.
+    fn in_the_way(&self, houses: &dyn Houses, wish: &Wish) -> Obstacle {
+        let (doc, grid) = (self.doc(), self.grid());
+        let tribe = tribes(doc, wish.owner).first().copied().unwrap_or("").to_owned();
+        let name = turned(wish.name).swap_remove(0);
+        let mut floor = houses.plan(doc.ground(), &tribe, &name).map(|p| points(grid, wish.at, &p.floor)).unwrap_or_default();
+        floor.push(wish.at);
+        if floor.iter().any(|i| doc.get(Layer::Blocked, *i) & blocked::BUILDING != 0) {
+            return Obstacle::Taken;
+        }
+        let feet = crate::tidy::footprints(doc);
+        let far = crate::tidy::reach(&feet);
+        let grown = |i: &usize| {
+            grid.around(*i, far).into_iter().any(|o| {
+                let foot = feet.get(doc.get(Layer::Object, o) as usize).copied().unwrap_or_default();
+                foot.walk.max(foot.build).is_some_and(|r| grid.distance(*i, o) <= r.into())
+            })
+        };
+        if floor.iter().any(grown) { Obstacle::Grown } else { Obstacle::Taken }
     }
 
     /// Puts a building down where the rules allow it, on ground that is made level for it, and

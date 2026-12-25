@@ -261,6 +261,7 @@ map-no-place-shore = Это строят на берегу, со свободн�
 map-no-place-mountain = Это строят на горе.
 map-no-place-ground = На такой земле строить нельзя.
 map-no-place-taken = Там уже что-то есть.
+map-no-place-grown = Слишком близко дерево или камень.
 map-no-place-nobody = Эта земля ничья. Сначала поставь сторожевой дом или отдай землю игроку.
 map-no-place-foreign = Эта земля принадлежит другому игроку.
 map-no-place-steep = Здесь слишком круто.
