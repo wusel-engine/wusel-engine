@@ -187,7 +187,7 @@ fn keys_open_every_window() {
     let mut ui = ui(Options::all(), (480, 270, Seat::Couch));
     let mut opened: Vec<Window> = Vec::new();
     let mut queue = Vec::new();
-    for b in 0..4 {
+    for b in 0..5 {
         ui.event(&game, Event::Key(Key::Bar));
         for _ in 0..4 {
             ui.event(&game, Event::Focus(Way::Left));
@@ -199,7 +199,7 @@ fn keys_open_every_window() {
         queue.extend(ui.windows());
         ui.close_all();
     }
-    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post]);
+    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post, Window::Asked]);
     // The cursor on the map.
     for (_, w) in Demo::windows() {
         if let Window::Node(p) | Window::House(p) | Window::Trade(p) = w {
