@@ -945,6 +945,7 @@ impl Home {
                 changed = true;
             }
         }
+        crate::updater::look_again();
         let update = gather::update();
         if update != self.menu.world.update {
             self.menu.world.news = gather::news(&update);

@@ -45,7 +45,7 @@ pub struct Options {
     pub statistics: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
-    /// How large the pointer is, in percent.
+    /// How large the pointer is, in percent of its own size, whatever the interface's is.
     pub pointer_size: i32,
 }
 
