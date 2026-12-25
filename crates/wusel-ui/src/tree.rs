@@ -748,8 +748,14 @@ impl Lay<'_> {
                 rows.sum::<f32>() + gap * kids.len().div_ceil(cols).saturating_sub(1) as f32
             }
             Kind::Flow { .. } => self.flow(i, w).2,
-            // enough to see that there is something
-            Kind::Scroll { .. } if matches!(self.t.items[i].node.h, Len::Fill(_)) => 2.0 * m.target,
+            // enough to see that there is something, and not more than there is (very much is always
+            // more, and is not measured for that)
+            Kind::Scroll { across } if matches!(self.t.items[i].node.h, Len::Fill(_)) => {
+                let across = *across;
+                let some = kids.first().filter(|k| !across && self.t.inside(**k).end() - **k <= MUCH);
+                let all = some.map_or(f32::INFINITY, |k| self.height(*k, w));
+                all.min(2.0 * m.target)
+            }
             Kind::Scroll { .. } => kids.first().map_or(0.0, |k| self.height(*k, w)),
             Kind::Text(x) => {
                 let x = x.clone();
