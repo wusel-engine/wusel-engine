@@ -1,0 +1,584 @@
+# s4.begin
+Les dix premières minutes
+Votre peuple apporte des marchandises et quelques outils. Avec eux, {start.diggers} porteurs deviennent terrassiers et {start.builders} deviennent constructeurs. Chaque maison coûte des planches et de la pierre : ces deux-là passent donc en premier.
+* Deux ou trois bûcherons là où les arbres sont serrés, un forestier à côté et une scierie.
+* Deux tailleurs de pierre près des rochers.
+* Une petite tour au bord de votre territoire, vers les montagnes ou vers ce qui vous manque.
+* Une résidence dès qu'il reste des planches : sans elle, aucun nouveau colon ne vient.
+= Ensuite
+Envoyez des géologues à la montagne la plus proche. Construisez de quoi nourrir les mines avant les mines elles-mêmes, puis les fonderies et les forges, et la caserne en dernier. Un petit temple avec ce qu'il lui faut est vite rentable : le mana s'accumule pendant que vous faites autre chose.
+= Si plus rien n'avance
+Comptez d'abord les porteurs libres. Chaque nouveau métier en prend un, et il doit en rester pour porter les marchandises.
+
+# s4.tribes
+Ce qui distingue les peuples
+Tous les peuples ont besoin de planches, de pierre, de nourriture et de fer de la même façon. Ils diffèrent par le sol sur lequel ils bâtissent, par la boisson de leurs temples et par une sorte de soldats.
+Romains | herbe ; vin ; infirmiers qui soignent
+Vikings | herbe et marais ; hydromel ; guerriers à la hache qui abattent les tours
+Mayas | herbe et désert ; tequila ; sarbacanes qui figent l'ennemi
+Troyens | herbe, désert et marais ; huile de tournesol ; catapultes portées sur le dos, qui touchent plusieurs ennemis à la fois
+* Les Vikings font du charbon avec du bois : un charbonnier aide là où la montagne n'en a pas.
+* Les maisons des Mayas demandent plus de pierre que de planches, celles des Vikings plus de planches que de pierre.
+* La vigne ne pousse que sur les pentes au soleil. Les céréales, les agaves et les tournesols veulent un sol plat.
+
+# s4.land
+Territoire et frontières
+Seules les tours et la forteresse gagnent du terrain. Il est à vous dès que le premier soldat est entré, pas quand la maison est finie.
+Petite tour | {smalltower.territory} cases
+Grande tour | {bigtower.territory} cases
+Forteresse | {castle.territory} cases
+= Là où deux frontières se touchent
+Une nouvelle tour prend le terrain qui n'est à personne. Ce que tient la tour d'un autre reste à lui. Quand une tour est perdue, le vainqueur reçoit tout le terrain qu'aucune autre tour du perdant n'atteint, et les maisons qui s'y trouvent brûlent.
+= Sans tour
+Les pionniers déplacent la frontière case par case. Ils sont lents, mais n'ont besoin ni de planches ni de soldats. Ils prennent aussi des cases juste à la frontière d'un ennemi, mais pas celles qui sont tout près de ses tours.
+
+# s4.build
+Du chantier à la maison
+Les terrassiers aplanissent d'abord le sol, puis les constructeurs montent la maison. Sur un sol plat il n'y a presque rien à creuser, sur une pente c'est souvent ce qui dure le plus. Les mines n'ont besoin d'aucun terrassier.
+* Les planches et la pierre sont commandées dès que le premier terrassier est là.
+* Les constructeurs viennent quand le sol est plat et qu'il y a de quoi travailler.
+* Un morceau de matériau occupe un constructeur pendant {construction.time}. Une grande maison a de la place pour plus de constructeurs qu'une petite.
+= Quel chantier passe d'abord
+On peut marquer un chantier comme urgent, jusqu'à dix par colonie. Tant qu'un chantier urgent manque de planches, aucun autre n'en reçoit, et c'est pareil pour la pierre. Marquez-en donc un ou deux, pas tous.
+= Terrassiers et constructeurs
+Les maisons appellent elles-mêmes leurs ouvriers, mais pas les terrassiers ni les constructeurs. Si beaucoup de chantiers attendent, formez-en d'autres dans le menu des colons. Chacun prend une pelle ou un marteau.
+= Démolir
+La moitié des matériaux revient, que la maison soit finie ou non.
+
+# s4.carry
+Porteurs et chemins
+Il n'y a pas de routes à tracer. Les porteurs prennent le chemin le plus court, et là où beaucoup passent, l'herbe devient un sentier.
+Une case, dans l'herbe | {carrier.step}
+Sur un sentier | {carrier.step.path}
+Sur des pavés | {carrier.step.road}
+Seuls les porteurs et les ânes vont plus vite sur les chemins. Tous les autres marchent partout à la même vitesse.
+= Ce qui est porté d'abord
+Dans une colonie, un seul morceau de chaque marchandise part à la fois, et la liste des marchandises dit dans quel ordre elles reçoivent un porteur. Si vos fonderies attendent du charbon pendant que d'autres promènent des épées, faites monter le charbon.
+= Qui reçoit combien
+Certaines marchandises ont plusieurs preneurs. Le charbon va aux fonderies et aux forges, les céréales aux moulins et aux élevages. Les parts dans le menu des marchandises décident. Celui dont la part est à zéro ne reçoit jamais rien, même si tout le reste est plein.
+= Entrepôt
+Une maison s'arrête de travailler quand {pile.limit} morceaux sont devant elle. Un entrepôt les enlève, mais seulement les marchandises que vous y activez. Au début, toutes sont désactivées. Placez-le là où l'on aura besoin des marchandises, pas là où on les fabrique.
+
+# s4.wood
+Bois et pierre
+Un bûcheron a besoin d'arbres adultes, et un forestier les plante. Un arbre met {growth.trees} à pousser et donne un tronc.
+* Une scierie scie plus vite que deux bûcherons ne coupent.
+* Sans forestier, il n'y a un jour plus de bois.
+* Laissez de la place au forestier. Des arbres sur votre meilleur terrain à bâtir vous gênent plus tard.
+= Pierre
+Les rochers ne repoussent pas. Quand ils sont épuisés, démolissez la cabane et utilisez la place. Plus tard, une mine de pierre aide, si la montagne en contient.
+
+# s4.food
+Pain, poisson et viande
+Seules les mines mangent. Tous les autres peuvent s'en passer.
+* Pain : ferme céréalière, moulin, puits et boulangerie. Les céréales mettent {growth.crops} à mûrir et veulent de l'herbe plate.
+* Poisson : une cabane au bord de l'eau, et rien d'autre. Les poissons ne reviennent pas ; une petite baie est donc vide un jour.
+* Viande : un chasseur pour les premiers morceaux, puis un élevage avec des céréales et de l'eau, et un abattoir.
+= Combien de chaque
+Un moulin va plus vite qu'une ferme ou une boulangerie. Deux moulins suffisent pour trois fermes et trois boulangeries. Une boulangerie nourrit plusieurs mines, tant qu'elles reçoivent ce qu'elles préfèrent.
+
+# s4.mines
+Mines
+Une mine ne cherche du minerai que dans les cases tout autour d'elle. Placez-la au milieu des meilleurs panneaux, pas à leur bord.
+Essais pour le plat préféré | {mines.favourite}
+Essais pour un autre plat | {mines.other}
+= Les plats préférés
+* Charbon et pierre : pain
+* Fer et soufre : viande
+* Or : poisson
+Au début, chaque mine ne reçoit que son plat préféré. Si vous changez les parts dans le menu des marchandises, la nourriture part plus vite.
+= Trouvailles
+Tous les essais ne donnent pas quelque chose : moins il en reste sous terre, plus c'est rare. La mine mange quand même. Regardez comme elle travaille, et démolissez-la quand elle ne vaut plus sa nourriture.
+= Géologues
+Un petit panneau veut dire peu, un grand beaucoup. Un groupe de géologues a fini plus vite qu'un seul.
+
+# s4.metal
+Fer, or et outils
+La fonderie change le minerai de fer en fer, et les forges changent le fer en outils et en armes. Chaque étape prend un morceau de charbon. Une épée demande donc un minerai de fer et deux charbons : prévoyez deux fois plus de mines de charbon que de mines de fer.
+= Outils
+Celui qui commence un nouveau métier prend un outil : le bûcheron une hache, le mineur une pioche, le pêcheur une canne. Si une maison reste vide, c'est souvent son outil qui manque. Commandez les outils un par un à la forge d'outils au lieu de la laisser travailler sans fin ; son fer manque ailleurs.
+= Or
+Les lingots d'or servent aux meilleurs soldats, aux ornements et au grand temple.
+
+# s4.people
+Colons et métiers
+Les nouveaux colons viennent des résidences, un toutes les {settlers.pause}, jusqu'à ce que toutes les places de la maison soient prises. C'est la petite résidence qui coûte le plus par colon ; la moyenne et la grande se valent à peu près.
+Si une résidence est perdue, il y a plus de porteurs que de lits. Certains refusent alors de travailler jusqu'à ce qu'il y ait de nouveau assez de lits.
+= Métiers
+Tout porteur libre peut tout devenir. Les maisons l'appellent elles-mêmes ; les terrassiers, les constructeurs et les spécialistes se commandent dans le menu des colons. Là, vous pouvez aussi renvoyer quelqu'un parmi les porteurs. Il pose alors son outil, qui peut resservir.
+= Les derniers porteurs
+Vous dites combien de porteurs doivent rester. S'il y en a moins, aucune maison ne reçoit son ouvrier et la caserne s'arrête, quoi qu'il y ait devant.
+
+# s4.soldiers
+Soldats
+La caserne fait d'un porteur libre et d'une arme un soldat. Les rangs plus élevés demandent aussi de l'or. Personne ne monte en grade plus tard, sauf par un sort des Mayas.
+Deuxième rang, or | {swordsman2.cost.gold}
+Troisième rang, or | {swordsman3.cost.gold}
+Chef d'escouade, or | {squadleader.cost.gold}
+= Qui est bon à quoi
+* Les épéistes se tiennent devant. Ils enfoncent la porte des tours.
+* Les archers tirent par-dessus. Seuls, ils tombent vite.
+* Infirmiers, guerriers à la hache, sarbacanes et catapultes : chaque peuple a l'une de ces sortes.
+* Un chef d'escouade fait frapper plus fort ceux de son groupe et les garde ensemble. Il lui faut aussi une armure.
+Les blessures ne guérissent pas toutes seules. La maison du guérisseur ou un infirmier aide.
+
+# s4.strength
+Force de combat
+Le même soldat frappe plus ou moins fort selon ce que son peuple a bâti. Le menu des soldats le montre par deux nombres : un pour le terrain des autres et un pour le vôtre.
+* Chez les autres, vous commencez bien en dessous de 100 pour cent, et d'autant plus bas qu'il y a de joueurs.
+* Chez vous, ce n'est jamais moins de 100 pour cent.
+* Chaque maison finie ajoute autant qu'elle a coûté. L'or compte double.
+* Les ornements comptent trois fois leur prix, et chaque série complète des douze donne un bon morceau en plus.
+* Plus le nombre est haut, moins chaque maison ajoute. À 150 pour cent, c'est fini.
+Qui attaque tôt se bat donc à moitié de sa force contre quelqu'un qui a toute la sienne. Qui bâtit d'abord pendant une heure a besoin de bien moins de soldats.
+
+# s4.attack
+Prendre une tour
+Une tour tombe quand sa porte est enfoncée, que tous ceux de l'intérieur sont battus et qu'un de vos soldats entre. Alors la tour et le terrain sont à vous.
+* Prenez assez d'épéistes : eux seuls s'occupent de la porte.
+* Les archers sur la tour tirent sans arrêt, jusqu'à {towers.range} cases. Amenez les vôtres.
+* La porte et les murs se réparent tout seuls. Une attaque avec tout le monde vaut mieux que trois avec quelques-uns.
+= Après
+Seul celui qui est entré est à l'intérieur. Commandez-en d'autres, sinon la tour est reperdue aussi vite qu'elle a été prise.
+= Défense
+Une nouvelle tour n'appelle qu'un soldat. Dites vous-même combien vous en voulez dedans. Une tour de guet ne prend pas de terrain, mais elle voit à {lookouttower.sight} cases et sonne la cloche quand quelqu'un vient.
+
+# s4.special
+Spécialistes
+Vous formez les spécialistes dans le menu des colons, à partir de porteurs libres. Envoyez-les quelque part : ils cherchent eux-mêmes du travail autour, jusqu'à ce qu'il n'y ait plus rien à faire.
+* Les géologues cherchent du minerai dans les montagnes.
+* Les pionniers déplacent la frontière.
+* Les jardiniers font reverdir le terrain de la Tribu sombre.
+* Les voleurs prennent des marchandises aux autres et les rapportent.
+* Les saboteurs abîment les maisons. Un seul met longtemps ; prenez-en plusieurs, et restez loin des tours.
+= Déguisés
+Les voleurs et les saboteurs ressemblent aux porteurs de celui chez qui ils marchent. Si un soldat s'approche, il les reconnaît. Un saboteur se montre aussi dès qu'il se met au travail.
+
+# s4.magic
+Mana et magie
+Un petit temple change la boisson de votre peuple en mana. Un grand temple donne {bigtemple.mana} de mana quand il est fini et envoie {bigtemple.priests} prêtres. Sans prêtres, pas de magie. Attendre ne fait jamais perdre de mana.
+= Lancer un sort
+Choisissez le sort, puis l'endroit. Un prêtre y marche jusqu'à ce qu'il soit à {spells.range} cases au plus. Il paie quand il commence. S'il n'y a alors plus de mana, il ne se passe rien.
+= Le prix
+Chaque fois que vous lancez un sort, il devient {spells.increase} plus cher, jusqu'à une limite, et il ne baisse jamais. Utilisez donc plusieurs sorts plutôt que toujours le même.
+= Ce qui vaut la peine
+Un don de marchandises ou une transformation aide au début, quand il manque quelque chose. Les sorts de terrain font du désert, du marais, de la neige ou du sol sombre un terrain utilisable. Au combat, un sort au bon moment vaut beaucoup de soldats.
+
+# s4.trade
+Commerce par terre
+Chaque terrain d'un seul tenant est une colonie avec ses propres porteurs, marchandises et réglages. Les porteurs ne passent jamais de l'une à l'autre. Deux marchés font passer les marchandises.
+* Construisez un marché dans chacune, et choisissez dans le premier l'autre comme but.
+* Choisissez ce qui part et en quelle quantité, ou laissez faire sans fin.
+* Un âne porte {donkey.load} morceaux, une charrette {cart.load}. Les ânes viennent de leur propre élevage, les charrettes de l'atelier de véhicules. Sans l'un ni l'autre, rien ne bouge.
+= Dangers
+Les soldats attaquent les ânes chargés. Personne n'est blessé, mais les marchandises tombent par terre, à la portée de tous.
+= Dans les deux sens
+Dans l'original, deux marchés qui s'envoient des marchandises l'un à l'autre se bloquent parfois. Une deuxième paire aide, une par direction.
+
+# s4.ships
+Bateaux et ports
+Un chantier naval sur la côte construit des bacs, des navires marchands et des navires de guerre, avec des planches et du fer.
+* Un bac porte jusqu'à {ferry.load} personnes. Les machines de guerre et les charrettes demandent plus de place.
+* Un navire marchand porte {transportship.load} morceaux de port en port. Les ports marchent comme des marchés.
+* Un navire de guerre tire sur les navires et sur les tours près de la côte.
+= Une nouvelle île
+Amenez des soldats ou des pionniers, ou bien un chariot de fondation. Pour cela, transformez dans votre colonie une charrette ordinaire. {cart.founding.pioneers} pionniers et {cart.founding.carriers} porteurs y montent, avec des planches, de la pierre et des marteaux. Là où il décharge commence une petite colonie à vous.
+Vérifiez que les deux ports sont sur la même eau. Le jeu vous en laisse choisir d'autres, mais les navires n'arrivent jamais.
+
+# s4.machines
+Machines de guerre
+L'atelier de véhicules construit une sorte de machine, une autre pour chaque peuple. Elles sont lentes et frappent fort, les soldats comme les tours.
+Portée | {warmachine.range} cases
+Tirs par munition | {ammunition.shots}
+* Romains, Mayas et Troyens ont besoin de munitions de leur propre fabrique. Commencez-la avant que la première machine soit prête.
+* La machine des Vikings prend du mana à la place, {ammunition.mana} par tir.
+* Seule, une machine est perdue. Gardez des épéistes devant elle.
+* Près d'un atelier de véhicules, elle est réparée sans que vous fassiez rien.
+Une tour détruite par les tirs n'existe plus. Si vous la voulez, laissez des soldats la prendre.
+
+# s4.ornaments
+Ornements
+Les colonnes, les fontaines et les jardins ne fabriquent rien. Mais pour la force de combat, ils comptent trois fois leur prix, et un de chacune des douze sortes donne un bon morceau en plus. Chacun demande des lingots d'or.
+* Les douze une fois valent mieux que le même douze fois.
+* Les petits tiennent là où rien d'autre ne va.
+* Un ornement brûlé ne compte plus : gardez-les loin de la frontière.
+C'est ici que les lingots dont la caserne n'a pas besoin servent le mieux : les soldats tombent, la force des ornements reste.
+
+# s4.dark
+La Tribu sombre
+La Tribu sombre n'a ni marchandises ni porteurs. Elle vit du mana que ses champignonnières produisent sur le sol sombre. Ses jardiniers assombrissent le terrain vert, et là vous ne pouvez pas bâtir.
+* Ses chamans font de vos colons des esclaves, qui travaillent dans les champignonnières. Les soldats n'ont rien à en craindre.
+* Ses soldats ne prennent pas les tours. Ils les détruisent.
+* Son temple foudroie tous ceux qui s'approchent, tant qu'il reste des champignonnières. Moins il y en a, plus il est faible.
+= Contre elle
+Détruisez d'abord les champignonnières, puis le temple. Amenez des jardiniers derrière vos soldats pour que le terrain reverdisse : une champignonnière a besoin de sol sombre autour d'elle.
+
+# s3.begin
+Les dix premières minutes
+Vous commencez avec une tour, des marchandises et des porteurs. Les planches et la pierre décident de votre vitesse.
+* Trois ou quatre bûcherons, deux forestiers, une scierie et deux tailleurs de pierre.
+* Des résidences tôt : chaque nouvelle maison veut un ouvrier, et chaque ouvrier était d'abord porteur.
+* Des tours vers les montagnes, l'eau et les bonnes terres, avant que d'autres ne s'y installent.
+= Ensuite
+Des fermes et des puits pour la nourriture, puis les mines, les fonderies et les forges. Un petit temple tôt est rentable, car le mana s'accumule pendant que vous faites autre chose.
+= Si plus rien n'avance
+Regardez d'abord les porteurs libres, puis les outils : beaucoup d'ouvriers ne viennent pas parce que leur outil manque.
+
+# s3.land
+Territoire
+Les tours gagnent du terrain dès qu'un soldat est à l'intérieur. Il va jusqu'à {tower.territory} cases autour d'une petite tour, {bigtower.territory} autour d'une grande et {castle.territory} autour d'un château.
+* Le terrain que tient la tour d'un autre ne change pas de main à cause d'une nouvelle tour.
+* Une tour tombée laisse son terrain à ceux qui l'atteignent aussi, et les maisons qui s'y trouvent sont perdues.
+* Les pionniers déplacent la frontière case par case, sans aucune tour.
+= Quelle tour
+Les petites tours sont vite faites et peu chères, et pour le terrain presque aussi bonnes que les grandes. Les grandes tours et les châteaux logent plus de soldats et tiennent plus longtemps : leur place est à la frontière.
+
+# s3.carry
+Porteurs et marchandises
+Il n'y a pas de routes. Les porteurs prennent le chemin le plus court ; là où beaucoup passent, un sentier se creuse.
+* L'ordre des marchandises dans le menu dit ce qui est porté d'abord.
+* Les parts disent qui reçoit combien de charbon, de céréales, de fer et de planches.
+* Une maison s'arrête quand huit morceaux sont devant elle.
+= Entrepôt
+Un entrepôt prend les marchandises que vous choisissez pour lui. Mettez-le près de là où elles serviront : le long chemin est alors déjà fait quand cela compte.
+= Plusieurs colonies
+Des terrains séparés ne partagent aucune marchandise. Les ânes et les bateaux font la traversée.
+
+# s3.people
+Colons
+Les nouveaux porteurs viennent des résidences, tous une seule fois : une petite en donne {smalllivinghouse.residents}, une moyenne {mediumlivinghouse.residents}, une grande {biglivinghouse.residents}. Après, la maison n'en donne plus, mais elle doit rester : ceux qui y habitent en ont besoin.
+* Dans le menu des colons, vous dites combien doivent être porteurs, terrassiers et constructeurs.
+* Celui qui perd son travail redevient porteur et pose son outil.
+* Les géologues, les pionniers et les voleurs y sont formés aussi, à partir de porteurs libres.
+Sans porteurs libres, aucune marchandise ne bouge, aucune maison ne reçoit d'ouvrier et aucune arme ne devient soldat.
+
+# s3.food
+Nourriture et mines
+Seuls les mineurs mangent, et chaque sorte de mine a un plat préféré. Il donne {mines.favourite} morceaux, tout le reste {mines.other}.
+* Charbon : pain
+* Fer : viande
+* Or et pierres précieuses : poisson
+* Soufre des Asiatiques : riz
+Réglez les parts pour que chaque mine reçoive ce qu'elle aime. Tout le reste gaspille la nourriture.
+= Où creuser
+Les géologues posent des panneaux sur la montagne ; plus il y a sur le panneau, plus il y a dessous. Une mine ne creuse que tout autour d'elle. Quand elle donne de moins en moins, construisez-en une nouvelle un peu plus loin.
+
+# s3.metal
+Fer, armes et outils
+Une fonderie prend un minerai et un charbon pour un fer. Les forges prennent un fer et un charbon pour une arme ou un outil. Cela fait deux charbons par épée.
+* Dites dans le menu des armes ce qui est fabriqué : épées, lances et arcs. Si rien n'est choisi, la forge s'arrête.
+* Commandez les outils un par un. Un forgeron qui en fait sans cesse mange le fer de vos soldats.
+* Les Romains peuvent faire du charbon avec des planches, pour les cartes qui en ont peu.
+= Or
+L'or ne se dépense pas. Chaque lingot que vous possédez rend vos soldats plus forts chez les autres. Les Égyptiens utilisent les pierres précieuses de la même façon ; pour eux, elles comptent double et l'or seulement à moitié.
+
+# s3.soldiers
+Soldats
+La caserne a besoin d'un porteur et d'une arme, rien de plus.
+Épéistes | beaucoup de coups, bons contre les tours
+Lanciers | ne reçoivent que la moitié de chaque coup
+Archers | tirent de loin, faibles quand quelqu'un est à côté d'eux
+* Une bonne armée a les trois : lanciers et épéistes devant, archers derrière.
+* Les archers ont besoin de distance : juste devant eux, ils ne peuvent pas tirer.
+* Les soldats des Amazones supportent moins que les autres.
+= Promotion
+Ce sont des sortes entières de soldats qui montent de niveau. Cela ne coûte pas de mana, mais il faut en avoir produit assez depuis le début. Cela compte pour ceux qui sont recrutés ensuite : faites-le donc avant la grande armée, pas après.
+
+# s3.strength
+Force de combat
+Chez les autres, vos soldats se battent au pourcentage que montre le menu des soldats ; sur votre terrain, au moins à pleine force.
+* Il commence à 50 pour cent à deux joueurs, et plus bas avec davantage.
+* Chaque lingot d'or l'augmente, surtout les premiers. Après une cinquantaine de lingots, chacun ajoute deux fois moins, et ainsi de suite.
+* Il est le même pour tous les soldats d'un peuple, quel que soit leur niveau.
+L'or est donc pour ceux qui attaquent. Qui ne fait que se défendre peut longtemps s'en passer.
+
+# s3.attack
+Prendre une tour
+Les soldats enfoncent d'abord la porte, puis se battent un par un avec ceux de l'intérieur. Pendant ce temps, les archers tirent du haut de la tour.
+* Seuls les épéistes et les lanciers s'occupent de la porte. Les archers dégagent les murs.
+* Quand le dernier de l'intérieur est tombé, un des vôtres entre, et la tour avec son terrain est à vous.
+* Envoyez-en tout de suite d'autres dedans : avec un seul, elle se perd facilement.
+= Guérir
+Un hôpital soigne ceux qu'on amène près de lui. Les blessés valent le chemin du retour : une fois guéris, ils n'ont rien coûté.
+
+# s3.magic
+Mana et prêtres
+Chaque peuple apporte autre chose à ses dieux : les Romains du vin, les Égyptiens de la bière, les Asiatiques de l'alcool de riz, les Amazones de l'hydromel. Le petit temple en fait du mana. Un grand temple envoie des prêtres.
+* Un prêtre doit s'approcher de l'endroit à {mage.range} cases.
+* La première fois, un sort est bon marché ; ensuite il coûte chaque fois {spells.increase} de plus, arrondi vers le haut. Il ne baisse jamais.
+* Changez donc de sort.
+= Ce qui aide
+Les dons et l'envoi de marchandises aident l'économie, les sorts de terrain font du désert et du marais une terre cultivable. Au combat, la protection et la peur décident souvent plus que cinquante soldats de plus.
+
+# s3.trade
+Commerce et bateaux
+Un marché envoie des ânes avec des marchandises à un autre marché ou à l'endroit que vous choisissez. Chacun porte {donkey.load} morceaux. Sans ânes de l'élevage, rien ne part.
+* Escortez-les : les soldats des autres leur font lâcher ce qu'ils portent.
+= En mer
+Le chantier naval construit des bacs pour les gens et des cargos pour les marchandises. On charge les marchandises dans un port.
+* Débarquez les gens sur n'importe quelle côte libre ; de là, des pionniers ou des soldats vous font un territoire.
+* Les bateaux ne peuvent pas se défendre.
+
+# s3.machines
+Machines de guerre
+Dans l'atelier de machines, chaque peuple construit la sienne : catapulte, baliste, canon ou gong. Elles sont lentes et chères, et demandent des munitions ou, comme le gong, du mana.
+* Elles touchent les tours de bien plus loin que les archers.
+* De près, elles sont sans défense. Gardez des soldats à côté.
+* Une tour abattue n'existe plus. Qui veut le terrain avec sa tour laisse les soldats finir le travail.
+
+# s2.begin
+Les dix premières minutes
+Tout commence au quartier général : marchandises, outils et gens. Le temps qu'ils durent dépend de ce que vous bâtissez d'abord.
+* Deux bûcherons, un forestier, une scierie et une carrière. Ce sont les planches qui manquent en premier.
+* Un corps de garde ou une baraque vers le terrain que vous voulez : montagnes, eau, rochers.
+* Pêcherie et chasseur dès qu'il y a une place pour eux. Ils n'ont besoin que de leur ouvrier.
+= Ensuite
+Cherchez du minerai avec des géologues, bâtissez tôt des fermes, car les céréales prennent du temps, et prévoyez le chemin des mines aux fonderies avant que les deux existent.
+= S'il n'y a plus de planches
+Arrêtez les autres chantiers et faites marcher la scierie et le bûcheron. Sans planches, plus rien ne se rattrape.
+
+# s2.roads
+Routes et drapeaux
+Les marchandises ne voyagent que sur les routes. Entre deux drapeaux travaille un porteur, qui porte un morceau à la fois : il va avec l'un et revient avec un autre.
+* Posez un drapeau partout où il y a la place. Beaucoup de tronçons courts portent bien plus qu'un long.
+* Plusieurs chemins vers le quartier général valent mieux qu'un seul que tout doit prendre.
+* Gardez les routes plates. En montée, un porteur met presque deux fois plus de temps ; en descente, il va plus vite.
+* Il n'y a pas plus de huit marchandises à un drapeau. S'il est plein, tout ce qui suit attend.
+= Ânes
+Une route où il y a beaucoup à porter devient une route principale et reçoit un âne comme deuxième porteur, si un éleveur en a un. Sur l'eau, des bateaux font de même, avec un porteur et sa barque.
+
+# s2.build
+Où l'on peut bâtir
+Les signes sur la carte disent ce qui tient à un endroit : un drapeau, une cabane, une maison, un château ou une mine. Les arbres, les rochers, les pentes et les voisins les rendent plus petits, et ils changent dès que quelque chose change à côté.
+* Là où le sol est inégal, un terrassier l'aplanit d'abord pour les maisons moyennes et grandes ; il lui faut une pelle.
+* Puis vient un constructeur avec un marteau. Chaque chantier en a un, et il travaille tant qu'il y a des planches et de la pierre.
+* Une ferme a besoin de terrain libre autour d'elle pour ses champs.
+* Les ports ont leurs propres places sur la côte. Il n'y en a pas d'autres.
+= Quel chantier d'abord
+Les chantiers reçoivent leurs marchandises dans l'ordre où vous les avez faits, ou selon l'ordre de construction, si vous le choisissez dans les réglages.
+
+# s2.order
+Qui reçoit quoi
+Quand plusieurs veulent la même marchandise, les parts décident : le charbon pour la fonderie, l'armurerie, la serrurerie et la monnaie ; les céréales pour le moulin, la porcherie, la brasserie et les ânes ; la nourriture pour les quatre sortes de mines. Plus la barre est haute, plus souvent c'est leur tour.
+= Quelle marchandise d'abord
+À chaque drapeau, le porteur prend le morceau placé le plus haut dans l'ordre de transport. Si la construction traîne, mettez planches et pierre en haut. Si la monnaie attend, le charbon et l'or.
+= Outils
+La serrurerie fait des outils selon ses propres réglages. Mettez tout à zéro sauf ce qui vous manque : chacun coûte un fer et une planche.
+
+# s2.food
+Nourriture
+* Poisson : une pêcherie au bord de l'eau. Un petit lac est vide un jour.
+* Viande : des chasseurs, et des porcheries avec des céréales et de l'eau, dont les porcs vont à l'abattoir.
+* Pain : ferme, moulin, puits et boulangerie. C'est le plus long à démarrer, mais cela ne finit jamais.
+Seuls les mineurs mangent, un repas pour un morceau de minerai. Deux fermes suffisent pour un moulin et sa boulangerie ; les porcs et la bière en veulent plus.
+= Eau
+Un puits a de l'eau là où le sol est vert. Près des montagnes il est souvent à sec : bâtissez-le avant les maisons qui en dépendent.
+
+# s2.mines
+Mines
+Un géologue va à un drapeau près de la montagne, essaie {geologist.probes} endroits autour et pose des panneaux. Plus il y a de points, plus il y a de minerai. Un panneau vide veut dire qu'il n'y a rien.
+* Une mine ne creuse que tout autour d'elle, à environ {coalmine.radius} pas. Quand c'est vide, démolissez-la.
+* C'est le charbon qui sert le plus : pour le fer, les armes et la monnaie, un morceau à chaque fois.
+* Chaque mine prend du poisson, de la viande et du pain. La sorte ne change rien.
+= Plus de nourriture
+Une mine sans nourriture s'arrête, quoi qu'il y ait dans la montagne. Mieux vaut deux mines bien nourries que cinq affamées.
+
+# s2.metal
+Fer, armes et monnaie
+Fonderie | un minerai et un charbon font un fer
+Armurerie | un fer et un charbon, tour à tour une épée et un bouclier
+Monnaie | un or et un charbon font une pièce
+Serrurerie | un fer et une planche font un outil
+Un soldat a besoin d'une épée, d'un bouclier et de bière. Comptez donc deux minerais et quatre charbons pour chacun.
+* Les fonderies et les monnaies ont leur place près des mines : le charbon et le minerai font le plus gros trafic.
+* Une maison dont l'ouvrier n'a pas d'outil reste vide. Regardez les outils en réserve quand personne ne vient.
+
+# s2.soldiers
+Soldats et pièces
+Dans l'entrepôt, une épée, un bouclier et de la bière font d'un aide un simple soldat. Une barre dans les réglages de l'armée dit combien le deviennent.
+= Pièces
+Une pièce dans un bâtiment militaire fait monter d'un grade un soldat de chaque grade présent. Les pièces font donc le plus d'effet là où vivent des soldats de beaucoup de grades. Les forteresses vont plus vite que les baraques.
+Simple soldat, santé | {private.health}
+Sergent, santé | {sergeant.health}
+Général, santé | {general.health}
+* N'envoyez pas de pièces aux maisons qui ne font que tenir du terrain loin de l'ennemi.
+* Les soldats forts ont leur place à la frontière. Les réglages disent si les forts ou les faibles sortent d'abord.
+
+# s2.land
+Territoire
+Les bâtiments militaires gagnent du terrain dès que le premier soldat y entre.
+Baraque | {barracks.territory}, {barracks.garrison} soldats
+Corps de garde | {guardhouse.territory}, {guardhouse.garrison} soldats
+Tour de guet | {watchtower.territory}, {watchtower.garrison} soldats
+Forteresse | {fortress.territory}, {fortress.garrison} soldats
+Ce que tient un bâtiment, un plus récent ne le prend pas. Si un bâtiment est démoli ou perdu, son terrain va à ceux qui l'atteignent aussi, et les maisons sur le terrain perdu brûlent.
+= À l'intérieur
+Les maisons loin de tout ennemi n'ont besoin que d'un soldat, et les réglages renvoient les autres. Quand des maisons plus récentes tiennent le terrain autour, on peut démolir une ancienne.
+
+# s2.attack
+Attaquer
+Choisissez un bâtiment militaire ennemi. Les soldats viennent de vos bâtiments proches ; il en reste toujours un à la maison. La fenêtre dit combien peuvent partir, et si ce sont les forts ou les faibles.
+* Ils se battent un contre un devant la porte. Le vainqueur affronte le suivant avec les blessures qu'il a.
+* Un soldat d'un grade plus élevé touche plus souvent et résiste mieux.
+* Les voisins de la maison attaquée envoient de l'aide.
+= Après
+Quand le dernier défenseur est mort, la maison est à vous, avec le terrain autour. Les maisons ennemies qui s'y trouvent brûlent. Envoyez tout de suite d'autres soldats : il y en a peu à l'intérieur.
+= Catapultes
+Une catapulte lance des pierres sur les maisons ennemies jusqu'à {catapult.range} pas et touche avec {catapult.chance}. Chaque coup au but coûte un soldat. Elle ne peut pas prendre une maison, mais elle la vide.
+
+# s2.stores
+Entrepôts
+Tout ce dont personne n'a besoin va à l'entrepôt le plus proche, et ce qu'il faut en vient. Sur une grande carte, un deuxième près des mines ou de la frontière épargne de longs trajets.
+* Chaque entrepôt a ses réglages : il peut refuser une sorte de marchandise, la renvoyer ou la rassembler.
+* Les soldats et les aides y vivent aussi. De nouveaux aides viennent là où le territoire est grand, jusqu'à {helpers.limit}.
+* Si un entrepôt brûle, tout ce qu'il contient est perdu.
+
+# s2.ships
+Bateaux et ports
+Un chantier naval au bord de l'eau construit d'abord des barques ; sa fenêtre le fait passer aux navires. Un navire demande {ship.steps} planches et contient {ship.load} morceaux.
+* Les navires vont d'eux-mêmes d'un port à l'autre, et les routes finissent au drapeau du port.
+* Pour une nouvelle terre, lancez une expédition dans le port. Des planches, de la pierre et un constructeur sont réunis et embarqués. Quand le navire est devant une place de port libre, dites-lui d'y bâtir.
+* Une exploration ne fait que chercher des terres, puis elle rentre.
+= Guerre en mer
+Des soldats dans un port peuvent attaquer les ports et les maisons près de la côte. Gardez-en dans le vôtre, car les autres font pareil.
+
+# s1.begin
+Le château et les premières maisons
+Vous choisissez vous-même la place du château, et c'est le choix le plus important de la partie : un grand terrain libre, des arbres et des rochers à côté, une montagne pas trop loin, et de l'eau pour le poisson.
+* Deux bûcherons, un forestier, un tailleur de pierre et une scierie.
+* Des cabanes de chevaliers vers les montagnes.
+* Un pêcheur, et une ferme tôt, car les premières céréales prennent un quart d'heure.
+= S'il n'y a plus de planches ni de pierre
+Sept planches et deux pierres sont mises de côté dans le château. Quand il n'y en a plus d'autres, seuls le premier bûcheron, la première scierie et le premier tailleur de pierre les reçoivent. Ne démolissez pas ces trois-là.
+
+# s1.roads
+Routes et drapeaux
+Les marchandises vont de drapeau en drapeau, et chaque tronçon a son porteur. Plus il y a de drapeaux, plus de marchandises bougent en même temps.
+* Sur les longues routes très chargées, d'autres porteurs viennent d'eux-mêmes. Quand c'est calme, ils rentrent.
+* Un drapeau a de la place pour huit marchandises. S'il est plein, cherchez un deuxième chemin.
+* Sur l'eau, une route a besoin d'un marin avec une barque ; le constructeur de barques la fabrique.
+= Quel chemin prennent les marchandises
+C'est le chemin avec le moins de tronçons qui compte, pas le plus court. Un détour avec peu de drapeaux passe avant une route droite qui en a beaucoup.
+
+# s1.order
+Qui reçoit quoi
+Les fenêtres de réglage partagent la nourriture, les planches, l'acier, le charbon et les céréales. Une barre à zéro veut dire : rien du tout.
+* L'ordre de transport dit ce qu'un porteur prend d'abord à un drapeau plein.
+* Les outils sont faits au hasard, plus souvent ceux dont la barre est haute.
+* Plus une maison en a déjà, moins c'est urgent, si bien que tous reçoivent quelque chose.
+
+# s1.food
+Nourriture
+Les mineurs mangent du poisson, du pain et de la viande, peu importe lequel. La plupart du temps, un mineur continue sans repas jusqu'à ce qu'il ait faim : un peu de nourriture suffit donc longtemps.
+* Le poisson est le plus simple, mais il faut de la chance : moins il y a de poissons, moins ils mordent.
+* Les céréales mûrissent en un quart d'heure environ. Prévoyez les fermes bien avant les mines.
+* Une porcherie demande des céréales de temps en temps et grandit d'elle-même. N'attendez pas les premiers porcs : ils prennent leur temps.
+
+# s1.mines
+Mines et acier
+Les géologues posent des panneaux sur la montagne : grands pour beaucoup, petits pour peu. Envoyez-en plusieurs d'un même drapeau.
+* Une mine creuse au hasard dans les cases tout autour d'elle. Plus il y a de minerai, plus elle en trouve.
+* Après quinze essais pour rien, elle vous le dit. Cherchez alors un autre endroit.
+* Les fonderies prennent un minerai et un charbon. C'est le charbon qui sert le plus, aux fonderies et à l'armurier.
+Un charbon et un acier font une épée, et ensuite un bouclier sans rien de plus.
+
+# s1.knights
+Chevaliers
+Un chevalier a besoin d'une épée, d'un bouclier et d'un colon libre, et pas de bière. La fenêtre des colons dit combien des nouveaux deviennent chevaliers.
+* Ils apprennent tout seuls, le mieux dans le château et les entrepôts, lentement dans les cabanes.
+* Gardez donc les bons un moment au château et envoyez-les plus tard : la fenêtre des chevaliers peut les échanger.
+* Le nombre de chevaliers dans une cabane, une tour ou une forteresse dépend de la distance de l'ennemi. Vous le réglez pour chaque distance.
+
+# s1.gold
+Or et moral
+L'or ne se dépense jamais. La part de tout l'or du monde qui est entre vos mains décide du courage de vos chevaliers chez les autres.
+* Il compte dans le château, dans les entrepôts et dans les maisons de chevaliers.
+* Un château que vous avez pris en ajoute, un château perdu en retire.
+* Chez vous, vos chevaliers se battent aussi bien sans or.
+Les combats se décident au hasard, et le camp le plus fort a les meilleures chances. Aucune victoire n'est sûre.
+
+# s1.attack
+Attaquer
+Cliquez sur une cabane, une tour ou une forteresse ennemie près de votre frontière. La fenêtre dit combien de chevaliers peuvent venir, et de quelle distance.
+* Les maisons proches envoient tous sauf leur plus petite garnison. Le château n'envoie personne.
+* Les chevaliers se battent un contre un à la porte. Si les vôtres gagnent, l'un d'eux entre et le terrain est à vous.
+* Les maisons ennemies sur ce terrain brûlent, et vous pouvez continuer de là.
+= À retenir
+Ce que vous prenez est peut-être loin de vos chevaliers. Donnez-lui tout de suite une route, pour que d'autres puissent venir.
+
+# wl.begin
+Les premières minutes
+Votre quartier général contient des marchandises, des ouvriers et des soldats. Rien d'autre n'est gratuit : les premières maisons décident donc.
+* Des bûcherons, des forestiers et une carrière d'abord, puis ce avec quoi votre peuple bâtit : planches, bois noir, granit, roseau ou argile.
+* Un petit bâtiment militaire à la frontière, vers les montagnes et l'eau.
+* Des drapeaux sur chaque route, autant qu'il en tient.
+= Voir loin
+L'aide de chaque bâtiment dit ce qu'il lui faut et à quoi il sert. Suivez la chaîne depuis la fin : les soldats ont besoin d'entraînement, l'entraînement d'armes et de nourriture, les armes de métal, et le métal d'une mine bien nourrie.
+
+# wl.tribes
+Cinq peuples
+Tous transportent, creusent et se battent de la même façon, mais chacun bâtit avec d'autres marchandises et entraîne d'autres soldats.
+Barbares | peu de sortes de marchandises, faciles pour commencer ; forte attaque
+Empire | du marbre des mines ou de la carrière ; beaucoup de sortes de nourriture
+Atlantes | peu d'arbres nécessaires ; cristaux, toile d'araignée et poisson fumé
+Frisons | des briques d'argile ; les armures usées sont refondues et resservent
+Amazones | du bois, des cordes et de l'eau ; de bons soldats tard dans la partie
+L'argile laisse des trous dans le sol. Les Frisons en font des étangs à poissons, ou les comblent avec le temps.
+
+# wl.roads
+Routes et drapeaux
+Chaque tronçon entre deux drapeaux a un porteur. Les marchandises attendent aux drapeaux que quelqu'un les emmène plus loin.
+* Les tronçons courts sont rapides. Une longue route sans drapeau est toujours un goulot.
+* Les routes chargées changent d'elles-mêmes et reçoivent un deuxième porteur : un bœuf, un cheval, un âne, un renne ou un tapir, si vous en élevez.
+* Les marchandises prennent le chemin le plus rapide, et les pentes comptent.
+* Des bacs portent les marchandises sur l'eau, là où la carte a une place pour eux.
+= Deuxième entrepôt
+Loin du quartier général, un entrepôt raccourcit tous les chemins. Vous pouvez dire à chacun quelles marchandises il rassemble et lesquelles il renvoie.
+
+# wl.workers
+Ouvriers et expérience
+Beaucoup d'ouvriers apprennent en travaillant. Un mineur devient maître mineur après un temps, un forgeron maître forgeron. Les meilleurs bâtiments demandent de telles gens.
+* Laissez donc les maisons simples tourner un moment avant de les agrandir.
+* Un ouvrier expérimenté peut toujours faire aussi le travail simple.
+* Les nouveaux ouvriers viennent des porteurs, si leur outil est dans un entrepôt. Si l'un ne vient pas, fabriquez l'outil.
+= Agrandir
+Beaucoup de bâtiments peuvent devenir meilleurs. L'ancien s'arrête pendant ce temps : n'agrandissez donc pas tous ceux d'une sorte à la fois.
+
+# wl.stock
+Combien l'on fabrique
+Les ateliers ne travaillent pas sans fin. Pour la plupart des marchandises, il y a une quantité que votre économie essaie d'avoir en réserve. Quand elle est atteinte, les ateliers se reposent et épargnent ce qu'il leur faut.
+* Les quantités sont dans les réglages de l'économie, à tout drapeau ou entrepôt.
+* Si vous voulez des armes, augmentez leur quantité. Si la nourriture part dans des choses inutiles, baissez celles-ci.
+* Dans la fenêtre d'un atelier, vous réglez aussi combien on lui livre, ou vous l'arrêtez.
+
+# wl.mines
+Mines et nourriture
+Les géologues cherchent du charbon, du fer, de l'or et de la pierre. Envoyez-les à un drapeau sur la montagne ; plus ils sont, plus vite vous savez.
+* Une mine simple n'atteint qu'une partie de ce qui est là. Les plus profondes en tirent plus, mais demandent une meilleure nourriture et de meilleurs mineurs.
+* Après cela, une mine trouve encore quelque chose de temps en temps, mais elle mange autant qu'avant.
+* Là où il n'y a pas de charbon, une charbonnière en fait avec du bois.
+C'est la nourriture qui manque d'abord. Bâtissez boulangeries, tavernes et fumoirs avant la deuxième mine, pas après.
+
+# wl.soldiers
+Soldats et entraînement
+Les nouveaux soldats sont faibles. Dans les camps d'entraînement, ils apprennent l'attaque, la défense, la santé et l'esquive, pas à pas, et chaque pas coûte des armes, des armures et de la nourriture.
+* Quelques soldats entraînés en battent beaucoup qui n'ont rien appris.
+* Un camp renonce à celui qu'il ne peut pas équiper et en prend un autre. Apportez ce qui manque, et il revient.
+* Les soldats blessés guérissent dans les bâtiments militaires, plus vite dans les grands.
+= Qui envoyer où
+Dans chaque bâtiment militaire, vous choisissez s'il préfère les soldats forts ou les faibles. Les forts ont leur place à la frontière.
+
+# wl.land
+Territoire et combats
+Les bâtiments militaires gagnent du terrain et voient loin. Quelques petits ne font que voir.
+* Un bâtiment tient son terrain tant que quelqu'un est dedans. Personne ne peut prendre le terrain que tient un autre bâtiment militaire, sauf en le conquérant.
+* Si un bâtiment est perdu, tout brûle sur le terrain qui part avec lui.
+= Attaquer
+Cliquez sur un bâtiment ennemi que vous voyez. Le nombre de soldats qui peuvent partir dépend de ceux qui habitent près ; il en reste toujours un. Ils se battent un contre un, et des défenseurs du voisinage viennent aider. Un bâtiment conquis est à vous, ou il est démoli si votre peuple n'en a pas l'usage.
+
+# wl.ships
+Bateaux et expéditions
+Là où une carte a des places pour des ports, un chantier naval près de l'eau construit des navires. Ils vont d'eux-mêmes d'un port à l'autre.
+* Pour une nouvelle terre, lancez une expédition dans un port. Le constructeur et les matériaux montent à bord, puis vous menez le navire le long de la côte.
+* Dès qu'il voit une place pour un port, vous pouvez y bâtir. Ce port tient lui aussi un territoire.
+* Un soldat ou deux devraient vite suivre : un port vide se prend facilement.
