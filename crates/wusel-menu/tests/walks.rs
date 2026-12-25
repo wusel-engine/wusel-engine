@@ -1441,6 +1441,11 @@ fn the_program_sets_itself_up() {
     assert_eq!(rules(&d), ["setup-folder"]);
     d.say("setup-folder", What::Press);
     assert_eq!(last(&mut d), Some(Choose { portable: true }));
+    // (where the system has no window for folders)
+    d.menu.type_folder(&mut d.ui, "setup-portable");
+    d.wait(0.3);
+    assert!(d.reads("The whole path of a folder"));
+    d.click("answer:0");
     d.say("setup-start", What::Press);
     assert!(rules(&d).is_empty());
     d.say("setup-ok", What::Press);

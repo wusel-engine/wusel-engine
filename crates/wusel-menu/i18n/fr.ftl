@@ -120,6 +120,7 @@ page-setup-remove-all = Tout retirer
 page-setup-remove-program = Seulement le programme
 page-setup-folder = Dossier
 page-setup-folder-desc = Le programme va ici : { $folder }
+page-setup-folder-text = Le chemin complet d’un dossier. Un nouveau dossier nommé « Wusel Engine » y est créé.
 page-setup-in-menu = Entrée dans le menu
 page-setup-in-menu-desc = Dans le menu Démarrer ou celui de ton bureau.
 page-setup-on-desktop = Icône sur le bureau

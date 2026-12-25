@@ -266,10 +266,13 @@ impl Menu {
     pub fn type_folder(&mut self, ui: &mut Ui, tag: &str) {
         let g = self.game_files(tag);
         let now = g.folder.as_ref().map_or(String::new(), |f| f.display().to_string());
+        // (or the program itself is to go somewhere)
+        let setup = tag.starts_with("setup");
+        let title = if tag.is_empty() { "files".to_string() } else { format!("game-{tag}") };
         let q = Question {
-            title: self.t(&if tag.is_empty() { "files".to_string() } else { format!("game-{tag}") }),
+            title: self.t(if setup { "setup-folder" } else { &title }),
             input: Some((now, self.t("folder-hint"), 1000)),
-            ..self.question("", "folder-text", &["cancel", "ok"])
+            ..self.question("", if setup { "setup-folder-text" } else { "folder-text" }, &["cancel", "ok"])
         };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Folder(tag.into())));
     }
