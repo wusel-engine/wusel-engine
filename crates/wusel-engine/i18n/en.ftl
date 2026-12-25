@@ -299,6 +299,9 @@ opt-guests-more = Their matches begin with the graphics of the chosen game, wher
 opt-menus-tidy = Tidy original menus
 opt-menus-tidy-desc = The menu of an original game shows as little as possible: single player, multiplayer, map editor and options, the rest behind one small entry.
 opt-menus-tidy-more = All campaigns are behind one button, and all maps in one list. Off: as that game has it, with its own entries for add-ons and mission CDs and a folder for every kind of map.
+opt-experimental = Show experimental things
+opt-experimental-desc = Also offers what works but is still being tried out: the Dark Tribe as a people to play, and matches with peoples of several games.
+opt-experimental-more = Such things have a flask beside their name, may change with every new version and may have mistakes. Matches and savegames that have them already go on whatever is set here.
 opt-menu-match = Match in the menu
 opt-menu-match-desc = Computer players build and fight behind the menu, on one of your maps. Off saves power and up to 400 MB of memory.
 opt-menu-match-more = In the village they are in the picture on the start page, while there is nothing to continue. Devices with less than 5 GB of memory never show them.
@@ -1285,6 +1288,7 @@ order-refused = That is not possible here, or not any more.
 screenshot-saved = Picture saved: { $file }
 screenshot-failed = The picture could not be saved: { $error }
 text-saved = Saved as a file: { $file }
+progress-taken = Progress loaded. Missions won that were not won here: { $n }
 
 # Random maps
 gen-group-map = Map

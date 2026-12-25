@@ -37,7 +37,7 @@ fn world(name: &str, game: GameId) -> World {
 fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {
         "room" => ["free", "people"].contains(k),
-        "first" => ["files", "welcome"].contains(k),
+        "first" => ["files", "welcome", "games"].contains(k),
         "many" => ["options", "advanced", "preset", "presets"].contains(k),
         "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
@@ -102,7 +102,7 @@ fn nothing_is_cut_on_the_first_day() {
     everywhere(&["first"], &LANGUAGES, |d, kind| {
         let mut out = whole(d);
         // (whatever somebody answers, it is explained)
-        for name in if kind == "welcome" { &["manner-old", "manner-new"][..] } else { &[] } {
+        for name in if ["welcome", "games"].contains(&kind) { &["manner-old", "manner-new"][..] } else { &[] } {
             d.say(name, What::Press);
             out.extend(whole(d));
         }

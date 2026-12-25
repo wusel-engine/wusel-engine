@@ -41,6 +41,8 @@ pub struct World {
     /// The menu is that of this game: only what belongs to it is shown, unless the others are its
     /// guests ([`World::has_guests`]).
     pub only: Option<GameId>,
+    /// The original game chosen last, whatever the menu looks like now.
+    pub home: Option<GameId>,
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
@@ -130,6 +132,8 @@ pub struct World {
     pub honours: Vec<Honour>,
     pub credits: Vec<Credit>,
     pub update: Update,
+    /// It came while the program was running, not when it was started.
+    pub update_came: bool,
     /// What every version brought, newest first.
     pub news: Vec<News>,
     /// Keys of the options that the page `welcome` asks about: what the program
@@ -1288,7 +1292,13 @@ pub struct Line {
 /// `Ui::picture`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Picture {
+    /// The land of a campaign, for places on it.
     Campaign(String),
+    /// The sign of a people on its colour, by the names of `wusel_drawings::emblems`.
+    Emblem(&'static str),
+    /// Of a campaign, by its id: what the game itself has painted of that, from its files; where it
+    /// has nothing this emblem.
+    Painting(String, &'static str),
     /// Campaign, mission.
     Mission(String, String),
     Map(PathBuf),
@@ -1341,7 +1351,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(_) | Emblem(_) | Painting(..) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,
@@ -1392,6 +1402,17 @@ pub fn clock(seconds: u64) -> String {
 }
 
 impl World {
+    /// The page with the first questions: which game and whose interface, or without a game only how
+    /// somebody wants to play.
+    pub fn questions(&self) -> &'static str {
+        if self.originals.iter().any(|g| self.installed(tag(*g))) { "games" } else { "welcome" }
+    }
+
+    /// Somebody can have a new version now that was not there when they came.
+    pub fn is_new(&self) -> bool {
+        self.update_came && matches!(self.update, Update::Ready(_))
+    }
+
     pub fn installed(&self, tag: &str) -> bool {
         self.games.iter().any(|g| g.tag == tag && g.folder.is_some() && g.problem.is_none())
     }

@@ -453,6 +453,8 @@ impl Menu {
         let of = |o: &Opt| {
             let own = p.own.get(&o.key).copied();
             let v = match () {
+                // (one that was kept with a name is as it was)
+                _ if !asked && self.left_out(o) => 0,
                 _ if same => own.unwrap_or_else(|| self.usual_rule(now, o)),
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
@@ -963,7 +965,7 @@ impl Menu {
         // (one of Widelands' only counts on maps of Settlers II)
         let counts = |o: &Opt| o.key != "mountain_stone" || s.map.game != s.rules();
         let options = |wanted: &dyn Fn(&Opt) -> bool| -> Vec<Entry> {
-            let all = self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
+            let all = self.world.options.iter().filter(|o| o.lobby && !self.left_out(o) && self.fits_game(o, tag(s.rules())) && counts(o) && wanted(o));
             let one = |o: &Opt| {
                 let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
                 Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) }

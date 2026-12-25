@@ -30,6 +30,8 @@ pub mod iv;
 pub mod letters;
 pub mod wl;
 
+pub use iv::Paintings;
+
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use wusel_input::draw::Image;
@@ -113,16 +115,16 @@ pub fn theme_of(game: GameId) -> &'static str {
     }
 }
 
-/// A tall picture to choose it by: three units wide and four high. `fine`: as [`Original::fine`].
-pub fn poster(game: GameId, folder: &Path, language: &str, fine: bool) -> Option<Image> {
+/// Its name as it writes it itself, to choose it by. `fine`: as [`Original::fine`].
+pub fn logo(game: GameId, folder: &Path, language: &str, fine: bool) -> Option<Image> {
     let made = match game {
-        GameId::S4 => iv::poster(folder, language == "de", fine),
-        GameId::S3 => iii::poster(folder, language == "de"),
-        GameId::S2 => ii::poster(folder, language),
-        GameId::S1 => i::poster(folder, language),
-        GameId::Wl => wl::poster(folder),
+        GameId::S4 => iv::logo(folder, language == "de", fine),
+        GameId::S3 => iii::logo(folder, language == "de"),
+        GameId::S2 => ii::logo(folder, language),
+        GameId::S1 => i::logo(folder, language),
+        GameId::Wl => wl::logo(folder),
     };
-    made.inspect_err(|e| log::info!("no picture of {game:?}: {e}")).ok()
+    made.inspect_err(|e| log::info!("no name of {game:?}: {e}")).ok()
 }
 
 /// The pointer of a game, and the point of it that points.

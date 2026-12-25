@@ -223,8 +223,11 @@ impl<'a> Maker<'a> {
             }
         }
         if !self.page.title.is_empty() {
-            let word = row(vec![head(&self.page.title).centered().wide()]).pad(26.0, 0.0);
-            kids.push(word.plate(self.area.tab).chosen(true).width(Len::Units(name.min(free).max(120.0))).height(Len::Units(high + 8.0)));
+            let w = name.min(free).max(120.0);
+            // (of a name that is too long, what is behind the colon, as on the map)
+            let own = self.page.title.rsplit_once(": ").filter(|_| wide(&self.page.title, 40.0) + 56.0 > w).map_or(&*self.page.title, |x| x.1);
+            let word = row(vec![head(&short(own, 40.0, w - 56.0, 1)).centered().wide()]).pad(26.0, 0.0);
+            kids.push(word.plate(self.area.tab).chosen(true).width(Len::Units(w)).height(Len::Units(high + 8.0)));
         }
         if let (Some((_, k)), true) = (tabs, shown) {
             kids.push(hint(Action::PreviousTab, "").width(Len::Units(66.0)).height(Len::Units(high)));

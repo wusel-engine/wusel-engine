@@ -300,6 +300,9 @@ opt-guests-more = Leurs parties commencent avec les graphismes du jeu choisi, qu
 opt-menus-tidy = Menus d'origine épurés
 opt-menus-tidy-desc = Le menu d'un jeu d'origine montre le moins possible : un joueur, multijoueur, éditeur de cartes et options, le reste derrière une petite entrée.
 opt-menus-tidy-more = Toutes les campagnes sont derrière un seul bouton et toutes les cartes dans une liste. Désactivé : comme dans ce jeu, avec ses propres entrées pour les extensions et les CD de missions et un dossier par sorte de carte.
+opt-experimental = Montrer l’expérimental
+opt-experimental-desc = Propose aussi ce qui marche déjà mais est encore à l’essai : le Peuple sombre à jouer soi-même et des parties avec des peuples de plusieurs jeux.
+opt-experimental-more = Une fiole est à côté du nom ; cela peut changer à chaque version et avoir des défauts. Les parties qui en ont déjà continuent toujours.
 opt-menu-match = Partie dans le menu
 opt-menu-match-desc = Derrière le menu, des joueurs IA construisent et combattent sur l'une de vos cartes. Désactivé, cela économise l'énergie et jusqu'à 400 Mo de mémoire.
 opt-menu-match-more = Dans le village, on les voit dans le tableau de la page d'accueil, tant qu'il n'y a rien à reprendre. Les appareils de moins de 5 Go de mémoire ne les affichent jamais.
@@ -1286,6 +1289,7 @@ order-refused = Ce n'est pas possible ici, ou ça ne l'est plus.
 screenshot-saved = Image enregistrée : { $file }
 screenshot-failed = L'image n'a pas pu être enregistrée : { $error }
 text-saved = Enregistré dans un fichier : { $file }
+progress-taken = Progression chargée. Missions gagnées qui manquaient ici : { $n }
 
 # Random maps
 gen-group-map = Carte

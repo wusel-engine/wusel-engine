@@ -60,6 +60,9 @@ pub struct Pages {
     pub campaigns: List,
     /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
     pub pack: Option<String>,
+    /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
+    /// `None`: that of the campaign played last.
+    pub shelf: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,

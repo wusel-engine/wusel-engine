@@ -13,7 +13,8 @@ use wusel_match::{
 };
 use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
 use wusel_ui::{
-    page::{Body, Cell, Value},
+    node::{Sign, id},
+    page::{Body, Cell, Rank, Value},
     screen::Screen,
     ui::What,
 };
@@ -103,6 +104,23 @@ fn the_news_of_all_versions() {
     d.click("news");
     assert_eq!(d.menu.page(), "news");
     assert!(d.reads("Version 0.3.0") && !d.reads("2 versions since the last time"));
+}
+
+/// After an update the start page says so; what is new is read in a small window over it.
+#[test]
+fn what_is_new_is_read_where_one_is() {
+    let mut d = desk(sample::full());
+    d.menu.world.update = Update::None;
+    d.show("start");
+    d.wait(0.5);
+    d.click("news");
+    assert_eq!(d.menu.page(), "start");
+    assert!(d.reads("2 versions since the last time") && d.reads("One menu for all games.") && d.reads("Read"));
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 0);
+    d.click("answer:0");
+    assert_eq!(d.asked(|o| matches!(o, Out::NewsSeen)), 1);
+    assert_eq!(d.menu.page(), "start");
+    assert!(!d.menu.shown().parts.iter().any(|p| p.slot == "news"));
 }
 
 /// With a controller the button beside a list takes what is shown there; a mouse on its way to
@@ -997,6 +1015,8 @@ fn every_option_can_be_reached() {
     let named = |all: &[(&str, &[&str])]| all.iter().map(|(n, keys)| (n.to_string(), keys.iter().map(|k| k.to_string()).collect())).collect();
     let mut w = sample::full();
     (w.preset, w.options, w.short, w.topics) = (0, OPTIONS.iter().map(one).collect(), named(SHORT), named(TOPICS));
+    // (what is still being tried out is there for whoever wants it)
+    w.options.iter_mut().filter(|o| o.key == "experimental").for_each(|o| o.value = 1);
     let mut d = desk(w);
     d.show("options");
     let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
@@ -1041,14 +1061,15 @@ fn a_free_place_if_somebody_wants_it() {
     let like = w.options.iter().find(|o| o.key == "hd").cloned().unwrap();
     w.options.push(Opt { key: "split_screen".into(), presets: Some([0, 0, 1]), ..like });
     w.preset = 0;
-    let people = w.people.len();
+    w.people.truncate(1);
     let mut d = desk(w);
-    let places = |d: &Desk| if let Some(Body::Party(p)) = d.menu.shown().part("people") { p.places } else { panic!("nobody") };
+    let places = |d: &Desk| if let Some(Body::Party(p)) = d.menu.shown().part("people") { p.places } else { 0 };
+    let button = |d: &Desk| if let Some(Body::Items(l)) = d.menu.shown().part("more") { l.items.iter().any(|i| i.id == id("people")) } else { false };
     d.show("start");
-    assert_eq!(places(&d), people.max(1));
+    assert_eq!((places(&d), button(&d)), (0, true), "alone there is only a button with the own name");
     d.menu.world.preset = 2;
     d.show("start");
-    assert_eq!(places(&d), d.menu.world.can.people);
+    assert_eq!((places(&d), button(&d)), (d.menu.world.can.people, false));
 }
 
 /// The start page has what everybody needs, all else is behind one button, and every way has a sign.
@@ -1061,7 +1082,7 @@ fn the_start_page_is_short() {
     let few = items(&d, "more");
     // (`quit` only where a program can be left)
     let without = |all: Vec<String>| all.into_iter().filter(|n| n != "quit").collect::<Vec<_>>();
-    assert_eq!(without(names(&d, &few)), ["online", "saves", "options", "extras"]);
+    assert_eq!(without(names(&d, &few)), ["online", "saves", "options", "people", "extras"]);
     let aside = d.menu.shown().aside;
     d.click("extras");
     let rest = items(&d, "main");
@@ -1568,46 +1589,77 @@ fn the_first_start_on_a_phone() {
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     assert!(d.reads("The Settlers III, The Settlers IV"));
+    // then a tap on a game is all it takes
     d.click("go-on");
-    assert_eq!(d.menu.page(), "welcome");
-    d.click("ok");
-    assert_eq!(d.menu.page(), "start");
+    assert_eq!(d.menu.page(), "games");
+    d.click("look:s4");
+    assert_eq!((d.menu.page(), d.menu.world.first), ("start", false));
+    assert_eq!(d.asked(|o| *o == Out::Original(GameId::S4)) + d.asked(|o| *o == Out::Welcomed), 2);
     assert!(d.menu.shown().back.is_none());
 }
 
-/// Whoever wants the old games back gets them, but keeps this menu and the buttons for fingers.
+/// Whoever wants the old games back gets them, but keeps the buttons for fingers and the few entries
+/// of the menu. Who says nothing has the same interface for all games.
 #[test]
 fn the_first_start_asks_whose_interface() {
     let started = || {
         let mut d = first_start("found");
-        d.menu.world.preset = 2;
+        (d.menu.world.preset, d.menu.world.campaign_preset) = (2, 2);
         d.menu.world.options = sample::full().options;
+        d.menu.world.options.extend(sample::untidy(GameId::S3).options.into_iter().filter(|o| o.key == "menus_tidy"));
         d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
+        d.menu.world.welcome = vec!["touch_buttons".into()];
         d.menu.refresh(&mut d.ui);
         d.click("go-on");
-        assert_eq!(d.menu.page(), "welcome");
+        assert_eq!(d.menu.page(), "games");
         d
     };
+    let chosen = |d: &Desk| match d.menu.shown().part("manner") {
+        Some(Body::Items(l)) => l.chosen.map(|n| l.items[n].id),
+        _ => None,
+    };
+    let page = started().menu.shown().clone();
+    let Some(Body::Items(games)) = page.part("main") else { panic!("no games") };
+    assert_eq!(games.items.iter().map(|i| &*i.badge).collect::<Vec<_>>(), ["I", "II", "W", "III", "IV"]);
+    assert!(page.part("act").is_none() && !games.items.iter().any(|i| i.id == id("quit")), "a tap on a game goes on");
+    // (with a controller one press is enough: the first that is here)
+    assert!(games.items[3].first && games.chosen.is_none());
     for (n, manner, preset) in [(0, "manner-old", "own-"), (2, "manner-new", "recommended")] {
         let mut d = started();
+        assert_eq!(chosen(&d), Some(id("manner-new")));
+        d.click("manner-old");
         d.click(manner);
-        assert_eq!(d.menu.page(), "welcome");
-        d.click("ok");
-        // (whoever wants the original menus says of which game)
-        assert_eq!(d.menu.page(), if n == 0 { "games" } else { "start" });
+        assert_eq!((d.menu.page(), chosen(&d)), ("games", Some(id(manner))));
+        d.click("look:s3");
+        assert_eq!((d.menu.page(), d.menu.world.only), ("start", (n == 0).then_some(GameId::S3)));
         let w = &d.menu.world;
         let p = &w.presets[w.preset];
         assert!(p.id.starts_with(preset), "{}", p.id);
         assert_eq!((p.base, w.campaign_preset), (n, n));
         let value = |key: &str| p.value(w.options.iter().find(|o| o.key == key).unwrap());
         assert_eq!((value("touch_buttons"), value("repeat")), (1, i32::from(n != 0)));
-        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), 1);
+        // (few entries are easier for a beginner, in whosever menu)
+        assert_eq!(value("menus_tidy"), 1);
+        // (whoever is content with what there is keeps it)
+        assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_))), usize::from(n == 0));
         assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), usize::from(n == 0));
     }
-    // whoever changes nothing keeps what there was
+    // … also where there is no such option yet, as there is no menu of one game before that
     let mut d = started();
-    d.click("ok");
-    assert_eq!(d.asked(|o| matches!(o, Out::UsePreset(_) | Out::CampaignPreset(_))), 0);
+    d.menu.world.options.retain(|o| o.key != "menus_tidy");
+    d.click("manner-old");
+    d.click("look:s4");
+    let w = &d.menu.world;
+    assert_eq!((w.presets[w.preset].base, &w.presets[w.preset].unknown["values"]["menus_tidy"]), (0, &serde_json::json!(true)));
+    // what the program does by itself is one step further, and one that is missing leads to its files
+    let mut d = started();
+    d.click("behind:rules");
+    d.click("opt:touch_buttons");
+    assert_eq!(d.asked(|o| matches!(o, Out::SavePreset(_))), 1);
+    d.key(Key::Escape);
+    d.wait(0.5);
+    d.click("look:s1");
+    assert_eq!((d.menu.page(), d.menu.world.first), ("files", true));
 }
 
 /// The menu of an original game is chosen among those that are here; the others lead to their
@@ -1620,9 +1672,14 @@ fn the_menu_of_an_original_game() {
     d.click("look:s1");
     assert_eq!(d.menu.page(), "files");
     assert!(d.menu.shown().part("act").is_some() && d.asked(|o| matches!(o, Out::Original(_))) == 0);
+    // that page looks the same whatever the menu looks like, and no other page does
+    assert_ne!(d.ui.theme().name, "choice");
     d.menu.open(&mut d.ui, "games");
     d.wait(0.3);
+    assert_eq!(d.ui.theme().name, "choice");
     d.click("look:s4");
+    d.wait(0.3);
+    assert_ne!(d.ui.theme().name, "choice");
     assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S4)));
     assert_eq!(d.asked(|o| *o == Out::Original(GameId::S4)), 1);
 
@@ -1632,14 +1689,33 @@ fn the_menu_of_an_original_game() {
         _ => Vec::new(),
     };
     // as little as possible, and nothing is further away than two steps
-    let all = ["Single player", "Multiplayer", "Map editor", "Options", "More", "Quit"];
+    let all = ["Tutorial", "Single player", "Multiplayer", "Continue", "Load", "Help", "Options", "Editor", "Quit"];
     assert_eq!(names(&d, "main"), all);
     d.click("single");
-    let alone = ["Continue", "Campaigns", "Maps", "Random map", "Load game", "Back"];
+    let alone = ["Campaigns", "Maps", "Random map", "Who plays here?", "Achievements", "Computer players", "Back"];
     assert_eq!((d.menu.page(), names(&d, "main")), ("start", alone.map(String::from).to_vec()));
     d.click("campaigns");
-    let listed = names(&d, "main");
-    assert!(listed.len() == 5 && listed[0] == "Tutorial" && !listed.iter().any(|n| n == "World campaign"), "{listed:?}");
+    // first those of the game itself, and beside them what else there is of it
+    let own = ["The Romans", "The Vikings", "The Dark Tribe"];
+    assert_eq!(names(&d, "main"), own);
+    let packs = |d: &Desk| match d.menu.shown().part("packs") {
+        Some(Body::Pick(p)) => (p.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), p.at, p.notes.len()),
+        _ => panic!("nothing beside the campaigns"),
+    };
+    let pack = "The Trojans and the Elixir of Power";
+    assert_eq!(packs(&d), (["Tutorial", "The Settlers IV", pack].map(String::from).to_vec(), 1, 3));
+    d.say("packs", What::Choose(2));
+    assert_eq!((names(&d, "main"), packs(&d).1), (vec!["Trojan campaign".to_string()], 2));
+    // it stays so until somebody chooses another one
+    d.click("campaign:s4:mission-cd");
+    assert_eq!((d.menu.page(), &*d.menu.shown().title), ("campaign", &*format!("{pack}: Trojan campaign")));
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), packs(&d).1), ("campaigns", 2));
+    d.say("packs", What::Choose(0));
+    assert_eq!(names(&d, "main"), ["Tutorial"]);
+    d.say("packs", What::Choose(1));
+    assert_eq!(names(&d, "main"), own);
     // back is where they came from, and then the first page
     d.key(Key::Escape);
     d.wait(0.5);
@@ -1666,13 +1742,39 @@ fn the_menu_of_an_original_game() {
     }
     d.menu.open(&mut d.ui, "start");
     d.wait(0.3);
-    d.click("behind:more");
+    d.click("behind:support");
     d.click("intro");
     assert_eq!(d.asked(|o| *o == Out::Intro(GameId::S4)), 1);
-    d.click("behind:more");
+    d.click("saves");
+    d.click("replays");
+    assert_eq!(d.menu.page(), "replays");
+    d.menu.open(&mut d.ui, "start");
+    d.wait(0.3);
     d.click("games");
     assert_eq!(d.menu.page(), "games");
     assert_eq!(names(&d, "main").len(), 5);
+    d.click("sources");
+    assert_eq!(d.menu.page(), "sources");
+
+    // without a last game there is nothing to go on with
+    let mut d = desk(World { last: None, ..sample::original(GameId::S4) });
+    assert_eq!(names(&d, "main")[..4], ["Tutorial", "Single player", "Multiplayer", "Load"]);
+    // a new version that was there at the start comes by itself the next time; only one that came
+    // later is worth a word
+    let news = |d: &Desk| match d.menu.shown().part("news") {
+        Some(Body::Items(i)) => i.items.first().map(|i| (i.rank == Rank::Main, i.name.to_string())),
+        _ => None,
+    };
+    d.menu.world.update = wusel_menu::world::Update::Ready("9.9".into());
+    d.menu.world.news.iter_mut().for_each(|n| n.new = false);
+    for came in [false, true] {
+        d.menu.world.update_came = came;
+        d.menu.refresh(&mut d.ui);
+        let (main, name) = news(&d).expect("which version this is");
+        assert_eq!((main, name.contains("9.9")), (came, came), "{name}");
+    }
+    d.click("tutorial");
+    assert_eq!(d.menu.page(), "campaign");
 }
 
 /// Where nothing is to be tidied, the entries and the folders of maps are those that game had.
@@ -1761,16 +1863,17 @@ fn guests_from_the_other_games() {
         s.options.iter().find(|o| o.0 == "more_tribes").map(|o| o.1)
     };
     let (own, tabs) = sources(&mut d);
-    assert!(own.iter().all(|b| b == "IV") && !tabs, "{own:?}");
+    // (whose they are need not be said, and those of the add-on are one step further)
+    assert!(own.len() == 3 && own.iter().all(String::is_empty) && !tabs, "{own:?}");
     assert_eq!(more_tribes(&mut d), Some(0));
 
-    d.click("behind:more");
-    d.click("guests");
+    d.click("games");
+    d.click("opt:guests");
     assert_eq!(d.asked(|o| *o == Out::Set { key: "guests".into(), value: 1 }), 1);
     assert!(d.menu.world.has_guests() && d.menu.world.only == Some(GameId::S4));
     let (all, tabs) = sources(&mut d);
     let first = all.iter().take_while(|b| *b == "IV").count();
-    assert!(tabs && first == own.len() && all.len() > first, "its own come first: {all:?}");
+    assert!(tabs && first == 5 && all.len() > first, "its own come first: {all:?}");
     assert_eq!(more_tribes(&mut d), Some(1), "whatever the preset says");
 
     // the same switch where the games are chosen
@@ -1781,6 +1884,53 @@ fn guests_from_the_other_games() {
     d.wait(0.3);
     assert_eq!(sources(&mut d), (own, false));
     assert_eq!(more_tribes(&mut d), Some(0));
+}
+
+/// What is still being tried out is offered only to whoever asks for it, whatever the preset says.
+#[test]
+fn experimental_things() {
+    let mut world = sample::full();
+    let more = world.options.iter().find(|o| o.rule).cloned().unwrap();
+    let of = |key: &str, games: &[GameId], presets| Opt { key: key.into(), kind: OptKind::Switch, games: games.to_vec(), presets, value: 0, off: None, lacks: None, rule: presets.is_some(), ..more.clone() };
+    world.options.extend([
+        of("dark_tribe", &[GameId::S4], Some([0, 0, 1])),
+        of("more_tribes", &[GameId::S3, GameId::S4], Some([0, 0, 1])),
+        of("experimental", &[], None),
+    ]);
+    let mut d = desk(world);
+    d.show("free");
+    let rules = |d: &Desk| {
+        let s = d.menu.world.setup.as_ref().expect("a match");
+        ["dark_tribe", "more_tribes"].map(|k| s.options.iter().find(|o| o.0 == k).map_or(0, |o| o.1))
+    };
+    let tribes = |d: &mut Desk| {
+        d.say("tribe:1", What::Press);
+        d.wait(0.3);
+        assert!(d.ui.is_open(id("choose").at(0)));
+        // (the last ones are further down)
+        let mut all = d.texts();
+        for name in (0..12).map(|n| format!("choice:{n}")).chain(["experiments".into()]) {
+            d.ui.focus(0, name.as_str(), 0);
+            d.wait(0.3);
+            all.extend(d.texts());
+        }
+        all.join("|")
+    };
+    assert_eq!(rules(&d), [0, 0]);
+    let all = tribes(&mut d);
+    assert!(all.contains("Show experimental things") && !all.contains("Dark Tribe"), "{all}");
+    // the quiet line says what it means, and whoever wants it has it at once
+    d.click("experiments");
+    assert!(d.ui.is_open("message") && !d.ui.is_open(id("choose").at(0)));
+    d.click("answer:0");
+    assert_eq!((rules(&d), d.asked(|o| matches!(o, Out::Set { .. }))), ([0, 0], 0));
+    tribes(&mut d);
+    d.click("experiments");
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Set { key: "experimental".into(), value: 1 }), 1);
+    assert_eq!(rules(&d), [1, 1]);
+    let all = tribes(&mut d);
+    assert!(all.contains("Dark Tribe") && all.contains("Experimental") && !all.contains("Show experimental things"), "{all}");
 }
 
 /// Somebody who only wants to look around gets to the menu without a game.
@@ -2362,7 +2512,7 @@ fn texts_of_rare_cases() {
         .filter(|k| {
             let whole = |k: &str| source.contains(&format!("\"{k}\""));
             let made = k.match_indices('-').any(|(n, _)| source.contains(&format!("\"{}-{{", &k[..n])));
-            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-ok", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
+            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-ok", "-none", "-none-text", "-short"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
             !whole(k) && !made && !ending
         })
         .collect();
@@ -2507,6 +2657,72 @@ fn without_the_game() {
     d.wait(0.3);
     assert_eq!(d.menu.page(), "campaigns");
     assert!(d.reads("needs the files"), "it says why");
+}
+
+/// A mission that is not open yet: whoever wants to play it all the same is asked first.
+#[test]
+fn a_mission_out_of_its_turn() {
+    let mut d = desk(sample::full());
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    let locked = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Items(i)) = page.part("main") else { panic!("no missions") };
+        // (the map of the fifth is missing: no question helps there)
+        i.items.iter().filter(|i| i.sign == Some(Sign::Lock) && &*i.badge != "5").map(|i| i.badge.to_string()).collect::<Vec<_>>()
+    };
+    let played = |d: &Desk, n: &str| d.asked(|o| matches!(o, Out::Mission { mission, .. } if mission == n));
+    assert_eq!(locked(&d), ["9", "10", "11", "12"]);
+    d.say("mission:10", What::Press);
+    d.wait(0.3);
+    assert!(d.ui.is_open("message") && d.reads("Win the mission before this one first."));
+    d.click("answer:0");
+    assert_eq!((locked(&d).len(), played(&d, "10")), (4, 0));
+    d.say("mission:10", What::Press);
+    d.wait(0.3);
+    d.click("answer:2");
+    assert_eq!(locked(&d), ["9", "11", "12"]);
+    assert_eq!(d.asked(|o| *o == Out::OpenAnyway { campaign: "s4:dark".into(), missions: vec!["10".into()] }), 1);
+    // it is chosen now, but does not begin by itself, and is not won
+    assert_eq!(played(&d, "10"), 0);
+    d.click("play");
+    assert_eq!(played(&d, "10"), 1);
+    assert!(d.menu.world.progress.win("s4:dark", "10").is_none());
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    d.say("mission:12", What::Press);
+    d.wait(0.3);
+    d.click("answer:1");
+    assert!(locked(&d).is_empty());
+
+    // whoever looks for mistakes has all of them, and nothing of that is kept
+    let mut w = sample::full();
+    match w.options.iter_mut().find(|o| o.key == "debug_view") {
+        Some(o) => o.value = 1,
+        None => {
+            let switch = w.options.iter().find(|o| o.kind == OptKind::Switch).expect("a switch").clone();
+            w.options.push(Opt { key: "debug_view".into(), value: 1, ..switch });
+        }
+    }
+    let mut d = desk(w);
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    assert!(locked(&d).is_empty());
+    d.say("mission:12", What::Press);
+    d.say("mission:12", What::Press);
+    assert_eq!((played(&d, "12"), d.asked(|o| matches!(o, Out::OpenAnyway { .. }))), (1, 0));
+}
+
+/// What has been won goes into a file, and comes from one.
+#[test]
+fn progress_as_a_file() {
+    let mut d = desk(sample::full());
+    d.show("campaigns");
+    d.say("keep-progress", What::Press);
+    let text = d.menu.world.progress.to_text();
+    assert_eq!(d.asked(|o| matches!(o, Out::SaveText { text: t, .. } if *t == text)), 1);
+    d.say("take-progress", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ChooseFile(None)), 1);
 }
 
 // ---- where everybody begins ----

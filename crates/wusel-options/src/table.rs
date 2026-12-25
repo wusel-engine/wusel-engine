@@ -36,6 +36,10 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
     Kind::Amount(Amount { original, min, max, step, unit })
 }
 
+/// The options that work, but are still being tried out. Without the option `experimental` nobody is
+/// offered them, and a new match does not have them.
+pub const EXPERIMENTAL: [&str; 2] = ["dark_tribe", "more_tribes"];
+
 /// The first word of choices that name the other values only.
 const ORIGINAL: Word = ("original", "opt-original");
 
@@ -155,6 +159,9 @@ pub const OPTIONS: &[Opt] = &[
     // the menu of one original game also has what the others have (of this machine, so that nobody
     // needs a preset of their own to have friends over)
     global("guests", Kind::Switch),
+    // what is still being tried out is offered nowhere until somebody asks for it, whatever their
+    // preset, see `EXPERIMENTAL`
+    global("experimental", Kind::Switch),
     // … and has few entries, all campaigns behind one button and all maps in one list, not everything
     // where that game had it
     local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),

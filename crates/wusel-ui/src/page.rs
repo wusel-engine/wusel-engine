@@ -49,6 +49,16 @@ pub struct Page {
     /// Ways to go that stand one page further as well, for looks whose scenery has a place for them. No
     /// skin has to care.
     pub aside: Vec<Item>,
+    /// What all of the page is about, for looks that have room for it above the rest: a few words
+    /// and a picture. Nothing is lost where it is left out.
+    pub about: Option<About>,
+}
+
+/// See [`Page::about`].
+#[derive(Clone, Debug, Default)]
+pub struct About {
+    pub text: Rc<str>,
+    pub pic: Option<Pic>,
 }
 
 /// See [`Page::told`].
@@ -135,6 +145,8 @@ pub struct Item {
     /// A few letters in a corner, such as the number of the game.
     pub badge: Rc<str>,
     pub progress: Option<f32>,
+    /// The same as a number of a few: done, and all of them.
+    pub steps: Option<(u16, u16)>,
     /// On a map or picture, 0 to 1.
     pub place: Option<(f32, f32)>,
     pub locked: bool,
@@ -156,6 +168,8 @@ pub struct Pick {
     /// Decides what the rest of the page shows ("next tab").
     pub tabs: bool,
     pub key: Option<Action>,
+    /// More about each of them, where there is room for that; empty: nothing.
+    pub notes: Vec<Rc<str>>,
 }
 
 /// A line of the options.
@@ -171,6 +185,9 @@ pub struct Entry {
     pub off: bool,
     /// It stands for all of them where there is only room for one line, see [`leading`].
     pub leads: bool,
+    /// What stands beside its name: a sign and a word, such as [`Sign::Trial`] for what is still
+    /// being tried out.
+    pub mark: Option<(Sign, Rc<str>)>,
 }
 
 #[derive(Clone)]
@@ -315,7 +332,7 @@ impl Items {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false }
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false, leads: false, mark: None }
     }
 }
 

@@ -119,6 +119,9 @@ pub struct TextLook {
     pub line: f32,
     /// Between letters, as a part of the size.
     pub gap: f32,
+    /// About how wide a letter is, as a part of the size: for whoever has to know before anything is
+    /// measured.
+    pub wide: f32,
     /// Letters with a rim.
     pub outline: f32,
     pub outline_color: Color,
@@ -519,6 +522,7 @@ impl Default for TextLook {
             min: 23.0,
             line: 1.3,
             gap: 0.0,
+            wide: 0.58,
             outline: 0.0,
             outline_color: CLEAR,
             drop: 0.0,
@@ -755,6 +759,7 @@ impl Theme {
             g("size", F::Num(&mut t.size));
             g("min", F::Num(&mut t.min));
             g("line", F::Num(&mut t.line));
+            g("wide", F::Num(&mut t.wide));
             g("gap", F::Num(&mut t.gap));
             g("outline", F::Num(&mut t.outline));
             g("outline_color", F::Color(&mut t.outline_color));

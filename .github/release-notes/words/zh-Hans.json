@@ -431,5 +431,18 @@
  "The Settlers IV: carriers go round the land of others again. Since 24 December they planned their way straight across it, gave up at the border and dropped their goods there.": "《工人物语4》：搬运工会重新绕开他人的领地。自 12 月 24 日起，他们会规划直接穿过领地的路线，走到边界便放弃，并把货物丢在那里。",
  "The Settlers IV: when a computer player puts a building site on hold, carriers still bring what they already have in their hands, instead of dropping it on the way (Vanilla: as the original).": "《工人物语4》：电脑玩家暂停一处工地时，搬运工仍会把手中的货物送到，而不是丢在半路上（Vanilla：与原版相同）。",
  "Dragging the land with the right mouse button works on Windows again: since 0.5.2594 it stood still there": "在 Windows 上又可以用鼠标右键拖动地图了：自 0.5.2594 起地图一直拖不动",
- "Settlers IV: the mouse wheel zooms to where the pointer is, as in the other games (option \"Zoom to the pointer\"; Vanilla: to the middle of the screen)": "《工人物语4》：鼠标滚轮以指针所在位置为中心缩放，与其他游戏一致（选项“以指针为中心缩放”；Vanilla：以屏幕中央为中心）"
+ "Settlers IV: the mouse wheel zooms to where the pointer is, as in the other games (option \"Zoom to the pointer\"; Vanilla: to the middle of the screen)": "《工人物语4》：鼠标滚轮以指针所在位置为中心缩放，与其他游戏一致（选项“以指针为中心缩放”；Vanilla：以屏幕中央为中心）",
+ "The first start asks which game you want to play and whether its menu is the one for all games or as in the original.": "首次启动时会询问你想玩哪款游戏，以及菜单使用所有游戏通用的样式还是原版样式。",
+ "Campaigns stand under their add-on, with a painting or an emblem of their people, and show the way through their missions.": "战役按资料片分组，配有本族的画作或徽记，并显示贯穿各个任务的路线。",
+ "Campaigns: a mission can be opened before the one before it is won, after a question.": "战役：确认后，可以在赢得上一个任务之前打开下一个任务。",
+ "Campaigns: save your progress to a file and load it again, for example on another computer.": "战役：可将进度保存到文件，并在其他电脑等处重新读取。",
+ "A new option, \"Show experimental things\": what is still being tried out, such as the Dark Tribe as a people to play, is offered only while it is on.": "新选项“显示实验性内容”：仍在试验的内容（例如可玩的黑暗部族）只有在开启时才会提供。",
+ "A single player's banner no longer takes a whole row of the main menu.": "单人游玩时，玩家旗帜不再占据主菜单的一整行。",
+ "What is new in a version opens in a small window over the main menu, with a button to mark it as read.": "新版本的更新内容会在主菜单上方的小窗口中打开，并有一个标记为已读的按钮。",
+ "The menu of Settlers IV has buttons without stripes that are large enough for their names.": "《工人物语4》的菜单按钮不再有条纹，大小也足以容纳名称。",
+ "Ctrl+F11 opens a report on every page of the menu, too; there it switched the full screen.": "Ctrl+F11 现在在菜单的每个页面也会打开反馈；之前在那里会切换全屏。",
+ "Settlers IV: computer players go on building when they have everything they asked for: their economies grow in steps, larger the higher their level is.": "《工人物语4》：电脑玩家在满足所有需求后会继续建造：经济分阶段增长，等级越高规模越大。",
+ "Settlers IV: computer players find room for new houses, order tools for houses that stand empty and dig for coal and iron even when no stone is left near them.": "《工人物语4》：电脑玩家能为新房屋找到位置，为空置的工坊订购工具，附近没有石头时也会开采煤和铁。",
+ "Settlers IV: goods meant for a carrier or worker who died are free again for others.": "《工人物语4》：原本要交给已死亡的搬运工或工人的货物，现在可以重新供他人使用。",
+ "The main menu, tidied up: what you play stands together at the top, continuing and loading have a button each, and help, options and the editor are plain buttons like the others. Press the name of the game to change to another one.": "主菜单更清爽：可玩的内容集中在上方，“继续”和“读取”各有一个按钮，帮助、选项和编辑器也是同样简洁的按钮。点按游戏名称即可切换到另一款游戏。"
 }

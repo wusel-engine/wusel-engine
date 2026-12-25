@@ -300,6 +300,9 @@ opt-guests-more = Sus partidas empiezan con los gráficos del juego elegido, si 
 opt-menus-tidy = Menús originales despejados
 opt-menus-tidy-desc = El menú de un juego original muestra lo mínimo: un jugador, multijugador, editor de mapas y opciones, y el resto tras una entrada pequeña.
 opt-menus-tidy-more = Todas las campañas están tras un solo botón y todos los mapas en una lista. Desactivado: como en ese juego, con entradas propias para las expansiones y los CD de misiones y una carpeta para cada tipo de mapa.
+opt-experimental = Mostrar lo experimental
+opt-experimental-desc = Ofrece también lo que ya funciona pero aún está a prueba: la Tribu Oscura para jugar con ella y partidas con pueblos de varios juegos.
+opt-experimental-more = Lleva un matraz junto al nombre, puede cambiar con cada versión y puede tener fallos. Las partidas que ya lo tienen siguen siempre.
 opt-menu-match = Partida en el menú
 opt-menu-match-desc = Detrás del menú, jugadores IA construyen y luchan en uno de tus mapas. Desactivarlo ahorra energía y hasta 400 MB de memoria.
 opt-menu-match-more = En la aldea se ven en el cuadro de la página de inicio, mientras no haya nada que continuar. Los dispositivos con menos de 5 GB de memoria nunca los muestran.
@@ -1286,6 +1289,7 @@ order-refused = Eso no es posible aquí, o ya no lo es.
 screenshot-saved = Imagen guardada: { $file }
 screenshot-failed = No se pudo guardar la imagen: { $error }
 text-saved = Guardado como archivo: { $file }
+progress-taken = Progreso cargado. Misiones ganadas que aquí faltaban: { $n }
 
 # Random maps
 gen-group-map = Mapa

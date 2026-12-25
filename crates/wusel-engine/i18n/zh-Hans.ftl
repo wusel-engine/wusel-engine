@@ -299,6 +299,9 @@ opt-guests-more = 只要所选游戏有相应的画面，这些对局就以它�
 opt-menus-tidy = 简洁的原版菜单
 opt-menus-tidy-desc = 原版游戏的菜单尽量精简：单人游戏、多人游戏、地图编辑器和选项，其余都在一个小入口之后。
 opt-menus-tidy-more = 所有战役归于一个按钮，所有地图在一个列表中。关闭：与该游戏一样，资料片和任务光盘各有入口，每种地图各有文件夹。
+opt-experimental = 显示实验性内容
+opt-experimental-desc = 同时提供已可使用但仍在试验的内容：可由玩家操控的黑暗部落，以及包含多个游戏民族的对局。
+opt-experimental-more = 这些内容名称旁有烧瓶标志，可能随每个版本变化，也可能有错误。已包含它们的对局和存档始终可以继续。
 opt-menu-match = 菜单中的对局
 opt-menu-match-desc = 菜单背后，电脑玩家在您的一张地图上建设和战斗。关闭可省电，并节省最多 400 MB 内存。
 opt-menu-match-more = 在村庄中，没有可继续的游戏时，会显示在起始页的画框里。内存不足 5 GB 的设备不会显示。
@@ -1285,6 +1288,7 @@ order-refused = 这里不能这样做，或者已经不能了。
 screenshot-saved = 图片已保存：{ $file }
 screenshot-failed = 无法保存图片：{ $error }
 text-saved = 已保存为文件：{ $file }
+progress-taken = 进度已载入。此处新增的已赢任务：{ $n }
 
 # Random maps
 gen-group-map = 地图

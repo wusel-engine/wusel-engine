@@ -139,6 +139,10 @@ impl Menu {
             act.push(self.small("delete", "delete", Some(Sign::Cross)));
             p = p.with("act", Body::Items(Items::new("save-act", act)));
         }
+        // (the start page of one game has no other way to them)
+        if self.world.only.is_some() && self.tidy() {
+            p = p.with("more", self.small_items("saves-more", vec![self.small("replays", "replays", Some(Sign::Play))]));
+        }
         p
     }
 
@@ -201,6 +205,7 @@ impl Menu {
                     l.game = tag;
                 }
             }
+            (What::Press, "replays") if saves => self.open(ui, "replays"),
             (What::Text(t), "search") => {
                 if let Some(l) = self.at.list(kind) {
                     l.text = t.clone();

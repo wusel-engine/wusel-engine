@@ -4,7 +4,7 @@
 //! what comes after a match.
 
 use crate::{
-    menu::{Menu, Over, Then, color},
+    menu::{Menu, Over, Question, Then, color},
     out::Out,
     thanks,
     words::plain,
@@ -28,10 +28,10 @@ fn round_step(high: u32, parts: u32) -> u32 {
 }
 
 /// Whose interface somebody wants, and the built-in preset for it.
-const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
+pub(super) const MANNERS: [(&str, &str); 2] = [("manner-old", "vanilla"), ("manner-new", "recommended")];
 
 /// What stays for those who want the old games back: it belongs to the machine. (Without the
-/// buttons nobody can play on a phone.) The menu stays, too, where no game has its own.
+/// buttons nobody can play on a phone.) The menu itself stays, too, where no game has its own.
 const KEPT: [&str; 4] = ["touch_buttons", "resizable_window", "fullscreen_key", "menu"];
 
 /// More curves than this at once are a tangle.
@@ -174,6 +174,27 @@ impl Menu {
             .first(if ready { "later" } else { "ok" })
     }
 
+    pub(crate) fn news_seen(&mut self) {
+        self.world.news.iter_mut().for_each(|n| n.new = false);
+        (self.at.news.chosen, self.at.news.seen) = Default::default();
+        self.out(Out::NewsSeen);
+    }
+
+    /// What is new since the last time in a small window over the page, with one button: read. All
+    /// versions are on a page of their own, which has a place elsewhere. `false`: there is nothing
+    /// new, or a version waits for a restart.
+    pub(crate) fn tell_news(&mut self, ui: &mut Ui) -> bool {
+        let new: Vec<&News> = self.world.news.iter().filter(|n| n.new).collect();
+        let (Some(newest), Update::None) = (new.first(), &self.world.update) else { return false };
+        let (title, text) = match new.len() {
+            1 => (self.tw("news-new", &[("version", &newest.version)]), newest.lines.join("\n")),
+            n => (self.tw("news-since", &[("n", &n.to_string())]), new.iter().map(|n| format!("{}\n{}", n.version, n.lines.join("\n"))).collect::<Vec<_>>().join("\n\n")),
+        };
+        let q = Question { title, text, ..self.question("", "", &["news-read"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Read));
+        true
+    }
+
     pub(crate) fn welcome(&self) -> Page {
         let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
         let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
@@ -198,27 +219,39 @@ impl Menu {
     }
 
     /// Which of `MANNERS` is chosen; `None`: somebody else decides, or there is an own preset already.
-    fn manner(&self) -> Option<usize> {
+    pub(super) fn manner(&self) -> Option<usize> {
         let now = self.world.presets.get(self.world.preset).filter(|p| p.built_in && self.world.preset_fixed.is_none())?;
         let all = MANNERS.iter().all(|m| self.world.presets.iter().any(|p| p.id == m.1));
         all.then(|| self.at.manner.unwrap_or((now.base > 0).into()).min(1))
     }
 
     /// The first start is over: play like that, campaigns too.
-    fn use_manner(&mut self) {
+    pub(super) fn use_manner(&mut self) {
         let Some(at) = self.manner().filter(|_| self.at.manner.is_some()) else { return };
         let Some(n) = self.world.presets.iter().position(|p| p.id == MANNERS[at].1) else { return };
         let base = self.world.presets[n].base;
-        let kept = &KEPT[..if self.world.originals.is_empty() { 4 } else { 3 }];
-        let kept: Vec<(String, i32)> =
-            self.world.options.iter().filter(|o| at == 0 && kept.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
-        let n = if kept.is_empty() {
+        let n = if at > 0 {
             n
         } else {
+            let kept = &KEPT[..KEPT.len() - usize::from(!self.world.originals.is_empty())];
+            let kept: Vec<(String, i32)> =
+                self.world.options.iter().filter(|o| kept.contains(&&*o.key)).map(|o| (o.key.clone(), self.option_value(o))).collect();
             let n = self.copy_preset(n, &self.t(MANNERS[at].0));
             for (key, v) in kept {
                 if let Some(o) = self.world.options.iter().find(|o| o.key == key) {
                     self.world.presets[n].set(o, v);
+                }
+            }
+            // few entries are easier for a beginner. (The option is not among the others yet: it says
+            // nothing before there is a menu of one game. The preset keeps it all the same.)
+            let few = ("menus_tidy", 1);
+            match self.world.options.iter().find(|o| o.key == few.0) {
+                Some(o) => self.world.presets[n].set(o, few.1),
+                None => {
+                    let all = self.world.presets[n].unknown.entry("values").or_insert_with(|| serde_json::json!({}));
+                    if let Some(all) = all.as_object_mut() {
+                        all.insert(few.0.into(), true.into());
+                    }
                 }
             }
             // (nobody can use what is not saved yet)
@@ -412,18 +445,16 @@ impl Menu {
             ("news", _) if name.starts_with("news:") => self.at.news.chosen = name.into(),
             ("news", "restart") => self.out(Out::RestartNow),
             ("news", "ok" | "later") => {
-                self.world.news.iter_mut().for_each(|n| n.new = false);
-                (self.at.news.chosen, self.at.news.seen) = Default::default();
-                self.out(Out::NewsSeen);
+                self.news_seen();
                 self.back(ui);
             }
             ("welcome", n) if MANNERS.iter().any(|m| m.0 == n) => self.at.manner = MANNERS.iter().position(|m| m.0 == n),
             ("welcome", "ok") => {
-                // whoever wants the original menus says of which game
-                let which = self.manner() == Some(0) && self.at.manner.is_some() && !self.world.originals.is_empty();
+                // (without a game: whoever has one is asked which, too)
                 self.use_manner();
+                self.world.first = false;
                 self.out(Out::Welcomed);
-                self.open(ui, if which { "games" } else { "start" });
+                self.open(ui, "start");
             }
             ("loading", "stop") => self.out(Out::StopLoading),
             ("result", "next") => self.out(Out::Next),

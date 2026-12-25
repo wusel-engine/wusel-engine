@@ -240,7 +240,11 @@ impl Menu {
     /// What this preset means for a match here: who has guests wants to see them at the table,
     /// whatever it says.
     pub(crate) fn usual_rule(&self, p: &Preset, o: &Opt) -> i32 {
-        if o.key == "more_tribes" && self.world.has_guests() { 1 } else { p.value(o) }
+        match () {
+            _ if self.left_out(o) => 0,
+            _ if o.key == "more_tribes" && self.world.has_guests() => 1,
+            _ => p.value(o),
+        }
     }
 
     /// The match on the page of a free game; `None`: there is none of our own.

@@ -299,6 +299,9 @@ opt-guests-more = Deren Partien beginnen mit der Grafik des gewählten Spiels, s
 opt-menus-tidy = Aufgeräumte Originalmenüs
 opt-menus-tidy-desc = Im Menü eines Originalspiels steht so wenig wie möglich: Einzelspieler, Mehrspieler, Karteneditor und Optionen, der Rest hinter einem kleinen Eintrag.
 opt-menus-tidy-more = Alle Kampagnen sind hinter einem Knopf und alle Karten in einer Liste. Aus: wie in jenem Spiel, mit eigenen Einträgen für Add-ons und Mission-CDs und einem Ordner für jede Art von Karten.
+opt-experimental = Experimentelles zeigen
+opt-experimental-desc = Bietet auch an, was schon geht, aber noch erprobt wird: das Dunkle Volk zum Selberspielen und Partien mit Völkern aus mehreren Spielen.
+opt-experimental-more = Solches hat einen Kolben neben dem Namen, kann sich mit jeder Fassung ändern und noch Fehler haben. Partien und Spielstände, die es schon haben, gehen immer weiter.
 opt-menu-match = Partie im Menü
 opt-menu-match-desc = Hinter dem Menü bauen und kämpfen Computerspieler auf einer deiner Karten. Aus spart Strom und bis zu 400 MB Speicher.
 opt-menu-match-more = In der Siedlung sind sie im Bild auf der Startseite zu sehen, solange es nichts weiterzuspielen gibt. Geräte mit weniger als 5 GB Speicher zeigen sie nie.
@@ -1285,6 +1288,7 @@ order-refused = Das geht hier nicht, oder nicht mehr.
 screenshot-saved = Bild gespeichert: { $file }
 screenshot-failed = Das Bild konnte nicht gespeichert werden: { $error }
 text-saved = Als Datei gespeichert: { $file }
+progress-taken = Fortschritt geladen. Gewonnene Missionen, die hier noch fehlten: { $n }
 
 # Random maps
 gen-group-map = Karte

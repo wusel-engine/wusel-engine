@@ -327,6 +327,8 @@ struct Note {
 pub struct Ui {
     skin: Rc<dyn Skin>,
     th: Theme,
+    /// It is that of this kind of page ([`Skin::theme_of`]).
+    special: Option<Rc<str>>,
     fonts: Fonts,
     screen: Screen,
     m: Measures,
@@ -415,6 +417,7 @@ impl Ui {
         let mut ui = Ui {
             skin: skin.clone(),
             th,
+            special: None,
             fonts,
             screen,
             m,
@@ -488,11 +491,36 @@ impl Ui {
             self.art.fresh.push((pic, i));
         }
         self.bring(pictures, true);
-        self.th = skin.theme().clone();
         self.skin = skin;
         self.before = None;
-        self.color_seats();
+        self.special = self.page_with_a_theme();
+        self.take_theme();
         self.renew();
+    }
+
+    /// The kind of the open page, if it has a theme of its own.
+    fn page_with_a_theme(&self) -> Option<Rc<str>> {
+        let page = self.layers.iter().rev().find(|l| l.sheet.is_none())?;
+        self.skin.theme_of(&page.kind).map(|_| page.kind.clone())
+    }
+
+    fn take_theme(&mut self) {
+        let own = self.special.as_ref().and_then(|kind| self.skin.theme_of(kind));
+        self.th = own.unwrap_or(self.skin.theme()).clone();
+        self.color_seats();
+    }
+
+    /// Another page is open: it may have a theme of its own, or the one before had. (What leaves is
+    /// painted already.)
+    fn dress(&mut self) {
+        let special = self.page_with_a_theme();
+        if special != self.special {
+            self.special = special;
+            self.take_theme();
+            let leaving = self.leaving.take();
+            self.renew();
+            self.leaving = leaving;
+        }
     }
 
     /// The colours people have chosen for the match, by seat: their tokens and
@@ -514,7 +542,7 @@ impl Ui {
     }
 
     fn color_seats(&mut self) {
-        let of = self.skin.theme();
+        let of = self.special.as_ref().and_then(|kind| self.skin.theme_of(kind)).unwrap_or(self.skin.theme());
         for (n, own) in self.colors.iter().enumerate() {
             (self.th.seats[n], self.th.seat_inks[n]) = own.map_or((of.seats[n], of.seat_inks[n]), |c| (c, ink_on(c)));
         }
@@ -722,6 +750,7 @@ impl Ui {
         }
         self.layers.retain(|l| l.sheet.is_none());
         self.layers.push(layer);
+        self.dress();
         self.settle_all();
     }
 
@@ -794,6 +823,7 @@ impl Ui {
         let id = new.id;
         self.leaving = Some((old, change));
         self.sound(self.last, |s| &s.back);
+        self.dress();
         self.settle_all();
         Some(id)
     }
@@ -1093,7 +1123,8 @@ impl Ui {
         let room = self.room();
         let mut strip = Self::strip(told, lines, &room);
         let high = high / self.m.k;
-        if let Some(n) = self.skin.ground(&Room { h: room.h - high, ..room }, high) {
+        let ground = if self.special.is_none() { self.skin.ground(&Room { h: room.h - high, ..room }, high) } else { None };
+        if let Some(n) = ground {
             strip = stack(vec![n, strip]);
         }
         column(vec![node, strip]).gap(0.0).fill()

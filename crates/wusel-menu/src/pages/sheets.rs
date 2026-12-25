@@ -4,7 +4,7 @@
 
 use super::named;
 use crate::{
-    menu::{Menu, Question, Then},
+    menu::{EXPERIMENTS, Menu, Question, Then},
     out::{Out, SetupStep},
     words::plain,
     world::*,
@@ -12,7 +12,7 @@ use crate::{
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{
     ai::{self, Cheat, Computer, Temper},
-    setup::{Setup, Tribe, Wish},
+    setup::{DARK_TRIBE, Setup, Tribe, Wish},
 };
 use wusel_ui::{
     node::{Sign, id},
@@ -88,6 +88,13 @@ impl Menu {
                     };
                     let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &name) };
+                    // (nobody shall take for finished what is still being tried out)
+                    let trial = p.guise.is_none() && (t.is_adopted() || *t == DARK_TRIBE);
+                    let item = match trial {
+                        true if item.note.is_empty() => Item { sign: Some(Sign::Trial), note: self.t("experimental").into(), ..item },
+                        true => Item { sign: Some(Sign::Trial), help: format!("{} ({})", item.help, self.t("experimental")).into(), ..item },
+                        false => item,
+                    };
                     if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }
@@ -130,7 +137,15 @@ impl Menu {
         let (what, n) = parts(cell)?;
         s.place(n)?;
         let (title, items) = match what {
-            "tribe" => ("col-tribe", self.tribe_items(s, n, "choice")),
+            "tribe" => {
+                let mut items = self.tribe_items(s, n, "choice");
+                // (there would be more of them)
+                if self.hides_tribes(s) {
+                    let more = Item { rank: Rank::Small, sign: Some(Sign::Trial), ..Item::new(self.id(EXPERIMENTS), &self.t("experimental-hidden")) };
+                    items.items = items.items.iter().cloned().chain([more]).collect();
+                }
+                ("col-tribe", items)
+            }
             "color" => ("col-color", self.color_items(s, n, "choice")),
             "team" => {
                 let now = s.place(n)?.team;
@@ -461,14 +476,19 @@ impl Menu {
         if then == Then::Cheats {
             return self.out(Out::Cheats(answer > 0));
         }
+        if then == Then::Read {
+            return self.news_seen();
+        }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended | Then::Cheats => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Cheats | Then::Read => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Experiments => self.show_experiments(ui),
+            Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
             Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
