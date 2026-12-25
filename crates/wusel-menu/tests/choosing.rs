@@ -2,8 +2,7 @@
 
 //! The page over the land while people choose where they begin.
 
-mod desk;
-
+use crate::desk;
 use desk::{SKINS, over_land, screens};
 use wusel_menu::{
     choosing::{self, Choosing, Note, clock},

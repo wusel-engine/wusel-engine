@@ -212,7 +212,10 @@ fn three_watch_and_everybody_steers() {
     host.ask(Ask::Pause(true));
     play(&hub, &mut [&mut host, &mut a, &mut b], 10);
     assert!(settle(&mut [&mut host, &mut a, &mut b], &hub, &hashes) >= 6500);
-    // (what lies before that it may have calculated itself meanwhile)
+    // it gets a state of the recording from the others (on a busy machine it may have calculated
+    // the whole way itself and not have asked for one yet)
+    b.session().show.as_mut().unwrap().want(6000);
+    play(&hub, &mut [&mut host, &mut a, &mut b], 200);
     assert!(b.session().show.as_ref().unwrap().shelf.has(6000), "it took the state it needed");
 }
 

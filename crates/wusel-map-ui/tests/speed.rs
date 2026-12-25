@@ -2,15 +2,12 @@
 
 //! How long a picture takes while somebody paints on a map of 1024 × 1024. Run it alone:
 //!
-//! `cargo test --release -p wusel-map-ui --test speed -- --ignored --nocapture --test-threads=1`
+//! `cargo test --release -p wusel-map-ui --test all speed:: -- --ignored --nocapture --test-threads=1`
 //!
 //! The maps of Settlers II and III are measured too if `WUSEL_DATA_S2` and `WUSEL_DATA_S3` name
 //! the folders of the games.
 
-#[allow(dead_code)]
-#[path = "../examples/pictures/person.rs"]
-mod person;
-
+use crate::person;
 use person::{FORMAT, Person, data, island, skin};
 use std::time::Instant;
 use wusel_gpu::gpu::Gpu;
