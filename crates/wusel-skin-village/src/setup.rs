@@ -88,6 +88,9 @@ fn scene(w: f32, h: f32, built: f32) -> Node {
 
 /// How much a text needs.
 fn high(text: &str, w: f32) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
     text.split('\n').map(|l| if l.is_empty() { 18.0 } else { f32::from(lines_of(l, 30.0, w)) * 37.5 }).sum()
 }
 
@@ -128,21 +131,31 @@ fn way(i: &Item, chosen: bool, shows: Shows) -> Node {
     held(i, press(i.id, inside.fill()).plate(Plate::Card).chosen(chosen).width(Len::Fill(1.0)).tall())
 }
 
-/// A game: its head in colours if it is here, in stone if not.
-fn game(i: &Item, words: bool) -> Node {
+/// What stands for a game where its whole name has no room.
+const SHORT: [&str; 5] = ["I", "II", "III", "IV", "Widelands"];
+/// A game's button without its words.
+const GAME: f32 = 68.0 + 30.0 + 2.0 * 8.0 + 2.0 * 22.0;
+
+/// A game: its head in colours if it is here, in stone if not. `w`: how wide it is.
+fn game(i: &Item, w: f32) -> Node {
     let there = matches!(i.sign, Some(Sign::Check | Sign::Cross));
-    let n = GAMES.iter().position(|g| id(g) == i.id).unwrap_or(0) as f32;
-    let head = whole(HEADS, 68.0, 68.0).part(n / 5.0, if there { 0.0 } else { 0.5 }, 0.2, 0.5);
+    let n = GAMES.iter().position(|g| id(g) == i.id).unwrap_or(0);
+    let head = whole(HEADS, 68.0, 68.0).part(n as f32 / 5.0, if there { 0.0 } else { 0.5 }, 0.2, 0.5);
     let mark = i.sign.map(|s| if s == Sign::Check { sign(s, 30.0).tone(Tone::Good) } else { sign(s, 26.0) });
+    let left = w - GAME;
+    let named = wide(&i.name, 30.0) * 1.05 < left;
+    let name = if named { &*i.name } else { SHORT[n] };
+    let words = wide(name, 30.0) < left;
     let inside = if words {
-        let said = if i.sign == Some(Sign::Cross) { note(&i.note).tone(Tone::Warn) } else { note(&i.note) };
-        let names = column(vec![label(&i.name).brief(), said.brief()]).gap(0.0).wide();
+        let said = note(&i.note).whole();
+        let said = if i.sign == Some(Sign::Cross) { said.tone(Tone::Warn) } else { said };
+        let names = column(vec![label(name).brief(), said]).gap(0.0).wide();
         row([head, names].into_iter().chain(mark).collect()).gap(8.0)
     } else {
         row([head].into_iter().chain(mark).collect()).gap(4.0)
     };
-    let help = if words { i.help.to_string() } else { format!("{}: {}. {}", i.name, i.note, i.help) };
-    let n = press(i.id, inside.align(Align::Center, if words { Align::Start } else { Align::Center })).plate(Plate::Button);
+    let help = if named { i.help.to_string() } else { format!("{}: {}. {}", i.name, i.note, i.help) };
+    let n = press(i.id, inside.align(Align::Center, if words { Align::Start } else { Align::Center })).plate(Plate::Button).pad(-10.0, 0.0);
     held(i, n).help(&help).width(Len::Fill(1.0)).tall()
 }
 
@@ -175,8 +188,8 @@ fn on_paper(room: &Room, inside: Node, high: f32, built: f32, centred: bool) -> 
     let whole_name = screen.w / SHAPE * LETTERS;
     let scene_h = if left < whole_name.max(110.0) { 0.0 } else { left.min(screen.w / SHAPE).min(room.h * 0.62) };
     let paper = column(vec![inside.fill()]).plate(Plate::Bar);
-    let paper = if centred { paper.wide().height(Len::Units((high + 2.0 * PAD.1).min(room.h - 24.0))) } else { paper.fill() };
-    let below = column(vec![paper]).fill().pad(0.0, 0.0).align(Align::Center, if centred && scene_h > 0.0 { Align::Start } else { Align::Center });
+    let paper = if centred && scene_h == 0.0 { paper.wide().height(Len::Units((high + 2.0 * PAD.1).min(room.h - 24.0))) } else { paper.fill() };
+    let below = column(vec![paper]).fill().pad(0.0, 0.0).align(Align::Center, Align::Center);
     let top = if scene_h > 0.0 { scene_h - OVER } else { 6.0 };
     let below = Node { pad: wusel_ui::geom::Sides { left: SIDE, right: SIDE, top, bottom: 8.0 }, ..below };
     let mut all = Vec::new();
@@ -228,7 +241,9 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     let button = if room.h < 620.0 { 80.0 } else { 96.0 };
     // the title goes on two lines where it has to
     let title_h = f32::from(lines_of(&title, 40.0, w).min(2)) * 45.0;
-    let mut kids = vec![column(vec![head(&title).lines(2), rich(&text)]).gap(2.0).wide()];
+    let mut story = vec![head(&title).lines(2)];
+    story.extend((!text.is_empty()).then(|| rich(&text)));
+    let mut kids = vec![column(story).gap(2.0).wide()];
     let mut need = title_h + high(&text, w) + 2.0 + button + GAP;
     let games = items(page, "games");
     let ways = items(page, "main");
@@ -240,11 +255,9 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
     }
     if ways.is_empty() && games.is_empty() {
         kids.push(foot(page, w, button));
-        return on_paper(room, column(kids).gap(GAP), need, 1.0, true);
+        return on_paper(room, column(kids).gap(GAP).align(Align::Stretch, Align::Between), need, 1.0, true);
     }
 
-    // the games with their names beside each other, or only their heads
-    let words = (w - 4.0 * 10.0) / 5.0 > 232.0;
     let games_h = if games.is_empty() { 0.0 } else { 86.0 };
     need += games_h + if games.is_empty() { 0.0 } else { GAP };
     let chosen = if let Some(Body::Items(l)) = page.part("main") { l.chosen } else { None };
@@ -262,7 +275,7 @@ pub fn arrange(page: &Page, room: &Room) -> Node {
         kids.push(row(cards).gap(GAP).align(Align::Stretch, Align::Start).wide().height(Len::Units(ways_h)).group());
     }
     if !games.is_empty() {
-        kids.push(row(games.iter().map(|i| game(i, words)).collect()).gap(10.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(games_h)).group());
+        kids.push(row(games.iter().map(|i| game(i, (w - 4.0 * 10.0) / 5.0)).collect()).gap(10.0).align(Align::Stretch, Align::Start).wide().height(Len::Units(games_h)).group());
     }
     let foot = foot(page, w, button);
     // (whatever happens, the large button is to be seen)
