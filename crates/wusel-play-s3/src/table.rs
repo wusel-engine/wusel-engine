@@ -506,7 +506,7 @@ impl Table {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
             camera: p.me.eye.camera(),
-            player: p.me.seat.player,
+            player: self.shared.viewers[p.me.viewer].player,
         };
         self.places.iter().map(one).collect()
     }
@@ -1396,6 +1396,7 @@ impl Table {
         draws.extend(above.out);
         let (origin, scale) = ((place.area.x, place.area.y), place.ui.scale());
         self.renderer.add(&gpu.device, &gpu.queue, &draws, origin, scale);
+        self.renderer.add(&gpu.device, &gpu.queue, &place.ui.paint_pointer(), origin, 1);
     }
 
     /// The table paints the pointers itself; the system's own is hidden.
