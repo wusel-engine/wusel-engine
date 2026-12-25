@@ -912,6 +912,8 @@ pub struct Running {
     pub home: Option<home::Home>,
     /// The settings over the match at the table.
     pub(crate) over: Option<home::over::Over>,
+    /// The match has ended for the people here.
+    pub(crate) after: home::after::After,
     /// Whose event is being handled in a split screen: their part of the window.
     pub(crate) part: home::over::Share,
     /// A match was left, and the menu is not there yet.
@@ -1128,6 +1130,7 @@ impl App {
             menu,
             home: None,
             over: None,
+            after: Default::default(),
             part: home::over::WHOLE,
             leaving: None,
             prepared: None,
@@ -3221,11 +3224,15 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
 /// else ask whether to go back to the menu. False when the scene is gone.
 pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let sc = r.scene.as_mut().unwrap();
-    if sc.flow.ended.is_some() {
+    let ended = sc.flow.ended.is_some();
+    if ended && (sc.session.is_replay() || !home::after::is_wanted()) {
         sc.flow.exit = true;
         return true;
     }
     if sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {
+        return true;
+    }
+    if ended && home::after::ask(r) {
         return true;
     }
     // the side panel asks before a match ends, as in the original
@@ -3304,6 +3311,7 @@ fn paint_pointer(r: &mut Running, frame: &wgpu::TextureView) {
 pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     (r.scene, r.table, r.beside, r.mission) = (None, None, None, None);
     r.over = None;
+    r.after = Default::default();
     if home::window::wanted() {
         return home::window::open(r);
     }
@@ -3343,6 +3351,8 @@ fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
         *written = true;
         home::won(mission, None);
     }
+    let told = r.scene.as_ref().is_some_and(|s| s.flow.told);
+    let result = result.filter(|_| !told);
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
     let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
     home::leave::begin(r, old, result, outcome);
@@ -3617,6 +3627,12 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
             }
         }
         ui::UiEvent::Clicked => {}
+        // (they have been asked already, and it counts as played to the end)
+        ui::UiEvent::QuitToMenu if r.scene.as_ref().is_some_and(|s| s.flow.ended.is_some() && !s.session.is_replay()) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.flow.exit = true;
+            }
+        }
         ui::UiEvent::QuitToMenu => {
             leave_match(r, None);
             return true;
@@ -3637,6 +3653,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.tutorial_event(16, &[1711]);
             }
         }
+        ui::UiEvent::EndGame if home::after::ask(r) => {}
         ui::UiEvent::EndGame => {
             if let Some(sc) = r.scene.as_mut() {
                 if sc.flow.ended.is_some() {
@@ -3942,6 +3959,7 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 scene.audio.start();
                 r.views = split::make_views(&r.gpu, r.format, &scene, &views, args.zoom);
                 r.scene = Some(scene);
+                r.after = Default::default();
                 r.menu = None;
                 r.last_frame = std::time::Instant::now();
             }
