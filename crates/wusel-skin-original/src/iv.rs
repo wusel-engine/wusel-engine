@@ -11,7 +11,7 @@
 
 use crate::{
     art::{self, Cut, Fade},
-    board::{self, Ground, Pieces, Start},
+    board::{self, Foot, Ground, Pieces, Start},
 };
 use std::path::Path;
 use wusel_formats::gfx::GfxFile;
@@ -316,9 +316,20 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
         return Some(start(page, room, b, theme));
     }
     let z = b.z;
-    let small = if b.low { 0.72 } else { 1.0 };
+    // (a page with much on it for somebody near: its frame takes little of it)
+    let fine = room.is_fine() && !b.low;
+    let small = match () {
+        _ if b.low => 0.72,
+        _ if fine => 0.6,
+        _ => 1.0,
+    };
     let (mut left, right) = ((SIDE * z + b.x).max(0.0), (b.x + (b.w - SIDE) * z).min(room.w));
-    let top = (b.y + z * if b.low { 74.0 } else { TOP }).max(0.0);
+    let from = match () {
+        _ if b.low => 74.0,
+        _ if fine => 62.0,
+        _ => TOP,
+    };
+    let top = (b.y + z * from).max(0.0);
     let low = (b.y + LOW * z).min(room.h);
 
     // somebody stands there if the page has room for them
@@ -342,6 +353,16 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     // (a line of letters needs some height on a small screen, too)
     let high = (38.0 * small).max(58.0 / z);
     b.put(name, x + 96.0 * small, y + 57.0 * small - high / 2.0, w - 192.0 * small, high);
+
+    if fine {
+        // buttons instead of the stones on their large plate
+        let bar = 50.0;
+        let foot = Foot { page, left, right, y: low - bar, high: bar, least: 230.0, letters: 1.0, back: None };
+        let inner = Room { w: right - left, h: low - bar - 12.0 - top, ..*room };
+        let what = foot.with(&mut b.stage, &inner, theme);
+        b.stage.put(what, left, top, inner.w, inner.h);
+        return Some(b.stage.done());
+    }
 
     // the stones: back, and on
     let act = board::main_act(page);
@@ -383,7 +404,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 fn figure(kind: &str) -> Option<(&'static str, f32)> {
     Some(match kind {
         "welcome" | "loading" => ("iv.boy-shows", 424.0),
-        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "controls" | "saves" | "replays" | "honours" | "credits" | "news" | "online" | "files" | "campaigns" => ("iv.boy", 262.0),
+        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "controls" | "saves" | "replays" | "honours" | "credits" | "news" | "online" | "files" | "campaigns" | "report" => ("iv.boy", 262.0),
         _ => return None,
     })
 }

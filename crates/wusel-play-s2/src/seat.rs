@@ -85,6 +85,8 @@ pub struct Place {
     pub aid: Option<bool>,
     pub names: bool,
     pub productivity: bool,
+    /// The numbers in the corner are hidden.
+    pub no_numbers: bool,
     pub lines: Vec<Line>,
     pub typing: Option<Typing>,
     pub worlds: HashMap<u32, World>,
@@ -156,6 +158,7 @@ impl Place {
             outside: false,
             aid: None,
             names: false,
+            no_numbers: false,
             productivity: false,
             lines: Vec::new(),
             typing: None,
@@ -321,8 +324,9 @@ impl Place {
     /// At the end of a frame the mouse goes back to where it began to move
     /// the view.
     pub fn end_frame(&mut self, a: Around) {
-        if let Some(Held::Map { last, origin, land: false }) = &mut self.held
+        if let Some(Held::Map { last, origin, .. }) = &mut self.held
             && a.can_warp
+            && !self.touch
             && *last != *origin
         {
             *last = *origin;
@@ -338,6 +342,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.todo.push(Action::Report),
                 _ => {}
             },
             _ => self.act_world(a, input),
@@ -459,6 +464,7 @@ impl Place {
                 self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
             }
             Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::Numbers if down => self.no_numbers = !self.no_numbers,
             Do::Ping | Do::PingAttack | Do::PingDefend if down => {
                 if !self.over_window(a) {
                     let Point { x, y } = self.node(a.shared);
@@ -503,6 +509,8 @@ impl Place {
                     if !a.shared.mode.network {
                         self.out.push(Out::SkipMinute);
                     }
+                } else if own == Some(crate::keys::Own::Keyboard) && a.shared.options.ui.help {
+                    self.todo.push(Action::Help);
                 } else if let Some(key) = a.shared.keys.ui_key(action) {
                     let taken = self.feed(a, Event::Key(key));
                     // Escape with nothing to close.
@@ -518,7 +526,7 @@ impl Place {
     }
 
     /// The building whose window is open.
-    fn open_house(&self) -> Option<Point> {
+    pub fn open_house(&self) -> Option<Point> {
         self.ui.windows().iter().rev().find_map(|w| if let Window::House(p) = w { Some(*p) } else { None })
     }
 
@@ -626,6 +634,14 @@ impl Place {
         let (x, y) = (x - window.at.x, y - window.at.y);
         let mut items = window.placed.items.iter().rev();
         items.find(|i| i.at.contains(x, y) && (i.is_live() || is_large(&i.kind))).cloned()
+    }
+
+    /// Where the hand began to drag the map, if it does.
+    pub fn drags_map(&self) -> Option<(f32, f32)> {
+        match self.held {
+            Some(Held::Map { origin, .. }) if !self.touch => Some(origin),
+            _ => None,
+        }
     }
 
     fn begin_drag(&mut self, a: Around) {

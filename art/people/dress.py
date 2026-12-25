@@ -5,6 +5,9 @@ import numpy as np
 from figure import UP, V, ring, smooth, strap, trunk, turn, unit, wave
 
 
+FRIENDLY = [False]                                      # raised brows and a smile: only seen where a face is large, as in art/brand
+
+
 def face(s, b, skin="skin", nose=1.0, eyes=True, brow=None, ear=True, jaw=1.0, chin=0.0):
     r, R, at = b.b["head"], b.HEAD, b.head
 
@@ -26,8 +29,11 @@ def face(s, b, skin="skin", nose=1.0, eyes=True, brow=None, ear=True, jaw=1.0, c
             s.blob(at + R @ V(r * .82, m * r * .36, r * .13), (.5, .72, .62), "eye", R, (6, 8))
             s.blob(at + R @ V(r * .82 + .32, m * r * .34, r * .11), (.3, .42, .52), "dark", R, (6, 8))
         if brow:
-            s.blob(at + R @ V(r * .84, m * r * .38, r * .32), (.55, 1.05, .34), brow, R @ turn(0, 0, -8 * m), (6, 8))
-    s.blob(at + R @ V(r * .84, 0, -r * .46), (.5, 1.1, .28), "mouth", R, (6, 8))
+            s.blob(at + R @ V(r * .84, m * r * .38, r * (.40 if FRIENDLY[0] else .32)), (.55, 1.05, .34), brow, R @ turn(0, 0, (9 if FRIENDLY[0] else -8) * m), (6, 8))
+    if FRIENDLY[0]:
+        s.tube([at + R @ V(r * (.90 - .05 * q * q), q * r * .27, r * (-.52 + .10 * q * q)) for q in (-1, -.5, 0, .5, 1)], (.16, .27, .32, .27, .16), "mouth", 8, 3)
+    else:
+        s.blob(at + R @ V(r * .84, 0, -r * .46), (.5, 1.1, .28), "mouth", R, (6, 8))
     s.tube([b.neck - b.C @ UP * 1.5, b.neck + b.C @ UP * .5, at - R @ UP * r * .5], (2.3, 2.0, 2.0), skin, 10, 2)
 
 

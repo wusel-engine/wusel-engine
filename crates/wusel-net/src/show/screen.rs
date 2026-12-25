@@ -103,6 +103,11 @@ impl Screen {
         true
     }
 
+    /// So many ticks this machine calculates in half a second.
+    pub fn half_a_second(&self) -> u32 {
+        (500.0 / self.ms_per_tick.max(0.005)) as u32
+    }
+
     /// Every frame: go where the clock is, for at most so long. `on_tick` after every tick.
     pub fn keep_up(&mut self, clock: &Clock, most: Duration, mut on_tick: impl FnMut(&Match)) -> Moved {
         let mut moved = Moved::default();

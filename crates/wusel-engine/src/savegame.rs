@@ -234,6 +234,7 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     wusel_files::replace(path, &bytes_of(m, crew, texture_set, desk)?)?;
     WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    crate::report::crashed::saved(path.to_path_buf());
     Ok(())
 }
 
@@ -369,6 +370,31 @@ fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
     let desk = Desk { map: head.map, people: head.people, memory, mission: head.mission, again: head.again };
     Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk })
+}
+
+/// What a savegame says about itself, without reading the rest.
+fn head_at(path: &Path) -> Option<Head> {
+    let mut first = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).ok()?, HEAD), &mut first).ok()?;
+    head_of(&first).map(|h| h.0).or_else(|| head_of_s4(path))
+}
+
+/// So many seconds of a match are lost without a question.
+const SHORT: u64 = 60;
+
+/// Before a key puts a savegame in place of a match: the question, what is loaded and lost, and
+/// which keys answer. `None`: nothing worth asking for is lost. `saved`: the second of the match
+/// at which it was last saved or loaded.
+pub fn question(path: &Path, m: &Match, saved: u64) -> Option<[String; 3]> {
+    let lost = m.seconds().saturating_sub(saved);
+    let written = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    if lost <= SHORT {
+        return None;
+    }
+    let date = crate::dates::moment(written.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
+    let name = head_at(path).map(|h| h.map).filter(|n| !n.is_empty()).unwrap_or_else(|| display_name(path));
+    let about = tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64);
+    Some([tr!("game-load-ask"), about, tr!("game-load-keys")])
 }
 
 /// Another name for a savegame; it stays in its folder.

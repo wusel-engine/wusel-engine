@@ -57,8 +57,16 @@ pub(super) fn see_through() -> bool {
 pub struct Spot {
     pub at: Pos,
     pub house: Option<(u32, u32)>,
-    pub what: Notice,
+    pub what: About,
     pub tick: u32,
+}
+
+/// What it tells of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum About {
+    Event(Notice),
+    /// A building site that stands still, and how far it is.
+    Site(crate::scene::stuck::Work),
 }
 
 /// What somebody said.
@@ -142,14 +150,23 @@ fn waits(what: Notice) -> Option<i64> {
 /// Is what a message tells still so?
 fn lasts(g: &Game, me: u8, spot: &Spot) -> bool {
     let age = seconds(spot.tick, g.tick);
-    if let Some(limit) = waits(spot.what) {
+    let what = match spot.what {
+        About::Event(what) => what,
+        About::Site(work) => {
+            let Some((id, uid)) = spot.house else { return false };
+            let there = g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid && e.owner == me);
+            let site = g.entities.building(id).filter(|_| there).and_then(|b| b.site.as_ref());
+            return site.is_some_and(|s| crate::scene::stuck::Work::of(s) == work);
+        }
+    };
+    if let Some(limit) = waits(what) {
         return age < limit;
     }
     // (nobody has done anything about it at once)
     if age < 3 {
         return true;
     }
-    if matches!(spot.what, Notice::Attacked | Notice::Alarm | Notice::Sabotaged) {
+    if matches!(what, Notice::Attacked | Notice::Alarm | Notice::Sabotaged) {
         return age < 10 || g.enemy_fighter_within(spot.at, me, 30);
     }
     let Some((id, uid)) = spot.house else { return age < 60 };
@@ -157,7 +174,7 @@ fn lasts(g: &Game, me: u8, spot: &Spot) -> bool {
         return false;
     }
     let why = g.why_idle(id);
-    match spot.what {
+    match what {
         Notice::NoSoldiers => g.mil.towers.contains_key(&id) && g.tower_counts(id).0 == [0, 0],
         Notice::NoSettler => matches!(why, Some(Idle::NoCarrier | Idle::NoWorker | Idle::NoTool(_))),
         Notice::NoTool(_) => matches!(why, Some(Idle::NoTool(_) | Idle::NoCarrier)),

@@ -72,11 +72,14 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 43] = [
+pub const KINDS: [&str; 45] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "plans", "sources", "own-copies", "setup", "players",
+    "news", "welcome", "loading", "result", "minds", "mind", "help", "plans", "sources", "own-copies", "setup", "players", "report",
 ];
+
+/// The page below what stands beside a window of a match ([`Menu::open_house`]): nothing is on it.
+pub const BESIDE: &str = "beside";
 
 /// A page whose content comes from outside, such as the editor for computer
 /// players: it stands among the others (`Menu::insert`), with the same way
@@ -136,9 +139,15 @@ pub(crate) enum Over {
     Seat(u8),
     /// What can be done for this player of the match below.
     Tricks(u8),
+    /// What can go along with a report, one part of it, and those that wait.
+    ReportParts,
+    ReportLook(&'static str),
+    ReportWaiting,
     /// All places at once.
     Everybody,
     Behind(String),
+    /// What a house needs and makes, or all about a good (`house:MILL`), beside its window in a match.
+    House(String),
     Ask(Question, Then),
 }
 
@@ -287,7 +296,7 @@ impl Menu {
 
     /// Go to a page. One that is open already is gone back to.
     pub fn open(&mut self, ui: &mut Ui, kind: &str) {
-        let Some(kind) = KINDS.into_iter().find(|k| *k == kind) else { return };
+        let Some(kind) = KINDS.into_iter().chain([BESIDE]).find(|k| *k == kind) else { return };
         if kind == "start" {
             self.at.single = false;
         }
@@ -366,6 +375,7 @@ impl Menu {
             "editor" => (self.at.maps.for_editor, self.at.generator.for_editor) = (false, false),
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
+            "report" => self.report_gone(),
             // whoever comes back begins with the few again, not with what was looked for
             "options" | "advanced" | "topic" => self.at.options.text.clear(),
             _ => {}
@@ -442,6 +452,7 @@ impl Menu {
         }
         self.choose_bases();
         ui.set_colors(self.colors());
+        ui.set_comma(words::has_comma(self.world.language));
         ui.set(kind, self.build(kind));
         // a sheet about something that is gone
         let gone: Vec<Id> = self.sheets.iter().filter(|s| self.sheet(s).is_none()).map(|s| s.id).collect();
@@ -492,6 +503,8 @@ impl Menu {
             "presets" => self.presets(),
             "numbers" => self.numbers(),
             "chains" => self.chains(),
+            BESIDE => Page::new(BESIDE, BESIDE, ""),
+            "help" => self.help_page(),
             "controls" => self.controls(),
             "files" => self.files(),
             "people" => self.people(),
@@ -508,6 +521,7 @@ impl Menu {
             "minds" => self.minds(),
             "plans" => self.plans(),
             "players" => self.players(),
+            "report" => self.report(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
         // a skin may put any slot behind a button: see `behind`
@@ -548,7 +562,9 @@ impl Menu {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
             Over::Seat(_) | Over::Tricks(_) => id("seat"),
             Over::Everybody => id("everybody"),
-            Over::Behind(_) => id("behind"),
+            Over::Behind(_) | Over::ReportParts | Over::ReportWaiting => id("behind"),
+            Over::House(_) => id("house"),
+            Over::ReportLook(_) => id("report-look"),
             Over::Ask(..) => id("message"),
         };
         let sheet = Sheet { id: name, seat, over };
@@ -568,8 +584,12 @@ impl Menu {
             Over::Choose(cell, seat) => self.choose(cell, *seat)?,
             Over::Seat(place) => self.place_sheet(*place)?,
             Over::Tricks(player) => self.trick_sheet(*player)?,
+            Over::ReportParts => self.report_parts_sheet(),
+            Over::ReportLook(name) => self.report_look_sheet(name)?,
+            Over::ReportWaiting => self.report_waiting_sheet()?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
+            Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) => {
                 let all = self.build(self.page());
@@ -657,6 +677,18 @@ impl Menu {
                     self.refresh(ui);
                 }
             }
+            // (nothing is below it but the match)
+            Over::House(_) if closes => self.back(ui),
+            Over::House(of) => {
+                if let (What::Press, Some(to)) = (&e.what, name.strip_prefix("go:")) {
+                    *of = crate::pages::chains::plain(to).into();
+                    self.refresh(ui);
+                } else if e.what == What::Press && name == "all-chains" {
+                    let of = of.clone();
+                    self.back(ui);
+                    self.to_chains(ui, &of);
+                }
+            }
             _ if closes => self.close(ui, sheet),
             Over::Choose(cell, seat) => {
                 let (cell, seat) = (cell.clone(), *seat);
@@ -684,6 +716,10 @@ impl Menu {
                     self.on_trick(player, name);
                     self.refresh(ui);
                 }
+            }
+            Over::ReportParts | Over::ReportLook(_) | Over::ReportWaiting => {
+                self.on_report_sheet(ui, e, name);
+                self.refresh(ui);
             }
             Over::Everybody => {
                 self.on_all(e, name);
@@ -758,7 +794,11 @@ impl Menu {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
             let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
-            let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
+            let changed = match kind {
+                "chains" => self.look_at_chains(ui.points(seat), name),
+                "help" => self.look_at_help(ui.points(seat), name),
+                _ => self.look(kind, name),
+            };
             if changed || chosen {
                 if kind == "maps" {
                     self.describe();
@@ -798,6 +838,7 @@ impl Menu {
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
             "chains" => self.on_chains(ui, e, name),
+            "help" => self.on_help(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "own-copies" => self.on_own_copies(ui, e, name),
@@ -806,6 +847,7 @@ impl Menu {
             "minds" => self.on_minds(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
             "players" => self.on_players(ui, e, name),
+            "report" => self.on_report(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }
@@ -854,6 +896,11 @@ impl Menu {
         (self.say)(&key, with).or_else(|| words::find(words::ENGLISH, &key, with))
     }
 
+    /// A number like `1.5` as people write it in their language.
+    pub(crate) fn decimal(&self, number: &str) -> String {
+        words::decimal(self.world.language, number)
+    }
+
     /// A text of the client's.
     pub(crate) fn theirs(&self, key: &str) -> String {
         (self.say)(key, &[]).unwrap_or_else(|| key.into())
@@ -895,7 +942,7 @@ impl Menu {
         if !p.is_made() || p.game().is_some_and(|g| !self.world.installed(g)) {
             return None;
         }
-        let pic = id(&format!("{p:?}"));
+        let pic = p.id();
         self.pictures.borrow_mut().entry(pic).or_insert(p);
         Some(pic)
     }

@@ -282,6 +282,9 @@ impl Home {
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
+            Out::AskReport => self.acts.push(Act::Report),
+            Out::SendReport(w) => self.send_report(*w),
+            Out::DropReport(id) => self.drop_report(&id),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }
@@ -373,8 +376,11 @@ impl Home {
                 // (the page wants to know where a map is that was made for it)
                 self.menu.world.last_map = Some(map.path.clone());
                 (self.map, self.mission, self.surveying) = (Some(map), mission, None);
+                let door = self.door_for.take();
                 if !start {
-                    return self.menu.map_opened(&mut self.ui, Ok(setup));
+                    self.menu.map_opened(&mut self.ui, Ok(setup));
+                    // (others were to come in before there was a map)
+                    return door.into_iter().for_each(|d| self.door(d));
                 }
                 // everybody at this screen plays the player's tribe together
                 for p in &self.menu.world.people {
@@ -587,6 +593,10 @@ impl Home {
             });
             let state = opened.map_or_else(|e| Net::Failed(format!("{e:#}")), |()| Net::Busy);
             self.menu.world.lobby = Lobby { door, state, ..Lobby::default() };
+        } else if door != Door::Here {
+            // the map is being chosen or read: then it opens
+            self.door_for = Some(door);
+            self.menu.world.lobby = Lobby { door, state: Net::Busy, ..Lobby::default() };
         }
         self.menu.refresh(&mut self.ui);
     }
@@ -595,7 +605,7 @@ impl Home {
     pub(super) fn close_room(&mut self) {
         self.rooms.leave();
         (self.choosing, self.preparing, self.settled) = (None, None, false);
-        self.shown = None;
+        (self.shown, self.door_for) = (None, None);
         let w = &mut self.menu.world;
         w.lobby = Lobby::default();
         if std::mem::take(&mut w.machine) != 0 {
@@ -650,7 +660,7 @@ impl Home {
         match key {
             "language" => self.speak(),
             "fullscreen" => self.acts.push(Act::Display),
-            "fx_volume" | "music_volume" => {
+            "fx_volume" | "music_volume" | "own_music" => {
                 if let Some(n) = &mut self.noise {
                     n.set_levels();
                 }

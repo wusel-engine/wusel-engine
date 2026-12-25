@@ -11,10 +11,12 @@ pub(crate) use wl::kept;
 
 use crate::ahead::{self, Ahead};
 use crate::among::Backdrop;
-use crate::fingers::{Button, Finger, Fingers, There};
+use crate::fingers::{Area, Button, Finger, Fingers, There};
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
 use crate::options::{on, value};
+use crate::pace;
+use crate::pulse::Pulse;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -26,7 +28,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use wusel_input::action::Context;
 use wusel_input::mapper::Act;
-use wusel_input::speed::{self, Pace, RANGE};
+use wusel_input::speed::{Pace, RANGE};
 use wusel_match::ai::Thought;
 use wusel_match::cheats::Trick;
 use wusel_match::signals::Signal;
@@ -111,11 +113,16 @@ pub enum Out {
     Skip(f32),
     Save(String),
     Load(PathBuf),
+    /// The same with one key: [`Table::ask_to_load`] first if that would lose something.
+    QuickLoad(PathBuf),
     /// The client's own settings screen.
     Settings,
     /// The chains of goods, for this player (counted from 1) and from this kind of building.
     /// `area`: of the window (x, y, width and height), theirs who asked.
-    Chains { player: u8, house: Option<String>, area: [u32; 4] },
+    /// `beside`: where the panel is that tells of this building, if it is open.
+    Chains { player: u8, house: Option<String>, area: [u32; 4], beside: [f32; 4] },
+    /// Everything one can look up.
+    Help(Box<wusel_input::lookup::Asked>),
     /// Other pictures instead of the original's, or those again
     /// ([`crate::pictures`]).
     SwitchLook,
@@ -123,6 +130,9 @@ pub enum Out {
     Volumes(Volumes),
     Fullscreen,
     Screenshot,
+    /// Something for the makers of the program, from this player (counted from 1).
+    /// `area`: as above.
+    Report { player: Option<u8>, area: [u32; 4] },
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
     Leave,
@@ -192,8 +202,15 @@ pub trait Table {
     /// The match was replaced: a savegame, or news from the host.
     fn reset(&mut self, m: &Match);
     fn mode(&mut self, mode: Mode);
+    /// The numbers at the small map, before each frame.
+    fn pulse(&mut self, pulse: Pulse);
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
+    /// Asks whether to load this savegame: the question, what it is about, and the keys for the
+    /// answer. Yes is [`Out::Load`]. False: it cannot ask.
+    fn ask_to_load(&mut self, _words: [String; 3]) -> bool {
+        false
+    }
     /// It is no longer true.
     fn take_back(&mut self, text: &str);
     /// A line that stays until it is taken away: waiting for a player.
@@ -212,6 +229,11 @@ pub trait Table {
     /// It draws the pointers of the people itself.
     fn hides_pointer(&self) -> bool {
         false
+    }
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer has
+    /// to stay there ([`crate::hold`]).
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        None
     }
     // --- What allies show each other ([`crate::signals`]); places as the game's rules count ---
 
@@ -244,6 +266,8 @@ pub trait Table {
     /// The buttons for a seat's fingers in the next picture ([`crate::fingers`]), in pixels of the
     /// window: the interface draws them as its own.
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>);
+    /// Where the "?" goes that is as large as a finger. (Widelands has its own in the bar.)
+    fn set_question(&mut self, _seat: usize, _at: Option<Area>) {}
     /// On the small maps of a seat.
     fn mark(&mut self, _seat: usize, _marks: Vec<Mark>) {}
     /// A line for a seat that leads there.
@@ -353,6 +377,8 @@ pub struct Play {
     paused: bool,
     /// Chat lines shown so far.
     said: usize,
+    /// When the match was last saved or loaded, in its own seconds.
+    saved_at: u64,
     resyncs: u32,
     /// The tick when the computer players were asked what they think.
     listened: Option<u32>,
@@ -453,6 +479,7 @@ impl Play {
             session: crate::among::placeholder()?,
             seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
             said: session.chat().len(),
+            saved_at: session.running().seconds(),
             listened: None,
             resyncs: session.resyncs(),
             banner: None, title, named: None, mission: None, replay, autosave,
@@ -560,6 +587,7 @@ impl Play {
         };
         let Some(roster) = self.session.roster() else {
             savegame::save_with(&path, m, &crew, self.texture_set, &desk)?;
+            self.saved_at = m.seconds();
             crate::platform::get().saved(&path);
             return Ok(path);
         };
@@ -586,6 +614,11 @@ impl Play {
             Ok(r) => self.replay = Some(r.of(self.session.token())),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
+    }
+
+    /// Where the match is being recorded.
+    pub(crate) fn recording(&self) -> Option<PathBuf> {
+        self.replay.as_ref().map(|r| r.path.clone())
     }
 
     /// Every few minutes, as the player has set it, when playing alone.
@@ -713,13 +746,14 @@ impl Play {
         self.fingers.resize_with(self.seats.len(), Default::default);
         let density = crate::home::folders::density();
         for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
-            let there = There { signals: self.has_button(i), ..There::default() };
+            let there = There { signals: self.has_button(i), question: self.table.touched(i), ..There::default() };
             let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
             let [side, top] = self.table.margin(i).map(|v| v as f32);
             let land = [x + side, y + top, w - 2.0 * side, h - top];
             let least = self.table.least_finger(i);
             let all = self.fingers[i].lay(there, land, density, least).to_vec();
             self.table.set_fingers(i, all);
+            self.table.set_question(i, self.fingers[i].question());
         }
     }
 
@@ -834,7 +868,7 @@ impl Play {
 
     /// Times the usual speed; with others, as the host wants it.
     fn speed(&self) -> f32 {
-        if self.session.is_multiplayer() { crate::options::match_speed() } else { self.speed }
+        if self.session.is_multiplayer() { crate::options::match_speed() } else { self.speed.min(pace::most()) }
     }
 
     /// One tick on the way to the moment it was sent to.
@@ -911,7 +945,7 @@ impl Play {
                     }
                 }
                 Out::Speed(speed) if !self.session.is_multiplayer() => {
-                    self.speed = speed.clamp(RANGE.0, RANGE.1);
+                    self.speed = pace::step(self.speed, speed, pace::beyond()).clamp(RANGE.0, pace::most());
                     self.tell_mode();
                 }
                 Out::Skip(ms) if !self.session.is_multiplayer() => {
@@ -920,6 +954,15 @@ impl Play {
                     more = true;
                 }
                 Out::Speed(_) | Out::Skip(_) => {}
+                Out::QuickLoad(path) => {
+                    let words = match self.session.is_multiplayer() {
+                        true => None,
+                        false => savegame::question(&path, self.session.running(), self.saved_at),
+                    };
+                    if !words.is_some_and(|w| self.table.ask_to_load(w)) {
+                        left.push(Out::Load(path));
+                    }
+                }
                 other => left.push(other),
             }
         }
@@ -955,7 +998,7 @@ impl Play {
         if let Some(Mode { ahead: Some(n), .. }) = self.mode {
             signs.push(tr!("minutes-ahead", n = n));
         } else if let Some(m) = self.mode.filter(|m| m.speed != 1.0 && !m.watches && !self.table.tells_speed()) {
-            signs.push(tr!("game-speed", speed = speed::said(m.speed, m.reached).as_str()));
+            signs.push(tr!("game-speed", speed = pace::said(m.speed, m.reached).as_str()));
         }
         self.table.sign((!signs.is_empty()).then(|| (signs.join("   "), peace.is_some_and(|p| p.warns()))));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -974,6 +1017,8 @@ impl Play {
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
+        let speed = self.mode.map_or((1.0, None), |m| (m.speed, m.reached));
+        self.table.pulse(Pulse::now(i64::try_from(m.seconds()).unwrap_or(i64::MAX), self.session.delay(), speed));
         let wishes = self.table.frame(m, dt, part, size);
         self.look_for_signals(dt);
         for out in wishes {
@@ -1277,6 +1322,16 @@ impl Play {
         self.tell_mode();
     }
 
+    /// For the debug view: how fast it is to go.
+    pub fn speed_now(&self) -> Option<f32> {
+        match &self.session {
+            Session::Replay(v) if v.is_live() => None,
+            Session::Replay(v) => Some(v.speed()),
+            s if s.is_multiplayer() => None,
+            _ => Some(self.speed),
+        }
+    }
+
     fn tell_mode(&mut self) {
         let mode = Mode {
             paused: self.paused(),
@@ -1302,6 +1357,10 @@ impl Play {
         }
     }
 
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
+    }
+
     pub fn hides_pointer(&self) -> bool {
         self.table.hides_pointer() && !self.playback.as_ref().is_some_and(Playback::has_pointer)
     }
@@ -1324,6 +1383,7 @@ impl Play {
             return false;
         }
         self.acc = 0.0;
+        self.saved_at = self.session.running().seconds();
         self.ahead = None;
         self.autosave = None;
         self.looked = None;

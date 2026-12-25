@@ -7,6 +7,8 @@ plays = "The Settlers IV"
 homepage = "https://github.com/wusel-engine/wusel-engine"
 accent = "#b45309"
 motif = "castle"
+# our own drawings (art/brand)
+art = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/card.jpg"
 tier = 3
 status = "preview"
 steamgriddb = 5248521
@@ -38,7 +40,7 @@ You decide how close to the original it is. Vanilla plays like the original, Van
 
 Or mix the games: tribes of The Settlers II, III and IV against each other on one map, each with its own economy, or one game with the graphics of another. A map editor, a map generator, many computer players and an editor to build your own are part of it.
 
-Play together: public games in the room list, private rooms with a code, a ranked 1 vs 1 ladder, games for friends only, up to twelve players at one screen. A match goes on when somebody loses the connection or the host leaves. Every match is recorded, to watch it again or to play on from any moment.
+Play together: public games in the room list, private rooms with a code, games for friends only, up to twelve players at one screen. A match goes on when somebody loses the connection or the host leaves. Every match is recorded, to watch it again or to play on from any moment.
 
 It runs natively, without Wine, on Linux, Windows and macOS and as a preview on Android phones and tablets, with mouse, keyboard, touch or controller. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms. The free game Widelands can be played with the same engine, too.
 
@@ -54,7 +56,7 @@ Wie nah es am Original bleibt, entscheidest du. Vanilla spielt sich wie das Orig
 
 Oder du mischst die Spiele: Völker aus Siedler II, III und IV gegeneinander auf einer Karte, jedes mit seiner eigenen Wirtschaft, oder ein Spiel mit der Grafik eines anderen. Ein Karteneditor, ein Kartengenerator, viele Computerspieler und ein Editor für eigene Computerspieler sind dabei.
 
-Zusammen spielen: öffentliche Spiele in der Raumliste, private Räume mit Code, eine Rangliste für 1 gegen 1, Spiele nur für Freunde, bis zu zwölf Spieler an einem Bildschirm. Eine Partie geht weiter, wenn jemand die Verbindung verliert oder der Gastgeber geht. Jede Partie wird aufgezeichnet: zum Ansehen oder zum Weiterspielen ab jedem Moment.
+Zusammen spielen: öffentliche Spiele in der Raumliste, private Räume mit Code, Spiele nur für Freunde, bis zu zwölf Spieler an einem Bildschirm. Eine Partie geht weiter, wenn jemand die Verbindung verliert oder der Gastgeber geht. Jede Partie wird aufgezeichnet: zum Ansehen oder zum Weiterspielen ab jedem Moment.
 
 Es läuft nativ, ohne Wine, auf Linux, Windows und macOS und als Vorschau auf Android-Handys und -Tablets, mit Maus, Tastatur, Touch oder Controller. Menüs auf Deutsch, Englisch, Französisch, Spanisch, Chinesisch und Russisch. Freier Text-Chat nur in privaten Räumen. Auch das freie Spiel Widelands lässt sich mit dieser Engine spielen.
 
@@ -70,7 +72,7 @@ C'est toi qui choisis la fidélité à l'original. Vanilla se joue comme l'origi
 
 Ou bien mélange les jeux : des peuples de The Settlers II, III et IV face à face sur une même carte, chacun avec sa propre économie, ou un jeu avec les graphismes d'un autre. Un éditeur de cartes, un générateur de cartes, de nombreux joueurs ordinateur et un éditeur pour créer les tiens sont inclus.
 
-Jouer ensemble : parties publiques dans la liste des salons, salons privés avec un code, classement en 1 contre 1, parties réservées aux amis, jusqu'à douze joueurs sur un même écran. Une partie continue quand quelqu'un perd la connexion ou que l'hôte s'en va. Chaque partie est enregistrée, pour la revoir ou la reprendre à n'importe quel moment.
+Jouer ensemble : parties publiques dans la liste des salons, salons privés avec un code, parties réservées aux amis, jusqu'à douze joueurs sur un même écran. Une partie continue quand quelqu'un perd la connexion ou que l'hôte s'en va. Chaque partie est enregistrée, pour la revoir ou la reprendre à n'importe quel moment.
 
 Le moteur tourne nativement, sans Wine, sous Linux, Windows et macOS, et en préversion sur les téléphones et tablettes Android, à la souris, au clavier, au doigt ou à la manette. Menus en français, anglais, allemand, espagnol, chinois et russe. Discussion en texte libre uniquement dans les salons privés. Le jeu libre Widelands se joue aussi avec ce moteur.
 
@@ -86,7 +88,7 @@ Tú decides cuánto se parece al original. Vanilla se juega como el original, Va
 
 O mezcla los juegos: pueblos de The Settlers II, III y IV enfrentados en un mismo mapa, cada uno con su propia economía, o un juego con los gráficos de otro. Incluye un editor de mapas, un generador de mapas, muchos jugadores de ordenador y un editor para crear los tuyos.
 
-Jugar en compañía: partidas públicas en la lista de salas, salas privadas con código, una clasificación de 1 contra 1, partidas solo para amigos y hasta doce jugadores en una pantalla. La partida sigue cuando alguien pierde la conexión o el anfitrión se va. Todas las partidas quedan grabadas, para verlas de nuevo o seguir jugando desde cualquier momento.
+Jugar en compañía: partidas públicas en la lista de salas, salas privadas con código, partidas solo para amigos y hasta doce jugadores en una pantalla. La partida sigue cuando alguien pierde la conexión o el anfitrión se va. Todas las partidas quedan grabadas, para verlas de nuevo o seguir jugando desde cualquier momento.
 
 Funciona de forma nativa, sin Wine, en Linux, Windows y macOS, y como versión preliminar en móviles y tabletas Android, con ratón, teclado, pantalla táctil o mando. Menús en español, inglés, alemán, francés, chino y ruso. Chat de texto libre solo en salas privadas. El juego libre Widelands también se puede jugar con este motor.
 
@@ -102,7 +104,7 @@ Wusel Engine 只有一个目标：把《工人物语》一、二、三、四代�
 
 你也可以把几代游戏混在一起：让二、三、四代的部族在同一张地图上对战，各自使用自己的经济体系；或者用另一代的画面来玩某一代。还附带地图编辑器、地图生成器、众多电脑玩家，以及自制电脑玩家的编辑器。
 
-一起玩：房间列表中的公开游戏、凭代码加入的私人房间、1 对 1 排位、仅限好友的游戏，同一屏幕最多十二名玩家。有人断线或房主离开时，对局会继续。每场对局都会被记录，可以重看，也可以从任意时刻接着玩。
+一起玩：房间列表中的公开游戏、凭代码加入的私人房间、仅限好友的游戏，同一屏幕最多十二名玩家。有人断线或房主离开时，对局会继续。每场对局都会被记录，可以重看，也可以从任意时刻接着玩。
 
 在 Linux、Windows 和 macOS 上原生运行，无需 Wine；在 Android 手机和平板上提供预览版。支持鼠标、键盘、触屏和手柄。菜单提供中文、英文、德文、法文、西班牙文和俄文。自由文字聊天仅限私人房间。自由游戏 Widelands 也可以用这个引擎来玩。
 
@@ -118,7 +120,7 @@ ru = """
 
 А можно смешать игры: народы из The Settlers II, III и IV друг против друга на одной карте, каждый со своей экономикой, или одна игра с графикой другой. В комплекте редактор карт, генератор карт, много компьютерных игроков и редактор, чтобы создавать своих.
 
-Играть вместе: открытые игры в списке комнат, закрытые комнаты по коду, рейтинг 1 на 1, игры только для друзей, до двенадцати игроков за одним экраном. Матч продолжается, если кто-то потерял связь или хозяин ушёл. Каждый матч записывается: его можно пересмотреть или продолжить с любого момента.
+Играть вместе: открытые игры в списке комнат, закрытые комнаты по коду, игры только для друзей, до двенадцати игроков за одним экраном. Матч продолжается, если кто-то потерял связь или хозяин ушёл. Каждый матч записывается: его можно пересмотреть или продолжить с любого момента.
 
 Работает напрямую, без Wine, на Linux, Windows и macOS, а также в предварительной версии на телефонах и планшетах Android: мышь, клавиатура, касания или контроллер. Меню на русском, английском, немецком, французском, испанском и китайском. Свободный текстовый чат только в закрытых комнатах. В этом движке можно играть и в свободную игру Widelands.
 
@@ -255,6 +257,13 @@ scope = "player"
 icon = "achievements/mil-army.png"
 name = { en = "Standing army", de = "Stehendes Heer", fr = "Armée permanente", es = "Ejército permanente", zh-Hans = "常备军", ru = "Постоянная армия" }
 description = { en = "Have 100 soldiers at once.", de = "Habe 100 Soldaten gleichzeitig.", fr = "Ayez 100 soldats à la fois.", es = "Ten 100 soldados a la vez.", zh-Hans = "同时拥有100名士兵。", ru = "Имейте 100 солдат одновременно." }
+
+[steam]
+capsule = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/capsule.png"
+wide = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/wide.png"
+hero = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/hero.png"
+logo = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/logo.png"
+icon = "https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/brand/icon.png"
 
 [features]
 singleplayer = true

@@ -99,6 +99,8 @@ pub struct World {
     pub to_replay: bool,
     pub numbers: Vec<Numbers>,
     pub chains: Chains,
+    /// For the page `help`, over a match only.
+    pub lookup: Option<Box<Lookup>>,
     pub controls: Vec<Control>,
     pub first_day: FirstDay,
     /// Settlers United has a file with the player's keys for Settlers IV (`Out::TakeKeys`).
@@ -155,6 +157,58 @@ pub struct World {
     pub bare: bool,
     /// Everybody in the match below, where people may cheat; empty: they may not.
     pub players: Vec<Somebody>,
+    /// What goes with a report to the makers of the program ([`Out::AskReport`](crate::Out::AskReport)).
+    pub report: Report,
+}
+
+/// A report that somebody is about to send, or has sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    /// This build can send none and writes a file instead.
+    pub to_file: bool,
+    /// They are signed in, so an answer reaches them.
+    pub account: bool,
+    /// The program ended by itself the last time, and nobody has said yet what they did.
+    pub crashed: bool,
+    /// The parts are still being collected.
+    pub collecting: bool,
+    /// What there is to send along.
+    pub parts: Vec<ReportPart>,
+    pub state: Reporting,
+    /// Reports that wait to be sent.
+    pub waiting: Vec<WaitingReport>,
+}
+
+/// `picture`, `match`, `log`, `system`, `setup` or `measured`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportPart {
+    pub name: &'static str,
+    pub bytes: u64,
+    /// To look at; nothing for the picture and the match.
+    pub text: Arc<str>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Reporting {
+    /// Nothing is on its way.
+    #[default]
+    Writing,
+    Sending,
+    /// With this number. `later`: picture and match follow.
+    Sent { number: String, later: bool },
+    /// There is no way to send it now: it is kept and sent later.
+    Kept,
+    /// The server does not take it, and why.
+    Refused(String),
+    /// Into this file.
+    Written(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaitingReport {
+    pub id: String,
+    pub title: String,
+    pub bytes: u64,
 }
 
 /// See [`World::players`].
@@ -201,8 +255,17 @@ pub struct Installing {
     pub passing: bool,
     /// It is being done: how much of it (0 to 1).
     pub part: Option<f32>,
+    /// It is done; the player has not said yet how to go on.
+    pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+}
+
+/// How the program has left this computer behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    There,
+    Gone,
 }
 
 /// Where everything of the player's is kept.
@@ -838,6 +901,48 @@ impl Chains {
     }
 }
 
+/// What somebody in a match can look up, for the page `help`. Buildings and goods are in
+/// [`World::chains`], whose first tribe is the player's, and keys in [`World::controls`].
+#[derive(Clone, Debug, Default)]
+pub struct Lookup {
+    /// The game they play, `s4`: its keys count.
+    pub game: String,
+    /// The name of the window or page that was open.
+    pub open: String,
+    /// What was on the screen, in the order of reading.
+    pub seen: Vec<Sight>,
+    /// The kind of building (its name in the rules) whose window was open.
+    pub house: Option<String>,
+    /// Titles (or nothing) and texts.
+    pub goal: Vec<(String, String)>,
+    /// The options of the match that are not as in the original, as in [`Preset::value`].
+    pub rules: Vec<(String, i32)>,
+    /// Of every game in the match, for the tribes in it, and what is changed.
+    pub numbers: Vec<(Numbers, Changes)>,
+    pub tables: Vec<Table>,
+    /// The messages with their time in seconds, if it is known; the oldest first.
+    pub log: Vec<(Option<u32>, String)>,
+    /// The game came with a manual that can be opened here.
+    pub manual: bool,
+}
+
+/// Something that can be pressed in the match.
+#[derive(Clone, Debug, Default)]
+pub struct Sight {
+    pub name: String,
+    pub note: String,
+    /// The client has its picture: [`Picture::Seen`] with its number.
+    pub pictured: bool,
+}
+
+/// Numbers that belong together, ready to read.
+#[derive(Clone, Debug, Default)]
+pub struct Table {
+    pub title: String,
+    pub text: String,
+    pub lines: Vec<(String, String)>,
+}
+
 /// Something a key or button does.
 #[derive(Clone, Debug, Default)]
 pub struct Control {
@@ -847,6 +952,8 @@ pub struct Control {
     pub name: String,
     pub keys: Vec<Vec<Icon>>,
     pub buttons: Vec<Vec<Icon>>,
+    /// The same in words.
+    pub words: [String; 2],
     /// Only a controller can do this.
     pub only_pad: bool,
     pub changed: bool,
@@ -1218,15 +1325,24 @@ pub enum Picture {
     Honour(String),
     /// The menu of a game as it was: `s2`.
     Game(String),
+    /// What was seen in the match: the number in [`Lookup::seen`]. The client brings these along.
+    Seen(usize),
+    /// Of the report: what was on the screen when somebody asked for it.
+    Report,
 }
 
 impl Picture {
+    /// What a page calls it.
+    pub fn id(&self) -> wusel_ui::draw::Pic {
+        wusel_ui::node::id(&format!("{self:?}"))
+    }
+
     /// Nothing makes the others yet: pages leave their place out.
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) | Game(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,
         }

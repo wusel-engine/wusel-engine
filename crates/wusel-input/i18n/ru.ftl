@@ -6,6 +6,7 @@
 # Everywhere
 action-global-fullscreen = Полный экран
 action-global-screenshot = Снимок экрана
+action-global-report = Сообщить о проблеме или идее
 
 # Pages and lists
 action-menu-up = Вверх
@@ -104,6 +105,8 @@ action-match-messages = Сообщения
 action-match-last-message = К последнему сообщению
 action-match-go-home = К первому зданию
 action-match-minimap-view = Мини-карта: открыть, сменить
+action-match-large-map = Увеличить миникарту
+action-match-numbers = Время и частота кадров
 
 # Match: buildings
 action-match-next-of-kind = Следующее такое же здание

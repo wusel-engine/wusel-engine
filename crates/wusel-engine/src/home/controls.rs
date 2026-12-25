@@ -216,6 +216,7 @@ impl Set {
     fn control(&self, info: &ActionInfo, titles: &Titles, labels: &Labels, pad: PadKind) -> Control {
         let all = self.bindings.chords(info.context, info.action);
         let of = |slot| all.iter().filter(|c| Slot::of(c) == slot).map(|c| icon::icons(c, labels, &|_| None)).collect();
+        let words = |slot| all.iter().filter(|c| Slot::of(c) == slot).map(|c| written(c, labels, pad)).collect::<Vec<_>>().join(", ");
         let mut others: Vec<String> = Vec::new();
         for c in all.iter().flat_map(|c| self.bindings.clashes(info.context, info.action, *c, labels)) {
             // (a page's keys do not count in a match, and the other way round)
@@ -231,6 +232,7 @@ impl Set {
             name: name(info, titles),
             keys: of(Slot::KeysAndMouse),
             buttons: of(Slot::Pad),
+            words: [Slot::KeysAndMouse, Slot::Pad].map(words),
             only_pad: self.tag == "s4" && crate::keys::only_pad(info.action),
             changed: self.bindings.is_changed(info.context, info.action),
             clash: (!others.is_empty()).then(|| others.join(", ")),
@@ -296,7 +298,8 @@ fn written(c: &Chord, labels: &Labels, pad: PadKind) -> String {
 
 /// Texts of options with the names of keys in them.
 pub(super) fn speaks_of_keys(key: &str) -> bool {
-    ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-building-places-"].iter().any(|k| key.starts_with(k))
+    const OPTIONS: [&str; 6] = ["opt-fullscreen-key-", "opt-look-switch-", "opt-match-settings-", "opt-chains-button-", "opt-help-button-", "opt-building-places-"];
+    OPTIONS.iter().any(|k| key.starts_with(k))
 }
 
 /// The keys of these actions as they are set now, once if all games have the same.
@@ -331,9 +334,10 @@ fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {
     // (while the option is off, the key it would have)
     [
         ("full", "global.fullscreen", "F11"),
-        ("look", "match.switch_look", "F7"),
         ("settings", "match.settings", "Shift+F12"),
         ("chains", "match.chains", "Shift+F1"),
+        ("help", "match.help", "F1"),
+        ("report", "global.report", "Ctrl+F11"),
         ("places", "match.building_sites", "Space"),
     ]
     .map(|(name, id, usual)| {
@@ -435,7 +439,7 @@ impl Keys {
 impl Home {
     /// The list for the page, made when somebody comes to it.
     pub(super) fn look_keys(&mut self) -> bool {
-        if self.menu.page() != "controls" {
+        if !["controls", "help"].contains(&self.menu.page()) {
             self.keys.old = true;
             // (on the way there for the first time: it opens with its keys, and the first has the focus)
             if self.menu.page() != "options" || !self.menu.world.controls.is_empty() {
@@ -682,6 +686,10 @@ mod tests {
             let first = |b: &Bindings, i: &ActionInfo, slot| b.chords(i.context, i.action).iter().find(|c| Slot::of(c) == slot).copied();
             for i in &k.sets[0].lines {
                 let f = alike::of(&i.id).unwrap();
+                // (some originals have a key for other pictures, ours has none for the others)
+                if i.id == "match.switch_look" {
+                    continue;
+                }
                 for s in &k.sets[2..] {
                     let Some(there) = s.line(f) else { continue };
                     for slot in [Slot::KeysAndMouse, Slot::Pad] {
@@ -742,7 +750,8 @@ mod tests {
     #[test]
     fn texts_say_a_key_once() {
         let of = |layout| labels_of(&Set::of_games(&Controls::default(), layout, &GAMES)).into_iter().map(|l| l.1).collect::<Vec<_>>();
-        assert_eq!(of(SAME), ["F11", "F7", "Shift + F12", "Shift + F1", "Space"]);
-        assert_eq!(of(Layout::default())[1], "F7 (IV: Shift + F7)");
+        assert_eq!(of(SAME), ["F11", "Shift + F12", "Shift + F1", "F1", "Ctrl + F11", "Space"]);
+        // (that of Widelands has another key for it)
+        assert!(of(Layout::default())[0].starts_with("F11 ("), "{:?}", of(Layout::default()));
     }
 }

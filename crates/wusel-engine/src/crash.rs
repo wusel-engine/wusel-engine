@@ -35,6 +35,11 @@ pub fn set_adapter(name: &str) {
     *ADAPTER.lock().unwrap() = name.to_string();
 }
 
+/// The graphics card with its interface and driver.
+pub fn adapter() -> String {
+    ADAPTER.lock().map_or(String::new(), |a| a.clone())
+}
+
 pub fn install() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -49,6 +54,7 @@ pub fn install() {
         let thread = std::thread::current().name().unwrap_or("?").to_string();
         let bt = std::backtrace::Backtrace::force_capture().to_string();
         let frames = frames(&bt);
+        crate::report::crashed::write(&clean(&format!("panic in thread '{thread}' at {at}: {msg}\n{}", frames.join("\n"))));
         let signature = format!("{at} {}", frames.iter().take(3).cloned().collect::<Vec<_>>().join(" < "));
         send(
             &format!("crashed: {}", msg.lines().next().unwrap_or("")),
@@ -85,7 +91,7 @@ fn send(what: &str, detail: &str, signature: &str) {
     let body = serde_json::json!({
         "version": version,
         "platform": platform(),
-        "gpu": clean(&ADAPTER.lock().map(|a| a.clone()).unwrap_or_default()),
+        "gpu": clean(&adapter()),
         "settings": crate::settings::report_summary(),
         "signature": report.signature,
         "title": report.title,
@@ -117,7 +123,7 @@ fn send(what: &str, detail: &str, signature: &str) {
 }
 
 /// OS and processor; on Android also the Android version.
-fn platform() -> String {
+pub fn platform() -> String {
     let base = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
     if cfg!(target_os = "android") {
         let prop = |k: &str| {
@@ -181,6 +187,21 @@ fn frames(bt: &str) -> Vec<String> {
 /// Text without anything that could name the player or their machine:
 /// the home folder, user and host name, the game folder, IP addresses.
 pub fn clean(s: &str) -> String {
+    // any other absolute path: only its file name
+    let out: String = without_own(s)
+        .split_inclusive(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == '(' || c == ')')
+        .map(|w| {
+            let t = w.trim_end_matches(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == '(' || c == ')');
+            let tail = &w[t.len()..];
+            let abs = t.starts_with('/') && t[1..].contains('/') || t.get(1..3) == Some(":/");
+            if abs { format!("{}{tail}", short_path(t)) } else { w.to_string() }
+        })
+        .collect();
+    scrub_ips(&out)
+}
+
+/// Without the folders, names and machine that are known here; every "\" is a "/".
+pub(crate) fn without_own(s: &str) -> String {
     let mut out = s.replace('\\', "/");
     let mut secrets: Vec<String> = Vec::new();
     for k in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "TMPDIR", "TEMP"] {
@@ -207,17 +228,7 @@ pub fn clean(s: &str) -> String {
     if name.len() >= 3 {
         out = out.replace(&name, "<name>");
     }
-    // any other absolute path: only its file name
-    out = out
-        .split_inclusive(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == '(' || c == ')')
-        .map(|w| {
-            let t = w.trim_end_matches(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == '(' || c == ')');
-            let tail = &w[t.len()..];
-            let abs = t.starts_with('/') && t[1..].contains('/') || t.get(1..3) == Some(":/");
-            if abs { format!("{}{tail}", short_path(t)) } else { w.to_string() }
-        })
-        .collect();
-    scrub_ips(&out)
+    out
 }
 
 /// IPv4 addresses (`a.b.c.d`) become `<ip>`.

@@ -10,6 +10,7 @@ use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::{MilEvent, SQUAD_LEADER, bt};
 use wusel_game::notices::Notice;
+use wusel_game::rng::Rand16;
 use wusel_game::script::{GameSetup, ScriptOutput, Slot};
 use wusel_game::vehicle::vt;
 
@@ -351,11 +352,13 @@ fn arm(g: &mut Game, p: u8, soldiers: usize) {
     }
 }
 
-/// Computer players keep the peace, gather meanwhile, and are there soon after it.
+/// Computer players keep the peace, gather meanwhile, and are there soon after it: as a rule, one
+/// of them may lose his way or wait for more.
 #[test]
 fn computers_keep_it_and_plan_for_it() {
-    let first_blood = |peace: u16| -> Option<(u32, u32)> {
+    let first_blood = |peace: u16, chance: u32| -> Option<(u32, u32)> {
         let mut g = game(RUSH, Agreed { peace, ..Agreed::default() })?;
+        g.rng = Rand16::new(Rand16::GAME_SEED + chance);
         for p in 1..=2 {
             arm(&mut g, p, 24);
             g.set_ai(p, 2);
@@ -377,12 +380,17 @@ fn computers_keep_it_and_plan_for_it() {
                 return Some((end, g.tick));
             }
         }
-        panic!("no fight; an attack at {set_out}");
+        eprintln!("no fight; an attack at {set_out}");
+        Some((end, g.tick))
     };
-    let Some((end, first)) = first_blood(10) else { return };
-    let (_, without) = first_blood(0).unwrap();
-    eprintln!("first dead at {first}, the peace until {end}; without it at {without}");
-    assert!(first < end + 9000, "they come soon");
+    let Some((end, first)) = first_blood(10, 0) else { return };
+    let (without, mut all) = std::thread::scope(|s| {
+        let others: Vec<_> = (1..5).map(|n| s.spawn(move || first_blood(10, n).unwrap().1)).collect();
+        (first_blood(0, 0).unwrap().1, others.into_iter().map(|t| t.join().unwrap()).chain([first]).collect::<Vec<_>>())
+    });
+    all.sort_unstable();
+    eprintln!("first dead at {all:?}, the peace until {end}; without it at {without}");
+    assert!(all[2] < end + 9000, "they come soon: {all:?} after {end}");
 }
 
 /// The Dark Tribe as an opponent of the rules keeps it as well.

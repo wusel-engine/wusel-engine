@@ -6,11 +6,12 @@
 
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
-use crate::fingers::Button;
+use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
-use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::options::{has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value};
 use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
+use crate::pulse::Pulse;
 use crate::savegame;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -216,10 +217,12 @@ impl Screen {
                 return None;
             }
             s3::Out::Settings => Out::Settings,
-            s3::Out::Chains { player, house, area } => Out::Chains { player: player + 1, house, area },
+            s3::Out::Chains { player, house, area, beside } => Out::Chains { player: player + 1, house, area, beside },
+            s3::Out::Help(asked) => Out::Help(asked),
             s3::Out::SwitchLook => Out::SwitchLook,
             s3::Out::Fullscreen => Out::Fullscreen,
             s3::Out::Screenshot => Out::Screenshot,
+            s3::Out::Report { player, area } => Out::Report { player: player.map(|p| p + 1), area },
             s3::Out::Leave => Out::Leave,
             s3::Out::Pointer { x, y } => Out::Pointer { x, y },
             s3::Out::Volumes { effects, music } => {
@@ -288,6 +291,10 @@ impl Table for Screen {
 
     fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         self.table.set_fingers(seat, all);
+    }
+
+    fn set_question(&mut self, seat: usize, at: Option<Area>) {
+        self.table.set_question(seat, at);
     }
 
     fn mark(&mut self, seat: usize, marks: Vec<Mark>) {
@@ -458,6 +465,11 @@ impl Table for Screen {
         }
     }
 
+    fn pulse(&mut self, pulse: Pulse) {
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
+    }
+
     fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
         let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
         self.table.mode(s3::Mode { paused, speed, network, chat, told });
@@ -498,6 +510,9 @@ impl Table for Screen {
 
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
+    }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
     }
 
     fn is_typing(&self) -> bool {
@@ -577,8 +592,12 @@ fn options(treaties: bool) -> s3::Options {
             all_settings: may_open_settings(),
             touch_settings: has_touch_buttons(),
             chains: may_open_chains(),
+            help: may_ask_for_help(),
+            report: may_report(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
+            menu_names: on("menu_names"),
+            large_map: on("large_map"),
             pointer_size: crate::cursor::percent_here() as i32,
             ..ui
         },
@@ -596,6 +615,7 @@ fn options(treaties: bool) -> s3::Options {
         free_zoom: free,
         sharpen: crate::options::sharpen(false),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: on("drag_hides_pointer"),
         // (the original does, too, and has a switch for it in its own window)
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,

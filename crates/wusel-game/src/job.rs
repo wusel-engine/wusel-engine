@@ -177,15 +177,14 @@ impl Game {
         if let Some(left) = self.step_left(id) {
             return Walked::Stepped(left);
         }
-        let (pos, owner, carrier) = {
+        let (pos, carrier) = {
             let e = self.entities.get(id).unwrap();
             let Kind::Settler(s) = &e.kind else {
                 return Walked::Failed;
             };
-            (e.pos, e.owner, s.is_carrier())
+            (e.pos, s.is_carrier())
         };
         let kind = self.walker_kind(id);
-        let swap = self.makes_way(owner);
         let (walker, r) = {
             let ents = &self.entities;
             let world = &self.world;
@@ -212,7 +211,6 @@ impl Game {
                 kind,
                 occ: &occ,
                 next_of: &next_of,
-                swap,
             };
             let mut walker = ents.settler(id).unwrap().walker.clone();
             let r = walker.walk(pos, &ctx);
@@ -223,29 +221,17 @@ impl Game {
             WalkResult::Step(d) => {
                 let to = pos.step(d);
                 if !self.world.free(to) {
-                    // idle settlers are pushed aside by passers
+                    // He waits. Nobody is pushed: people who only stand about step apart by
+                    // themselves as soon as he is next to them (`idle_walk`).
                     let other = if self.world.inside(to) {
                         self.world.map_obj[self.world.idx(to)]
                     } else {
                         0
                     };
-                    let head_on = self
-                        .entities
-                        .settler(other)
-                        .is_some_and(|o| o.walker.next == Some(pos));
-                    if swap && head_on && !self.world.blocked(to) {
+                    if !self.world.blocked(to) && self.in_a_jam(id, other) {
                         return self.swap_step(id, other, pos, to, d);
                     }
-                    if !self.push_aside(other, pos) || !self.world.free(to) {
-                        if !self.world.blocked(to) && self.ai_in_a_jam(id, other) {
-                            return self.swap_step(id, other, pos, to, d);
-                        }
-                        if self.step_left(other).is_some() && self.may_be_pushed(other) {
-                            // (he goes as soon as he is there: that is no reason for a detour)
-                            self.entities.settler_mut(id).unwrap().walker.not_in_vain();
-                        }
-                        return Walked::Waiting;
-                    }
+                    return Walked::Waiting;
                 }
                 let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
                 if self.world.map_obj[fi] == id {
@@ -284,8 +270,8 @@ impl Game {
         }
     }
 
-    /// Two walkers heading for each other's cell change places (only for those who make way:
-    /// in the original they step apart and look for a new way).
+    /// Two who have blocked each other for a while change places (only for those who make way:
+    /// in the original they step apart, look for a new way, and can stand there for ever).
     fn swap_step(&mut self, id: Id, other: Id, pos: Pos, to: Pos, d: u8) -> Walked {
         let tick = self.tick;
         let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
@@ -311,6 +297,16 @@ impl Game {
     fn step_ticks(&self, id: Id) -> u8 {
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
         self.numbers().step_ticks(stype, false)
+    }
+
+    /// Whoever has nothing to do and has stepped aside looks about again after the length of his
+    /// animation: later than he has made the step.
+    fn pause_after_idle_step(&self, id: Id) -> u32 {
+        let Some(e) = self.entities.get(id) else { return 0 };
+        let Kind::Settler(s) = &e.kind else { return 0 };
+        let rules = self.rules();
+        let part = if s.strike { i32::from(s.anim) } else { rules.names().g("C_WALK") };
+        rules.frames(e.tribe, part, i32::from(s.dir)).saturating_sub(1)
     }
 
     /// One step of the idle walker: crowd avoidance, then leaving repelling
@@ -547,6 +543,11 @@ impl Game {
         };
         match s.activity.clone() {
             Activity::Idle => {
+                // (priests of a temple in saves up to format 10)
+                if crate::military::is_unit(s.stype) && !self.mil.units.contains_key(&id) {
+                    self.make_unit(id);
+                    return;
+                }
                 // gardeners, Dark Tribe workers and slaves work on their own (dark/)
                 if !s.wander
                     && s.home == 0
@@ -586,8 +587,10 @@ impl Game {
                     }
                     // idle settlers step apart and off repelling cells;
                     // re-checked every 1..4 ticks
+                    let on_his_way = self.step_left(id).is_some();
                     let d = match self.idle_walk(id, pos) {
-                        Some(t) => t,
+                        Some(t) if on_his_way => t,
+                        Some(t) => t.max(self.pause_after_idle_step(id)),
                         None => 1 + self.rng.modulo(4),
                     };
                     self.sched.register(id, d);

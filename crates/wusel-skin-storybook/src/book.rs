@@ -29,7 +29,8 @@ pub fn area(kind: &str) -> Area {
         "campaigns" | "campaign" => (0, "ship"),
         "start" | "news" | "welcome" => (0, "castle"),
         "free" | "people" | "maps" => (1, "castle"),
-        "library" | "sources" => (1, "chest"),
+        "library" | "sources" | "chains" => (1, "chest"),
+        "help" => (5, "lighthouse"),
         "generator" | "map-key" => (1, "treehouse"),
         "ranked" => (2, "colosseum"),
         "online" => (2, "pagoda"),
@@ -583,6 +584,7 @@ impl<'a> Maker<'a> {
                     let room = Room { w: s.inner(if one_leaf { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * if repeat && one_leaf { 0.3 } else { 0.72 }), grows: 5.0, rank: 0 });
                 }
+                Body::Options(o) if o.is_empty() => {}
                 Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room, s.inner(if one_leaf { s.w } else { wr })), low(4.0), 5.0, 0)),
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own

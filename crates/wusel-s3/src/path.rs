@@ -107,8 +107,8 @@ fn is_narrow(g: &dyn Ground, p: Pos) -> bool {
         || p.neighbours().into_iter().any(|q| g.inside(q) && g.is_blocked(q))
 }
 
-/// A large walker who found no way over so many tiles gives up: what connects
-/// people may be too narrow for it, and nothing tells that before.
+/// A large walker who found no way over so many tiles, or over a sixteenth of a larger map, gives
+/// up: what connects people may be too narrow for it, and nothing tells that before.
 const MOST_TILES: u32 = 100_000;
 
 /// After so many tiles without a way the search asks whether the goal is shut in: else it would
@@ -177,7 +177,7 @@ impl PathFinder {
         let (start, goal) = (index(from), index(to));
         // someone who stands in a blocked place may leave it over blocked tiles
         let start_blocked = walker.is_blocked(g, from);
-        let most = if walker.large { most.min(MOST_TILES) } else { most };
+        let most = if walker.large { most.min(MOST_TILES.max(count as u32 / 16)) } else { most };
         self.nodes[start as usize] = Node { turn: self.turn, closed: false, cost: 0, parent: start };
         let mut current = bucket(0, from);
         self.buckets[current].push((start, 0));

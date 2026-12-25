@@ -87,11 +87,11 @@ impl Menu {
         self.world.library.iter().find(|i| i.id == id)
     }
 
-    pub(super) fn megabytes(bytes: u64) -> String {
+    pub(super) fn megabytes(&self, bytes: u64) -> String {
         match bytes {
             0..0x1_9000 => format!("{} KB", bytes.div_ceil(1 << 10)),
-            0x1_9000..0x4000_0000 => format!("{:.1} MB", bytes as f64 / (1 << 20) as f64),
-            _ => format!("{:.1} GB", bytes as f64 / (1 << 30) as f64),
+            0x1_9000..0x4000_0000 => self.decimal(&format!("{:.1} MB", bytes as f64 / (1 << 20) as f64)),
+            _ => self.decimal(&format!("{:.1} GB", bytes as f64 / (1 << 30) as f64)),
         }
     }
 
@@ -124,7 +124,7 @@ impl Menu {
         p = p.with("list", Body::Items(items)).first(first);
         let by = if i.authors.is_empty() { self.t("author-unknown") } else { self.tw("by", &[("name", &i.authors.join(", "))]) };
         let licence = i.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
-        let size = if i.bytes > 0 { Menu::megabytes(i.bytes) } else { String::new() };
+        let size = if i.bytes > 0 { self.megabytes(i.bytes) } else { String::new() };
         let mut lines = vec![by, Menu::line(&[&self.library_size(i), &size]), self.tw("from-site", &[("site", &i.site)]), licence];
         lines.extend(i.source.as_ref().map(|s| self.tw("source-code", &[("page", s)])));
         match &i.state {

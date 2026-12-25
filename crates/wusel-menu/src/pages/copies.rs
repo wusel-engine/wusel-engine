@@ -46,13 +46,13 @@ impl Menu {
         let none = OwnCopies::default();
         let c = self.world.own_copies.as_ref().unwrap_or(&none);
         let (ways, at) = self.own_ways(c);
-        let sum = |rows: &[&OwnCopy]| Menu::megabytes(rows.iter().map(|r| r.left()).sum());
+        let sum = |rows: &[&OwnCopy]| self.megabytes(rows.iter().map(|r| r.left()).sum());
         let wanted: Vec<&OwnCopy> = c.wanted().collect();
         let there: Vec<&OwnCopy> = c.rows.iter().filter(|r| r.done || r.begun > 0).collect();
         let used: Vec<&OwnCopy> = c.rows.iter().filter(|r| r.used).collect();
         // (what is so now has two names)
         let word = |way: &'static str| if way == "own-leave" && !used.is_empty() { "own-stay" } else { way };
-        let kept = Menu::megabytes(there.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum());
+        let kept = self.megabytes(there.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum());
 
         let with = [("folder", c.folder.clone()), ("games", self.copy_names(if word(at) == "own-stay" { &used } else { &there })), ("size", if at == "own-drop" { kept.clone() } else { sum(&wanted) })];
         let with: Vec<(&str, &str)> = with.iter().map(|(k, v)| (*k, v.as_str())).collect();
@@ -73,7 +73,7 @@ impl Menu {
             parts.push(format!("*{}*", plain(&self.tw("own-failed", &[("why", why)]))));
         }
         if at == "own-make" {
-            let free = c.free.map(Menu::megabytes);
+            let free = c.free.map(|b| self.megabytes(b));
             let line = |key: &str, free: &str| self.tw(key, &[("size", &sum(&wanted)), ("free", free), ("folder", &c.folder)]);
             let begun: u64 = wanted.iter().map(|r| r.begun).sum();
             match (&c.now, free) {
@@ -84,7 +84,7 @@ impl Menu {
                 _ => {}
             }
             if begun > 0 && c.now.is_none() {
-                parts.push(plain(&self.tw("own-begun", &[("size", &Menu::megabytes(begun))])));
+                parts.push(plain(&self.tw("own-begun", &[("size", &self.megabytes(begun))])));
             }
         }
         // (after what counts now: some looks show only a few lines at once)
@@ -107,7 +107,7 @@ impl Menu {
         let mut p = Page::new("own-copies", "own-copies", &self.t("own-copies")).with("main", Body::Items(items)).with("story", story);
         if at == "own-make" {
             let row = |r: &OwnCopy| {
-                let (name, size) = (self.copy_name(&r.tag), Menu::megabytes(r.bytes));
+                let (name, size) = (self.copy_name(&r.tag), self.megabytes(r.bytes));
                 let of = |key: &str| self.tw(key, &[("name", &name), ("size", &size)]);
                 Entry { off: c.now.is_some(), ..Entry::new(self.id(&format!("own:{}", r.tag)), &of("own-game"), &of("own-game-desc"), Value::Switch(r.on)) }
             };
@@ -131,7 +131,7 @@ impl Menu {
                 }
                 "own-drop" => {
                     let sum = c.rows.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum();
-                    let text = self.tw("own-drop-text", &[("size", &Menu::megabytes(sum)), ("folder", &c.folder)]);
+                    let text = self.tw("own-drop-text", &[("size", &self.megabytes(sum)), ("folder", &c.folder)]);
                     let q = crate::menu::Question { text, ..self.question("own-drop-ask", "", &["no", "own-drop"]) };
                     self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Own(OwnStep::Drop)])));
                 }

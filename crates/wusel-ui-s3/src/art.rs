@@ -139,6 +139,10 @@ impl Art {
                 let link = PictureRef::gui(2, crate::pages::end::TABLE);
                 mirrored(&plain(self.graphics.picture(link).ok()?), STONE)?
             }
+            Pic::Magnifier(size) => {
+                let link = ui::MINIMAP_BUILDINGS.normal.sized(size as u8);
+                magnifier(plain(self.graphics.picture(link).ok()?))
+            }
             Pic::Slab => mirrored(&plain(self.graphics.picture(fingers::STONE).ok()?), fingers::FACE)?,
             Pic::Symbol(symbol, side) => fingers::image(symbol, side, |link| Some(plain(self.graphics.picture(link).ok()?))),
             Pic::Arrow(percent) => {
@@ -208,6 +212,61 @@ fn mirrored(p: &Picture, piece: Rect) -> Option<Picture> {
     Some(Picture { width: 2 * w as u32, height: 2 * h as u32, rgba, ..Picture::default() })
 }
 
+/// A stone button with a magnifier in place of what is on it.
+fn magnifier(mut p: Picture) -> Picture {
+    const RIM: usize = 3;
+    /// Points in each pixel that are looked at, in both directions.
+    const FINE: usize = 4;
+    let (w, h) = (p.width as usize, p.height as usize);
+    if w <= 2 * RIM + 1 || h <= 2 * RIM || p.rgba.len() < w * h * 4 {
+        return p;
+    }
+    // Bare stone: in each row from what is at the left to what is at the right.
+    for y in RIM..h - RIM {
+        let at = |x: usize| (y * w + x) * 4;
+        let (from, to) = (at(RIM - 1), at(w - RIM));
+        for x in RIM..w - RIM {
+            for c in 0..4 {
+                let (a, b) = (p.rgba[from + c] as usize, p.rgba[to + c] as usize);
+                let part = x + 1 - RIM;
+                let whole = w + 1 - 2 * RIM;
+                p.rgba[at(x) + c] = ((a * (whole - part) + b * part) / whole) as u8;
+            }
+        }
+    }
+    let high = h as f32;
+    let (left, top) = (w as f32 / 2.0 - 0.09 * high, 0.41 * high);
+    let (glass, rim) = (0.19 * high, 0.28 * high);
+    let color = |x: f32, y: f32| {
+        let (dx, dy) = (x - left, y - top);
+        let far = dx.hypot(dy);
+        // Along the handle, which goes down to the right, and across it.
+        let (along, across) = ((dx + dy) / 2f32.sqrt(), (dx - dy).abs() / 2f32.sqrt());
+        match () {
+            _ if far < glass && dx + dy < -glass * 0.7 => Some([235, 245, 255]),
+            _ if far < glass => Some([150, 190, 225]),
+            _ if far < rim => Some([70, 45, 10]),
+            _ if along > 0.0 && along < 0.62 * high && across < 0.08 * high => Some([120, 70, 20]),
+            _ => None,
+        }
+    };
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let at = (y * w + x) * 4;
+            let mut sum = [0usize; 3];
+            for n in 0..FINE * FINE {
+                let part = |n: usize| (n as f32 + 0.5) / FINE as f32;
+                let found = color(x as f32 + part(n % FINE), y as f32 + part(n / FINE));
+                let under = [p.rgba[at], p.rgba[at + 1], p.rgba[at + 2]];
+                let c = found.unwrap_or(under);
+                (0..3).for_each(|i| sum[i] += c[i] as usize);
+            }
+            (0..3).for_each(|i| p.rgba[at + i] = (sum[i] / (FINE * FINE)) as u8);
+        }
+    }
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +291,17 @@ mod tests {
                 assert_eq!(y(s.height - 1), p.height as i32 - 1);
             }
         }
+    }
+
+    #[test]
+    fn a_magnifier_on_stone() {
+        let plate = Picture { width: 18, height: 15, rgba: [120, 130, 140, 255].repeat(18 * 15), ..Picture::default() };
+        let m = magnifier(plate.clone());
+        assert_eq!((m.width, m.height, m.rgba.len()), (18, 15, plate.rgba.len()));
+        // The edge stays, in the middle there is something.
+        assert!((0..18).all(|x| m.pixel(x, 0) == plate.pixel(x, 0)) && m.pixel(8, 6) != plate.pixel(8, 6));
+        // Too small for one: as it was.
+        assert_eq!(magnifier(picture(6, 6)).rgba, picture(6, 6).rgba);
     }
 
     #[test]

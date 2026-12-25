@@ -87,6 +87,8 @@ const TABLE: &[Line] = {
         (A(GoHome), "'h'", "Home", None, "PadDown", ""),
         (A(Messages), "'n'", "", None, "PadUp", ""),
         (A(MinimapView), "'l'", "", None, "PadView", ""),
+        (A(Numbers), "", "", None, "", ""),
+        (A(LargeMap), "", "", None, "", ""),
         (A(BuildingSites), "Space", "", Some("KeyQ"), "PadRight", "PadNorth"),
         (A(GoodsMenu), "'i'", "", None, "PadLeftTrigger+PadWest", ""),
         (A(Statistics), "", "F6", None, "PadLeftTrigger+PadView", ""),
@@ -109,7 +111,7 @@ const TABLE: &[Line] = {
         (O(Own::Names), "'c'", "", None, "PadLeftBumper", ""),
         (O(Own::Productivity), "'s'", "", Some("'o'"), "PadRightBumper", ""),
         (O(Own::Speed), "'v'", "", None, "", ""),
-        (O(Own::Keyboard), "F8", "", None, "", ""),
+        (O(Own::Keyboard), "F8", "", None, "PadLeftTrigger+PadLeft", ""),
         (O(Own::ReadMe), "F9", "", None, "", ""),
         (O(Own::Music), "F10", "", None, "", ""),
         (O(Own::Quit), "Alt+'q'", "", None, "", ""),
@@ -196,6 +198,7 @@ impl Keys {
             bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
         };
         set(Context::Global, Action::Screenshot, if extras { "PrintScreen" } else { "" });
+        set(Context::Global, Action::Report, if extras { "Ctrl+F11" } else { "" });
         set(Context::Global, Action::Fullscreen, if pad == PadStyle::Mouse { "F11, PadView" } else { "F11" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");

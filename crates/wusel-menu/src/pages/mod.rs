@@ -3,7 +3,7 @@
 //! What is chosen on each page, and the pieces several pages use.
 
 mod campaigns;
-mod chains;
+pub(crate) mod chains;
 mod computers;
 mod copies;
 mod editor;
@@ -13,6 +13,7 @@ mod first_day;
 mod games;
 pub(crate) mod free;
 mod generator;
+mod help;
 pub(crate) mod key;
 pub(crate) mod library;
 pub(crate) mod maps;
@@ -34,6 +35,7 @@ pub(crate) mod shelf;
 mod sources;
 mod start;
 mod repeat;
+pub(crate) mod report;
 mod starts;
 
 use crate::{
@@ -78,6 +80,7 @@ pub struct Pages {
     pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
+    pub help: help::Shown,
     pub controls: options::Controls,
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
@@ -85,6 +88,7 @@ pub struct Pages {
     pub files: String,
     pub minds: List,
     pub players: List,
+    pub report: report::Writing,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -109,9 +113,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 25] = [
+const ROWS: [&str; 26] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "plan:", "player:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -139,6 +143,7 @@ impl Pages {
             "players" => &mut self.players,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
+            "help" => &mut self.help.list,
             "editor" => &mut self.editor.recent,
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
