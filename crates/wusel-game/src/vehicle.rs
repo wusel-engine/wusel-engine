@@ -13,6 +13,7 @@ use crate::world::ground;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::sync::Arc;
 
 /// Vehicle types (`VehicleInfo.xml` ids).
 pub mod vt {
@@ -287,7 +288,7 @@ pub struct VehicleState {
     /// Settlers under `Activity::Courier` (trade.rs).
     pub couriers: BTreeMap<Id, crate::trade::Courier>,
     #[serde(skip)]
-    pub water: Option<WaterMap>,
+    pub water: Option<Arc<WaterMap>>,
     #[serde(skip)]
     pub events: Vec<VehEvent>,
 }
@@ -488,7 +489,7 @@ impl Game {
             }
         }
         let wet = (0..cells).map(|i| water_kind(self, i)).collect();
-        self.veh.water = Some(WaterMap { nav, sea, wet });
+        self.veh.water = Some(Arc::new(WaterMap { nav, sea, wet }));
         self.world.ground_dirty = Some(Vec::new());
     }
 

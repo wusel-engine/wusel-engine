@@ -200,6 +200,9 @@
  "Settlers IV: houses and trees no longer move by a pixel when the HD graphics are switched on or off.": "Die Siedler IV: Häuser und Bäume verrutschen nicht mehr um einen Bildpunkt, wenn die HD-Grafik an- oder ausgeschaltet wird.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Kleine Verbesserungen und behobene Fehler im Inneren der Engine, diesmal gibt es nichts Neues zu sehen.",
  "Small fixes and improvements.": "Kleine Fehlerbehebungen und Verbesserungen.",
+ "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "Partien mit vielen Computerspielern bringen das Bild nicht mehr ins Stocken: Sie denken gleichzeitig auf mehreren Kernen des Prozessors, und die Partie wird im Hintergrund berechnet, in jedem Spiel.",
+ "New under Options, Advanced: how many cores of the processor a match uses.": "Neu unter Einstellungen, Erweitert: wie viele Kerne des Prozessors eine Partie nutzt.",
+ "The picture no longer stands still for a moment while a replay is recorded, the game saves by itself or somebody joins a running match over the network.": "Das Bild steht nicht mehr kurz still, während eine Wiederholung aufgezeichnet wird, das Spiel von selbst speichert oder jemand über das Netzwerk einer laufenden Partie beitritt.",
  "0.4.357": [
   "Android: Spielstände tragen die Uhrzeit des Handys im Namen.",
   "Android: Die Zurück-Taste (oder -Geste) schließt Fenster und öffnet in jedem Spiel das Spielmenü.",

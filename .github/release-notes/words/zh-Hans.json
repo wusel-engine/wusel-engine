@@ -200,6 +200,9 @@
  "Settlers IV: houses and trees no longer move by a pixel when the HD graphics are switched on or off.": "工人物语4：开关高清画面时，房屋和树木不再偏移一个像素。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
+ "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "有许多电脑玩家的对局不再使画面卡顿：它们同时在处理器的多个核心上思考，对局则在后台计算，所有游戏都是如此。",
+ "New under Options, Advanced: how many cores of the processor a match uses.": "“选项”的“高级”中新增：一场对局使用多少个处理器核心。",
+ "The picture no longer stands still for a moment while a replay is recorded, the game saves by itself or somebody joins a running match over the network.": "录制录像、游戏自动保存或有人通过网络加入进行中的对局时，画面不再短暂停住。",
  "0.4.357": [
   "Android：存档名称使用手机的本地时间。",
   "Android：返回键（或手势）在每款游戏中都会关闭窗口并打开游戏菜单。",

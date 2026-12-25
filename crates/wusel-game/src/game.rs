@@ -1238,7 +1238,7 @@ impl Game {
         if !e.alive {
             return;
         }
-        if self.prof.is_some() {
+        if self.prof.is_some() && crate::path::STATS_ON.load(std::sync::atomic::Ordering::Relaxed) {
             let l = match &e.kind {
                 Kind::Settler(s) => {
                     let a = format!("{:?}", s.activity);

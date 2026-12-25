@@ -152,6 +152,8 @@ fn shared_or_personal() {
         "after_match",
         "split_screen",
         "frame_log",
+        // how a machine computes the match, never what comes out
+        "threads",
         "debug_view",
         "no_world",
         "look_buildings",

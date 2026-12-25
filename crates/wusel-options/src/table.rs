@@ -727,6 +727,21 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // (the match is the same with any number)
+    local(
+        "threads",
+        C::Advanced,
+        ALL,
+        Kind::Choice(&[
+            ("auto", "opt-threads-auto"),
+            ("1", "opt-threads-1"),
+            ("2", "opt-threads-2"),
+            ("4", "opt-threads-4"),
+            ("8", "opt-threads-8"),
+            ("16", "opt-threads-16"),
+        ]),
+        [0, 0, 0],
+    ),
     local("debug_view", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     local("no_world", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),

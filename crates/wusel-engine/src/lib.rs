@@ -3122,7 +3122,7 @@ pub fn run() -> Result<()> {
         // WUSEL_SAVE_AT=<seconds>:<file>: a savegame then (busy late-game saves
         // for frame-time checks on devices: `--load` it there)
         if let session::Session::Local { game: g, .. } = &mut session {
-            seat_computers(g);
+            seat_computers(g.get_mut());
         }
         let mut save_at = std::env::var("WUSEL_SAVE_AT").ok().and_then(|v| {
             let (t, f) = v.split_once(':')?;
@@ -3251,6 +3251,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
         run: None,
         error: None,
     };
+    session::set_watched(true);
     el.run_app(&mut app)?;
     platform::get().shutdown();
     app.error.or(app.run.and_then(|r| r.failed)).map_or(Ok(()), Err)
@@ -3540,13 +3541,13 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return false;
     };
     if sc.autosave_due() {
-        // written in the background (compressing takes a moment)
+        // written in the background (that takes a moment)
         let path = savegame::path_of("autosave", sc.session.running());
-        let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
+        let (kept, ts) = (sc.session.kept(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
         std::thread::spawn(move || {
-            let done = savegame::save_with(&path, &game, &crew, ts, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ts, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() && local {
                 platform::get().saved(&path);

@@ -14,6 +14,7 @@ use crate::grid::Pos;
 use crate::notices::Notice;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
+use wusel_threads::pieces::Pieces;
 
 /// Warrior types.
 pub mod wt {
@@ -513,7 +514,7 @@ pub struct Military {
     pub gate: Vec<u16>,
     /// Border-stone bit per cell (derived, cosmetic).
     #[serde(skip)]
-    pub border: Vec<bool>,
+    pub border: Pieces<bool>,
     #[serde(skip)]
     pub events: Vec<MilEvent>,
     /// Bumped whenever land may have changed hands or lost its tower; for matches with
