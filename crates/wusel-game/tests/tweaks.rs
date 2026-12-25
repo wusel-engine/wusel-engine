@@ -6,6 +6,7 @@ use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
+use wusel_game::rng::Rand16;
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
     static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
@@ -140,10 +141,16 @@ fn transport_plus_is_deterministic() {
 }
 
 /// Boards and stones that eight sites have got (or that are on their way there) after two minutes,
-/// with few carriers and enough of both; where the stones are in the player's list.
+/// with few carriers and enough of both; where the stones are in the player's list. All of a few
+/// matches together: in a single one a step more or less decides who gets the next piece.
 fn boards_and_stones(order: u8, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
+    (0..4).map(|n| boards_and_stones_of(n, order, stones)).try_fold((0, 0), |all, one| one.map(|one| (all.0 + one.0, all.1 + one.1)))
+}
+
+fn boards_and_stones_of(chance: u32, order: u8, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
     let tweaks = Tweaks { transport_order: order, transport_plus: order == 0, ..Tweaks::default() };
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    g.rng = Rand16::new(Rand16::GAME_SEED + chance);
     let start = g.players[0].start;
     let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
     let sites = near.filter_map(|p| g.place_site(1, bt("RESIDENCEBIG"), p)).take(8).count();
@@ -169,13 +176,14 @@ fn boards_and_stones(order: u8, stones: Option<PriorityMove>) -> Option<(u32, u3
 }
 
 /// With few carriers and many sites nobody waits until all boards are there before the first stone
-/// comes: neither with Transport+, where the goods take turns, nor in the balanced order.
+/// comes: neither with Transport+, where the goods take turns, nor in the balanced order. (Where so
+/// few are free that they do not reach the second good, Transport+ begins with the first one again.)
 #[test]
 fn boards_and_stones_come_side_by_side() {
-    for (order, name) in ["Transport+", "balanced"].into_iter().enumerate() {
+    for (order, (name, most)) in [("Transport+", 15), ("balanced", 6)].into_iter().enumerate() {
         let Some((boards, stones)) = boards_and_stones(order as u8, None) else { return };
         println!("boards and stones after two minutes, {name}: {boards} and {stones}");
-        assert!(stones * 6 > boards && boards * 6 > stones && boards + stones > 10, "{name}: {boards} and {stones}");
+        assert!(stones * most > boards && boards * 6 > stones && boards + stones > 40, "{name}: {boards} and {stones}");
     }
 }
 
