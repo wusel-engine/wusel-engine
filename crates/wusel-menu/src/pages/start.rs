@@ -28,6 +28,13 @@ fn short(name: &str) -> String {
 }
 
 impl Menu {
+    /// How the last match looked when it was left.
+    pub(crate) fn last_picture(&self) -> Option<wusel_ui::draw::Pic> {
+        let last = self.world.last.as_ref()?;
+        let save = self.world.saves.iter().find(|s| last.save.as_ref() == Some(&s.id))?;
+        self.pic(save.picture.clone()?)
+    }
+
     pub(crate) fn start(&self) -> Page {
         if let Some(g) = self.world.only {
             return self.start_of(g);
@@ -35,8 +42,7 @@ impl Menu {
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = &w.last {
-            let save = w.saves.iter().find(|s| last.save.as_ref() == Some(&s.id));
-            let pic = save.and_then(|s| self.pic(s.picture.clone()?));
+            let pic = self.last_picture();
             let note = Menu::line(&[&last.title, &last.note]);
             main.push(Item { note: note.into(), pic, ..self.button("continue", "continue", Some(Sign::Right), Rank::Main) });
         }

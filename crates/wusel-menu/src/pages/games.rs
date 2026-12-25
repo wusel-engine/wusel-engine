@@ -406,6 +406,8 @@ impl Menu {
         }
         if let Some((i, last)) = last.and_then(|n| main.get_mut(n)).zip(w.last.as_ref()) {
             i.note = Menu::line(&[&last.title, &last.note]).into();
+            // (for looks with room for it)
+            i.pic = self.last_picture();
         }
         if let Some(i) = main.get_mut(last.unwrap_or(0)) {
             i.first = true;
