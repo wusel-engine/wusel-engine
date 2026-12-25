@@ -90,7 +90,7 @@ pub struct Options {
     pub sharpen: i32,
     /// With the ground of another game the land fades out where nobody has been.
     pub soft_fog: bool,
-    /// How large the pointer is, times the original's.
+    /// How large the pointer is, times the original's. 0: somebody else paints it.
     pub pointer_size: f32,
 }
 

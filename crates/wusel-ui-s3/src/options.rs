@@ -49,7 +49,7 @@ pub struct Options {
     pub help: bool,
     /// A button in the game menu to write to the makers of the program.
     pub report: bool,
-    /// How large the pointer is, in percent of its own size, whatever the interface's is.
+    /// How large the pointer is, in percent of its own size, whatever the interface's is. 0: somebody else paints it.
     pub pointer_size: i32,
 }
 
