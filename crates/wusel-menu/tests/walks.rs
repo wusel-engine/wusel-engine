@@ -583,6 +583,24 @@ fn an_option_belongs_to_a_preset() {
     assert_eq!((w.presets.len(), w.presets[w.preset].values.len(), w.deleted.len()), (5, 2, gone));
 }
 
+/// A built-in preset may want something that is not on this machine: its copy keeps that, and is no
+/// change by itself.
+#[test]
+fn what_is_not_here_is_no_change() {
+    let mut w = sample::full();
+    (w.preset, w.presets) = (1, w.presets[..3].to_vec());
+    let elsewhere = serde_json::json!({ "pointer": "hd" });
+    w.presets[1].unknown.insert("values".into(), elsewhere.clone());
+    let mut d = desk(w);
+    d.show("options");
+    d.say("opt:hd", What::Switch(false));
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.preset, &w.presets[3].unknown["values"]), (4, 3, &elsewhere));
+    d.say("opt:hd", What::Switch(true));
+    let w = &d.menu.world;
+    assert_eq!((w.presets.len(), w.preset), (3, 1), "as the built-in one again");
+}
+
 /// A name into the question that is open.
 fn type_name(d: &mut Desk, name: &str) {
     assert!(d.ui.is_open("message"), "it asks for a name");
