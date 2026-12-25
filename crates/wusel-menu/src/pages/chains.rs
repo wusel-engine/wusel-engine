@@ -278,7 +278,7 @@ impl Shop<'_> {
     }
 
     fn line_of(&self, t: &Thing, text: String, note: String) -> Line {
-        Line { id: self.go(&name_of(t)), what: self.mini(t, 1), text: text.into(), note: note.into() }
+        Line { id: self.go(&name_of(t)), what: self.mini(t, 1), text: text.into(), note: note.into(), ..Line::default() }
     }
 
     fn house_line(&self, h: &House) -> Line {
