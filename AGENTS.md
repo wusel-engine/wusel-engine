@@ -545,8 +545,11 @@ and passes the check, and then the program does not start on a Mac. If Apple's d
 says that it is newer than macOS 11, write `since <version>` behind it. A new framework is a
 new paragraph there.
 
-`macos-check.yml` starts the newest release on a Mac if GitHub has one after all. Nothing
-waits for it.
+**Nothing waits for macOS.** A release goes out without it if it is late or does not build;
+the job `macos-later` adds the package and its line in `SHA256SUMS`, and the updater takes the
+newest release that has one until then. warpzone.gg takes no files for a version that is
+published: a late one is missing there. `macos-check.yml` starts the newest release on a Mac
+if GitHub has one after all.
 
 ## Tests
 

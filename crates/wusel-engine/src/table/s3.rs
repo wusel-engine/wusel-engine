@@ -4,10 +4,11 @@
 //! put together with the client's match, settings, savegames and sound.
 //! Players count from 1 in a match, from 0 there.
 
-use super::{Land, Mode, Out, Seat, Table, Volumes};
+use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{has_touch_buttons, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::session::Hearers as To;
 use crate::signals::{may_sound, of_action};
 use crate::savegame;
 use anyhow::{Context, Result};
@@ -24,7 +25,7 @@ use wusel_players::marks::Mark;
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
-use wusel_ui_s3::game::{Counted, Hearers, Save};
+use wusel_ui_s3::game::{Counted, CounterSet, Hearers, Save};
 
 /// This match, for the speaker.
 pub(crate) const HERE: u32 = 1;
@@ -80,20 +81,27 @@ pub(crate) fn open(
         table.set_among(state, among::land_for_s3(mixed, None));
     }
     table.input.set_phone(crate::touch::is_phone());
-    table.client().counters = counters();
+    count(&mut table);
     Ok(table)
 }
 
 /// The options may have changed.
 pub(crate) fn refresh(table: &mut s3::Table, state: &wusel_s3::state::State) {
     table.set_options(state, options(state.options.treaties));
-    table.client().counters = counters();
+    count(table);
 }
 
-/// What the bar over the land counts, if there is to be one.
-fn counters() -> Option<Vec<Counted>> {
-    let chosen = || crate::glance::chosen("s3").iter().filter_map(|id| Counted::from_id(id)).collect();
-    crate::glance::on().then(chosen)
+/// What the bar over the land counts, if there is to be one, and what is ready for it.
+fn count(table: &mut s3::Table) {
+    use crate::glance;
+    let known = |ids: Vec<String>| ids.iter().filter_map(|id| Counted::from_id(id)).collect::<Vec<_>>();
+    let on = glance::on();
+    let ready = glance::SETS.into_iter().map(|name| (glance::set_name(name), glance::set("s3", name)));
+    let sets = ready.chain(glance::own_sets("s3")).map(|(name, all)| CounterSet { name, all: known(all) });
+    let client = table.client();
+    client.counters = on.then(|| known(glance::chosen("s3")));
+    client.counter_sets = if on { sets.collect() } else { Vec::new() };
+    client.counter_keeper = glance::keeper().filter(|_| on).map(|name| tr!("counters-keep", name = name.as_str()));
 }
 
 impl Land for s3::Table {
@@ -176,16 +184,17 @@ impl Screen {
             s3::Out::Signal { seat, what, at } => Out::Point(seat, of_action(what)?, at.into()),
             s3::Out::Before { seat, act } => Out::Bar(seat, act),
             s3::Out::Say { seat, text, to } => {
-                if to != Hearers::All {
-                    // everybody would read it
-                    self.table.message(&tr!("chat-no-team"));
-                    return None;
-                }
                 // several people at one screen have one line to the others
-                match self.people.get(seat).filter(|_| self.people.len() > 1) {
-                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
-                    None => Out::Say(text),
-                }
+                let text = match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => format!("{}: {text}", who.name),
+                    None => text,
+                };
+                let to = match to {
+                    Hearers::All => return Some(Out::Say(text)),
+                    Hearers::Allies => To::Allies,
+                    Hearers::Marked => To::These(self.table.place(seat).marked().iter().map(|p| p as u8 + 1).collect()),
+                };
+                Out::Tell(player_at(&self.people, seat), to, text)
             }
             s3::Out::Pause(on) => Out::Pause(on),
             s3::Out::Speed(speed) => Out::Speed(speed),
@@ -198,6 +207,11 @@ impl Screen {
             s3::Out::Counters(all) => {
                 let ids: Vec<String> = all.into_iter().map(Counted::id).collect();
                 crate::glance::choose("s3", &ids);
+                return None;
+            }
+            s3::Out::KeepCounters(all) => {
+                crate::glance::keep("s3", &all.into_iter().map(Counted::id).collect::<Vec<_>>());
+                count(&mut self.table);
                 return None;
             }
             s3::Out::Settings => Out::Settings,
