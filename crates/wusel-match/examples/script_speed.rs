@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How long scripts take at most: `script_speed [s3|s4] [size of the land]`.
+//! How long scripts take at most: `script_speed [s3|s4] [size of the land] [only this work]`.
 //! Eight modes and the script of the map do nothing but one thing all the time, so every tick
 //! uses all steps there are. Prints how long that takes here and on a weak phone. Then what our own
 //! modes really need.
@@ -74,6 +74,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let game = if args.first().is_some_and(|a| a == "s4") { GameId::S4 } else { GameId::S3 };
     let size = args.get(1).and_then(|a| a.parse().ok()).unwrap_or(256);
+    let only = args.get(2);
     let here = f64::from(load::speed_in(300));
     println!("this machine: {here} %, a weak phone: {WEAK_PHONE} %; {STEPS} steps in a tick, {MOST} scripts");
     let Some(crowd) = common::crowd(game, 4, size) else { return };
@@ -84,7 +85,7 @@ fn main() {
     let (alone, _) = ticks(&mut begun, &mut crew, 200);
     println!("{} on {size} nodes, without scripts: {alone:.2} ms", game.title());
     let bytes = begun.to_bytes();
-    for (name, text) in WORK {
+    for (name, text) in WORK.iter().filter(|(name, _)| only.is_none_or(|o| o == name)) {
         let mut m = Match::from_bytes(&bytes, &crowd.book).expect("loads");
         let scripts = (0..MOST).map(|n| Source {
             kind: if n == 0 { Kind::Map } else { Kind::Mode },
@@ -109,6 +110,9 @@ fn main() {
             size / 1024,
             if errors > 0 { format!(", {errors} errors") } else { String::new() },
         );
+    }
+    if only.is_some() {
+        return;
     }
     println!("our own modes, five minutes of a match:");
     for found in modes::all(None) {
