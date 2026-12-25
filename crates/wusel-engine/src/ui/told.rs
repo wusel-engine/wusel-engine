@@ -71,7 +71,7 @@ impl Ui {
     }
 
     /// What our own buttons are called that are no more than a sign.
-    pub(super) fn name_of(&self, local: Local) -> Option<String> {
+    pub(super) fn name_of_button(&self, local: Local) -> Option<String> {
         match local {
             Local::Chains(Some(_)) => Some(tr!("ui-chains-house")),
             Local::Help => Some(tr!("ui-help")),
@@ -105,7 +105,7 @@ impl Ui {
             }
         }
         for e in self.extras.iter().filter(|e| e.clickable()) {
-            let name = e.local.and_then(|l| self.name_of(l)).unwrap_or_else(|| e.text.clone());
+            let name = e.local.and_then(|l| self.name_of_button(l)).unwrap_or_else(|| e.text.clone());
             out.see(e.rect, scale, &name, "");
         }
         out.goal.extend(self.script.briefing.clone());

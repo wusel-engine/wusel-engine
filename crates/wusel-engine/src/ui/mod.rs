@@ -1007,7 +1007,7 @@ impl Ui {
             .as_ref()
             .filter(|(_, k)| can_be_pointed_at(k.kind))
             .map(|(c, k)| (*c, k.id));
-        let ours = self.extras.iter().filter(|e| e.contains(x, y)).find_map(|e| self.name_of(e.local?));
+        let ours = self.extras.iter().filter(|e| e.contains(x, y)).find_map(|e| self.name_of_button(e.local?));
         let on = hit.as_ref().filter(|_| ours.is_none()).map(|(c, k)| (*c as u64) << 16 | u64::from(k.id));
         self.label.moved(on.or(ours.as_ref().map(|_| u64::MAX)), (x, y));
         if ours.is_some() {
