@@ -629,6 +629,17 @@ pub fn set_session_rules(rules: Option<&[(String, i32)]>) {
     changed();
 }
 
+/// How fast a match with others runs, as its host wants it.
+pub fn match_speed() -> f32 {
+    with_active(|a| speed_of(&a.session))
+}
+
+/// (A host of an older release says nothing about it: as usual, whatever the preset here has.)
+fn speed_of(session: &Session) -> f32 {
+    let said = session.iter().flatten().find(|(k, _)| k == "match_speed").map_or(0, |(_, v)| *v);
+    if said == 0 { 1.0 } else { said as f32 / 100.0 }
+}
+
 /// A network game runs with the host's values of the `Scope::Rule`
 /// options: they cannot be changed here until it ends.
 pub fn host_rules() -> bool {
@@ -681,6 +692,12 @@ mod tests {
         assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
         assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
         assert_eq!(sharper(3, false), 1);
+    }
+
+    #[test]
+    fn the_host_says_how_fast_a_match_runs() {
+        let said = |all: &[(&str, i32)]| Some(all.iter().map(|&(k, v)| (k.to_string(), v)).collect());
+        assert_eq!([None, said(&[]), said(&[("match_speed", 0)]), said(&[("cheats", 1), ("match_speed", 250)])].map(|s| speed_of(&s)), [1.0, 1.0, 1.0, 2.5]);
     }
 
     /// The texts of the options and presets are tested in `wusel-options`;

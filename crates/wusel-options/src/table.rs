@@ -689,6 +689,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
+    rule("match_speed", C::Multiplayer, ALL, amount(Unit::Percent, 100, (50, 400), 50), [0, 0, 0]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule(
         "same_tribes",

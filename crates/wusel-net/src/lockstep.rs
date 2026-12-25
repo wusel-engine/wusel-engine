@@ -181,6 +181,8 @@ pub struct Host<T: Transport> {
     /// Next tick a bundle will be created for.
     next_bundle: u32,
     pub delay: u32,
+    /// How fast the match runs, of its usual speed: a tick is that much shorter.
+    pub percent: u32,
     hashes: BTreeMap<u32, Hashes>,
     /// Those of this tick, in the making.
     hashing: Option<(u32, Later<Hashes>)>,
@@ -292,6 +294,7 @@ impl<T: Transport> Host<T> {
             bundles: BTreeMap::new(),
             next_bundle: next,
             delay: MIN_DELAY,
+            percent: 100,
             hashes: BTreeMap::new(),
             hashing: None,
             snapshot_id: 0,
@@ -946,7 +949,7 @@ impl<T: Transport> Host<T> {
             .filter_map(|p| self.transport.rtt_ms(*p))
             .max()
             .unwrap_or(0);
-        let ms = self.game.tick_ms();
+        let ms = (self.game.tick_ms() * 100 / self.percent.max(1)).max(1);
         // a bundle must reach the guest (half RTT) before its tick comes up, plus margin
         let need =
             ((worst / 2 + ms).div_ceil(ms) + 1).clamp(MIN_DELAY, MAX_DELAY);

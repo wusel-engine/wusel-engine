@@ -397,6 +397,7 @@ impl Session {
                 }
             }
             Session::Host(h) => {
+                h.percent = (crate::options::match_speed() * 100.0) as u32;
                 h.poll();
                 for e in h.transport.take_events() {
                     match e {

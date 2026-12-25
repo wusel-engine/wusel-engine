@@ -781,9 +781,10 @@ impl Play {
             while self.step_ahead() && Instant::now() < until {}
         } else {
             let tick = self.session.running().tick_ms() as f32;
-            let mut left = if self.paused { 0.0 } else { ms * self.speed };
+            let speed = self.speed();
+            let mut left = if self.paused { 0.0 } else { ms * speed };
             loop {
-                let part = if self.speed > 1.0 { left.min(tick) } else { left };
+                let part = if speed > 1.0 { left.min(tick) } else { left };
                 self.pass(part);
                 left -= part;
                 // (what the machine cannot do in time is left out)
@@ -793,11 +794,16 @@ impl Play {
             }
         }
         let m = self.session.running();
-        let speed = if self.paused || self.ahead.is_some() { 0.0 } else { self.speed };
+        let speed = if self.paused || self.ahead.is_some() { 0.0 } else { self.speed() };
         self.pace.look(Instant::now(), m.tick(), m.tick_ms(), speed);
         self.tell_mode();
         self.autosave();
         self.look_up();
+    }
+
+    /// Times the usual speed; with others, as the host wants it.
+    fn speed(&self) -> f32 {
+        if self.session.is_multiplayer() { crate::options::match_speed() } else { self.speed }
     }
 
     /// One tick on the way to the moment it was sent to.
@@ -1204,7 +1210,7 @@ impl Play {
             paused: self.paused(),
             speed: match &self.session {
                 Session::Replay(v) => v.speed(),
-                _ => self.speed,
+                _ => self.speed(),
             },
             reached: self.pace.short(),
             ahead: self.ahead.map(|a| a.left(self.session.running().tick(), self.session.running().tick_ms()).0),

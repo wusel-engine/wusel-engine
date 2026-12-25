@@ -1497,12 +1497,13 @@ impl Scene {
         self.pace.look(std::time::Instant::now(), m.tick(), m.tick_ms(), if stands { 0.0 } else { speed });
     }
 
-    /// How many times as fast as normal the game runs: only a single-player
-    /// game with the `game_speed` option has another speed.
+    /// How many times as fast as normal the game runs: what whoever plays alone has chosen (the
+    /// `game_speed` option), or the host for everybody.
     pub fn game_speed(&self) -> f32 {
         match self.session {
             Session::Local { .. } if self.cheats_on() => self.speed.max(RANGE.0),
             Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
+            Session::Host(_) | Session::Guest(_) => crate::options::match_speed(),
             _ => 1.0,
         }
     }
