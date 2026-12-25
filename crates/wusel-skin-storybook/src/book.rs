@@ -394,8 +394,8 @@ impl<'a> Maker<'a> {
     fn slips(&self, l: &[Item], chosen: Option<usize>, w: f32, least: f32) -> (Node, f32) {
         let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
         let mut most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
-        // many under each other: rather long names on two lines
-        if most == 1 && l.len() > 3 && l.iter().all(|i| Self::need(i) - wide(&i.name, 28.0) * 1.06 + word(&i.name, 28.0) * 1.06 <= (w - 12.0) / 2.0) {
+        // several under each other: rather long names on two lines
+        if most == 1 && l.len() > 2 && l.iter().all(|i| Self::need(i) - wide(&i.name, 28.0) * 1.06 + word(&i.name, 28.0) * 1.06 <= (w - 12.0) / 2.0) {
             most = 2;
         }
         let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;
@@ -635,7 +635,8 @@ impl<'a> Maker<'a> {
                 Body::Items(l) if !buttons(l) => {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
-                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
+                    // (where one is only chosen to set it there may be hundreds: lines, or two of them would be all there is)
+                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !(settings && p.slot == "list");
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
                     // (a card that is cut has no name: where there is no room for a whole one there are lines)
                     let finger = self.room.finger;

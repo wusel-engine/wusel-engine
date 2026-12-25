@@ -414,6 +414,11 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
             Value::Text { .. } => 440.0,
             _ => control,
         };
+        // (a name of one word has no second line)
+        let least = (word(&e.name, 28.0) - 0.4 * 28.0) * 1.03 + 20.0 + star;
+        if matches!(e.value, Value::Choice { .. }) && least + all > (w - 36.0) * SURE {
+            return t + 58.0 + if e.changed { 46.0 } else { 0.0 };
+        }
         return if need + all <= (w - 36.0) * SURE { t } else { t.max(84.0) };
     }
     t + 58.0 + if e.changed { 46.0 } else { 0.0 }
