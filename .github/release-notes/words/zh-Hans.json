@@ -369,6 +369,7 @@
  ],
  "The Settlers III and IV, new option: a balanced order of transports. When carriers are short, every good gets some of them, building sites get first what they need to be finished, and the nearest carrier goes.": "《工人物语3》和《工人物语4》新选项：均衡的运输顺序。搬运工不足时，每种货物都能分到一些搬运工，工地先得到完工所缺的货物，并由最近的搬运工去搬。",
  "The Settlers IV, Transport+: the goods take turns again as in the original, instead of all of one good before the next.": "《工人物语4》“运输+”：各种货物重新像原版那样轮流搬运，而不是搬完一种再搬下一种。",
+ "With the debug view on, matches alone and replays can also run 100 times as fast, or as fast as possible": "开启调试视图后，单人对局和回放还可以以 100 倍速度或尽可能快的速度运行",
  "No more limits from the memory of old computers: as many settlers as your land feeds in Settlers I and IV, and in Settlers IV every selected unit follows an order. The preset Vanilla keeps the numbers of the originals (option \"Settler limit\")": "不再受旧电脑内存的限制：在 The Settlers I 和 IV 中，你的土地能养活多少定居者就有多少；在 The Settlers IV 中，所有选中的单位都会执行命令。预设 Vanilla 保留原作的数值（选项“定居者上限”）",
  "New maps can be far larger: up to 4096 × 4096 points (Settlers II and Widelands: 2048 × 2048) in the map editor and the map generator, which tell how much memory a match on them takes": "新地图可以大得多：在地图编辑器和地图生成器中最大可达 4096 × 4096 个点（The Settlers II 和 Widelands：2048 × 2048），并会显示在其上进行一局所需的内存",
  "The map editor no longer freezes on maps with more than a million points": "地图编辑器在超过一百万个点的地图上不再卡死"

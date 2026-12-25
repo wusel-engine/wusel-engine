@@ -212,11 +212,13 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
     }
     for (i, units) in groups.iter().enumerate() {
         ui.close_context();
-        ui.units = units.clone();
-        ui.show_units();
-        for general in [false, true] {
-            ui.general_page = general;
-            look(ui, format!("units {i}, general page {general}"));
+        for some in [&units[..units.len().min(1)], &units[..]] {
+            ui.units = some.to_vec();
+            ui.show_units();
+            look(ui, format!("units {i}, {} of them", some.len()));
+            ui.general_page = true;
+            look(ui, format!("units {i}, {} of them on the page of all", some.len()));
+            ui.general_page = false;
         }
         if !ui.is_open(GROUPS) && ui.selection_panel(g) == 45 {
             ui.toggle_sidebar(GROUPS);
