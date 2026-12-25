@@ -73,7 +73,13 @@ fn fine() -> bool {
 /// The look; `THEME=<file>` tries another theme.
 pub fn look(game: GameId, folder: &std::path::Path, language: &str) -> Original {
     let theme = std::env::var("THEME").ok().and_then(|f| std::fs::read_to_string(f).ok());
-    Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine())
+    let look = Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine());
+    if drawn() { look.drawn() } else { look }
+}
+
+/// Our own menus for the games: `DRAWN=1`, and in the tests of this name.
+pub fn drawn() -> bool {
+    module_path!().starts_with("drawn") || std::env::var("DRAWN").is_ok_and(|v| v == "1")
 }
 
 /// Tells the pages how large the pictures of a look are.

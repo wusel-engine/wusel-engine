@@ -134,6 +134,7 @@ fn shared_or_personal() {
     let local = [
         "menu",
         "menus_tidy",
+        "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
         // the same with the goods at the start

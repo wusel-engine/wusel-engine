@@ -165,6 +165,8 @@ pub const OPTIONS: &[Opt] = &[
     // … and has few entries, all campaigns behind one button and all maps in one list, not everything
     // where that game had it
     local("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // … and is drawn by us, alike for all games, not cut out of its files
+    local("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // of the menus that are a painted scene
     local(

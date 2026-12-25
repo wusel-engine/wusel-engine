@@ -139,7 +139,7 @@ fn every_picture_is_made() {
         for language in ["en", "de"] {
             let look = desk::look(game, &folder, language);
             let made: HashSet<Pic> = look.pictures().iter().map(|(name, _)| id(name)).collect();
-            assert!(made.len() > 20, "{game:?}: {}", made.len());
+            assert!(made.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", made.len());
             let missing = every_size(|size, screen| {
                 let (mut out, mut drawn) = (Vec::new(), HashSet::new());
                 let mut d = Desk::new(game, &folder, language, screen, world("full", game));
