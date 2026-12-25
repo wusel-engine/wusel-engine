@@ -234,6 +234,13 @@ impl Game {
         self.tweaks.make_way || self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.steer.is_some())
     }
 
+    /// What a carrier has in his hands when his player stops a building site he still brings there.
+    /// Computer players stop and go on with their sites all the time: one transport in ten ended
+    /// on the way, and boards lay all over their towns. The original's do that to this day.
+    pub(crate) fn brings_on(&self, owner: u8) -> bool {
+        self.ai.players.get(usize::from(owner).wrapping_sub(1)).is_some_and(|p| p.level > 0 && p.sturdy(self))
+    }
+
     /// Two people of a player have both stood in each other's crowd for a long time: people who
     /// walk in a ring wait for each other for ever unless two of them change places.
     pub(crate) fn in_a_jam(&self, id: Id, other: Id) -> bool {

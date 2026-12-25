@@ -120,7 +120,7 @@ fn main() {
                 continue;
             }
             let Some(e) = g.entities.get(*id).filter(|e| e.alive) else { continue };
-            if e.pos.dist(c.target) <= 2 && g.entities.pile(c.dest).is_some() {
+            if e.pos.dist(c.target) <= 3 && g.entities.pile(c.dest).is_some() {
                 arrived += 1;
                 continue;
             }
