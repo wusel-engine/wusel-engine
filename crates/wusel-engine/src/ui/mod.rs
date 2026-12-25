@@ -1676,10 +1676,6 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &s, font, rect, fmt, dis);
         }
         self.draw_extras(device, queue, cache, sets, batch, &white);
-        if let Some(r) = self.autosave_rect() {
-            let t = self.autosave_text();
-            self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
-        }
         self.above_window = batch.len();
         self.draw_pulse(device, queue, cache, batch);
         self.draw_waiting((device, queue), cache, batch);

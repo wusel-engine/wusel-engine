@@ -214,9 +214,9 @@ fn walk(ui: &mut Ui, g: &Game, houses: &[u32], groups: &[Vec<u32>], mut look: im
         ui.close_context();
         ui.units = units.clone();
         ui.show_units();
-        for view in 0..2 {
-            ui.veh_view = view;
-            look(ui, format!("units {i}, view {view}"));
+        for general in [false, true] {
+            ui.general_page = general;
+            look(ui, format!("units {i}, general page {general}"));
         }
         if !ui.is_open(GROUPS) && ui.selection_panel(g) == 45 {
             ui.toggle_sidebar(GROUPS);
