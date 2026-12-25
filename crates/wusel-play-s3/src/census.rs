@@ -73,7 +73,7 @@ pub(crate) fn counted(what: Counted) -> Option<usize> {
         Counted::Diggers => Some(1),
         Counted::Builders => Some(2),
         Counted::Workers => Some(3),
-        Counted::Good(_) => None,
+        Counted::Soldiers | Counted::Strength | Counted::Good(_) => None,
     }
 }
 

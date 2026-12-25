@@ -369,6 +369,7 @@ impl Playback {
             value,
             changed: false,
             off: v.choice().is_some() || now.steers.is_err(),
+            leads: false,
         };
         let mut page = Page::new(PAGE, "land", &now.title).with("time", Body::Options([time].into()));
         if !now.title.is_empty() {
