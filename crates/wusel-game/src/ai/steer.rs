@@ -88,6 +88,8 @@ const MOST_WANTS: usize = 64;
 const NO_PLACE: u32 = 14 * 90;
 /// So long a site comes first although nothing happens there.
 const STUCK: u32 = 14 * 60;
+/// So long it takes to bring away what was in a building that was given up.
+const PICKED_UP: u32 = 14 * 20;
 /// People who have stood still so long in a crowd may change places.
 const JAM: u32 = 14 * 8;
 /// With fewer boards or stones in stock than this only a few sites are open at a
@@ -505,9 +507,6 @@ impl EcoAi {
             },
             _ => return,
         };
-        if !(g.tick / 16).is_multiple_of(16) {
-            return;
-        }
         let site = |id: Id| g.entities.building(id).and_then(|b| b.site.as_ref());
         let pile = |s: &Site, k: usize| g.entities.pile(s.piles[k]).map_or((0, 0), |p| (p.amount, p.coming));
         let sites = || pa.census.buildings.iter().filter(|x| !x.built).filter_map(|x| Some((x, site(x.id)?)));
@@ -535,7 +534,9 @@ impl EcoAi {
         };
         if let Some(id) = gives.filter(|x| x.0 > 0).map(|x| x.1).or_else(spare) {
             g.ai_cmd(player, Command::Demolish { id });
+            // (somebody has to pick up what is in it before the next one)
             self.starved = 0;
+            self.alert_since = self.alert_since.max((g.tick + PICKED_UP).saturating_sub(STUCK));
         }
     }
 
