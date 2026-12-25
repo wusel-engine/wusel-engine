@@ -61,11 +61,11 @@ fn buildings() {
         let mut c = Check::new(S3Look::new(source.clone(), people));
         let nation = Nation::Romans;
         let mut first: HashMap<PictureId, String> = HashMap::new();
-        for kind in Building::ALL {
+        for kind in Building::every() {
             let what = format!("{people:?} {kind:?}");
             let mut info = BuildingInfo::new(kind, nation);
             // Theirs or one of our own drawings.
-            let equal = building_s3(kind);
+            let equal = building_s3(kind, people);
             let name = equal.thing().map(|b| format!("{b:?}")).or(equal.own().map(|b| format!("our {b:?}")));
             let name = name.unwrap_or_else(|| panic!("nothing shows {what}"));
             let house = c.ask(&what, |l, o| l.building(&info, Moment::default(), o));
