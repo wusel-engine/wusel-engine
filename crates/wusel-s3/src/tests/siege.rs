@@ -285,7 +285,8 @@ fn magic_and_healers_leave_machines_alone() {
 /// Bowmen in a tower do not make it safe from machines: those aim at the house, whoever is in it.
 #[test]
 fn bowmen_do_not_save_a_tower() {
-    for (kind, shots) in [(Cannon, 2), (Gong, 1)] {
+    // (a gong needs no ammunition)
+    for (kind, shots) in [(Cannon, 2), (Gong, 0)] {
         for bowmen in [0, 2] {
             let mut s = meadow(|_| Tile::default());
             let id = machine_at(&mut s, 0, kind, at(40, 60));
