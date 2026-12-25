@@ -34,7 +34,7 @@ impl Menu {
         let line = |c: &Computer, id: String, title: String, sign: Sign| {
             let ai = ai::find(c)?;
             let about = ai.about();
-            let by = if about.author.is_empty() { String::new() } else { self.tw("by", &[("name", &about.author)]) };
+            let by = if about.author.is_empty() || about.original { String::new() } else { self.tw("by", &[("name", &about.author)]) };
             // whoever cheats is marked in the list already
             let cheats = self.cheat_lines(&c.cheats);
             let note = Menu::line(&[&by, &if cheats.is_empty() { String::new() } else { self.t("cheats") }]);
