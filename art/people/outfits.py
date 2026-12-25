@@ -140,8 +140,8 @@ def kilt(s, b, mat="skirt", low=-3.3, folds=(.05, 9), out=.3, top=.14):
     trunk(s, b, [(low, 5.7, 6.4), (low * .5, 5.5, 6.1), (0, 5.3, 5.9)] + ([(.25, 5.6, 6.1)] if top > .25 else []) + [(top, 5.5, 6.05)], mat, folds=folds, out=out, close=False)
 
 
-def tunic(s, b, mat="team", low=-3.3, folds=(.05, 9), out=.3, top=1.02):
-    trunk(s, b, [(low, 5.7, 6.4), (low * .5, 5.5, 6.1)] + [q for q in CHEST if q[0] <= top], mat, folds=folds, out=out)
+def tunic(s, b, mat="team", low=-3.3, folds=(.05, 9), out=.3, top=1.02, more=0.0):
+    trunk(s, b, [(low, 5.7 + more, 6.4 + more), (low * .5, 5.5 + more, 6.1 + more)] + [q for q in CHEST if q[0] <= top], mat, folds=folds, out=out)
 
 
 # --- what the people of a tribe have in common
