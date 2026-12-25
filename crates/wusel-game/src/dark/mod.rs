@@ -18,7 +18,7 @@
 mod ai;
 mod buildings;
 mod kopter;
-mod land;
+pub(crate) mod land;
 pub mod play;
 pub(crate) mod script;
 pub mod set;

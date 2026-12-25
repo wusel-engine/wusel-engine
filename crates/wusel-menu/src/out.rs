@@ -79,6 +79,8 @@ pub enum Out {
     RenameSave { id: String, name: String },
     DeleteSave(String),
     WatchReplay(String),
+    /// Open a room in which everybody watches it together: show the page `loading` until it begins.
+    ShowReplay { id: String, door: Door },
     KeepReplay { id: String, keep: bool },
     RenameReplay { id: String, name: String },
     DeleteReplay(String),
@@ -190,5 +192,7 @@ pub enum Out {
     /// After a match.
     Next,
     Again,
+    /// Of the match under the pages this player has had enough.
+    GiveUp(u8),
     Quit,
 }

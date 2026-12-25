@@ -79,7 +79,12 @@ fn the_news_of_all_versions() {
     d.show("news");
     d.wait(0.5);
     // two versions since the last time: both at once
-    assert!(d.reads("Everything since the last time") && d.reads("One menu for all games."));
+    assert!(d.reads("2 new versions") && d.reads("2 versions since the last time") && d.reads("One menu for all games."));
+    // which are new is said in a word, not by a sign that pushes the day away
+    assert!(d.reads("0.2.41 · new") && !d.reads("0.2.9 · new"));
+    let shown = d.menu.shown();
+    let list = shown.parts.iter().find_map(|p| if let ("list", wusel_ui::page::Body::Items(l)) = (p.slot, &p.body) { Some(l.clone()) } else { None }).unwrap();
+    assert!(list.items.iter().all(|i| i.sign.is_none()) && list.items[1..].iter().all(|i| &*i.note == "24.12.2026"));
     let dots = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.contains('•')).map(|t| t.text.matches('•').count()).max();
     assert!(d.ui.texts().iter().all(|t| !t.text.contains("• •")), "one dot before a point");
     assert!(dots(&d).is_some());
@@ -98,7 +103,7 @@ fn the_news_of_all_versions() {
     d.wait(0.5);
     d.click("news");
     assert_eq!(d.menu.page(), "news");
-    assert!(d.reads("Version 0.3.0") && !d.reads("Everything since the last time"));
+    assert!(d.reads("Version 0.3.0") && !d.reads("2 versions since the last time"));
 }
 
 /// With a controller the button beside a list takes what is shown there; a mouse on its way to
@@ -2058,4 +2063,26 @@ fn another_release_in_a_room() {
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
+}
+
+/// Whoever gives up is asked first; only over a match, and not among what a search finds.
+#[test]
+fn giving_up_asks_first() {
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert_eq!(d.at("give-up:1"), None);
+    d.menu.world.may_give_up = vec![(1, "Anna".into())];
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let gave_up = |d: &Desk| d.asked(|o| *o == Out::GiveUp(1));
+    d.click("give-up:1");
+    assert!(d.reads("Give up this match?"));
+    d.click("answer:0");
+    assert_eq!(gave_up(&d), 0);
+    d.click("give-up:1");
+    d.click("answer:1");
+    assert_eq!(gave_up(&d), 1);
+    d.say("search", What::Text("hints".into()));
+    d.wait(0.3);
+    assert_eq!(d.at("give-up:1"), None);
 }
