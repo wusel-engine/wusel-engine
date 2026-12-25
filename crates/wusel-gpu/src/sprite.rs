@@ -420,7 +420,7 @@ impl Batch {
     }
 
     /// Queue a part of `s` (x, y, w, h in the picture's pixels) with its top-left at `at`.
-    pub fn push_part(&mut self, s: &SpriteRef, [x, y, w, h]: [f32; 4], at: [f32; 2], tint: [u8; 4]) {
+    pub fn push_cut(&mut self, s: &SpriteRef, [x, y, w, h]: [f32; 4], at: [f32; 2], tint: [u8; 4]) {
         let d = s.drawn();
         if d.size[0] <= 0.0 || d.size[1] <= 0.0 {
             return;

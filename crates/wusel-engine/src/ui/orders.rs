@@ -67,7 +67,7 @@ impl Ui {
         let ground = self.container(PANEL).and_then(|c| cache.get(device, queue, gfx, c.background as usize, 0));
         if let Some(s) = ground {
             for (from, to) in quarters(s.size, at) {
-                batch.push_part(&s, from, to, if chosen { [255; 4] } else { [205, 205, 205, 255] });
+                batch.push_cut(&s, from, to, if chosen { [255; 4] } else { [205, 205, 205, 255] });
             }
         }
         let image = self.order_picture(order).map(|(usual, pressed)| if chosen && pressed > 0 { pressed } else { usual });
