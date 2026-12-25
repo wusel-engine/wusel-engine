@@ -1490,7 +1490,8 @@ impl Scene {
     /// game with the `game_speed` option has another speed.
     pub fn game_speed(&self) -> f32 {
         match self.session {
-            Session::Local { .. } if self.cheats_on() || crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
+            Session::Local { .. } if self.cheats_on() => self.speed.max(RANGE.0),
+            Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
             _ => 1.0,
         }
     }
