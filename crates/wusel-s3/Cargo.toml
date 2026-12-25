@@ -23,8 +23,9 @@ wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
 wusel-haul = { path = "../wusel-haul" }
 wusel-stats = { path = "../wusel-stats" }
+wusel-threads = { path = "../wusel-threads" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 bincode = "1"
 thiserror.workspace = true
 

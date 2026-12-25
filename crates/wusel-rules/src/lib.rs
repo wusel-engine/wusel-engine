@@ -187,7 +187,8 @@ mod tests {
         }
         // One game's rules are not another one's.
         assert!(!has("s4", "wusel-s3/src/lib.rs") && !has("s3", "wusel-game/src/lib.rs") && !has("s2", "wusel-wl/src/lib.rs"));
-        // Pictures, sound and the setting up of a match do not count.
+        // How many threads work, pictures, sound and the setting up of a match do not count.
+        assert!(super::NUMBERS.iter().all(|(tag, _)| !has(tag, "wusel-threads/src/pool.rs")) && has("s4", "wusel-threads/src/pieces.rs"));
         for (tag, file) in [("s4", "wusel-formats/src/sound.rs"), ("s3", "wusel-formats-s3/src/graphics.rs"), ("s4", "wusel-match/src/setup.rs"), ("s3", "wusel-match/src/options.rs")] {
             assert!(root().join("crates").join(file).exists() && !has(tag, file), "{tag}: {file}");
         }

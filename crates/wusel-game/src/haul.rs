@@ -8,7 +8,7 @@ use crate::entity::{Id, JobRun, Kind, PileRole};
 use crate::game::{Game, TICKS_PER_SECOND};
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wusel_haul::{Job, NO_KIND, Near, SITE_AGE, Share, Source, Town, Trip, site_need, store_need, work_need};
 
 /// Since when a building waits for a good and when it asked last; in ticks. A site waits for all it
@@ -98,18 +98,32 @@ impl Game {
             }
         }
         let mut waits = std::mem::take(&mut self.waits);
+        let (tick, no_sites) = (self.tick, BTreeSet::new());
+        let is_site = |g: &Game, b: Id| g.entities.building(b).is_some_and(|b| b.site.is_some());
+        // what the building sites wait for (they do not ask in every pass), if they come first
+        let mut sites: BTreeMap<(u32, u8), BTreeSet<(Id, u8)>> = BTreeMap::new();
+        if balanced && self.tweaks.sites_first {
+            let waiting = waits.iter().filter(|(k, w)| k.1 != 0 && w.0 <= tick && tick - w.1 <= FORGOTTEN).map(|(&k, _)| k);
+            for (b, g) in waiting.chain(asked.values().flatten().copied()).filter(|k| is_site(self, k.0)) {
+                let Some(owner) = self.entities.get(b).map(|e| e.owner) else { continue };
+                sites.entry((self.entity_eco(b), owner)).or_default().insert((b, g));
+            }
+        }
         for owner in 1..=self.players.len() as u8 {
             let mut regions = self.regions(owner, &waits);
             for (eco, region) in &mut regions {
                 // whoever became free last is taken first
                 region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
                 let asked = asked.get(&(*eco, owner)).map_or(&[][..], |a| a);
-                if balanced { self.balanced_region(owner, asked, region, &mut waits) } else { self.region_in_turns(owner, asked, region, &mut waits) }
+                if balanced {
+                    let sites = sites.get(&(*eco, owner)).unwrap_or(&no_sites);
+                    self.balanced_region(owner, asked, sites, region, &mut waits);
+                } else {
+                    self.region_in_turns(owner, asked, region, &mut waits);
+                }
             }
         }
-        let tick = self.tick;
-        let is_site = |b: Id| self.entities.building(b).is_some_and(|b| b.site.is_some());
-        waits.retain(|k, w| w.0 > tick || tick - w.1 <= FORGOTTEN || k.1 == 0 && is_site(k.0));
+        waits.retain(|k, w| w.0 > tick || tick - w.1 <= FORGOTTEN || k.1 == 0 && is_site(self, k.0));
         self.waits = waits;
     }
 
@@ -124,12 +138,25 @@ impl Game {
         self.waits.insert((whom, run.good), (self.tick + PAUSE, self.tick));
     }
 
-    fn balanced_region(&mut self, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
+    fn balanced_region(&mut self, owner: u8, asked: &[(Id, u8)], sites: &BTreeSet<(Id, u8)>, region: &Region, waits: &mut Waits) {
         let place = |p: Pos| (p.x, p.y);
         let order = &self.players[usize::from(owner) - 1].transport;
         let mut weights = [0; 256];
         for (i, &g) in order.iter().enumerate() {
             weights[usize::from(g)] = wusel_haul::weight(i);
+        }
+        // what there is after the building sites had theirs, with `Tweaks::sites_first`
+        let mut spare = [i64::from(u32::MAX); 256];
+        if self.tweaks.sites_first {
+            spare = [0; 256];
+            for (s, _) in &region.piles {
+                spare[usize::from(s.good)] += i64::from(s.left);
+            }
+            for &(b, g) in sites {
+                if !left_alone(waits, b, g, self.tick) && self.input_pile(b, g).and_then(|p| self.need_at(b, p, g)).is_some() {
+                    spare[usize::from(g)] -= 1;
+                }
+            }
         }
         let (mut jobs, mut whose) = (Vec::new(), Vec::new());
         for &(b, g) in asked {
@@ -157,6 +184,8 @@ impl Game {
             let site = x.site.is_some().then_some(b);
             if site.is_some() {
                 waited = waited.max(wait(0).min(SITE_AGE));
+            } else if spare[usize::from(g)] <= 0 {
+                continue;
             }
             jobs.push(Job { good: g, kind: if trades { NO_KIND } else { kind }, to: place(at), from: None, not_stored: false, weight, need, waited, site });
             whose.push(b);
@@ -201,7 +230,7 @@ impl Game {
             let to = (at.x, at.y);
             let Some((source, _)) = near.nearest(to, |k, d| if those[k].fresh { d / 2 } else { d }) else { continue };
             let way = wusel_haul::steps(to, those[source].at);
-            let need = if x.site.is_some() { 65536 } else { crate::eco::urgency(p.amount, p.coming, way) };
+            let need = if x.site.is_some() { self.site_score() } else { crate::eco::urgency(p.amount, p.coming, way) };
             if need > 0 {
                 jobs.push(Job { good: g, kind: if trades { NO_KIND } else { kind }, to, from: None, not_stored: false, weight: 1, need, waited: 0, site: None });
                 whose.push(b);

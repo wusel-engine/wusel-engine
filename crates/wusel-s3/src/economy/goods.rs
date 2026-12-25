@@ -470,6 +470,9 @@ impl World<'_> {
             }
             passed += 1;
         }
+        if finished.is_empty() && passed == 0 {
+            return found;
+        }
         let e = &mut self.s.economy;
         let queue = &mut e.partitions.get_mut(home)?.requests[good.slot()].lists[list];
         if !finished.is_empty() {

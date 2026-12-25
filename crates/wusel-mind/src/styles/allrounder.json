@@ -2,11 +2,14 @@
   "games": ["s4"],
   "character": { "attack": 55, "defence": 45, "expansion": 65, "economy": 55, "risk": 50, "patience": 50, "magic": 50 },
   "plan": [
-    { "key": 1, "name": "Start", "minutes": 8, "want": [
-      { "what": "woodcutter", "count": 4 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 3 }, { "what": "forester", "count": 2 }, { "what": "land", "count": 175 } ] },
-    { "key": 2, "name": "Iron", "minutes": 12, "want": [
-      { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "fisher", "count": 2 }, { "what": "home", "count": 1 } ] },
-    { "key": 3, "name": "War", "want": [ { "what": "weaponsmith", "count": 2 }, { "what": "coal-mine", "count": 3 }, { "what": "iron-mine", "count": 2 } ] }
+    { "key": 1, "name": "Start", "minutes": 7, "want": [
+      { "what": "woodcutter", "count": 5 }, { "what": "forester", "count": 4 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 3 }, { "what": "fisher", "count": 1 }, { "what": "home", "count": 1 } ] },
+    { "key": 2, "name": "Iron", "minutes": 14, "want": [
+      { "what": "stone-mine", "count": 1 }, { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "fisher", "count": 2 }, { "what": "farm", "count": 1 }, { "what": "well", "count": 1 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "home", "count": 2 } ] },
+    { "key": 3, "name": "Gold and faith", "minutes": 18, "want": [
+      { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "toolsmith", "count": 1 }, { "what": "stone-mine", "count": 2 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "iron-smelter", "count": 2 }, { "what": "weaponsmith", "count": 2 }, { "what": "drink", "count": 1 }, { "what": "temple-small", "count": 1 }, { "what": "temple-big", "count": 1 } ] },
+    { "key": 4, "name": "Power", "want": [
+      { "what": "siege-workshop", "count": 1 }, { "what": "ammo-maker", "count": 1 }, { "what": "healer", "count": 1 }, { "what": "drink", "count": 2 }, { "what": "barracks", "count": 2 }, { "what": "weaponsmith", "count": 3 }, { "what": "farm", "count": 4 }, { "what": "bakery", "count": 2 }, { "what": "iron-mine", "count": 3 }, { "what": "gold-mine", "count": 2 }, { "what": "home-big", "count": 1 }, { "what": "statue", "count": 2 } ] }
   ],
   "rules": [
     { "name": "Strike when stronger", "when": [ { "ask": "soldiers", "is": "min", "than": 26 }, { "ask": "strength", "is": "min", "than": 130 } ], "then": [ { "do": "attack", "of": "easiest", "n": 80 } ], "pause": 3 },
