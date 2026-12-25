@@ -605,7 +605,8 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
             if let Some(n) = own.take() {
                 return n;
             }
-            let mut n = cell(c);
+            // (another machine can have more to say than its name, such as since when it is known)
+            let mut n = cell(c, if matches!(r.who, Who::House(_)) { 2 } else { 1 });
             if let Kind::Text(t) = &mut n.kind {
                 t.align = column.align;
             }
@@ -620,7 +621,8 @@ pub fn people_with(p: &People, first: &dyn Fn(&Person) -> Option<Node>) -> Node 
     table(p.id, p.columns.clone(), rows.collect())
 }
 
-fn cell(c: &Cell) -> Node {
+/// `lines`: so many a name that can be pressed may take where there is little room.
+fn cell(c: &Cell, lines: u16) -> Node {
     match c {
         Cell::Empty => space().height(Len::Fit),
         Cell::Name(s) => label(s),
@@ -628,6 +630,6 @@ fn cell(c: &Cell) -> Node {
         Cell::Number(s) => number(s),
         Cell::Sign(s) => sign(*s, 34.0),
         Cell::Place { number, color } => disc(*color, *number),
-        Cell::Press { id, name, help } => press(*id, row(vec![label(name).wide()])).plate(Plate::Quiet).help(help),
+        Cell::Press { id, name, help } => press(*id, row(vec![label(name).lines(lines).wide()])).plate(Plate::Quiet).help(help),
     }
 }
