@@ -2,8 +2,7 @@
 
 //! The long match of [`common`] with the usual rules.
 
-mod common;
-
+use crate::common;
 use common::play;
 use wusel_stats::Changes;
 

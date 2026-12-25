@@ -4,10 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "The Settlers II to play: rules, view, interface and input put together"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [[bin]]
 name = "s2-play"
 path = "src/bin/s2-play.rs"
+test = false
 
 [dependencies]
 anyhow.workspace = true

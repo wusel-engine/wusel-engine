@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """Buildings that the tribes of The Settlers IV do not have: storehouse, gems mine and laboratory of all four, the
 Vikings' ammunition maker and the Romans' vine grower. And what the economy of The Settlers II needs besides: headquarters,
-guard hut and the emplacement of the catapult, whose machine is in `../people/engines.py`.
+guard hut and the emplacement of the catapult, whose machine is in `../people/engines.py`; and the houses of the five trades
+that its fans added.
 blender -b --python iv.py -- OUT NAME[,NAME…] house|frame [times samples]      NAME: roman4-store, viking4-gems, …"""
 import json
 import os
@@ -10,10 +11,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import four
 import kit
 import places4
+import trades4
 
 TRIBES = dict(roman4=four.roman, viking4=four.viking, mayan4=four.mayan, trojan4=four.trojan)
-FILES = dict(store="stores4", gems="gems4", lab="labs4", ammo="powder4", vines="vines4", head="heads4", guard="guards4", cata="cata4")
-SCALED = "head", "guard", "cata"                # modelled in the lengths of the kit, built as large as places4 says
+FILES = dict(store="stores4", gems="gems4", lab="labs4", ammo="powder4", vines="vines4", head="heads4", guard="guards4", cata="cata4",
+             skinner="skins4", tannery="skins4", leather="skins4", winery="wine4", vineyard="wine4")
+TRADES = "skinner", "tannery", "leather", "winery", "vineyard"
+SCALED = ("head", "guard", "cata") + TRADES     # modelled in the lengths of the kit, built as large as places4 says
 
 
 def make(out, name, what, times, samples):
@@ -22,11 +26,13 @@ def make(out, name, what, times, samples):
     kit.seed(11)
     four.common()
     TRIBES[tribe]()
+    if kind in TRADES:
+        trades4.stuff()
     four.NOTES.clear()
     four.warp.local = kind in SCALED
     if kind in SCALED:
         kit.AT.append(kit.Matrix.Scale(places4.SCALE[name], 4))
-    getattr(__import__(FILES[kind]), tribe)(what == "frame")
+    getattr(__import__(FILES[kind]), f"{kind}_{tribe}" if kind in TRADES else tribe)(what == "frame")
     if what == "frame":                      # one looks through a frame
         kit.PILES.pop("dark", None)
     size, corner, place = four.canvas()

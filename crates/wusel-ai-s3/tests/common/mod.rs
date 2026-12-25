@@ -15,6 +15,19 @@ use wusel_s3::kinds::{BuildingKind, Good};
 use wusel_s3::player::Player;
 use wusel_s3::state::State;
 
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
+
+/// The long matches that try the same with other maps and peoples: `WUSEL_DEEP=1`, at night and
+/// before a large release.
+pub fn deep() -> bool {
+    let deep = std::env::var_os("WUSEL_DEEP").is_some();
+    if !deep {
+        eprintln!("only with WUSEL_DEEP=1");
+    }
+    deep
+}
+
 /// A minute has so many ticks.
 pub const MINUTE: u32 = 1200;
 
@@ -32,7 +45,7 @@ pub fn computer(id: &str, level: u8, sight: bool) -> Computer {
 }
 
 /// Microseconds for all players in a tick, on average; more without optimization.
-pub const THINKING: u128 = if cfg!(debug_assertions) { 50_000 } else { 3_000 };
+pub const THINKING: u128 = if SLOW { 50_000 } else { 3_000 };
 
 /// The time this thread has had a processor, where the system tells: others may want it, too.
 fn clock() -> Duration {
