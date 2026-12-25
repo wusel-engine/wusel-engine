@@ -70,7 +70,7 @@ const NO_FOUNDATION: (u16, u16) = (274, 275);
 /// Beside a picture of the general page, from the page's left edge and the picture's top:
 /// health; ammunition, the number of shots, whether they fetch ammunition.
 const HEALTH: [f32; 4] = [172.0, 4.0, 6.0, 41.0];
-const AMMUNITION: [[f32; 4]; 3] = [[9.0, 4.0, 32.0, 32.0], [5.0, 36.0, 40.0, 18.0], [15.0, 56.0, 20.0, 20.0]];
+const AMMUNITION: [[f32; 4]; 3] = [[9.0, 4.0, 32.0, 32.0], [7.0, 36.0, 36.0, 18.0], [15.0, 56.0, 20.0, 20.0]];
 /// Health left of the picture on the page of a single vehicle, from the page's corner.
 const HEALTH_OF_ONE: [f32; 4] = [17.0, 50.0, 6.0, 41.0];
 
