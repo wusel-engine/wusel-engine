@@ -1348,8 +1348,9 @@ impl Scene {
         )
     }
 
-    /// Click on the minimap: the view's top-left corner goes to that cell,
-    /// like the original; on the large map the view's middle does. Returns true if handled.
+    /// Click on the minimap: the view's middle goes to that cell. Without the option `map_middle`
+    /// it is the view's top-left corner, like the original, but not on the large map, which it
+    /// does not have. Returns true if handled.
     pub fn minimap_click(&mut self, x: f32, y: f32) -> bool {
         if let Some(p) = self.cell_on_large_map(x, y) {
             self.center_on(p);
@@ -1361,6 +1362,10 @@ impl Scene {
         let Some(p) = crate::minimap::SMALL.cell_at(self.land_size(), x, y) else {
             return false;
         };
+        if crate::options::on("map_middle") {
+            self.center_on(p);
+            return true;
+        }
         let (w, h) = self.ui.screen;
         let tl = landscape::point_pos(p.x as u32, p.y as u32, 0);
         let z = self.camera.zoom;

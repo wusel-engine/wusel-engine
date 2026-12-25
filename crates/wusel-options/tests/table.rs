@@ -243,6 +243,7 @@ fn shared_or_personal() {
         "edge_scroll",
         "drag_land",
         "drag_hides_pointer",
+        "map_middle",
         "side_columns",
         "message_kinds",
         "fine_bars",
