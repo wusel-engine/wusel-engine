@@ -8,6 +8,7 @@ mod loopback;
 mod mixed;
 mod numbers;
 mod other_games;
+mod past;
 mod releases;
 mod show;
 mod starts;
