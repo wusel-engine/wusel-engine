@@ -12,11 +12,11 @@ const MANY: i32 = 50;
 const UP: Look = Look::Thrice(122, 120, -3.0);
 const DOWN: Look = Look::Thrice(121, 119, -9.0);
 /// The pages, where these arrows stand on them, and where the page's own then do: how much they
-/// count (0: none at all), their place in the file, and the one with these. All four are equally far
-/// apart, in the middle of the page.
-type Page = (usize, u16, [(i32, u16, u16); 3]);
-const PAGES: [Page; 3] = [(30, 69, WIDE), (32, 69, WIDE), (SOLDIERS, 38, [(0, 12, 10), (5, 53, 66), (1, 92, 94)])];
-const WIDE: [(i32, u16, u16); 3] = [(0, 20, 29), (5, 90, 109), (1, 158, 149)];
+/// count (0: none at all), their place in the file, and the one with these. All are equally far
+/// apart, in the middle of the page. (Where carriers become diggers and builders the game never
+/// shows "none".)
+type Page = (usize, u16, &'static [(i32, u16, u16)]);
+const PAGES: [Page; 3] = [(30, 69, &[(0, 20, 29), (5, 90, 109), (1, 158, 149)]), (32, 49, &[(5, 90, 89), (1, 158, 129)]), (SOLDIERS, 38, &[(0, 12, 10), (5, 53, 66), (1, 92, 94)])];
 const SOLDIERS: usize = 48;
 
 /// An arrow that is held.
@@ -148,15 +148,18 @@ impl Ui {
 mod tests {
     use super::*;
 
-    /// None, fifty, five and one: equally far apart, and the middle of them is that of the page's own
-    /// three without the fifty.
+    /// None (where there is one), fifty, five and one: equally far apart, and the middle of them is
+    /// that of the page's own without the fifty.
     #[test]
-    fn all_four_stand_in_the_middle() {
-        for (page, fifty, [none, five, one]) in PAGES {
-            let apart = fifty - none.2;
-            assert_eq!((five.2 - fifty, one.2 - five.2), (apart, apart), "page {page}");
-            assert!(apart > 26, "page {page}: an arrow is 26 wide");
-            assert!((none.1 + one.1).abs_diff(none.2 + one.2) <= 1, "page {page}");
+    fn all_stand_in_the_middle() {
+        for (page, fifty, own) in PAGES {
+            let at = |by: i32| own.iter().find(|p| p.0 == by).map(|p| p.2);
+            let all: Vec<u16> = [at(0), Some(fifty), at(5), at(1)].into_iter().flatten().collect();
+            let apart = all[1] - all[0];
+            assert!(apart > 26 && all.windows(2).all(|w| w[1] - w[0] == apart), "page {page}: an arrow is 26 wide, {all:?}");
+            // (the first one of the page is "none", shown or not)
+            let first = if page == SOLDIERS { 12 } else { 20 };
+            assert!((first + own.last().unwrap().1).abs_diff(all[0] + all.last().unwrap()) <= 1, "page {page}");
         }
     }
 

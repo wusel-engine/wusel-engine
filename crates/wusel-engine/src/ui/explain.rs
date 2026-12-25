@@ -3,6 +3,7 @@
 //! and never over it. Without the option it is as in the original: a yellow label at the pointer,
 //! and letters over the land in the lower right corner.
 
+use super::edges::WIDTH;
 use super::Ui;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::Batch;
@@ -13,23 +14,48 @@ type Rect = [f32; 4];
 /// The letters of the name and of the text below it.
 const NAME: u8 = 9;
 const TEXT: u8 = 6;
-/// The longest line, and what is left free inside of the frame.
+/// The longest line, and what is left free with the frame: left, above and below, right (where the
+/// panel's frame is wider).
 const WIDEST: f32 = 250.0;
-const PAD: [f32; 2] = [13.0, 10.0];
+const PAD: [f32; 3] = [14.0, 10.0, 21.0];
 /// Between the box and what it is about.
 const GAP: f32 = 6.0;
 /// Surfaces of the panel and the columns beside it.
 const PANEL: [u16; 7] = [0, 2, 3, 4, 5, 6, 8];
+/// How far down the page with the small map is as wide as its buttons; below it is as wide as the
+/// panel.
+const SHOULDER: f32 = 134.0;
 
 fn inside([x, y, w, h]: Rect, (px, py): (f32, f32)) -> bool {
     px >= x && py >= y && px < x + w && py < y + h
 }
 
-/// Where a box of this size has its upper left corner: beside `area`, at the height of the thing in
-/// it that the box is about. `view`: how wide and high all of it is.
-fn place(thing: Rect, area: Rect, [w, h]: [f32; 2], [right, bottom]: [f32; 2]) -> [f32; 2] {
+/// The height a box of this height has beside a thing.
+fn level(thing: Rect, h: f32) -> f32 {
+    thing[1] + (thing[3] - h) / 2.0
+}
+
+/// The height a box has beside a thing of the panel, and where the panel ends there. What of it
+/// sticks out further above or below the thing does not push the box away if there is room between.
+fn beside_panel(thing: Rect, h: f32, parts: &[Rect], bottom: f32) -> (f32, f32) {
+    let end = |top: f32, bottom: f32| {
+        let there = parts.iter().filter(|[_, y, _, h]| *y < bottom && y + h > top);
+        there.map(|[x, _, w, _]| x + w).fold(0.0, f32::max)
+    };
+    let (own, middle) = (end(thing[1], thing[1] + thing[3]), thing[1] + thing[3] / 2.0);
+    let further = || parts.iter().filter(move |p| p[0] + p[2] > own);
+    let from = further().map(|p| p[1] + p[3]).filter(|&y| y <= middle).fold(0.0, f32::max);
+    let to = further().map(|p| p[1]).filter(|&y| y >= middle).fold(bottom, f32::min);
+    let y = level(thing, h).min(bottom - h).max(0.0);
+    let y = if to - from >= h { y.min(to - h).max(from) } else { y };
+    (y, end(y, y + h))
+}
+
+/// Where a box of this size has its upper left corner: beside `area`, at the height `y` if it is
+/// left or right of it. `thing`: what in it the box is about; `view`: how wide and high all of it is.
+fn place(thing: Rect, y: f32, area: Rect, [w, h]: [f32; 2], [right, bottom]: [f32; 2]) -> [f32; 2] {
     let x = (thing[0] + (thing[2] - w) / 2.0).min(right - w).max(0.0);
-    let y = (thing[1] + (thing[3] - h) / 2.0).min(bottom - h).max(0.0);
+    let y = y.min(bottom - h).max(0.0);
     let beside = |[left, top, wide, high]: Rect| {
         let sides = [[left + wide + GAP, y], [left - GAP - w, y], [x, top + high + GAP], [x, top - GAP - h]];
         // (a bar has its room below or above it)
@@ -64,19 +90,17 @@ impl Ui {
 
     fn panel_parts(&self) -> impl Iterator<Item = Rect> {
         let open = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| PANEL.contains(&c.slot));
-        open.map(|c| [c.x, c.y, c.width, c.height].map(f32::from))
+        let times = self.map_times();
+        open.flat_map(move |c| {
+            let all = [c.x, c.y, c.width, c.height].map(f32::from);
+            let map = [[0.0, 0.0, all[2], SHOULDER * times], [0.0, 0.0, WIDTH * times, all[3]]];
+            let parts = if c.slot == 0 { map } else { [all; 2] };
+            parts.into_iter()
+        })
     }
 
     fn of_panel(&self, x: f32, y: f32) -> bool {
         self.panel_parts().any(|part| inside(part, (x, y)))
-    }
-
-    /// All of the panel that is as high as this, with the columns and lists beside it.
-    fn panel_between(&self, top: f32, bottom: f32) -> Rect {
-        let there = |[_, y, _, h]: &Rect| *y < bottom && y + h > top;
-        let parts = self.panel_parts().chain(self.rest()).chain(self.glance.list_beside());
-        let end = parts.filter(there).map(|[x, _, w, _]| x + w).fold(0.0, f32::max);
-        [0.0, 0.0, end, self.screen.1 as f32]
     }
 
     /// The box about what the pointer is on.
@@ -102,18 +126,19 @@ impl Ui {
         let wide = lines.iter().map(|(l, font)| self.text.line_width(l, *font)).fold(0.0, f32::max).ceil();
         let between = if name.is_empty() || text.is_empty() { 0.0 } else { 4.0 };
         let high: f32 = lines.iter().map(|l| TextRenderer::line_height(l.1)).sum::<f32>() + between;
-        let size = [wide + 2.0 * PAD[0], high + 2.0 * PAD[1]];
+        let size = [wide + PAD[0] + PAD[2], high + 2.0 * PAD[1]];
         let screen = [self.screen.0 as f32, self.screen.1 as f32];
-        let (area, bottom) = match area {
-            Some(area) => (area, screen[1]),
+        let (y, area, bottom) = match area {
+            Some(area) => (level(thing, size[1]), area, screen[1]),
             None => {
-                let y = (thing[1] + (thing[3] - size[1]) / 2.0).min(screen[1] - size[1]).max(0.0);
-                let panel = self.panel_between(y, y + size[1]);
+                // (with the columns and lists beside the panel)
+                let parts: Vec<Rect> = self.panel_parts().chain(self.rest()).chain(self.glance.list_beside()).collect();
+                let (y, end) = beside_panel(thing, size[1], &parts, screen[1]);
                 // (above the messages, where they are in the way)
-                (panel, self.messages_top_at(panel[2] + GAP).unwrap_or(screen[1]))
+                (y, [0.0, 0.0, end, screen[1]], self.messages_top_at(end + GAP).unwrap_or(screen[1]))
             }
         };
-        let [x, y] = place(thing, area, size, [screen[0], bottom]);
+        let [x, y] = place(thing, y, area, size, [screen[0], bottom]);
         self.draw_box((device, queue), cache, sets, batch, [x, y, size[0], size[1]]);
         let mut at = y + PAD[1];
         for (i, (line, font)) in lines.iter().enumerate() {
@@ -135,6 +160,33 @@ mod tests {
 
     fn apart([x, y]: [f32; 2], [w, h]: [f32; 2], r: Rect) -> bool {
         x >= r[0] + r[2] || x + w <= r[0] || y >= r[1] + r[3] || y + h <= r[1]
+    }
+
+    fn place(thing: Rect, area: Rect, size: [f32; 2], view: [f32; 2]) -> [f32; 2] {
+        super::place(thing, level(thing, size[1]), area, size, view)
+    }
+
+    /// The page with the map (and its buttons, further right), the tabs, a page, the rest.
+    #[test]
+    fn close_to_the_tabs_below_the_map() {
+        for times in [1.0, 1.5, 2.0] {
+            let map = 210.0 * times;
+            let mut parts = vec![[0.0, 0.0, 281.0 * times, 134.0 * times], [0.0, 0.0, map, map], [0.0, map, 210.0, 40.0], [0.0, map + 40.0, 210.0, 350.0], [0.0, map + 390.0, 210.0, 690.0 - map]];
+            let tab = [10.0, 176.0 * times, 43.0, 34.0 * times];
+            assert_eq!(beside_panel(tab, 126.0, &parts, 1080.0), ((193.0 * times - 63.0).max(134.0 * times), map));
+            // a button beside the map: right of the map's buttons
+            assert_eq!(beside_panel([40.0, 40.0, 24.0, 24.0], 60.0, &parts, 1080.0), (22.0, 281.0 * times));
+            // the smaller tabs below a larger map
+            let small = beside_panel([10.0, map + 4.0, 34.0, 32.0], 100.0, &parts, 1080.0);
+            assert_eq!(small, (if times > 1.0 { map } else { 180.0 }, 210.0));
+            // a wider page is open below, and there is no room between it and the map's buttons
+            parts[3] = [0.0, map + 39.0, 399.0, 351.0];
+            if times == 1.0 {
+                assert_eq!(beside_panel(tab, 200.0, &parts, 1080.0), (93.0, 399.0));
+            }
+            // what is in the wider page: beside that
+            assert_eq!(beside_panel([300.0, map + 100.0, 20.0, 20.0], 50.0, &parts, 1080.0), (map + 85.0, 399.0));
+        }
     }
 
     #[test]
