@@ -167,6 +167,7 @@
  "New page \"Production chains\": every building of every tribe with its recipe, workers, costs and time, sorted by chains of goods. It opens from the menu, and in a match from the game's menu or from a building's window, to see where it belongs.": "Nouvelle page « Chaînes de production » : chaque bâtiment de chaque peuple avec sa recette, ses ouvriers, ses coûts et sa durée, classé par chaînes de marchandises. Elle s'ouvre depuis le menu et, pendant une partie, depuis le menu du jeu ou la fenêtre d'un bâtiment, pour voir où est sa place.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Petites corrections et améliorations à l'intérieur du moteur, rien de nouveau à voir cette fois.",
  "Small fixes and improvements.": "Petites corrections et améliorations.",
+ "Buttons for fingers in a match look like those of the game that is shown (The Settlers I to IV, Widelands), are as wide as a finger, and say what they do while you hold them.": "Les boutons pour les doigts pendant une partie ressemblent à ceux du jeu affiché (The Settlers I à IV, Widelands), ont la largeur d'un doigt et disent ce qu'ils font tant que tu les maintiens.",
  "0.4.357": [
   "Android : le nom des sauvegardes porte l'heure locale du téléphone.",
   "Android : le bouton (ou geste) retour ferme les fenêtres et ouvre le menu de chaque jeu.",

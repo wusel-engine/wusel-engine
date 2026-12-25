@@ -167,6 +167,7 @@
  "New page \"Production chains\": every building of every tribe with its recipe, workers, costs and time, sorted by chains of goods. It opens from the menu, and in a match from the game's menu or from a building's window, to see where it belongs.": "Новая страница «Производство»: каждое здание каждого народа с рецептом, работниками, стоимостью и временем, по цепочкам товаров. Она открывается из меню, а во время партии из меню игры или из окна здания, чтобы увидеть, где его место.",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "Небольшие исправления и улучшения внутри движка, в этот раз ничего нового не видно.",
  "Small fixes and improvements.": "Небольшие исправления и улучшения.",
+ "Buttons for fingers in a match look like those of the game that is shown (The Settlers I to IV, Widelands), are as wide as a finger, and say what they do while you hold them.": "Кнопки для пальцев во время игры выглядят как кнопки той игры, которую вы видите (The Settlers I–IV, Widelands), шириной с палец и говорят, что они делают, пока вы их удерживаете.",
  "0.4.357": [
   "Android: в имени сохранения стоит местное время телефона.",
   "Android: кнопка (или жест) «назад» закрывает окна и открывает меню в каждой игре.",
