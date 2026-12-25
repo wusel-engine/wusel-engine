@@ -11,6 +11,7 @@ use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::Kind;
 use wusel_game::game::{Command, Game};
 use wusel_game::ids::settler;
+use wusel_game::vehicle::vt;
 use std::collections::BTreeMap;
 
 type Rect = [f32; 4];
@@ -305,6 +306,26 @@ fn every_good_has_its_number() {
         let counted = |good: u8| ui.compute_bindings().iter().any(|(page, _, b)| *page == 27 && matches!(b, Bind::Good(g) if *g == good));
         let missing: Vec<u8> = goods.iter().copied().filter(|&g| !counted(g)).collect();
         assert!(goods.len() > 20 && missing.is_empty(), "tribe {tribe}: no number of {missing:?}");
+    }
+}
+
+/// The pages have some of the pictures of vehicles: they are the ones that ours takes for them.
+#[test]
+fn vehicles_have_the_games_pictures() {
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+    for tribe in [0, 1, 2, 4] {
+        let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        let of = |page: usize, kind: u8, high: u16| {
+            let mut all: Vec<Control> = ui.container(page).unwrap().controls.iter().filter(|k| k.kind == kind && k.width == 120 && k.height == high).cloned().collect();
+            all.sort_by_key(|k| k.y);
+            all
+        };
+        let ours = |vtype: u8| ui.vehicle_pictures(tribe, vtype).unwrap();
+        let large: Vec<u16> = of(40, 6, 82).iter().map(|k| k.image).collect();
+        assert_eq!(large, [vt::WARMACHINE, vt::WARSHIP, vt::FERRY].map(|t| ours(t)[0]), "tribe {tribe}");
+        let ships: Vec<[u16; 2]> = of(51, 2, 60).iter().map(|k| [k.image, k.pressed_image]).collect();
+        assert_eq!(ships, super::vehicles::SHIPYARD_ROWS.map(|t| [ours(t)[1], ours(t)[2]]), "tribe {tribe}");
     }
 }
 

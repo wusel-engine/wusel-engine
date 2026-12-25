@@ -359,9 +359,11 @@ impl Ui {
         let owner = self.player.saturating_sub(1);
         for (i, k) in pics.iter().enumerate().take(3) {
             let row = rows[i];
+            let pictures = row.and_then(|t| self.vehicle_pictures(tribe, t));
             if let Some(s) = self.ctl(c, k.id) {
                 s.hidden = row.is_none();
-                s.vehicle = row.filter(|&t| t != native[i]).map(|t| (tribe, t, owner));
+                s.image = pictures.map(|[large, ..]| (large, large));
+                s.vehicle = row.filter(|&t| pictures.is_none() && t != native[i]).map(|t| (tribe, t, owner));
             }
             if let Some(l) = counts_l.get(i) {
                 let n = row.map_or(0, |t| counts[t as usize]);
@@ -593,8 +595,10 @@ impl Ui {
             let n = self.tname(k.tooltip).to_string();
             if k.kind == 6 && k.width == 120 && k.height == 82 && v.vtype == vt::CART {
                 let owner = e.owner.saturating_sub(1);
+                let pictures = self.vehicle_pictures(e.tribe, v.vtype);
                 if let Some(s) = self.ctl(c, k.id) {
-                    s.vehicle = Some((e.tribe, v.vtype, owner));
+                    s.image = pictures.map(|[large, ..]| (large, large));
+                    s.vehicle = pictures.is_none().then_some((e.tribe, v.vtype, owner));
                 }
             } else if n == "GUI_VEHICLE_FOUNDATION_TT" {
                 // morph into a foundation cart: disabled look unless

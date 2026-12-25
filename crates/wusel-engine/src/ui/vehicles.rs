@@ -41,7 +41,17 @@ const TRADE_GOODS: [&[u8]; 4] = [
 
 /// Shipyard bar rows in the file's picture order (warship, trade ship,
 /// ferry — identified from the button images).
-const SHIPYARD_ROWS: [u8; 3] = [vt::WARSHIP, vt::TRANSPORT, vt::FERRY];
+pub(super) const SHIPYARD_ROWS: [u8; 3] = [vt::WARSHIP, vt::TRANSPORT, vt::FERRY];
+
+/// The game's own pictures of the vehicles, by people and [`wusel_game::vehicle::vt`]: large, as a
+/// button, and as the chosen one.
+#[rustfmt::skip]
+const PICTURES: [(u8, [(u8, [u16; 3]); 5]); 4] = [
+    (0, [(vt::WARMACHINE, [606, 612, 608]), (vt::WARSHIP, [611, 614, 613]), (vt::FERRY, [603, 607, 604]), (vt::TRANSPORT, [602, 610, 605]), (vt::CART, [616, 609, 615])]),
+    (1, [(vt::WARMACHINE, [969, 970, 963]), (vt::WARSHIP, [966, 968, 967]), (vt::FERRY, [960, 962, 961]), (vt::TRANSPORT, [959, 965, 964]), (vt::CART, [972, 971, 973])]),
+    (2, [(vt::WARMACHINE, [983, 984, 977]), (vt::WARSHIP, [980, 982, 981]), (vt::FERRY, [974, 976, 975]), (vt::TRANSPORT, [973, 979, 978]), (vt::CART, [985, 987, 986])]),
+    (4, [(vt::WARMACHINE, [1012, 1015, 1014]), (vt::WARSHIP, [1016, 1019, 1018]), (vt::FERRY, [1000, 1003, 1002]), (vt::TRANSPORT, [1004, 1007, 1006]), (vt::CART, [1008, 1011, 1010])]),
+];
 
 /// Dark temple order slots shown (dark::ORDER_SLOTS 0..4).
 const DARK_SLOTS: [&str; 5] = [
@@ -53,6 +63,16 @@ const DARK_SLOTS: [&str; 5] = [
 ];
 
 impl Ui {
+    /// The pictures of a vehicle in the player's interface. `None`: another people's, or in a guise.
+    pub(super) fn vehicle_pictures(&self, tribe: u8, vtype: u8) -> Option<[u16; 3]> {
+        let kin = wusel_game::folk::kin(tribe);
+        if self.guise.is_some() || kin != wusel_game::folk::kin(self.tribe) {
+            return None;
+        }
+        let (_, all) = PICTURES.iter().find(|p| p.0 == kin)?;
+        all.iter().find(|p| p.0 == vtype).map(|p| p.1)
+    }
+
     /// Display name of a vehicle type.
     pub(super) fn vehicle_name(&self, tribe: u8, vtype: u8) -> String {
         if vtype == vt::WARMACHINE
@@ -102,12 +122,14 @@ impl Ui {
         let Some(e) = g.entities.get(id) else { return };
         let cur = Self::workshop_current(g, id);
         let owner = e.owner.saturating_sub(1);
+        let pictures = cur.and_then(|(_, t, _)| self.vehicle_pictures(e.tribe, t));
         for k in &cont.controls {
             let n = self.tname(k.tooltip).to_string();
             if k.kind == 6 && k.width == 120 && k.height == 82 {
                 if let Some(s) = self.ctl(c, k.id) {
                     s.hidden = cur.is_none();
-                    s.vehicle = cur.map(|(_, t, _)| (e.tribe, t, owner));
+                    s.image = pictures.map(|[large, ..]| (large, large));
+                    s.vehicle = cur.filter(|_| pictures.is_none()).map(|(_, t, _)| (e.tribe, t, owner));
                 }
             } else if k.kind == 10 {
                 self.set_hidden(c, k.id, cur.is_none());
@@ -117,6 +139,10 @@ impl Ui {
             } else if n == "GUI_SV_SIDEBAR_TT" {
                 self.set_pressed(c, k.id, self.is_open(51));
             }
+        }
+        // (the original has the picture and the bar)
+        if !crate::options::on("workshop_reasons") {
+            return;
         }
         let text = match cur {
             Some((_, t, p)) => format!("{}: {p} %", self.vehicle_name(e.tribe, t)),
@@ -189,26 +215,27 @@ impl Ui {
             let t = rows.get(i).copied().filter(|_| workshop);
             let name = t.map(|t| self.vehicle_name(tribe, t));
             let sel = self.veh_type;
+            let pictures = t.and_then(|t| self.vehicle_pictures(tribe, t));
             if let Some(s) = self.ctl(c, k.id) {
                 s.hidden = t.is_none();
-                // the vehicle hall has no pictures of its own: game sprites
-                s.vehicle = t
-                    .filter(|_| !ship)
-                    .map(|t| (tribe, t, owner.saturating_sub(1)));
-                s.image = if ship { None } else { Some((0, 0)) };
+                // (the file has the ships here)
+                s.vehicle = t.filter(|_| pictures.is_none() && !ship).map(|t| (tribe, t, owner.saturating_sub(1)));
+                s.image = pictures.map(|[_, up, chosen]| (up, chosen)).or((!ship).then_some((0, 0)));
                 s.pressed = t.is_some() && t == Some(sel);
                 s.tip = name;
             }
             if let Some(l) = counts.get(i) {
-                let v = t.map_or(String::new(), |t| orders[t as usize].to_string());
+                // (nothing if none is ordered)
+                let v = t.map(|t| orders[t as usize]).filter(|&n| n > 0).map(Self::order_text).unwrap_or_default();
                 self.set_text(c, l.id, v);
             }
             if let Some(t) = t {
                 self.snap.bar_rows.push((k.id, t));
             }
         }
-        // material of the chosen type
-        let info = g.vehicle_info(tribe, self.veh_type);
+        // what the one under the pointer needs (a finger points at nothing: the chosen one)
+        let under = self.hover.filter(|h| h.0 == c).and_then(|h| self.snap.bar_rows.iter().find(|r| r.0 == h.1)).map(|r| r.1);
+        let info = under.or(self.touch.then_some(self.veh_type)).and_then(|t| g.vehicle_info(tribe, t));
         let mut icons: Vec<Control> = cont
             .controls
             .iter()
@@ -268,16 +295,12 @@ impl Ui {
         }
         let (delta, abs) = Self::step_of(self.tname(k.tooltip))?;
         let vtype = self.veh_type;
-        let cur = self.snap.workshop_orders[vtype as usize % vt::COUNT] as i32;
-        // orders are 0..99 (no "continuously" in the workshop model)
-        let target = abs.map_or(cur + delta, |a| a.min(99)).clamp(0, 99);
-        if target != cur {
-            self.commands.push(Command::WorkshopOrder {
-                id,
-                vtype,
-                delta: (target - cur) as i16,
-            });
-            self.snap.workshop_orders[vtype as usize % vt::COUNT] = target as u8;
+        let delta = abs.map_or(delta, |a| if a == 0 { -100 } else { a }) as i16;
+        let now = &mut self.snap.workshop_orders[vtype as usize % vt::COUNT];
+        let then = wusel_game::workshop::ordered(*now, delta);
+        if then != *now {
+            *now = then;
+            self.commands.push(Command::WorkshopOrder { id, vtype, delta });
         }
         Some(UiEvent::Clicked)
     }

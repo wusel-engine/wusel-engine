@@ -1500,12 +1500,7 @@ impl Ui {
                 } else if let Some((tribe, vtype, player)) = st.vehicle {
                     let r = [kx, ky, k.width as f32, k.height as f32];
                     if st.pressed {
-                        batch.push_rect(&white, r, [200, 160, 60, 255]);
-                        batch.push_rect(
-                            &white,
-                            [r[0] + 2.0, r[1] + 2.0, r[2] - 4.0, r[3] - 4.0],
-                            [40, 32, 20, 255],
-                        );
+                        batch.push_rect(&white, r, [200, 160, 60, 150]);
                     }
                     // (whoever has a guise sees his own in it)
                     let guise = self.guise.filter(|_| tribe == self.tribe);
