@@ -101,7 +101,7 @@ impl Scene {
                 texts(&self.ui, &format!("GUI_S4S_TTEXP{n}_TT")),
             ));
         } else if let Some(p) = map {
-            if let Ok(m) = wusel_game::randmap::open_map(p) {
+            if let Ok(m) = wusel_match::setup::random::settlers_iv(p) {
                 let german = crate::settings::language() == wusel_formats::text::Language::GERMAN;
                 let (t, goal) = crate::spmenu::map_description(&m, self.ui.texts_ref(), german);
                 info.title = if t.is_empty() {
