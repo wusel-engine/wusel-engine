@@ -243,3 +243,49 @@ fn work(shared: &Shared, tick_ms: u32, ahead: bool) {
         own = Some(game);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_s2::{State as S2, data::Nation, geometry::Size, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
+
+    /// It has set out on the whole way when a state arrives that is much farther.
+    #[test]
+    fn a_state_that_arrives_on_the_way_is_taken() {
+        let land = Land::S2(S2Ground::flat(Size::new(32, 32), Surface::MEADOW));
+        let mut game: Match = S2::new(land, &[PlayerSetup::human(Nation::Romans)], Settings::default()).unwrap().into();
+        let film = Arc::new(Film { first: write(&game), start: game.tick(), end: 9000, ..Film::default() });
+        while game.tick() < 8000 && film.step(&mut game) {}
+        let state = write(&game);
+        for _ in 0..50 {
+            let shelf = Shelf::new(8 << 20);
+            let mut reel = Reel::new(film.clone(), shelf.clone(), Rulebook::default(), game.tick_ms(), false);
+            reel.go(8500);
+            // (as long as the desk is taken it gets no farther than to its next glance)
+            let at = loop {
+                let desk = reel.shared.desk();
+                if let Some((_, at)) = desk.way {
+                    shelf.put(8000, state.clone(), 8000);
+                    break at;
+                }
+                drop(desk);
+                std::thread::yield_now();
+            };
+            if at > 6000 {
+                // (this thread has slept until the other was nearly there)
+                continue;
+            }
+            let there = loop {
+                match reel.arrived() {
+                    Some(there) => break there.unwrap(),
+                    None => std::thread::sleep(Duration::from_millis(1)),
+                }
+            };
+            assert_eq!(there.tick(), 8500);
+            let own = shelf.tick_before(7999);
+            assert!(own.is_none_or(|t| t <= at + GLANCE), "it went on to {own:?} from {at}");
+            return;
+        }
+        panic!("the state never came in time");
+    }
+}

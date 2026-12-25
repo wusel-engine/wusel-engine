@@ -52,6 +52,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
         t.mute(true);
     }
     r.over = None;
+    r.after = Default::default();
     wait(r, old, tr!("leaving-match"), To::Back(result, outcome));
 }
 
