@@ -66,7 +66,7 @@ fn step(s: Step) -> String {
 
 /// The day, as people everywhere can read it.
 fn day(seconds: u64) -> String {
-    if seconds == 0 { String::new() } else { crate::replay::date(seconds as i64).split(' ').next().unwrap_or_default().into() }
+    if seconds == 0 { String::new() } else { crate::dates::day_at(seconds as i64) }
 }
 
 fn here(h: &Holding) -> Here {

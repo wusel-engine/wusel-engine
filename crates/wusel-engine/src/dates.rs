@@ -27,6 +27,11 @@ pub fn moment(t: i64) -> String {
     moment_in(t, TimeZone::system())
 }
 
+/// Only the day of a Unix time.
+pub fn day_at(t: i64) -> String {
+    day(Timestamp::from_second(t).unwrap_or_default().to_zoned_datetime(TimeZone::system()).date())
+}
+
 fn moment_in(t: i64, zone: TimeZone) -> String {
     let at = Timestamp::from_second(t).unwrap_or_default().to_zoned_datetime(zone);
     format!("{} {:02}:{:02}", day(at.date()), at.hour(), at.minute())
