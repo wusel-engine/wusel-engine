@@ -84,11 +84,11 @@ pub struct Moving {
 impl Moving {
     /// After loading: what everybody at work has started at his house until now.
     pub fn of(g: &Game) -> Self {
-        let mut new = Self::default();
+        let (mut new, rules) = (Self::default(), g.rules());
         for e in g.entities.iter().filter(|e| e.alive) {
             let Kind::Settler(s) = &e.kind else { continue };
             let Activity::Job(run) = &s.activity else { continue };
-            let Some(nodes) = g.rules().data.job(e.tribe.into(), run.list).filter(|_| run.building != 0) else { continue };
+            let Some(nodes) = rules.data.job(e.tribe.into(), run.list).filter(|_| run.building != 0) else { continue };
             let begun = if run.started > 0 { run.started } else { g.tick };
             for n in nodes.iter().take(run.node + 1).filter(|n| n.trigger > 0) {
                 new.stir(g, run.building, n.trigger, begun);

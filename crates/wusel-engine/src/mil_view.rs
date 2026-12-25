@@ -328,12 +328,15 @@ impl MilView {
             self.angels.clear();
             self.effects.clear();
             self.critters.clear();
-            self.moving = crate::moving::Moving::of(g);
             self.attacks.clear();
             self.selected.clear();
         }
+        if g.tick == self.last_tick.wrapping_add(1) {
+            self.moving.on_tick(g);
+        } else {
+            self.moving = crate::moving::Moving::of(g);
+        }
         self.last_tick = g.tick;
-        self.moving.on_tick(g);
         if let Some(f) = self.fog.as_mut() {
             f.update(g);
         }

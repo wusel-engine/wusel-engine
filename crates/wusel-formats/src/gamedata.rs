@@ -421,7 +421,7 @@ pub mod trigger {
             "CLEAR" => 37,
             _ => return None,
         };
-        slot.parse().ok().filter(|slot| (0..10).contains(slot)).map(|slot: i32| first + slot)
+        slot.parse::<i32>().ok().filter(|slot| (0..10).contains(slot)).map(|slot| first + slot)
     }
 
     /// A lookout tower sees enemies: its bell or horn.
