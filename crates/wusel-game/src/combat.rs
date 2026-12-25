@@ -917,6 +917,12 @@ impl Game {
         );
         let gather = bpos.offset(wc.0, wc.1);
         let pos = self.entity_pos(id);
+        self.gather_at(id, pos, gather);
+    }
+
+    /// The new soldier or priest `id`, who stands at `pos`, walks to a free cell near the place
+    /// where the new ones gather.
+    pub(crate) fn gather_at(&mut self, id: Id, pos: Pos, gather: Pos) {
         let sector = self.tiling().sector(&self.world, pos);
         let dest = Spiral::get()
             .up_to(15)

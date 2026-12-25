@@ -518,11 +518,14 @@ impl Game {
                     return;
                 };
                 let out = self.way_out(at.offset(info.door.0, info.door.1));
-                if b.working
-                    && b.to_release > 0
-                    && out.is_some_and(|c| self.spawn_settler(owner, settler::PRIEST, c).is_some())
-                {
+                let out = out.filter(|_| b.working && b.to_release > 0);
+                if let Some((priest, c)) = out.and_then(|c| Some((self.spawn_settler(owner, settler::PRIEST, c)?, c))) {
                     self.entities.building_mut(id).unwrap().to_release -= 1;
+                    let place = self.first_work_center(owner, b.btype).filter(|&first| first != b.work_center);
+                    if self.tweaks.priests_place && place.is_some() {
+                        self.make_unit(priest);
+                        self.gather_at(priest, c, at.offset(b.work_center.0, b.work_center.1));
+                    }
                 }
                 let bm = self.entities.building_mut(id).unwrap();
                 bm.role = RoleState::Rest { counter: 0 };

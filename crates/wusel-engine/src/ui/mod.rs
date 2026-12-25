@@ -136,6 +136,8 @@ pub(super) enum Local {
     Take(u8),
     /// The player has had enough of the match.
     GiveUp,
+    /// Choose the working area of this building on the map.
+    WorkArea(Id),
     /// The window of the finished house for a building site, or that of the site again.
     SetUp(Option<Id>),
     /// The chosen tool is made before the one ahead of it in the line (`false`: after the next).
@@ -1114,6 +1116,11 @@ impl Ui {
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),
+                Some(Local::WorkArea(id)) => {
+                    let on = self.work_area != Some(id);
+                    self.leave_modes();
+                    self.work_area = on.then_some(id);
+                }
                 Some(Local::SetUp(site)) => {
                     self.leave_modes();
                     self.set_up = site;

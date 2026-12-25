@@ -153,6 +153,9 @@ pub enum Command {
     GiveUp { player: u8 },
     /// Another place in the line of the ordered tools (`Tweaks::tool_line`).
     MoveToolOrder { player: u8, good: u8, to: PriorityMove },
+    /// Pioneers take the land all the way from where they stand to a cell; those who are on such a
+    /// way go on to it afterwards (`Tweaks::pioneer_ways`).
+    PioneerWay { player: u8, ids: Vec<Id>, to: Pos },
 }
 
 /// Transport priority edits.
@@ -214,6 +217,7 @@ impl Command {
             | Command::WantSpecialists { player, .. }
             | Command::SetToolOrder { player, .. }
             | Command::MoveToolOrder { player, .. }
+            | Command::PioneerWay { player, .. }
             | Command::SetWeaponOrder { player, .. }
             | Command::SetWeaponPercent { player, .. }
             | Command::SetAutoWeapons { player, .. }
@@ -268,6 +272,7 @@ impl Command {
             Command::Move { to, .. }
             | Command::MoveUnits { to, .. }
             | Command::MoveSpecialists { to, .. }
+            | Command::PioneerWay { to, .. }
             | Command::MoveVehicles { to, .. }
             | Command::DarkFly { to, .. } => Some(to),
             Command::Build { at, .. }
@@ -457,6 +462,12 @@ pub struct Tweaks {
     /// other; those without a number when nothing else is left. (In the original one of each kind
     /// in turns.)
     pub tool_line: bool,
+    /// Pioneers take the land along a way as well ([`Command::PioneerWay`]).
+    pub pioneer_ways: bool,
+    /// Pioneers take the land at an ally's border, too, not only at an enemy's.
+    pub pioneers_allies: bool,
+    /// New priests go where the player has set the place for them, as new soldiers do.
+    pub priests_place: bool,
     /// No option: players who have lost still give orders, as in matches from before format 9.
     pub beaten_command: bool,
     /// What the players have agreed on (`agreed.rs`).
@@ -1152,6 +1163,7 @@ impl Game {
                 ref ids,
                 to,
             } => self.order_specialists(player, ids, to),
+            Command::PioneerWay { player, ref ids, to } => self.order_way(player, ids, to),
             Command::DismissSpecialists { player, ref ids } => {
                 self.dismiss_specialists(player, ids)
             }

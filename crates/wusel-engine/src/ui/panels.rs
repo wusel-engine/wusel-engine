@@ -768,7 +768,8 @@ impl Ui {
             && match self.context_container(g, tribe, btype, false) {
                 17 | 21..=24 => true,
                 19 if btype == wusel_game::ids::building::WEAPONSMITH => true,
-                15 | 16 => false,
+                16 => false,
+                _ if btype == wusel_game::ids::building::BIGTEMPLE => g.tweaks.priests_place,
                 _ => g.building_info(tribe, btype).is_some_and(|i| i.working_area_radius > 0),
             }
     }
@@ -974,6 +975,11 @@ impl Ui {
         }
         if site.is_some() && self.has_settings(g, tribe, btype) {
             self.way_to_all(c, 240.0, tr!("ui-set-up"), Local::SetUp(Some(id)));
+        }
+        if site.is_none() && btype == wusel_game::ids::building::BIGTEMPLE && g.tweaks.priests_place {
+            let (x, y) = (f32::from(cont.x) + 12.0, f32::from(cont.y) + 180.0);
+            let on = self.work_area == Some(id);
+            self.extras.push(Extra { on, ..Extra::local([x, y, 160.0, 26.0], tr!("ui-priests-place"), Local::WorkArea(id)) });
         }
         // small labels left of the picture: site progress
         let small: Vec<Control> = cont

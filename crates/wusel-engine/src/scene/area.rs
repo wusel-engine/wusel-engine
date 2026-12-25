@@ -18,7 +18,12 @@ fn rings(radius: i32) -> impl Iterator<Item = (i32, usize)> {
 fn pearls(g: &Game, id: Id) -> Vec<(Pos, usize)> {
     let Some(e) = g.entities.get(id).filter(|e| e.alive) else { return Vec::new() };
     let Kind::Building(b) = &e.kind else { return Vec::new() };
-    let radius = g.building_info(e.tribe, b.btype).map_or(0, |i| i.working_area_radius);
+    let radius = match g.building_info(e.tribe, b.btype) {
+        // (new priests gather like new soldiers)
+        Some(i) if i.house_kind == wusel_game::ids::house::BIGTEMPLE && g.tweaks.priests_place => 5,
+        Some(i) => i.working_area_radius,
+        None => 0,
+    };
     let radius = radius.min(wusel_game::grid::SPIRAL_MAX_RING);
     let centre = e.pos.offset(b.work_center.0, b.work_center.1);
     let mut all = Vec::new();
