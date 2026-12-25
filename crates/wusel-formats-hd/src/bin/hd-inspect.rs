@@ -7,6 +7,7 @@
 //! hd-inspect speed <set> [--lite]
 //! hd-inspect single <set> [--lite]
 //! hd-inspect half <set>
+//! hd-inspect moved <set> [every n-th picture] [--lite]
 //! ```
 //!
 //! Set 2 is the ground: `<picture>` is then the ground page, 0 to 43. The
@@ -18,7 +19,7 @@ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode, time::{Durati
 use wusel_formats::gfx::{GfxFile, PLAYER_COLORS};
 use wusel_formats_hd::{
     Error, Result,
-    compare::Outline,
+    compare::{Outline, moved},
     folder::{HdFolder, Size},
     ground::{Ground, Look},
     mask::{self, Strength},
@@ -77,6 +78,8 @@ fn main() -> ExitCode {
         ["export", set, picture, folder] => export(&g, &a, number(set), number(picture), folder.into()).map(|_| true),
         ["check", set] => check(&g, number(set), a.size).map(|_| true),
         ["half", set] => halves(&g, number(set)).map(|_| true),
+        ["moved", set] => all_moved(&g, number(set), a.size, 1).map(|_| true),
+        ["moved", set, every] => all_moved(&g, number(set), a.size, number(every) as usize).map(|_| true),
         ["single", set] => single(&g, number(set), a.size).map(|_| true),
         ["speed", set] => speed(&g, number(set), a.size).and_then(|_| single(&g, number(set), a.size)).map(|_| true),
         _ => Ok(false),
@@ -92,7 +95,7 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("hd-inspect list | export <set> <picture> <folder> | check <set> | speed <set> | single <set> | half <set>");
+    eprintln!("hd-inspect list | export <set> <picture> <folder> | check <set> | speed <set> | single <set> | half <set> | moved <set> [every]");
     eprintln!("options: --lite, --player N, --variant Orig|S3|SnowOrig|Old");
     ExitCode::FAILURE
 }
@@ -291,6 +294,34 @@ fn check(g: &Game, set: u32, size: Size) -> Result<()> {
     println!("  {count} compared, mean overlap {:.3}", sum / count.max(1) as f64);
     println!("  fit better one pixel away: {} {:?}", moved.len(), &moved[..moved.len().min(12)]);
     println!("  overlap below 70 %: {} {:?}", poor.len(), &poor[..poor.len().min(12)]);
+    Ok(())
+}
+
+/// How far the content of each HD picture lies from the original's, one line for each: number,
+/// what is to be added to its place (game pixels), difference before and after, covered pixels.
+fn all_moved(g: &Game, set: u32, size: Size, every: usize) -> Result<()> {
+    let own = g.gfx(set)?;
+    let other = partner(set).map(|n| g.gfx(n)).transpose()?;
+    let sprites = Sprites::open(&g.hd, size, &own, other.as_ref())?;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(every, std::sync::atomic::Ordering::Relaxed);
+                    if i >= own.len() {
+                        break;
+                    }
+                    let Ok(Some(hd)) = sprites.load(i, 1) else { continue };
+                    let (Some(o), Ok(im), Ok(p)) = (Original::read(&own, i), own.image(i), hd.picture(None)) else { continue };
+                    let im = Picture { width: im.width, height: im.height, rgba: im.rgba };
+                    let area = im.rgba.chunks_exact(4).filter(|c| c[3] > 63).count();
+                    let m = moved(&im, &o, &p, &hd.place, matches!(set, 4 | 36));
+                    println!("{i}\t{:.3}\t{:.3}\t{:.4}\t{:.4}\t{area}", m.by[0], m.by[1], m.error[0], m.error[1]);
+                }
+            });
+        }
+    });
     Ok(())
 }
 

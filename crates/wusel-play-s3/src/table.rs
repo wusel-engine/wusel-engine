@@ -1269,7 +1269,8 @@ impl Table {
             waiting = later;
         }
         let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        self.sharpen.put(gpu, target, first, parts);
+        let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
+        self.sharpen.put(gpu, target, first, parts, zoom);
     }
 
     /// Makes sure that the view of a seat holds the seat's own picture.
