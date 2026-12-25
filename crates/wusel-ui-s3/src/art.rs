@@ -138,6 +138,10 @@ impl Art {
                 let link = PictureRef::gui(2, crate::pages::end::TABLE);
                 mirrored(&plain(self.graphics.picture(link).ok()?), STONE)?
             }
+            Pic::Arrow(percent) => {
+                let arrow = crate::look::arrow(percent);
+                Picture { width: arrow.size.0, height: arrow.size.1, rgba: arrow.rgba, ..Picture::default() }
+            }
             Pic::Lent { look, thing, w, h } => self.lender.as_ref()?(look, thing, w as u32, h as u32)?,
         })
     }

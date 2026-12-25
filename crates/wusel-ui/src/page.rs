@@ -13,6 +13,10 @@ pub use crate::party::{Guest, House, Party, Stand};
 use std::rc::Rc;
 use wusel_input::{action::Action, icon::Icon, kind::PadKind};
 
+/// The kind of a page without anything, in every look: only what is behind it is to be seen, and
+/// a sheet over it.
+pub const EMPTY: &str = "empty";
+
 #[derive(Clone, Default)]
 pub struct Page {
     pub id: Id,
