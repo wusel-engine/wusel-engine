@@ -1270,6 +1270,15 @@ impl Scene {
         }
     }
 
+    /// To a place, and the page of the building there if it is still one of ours.
+    pub fn visit(&mut self, at: Pos, house: Option<Id>) {
+        self.center_on(at);
+        let ours = |id: &Id| self.session.game().entities.get(*id).is_some_and(|e| e.alive && e.owner == self.player);
+        if let Some(id) = house.filter(ours) {
+            self.select(id);
+        }
+    }
+
     /// Refresh the interface from the game state and issue the commands
     /// and settings it produced.
     pub fn ui_frame(&mut self) {
@@ -2865,7 +2874,11 @@ impl Scene {
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
-                self.ui.push_warning(name, at, kind);
+                let g = self.session.game();
+                let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
+                let house = g.entities.iter().find(here).map(|e| (e.id, e.uid));
+                let spot = crate::ui::news::Spot { at, house, what, tick: g.tick };
+                self.ui.push_warning(name, kind, spot);
             } else if let Some(text) = crate::warnings::own_words(what) {
                 self.ui.push_message(text, None, true);
             }
@@ -3107,6 +3120,20 @@ impl Scene {
         }
         self.mark_signals(gpu);
         crate::fps::lap(4);
+        let (me, session) = (self.player, &self.session);
+        let writer = |who: &str| {
+            let mut others = session.player_names().into_iter();
+            others.find(|(_, name)| name == who).map(|(p, _)| p).or_else(|| (crate::platform::get().player_name() == who).then_some(me))
+        };
+        let may_chat = session.is_multiplayer() && session.chat_allowed();
+        let line = |l: &wusel_net::lockstep::Line| (session.sender(l), writer(&l.from), l.text.clone());
+        let to = self.net.hearers(session).filter(|_| may_chat);
+        let known = self.ui.heard();
+        let new: Vec<_> = session.chat().iter().skip(known).map(line).collect();
+        self.ui.hear(session.chat().len(), new, self.net.input.as_deref(), may_chat.then_some(to));
+        if let Some(why) = self.net.refused.take() {
+            self.ui.push_state(why);
+        }
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
@@ -3180,8 +3207,14 @@ impl Scene {
                 );
             }
         }
+        let heard = self.net.shown(&self.session);
+        if let Some(area) = self.net.chat_area(heard.len(), w, self.below).filter(|_| !self.ui.has_chat()) {
+            self.ui.draw_talk_ground((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.sets, &mut self.ui_batch, area);
+        }
+        let heard = heard.into_iter().map(|n| (n, self.ui.said_at(n))).collect::<Vec<_>>();
         self.net.draw(
             &self.session,
+            (!self.ui.has_chat()).then_some(&heard),
             &mut self.ui.text,
             &gpu.device,
             &gpu.queue,
