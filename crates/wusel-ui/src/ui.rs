@@ -3499,7 +3499,8 @@ impl Ui {
             for seat in 0..MAX_SEATS {
                 let s = &self.seats[seat];
                 let own = match s.mode {
-                    Mode::Mouse => self.pointers,
+                    // (a phone without a mouse: nobody has moved it yet)
+                    Mode::Mouse => self.pointers && !(self.screen.touch && s.pointer == (0.0, 0.0)),
                     Mode::Pad | Mode::Keys => self.pad_pointers,
                     Mode::Touch => false,
                 };

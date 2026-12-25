@@ -335,6 +335,7 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
         statistics: value_in(values, "statistics_of_others") as u8,
         given_up: value_in(values, "giving_up") as u8,
     };
+    options.transport_order = value_in(values, "transport_order") as u8;
 }
 
 /// The options a match of Settlers III was begun with.
@@ -357,6 +358,7 @@ pub fn of_s3(o: &S3Options) -> Values {
         ("allied_ferries", o.agreed.allied_ferries.into()),
         ("statistics_of_others", o.agreed.statistics.into()),
         ("giving_up", o.agreed.given_up.into()),
+        ("transport_order", o.transport_order.into()),
     ])
 }
 
@@ -365,6 +367,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
     let v = |key: &str| value_in(values, key);
     Tweaks {
         transport_plus: v("transport_plus") != 0,
+        transport_order: v("transport_order") as u8,
         settler_limit: v("settler_limit") as u8,
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
@@ -419,6 +422,7 @@ fn choice_of(list: &[u16], minutes: u16) -> i32 {
 pub fn of_s4(t: &Tweaks) -> Values {
     values([
         ("transport_plus", t.transport_plus.into()),
+        ("transport_order", t.transport_order.into()),
         ("settler_limit", t.settler_limit.into()),
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),

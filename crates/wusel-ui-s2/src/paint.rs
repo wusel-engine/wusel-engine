@@ -108,6 +108,15 @@ impl<'a> Painter<'a> {
         self.out.push(Draw::Quad { pic, bright: false, part: rect(0, 0, s.w, s.h), to, tint: [255; 4] });
     }
 
+    /// What was painted for itself from (0, 0) on, `k` times as large and with its corner at (x, y).
+    pub fn enlarged(&mut self, own: Vec<Draw>, (x, y): (i32, i32), k: i32) {
+        self.out.extend(own.into_iter().map(|mut d| {
+            let (Draw::Quad { to, .. } | Draw::Picture { to, .. } | Draw::World { to, .. }) = &mut d;
+            *to = rect(x + to.x * k, y + to.y * k, to.w * k, to.h * k);
+            d
+        }));
+    }
+
     /// The picture with its anchor at (x, y).
     pub fn anchored(&mut self, pic: Pic, x: i32, y: i32, tint: [u8; 4]) {
         let s = self.look.size(pic);
@@ -194,6 +203,18 @@ impl<'a> Painter<'a> {
         let shift = if raised { 0 } else { 2 };
         self.tiled(tex, a.inset(2), shift, light == Light::Selected, tint);
         self.edge(a, color, raised);
+    }
+
+    /// A thin golden line around what is chosen in the first game.
+    pub fn golden(&mut self, a: Rect) {
+        for side in [
+            rect(a.x, a.y, a.w, 1),
+            rect(a.x, a.bottom() - 1, a.w, 1),
+            rect(a.x, a.y, 1, a.h),
+            rect(a.right() - 1, a.y, 1, a.h),
+        ] {
+            self.fill(side, [255, 215, 0, 255]);
+        }
     }
 
     /// Text whose line begins, ends or is centred at `x`, with its top at `y`.
