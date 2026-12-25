@@ -22,7 +22,7 @@ resolution.
 | ![Four players of Settlers II on one screen](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg) | ![The map editor with an island of Settlers II](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg) |
 | **Four friends, one screen:** everybody with a controller or mouse of their own | **One map editor** for Settlers II, III and IV |
 | ![A Roman town in Settlers III](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg) | ![Sawmills and a storage yard of Settlers IV with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) |
-| **Settlers III** with its own interface, at any resolution | **Settlers IV** with the HD graphics of Settlers United |
+| **Settlers III** with its own interface, at any resolution | **Settlers IV** with the HD patch of WizzardMaker and Cydra |
 | ![The campaigns of all games in one book](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
 | **All campaigns** of all your games in one place | **One menu** for mouse, touch and controller |
 
