@@ -132,14 +132,13 @@ pub struct Pointer {
 }
 
 /// `None`: here is nothing to make one of. (That of Settlers IV is in its
-/// program.)
+/// program, that of Settlers III is the system's arrow.)
 pub fn pointer(game: GameId, folder: &Path) -> Option<Pointer> {
     let made = match game {
-        GameId::S3 => iii::pointer(folder),
         GameId::S2 => ii::pointer(folder),
         GameId::S1 => i::pointer(folder),
         GameId::Wl => wl::pointer(folder),
-        GameId::S4 => return None,
+        GameId::S4 | GameId::S3 => return None,
     };
     let (image, at) = made.inspect_err(|e| log::info!("no pointer of {game:?}: {e}")).ok()?;
     if image.w == 0 || image.h == 0 {

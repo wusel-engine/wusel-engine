@@ -2991,10 +2991,11 @@ fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
     let covered = over.is_some();
-    // the pages in the look of a game have its pointer
-    let of_pages = over.or(r.home.as_ref()).and_then(|h| h.pointer()).map(|g| match g {
-        wusel_match::GameId::S4 => cursor::Shown::Four(cursor::res::ARROW),
-        g => cursor::Shown::Of(g),
+    // the pages in the look of a game have its pointer; that of Settlers III is the system's arrow
+    let of_pages = over.or(r.home.as_ref()).and_then(|h| h.pointer()).and_then(|g| match g {
+        wusel_match::GameId::S4 => Some(cursor::Shown::Four(cursor::res::ARROW)),
+        wusel_match::GameId::S3 => None,
+        g => Some(cursor::Shown::Of(g)),
     });
     let elsewhere = over.map_or_else(|| beside || table(), |h| h.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     let painted = !elsewhere && options::on("own_pointer");
