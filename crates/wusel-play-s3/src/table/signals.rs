@@ -54,7 +54,7 @@ impl Table {
 
     /// Somebody plays here with their fingers.
     pub fn touched(&self, seat: usize) -> bool {
-        self.places.get(seat).is_some_and(|p| p.touch)
+        self.places.get(seat).is_some_and(|p| p.touch && !p.waiting)
     }
 
     /// So wide are the buttons for fingers at least that fit the interface of a seat, in pixels of

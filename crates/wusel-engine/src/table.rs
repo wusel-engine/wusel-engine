@@ -702,8 +702,7 @@ impl Play {
         }
         let Some(player) = self.seats.get(seat).and_then(|s| s.player) else { return false };
         let m = self.session.running();
-        true
-            && names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
+        names(&self.session, &self.seats).keys().any(|&p| p != player && m.are_allies(player, p))
     }
 
     /// The part of a seat's view that no panel covers.
