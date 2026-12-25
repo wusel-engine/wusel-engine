@@ -945,7 +945,6 @@ page-help-keys = 操作
 page-help-match = 对局
 page-help-numbers = 数值
 page-help-log = 消息
-page-help-search = 搜索全部帮助
 page-help-set-keys = 更改操作
 page-help-set-options = 全部选项
 page-help-goal = 对局目标

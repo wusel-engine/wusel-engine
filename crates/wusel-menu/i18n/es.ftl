@@ -954,7 +954,6 @@ page-help-keys = Controles
 page-help-match = Partida
 page-help-numbers = Números
 page-help-log = Mensajes
-page-help-search = Buscar en la ayuda
 page-help-set-keys = Cambiar los controles
 page-help-set-options = Todas las opciones
 page-help-goal = Objetivo de la partida

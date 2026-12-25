@@ -954,7 +954,6 @@ page-help-keys = Commandes
 page-help-match = Partie
 page-help-numbers = Chiffres
 page-help-log = Messages
-page-help-search = Chercher dans l'aide
 page-help-set-keys = Changer les commandes
 page-help-set-options = Toutes les options
 page-help-goal = But de la partie

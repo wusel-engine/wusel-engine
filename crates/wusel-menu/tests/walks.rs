@@ -802,13 +802,13 @@ fn parts_of_the_keys() {
     d.push(1, B::Up);
     assert!(d.ui.texts().iter().any(|t| t.text.contains("Press it, then the new key")));
     let has = |d: &Desk, id: &str| d.ui.rect(id.into()).is_some();
-    assert!(has(&d, "key:control-0") && !has(&d, "key:control-14"));
+    assert!(has(&d, "key:s4:control-0") && !has(&d, "key:s4:control-14"));
     d.say("group", What::Press);
     d.wait(0.3);
     assert!(d.at("choice:2").is_some() && d.ui.texts().iter().any(|t| &*t.text == "In menus"));
     d.click("choice:1");
     d.wait(0.3);
-    assert!(!has(&d, "key:control-0") && has(&d, "key:control-14"));
+    assert!(!has(&d, "key:s4:control-0") && has(&d, "key:s4:control-14"));
 }
 
 /// Nobody waits, neither for a page nor for a letter.
@@ -2111,7 +2111,7 @@ fn asked_for_help(screen: Screen) -> Desk {
 fn everything_one_can_look_up() {
     let mut d = asked_for_help(HD);
     // the building that was open comes first, then the buttons of the screen
-    assert!(d.at("look:house:SAWMILL").is_some() && d.reads("Costs to build"), "{:?}", d.texts());
+    assert!(d.row("look:house:SAWMILL").is_some() && d.reads("Sawmiller"), "{:?}", d.texts());
     d.click("look:seen:2");
     assert!(d.reads("Tears the building down."), "{:?}", d.texts());
     d.say("part", What::Choose(1));
@@ -2126,7 +2126,7 @@ fn everything_one_can_look_up() {
     assert!(d.reads("In this match"), "{:?}", d.texts());
     d.say("part", What::Choose(3));
     d.wait(0.3);
-    assert!(d.at("look:table:0").is_some());
+    assert!(d.row("look:table:0").is_some());
     d.say("part", What::Choose(4));
     d.click("look:log:29");
     assert!(d.reads("Message 30: the enemy attacks a tower. Hurry up."));
@@ -2139,11 +2139,11 @@ fn everything_one_can_look_up() {
 fn one_search_for_all_help() {
     let mut d = asked_for_help(HD);
     d.say("search", What::Text("saw".into()));
-    assert!(d.at("look:house:SAWMILL").is_some());
+    assert!(d.row("look:house:SAWMILL").is_some());
     d.say("search", What::Text("scroll".into()));
-    assert!(d.at("look:key:s4:control-0").is_some() && d.at("look:house:SAWMILL").is_none(), "{:?}", d.texts());
+    assert!(d.row("look:key:s4:control-0").is_some() && d.row("look:house:SAWMILL").is_none(), "{:?}", d.texts());
     d.say("search", What::Text("tears down".into()));
-    assert!(d.at("look:seen:2").is_some(), "{:?}", d.texts());
+    assert!(d.row("look:seen:2").is_some(), "{:?}", d.texts());
     d.say("search", What::Text("nothing is called that".into()));
     assert!(d.reads("Nothing found"));
 }
@@ -2175,11 +2175,14 @@ fn from_the_help_to_other_pages() {
 fn help_with_a_controller_and_on_a_phone() {
     let mut d = asked_for_help(HD);
     d.push(1, B::Up);
-    d.ui.focus(0, "look:seen:0", 0);
+    let (list, n, _) = d.row("look:seen:0").expect("the first button");
+    d.ui.focus(0, list, n);
     d.wait(0.3);
-    d.push(1, B::Down);
+    assert!(d.reads("sorted by what it is for."), "{:?}", d.texts());
+    let (list, n, _) = d.row("look:seen:1").expect("the next one");
+    d.ui.focus(0, list, n);
     d.wait(0.3);
-    assert!(d.reads("How many there are of each profession"), "{:?}", d.texts());
+    assert!(d.reads("what they are to become."), "{:?}", d.texts());
     let mut d = asked_for_help(Screen::new(640.0, 360.0).touched(5.0));
     d.click("look:seen:2");
     assert!(d.reads("Tears the building down."), "{:?}", d.texts());

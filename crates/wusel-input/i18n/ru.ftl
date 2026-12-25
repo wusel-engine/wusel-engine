@@ -235,7 +235,6 @@ action-match-s3-quieter = Тише
 action-match-s3-skip-minute = На минуту вперёд
 action-match-s3-settings = Настройки
 action-match-s3-panel-small = Малая панель
-action-match-s3-help = Справка
 action-match-s3-panel-medium = Средняя панель
 action-match-s3-panel-large = Большая панель
 action-match-s3-build-resources = Здания: сырьё

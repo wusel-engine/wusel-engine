@@ -235,7 +235,6 @@ action-match-s3-quieter = 降低音量
 action-match-s3-skip-minute = 快进一分钟
 action-match-s3-settings = 设置
 action-match-s3-panel-small = 小面板
-action-match-s3-help = 帮助
 action-match-s3-panel-medium = 中面板
 action-match-s3-panel-large = 大面板
 action-match-s3-build-resources = 建筑：原料

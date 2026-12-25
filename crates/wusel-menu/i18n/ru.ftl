@@ -962,7 +962,6 @@ page-help-keys = Управление
 page-help-match = Игра
 page-help-numbers = Числа
 page-help-log = Сообщения
-page-help-search = Поиск по справке
 page-help-set-keys = Изменить управление
 page-help-set-options = Все настройки
 page-help-goal = Цель игры

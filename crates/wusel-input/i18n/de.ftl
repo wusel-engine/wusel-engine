@@ -235,7 +235,6 @@ action-match-s3-quieter = Leiser
 action-match-s3-skip-minute = Eine Minute weiter
 action-match-s3-settings = Einstellungen
 action-match-s3-panel-small = Kleine Leiste
-action-match-s3-help = Hilfe
 action-match-s3-panel-medium = Mittlere Leiste
 action-match-s3-panel-large = Große Leiste
 action-match-s3-build-resources = Gebäude: Rohstoffe

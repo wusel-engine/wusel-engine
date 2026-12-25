@@ -66,6 +66,18 @@ fn short(text: &str) -> &str {
     line.split_once(". ").map_or(line, |l| l.0).trim_end_matches('.')
 }
 
+/// About so many letters stand in one line below a name.
+const LINE: usize = 50;
+
+/// What stands below a name: a line that is not cut, or nothing (all of it is said beside the list).
+fn brief(text: &str) -> &str {
+    // (Chinese letters are as wide as two)
+    let fits = |s: &&str| s.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum::<usize>() <= LINE;
+    let all = short(text);
+    let part = all.split_once([',', ';', ':', '，', '；', '：']).map(|p| p.0);
+    [Some(all), part].into_iter().flatten().find(fits).unwrap_or_default()
+}
+
 /// All numbers of one subject.
 fn is_of(s: &Stat, row: &str) -> bool {
     row.split_once(':').is_some_and(|(kind, of)| of == s.of && KINDS.iter().any(|k| k.0 == s.subject && k.1 == kind))
@@ -96,7 +108,7 @@ impl Menu {
         let house = house.map(|(h, t)| Item { pic: t.pic, sign: Some(Sign::House), ..self.look_row(&format!("{HOUSE}{h}"), &t.name, &t.note) });
         let seen = l.seen.iter().enumerate().map(|(n, s)| Item {
             pic: s.pictured.then(|| self.pic(Picture::Seen(n))).flatten(),
-            ..self.look_row(&format!("{SEEN}{n}"), &s.name, short(&s.note))
+            ..self.look_row(&format!("{SEEN}{n}"), &s.name, brief(&s.note))
         });
         house.into_iter().chain(seen).collect()
     }
@@ -138,7 +150,7 @@ impl Menu {
     fn rows_of_match(&self, l: &Lookup) -> Vec<Item> {
         let goal = |(n, (title, text)): (usize, &(String, String))| {
             let title = if title.is_empty() { self.t("help-goal") } else { title.clone() };
-            Item { sign: Some(Sign::Flag), ..self.look_row(&format!("{GOAL}{n}"), &title, short(text)) }
+            Item { sign: Some(Sign::Flag), ..self.look_row(&format!("{GOAL}{n}"), &title, brief(text)) }
         };
         let rule = |(key, value): &(String, i32)| {
             let o = self.world.options.iter().find(|o| o.key == *key)?;
@@ -433,7 +445,7 @@ impl Menu {
         if !more.is_empty() {
             p = p.with("more", Body::Items(Items::new("help-more", more)));
         }
-        p.with("search", self.search("search", &shown.list.text, "help-search"))
+        p.with("search", self.search("search", &shown.list.text, "search"))
     }
 
     /// With a controller what somebody is at is what they mean; whoever points has to choose it.
@@ -529,6 +541,11 @@ mod tests {
         assert_eq!(short("Tears it down. The goods stay."), "Tears it down");
         assert_eq!(short("One line\nand another"), "One line");
         assert_eq!(short(""), "");
+        // a line of its own only if it has room there
+        assert_eq!(brief("Tears it down. The goods stay."), "Tears it down");
+        assert_eq!(brief("How many there are of each profession, and what they are to become."), "How many there are of each profession");
+        assert_eq!(brief("The people stay inside and nobody brings goods until you press it again."), "");
+        assert_eq!(brief("一二三四五六七八九十一二三四五六七八九十一二三四五六，七"), "");
     }
 
     #[test]
