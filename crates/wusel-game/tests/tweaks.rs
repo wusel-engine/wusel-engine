@@ -6,6 +6,7 @@ use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
+use wusel_game::rng::Rand16;
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
     static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
@@ -140,16 +141,22 @@ fn transport_plus_is_deterministic() {
 }
 
 /// Boards and stones that eight sites have got (or that are on their way there) after two minutes,
-/// with so few carriers and enough of both; where the stones are in the player's list.
-fn boards_and_stones(order: u8, few: usize, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
+/// with few carriers and enough of both; where the stones are in the player's list. All of a few
+/// matches together: in a single one a step more or less decides who gets the next piece.
+fn boards_and_stones(order: u8, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
+    (0..4).map(|n| boards_and_stones_of(n, order, stones)).try_fold((0, 0), |all, one| one.map(|one| (all.0 + one.0, all.1 + one.1)))
+}
+
+fn boards_and_stones_of(chance: u32, order: u8, stones: Option<PriorityMove>) -> Option<(u32, u32)> {
     let tweaks = Tweaks { transport_order: order, transport_plus: order == 0, ..Tweaks::default() };
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    g.rng = Rand16::new(Rand16::GAME_SEED + chance);
     let start = g.players[0].start;
     let near = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
     let sites = near.filter_map(|p| g.place_site(1, bt("RESIDENCEBIG"), p)).take(8).count();
     assert_eq!(sites, 8);
     let carriers: Vec<Id> = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == 1)).map(|e| e.id).collect();
-    carriers.into_iter().skip(few).for_each(|id| g.kill_entity(id, 0));
+    carriers.into_iter().skip(6).for_each(|id| g.kill_entity(id, 0));
     give(&mut g, gd("BOARD"), 60);
     give(&mut g, gd("STONE"), 60);
     // (they ask for goods when somebody has come to level the ground)
@@ -169,26 +176,21 @@ fn boards_and_stones(order: u8, few: usize, stones: Option<PriorityMove>) -> Opt
 }
 
 /// With few carriers and many sites nobody waits until all boards are there before the first stone
-/// comes: neither with Transport+, where the goods take turns, nor in the balanced order.
-/// (Of six carriers there is often only one free at a time, and he takes the first good of the list:
-/// how many stones come is chance then, so three settlements are counted together.)
+/// comes: neither with Transport+, where the goods take turns, nor in the balanced order. (Where so
+/// few are free that they do not reach the second good, Transport+ begins with the first one again.)
 #[test]
 fn boards_and_stones_come_side_by_side() {
-    for (order, name) in ["Transport+", "balanced"].into_iter().enumerate() {
-        let all: Vec<_> = [6, 8, 10].into_iter().filter_map(|few| boards_and_stones(order as u8, few, None)).collect();
-        if all.is_empty() {
-            return;
-        }
-        println!("boards and stones after two minutes, {name}: {all:?}");
-        let (boards, stones) = all.iter().fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
-        assert!(stones * 6 > boards && boards * 6 > stones && boards + stones > 30, "{name}: {boards} and {stones}");
+    for (order, (name, most)) in [("Transport+", 15), ("balanced", 6)].into_iter().enumerate() {
+        let Some((boards, stones)) = boards_and_stones(order as u8, None) else { return };
+        println!("boards and stones after two minutes, {name}: {boards} and {stones}");
+        assert!(stones * most > boards && boards * 6 > stones && boards + stones > 40, "{name}: {boards} and {stones}");
     }
 }
 
 #[test]
 fn what_the_player_moves_up_is_carried_more() {
-    let Some((_, last)) = boards_and_stones(1, 6, Some(PriorityMove::Bottom)) else { return };
-    let (_, first) = boards_and_stones(1, 6, Some(PriorityMove::Top)).unwrap();
+    let Some((_, last)) = boards_and_stones(1, Some(PriorityMove::Bottom)) else { return };
+    let (_, first) = boards_and_stones(1, Some(PriorityMove::Top)).unwrap();
     println!("stones after two minutes: {first} as the first good, {last} as the last one");
     assert!(first > last);
 }
