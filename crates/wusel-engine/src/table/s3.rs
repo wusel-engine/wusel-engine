@@ -544,7 +544,7 @@ fn options(treaties: bool) -> s3::Options {
             chains: may_open_chains(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
-            pointer_size: crate::cursor::percent() as i32,
+            pointer_size: crate::cursor::percent_here() as i32,
             ..ui
         },
         language: language(),
