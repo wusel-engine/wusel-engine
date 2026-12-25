@@ -474,7 +474,8 @@ pub struct Node {
     pub press: bool,
     /// The control inside is focused, clicked and marked as a whole.
     pub holds: bool,
-    /// Seconds "confirm" must be held.
+    /// Seconds "confirm" must be held on a controller. A click, a tap and a key act at once; a press that
+    /// was too short is a [`What::Short`](crate::ui::What::Short).
     pub hold: f32,
     /// This action presses it from everywhere on the page.
     pub key: Option<Action>,
