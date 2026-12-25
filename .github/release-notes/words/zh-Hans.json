@@ -427,5 +427,6 @@
  "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "在“联机游戏”中选择“创建游戏”后，即使之前没有选过地图，游戏也会立即对其他人开放。",
  "Wide windows: the rooms of the village menu fill them and no longer end in a blurred strip of land, and lists use the room": "宽屏窗口：村庄菜单的房间会填满整个窗口，右侧不再出现模糊的风景条，列表也会利用多出的空间",
  "New mouse pointers for all games: they show what a click does (attack, build, dig, steal and more) and are sharp in every size. The option \"Mouse pointers\" chooses between those of the original, the new ones and those of the HD graphics.": "为所有游戏新增的鼠标指针：它们会显示点击的作用（攻击、建造、挖掘、偷窃等），并且在任何大小下都很清晰。选项“鼠标指针样式”可在原版指针、新指针和高清画面的指针之间选择。",
- "The Settlers IV: the curves of the statistics go on after a match is loaded, instead of beginning anew.": "《工人物语4》：载入对局后，统计曲线会继续，而不是重新开始。"
+ "The Settlers IV: the curves of the statistics go on after a match is loaded, instead of beginning anew.": "《工人物语4》：载入对局后，统计曲线会继续，而不是重新开始。",
+ "The Settlers IV: carriers go round the land of others again. Since 24 December they planned their way straight across it, gave up at the border and dropped their goods there.": "《工人物语 IV》：搬运工会重新绕开他人的领地。自 12 月 24 日起，他们会规划直接穿过领地的路线，走到边界便放弃，并把货物丢在那里。"
 }

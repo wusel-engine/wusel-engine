@@ -305,3 +305,39 @@ impl Walker {
         WalkResult::Wait
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{Edge, tests::world};
+
+    /// Carriers go round what is not theirs, whatever number their player has. (Players had a bit
+    /// each in the tiles once, then a number; the search still asked for the bits: it led carriers
+    /// to the border, they gave up there and dropped what they carried.)
+    #[test]
+    fn workers_go_round_foreign_land() {
+        for (owner, other) in [(1, 0), (1, 2), (2, 1), (7, 12), (15, 16), (16, 0), (17, 16), (31, 32), (250, 1)] {
+            let mut w = world(160, 112, Edge::End);
+            for i in 0..w.cells() {
+                let p = w.pos(i);
+                w.ground[i] = crate::world::ground::GRASS;
+                w.owner[i] = if (60..100).contains(&p.x) && p.y < 84 { other } else { owner };
+            }
+            let tiling = Tiling::new(&w);
+            let (mut pos, goal) = (Pos::new(40, 20), Pos::new(120, 22));
+            let mut walker = Walker::default();
+            walker.go(goal, wflag::CLOSE_ENOUGH);
+            let ctx = Ctx { world: &w, tiling: &tiling, kind: WalkerKind::Worker { owner }, occ: &|_| None, next_of: &|_| None };
+            let steps = (0..600).find(|_| match walker.walk(pos, &ctx) {
+                WalkResult::Step(d) => {
+                    pos = pos.step(d);
+                    assert_eq!(w.owner_at(pos), owner, "player {owner} at {pos:?}");
+                    false
+                }
+                WalkResult::Arrived => true,
+                r => panic!("player {owner} beside {other} at {pos:?}: {r:?}"),
+            });
+            assert!(steps.is_some_and(|n| n > 100), "player {owner}: {steps:?}");
+        }
+    }
+}

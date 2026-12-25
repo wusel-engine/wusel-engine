@@ -13,8 +13,7 @@ use std::sync::Arc;
 use wusel_game::entity::{Activity, Kind, PileRole};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
-use wusel_game::path::{coarse_path, fine_path};
-use wusel_game::walk::WalkerKind;
+use wusel_game::path::{WalkerKind, coarse_path, fine_path};
 use wusel_match::ai::{Computer, Crew, S4_OWN};
 use wusel_match::setup::{MapData, Setup, Tribe};
 use wusel_match::{GameId, Rulebook, files};
@@ -61,7 +60,8 @@ fn reason(g: &Game, c: &Carried) -> &'static str {
         return "stopped";
     }
     let (w, t) = (&g.world, g.tiling());
-    let Some(way) = coarse_path(w, t, WalkerKind::Normal, c.pos, c.target, false) else { return "coarse" };
+    let kind = WalkerKind::Worker { owner: c.owner };
+    let Some(way) = coarse_path(w, t, kind, c.pos, c.target, false) else { return "coarse" };
     let nobody = |_: Pos| None;
     let mut at = c.pos;
     for p in way {
@@ -69,7 +69,7 @@ fn reason(g: &Game, c: &Carried) -> &'static str {
         if at.dist(p) > 40 {
             break;
         }
-        if at != p && fine_path(w, t, WalkerKind::Normal, &nobody, at, p).is_none() {
+        if at != p && fine_path(w, t, kind, &nobody, at, p).is_none() {
             return "fine";
         }
         at = p;
