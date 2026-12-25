@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Three small pictures of our own for messages and chat in Settlers IV: a list, a speech bubble and
-//! an exclamation mark, lit from above on the left like the metal of its panel. They are drawn in
-//! the size they are shown in, so that they stay clear at 16 pixels.
+//! Small pictures of our own for Settlers IV: a list, a speech bubble and an exclamation mark for
+//! messages and chat, and a plus for the numbers to choose. They are lit from above on the left like
+//! the metal of its panel, and drawn in the size they are shown in, so that they stay clear at 16
+//! pixels.
 
 use crate::objects::SpriteCache;
 use crate::sprite::{Batch, SpriteRef};
@@ -16,6 +17,8 @@ pub(super) enum Sign {
     Talk,
     /// What the game tells.
     Note,
+    /// Something can be added.
+    More,
 }
 
 /// A colour in the light, as it is, and in the shadow.
@@ -56,6 +59,7 @@ fn shape(sign: Sign, at: [f32; 2]) -> f32 {
         }
         Sign::Talk => plate(at, [0.0, -0.2], [0.86, 0.58], 0.34).min(stroke(at, [-0.28, 0.25], [-0.52, 0.8], [0.2, 0.03])),
         Sign::Note => stroke(at, [0.0, -0.72], [0.0, 0.2], [0.27, 0.13]).min(x.hypot(y - 0.68) - 0.22),
+        Sign::More => plate(at, [0.0, 0.0], [0.8, 0.22], 0.08).min(plate(at, [0.0, 0.0], [0.22, 0.8], 0.08)),
     }
 }
 
@@ -109,7 +113,7 @@ mod tests {
     /// Nothing is cut off at the edge, and at 16 pixels no two look alike.
     #[test]
     fn small_and_still_different() {
-        const ALL: [Sign; 3] = [Sign::All, Sign::Talk, Sign::Note];
+        const ALL: [Sign; 4] = [Sign::All, Sign::Talk, Sign::Note, Sign::More];
         for side in [16_u32, 18, 24, 40] {
             let seen = |sign: Sign| picture(sign, side, GOLD).chunks(4).map(|p| p[3] > 127).collect::<Vec<_>>();
             for sign in ALL {
@@ -119,7 +123,7 @@ mod tests {
                 assert!(corner.iter().all(|&n| !all[n as usize]), "{sign:?} {side}");
                 assert!(all.iter().filter(|s| **s).count() > (side * side / 8) as usize, "{sign:?} {side}");
             }
-            for (a, b) in [(0, 1), (1, 2), (0, 2)] {
+            for (a, b) in [(0, 1), (1, 2), (0, 2), (2, 3)] {
                 let (a, b) = (seen(ALL[a]), seen(ALL[b]));
                 let other = a.iter().zip(&b).filter(|(a, b)| a != b).count();
                 assert!(other > (side * side / 6) as usize, "{side}: {other}");

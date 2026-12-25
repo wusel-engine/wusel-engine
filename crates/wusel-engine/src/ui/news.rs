@@ -34,10 +34,15 @@ const FRAME: f32 = 10.0;
 /// The kinds to choose from, above the lines of the archive.
 const HEAD: f32 = 24.0;
 /// The signs of the lists stand above the box, and go so far into its frame.
-const TAB: f32 = 34.0;
+const TAB: f32 = 38.0;
 const INTO: f32 = 6.0;
+/// The frame of a box: how wide it is on the left and above, and on the right, where it has a shadow.
+const RIM: f32 = 8.0;
+const RIGHT: f32 = 14.0;
+/// What the ground gets behind lines and signs, so that they are easy to read.
+const SHADE: [u8; 4] = [0, 0, 0, 96];
 /// So large is the sign of a list, and so much room has the one before a line.
-const SIGN: f32 = 20.0;
+const SIGN: f32 = 22.0;
 const BESIDE: f32 = 24.0;
 /// So long what somebody says stands there if the box is closed.
 const TALK: Duration = Duration::from_secs(15);
@@ -182,6 +187,16 @@ pub struct News {
     /// Where it begins, with the signs above the box.
     top: Option<f32>,
     signs: Signs,
+}
+
+/// What a box has within its frame.
+fn within([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    [x + RIM, y + RIM, w - RIM - RIGHT, h - 2.0 * RIM]
+}
+
+/// Where lines stand in a box.
+fn lines_in([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    [x + FRAME + 4.0, y + FRAME, w - FRAME - RIGHT - 8.0, h - 2.0 * FRAME]
 }
 
 fn inside([x, y, w, h]: [f32; 4], (px, py): (f32, f32)) -> bool {
@@ -378,9 +393,11 @@ impl Ui {
     fn headline(&self) -> (Vec<Entry>, usize) {
         let waits = |(_, m): &(usize, &Msg)| !m.hidden && !m.done;
         let notes = || self.script.messages.iter().enumerate().filter(waits);
+        // (who does not want them shown at once has the small picture for them)
+        let shows = crate::settings::get().show_messages;
         let fight = notes().rfind(|(_, m)| sort_of(m.kind) == FIGHT);
         let said = self.news.chat.len().checked_sub(1).filter(|_| self.news.talks());
-        let note = fight.or_else(|| notes().next_back().filter(|_| said.is_none())).map(|(n, _)| Entry::Note(n));
+        let note = fight.or_else(|| notes().next_back().filter(|_| said.is_none())).filter(|_| shows).map(|(n, _)| Entry::Note(n));
         let shown: Vec<Entry> = note.into_iter().chain(said.map(Entry::Talk)).collect();
         let unread = self.news.chat.len().saturating_sub(self.news.read);
         let more = (notes().count() + unread).saturating_sub(shown.len());
@@ -475,12 +492,13 @@ impl Ui {
             batch.push_rect(white, area, [0, 0, 0, 128]);
         } else {
             self.draw_box(gpu, cache, sets, batch, area);
+            batch.push_rect(white, within(area), SHADE);
         }
         if self.news.open {
             self.draw_tabs(gpu, cache, sets, batch, white, area, true);
         }
         self.news.area = Some(area);
-        let mut inner = [area[0] + FRAME, area[1] + FRAME, area[2] - 2.0 * FRAME, area[3] - 2.0 * FRAME];
+        let mut inner = lines_in(area);
         if past {
             self.draw_kinds(gpu, cache, sets, batch, white, inner);
             (inner[1], inner[3]) = (inner[1] + HEAD, inner[3] - HEAD);
@@ -510,11 +528,12 @@ impl Ui {
             batch.push_rect(white, area, [0, 0, 0, 128]);
         } else {
             self.draw_box(gpu, cache, sets, batch, area);
+            batch.push_rect(white, within(area), SHADE);
         }
         (self.news.area, self.news.top) = (Some(area), Some(area[1]));
         // (all of it opens the box but for a message with a place)
         self.news.drawn.push((area, Press::Open, None));
-        let inner = [area[0] + FRAME, area[1] + FRAME, area[2] - 2.0 * FRAME, area[3] - 2.0 * FRAME];
+        let inner = lines_in(area);
         let mut end = inner[0] + inner[2] - OPEN;
         self.draw_window_button(gpu, cache, sets, batch, 0, [end, area[1], OPEN, area[3]]);
         self.news.drawn.push(([end - 4.0, area[1], OPEN + FRAME + 4.0, area[3]], Press::Open, Some(tr!("messages-unfold"))));
@@ -562,23 +581,23 @@ impl Ui {
         for (tab, sign, colour, name, new) in lists {
             let count = if new > 0 { new.to_string() } else { String::new() };
             let beside = if new > 0 { self.text.line_width(&count, NAME).ceil() + 4.0 } else { 0.0 };
-            let at = [left, top, 2.0 * FRAME + SIGN + 12.0 + beside, TAB];
+            let at = [left, top, RIM + RIGHT + SIGN + 14.0 + beside, TAB];
             left += at[2];
             if front == (now == tab) {
                 self.draw_tab(gpu, cache, sets, batch, white, at, "", now == tab);
-                let place = [at[0] + FRAME + 6.0, at[1] + ((TAB - SIGN) / 2.0).round(), SIGN, SIGN];
+                let place = [at[0] + RIM + 7.0, at[1] + ((TAB - SIGN) / 2.0).round(), SIGN, SIGN];
                 self.news.signs.draw(gpu, cache, batch, sign, colour, place);
                 let number = [place[0] + SIGN + 4.0, at[1], beside, TAB];
                 self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, &count, NAME, number, Align::Left, true, false);
                 self.news.drawn.push((at, Press::Tab(tab), Some(name)));
             }
         }
-        let wide = |ui: &mut Self, name: &str| (ui.text.line_width(name, NAME).ceil() + 34.0).max(70.0);
-        let mut right = x + w - TAB;
+        let wide = |ui: &mut Self, name: &str| (ui.text.line_width(name, NAME).ceil() + RIM + RIGHT + 16.0).max(70.0);
+        let mut right = x + w - TAB - 8.0;
         if !front {
-            let at = [right, top, TAB, TAB];
+            let at = [right, top, TAB + 8.0, TAB];
             self.draw_tab(gpu, cache, sets, batch, white, at, "", false);
-            self.draw_window_button(gpu, cache, sets, batch, 2, [at[0], at[1], at[2], TAB - INTO]);
+            self.draw_window_button(gpu, cache, sets, batch, 2, within(at));
             self.news.drawn.push((at, Press::Close, Some(tr!("messages-fold"))));
         }
         let mut others = vec![(Press::Tab(Tab::Past), tr!("messages-past"), now == Tab::Past)];
@@ -599,10 +618,10 @@ impl Ui {
     #[allow(clippy::too_many_arguments)]
     fn draw_tab(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, at: [f32; 4], name: &str, on: bool) {
         self.draw_box(gpu, cache, sets, batch, at);
-        let within = [at[0] + FRAME, at[1] + FRAME, at[2] - 2.0 * FRAME, at[3] - 2.0 * FRAME];
-        let light = if on { 60 } else if inside(at, self.pointer) { 35 } else { 0 };
-        batch.push_rect(white, within, [255, 230, 160, light]);
-        self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, name, if on { LIT } else { NAME }, at, Align::Center, true, false);
+        let inner = within(at);
+        // (the open one is as light as the panel, the others lie behind it)
+        batch.push_rect(white, inner, if on || inside(at, self.pointer) { [255, 230, 160, 40] } else { SHADE });
+        self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, name, NAME, [inner[0], at[1], inner[2], at[3]], Align::Center, true, false);
     }
 
     /// Which kinds the archive shows.

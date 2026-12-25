@@ -251,8 +251,9 @@ impl Ui {
             return;
         }
         let open = self.message_window().is_some() || self.news.open;
-        // "Show messages" (PopupAllMsgs): every update pops the window open
-        let urgent = urgent || (new && crate::settings::get().show_messages);
+        // "Show messages" (PopupAllMsgs): every update pops the window open (the closed bar has a
+        // line for it: `news`)
+        let urgent = urgent || (new && crate::settings::get().show_messages && !self.has_chat());
         if urgent && !open {
             self.open_messages();
             return;
