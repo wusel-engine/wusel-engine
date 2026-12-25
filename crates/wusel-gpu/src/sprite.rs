@@ -466,6 +466,16 @@ impl Batch {
         let v0 = d.uv[3] - (d.uv[3] - d.uv[1]) * left / d.size[1];
         self.items.push(d.instance([at[0] + d.offset[0] * k, at[1] + from * k], [d.size[0] * k, left * k], [d.uv[0], v0, d.uv[2], d.uv[3]], tint));
     }
+
+    /// Queue only a part of `s` with its corner at `at`: `part` is x0, y0, x1, y1 in the sprite's
+    /// own pixels from its anchor. What ends before it begins is mirrored.
+    pub fn push_part(&mut self, s: &SpriteRef, at: [f32; 2], part: [f32; 4]) {
+        let d = s.drawn();
+        let [x0, y0, x1, y1] = part;
+        let u = |x: f32| d.uv[0] + (d.uv[2] - d.uv[0]) * ((x - d.offset[0]) / d.size[0]).clamp(0.0, 1.0);
+        let v = |y: f32| d.uv[1] + (d.uv[3] - d.uv[1]) * ((y - d.offset[1]) / d.size[1]).clamp(0.0, 1.0);
+        self.items.push(d.instance(at, [(x1 - x0).abs(), (y1 - y0).abs()], [u(x0), v(y0), u(x1), v(y1)], [255; 4]));
+    }
 }
 
 pub struct SpritePipeline {

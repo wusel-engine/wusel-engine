@@ -61,6 +61,17 @@ pub fn working_id(base: usize) -> String {
     format!("{WORKING}{}", BUILTIN[base.min(RECOMMENDED)])
 }
 
+/// What the first start calls the preset it makes for whoever wants the original games, in every
+/// language and every release: it is kept in the language of that day. Only ever add one.
+pub const ORIGINALS: [&str; 6] = ["The original ones", "Die originalen", "Celles d’origine", "Las originales", "Оригинальные", "原版界面"];
+
+/// Whether the first start has named a preset so, and what stands behind that name: nothing, or a
+/// space and a number.
+pub fn originals(name: &str) -> Option<&str> {
+    let end = |rest: &&str| rest.is_empty() || rest.strip_prefix(' ').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    ORIGINALS.iter().find_map(|o| name.strip_prefix(o)).filter(end)
+}
+
 /// The built-in preset if the id is one of those.
 pub fn working(id: &str) -> Option<usize> {
     let base = id.strip_prefix(WORKING)?;

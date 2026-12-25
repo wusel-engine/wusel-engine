@@ -7,12 +7,14 @@
 //! game symbols.
 
 mod dark;
+mod edges;
 pub mod glance;
 pub mod guise;
 mod history;
 pub mod keys;
 mod leaves;
 mod military;
+pub mod news;
 mod own_names;
 mod panels;
 pub(crate) mod peace;
@@ -24,6 +26,7 @@ pub(crate) mod tables;
 mod targets;
 mod units;
 mod vehicles;
+mod wares;
 pub mod zoom;
 
 pub use dark::titles as dark_titles;
@@ -93,6 +96,10 @@ pub(super) struct Extra {
     pub center: bool,
     /// In as many lines as it needs, in the middle.
     pub wrap: bool,
+    /// A picture of the interface instead of a frame and ground.
+    pub image: Option<u16>,
+    /// What the label at the pointer says about it.
+    pub tip: String,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -116,11 +123,19 @@ pub(super) enum Local {
     Chains(Option<u16>),
     /// So much of a good shall lie in stock (`targets.rs`).
     Target { good: u8, amount: u8 },
-    /// The good that the page with the goods in stock sets this for.
-    TargetGood(u8),
+    /// The line that says it opens or closes.
+    Targets,
+    /// The page about a good (`wares.rs`).
+    Ware(u8),
+    /// What is free stands beside every number, or no more.
+    Free,
     /// The player has had enough of the match.
     GiveUp,
 }
+
+/// For `Label::moved`: beyond all controls and numbers.
+const EXTRAS: u64 = 1 << 48;
+const NEWS: u64 = 1 << 49;
 
 impl Extra {
     pub fn label(rect: [f32; 4], text: impl Into<String>) -> Self {
@@ -135,6 +150,8 @@ impl Extra {
             clear: false,
             center: false,
             wrap: false,
+            image: None,
+            tip: String::new(),
         }
     }
 
@@ -185,6 +202,12 @@ pub enum UiEvent {
     QuitToMenu,
     /// Centre the view on a map cell (message icon).
     GoTo(wusel_game::grid::Pos),
+    /// The same, and choose the building there.
+    Visit(wusel_game::grid::Pos, Option<Id>),
+    /// A line for the others.
+    Write,
+    /// Whom it is for: the next ones.
+    Hearers,
     /// Tutorial window: "next" (script event COMMAND 1712).
     TutorialNext,
     /// Tutorial window's main text: "reset" (script event COMMAND 1711).
@@ -242,7 +265,6 @@ struct Sel {
     tool: u8,
     weapon: u8,
     stat_good: u8,
-    target_good: u8,
     land_mode: u8,
     war_mode: u8,
     /// Players hidden in the statistics charts, from 0.
@@ -358,8 +380,11 @@ pub struct Ui {
     pointer: (f32, f32),
     /// Script messages, tutorial window, clock, banner, briefing.
     pub script: script::ScriptUi,
-    /// What is counted in the corner.
+    /// What is counted below the panel or in the corner.
     glance: glance::Glance,
+    news: news::News,
+    /// What is free of the goods.
+    wares: wares::Wares,
     /// Load/save page.
     saves: saves::SavePage,
     /// Name of the map or mission, for a new save.
@@ -570,6 +595,8 @@ impl Ui {
             pointer: (0.0, 0.0),
             script: Default::default(),
             glance: Default::default(),
+            news: Default::default(),
+            wares: Default::default(),
             saves: Default::default(),
             spell: None,
             history: Default::default(),
@@ -812,7 +839,8 @@ impl Ui {
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
-            if bottom <= i64::from(self.screen.1) {
+            let taken = c == tables::WINDOW && self.glance.takes_window();
+            if bottom <= i64::from(self.screen.1) && !taken {
                 self.open_container(c);
             } else if self.is_open(c) {
                 self.close_slot(slot);
@@ -935,7 +963,8 @@ impl Ui {
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
         let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
-        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.hit(x, y).is_some() || extra()
+        let rest = || self.rest().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
+        self.overlay_hit(x, y) || self.glance.covers(x, y) || self.news.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
     }
 
     fn control_at(&self, x: f32, y: f32) -> Option<(usize, Control)> {
@@ -945,6 +974,7 @@ impl Ui {
 
     pub fn mouse_move(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
+        self.glance.pulled(x, y);
         if let Some(Held::Slider(c, id)) = self.held {
             let v = self.slider_pos(c, id, x);
             if let Some(k) = self.ctl(c, id) {
@@ -954,6 +984,15 @@ impl Ui {
         if let Some((n, name)) = self.glance_tip(x, y) {
             (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(name))));
             return self.label.moved(Some(n), (x, y));
+        }
+        if let Some((n, name)) = self.news.tip(x, y) {
+            (self.hover, self.about, self.tip) = (None, None, name.map(|name| (0xFFFF, 0xFFFF, Some(name))));
+            let on = self.tip.is_some().then_some(NEWS + n);
+            return self.label.moved(on, (x, y));
+        }
+        if let Some((n, e)) = self.extras.iter().enumerate().find(|(_, e)| !e.tip.is_empty() && e.contains(x, y)) {
+            (self.hover, self.about, self.tip) = (None, None, Some((0xFFFF, 0xFFFF, Some(e.tip.clone()))));
+            return self.label.moved(Some(EXTRAS + n as u64), (x, y));
         }
         let hit = self.control_at(x, y);
         self.hover = hit
@@ -1008,6 +1047,9 @@ impl Ui {
         if self.glance.click(x, y) {
             return Some(UiEvent::Clicked);
         }
+        if let Some(event) = self.news_click(x, y) {
+            return Some(event);
+        }
         if let Some(r) = self.autosave_rect() {
             if x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] {
                 self.autosave_click();
@@ -1037,7 +1079,9 @@ impl Ui {
                     self.trade_pick = on.then_some(id);
                 }
                 Some(Local::Target { good, amount }) => self.set_target(good, amount),
-                Some(Local::TargetGood(good)) => self.sel.target_good = good,
+                Some(Local::Targets) => self.wares.target = !self.wares.target,
+                Some(Local::Ware(good)) => self.open_ware(good),
+                Some(Local::Free) => self.turn_free(),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
@@ -1100,6 +1144,11 @@ impl Ui {
 
     /// Mouse button released.
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
+        match self.glance.let_go(x, y) {
+            Some(glance::What::Good(good)) if crate::options::on("ware_pages") => self.open_ware(good),
+            Some(_) => self.glance.turn_list(),
+            None => {}
+        }
         match self.held.take()? {
             Held::Button(c, id) => {
                 self.set_pressed(c, id, false);
@@ -1312,11 +1361,12 @@ impl Ui {
             if (60..=71).contains(&ci) {
                 // the message window's background is all shadow pixels: the
                 // original darkens the view behind it by a 50% dither
-                batch.push_rect(
-                    &white,
-                    [cx, cy, c.width as f32, c.height as f32],
-                    [0, 0, 0, 128],
-                );
+                let area = [cx, cy, c.width as f32, c.height as f32];
+                if news::with_time() && !news::see_through() {
+                    self.draw_ground((device, queue), cache, sets, batch, area);
+                } else {
+                    batch.push_rect(&white, area, [0, 0, 0, 128]);
+                }
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
                 if let Some(s) = cache.get(device, queue, gfx, c.background as usize, 0) {
@@ -1496,6 +1546,11 @@ impl Ui {
                 }
             }
         }
+        self.draw_rest((device, queue), cache, sets, batch);
+        if let Some(beside) = self.wares.beside {
+            self.draw_box((device, queue), cache, sets, batch, beside);
+            pics.extend(self.wares.houses.iter().map(|&(house, at)| (house, at, false)));
+        }
         // building pictures, scaled into their frames
         if !pics.is_empty() {
             for (b, r, grey) in pics {
@@ -1548,34 +1603,24 @@ impl Ui {
         // owner-drawn lines
         let (px, py) = self.pointer;
         for e in self.extras.clone() {
-            if e.clear {
-                let [x, y, w, h] = e.rect;
-                let color = if e.on { [230, 190, 90, 255] } else { [140, 120, 90, 255] };
+            if let Some(image) = e.image {
+                let lit = u8::from(e.contains(px, py));
+                let gfx = sets.get(self.set).unwrap();
+                if let Some(s) = self.image(device, queue, cache, gfx, image, lit) {
+                    batch.push(&s, [e.rect[0], e.rect[1]], [255; 4]);
+                }
+            } else if e.clear {
                 if e.on || e.contains(px, py) {
-                    for side in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
-                        batch.push_rect(&white, side, color);
-                    }
+                    glance::outline(batch, &white, e.rect, if e.on { glance::CHOSEN } else { glance::UNDER });
                 }
             } else if e.clickable() || e.on {
                 let hover = e.clickable() && e.contains(px, py);
-                let c = if e.on {
-                    [90, 70, 30, 230]
-                } else if hover {
-                    [70, 60, 40, 230]
-                } else {
-                    [30, 26, 18, 200]
-                };
-                batch.push_rect(&white, e.rect, c);
-                batch.push_rect(
-                    &white,
-                    [e.rect[0], e.rect[1], e.rect[2], 1.0],
-                    [140, 120, 90, 255],
-                );
+                self.draw_button((device, queue), cache, sets, batch, &white, e.rect, e.on, hover);
             }
             let r = [e.rect[0] + 3.0, e.rect[1], e.rect[2] - 6.0, e.rect[3]];
             let fmt = match e {
                 Extra { wrap: true, .. } => 7,
-                _ if e.clickable() || e.center => 4,
+                _ if e.clickable() && !e.clear || e.center => 4,
                 _ => 3,
             };
             self.draw_text(device, queue, cache, batch, &e.text, e.font, r, fmt, false);
@@ -1585,6 +1630,8 @@ impl Ui {
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
         self.above_window = batch.len();
+        self.draw_waiting((device, queue), cache, batch);
+        self.draw_news((device, queue), cache, sets, batch, &white);
         self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
         self.draw_tooltip(device, queue, cache, batch, &white);
@@ -1632,7 +1679,7 @@ impl Ui {
     }
 
     /// The explanation of what is under the pointer in the bottom-right
-    /// corner (the size of container 73, taller for long translations), and
+    /// corner, above the messages if they reach that far (the size of container 73, taller for long translations), and
     /// the label with its name at the pointer.
     fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
         const FONT: u8 = 6;
@@ -1650,7 +1697,9 @@ impl Ui {
                 let line = TextRenderer::line_height(FONT);
                 let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
                 let h = h.max(lines.len() as f32 * line + 8.0);
-                let (x, y) = (screen.0 as f32 - w, screen.1 as f32 - h);
+                // (above the messages, where they take the whole edge)
+                let x = screen.0 as f32 - w;
+                let y = self.messages_top_at(x + 1.0).unwrap_or(screen.1 as f32) - h;
                 // the original's dither over the view
                 batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
                 for (i, l) in lines.iter().enumerate() {
