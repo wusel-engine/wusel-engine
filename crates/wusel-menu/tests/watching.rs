@@ -61,18 +61,40 @@ const PLAY: [(&str, Option<Sign>, &str); 6] = [
     ("", Some(Sign::Eye), ""),
 ];
 
+/// In a match of one's own: most of the buttons are words.
+const STEPS: [(&str, Option<Sign>, &str); 9] = [
+    ("−1 min", None, ""),
+    ("−10 s", None, ""),
+    ("−1 s", None, ""),
+    ("", Some(Sign::Left), ""),
+    ("", Some(Sign::Play), ""),
+    ("", Some(Sign::Right), ""),
+    ("+1 s", None, ""),
+    ("+10 s", None, ""),
+    ("+1 min", None, ""),
+];
+
+/// The most people who have a button each: those for fingers are large, and phones small.
+fn many(screen: &Screen) -> u8 {
+    if screen.touch { 10 } else { 20 }
+}
+
 /// What it can look like, and whether the land is what people look at then.
-fn all() -> Vec<(&'static str, bool, Page)> {
+fn all(screen: &Screen) -> Vec<(&'static str, bool, Page)> {
     let news = || Body::Story { title: "".into(), text: "Someone with a long name has gone to 1:06:40".into(), pic: None };
     let watch = |count| state(page("").with("play", buttons("play", &PLAY)).with("whose", people("whose", count)), false);
     let more = buttons("more", &[("Play on", Some(Sign::Pad), ""), ("People", Some(Sign::Person), "12")]);
     let list = buttons("seats", &[("Someone with a long name", Some(Sign::Person), ""), ("Everybody may pause and jump", Some(Sign::Lock), ""), ("Code 192.168.178.135:47625", None, "")]);
+    let back = |title| state(page(title).with("play", buttons("play", &STEPS)).with("news", news()), false);
+    let ways = buttons("seats", &[("As it went at first, up to 1:13:20", None, ""), ("Another way from 1:03:12, up to 1:27:45", None, "this one is played")]);
     let choose = page("Play on from here: who plays which settlement?").with("play", buttons("play", &[("Ready", None, ""), ("Back", None, "")]));
     vec![
         ("alone", true, watch(4).with("more", buttons("more", &[("Play on", Some(Sign::Pad), "")]))),
-        ("many players", true, watch(20).with("more", more.clone()).with("news", news())),
+        ("many players", true, watch(many(screen)).with("more", more.clone()).with("news", news())),
         ("a running match", true, page("").with("whose", people("whose", 8)).with("state", Body::Story { title: "0:12".into(), text: "1×".into(), pic: None })),
         ("who is there", false, Page { title: "Choose somebody to see what they see".into(), ..watch(4) }.with("more", more).with("seats", list).with("news", news())),
+        ("back in a match", true, back("").with("more", buttons("more", &[("", Some(Sign::Layers), "12"), ("Volver al presente", None, "")]))),
+        ("the ways of a match", false, back("The ways this match has gone. Which one goes on?").with("more", buttons("more", &[("", Some(Sign::Layers), "12"), ("", Some(Sign::Up), "")])).with("seats", ways)),
         ("playing on", false, state(choose.with("seats", people("seats", 8)), true).with("news", news())),
         ("folded", true, page("").with("fold", buttons("fold", &[("1:06:40", Some(Sign::Down), "")]))),
     ]
@@ -83,7 +105,7 @@ fn nothing_is_cut_or_covered() {
     let mut wrong = Vec::new();
     for (name, screen) in views() {
         for skin in SKINS {
-            for (what, _, page) in all() {
+            for (what, _, page) in all(&screen) {
                 let ui = alone(skin, "en", screen, page);
                 wrong.extend(ui.problems().into_iter().map(|p| format!("{what}, {name}, {skin}: {p}")));
             }
@@ -96,7 +118,7 @@ fn nothing_is_cut_or_covered() {
 #[test]
 fn the_land_is_free() {
     for (name, screen) in views() {
-        for (what, looks, page) in all() {
+        for (what, looks, page) in all(&screen) {
             let ui = alone("night", "en", screen, page);
             let all = ui.panels();
             assert_eq!(all.len(), 1, "{what}, {name}");
@@ -104,7 +126,9 @@ fn the_land_is_free() {
             assert!(p.y < 0.1 * s.h && p.bottom() <= s.h, "{what}, {name}: {p:?}");
             assert!(((p.x + p.w / 2.0) - s.w / 2.0).abs() < 0.06 * s.w, "{what}, {name}: {p:?}");
             let small = s.h < 600.0 || s.zoom > 1.0 || s.touch;
-            assert!(!looks || p.bottom() < s.h * if small { 0.49 } else { 0.25 }, "{what}, {name}: {p:?}");
+            // (twenty of them need a second line)
+            let most = if small { 0.49 } else if what == "many players" { 0.36 } else { 0.25 };
+            assert!(!looks || p.bottom() < s.h * most, "{what}, {name}: {p:?}");
         }
     }
 }
@@ -113,10 +137,11 @@ fn the_land_is_free() {
 fn everything_can_be_reached() {
     let has = |ui: &Ui, id: Id| ui.rect(id).is_some_and(|r| r.w > 20.0 && r.h > 10.0);
     for (name, screen) in views() {
-        let ui = alone("night", "en", screen, all().remove(1).2);
-        for n in 0..=20 {
-            assert!(has(&ui, id("whose").at(n)), "{name}: player {n}");
-        }
+        let ui = alone("night", "en", screen, all(&screen).remove(1).2);
+        let there: Vec<_> = (0..=many(&screen) as usize).filter(|n| has(&ui, id("whose").at(*n))).collect();
+        // (letters twice as large leave room for one line of them, and whoever is looked at is there)
+        let least = if screen.zoom < 2.0 { many(&screen) as usize + 1 } else { 8 };
+        assert!(there.len() >= least && there.contains(&0) && there.contains(&2), "{name}: {there:?}");
         assert!((0..PLAY.len()).all(|n| has(&ui, id("play").at(n))) && has(&ui, TIME) && has(&ui, id("more").at(1)), "{name}");
     }
 }

@@ -52,26 +52,67 @@ fn face(r: &Person, room: &Room) -> Node {
     n.chosen(r.seat.is_some()).help(&words.join(" · "))
 }
 
+/// The buttons of a slot.
+fn items<'a>(page: &'a Page, slot: &str) -> &'a [Item] {
+    if let Some(Body::Items(l)) = page.part(slot) { &l.items } else { &[] }
+}
+
+/// About how wide they are in one line. (Some have words and no sign.)
+fn width(all: &[Item], room: &Room) -> f32 {
+    let words = |s: &str| s.chars().map(|c| if c > '\u{2e7f}' { 27.0 } else { 14.0 }).sum::<f32>();
+    let one = |i: &Item| {
+        let shown = if i.pic.is_none() && i.sign.is_none() { words(&i.name) } else { 38.0 };
+        let badge = if i.badge.is_empty() { 0.0 } else { words(&i.badge) + 6.0 };
+        (shown + badge + 36.0).max(button_side(room).0) + NEAR
+    };
+    all.iter().map(one).sum()
+}
+
+/// Who has a button: everybody, but where the screen is low (or its letters are very large) only as
+/// many as one line has room for, and always those who are looked at. The button for the next view
+/// leads to the others.
+fn shown<'a>(people: &'a People, room: &Room, per_line: usize) -> Vec<&'a Person> {
+    let most = if room.h < 600.0 { per_line } else { usize::MAX };
+    if people.rows.len() <= most {
+        return people.rows.iter().collect();
+    }
+    let mut others = most.saturating_sub(people.rows.iter().filter(|r| r.seat.is_some()).count());
+    let mut fits = || {
+        let one = others > 0;
+        others = others.saturating_sub(1);
+        one
+    };
+    people.rows.iter().filter(|r| r.seat.is_some() || fits()).collect()
+}
+
 /// The buttons: in one line, or the people to look at in lines of their own.
 fn buttons(page: &Page, room: &Room, most: f32) -> Vec<Node> {
-    let items = |slot: &str| match page.part(slot) {
-        Some(Body::Items(l)) => l.items.iter().map(|i| sign_button(i, false, room)).collect(),
-        _ => Vec::new(),
-    };
-    let (play, more) = (items("play"), items("more"));
+    let nodes = |slot: &str| items(page, slot).iter().map(|i| sign_button(i, false, room)).collect::<Vec<_>>();
+    let (mut play, more) = (nodes("play"), nodes("more"));
+    let (play_wide, more_wide) = (width(items(page, "play"), room), width(items(page, "more"), room));
+    // (a number in its colour, and the plate around it)
+    let one = button_side(room).0.max(80.0) + NEAR;
+    // (where somebody touches it, a line has as many as fit)
+    let per_line = ((most / one) as usize).max(1);
     let whose: Vec<Node> = match page.part("whose") {
-        Some(Body::People(p)) => p.rows.iter().map(|r| face(r, room)).collect(),
+        Some(Body::People(p)) => shown(p, room, per_line).into_iter().map(|r| face(r, room)).collect(),
         _ => Vec::new(),
     };
-    let one = button_side(room).0 + 14.0 + NEAR;
     let wide = |n: usize| n as f32 * one;
     let group = |kids: Vec<Node>| row(kids).gap(NEAR);
     let mut first = Vec::new();
     let mut lines = Vec::new();
-    let fits = wide(play.len() + whose.len() + more.len()) + 2.0 * APART < most;
-    // (where somebody touches it, a line has as many as fit)
-    let per_line = ((most / one) as usize).max(1);
+    let fits = play_wide + wide(whose.len()) + more_wide + 2.0 * APART < most;
     let mut below = Vec::new();
+    let mut last = play_wide;
+    if play_wide > most {
+        let rest = play.split_off(play.len().div_ceil(2));
+        lines.push(group(std::mem::replace(&mut play, rest)).align(Align::Center, Align::Center));
+        last /= 2.0;
+    }
+    if last + APART + more_wide > most && !play.is_empty() && !more.is_empty() {
+        lines.push(group(std::mem::take(&mut play)).align(Align::Center, Align::Center));
+    }
     if !play.is_empty() {
         first.push(group(play));
     }
@@ -120,7 +161,16 @@ pub(crate) fn bar(page: &Page, room: &Room, theme: &Theme, high: f32) -> Option<
         });
         return Some(Node { id: l.id, ..row(all.collect()) }.plate(bar_plate(theme)).anchor(0.5, 0.0));
     }
-    let most = (room.w - 40.0).min(if page.part("seats").is_some() { 860.0 } else { 1240.0 });
+    let far = room.w - 40.0;
+    let usual: f32 = match page.part("seats") {
+        Some(_) => 860.0,
+        // (buttons for fingers are large: rather a wide bar than a high one)
+        None if room.finger > 90.0 => far,
+        None => 1240.0,
+    };
+    // (one line of buttons is worth a wider bar)
+    let line = width(items(page, "play"), room) + APART + width(items(page, "more"), room) + 40.0;
+    let most = if line <= far { usual.max(line) } else { usual }.min(far);
     let mut kids = Vec::new();
     let list = match page.part("seats") {
         Some(Body::Items(l)) => Some((l.id, l.items.iter().enumerate().map(|(n, i)| named(i, l.chosen == Some(n))).collect())),
