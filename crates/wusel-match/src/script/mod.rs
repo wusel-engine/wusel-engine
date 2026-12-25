@@ -14,6 +14,7 @@
 //! scenarios) are something else: they belong to the rules of that game.
 
 pub mod api;
+pub mod blocks;
 pub mod check;
 mod desk;
 pub mod events;

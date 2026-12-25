@@ -58,6 +58,31 @@ const GONE: [(&str, &str); 6] = [
     ("require", "a script is one text"),
 ];
 
+/// What stands in the braces that begin at the word `i`, each with its first word and the one after
+/// its last, and the brace that closes them. `is`: whether a word is this sign; `count`: of all words.
+pub(super) fn parts(is: impl Fn(usize, &str) -> bool, count: usize, i: usize) -> (Vec<Range<usize>>, usize) {
+    let (mut depth, mut from, mut parts) = (0, i + 1, Vec::new());
+    for at in i..count {
+        let ends = if ["{", "(", "[", "function", "do", "then"].iter().any(|s| is(at, s)) {
+            depth += 1;
+            false
+        } else if ["}", ")", "]", "end", "elseif"].iter().any(|s| is(at, s)) {
+            depth -= 1;
+            depth == 0
+        } else {
+            depth == 1 && (is(at, ",") || is(at, ";"))
+        };
+        if ends {
+            parts.extend((from < at).then_some(from..at));
+            from = at + 1;
+        }
+        if depth == 0 {
+            return (parts, at);
+        }
+    }
+    (parts, count)
+}
+
 struct Look<'a> {
     all: &'a [(Word, u32)],
     found: Vec<Found>,
@@ -90,29 +115,9 @@ impl Look<'_> {
         }
     }
 
-    /// What stands in the braces that begin at `i`, each with where it begins and ends.
+    /// What stands in the braces that begin at `i`.
     fn parts(&self, i: usize) -> Vec<Range<usize>> {
-        let (mut depth, mut from, mut parts) = (0, i + 1, Vec::new());
-        for at in i..self.all.len() {
-            let w = &self.all[at].0;
-            let ends = if ["{", "(", "[", "function", "do", "then"].iter().any(|s| w.is(s)) {
-                depth += 1;
-                false
-            } else if ["}", ")", "]", "end", "elseif"].iter().any(|s| w.is(s)) {
-                depth -= 1;
-                depth == 0
-            } else {
-                depth == 1 && (w.is(",") || w.is(";"))
-            };
-            if ends {
-                parts.extend((from < at).then_some(from..at));
-                from = at + 1;
-            }
-            if depth == 0 {
-                break;
-            }
-        }
-        parts
+        parts(|n, sign| self.sign(n, sign), self.all.len(), i).0
     }
 
     /// The names before `=` in the braces that begin at `i`, with where they stand and what follows.
@@ -203,7 +208,7 @@ impl Look<'_> {
         if !does && parts.len() > 2
             && let Some(sign) = self.text(parts[parts.len() - 2].start).filter(|t| !t.is_empty() && t.chars().all(|c| "<>=~!".contains(c)))
         {
-            if !["<", ">", "<=", ">=", "==", "~="].contains(&sign) {
+            if !super::blocks::SIGNS.contains(&sign) {
                 let text = format!("there is no sign \"{sign}\", only < > <= >= == ~=");
                 return self.error(parts[parts.len() - 2].start, text);
             }
