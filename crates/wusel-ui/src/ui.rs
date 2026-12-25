@@ -1083,7 +1083,7 @@ impl Ui {
     }
 
     fn arrange(&self, l: usize) -> Node {
-        self.with_strip(l, self.arrange_page(l))
+        self.with_strip(l, self.arrange_page(l, 0.0))
     }
 
     fn with_strip(&self, l: usize, mut node: Node) -> Node {
@@ -1099,8 +1099,10 @@ impl Ui {
         column(vec![node, strip]).gap(0.0).fill()
     }
 
-    fn arrange_page(&self, l: usize) -> Node {
+    /// `beside`: so much of the width is taken by a bar.
+    fn arrange_page(&self, l: usize, beside: f32) -> Node {
         let (mut room, layer) = (self.room(), &self.layers[l]);
+        room.w -= beside / self.m.k;
         room.h -= (self.m.area.h - self.area_of(l).h + layer.foot.1) / self.m.k;
         let mut node = match &layer.source {
             Source::Page(p) if &*p.kind == EMPTY => space(),
@@ -1156,7 +1158,9 @@ impl Ui {
         // more than there is room for, whatever the arrangement does: then all
         // of it is a window
         if self.too_high(&mut tree, area, place.is_some()) {
-            let mut node = self.arrange_page(l);
+            // (what counts with the whole width would stick out beside the bar; a sheet is as wide as
+            // it likes)
+            let mut node = self.arrange_page(l, if place.is_none() { self.m.bar + self.m.px(8.0) + 1.0 } else { 0.0 });
             let plate = node.plate.take();
             let mut all = column(vec![scroll("all of it", node).height(Len::Fill(1.0))]).fill();
             if place.is_some() {
