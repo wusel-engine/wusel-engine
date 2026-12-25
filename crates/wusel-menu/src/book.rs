@@ -13,7 +13,8 @@
 //! ```
 //!
 //! What belongs to a chapter beside its words is in [`CHAPTERS`]. A new one needs its text in all
-//! six languages; `tests/book.rs` says what is missing.
+//! six languages; the tests below say what is missing, and one of the client whether the rules know
+//! all it names.
 
 use wusel_stats::Subject;
 
