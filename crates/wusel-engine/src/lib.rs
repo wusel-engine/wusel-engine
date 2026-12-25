@@ -3181,6 +3181,7 @@ pub fn run() -> Result<()> {
         let mut next_log = std::time::Instant::now();
         while std::time::Instant::now() < end {
             let now = std::time::Instant::now();
+            let speed = if session.is_multiplayer() { options::match_speed() } else { speed };
             session.advance_with((now - last).as_secs_f32() * 1000.0 * speed, &mut acc, |g, cmds| {
                 if let Some(r) = rec.as_mut() {
                     r.tick(cmds, g);
