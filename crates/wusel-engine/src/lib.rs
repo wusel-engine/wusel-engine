@@ -3619,6 +3619,8 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();
+            sc.recall();
+            r.views.iter_mut().for_each(|v| v.scene.ui.share_history(&sc.ui));
             sc.init_flow(None);
         }
         Err(e) => {

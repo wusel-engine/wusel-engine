@@ -579,7 +579,7 @@ impl Play {
     fn desk(&mut self) -> Desk {
         let m = self.session.running();
         let people = self.seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))).collect();
-        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone(), again: self.session.is_again() }
+        Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone(), again: self.session.is_again(), curves: Vec::new() }
     }
 
     /// Write a savegame. That of a network game can be hosted again by

@@ -1170,7 +1170,15 @@ impl Scene {
         }
         let start = s.session.game().players.get(usize::from(player).saturating_sub(1)).map(|p| p.start);
         s.window_at(start.unwrap_or(cp));
+        s.recall();
         s
+    }
+
+    /// The match comes from a savegame, or was going on before this screen was there: the curves
+    /// of its statistics go on, too.
+    pub fn recall(&mut self) {
+        let kept = self.session.take_curves();
+        self.ui.recall_history(self.session.running(), self.session.game(), &kept);
     }
 
     /// The match, and what is loaded so far: for the same scene again.
@@ -1407,7 +1415,7 @@ impl Scene {
         let known = || self.session.player_names().remove(&player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::own_name());
         let name = self.session.running().known_as(player, &name);
-        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], again: self.session.is_again(), ..Default::default() }
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], again: self.session.is_again(), curves: self.ui.kept_history(), ..Default::default() }
     }
 
     /// Write a savegame of a match that is played alone.
