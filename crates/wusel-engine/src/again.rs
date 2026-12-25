@@ -345,7 +345,7 @@ impl Viewer {
     }
 
     /// The settlement of a player: who had it in the match that was recorded.
-    fn settler(&self, p: u8) -> String {
+    pub(crate) fn settler(&self, p: u8) -> String {
         let name = self.header.seats.iter().find(|s| s.0 == p).and_then(|s| s.1.clone()).filter(|n| !n.is_empty());
         name.unwrap_or_else(|| {
             let text = tr!("net-player", player = u32::from(p));
@@ -356,12 +356,11 @@ impl Viewer {
 
     /// The number and colour of a settlement, in the list of all.
     pub(crate) fn plate(&self, control: Control) -> Option<(u8, [u8; 4])> {
-        let Control::Seat(p) = control else { return None };
-        let [r, g, b] = wusel_formats::gfx::player_color(self.game().color(p).into());
-        Some((p, [r, g, b, 255]))
+        let (Control::Seat(p) | Control::Look(p @ 1..)) = control else { return None };
+        Some((p, self.color(p)))
     }
 
-    fn tribe_of(&self, p: u8) -> String {
+    pub(crate) fn tribe_of(&self, p: u8) -> String {
         crate::tr::text(&format!("page-tribe-{}", wusel_menu::world::tribe_tag(self.game().tribe(p))))
     }
 

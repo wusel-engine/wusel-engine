@@ -122,6 +122,8 @@ These are plain links: nobody pays us for them.
 - **Replays** of every game, with fast forward and the option to play on
   from any moment. Watch them alone or together, on one screen or many:
   everybody looks where they like, and points at what the others should see.
+  A bar in the style of the game has a line of time you can pull, with marks where
+  people fought and lost houses, and shows the match as any of the players saw it.
 - **Saves that keep working**: a game saved with an older version loads in
   every newer one.
 - **Automatic updates** and a short summary of what's new after each one.

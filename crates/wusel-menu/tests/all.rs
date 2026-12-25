@@ -14,3 +14,4 @@ mod memory;
 mod pages;
 mod party;
 mod walks;
+mod watching;

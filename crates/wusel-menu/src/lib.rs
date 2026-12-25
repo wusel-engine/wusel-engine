@@ -131,6 +131,7 @@ mod chain;
 pub mod choosing;
 pub mod first;
 pub mod land;
+mod watch;
 mod memory;
 mod menu;
 mod out;

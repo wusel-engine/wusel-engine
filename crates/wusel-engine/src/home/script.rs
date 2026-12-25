@@ -334,6 +334,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let b = match begun.pop() {
                     Some(Act::Begin(b)) => *b,
                     Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
+                    Some(Act::Watch(path)) => super::window::watched(&path, h.watchers())?,
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
