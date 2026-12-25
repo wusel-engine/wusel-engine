@@ -1946,6 +1946,10 @@ impl ApplicationHandler for App {
                     r.mode.mouse_button()
                 }
                 WindowEvent::Touch(_) => r.mode.touch(),
+                // (also while pages of the menu are open, which have keys with Ctrl, too)
+                WindowEvent::ModifiersChanged(m) => {
+                    (r.shift, r.ctrl, r.alt) = (m.state().shift_key(), m.state().control_key(), m.state().alt_key());
+                }
                 WindowEvent::CursorLeft { .. } => r.pointer_in = false,
                 WindowEvent::Focused(f) => r.focused = *f,
                 WindowEvent::Occluded(o) => r.unseen = *o,
