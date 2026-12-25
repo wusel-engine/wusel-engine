@@ -926,7 +926,7 @@ impl Match {
     }
 
     /// Goods for a player, near a place or at home. Answers how many found room.
-    pub(super) fn give(&mut self, player: u8, what: &What, amount: u32, at: Option<At>) -> Result<u32, Why> {
+    pub(super) fn give_to(&mut self, player: u8, what: &What, amount: u32, at: Option<At>) -> Result<u32, Why> {
         let home = self.home(player);
         match self.game_of(player) {
             GameId::S4 => {

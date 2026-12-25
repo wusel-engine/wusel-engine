@@ -793,7 +793,7 @@ fn give(d: &mut Desk, lua: &mut Lua, me: &[Value], a: &Args) -> Answer {
         let count = d.amount_or(a, 1, 1, 10_000)?;
         let at = d.at(lua, a.get(2))?;
         lua.charge(1_000 + u64::from(count) * 5);
-        let given = d.m.give(p, &what, count, at);
+        let given = d.m.give_to(p, &what, count, at);
         return d.answer(p, "give", given.map(|n| i64::from(n).into()));
     }
     let made = make(d, lua, a, p, what)?.map(|made| (made.count as i64).into());
