@@ -403,6 +403,7 @@ pub(crate) fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8)
     for w in who.iter_mut().filter(|w| all.iter().filter(|n| **n == w.1).count() > 1) {
         w.1 = format!("{} {}", w.1, w.0);
     }
+    let playing = who.len();
     who.retain(|w| seen(w.0));
     let (now, end) = (m.samples(), m.seconds() as u32);
     let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
@@ -433,7 +434,7 @@ pub(crate) fn numbers(m: &Match, names: &BTreeMap<u8, String>, seen: impl Fn(u8)
         let c = course(n);
         let more = match n {
             // (a share tells how much the others have)
-            Number::Land if who.len() == playing.len() && who.len() > 1 => Some(Course { name: tr!("flow-stat-share"), shares: true, ..c.clone() }),
+            Number::Land if who.len() == playing && playing > 1 => Some(Course { name: tr!("flow-stat-share"), shares: true, ..c.clone() }),
             Number::Goods => {
                 let lines = c.lines.iter().map(|l| Line { who: l.who.clone(), points: per_minute(&l.points) }).collect();
                 Some(Course { name: tr!("flow-stat-rate"), shares: false, lines })
