@@ -14,6 +14,7 @@
 use crate::recipe::{Is, Recipe};
 use crate::words::{self, Act, Ask, LAND, Of, SOLDIERS, TRAITS, Thing, Trait, Unit, Whom, Why};
 use serde::{Deserialize, Serialize};
+use wusel_match::ai::Temper;
 
 /// Answers questions about a match for one player: only what that player could know.
 pub trait Eyes {
@@ -223,6 +224,8 @@ pub struct Mind {
     memory: Memory,
     /// Seconds between two thoughts.
     every: u32,
+    /// What whoever arranged the match wants of it, whatever its recipe says.
+    pub temper: Temper,
     next: u32,
     log: Vec<(u32, Event)>,
     aims: Aims,
@@ -242,7 +245,7 @@ impl Mind {
         let memory = Memory { chance: seed | 1, begun: now, stage_since: now, rules: vec![(0, 0); program.rules.len()], ..Memory::default() };
         let failed = vec![Vec::new(); program.rules.len()];
         let every = REACTION[usize::from(level).clamp(1, REACTION.len()) - 1];
-        let mut mind = Mind { program, memory, every, next: now, log: Vec::new(), aims: Aims::default(), told: Vec::new(), failed };
+        let mut mind = Mind { program, memory, every, temper: Temper::Usual, next: now, log: Vec::new(), aims: Aims::default(), told: Vec::new(), failed };
         mind.log_stage(now);
         mind
     }
@@ -433,6 +436,7 @@ impl Mind {
         let until = now + wish.minutes.max(0) as u32 * 60;
         match (wish.act, wish.of) {
             (Act::Peace, _) => self.memory.peace_until = until,
+            (Act::Attack, _) if self.temper == Temper::Peaceful => return Err(Why::Peaceful),
             (Act::Mood, Object::Trait(t)) => {
                 // the same again is no more, only longer
                 self.memory.moods.retain(|m| m.2 > now && (m.0, m.1) != (t as u8, wish.n as i32));
@@ -465,7 +469,8 @@ impl Mind {
     }
 
     fn aims_now(&mut self, now: u32, eyes: &mut dyn Eyes) -> Aims {
-        let mut aims = Aims { character: self.program.character, peace: now < self.memory.peace_until, ..Aims::default() };
+        let peace = self.temper == Temper::Peaceful || now < self.memory.peace_until;
+        let mut aims = Aims { character: self.program.character, peace, ..Aims::default() };
         let stages = &self.program.stages[..(self.memory.stage + 1).min(self.program.stages.len())];
         for (t, v) in stages.last().iter().flat_map(|s| &s.character) {
             aims.character[*t as usize] = *v;
@@ -475,6 +480,10 @@ impl Mind {
             if let Some(v) = aims.character.get_mut(usize::from(*t)) {
                 *v += by;
             }
+        }
+        if self.temper == Temper::Aggressive {
+            aims.character[Trait::Attack as usize] += 25;
+            aims.character[Trait::Patience as usize] -= 25;
         }
         aims.character.iter_mut().for_each(|v| *v = (*v).clamp(0, 100));
 

@@ -48,11 +48,10 @@ thread_local! {
     static TICKS: RefCell<Ticks> = RefCell::new(Ticks::default());
 }
 
-/// A part of the match ran, from `began` until now: so many ticks of it.
-pub fn ran(began: Instant, ticks: u32) {
+/// A part of the match ran: so many ticks of it, which took so long.
+pub fn ran(spent: Duration, ticks: u32) {
     TICKS.with_borrow_mut(|t| {
         if t.on && ticks > 0 {
-            let spent = began.elapsed();
             (t.count, t.spent) = (t.count + ticks, t.spent + spent);
             t.worst = t.worst.max(spent / ticks);
         }

@@ -24,7 +24,7 @@ pub struct Maps {
 }
 
 /// The filters, with the number of their choices, "all" included.
-const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
+pub(crate) const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
 
 fn key(m: &MapEntry) -> String {
     match m.path() {
@@ -140,6 +140,9 @@ impl Menu {
         let mut more = Vec::new();
         if self.world.can.generator {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
+            if self.can_key() && !m.for_editor {
+                more.push(self.small("map-key", "map-key", Some(Sign::Dice)));
+            }
         }
         if self.world.can.community {
             more.push(self.small("library", "library", None));

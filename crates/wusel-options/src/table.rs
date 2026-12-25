@@ -216,7 +216,7 @@ pub const OPTIONS: &[Opt] = &[
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("keys", C::Interface, ALL, Kind::Choice(&[ORIGINAL, ("same", "opt-keys-same")]), [0, 1, 1]),
-    local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
+    local("wasd_scroll", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
@@ -351,6 +351,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("cheats", C::Gameplay, ALL, Kind::Switch, [0, 0, 0]),
     rule("blow_counts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("trade_both_ways", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("small_repairs", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("sites_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
@@ -691,7 +693,7 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[("map", "opt-repeat-map-once"), ("needed", "opt-repeat-map-needed")]),
         [0, 0, 0],
     ),
-    local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule(
         "same_tribes",
@@ -737,21 +739,62 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // (the match is the same with any number)
+    local(
+        "threads",
+        C::Advanced,
+        ALL,
+        Kind::Choice(&[
+            ("auto", "opt-threads-auto"),
+            ("1", "opt-threads-1"),
+            ("2", "opt-threads-2"),
+            ("4", "opt-threads-4"),
+            ("8", "opt-threads-8"),
+            ("16", "opt-threads-16"),
+        ]),
+        [0, 0, 0],
+    ),
     local("debug_view", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     local("no_world", C::Advanced, ALL, Kind::Switch, [0, 0, 0]),
     rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
 ];
 
-/// What most people come for: picture, sound, controls and language. The settings begin with these,
-/// everything else is behind "Advanced". Whatever is new has to be worth the place of another: about a
-/// dozen for anybody.
+/// What a new player looks for in the first ten minutes: language, picture, sound and controls. The
+/// settings begin with these, everything else is behind "Everything" and found by the search. Whatever
+/// is new has to be worth the place of another: less than ten for anybody.
 ///
-/// The names of the parts belong to texts, `page-options-<part>`; the first needs none.
+/// The names of the parts belong to texts, `page-options-<part>`; the first needs none. `topic:<name>`
+/// is a line that opens those of [`TOPICS`].
 pub const SHORT: &[(&str, &[&str])] = &[
     ("", &["language"]),
-    ("picture", &["fullscreen", "menu", "hd_graphics"]),
+    ("picture", &["fullscreen", "menu", "hd_graphics", "topic:places"]),
     ("sound", &["music_volume", "fx_volume"]),
-    ("controls", &["touch_buttons", "wasd_scroll", "edge_scroll"]),
+    ("controls", &["wasd_scroll"]),
+];
+
+/// Options that belong together and have a page of their own behind one line, called
+/// `page-topic-<name>`. `places` is among [`SHORT`], `steering` beside the keys.
+pub const TOPICS: &[(&str, &[&str])] = &[
+    ("places", &["building_places", "place_colours", "placement_preview", "site_houses", "building_ranges", "repeat_build"]),
+    (
+        "steering",
+        &[
+            "wasd_scroll",
+            "edge_scroll",
+            "drag_land",
+            "free_zoom",
+            "keys",
+            "more_keys",
+            "quick_orders",
+            "own_pointer",
+            "pointer_size",
+            "touch_buttons",
+            "controller",
+            "pad_strategy",
+            "button_hints",
+            "rumble",
+        ],
+    ),
 ];
 
 /// Words of choices that had to change: key of the option, former word, word

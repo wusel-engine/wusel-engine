@@ -126,6 +126,17 @@ pub fn version() -> u32 {
     VERSION.load(Ordering::Relaxed)
 }
 
+/// As many threads for matches as the option `threads` says, also when it has just changed: for
+/// everybody who lets one go on.
+pub(crate) fn use_cores() {
+    const THREADS: [usize; 6] = [0, 1, 2, 4, 8, 16];
+    static SEEN: AtomicU32 = AtomicU32::new(u32::MAX);
+    let now = version();
+    if SEEN.swap(now, Ordering::Relaxed) != now {
+        wusel_threads::pool::set(THREADS.get(value("threads") as usize).copied().unwrap_or(0));
+    }
+}
+
 pub(crate) fn changed() {
     VERSION.fetch_add(1, Ordering::Relaxed);
 }
