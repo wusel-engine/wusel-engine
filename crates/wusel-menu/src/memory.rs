@@ -10,7 +10,7 @@
 use crate::{
     menu::Menu,
     out::Out,
-    pages::shelf::Which,
+    pages::{numbers, shelf::Which},
     shared,
     world::*,
 };
@@ -309,7 +309,7 @@ impl Menu {
             "library" => (&at.library.list.game, chosen(&library::FILTERS, &at.library.filter)),
             "saves" => (&at.saves.game, BTreeMap::new()),
             "replays" => (&at.replays.game, BTreeMap::new()),
-            "numbers" => (&at.numbers.list.game, chosen(&[("changed", 2)], &[at.numbers.only_changed.into()])),
+            "numbers" => (&at.numbers.list.game, chosen(&[("show", 0)], &[at.numbers.show])),
             "chains" => (&at.chains.list.game, BTreeMap::new()),
             _ => (&at.online.rooms.game, chosen(&[("tab", 2)], &[at.online.tab])),
         };
@@ -373,7 +373,8 @@ impl Menu {
                     self.at.online.rooms.game.clone_from(&left.game);
                 }
                 "numbers" => {
-                    self.at.numbers.only_changed = filter("changed") > 0;
+                    // (at first there was only one thing to choose, with a name of its own)
+                    self.at.numbers.show = filter("show").max(filter("changed").min(1)).min(numbers::SHOWN - 1);
                     self.at.numbers.list.game.clone_from(&left.game);
                 }
                 kind if LISTS.contains(&kind) => {

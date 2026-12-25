@@ -45,6 +45,9 @@ impl Default for Several {
 /// What people look for, each with the text `numbers-part-…`.
 pub(super) const PARTS: [&str; 6] = ["costs", "soldiers", "food", "work", "people", "magic"];
 
+/// So many things there are to choose from for [`Shown::show`].
+pub(crate) const SHOWN: usize = 2 + PARTS.len();
+
 /// Which of the [`PARTS`] a number belongs to.
 pub(super) fn part_of(s: &Stat) -> &'static str {
     let first = s.field.split('.').next().unwrap_or_default();

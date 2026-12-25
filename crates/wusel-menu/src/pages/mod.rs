@@ -18,7 +18,7 @@ pub(crate) mod key;
 pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
-mod numbers;
+pub(crate) mod numbers;
 mod online;
 mod options;
 mod people;
