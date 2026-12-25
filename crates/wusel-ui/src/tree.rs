@@ -630,8 +630,11 @@ impl Lay<'_> {
             };
             let (mut least, natural) = (self.least(*k), self.natural(*k));
             // what stands beside a control keeps its line: the control gets narrower first (in a row
-            // that turns late everything may get narrower)
-            if matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late && !is_control(&self.t.items[*k].node.kind) {
+            // that turns late everything may get narrower, and so may what has a part of the row or is
+            // only begun)
+            let n = &self.t.items[*k].node;
+            let keeps = part.is_none() && !n.begun && !is_control(&n.kind);
+            if keeps && matches!(self.t.items[i].node.kind, Kind::Row { turns: true }) && !self.t.items[i].node.late {
                 least = least.max(natural);
             }
             of.push(match part {
@@ -797,15 +800,21 @@ impl Lay<'_> {
         let (gap, kids) = (self.gap(i), self.kids(i));
         let least = kids.iter().fold(self.m.px(least), |w, k| w.max(self.least(*k)));
         let fit = (((w + gap) / (least + gap)) as usize).clamp(1, most.min(kids.len()).max(1));
-        let mut best = (1, Vec::new(), f32::INFINITY);
-        for cols in 1..=fit {
+        let mut with = |cols: usize| {
             let one = cell(0, cols, w, gap).1;
             let hs: Vec<f32> = kids.iter().map(|k| self.height(*k, one)).collect();
             let (ends, h) = newspaper(&hs, cols, gap);
-            // (wider ones, if more of them do not help)
-            if h < best.2 {
-                best = (cols, ends, h);
+            ((cols, ends, h), hs.into_iter().fold(0.0, f32::max))
+        };
+        let (mut best, mut highest) = with(fit);
+        // (wider ones, if more of them do not help: that is so where a single child is as high as
+        // everything. To measure all children in other widths takes time)
+        while best.0 > 1 && best.2 <= highest + 0.5 {
+            let (less, h) = with(best.0 - 1);
+            if less.2 > best.2 {
+                break;
             }
+            (best, highest) = (less, h);
         }
         best
     }
