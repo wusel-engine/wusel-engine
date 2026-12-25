@@ -467,12 +467,12 @@ fn target(was: &str, pick: Pick) -> Result<Option<String>> {
     if path.split('/').count() > MAX_DEPTH {
         return Err(Error::UnsafeArchive("too many folders in folders".into()));
     }
-    let portable = |name: &str| if name.split('/').all(names::is_portable) { Ok(Some(name.to_string())) } else { Err(bad()) };
+    let kept = |name: &str, fits: fn(&str) -> bool| if name.split('/').all(fits) { Ok(Some(name.to_string())) } else { Err(bad()) };
     match pick {
         Pick::Maps if path.ends_with('/') || !has_ending(&path, &ENDINGS) => Ok(None),
         Pick::Maps => Ok(Some(safe_path(&path))),
         Pick::Pack(wanted) => Ok(wanted(&path).filter(|p| !p.ends_with('/')).map(|p| safe_path(&p))),
-        Pick::Named(name) => name(&path).map_or(Ok(None), |n| portable(&n)),
+        Pick::Named(name) => name(&path).map_or(Ok(None), |n| kept(&n, names::is_file_name)),
         Pick::Parts(keep) => {
             for k in keep {
                 let name = match path.strip_prefix(&k.from) {
@@ -480,7 +480,7 @@ fn target(was: &str, pick: Pick) -> Result<Option<String>> {
                     Some(rest) if k.from.ends_with('/') => format!("{}{rest}", k.to),
                     _ => continue,
                 };
-                return portable(name.trim_end_matches('/'));
+                return kept(name.trim_end_matches('/'), names::is_portable);
             }
             Ok(None)
         }

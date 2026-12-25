@@ -1704,6 +1704,7 @@ fn an_edition_of_ones_own() {
     // on another computer: home with it
     let e = d.menu.world.edition.as_mut().unwrap();
     (e.back, e.folder) = (Some("/home/ben/Wusel Engine".into()), String::new());
+    d.menu.refresh(&mut d.ui);
     d.say("edition-back", What::Press);
     assert!(story(&d).contains("/home/ben/Wusel Engine") && !story(&d).contains("pass it on"), "{}", story(&d));
     d.say("edition-ok", What::Press);

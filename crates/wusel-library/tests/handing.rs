@@ -333,6 +333,13 @@ fn the_setup_of_a_game() {
     assert_eq!(std::fs::read(at.join("DATA/MAP_0_Z.LST")).unwrap(), b"list");
     assert!(library.has(&found[0]) && path.is_file());
 
+    // Settlers IV has maps with letters of its language
+    let four = [("{app}\\GFX\\0.gfx", &b"pictures"[..]), ("{app}\\GFX\\0.pil", b"p"), ("{app}\\Map\\User\\Das Römerdorf.map", b"a map")].map(|(n, b)| Entry::new(n, b));
+    let (exe, _) = Maker::new([5, 6, 2], Pack::Lzma2).make(&four);
+    let got = give(&library, from.file("setup_the_settlers_4.exe", &exe)).unwrap();
+    assert_eq!(got.what, What::Game(GameId::S4));
+    assert_eq!(std::fs::read(got.folder.unwrap().join("Map/User/Das Römerdorf.map")).unwrap(), b"a map");
+
     // half of one, any other program, and one that is damaged
     let (exe, beside) = Maker { slices: Some(80), ..Maker::new([5, 6, 2], Pack::Not) }.make(&entries);
     assert!(beside.len() > 1);
