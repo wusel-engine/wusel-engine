@@ -142,7 +142,7 @@ impl Shown<'_> {
 
     /// What there is on a cell besides the land, only where currently visible: its colour,
     /// and whether it is somebody or a house (not a border).
-    fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
+    pub(crate) fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
         if self.fog_at(p) >= 3 {
             return None;
         }

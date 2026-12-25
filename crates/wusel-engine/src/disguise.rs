@@ -219,6 +219,30 @@ mod tests {
         assert!(!hides_at(&g, at, Some(3)));
     }
 
+    /// The colour of whoever stands at a place on the small map.
+    #[test]
+    fn the_small_map_does_not_tell() {
+        use crate::minimap::Shown;
+        let Some(mut g) = game() else { return };
+        let start = g.players[0].start;
+        let id = put(&mut g, 1, SABOTEUR, start);
+        let carrier = put(&mut g, 1, CARRIER, start);
+        let worn = crate::worn::Worn::default();
+        let look = |g: &Game, id: Id, viewer: Option<u8>| {
+            let at = g.entities.get(id).unwrap().pos;
+            let shown = Shown { game: g, me: viewer.unwrap_or(1), viewer, fog: None, mask: 2 | 4, numbered: false, worn: &worn };
+            shown.on(at).unwrap().0
+        };
+        let harmless = look(&g, carrier, Some(3));
+        let all = [Some(1), Some(2), Some(3), None];
+        assert!(all.iter().all(|v| look(&g, carrier, *v) == harmless));
+        // he can be seen: own, ally, enemy
+        let [own, ally, enemy, _] = all.map(|v| look(&g, id, v));
+        assert!(own != ally && ally != enemy && own != enemy && ![own, ally, enemy].contains(&harmless));
+        disguised(&mut g, id);
+        assert_eq!(all.map(|v| look(&g, id, v)), [harmless, harmless, harmless, own]);
+    }
+
     #[test]
     fn a_shorter_movement_is_played_in_the_middle() {
         // 20 pictures of his, 10 to show
