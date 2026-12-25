@@ -125,6 +125,6 @@ if __name__ == "__main__":
     globals()[a[0]]()
     w, h = (W2, H2) if a[0] == "walk" else (W, H)
     if a[0] != "walk":
-        look_at(*((38, 1.74) if a[0] in ("install", "update") else (23, 2.08)))
+        look_at(*((41, 1.62) if a[0] in ("install", "update") else (23, 2.08)))
     base.render(a[1], w, h, int(a[3]) if len(a) > 3 else 12, int(a[2]) if len(a) > 2 else 100, True)
     print("rendered", a[0], flush=True)

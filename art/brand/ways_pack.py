@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """The renders of ways.py and the banner as the files of the setup in the menu's village:
-python3 ways_pack.py RENDERS SITE.png PLACE.png
-RENDERS has install.png … walk.png; SITE is the banner with the name (1920 x 620), PLACE the same land before there was one."""
+(Blender's) python3 ways_pack.py RENDERS SITE.png PLACE.png
+RENDERS has install.png … walk.png; SITE and PLACE are `brand.py site` and `brand.py place` at 2:1: the name, and the same land
+before there was one."""
 import os
 import sys
 from PIL import Image, ImageEnhance, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from compose import shine  # noqa: E402
+from finish import sky  # noqa: E402
+
 CRATES = os.path.join(HERE, "..", "..", "crates")
 OUT = os.path.join(CRATES, "wusel-skin-village", "assets")
 total = 0
@@ -21,11 +26,20 @@ def save(img, name, quality):
 
 
 renders, site, place = sys.argv[1:4]
-site, place = (Image.open(p).convert("RGB").resize((1920, 620), Image.LANCZOS) for p in (site, place))
-save(site, "site", 82)
-save(place, "place", 78)
+
+
+def scene(render):
+    """In the evening light of the banner, with less sky and less meadow."""
+    pic = sky(Image.open(render), .27)
+    pic = shine(pic, soft=pic.height / 90).convert("RGB").resize((1920, 960), Image.LANCZOS)
+    return pic.crop((0, 90, 1920, 890))
+
+
+site, place = scene(site), scene(place)
+save(site, "site", 80)
+save(place, "place", 76)
 # the land goes on below the scene, dim and with nothing to look at
-ground = site.crop((0, 500, 1920, 620)).resize((96, 54), Image.LANCZOS).filter(ImageFilter.GaussianBlur(9)).resize((480, 270), Image.BICUBIC)
+ground = site.crop((0, 680, 1920, 800)).resize((96, 54), Image.LANCZOS).filter(ImageFilter.GaussianBlur(9)).resize((480, 270), Image.BICUBIC)
 save(ImageEnhance.Brightness(ground).enhance(.5), "ground", 60)
 
 W, H = 480, 280

@@ -1062,7 +1062,7 @@ struct App {
 /// Our picture, for systems that show the one of the window.
 #[cfg(target_os = "linux")]
 fn icon() -> Option<winit::window::Icon> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("../../../packaging/icon.png"))).read_info().ok()?;
+    let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("../../../packaging/icon-256.png"))).read_info().ok()?;
     let mut rgba = vec![0; reader.output_buffer_size()];
     let of = reader.next_frame(&mut rgba).ok()?;
     winit::window::Icon::from_rgba(rgba, of.width, of.height).ok()
