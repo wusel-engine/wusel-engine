@@ -15,5 +15,6 @@ mod maps;
 mod numbers;
 mod plans;
 mod repeat;
+mod scripts;
 mod starts;
 mod wl_on_s2;

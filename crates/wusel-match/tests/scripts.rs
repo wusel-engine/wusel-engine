@@ -3,8 +3,7 @@
 //! Scripts of maps and modes in real matches, with computer players: saved in the middle and on
 //! two machines they go the same way. A game without files is skipped.
 
-mod common;
-
+use crate::common;
 use common::{Crowd, crowd};
 use wusel_match::script::state::{Area, GoalState, Kind, Note, Setting};
 use wusel_match::script::{Source, Start};
