@@ -120,6 +120,7 @@ page-setup-remove-all = Remove everything
 page-setup-remove-program = Only the program
 page-setup-folder = Folder
 page-setup-folder-desc = Where the program goes: { $folder }
+page-setup-folder-text = The whole path of a folder. A new one named “Wusel Engine” is made in it.
 page-setup-in-menu = Entry in the menu
 page-setup-in-menu-desc = In the start menu, or the menu of your desktop.
 page-setup-on-desktop = Icon on the desktop

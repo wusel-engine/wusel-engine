@@ -120,6 +120,7 @@ page-setup-remove-all = Quitarlo todo
 page-setup-remove-program = Solo el programa
 page-setup-folder = Carpeta
 page-setup-folder-desc = Aquí va el programa: { $folder }
+page-setup-folder-text = La ruta completa de una carpeta. Dentro se crea una nueva llamada «Wusel Engine».
 page-setup-in-menu = Entrada en el menú
 page-setup-in-menu-desc = En el menú Inicio o en el de tu escritorio.
 page-setup-on-desktop = Icono en el escritorio

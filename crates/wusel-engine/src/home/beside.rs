@@ -13,8 +13,9 @@ use std::sync::mpsc::{Receiver, channel};
 use wusel_formats::home;
 use wusel_menu::world::Keeping;
 
-/// What is made again by itself, or belongs to the program where it is.
-const LEFT_OUT: [&str; 8] = ["cache", "lib-cache", "map-copies", "handed", "releases", "running", "updates", "portable"];
+/// What is made again by itself, or belongs to the program where it is. Our copies of the games are
+/// found where they are, too: gigabytes for nothing.
+const LEFT_OUT: [&str; 9] = ["cache", "lib-cache", "map-copies", "handed", "releases", "running", "updates", "portable", "games"];
 
 /// At start: folders that lie beside the program are written down so that they move with it.
 pub fn move_along() {
@@ -137,7 +138,7 @@ mod tests {
         _ = std::fs::remove_dir_all(&top);
         let (from, program) = (top.join("usual"), top.join("Wusel Engine Größe"));
         std::fs::create_dir_all(&program).unwrap();
-        for f in ["settings.cfg", "saves/network/a.s4mp", "library/s4/own/x/map.map", "cache/big", "updates/pending.json", "running/1"] {
+        for f in ["settings.cfg", "saves/network/a.s4mp", "library/s4/own/x/map.map", "cache/big", "updates/pending.json", "running/1", "games/The Settlers II/DATA/a"] {
             std::fs::create_dir_all(from.join(f).parent().unwrap()).unwrap();
             std::fs::write(from.join(f), f).unwrap();
         }

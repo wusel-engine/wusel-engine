@@ -119,6 +119,7 @@ page-setup-remove-all = Alles entfernen
 page-setup-remove-program = Nur das Programm
 page-setup-folder = Ordner
 page-setup-folder-desc = Dahin kommt das Programm: { $folder }
+page-setup-folder-text = Der ganze Pfad eines Ordners. Darin wird ein neuer namens „Wusel Engine“ angelegt.
 page-setup-in-menu = Eintrag im Menü
 page-setup-in-menu-desc = Im Startmenü oder im Menü deiner Arbeitsfläche.
 page-setup-on-desktop = Symbol auf dem Desktop

@@ -119,6 +119,7 @@ page-setup-remove-all = 全部移除
 page-setup-remove-program = 仅移除程序
 page-setup-folder = 文件夹
 page-setup-folder-desc = 程序将放在：{ $folder }
+page-setup-folder-text = 文件夹的完整路径。会在其中新建一个名为“Wusel Engine”的文件夹。
 page-setup-in-menu = 菜单入口
 page-setup-in-menu-desc = 在开始菜单或桌面环境的菜单中。
 page-setup-on-desktop = 桌面图标
