@@ -230,7 +230,7 @@ fn wrong(wanted: Option<GameId>, folder: &Path, found: &[(GameId, PathBuf)]) -> 
 
 impl Home {
     /// Show the system's window for it.
-    pub fn ask_for(&mut self, window: &winit::window::Window, what: Wanted) {
+    pub fn ask_player(&mut self, window: &winit::window::Window, what: Wanted) {
         if self.asked.is_some() && !phone() {
             // (it is still open, maybe behind this one)
             return;

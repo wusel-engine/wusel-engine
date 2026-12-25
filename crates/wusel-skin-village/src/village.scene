@@ -134,31 +134,19 @@ lit = village.desk-lit-map_stall 1588 52 200 184 light
 line = 1650 202 1748 202
 area = 1614,120 1700,76 1770,130 1760,200 1620,200
 stand = 1620,270,57
-ways = left:editor right:chains down:credits
+ways = left:editor right:extras down:extras
 
-[place chains]
-at = 1904 262
-pin = 1 0
+[place extras]
+at = 1836 262
+pin = 0.5 0
 stand = 1740,300,63
-ways = left:sources down:credits
+ways = left:sources down:quit
 
-[place credits]
+[place quit]
 at = 1836 312
 pin = 0.5 0
 stand = 1650,380,79
-ways = left:sources up:chains down:quit
-
-[place quit]
-at = 1836 362
-pin = 0.5 0
-stand = 1770,420,87
-ways = up:credits down:extra
-
-[place extra]
-at = 1836 412
-pin = 0.5 0
-stand = 1720,440,88
-ways = up:quit
+ways = up:extras
 
 [place news]
 at = 150 992
@@ -208,17 +196,11 @@ through = 1300,250,53
 [road editor sources]
 through = 1530,262,56
 
-[road sources chains]
+[road sources extras]
 through = 1680,290,61
 
-[road chains credits]
+[road extras quit]
 through = 1730,340,71
-
-[road credits quit]
-through = 1720,400,83
-
-[road quit extra]
-through = 1745,430,88
 
 [moving fire]
 picture = village.fire
@@ -431,20 +413,12 @@ at = 926 950
 pin = 0.5 0
 line = 890 950 960 950
 
-[place chains]
-at = 1904 270
-pin = 1 0
-
-[place credits]
-at = 1838 323
+[place extras]
+at = 1838 270
 pin = 0.5 0
 
 [place quit]
-at = 1838 376
-pin = 0.5 0
-
-[place extra]
-at = 1838 429
+at = 1838 323
 pin = 0.5 0
 
 [place news]
@@ -513,18 +487,13 @@ at = 150 946
 pin = 0.5 0
 line = 150 946 170 946
 
-[place chains]
-
-[place credits]
-
-[place quit]
-
-[place extra]
-
-[place more]
+[place extras]
 at = 1838 290
 pin = 0.5 0
-stand = 1740,300,63
+
+[place quit]
+at = 1838 410
+pin = 0.5 0
 
 [layout phone]
 picture = village.start-phone
@@ -576,7 +545,7 @@ pin = 0.5 0
 lit = village.phone-lit-arena 1870 278 480 430 light
 area = 1900,420 2030,340 2200,340 2320,420 2320,590 2120,690 1900,600
 stand = 1840,800,147
-ways = left:free up:people down:more
+ways = left:free up:people down:extras
 
 [place online]
 at = 800 960
@@ -600,15 +569,21 @@ pin = 0.5 0
 lit = village.phone-lit-toolmaker 1476 628 436 432 light
 area = 1540,880 1640,740 1870,780 1820,950 1540,950
 stand = 1840,1050,182
-ways = left:saves right:more up:free
+ways = left:saves right:extras up:free
 
-[place more]
-at = 2070 960
+[place extras]
+at = 1970 960
 pin = 0.5 0
 lit = village.phone-lit-signpost 1934 758 260 278 light
 area = 1960,800 2170,790 2170,960 1960,960
+stand = 2000,1050,182
+ways = left:options right:quit up:ranked
+
+[place quit]
+at = 2190 960
+pin = 0.5 0
 stand = 2240,1050,182
-ways = left:options up:ranked
+ways = left:extras
 
 [place news]
 at = 280 972
@@ -626,7 +601,7 @@ through = 1500,770,143
 [road free ranked]
 through = 1790,810,148
 
-[road ranked more]
+[road ranked extras]
 through = 1880,900,161 1900,1040,180
 
 [road online saves]
@@ -635,8 +610,9 @@ through = 1080,1052,182
 [road saves options]
 through = 1560,1054,182
 
-[road options more]
-through = 1960,1048,182
+[road options extras]
+
+[road extras quit]
 
 [road online campaigns]
 through = 600,930,165

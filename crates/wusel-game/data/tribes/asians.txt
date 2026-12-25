@@ -21,43 +21,46 @@ drink LIQUOR RICEFARM DISTILLERY
 transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG RICE WATER SWORD BOW FIRELANCE ARMOR GUNPOWDER
 transport SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE LIQUOR SULFUR
 
-# The sawmill costs one stone, the small residence one board more than the prices
-# at home give: computer players won too many matches.
+# At home they build almost everything of wood. With those prices computer players
+# won most matches on some maps and few on others. So what a settlement begins with
+# and what leads to its first soldiers costs one or two stones more, the residences and the
+# weapon smith a board: they win about half, on all maps alike (example cup of
+# wusel-mind).
 #        building            boards stones gold
-building WOODCUTTERHUT       2 0
-building FORESTERHUT         2 0
-building SAWMILL             4 2
-building STONECUTTERHUT      3 0
+building WOODCUTTERHUT       2 1
+building FORESTERHUT         2 1
+building SAWMILL             4 3
+building STONECUTTERHUT      3 1
 building WATERWORKHUT        5 1
-building FISHERHUT           4 1
+building FISHERHUT           4 2
 building HUNTERHUT           4 1
 building SLAUGHTERHOUSE      6 2
-building MILL                5 1
+building MILL                5 2
 building BAKERY              6 3
-building GRAINFARM           9 3
+building GRAINFARM           9 5
 building ANIMALRANCH         8 3
 building DONKEYRANCH         9 3
 building STONEMINE           3 2
-building IRONMINE            3 2
+building IRONMINE            3 4
 building GOLDMINE            4 1
-building COALMINE            3 2
+building COALMINE            3 3
 building SULFURMINE          5 1
 building SMELTGOLD           5 4
-building SMELTIRON           6 4
+building SMELTIRON           6 5
 building TOOLSMITH           5 3
-building WEAPONSMITH         7 6
+building WEAPONSMITH         8 7
 building VEHICLEHALL         7 2
-building BARRACKS            5 4
+building BARRACKS            5 5
 building HEALERHUT           3 2
 building MARKETPLACE         1 3
 building STORAGEAREA         2 2
 building RESIDENCESMALL      3 1
-building RESIDENCEMEDIUM     6 3
+building RESIDENCEMEDIUM     7 4
 building RESIDENCEBIG        12 6
 building SMALLTEMPLE         7 3
 building BIGTEMPLE           6 3 2
 building LOOKOUTTOWER        4 2
-building GUARDTOWERSMALL     3 2
+building GUARDTOWERSMALL     3 3
 building GUARDTOWERBIG       9 6
 building CASTLE              12 9
 building SHIPYARDA           6 4

@@ -355,7 +355,7 @@ fn arguments(errand: &Errand) -> Vec<String> {
 }
 
 /// What this program was started with, without what is done by now.
-fn own_arguments(all: impl Iterator<Item = String>) -> Vec<String> {
+pub(crate) fn own_arguments(all: impl Iterator<Item = String>) -> Vec<String> {
     let (mut out, mut all) = (Vec::new(), all);
     while let Some(a) = all.next() {
         match a.as_str() {

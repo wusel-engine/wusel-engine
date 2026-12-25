@@ -34,7 +34,7 @@ pub fn trade(kind: &str) -> Trade {
         "honours" => ("honours", ARMS),
         "result" => ("result", ARMS),
         "editor" | "new-map" => ("editor", HOUSE),
-        "options" | "advanced" => ("options", HOUSE),
+        "options" | "advanced" | "topic" | "first-day" => ("options", HOUSE),
         "preset" | "presets" => ("presets", HOUSE),
         "numbers" => ("numbers", HOUSE),
         "controls" => ("controls", HOUSE),

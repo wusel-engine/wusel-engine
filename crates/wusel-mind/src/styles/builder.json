@@ -3,10 +3,13 @@
   "character": { "attack": 40, "defence": 60, "expansion": 75, "economy": 90, "risk": 35, "patience": 75, "magic": 50 },
   "plan": [
     { "key": 1, "name": "Wood and stone", "minutes": 8, "want": [
-      { "what": "woodcutter", "count": 5 }, { "what": "forester", "count": 3 }, { "what": "sawmill", "count": 3 }, { "what": "stonecutter", "count": 4 }, { "what": "land", "count": 200 } ] },
-    { "key": 2, "name": "Food and ore", "minutes": 14, "want": [
-      { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "home", "count": 2 }, { "what": "fisher", "count": 2 }, { "what": "farm", "count": 2 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "coal-mine", "count": 2 }, { "what": "land", "count": 300 } ] },
-    { "key": 3, "name": "Harvest", "character": { "attack": 80, "economy": 60 }, "want": [ { "what": "weaponsmith", "count": 3 }, { "what": "iron-smelter", "count": 3 }, { "what": "coal-mine", "count": 5 }, { "what": "iron-mine", "count": 3 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "home-big", "count": 1 } ] }
+      { "what": "woodcutter", "count": 6 }, { "what": "forester", "count": 5 }, { "what": "sawmill", "count": 3 }, { "what": "stonecutter", "count": 4 }, { "what": "fisher", "count": 2 }, { "what": "home", "count": 1 } ] },
+    { "key": 2, "name": "Food and ore", "minutes": 16, "want": [
+      { "what": "stone-mine", "count": 1 }, { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "farm", "count": 2 }, { "what": "well", "count": 1 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "fisher", "count": 3 }, { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "home", "count": 2 }, { "what": "toolsmith", "count": 1 } ] },
+    { "key": 3, "name": "Harvest", "minutes": 16, "character": { "attack": 80, "economy": 60 }, "want": [
+      { "what": "stone-mine", "count": 2 }, { "what": "gold-mine", "count": 1 }, { "what": "gold-smelter", "count": 1 }, { "what": "drink", "count": 1 }, { "what": "temple-small", "count": 1 }, { "what": "temple-big", "count": 1 }, { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "weaponsmith", "count": 2 }, { "what": "home-big", "count": 1 } ] },
+    { "key": 4, "name": "Everything", "want": [
+      { "what": "siege-workshop", "count": 1 }, { "what": "ammo-maker", "count": 1 }, { "what": "healer", "count": 1 }, { "what": "drink", "count": 2 }, { "what": "barracks", "count": 2 }, { "what": "farm", "count": 4 }, { "what": "well", "count": 2 }, { "what": "bakery", "count": 2 }, { "what": "mill", "count": 2 }, { "what": "gold-mine", "count": 2 }, { "what": "weaponsmith", "count": 4 }, { "what": "iron-mine", "count": 3 }, { "what": "drink", "count": 3 }, { "what": "statue", "count": 4 } ] }
   ],
   "rules": [
     { "name": "The big army", "when": [ { "ask": "soldiers", "is": "min", "than": 45 } ], "then": [ { "do": "attack", "of": "weakest", "n": 80 } ], "pause": 3 },

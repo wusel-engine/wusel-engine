@@ -40,36 +40,23 @@ impl Menu {
         if let Some(i) = main.first_mut() {
             i.first = true;
         }
+        // what everybody needs; everything else is one page further
         let mut more = Vec::new();
         if can.lan || can.public || can.code {
             more.push(self.small("online", "online", Some(Sign::Globe)));
         }
-        more.push(self.small("saves", "saves", None));
-        more.push(self.small("replays", "replays", None));
-        if can.editor {
-            more.push(self.small("editor", "editor", Some(Sign::Plus)));
-        }
-        more.push(self.small("sources", "sources", None));
-        if can.minds {
-            more.push(self.small("minds", "minds", Some(Sign::Computer)));
-        }
-        if !w.have().is_empty() {
-            more.push(self.small("chains", "chains", None));
-        }
+        more.push(self.small("saves", "saves", Some(Sign::Save)));
         more.push(self.small("options", "options", Some(Sign::Gear)));
-        if !w.honours.is_empty() {
-            more.push(self.small("honours", "honours", Some(Sign::Star)));
-        }
-        if let Some((name, help)) = &w.extra {
-            more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", None), name) });
-        }
-        more.push(self.small("credits", "credits", None));
+        let aside: Vec<Item> = self.seldom().into_iter().map(|i| Item { rank: Rank::Small, ..i }).collect();
+        let names: Vec<&str> = aside.iter().map(|i| &*i.name).collect();
+        more.push(Item { help: names.join(" · ").into(), ..self.small("extras", "extras", Some(Sign::Menu)) });
         if can.quit {
             more.push(self.small("quit", "quit", Some(Sign::Cross)));
         }
         let mut p = Page::new("start", "start", &self.t("name"))
             .with("main", Body::Items(Items::new("start-main", main)))
             .with("people", Body::Party(self.party()));
+        p.aside = aside;
         let news = match &w.update {
             Update::Ready(v) => Some(self.tw("news-update", &[("version", v)])),
             _ if w.news.iter().any(|n| n.new) => Some(self.tw("news-new", &[("version", &w.version)])),
@@ -80,6 +67,40 @@ impl Menu {
         }
         p.with("more", self.small_items("start-more", more))
             .with("help", Body::Explain(2))
+            .hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// The ways that are not needed for playing.
+    fn seldom(&self) -> Vec<Item> {
+        let (w, can) = (&self.world, &self.world.can);
+        let way = |name: &str, sign| self.button(name, name, Some(sign), Rank::Normal);
+        let mut all = vec![way("replays", Sign::Play)];
+        if can.editor {
+            all.push(way("editor", Sign::Plus));
+        }
+        all.push(way("sources", Sign::Layers));
+        if can.minds {
+            all.push(way("minds", Sign::Computer));
+        }
+        if !w.have().is_empty() {
+            all.push(way("chains", Sign::House));
+        }
+        if !w.honours.is_empty() {
+            all.push(way("honours", Sign::Star));
+        }
+        if let Some((name, help)) = &w.extra {
+            all.push(Item { help: help.as_str().into(), ..named(way("extra", Sign::Globe), name) });
+        }
+        all.push(way("credits", Sign::Person));
+        all
+    }
+
+    /// Everything the start page leads to and has no room for.
+    pub(crate) fn extras(&self) -> Page {
+        Page::new("extras", "extras", &self.t("extras"))
+            .with("main", Body::Items(Items::new("extras-main", self.seldom())))
+            .with("help", Body::Explain(2))
+            .first("replays")
             .hint(Action::Confirm, &self.t("hint-choose"))
     }
 

@@ -132,7 +132,10 @@ pub fn main(app: AndroidApp) {
     }
     // the platform's start (a launcher's extras become arguments)
     let launch_args = crate::platform::get().android_start();
+    let clean = property(c"debug.wusel.clean").is_some_and(|v| v != "0").then(|| "--clean".to_string());
+    crate::fresh::clean(launch_args.iter().cloned().chain(clean));
     crate::platform::get().init();
+    crate::fresh::begin();
     // (all pages can wait for the games; the original menu and a launcher's game cannot)
     if launch_args.is_empty() && crate::options::value("menu") != 0 && crate::platform::get().menu_for_all_games() {
         UNREAD.store(true, Ordering::Relaxed);
@@ -165,6 +168,7 @@ pub fn main(app: AndroidApp) {
         log::error!("{e:#}");
         crate::crash::report(&format!("failed to start: {e}"), &format!("{e:#}"));
     }
+    crate::fresh::run_again();
     quit();
 }
 

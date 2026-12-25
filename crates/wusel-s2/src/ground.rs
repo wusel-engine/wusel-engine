@@ -17,6 +17,7 @@
 use crate::geometry::{Pt, Size};
 use crate::object::Blocking;
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 use wusel_formats_s2::terrain::{Kind, Landscape as FileLandscape, Property};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,17 +168,17 @@ const TREES: [&[u8]; 3] = [&[0, 1, 2, 6, 7, 8], &[0, 1, 7], &[0, 1, 6, 8]];
 pub struct S2Ground {
     size: Size,
     surfaces: Vec<Surface>,
-    heights: Vec<u8>,
+    heights: Pieces<u8>,
     /// Indexes into `surfaces`: below the node and to the lower right.
-    triangles: Vec<[u8; 2]>,
-    resources: Vec<Resource>,
+    triangles: Pieces<[u8; 2]>,
+    resources: Pieces<Resource>,
     /// Greenland, wasteland or winter world: index into [`TREES`].
     landscape: u8,
     steep: bool,
     /// Things and owners of another game, see [`Ground::obstacle`] and
     /// [`Ground::foreign_owner`]. Empty where only one game is played.
-    obstacles: Vec<Blocking>,
-    foreign: Vec<Foreign>,
+    obstacles: Pieces<Blocking>,
+    foreign: Pieces<Foreign>,
 }
 
 /// The height most of a map lies at.
@@ -190,13 +191,13 @@ impl S2Ground {
         Self {
             size,
             surfaces: vec![surface],
-            heights: vec![LEVEL; count],
-            triangles: vec![[0; 2]; count],
-            resources: vec![Resource::NOTHING; count],
+            heights: Pieces::of(LEVEL, count),
+            triangles: Pieces::of([0; 2], count),
+            resources: Pieces::of(Resource::NOTHING, count),
             landscape: 0,
             steep: false,
-            obstacles: Vec::new(),
-            foreign: Vec::new(),
+            obstacles: Pieces::default(),
+            foreign: Pieces::default(),
         }
     }
 
@@ -207,8 +208,10 @@ impl S2Ground {
 
     /// Makes room for the things and owners of another game.
     pub fn share(&mut self) {
-        self.obstacles.resize(self.size.count(), Blocking::None);
-        self.foreign.resize(self.size.count(), Foreign::NOBODY);
+        if self.obstacles.is_empty() {
+            self.obstacles = Pieces::of(Blocking::None, self.size.count());
+            self.foreign = Pieces::of(Foreign::NOBODY, self.size.count());
+        }
     }
 
     /// Only after [`S2Ground::share`].

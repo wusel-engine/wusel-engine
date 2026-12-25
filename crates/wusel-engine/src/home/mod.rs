@@ -13,6 +13,7 @@ pub(crate) mod chains;
 mod choosing;
 pub mod controls;
 mod drawn;
+mod first_day;
 pub mod folders;
 mod gather;
 mod generator;
@@ -41,7 +42,7 @@ use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
-use crate::{audio, options, settings, table};
+use crate::{audio, options, remembered, settings, table};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -57,7 +58,7 @@ use wusel_input::input::Input;
 use wusel_match::GameId;
 use wusel_match::setup::{Device, Setup};
 use wusel_menu::usual::Usual;
-use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
+use wusel_menu::world::{Door, Land, Local, Memory, Net, Outcome, Picture, World};
 use wusel_menu::{Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_skin_living::Living;
@@ -331,8 +332,10 @@ fn screen((w, h): (u32, u32)) -> Screen {
     if folders::phone() { s.touched(folders::density()) } else { s }
 }
 
-/// The match somebody has arranged, kept for the next time while the program
-/// runs.
+/// What [`remembered`] calls the memory of the pages.
+const MENU: &str = "menu";
+
+/// The match that was played last, for "once more".
 fn last_setup() -> &'static Mutex<Option<Setup>> {
     static LAST: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
     LAST.get_or_init(Default::default)
@@ -397,11 +400,14 @@ impl Home {
             no_access: folders::no_access(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            short: short(folders::phone()),
+            short: few(wusel_options::SHORT, folders::phone()),
+            topics: few(wusel_options::TOPICS, folders::phone()),
             update: gather::update(),
             keeping: beside::keeping(false),
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
+            // (also over a match: what is remembered there is remembered with all the rest)
+            memory: Memory::read(&remembered::get(MENU)),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -416,6 +422,7 @@ impl Home {
             World {
                 power: gather::power(),
                 first: !settings::first_launch_done(),
+                first_day: first_day::offered(),
                 campaigns: gather::campaigns(language),
                 progress: progress(),
                 numbers: gather::numbers(language),
@@ -426,7 +433,7 @@ impl Home {
                 minds: minds::all(),
                 recent: bench::recent(),
                 extra: crate::platform::get().main_button(),
-                setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                plans: remembered::plans(),
                 ..settings.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
             }
         });
@@ -438,7 +445,7 @@ impl Home {
         world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
-        world.last_map = world.setup.as_ref().and(kept.last_map);
+        world.last_map = kept.last_map;
         world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }
@@ -1236,12 +1243,12 @@ impl Home {
     }
 }
 
-/// The options of the first page that mean something on this machine: a phone has no edge to push the
-/// mouse against, and a desk nothing to press with a finger.
-fn short(phone: bool) -> Vec<(String, Vec<String>)> {
-    let here = |k: &&&str| if phone { !["fullscreen", "wasd_scroll", "edge_scroll"].contains(*k) } else { **k != "touch_buttons" };
+/// The options of the first page, or of the pages about one thing, that mean something on this machine:
+/// a phone has no letters to hold and no edge to push the mouse against.
+fn few(all: &[(&str, &[&str])], phone: bool) -> Vec<(String, Vec<String>)> {
+    let here = |k: &&&str| !phone || !["fullscreen", "wasd_scroll", "edge_scroll", "own_pointer", "pointer_size"].contains(*k);
     let part = |(part, keys): &(&str, &[&str])| (part.to_string(), keys.iter().filter(here).map(|k| k.to_string()).collect());
-    wusel_options::SHORT.iter().map(part).collect()
+    all.iter().map(part).collect()
 }
 
 /// Seconds without a touch after which people count as gone for a while.

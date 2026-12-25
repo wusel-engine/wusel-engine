@@ -24,7 +24,7 @@ pub struct Library {
     pub filter: [usize; 2],
 }
 
-const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
+pub(crate) const FILTERS: [(&str, usize); 2] = [("what", 4), ("state", 4)];
 
 const KINDS: [OfferKind; 3] = [OfferKind::Map, OfferKind::Campaign, OfferKind::Data];
 

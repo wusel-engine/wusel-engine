@@ -48,26 +48,27 @@ These are plain links: nobody pays us for them.
   maps and map scripts.
 - **Your choice how close to the original.** The settings come with three
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
-  (the same game with obvious conveniences and bug fixes) and
-  *Recommended*. The first start asks how you want to play, and every addition
+  (the same game with obvious conveniences and repaired faults) and
+  *Recommended* (a little more, without changing how the game is played). The first
+  start asks whether you want the original interfaces or ours, and every addition
   can be switched on or off on its own.
 - **Tribe against tribe across the games.** Settlers II, III and IV on one map,
   each with their own economy, rules and screen: on maps of Settlers IV and of
-  Settlers III. Or play one game with the graphics of another: Settlers I or II
-  with those of II, III or IV, Settlers III with those of IV, and switch back and
-  forth in the middle of a match.
+  Settlers III. Or play one game with the graphics of another: Settlers I, II or
+  Widelands with those of II, III or IV, Settlers III with those of IV, and switch back
+  and forth in the middle of a match.
 - **More tribes for Settlers III and IV**: the Vikings, Mayans, Trojans and Romans
   of IV as tribes of their own in III, and the Egyptians, Asians, Amazons and
   Romans of III in IV. They live by the rules of the game they are guests in, but
-  with their own buildings, drinks, special fighters, war machines and spells.
+  have their own buildings, drinks, special fighters, war machines and spells.
 - **Play the Dark Tribe of Settlers IV** in free play and online: it lives on
   mana from mushroom farms, spreads dark land and makes slaves of its enemies.
 - **Choose where you begin**: set the start positions on the map, give every
   team an area of its own, or pick your place in the landscape together when
   the match starts.
 - **One menu for all games**, for mouse, touch and controller: a village in
-  which every house is a part of the game. Six more looks are there to
-  choose from.
+  which every house is a part of the game. There are five more looks of ours to
+  choose from, and the original menu of Settlers IV.
 - **Room for everybody.** No game has a limit of 8 or 20 players any more: as many
   people and computer players as your computer and your line can take. Repeat any
   map side by side when you start a match: a map for 4 becomes one for 16 with
@@ -91,7 +92,7 @@ These are plain links: nobody pays us for them.
   generated maps and computer players can be shared as a short text.
 - **HD graphics.** If you have the [HD patch](https://settlers4-hd.com/) (it
   also comes with [Settlers United](https://settlers-united.com/en/)) in your
-  Settlers IV folder, the engine draws its sharp settlers and buildings.
+  Settlers IV folder, the engine draws its sharp settlers, buildings and ground.
 - **Games and add-ons**: one page shows which games you have, and where to find
   what players have made in more than 25 years: map packs, campaigns, other
   graphics. It says who made each of them and opens their page. What you loaded
@@ -101,9 +102,9 @@ These are plain links: nobody pays us for them.
   (carriers no longer jam on coal and other goods), no settler limit,
   selections of up to 2500 units, placing a building type several times in a
   row, and a faster game speed in single player.
-- **An economy that explains itself** in Settlers III and IV, if you want it: the
-  window of a workshop says why it stands still, and you can set how much of a good
-  shall lie in stock before the workshops pause.
+- **An economy that explains itself** in Settlers III and IV: the window of a
+  workshop says how well it works and why it stands still, and if you like, you set
+  how much of a good shall lie in stock before the workshops pause.
 - **More ways to win** a free match of Settlers III and IV: hold most of the land,
   collect goods, have most settlers or be the last one standing, alone or as a team.
 - **What you agree on before a match is a rule of it**: peace until a minute with a
@@ -144,7 +145,8 @@ These are plain links: nobody pays us for them.
 
 **With Warpzone:** get the launcher from [warpzone.gg](https://warpzone.gg)
 (Windows, Linux, macOS, Android), pick *Wusel Engine* and install it. The
-launcher keeps it up to date and finds your game files.
+launcher keeps it up to date and finds your copy of The Settlers IV, which it asks
+for at the moment; your other games are found by the engine itself.
 
 **On its own:** get the newest version from the
 **[latest release](https://github.com/wusel-engine/wusel-engine/releases/latest)**:
@@ -174,23 +176,25 @@ have them beside the program instead, for example on a stick, make a folder name
 *General*, *Keep everything beside the program*. Games in a folder `games` beside the
 program are found by themselves. `--home <folder>` names another place for one start.
 
-The programs are not signed with a company certificate, so Windows and
-macOS warn the first time you start them; the
+The macOS file may come a little later than the others. The programs are not signed
+with a company certificate, so Windows and macOS warn the first time you start them; the
 [wiki](https://github.com/wusel-engine/wusel-engine/wiki) explains what to do.
 
 ## You need your own copy of the game
 
 Wusel Engine contains no game data. You need at least one of The Settlers I
-to IV: the **History Edition** (Ubisoft), or the edition from GOG, see
-[the links above](#the-games). On Windows and Linux an installed copy is
-usually found by itself. If not, the first page of the menu lists the games and
-lets you choose their folders; it can also download **Widelands**, which is free.
-Later the page **Games and add-ons** has all of that. If you have a game more than
-once, for example as the History Edition and from GOG, choose there which one is used.
-On Android, copy the game's folder from your computer to the device first, best
-into a folder named `WuselEngine`. On handhelds the wiki describes the place. The
-environment variables `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3` and
-`WUSEL_DATA` (Settlers IV) name a folder, too.
+to IV: the **History Edition** (Ubisoft), or for II, III and IV the edition from GOG,
+see [the links above](#the-games). None at hand? **Widelands** is free, and the engine
+downloads it for you.
+
+On Windows and Linux an installed copy is usually found by itself. If not, the first
+page of the menu lists the games and lets you choose their folders; later the page
+**Games and add-ons** does. If you have a game more than once, for example as the
+History Edition and from GOG, choose there which one is used. On a Mac, copy the folders
+from another computer into `Games` in your home folder. On Android, copy them to the
+device, best into a folder named `WuselEngine`. The
+[wiki](https://github.com/wusel-engine/wusel-engine/wiki/Game-files) has the details, also
+for handhelds, and environment variables that name a folder.
 
 ## More
 
@@ -274,6 +278,9 @@ it does not contain code of the original games.
 
 It also **runs through [warpzone.gg](https://warpzone.gg)**, an open-source
 game platform, but does not need it.
+
+If you want to work on it, or put it into a launcher or a package, begin with
+[AGENTS.md](AGENTS.md).
 
 ## Licence
 

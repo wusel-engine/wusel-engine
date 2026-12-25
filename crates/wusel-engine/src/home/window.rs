@@ -162,7 +162,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
         }
         Act::Choose(what) => {
             if let Some(h) = r.home.as_mut() {
-                h.ask_for(&r.window, what);
+                h.ask_player(&r.window, what);
             }
             Ok(())
         }
@@ -254,7 +254,8 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
 }
 
 fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
-    let v = replay::Viewer::open(path)?;
+    let mut v = replay::Viewer::open(path)?;
+    v.as_last_time();
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
     let seats = r.home.as_ref().map(Home::watchers).unwrap_or_default();

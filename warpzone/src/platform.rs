@@ -612,6 +612,9 @@ impl Platform for Warpzone {
     }
 
     fn save_dir(&self) -> PathBuf {
+        if wusel_engine::fresh::is_clean() {
+            return wusel_engine::paths::user_dir();
+        }
         accounts::save_dir()
     }
 

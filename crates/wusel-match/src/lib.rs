@@ -11,13 +11,16 @@
 //! Adding a computer player: see [`ai`].
 
 pub mod adopted;
+pub mod again;
 pub mod ai;
 pub mod cheats;
 pub mod chronicle;
 pub mod copies;
+pub mod crew;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod live;
 pub mod load;
 pub mod mixed;
 pub mod options;
@@ -33,7 +36,7 @@ pub mod spot;
 pub mod starts;
 pub mod stats;
 
-use ai::{Cheat, Computer};
+use ai::{Cheat, Computer, Temper};
 use chronicle::Chronicle;
 use cheats::{Cheats, Trick};
 use mixed::Mixed;
@@ -184,6 +187,8 @@ pub struct Match {
     guises: Vec<Option<Tribe>>,
     /// The computer players that give orders like people do, by player.
     computers: Vec<Option<Computer>>,
+    /// How quick the computer players are to go to war, by player.
+    tempers: Vec<Temper>,
     /// The numbers it is played with where they are not the original ones:
     /// fixed when it begins, the same on every machine.
     changes: AllChanges,
@@ -331,6 +336,8 @@ struct Extras {
     race: Option<Race>,
     /// Since format 5.
     cheats: Cheats,
+    /// Since format 6.
+    tempers: Vec<Temper>,
 }
 
 /// What [`Match::extras`] writes.
@@ -367,6 +374,7 @@ impl From<Part> for Match {
             colors: Vec::new(),
             guises: Vec::new(),
             computers: Vec::new(),
+            tempers: Vec::new(),
             changes: AllChanges::new(),
             scenery: Scenery::default(),
             scenario: String::new(),
@@ -590,6 +598,21 @@ impl Match {
     /// In the order of the players.
     pub fn set_guises(&mut self, guises: Vec<Option<Tribe>>) {
         self.guises = guises;
+    }
+
+    /// How quick a computer player here is to go to war.
+    pub fn temper(&self, player: u8) -> Temper {
+        usize::from(player).checked_sub(1).and_then(|i| self.tempers.get(i)).copied().unwrap_or_default()
+    }
+
+    /// In the order of the players, when the match begins.
+    pub fn set_tempers(&mut self, tempers: Vec<Temper>) {
+        for (player, temper) in (1..).zip(&tempers) {
+            if let Some(g) = self.s4_mut().filter(|g| *temper != Temper::Usual && !g.is_guest(player)) {
+                g.set_ai_temper(player, *temper == Temper::Aggressive);
+            }
+        }
+        self.tempers = tempers;
     }
 
     /// The numbers of a game that are changed in this match, for its whole
@@ -906,6 +929,11 @@ impl Match {
         }
     }
 
+    /// The player who was set last. Nothing without Settlers IV: only its scripts ask.
+    pub fn local_player(&self) -> Option<u8> {
+        self.s4().map(|g| g.script.local_player)
+    }
+
     /// Hash of the whole state: equal on every machine.
     pub fn state_hash(&self) -> u64 {
         let hash = match &self.part {
@@ -1030,6 +1058,7 @@ impl Match {
             guises: self.guises.clone(),
             race: self.race.clone(),
             cheats: self.cheats.clone(),
+            tempers: self.tempers.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
         bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
@@ -1050,7 +1079,7 @@ impl Match {
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         (self.scenery, self.scenario, self.guises) = (extras.scenery, extras.scenario, extras.guises);
-        (self.race, self.cheats) = (extras.race, extras.cheats);
+        (self.race, self.cheats, self.tempers) = (extras.race, extras.cheats, extras.tempers);
         self.tell_cheats();
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
