@@ -36,7 +36,7 @@ pub fn area(kind: &str) -> Area {
         "honours" => (2, "temple"),
         "result" => (2, "gate"),
         "editor" | "new-map" => (3, "mushroom"),
-        "options" | "advanced" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
+        "options" | "advanced" | "topic" | "first-day" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
         "saves" | "replays" => (5, "chest"),
         _ => (5, "longship"),
     };

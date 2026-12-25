@@ -45,7 +45,8 @@ impl Maker<'_> {
         }
         // a slip with two lines of text
         let t = self.stand.t.max(72.0);
-        let tiles = more.len() <= 4 && room.h > 900.0 && (party.is_none() || going.is_empty());
+        // (beside those who play there is no room for tiles with long names)
+        let tiles = more.len() <= 4 && room.h > 900.0 && party.is_none();
         // more to show: a larger book
         let w = if tiles { BOOK.0.min(room.w - 40.0) } else { (room.w - 40.0).min(1800.0) };
         let inside = w * 0.875;

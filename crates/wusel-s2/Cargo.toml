@@ -24,6 +24,7 @@ wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-layout = { path = "../wusel-layout" }
 wusel-players = { path = "../wusel-players" }
 wusel-stats = { path = "../wusel-stats" }
+wusel-threads = { path = "../wusel-threads" }
 
 [dev-dependencies]
 serde-reflection = "0.6.0"

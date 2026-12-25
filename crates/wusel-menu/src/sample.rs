@@ -128,6 +128,10 @@ impl Ai for Dummy {
         &self.0
     }
 
+    fn has_tempers(&self) -> bool {
+        self.0.id != "gudrun"
+    }
+
     fn begin(&self, _: ai::Seat, _: &Match, _: Option<&[u8]>) -> Box<dyn Brain> {
         Box::new(Asleep)
     }
@@ -241,8 +245,14 @@ fn options() -> Vec<Opt> {
 }
 
 fn short() -> Vec<(String, Vec<String>)> {
-    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
+    let all: [(&str, &[&str]); 4] = [("", &["hints"]), ("picture", &["hd", "zoom", "topic:places"]), ("sound", &["music", "effects"]), ("controls", &["repeat"])];
     all.into_iter().map(|(part, keys)| (part.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
+}
+
+/// The pages about one thing.
+fn topics() -> Vec<(String, Vec<String>)> {
+    let all: [(&str, &[&str]); 2] = [("places", &["hints", "repeat", "swamp"]), ("steering", &["zoom", "repeat", "speed"])];
+    all.into_iter().map(|(name, keys)| (name.into(), keys.iter().map(|k| k.to_string()).collect())).collect()
 }
 
 fn news() -> Vec<News> {
@@ -519,6 +529,7 @@ pub fn full() -> World {
         replays: (0..45).map(replay).collect(),
         options: options(),
         short: short(),
+        topics: topics(),
         presets,
         preset: 3,
         numbers: vec![numbers(GameId::S4, 60), numbers(GameId::S2, 25)],
@@ -554,6 +565,10 @@ pub fn full() -> World {
             ..Generator::default()
         },
         minds: (0..5).map(mind).collect(),
+        first_day: FirstDay {
+            parts: [("settings", 0), ("presets", 12), ("minds", 5), ("library", 3), ("saves", 40), ("replays", 17)].map(|(p, n)| (p.into(), n)).into(),
+            before: vec![Aside { id: "before-reset-2026-12-20".into(), when: "2026-12-20".into(), parts: vec!["settings".into(), "saves".into()] }],
+        },
         recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n), is_copy: n == 3 }).collect(),
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
@@ -700,6 +715,7 @@ pub fn empty() -> World {
         maps_done: true,
         options: options().into_iter().filter(|o| o.presets.is_none()).collect(),
         short: short(),
+        topics: topics(),
         presets: built_in(),
         preset: 2,
         welcome: vec!["updates".into(), "crashes".into()],

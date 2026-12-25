@@ -163,6 +163,12 @@ pub enum Out {
     ResetKeys(Option<String>),
     /// Those of the other program's file (`World::other_keys`).
     TakeKeys,
+    /// Fill `World::first_day` anew.
+    CountParts,
+    /// Put these parts of it aside and start the program again.
+    FirstDay(Vec<String>),
+    /// Bring back what was put aside before ([`Aside`](crate::world::Aside), its id), and start again.
+    BringBack(String),
     /// Show the system's window for folders (`s2`, `wl` …; empty: whatever is
     /// in there). If there is none, `Menu::type_folder` asks for it.
     ChooseFolder(String),

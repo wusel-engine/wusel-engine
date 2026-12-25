@@ -4,11 +4,17 @@
 //! `crowd <s1|s2|s3|s4|wl> [players, e.g. 8,32,64] [ticks] [size of the land]`.
 //! Prints how many ticks one core of this machine does in a second (and how many the game needs), what the
 //! computer players take of it, how large the match is and how long saving takes.
+//!
+//! `crowd table <game> <players> <ticks before> <ticks measured> <size> [file]` prints what a tick
+//! takes in one line of a table; `file` keeps the match as it is before that, for the next time.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/table.rs"]
+mod table;
 
 use std::time::{Duration, Instant};
+use table::worked;
 use wusel_match::GameId;
 use wusel_match::ai::Crew;
 
@@ -19,16 +25,10 @@ fn memory() -> u64 {
     line.split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1024
 }
 
-/// The time this thread has been at work: what else runs on the machine does not count (where the
-/// system tells, else the time of the clock).
-fn worked() -> Duration {
-    thread_local!(static BEGAN: Instant = Instant::now());
-    let ns = std::fs::read_to_string("/proc/thread-self/schedstat").ok().and_then(|s| s.split_whitespace().next()?.parse().ok());
-    ns.map_or_else(|| BEGAN.with(Instant::elapsed), Duration::from_nanos)
-}
-
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let as_table = args.first().is_some_and(|a| a == "table");
+    args.drain(..usize::from(as_table));
     let word = |n: usize, usual: &str| args.get(n).cloned().unwrap_or_else(|| usual.to_owned());
     let game = match word(0, "s2").as_str() {
         "s1" => GameId::S1,
@@ -37,6 +37,13 @@ fn main() {
         "wl" => GameId::Wl,
         _ => GameId::S2,
     };
+    if as_table {
+        let number = |n: usize, usual: &str| word(n, usual).parse::<u32>().expect("a number");
+        let file = args.get(5).map(std::path::PathBuf::from);
+        let row = table::row(game, number(1, "40") as usize, number(4, "512") as u16, number(2, "2000"), number(3, "200"), file.as_deref());
+        println!("{}\n{}", table::HEAD, row.unwrap_or_default());
+        return;
+    }
     let ticks: u32 = word(2, "3000").parse().expect("ticks");
     let size: u16 = word(3, if matches!(game, GameId::S3 | GameId::S4) { "1024" } else { "512" }).parse().expect("size");
     println!("this device: {} %", wusel_match::load::speed());
@@ -79,5 +86,11 @@ fn main() {
         let t = Instant::now();
         let _ = m.quick_hash();
         println!("  match {:.1} MB, saved in {} ms, sum in {} ms, memory {} MB", bytes.len() as f64 / 1e6, saved.as_millis(), t.elapsed().as_millis(), memory());
+        let t = worked();
+        let small = wusel_net::msg::compress(&bytes);
+        let packed = worked() - t;
+        let notes = crew.to_bytes();
+        let noted = worked() - t - packed;
+        println!("  packed {:.1} MB in {} ms; what the computer players remember {:.1} MB in {} ms", small.len() as f64 / 1e6, packed.as_millis(), notes.len() as f64 / 1e6, noted.as_millis());
     }
 }

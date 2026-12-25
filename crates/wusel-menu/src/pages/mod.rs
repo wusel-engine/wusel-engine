@@ -4,9 +4,11 @@
 
 mod campaigns;
 mod chains;
+mod computers;
 mod editor;
 mod everybody;
 mod files;
+mod first_day;
 pub(crate) mod free;
 mod generator;
 pub(crate) mod key;
@@ -64,6 +66,8 @@ pub struct Pages {
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub controls: options::Controls,
+    /// What goes when everything is to be as on the first day.
+    pub first_day: std::collections::BTreeSet<String>,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,

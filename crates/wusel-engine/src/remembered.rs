@@ -76,14 +76,6 @@ pub fn set(what: &str, v: Value) {
     });
 }
 
-/// As on the first day. (Matches with a name stay, like presets.)
-pub fn forget() {
-    known(|all| {
-        all.clear();
-        write_soon(Value::Object(Known::new()));
-    });
-}
-
 // ---- matches with a name ----
 
 const ENDING: &str = "json";

@@ -72,10 +72,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 35] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind", "plans",
+pub const KINDS: [&str; 38] = [
+    "start", "extras", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "news", "welcome", "loading", "result", "minds", "mind", "plans",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -332,6 +332,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
+            "first-day" => self.start_first_day(),
             "people" => {
                 self.first_map();
                 self.out(Out::Joining(true));
@@ -349,7 +350,7 @@ impl Menu {
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
             // whoever comes back begins with the few again, not with what was looked for
-            "options" | "advanced" => self.at.options.text.clear(),
+            "options" | "advanced" | "topic" => self.at.options.text.clear(),
             _ => {}
         }
     }
@@ -447,6 +448,7 @@ impl Menu {
         }
         let p = match kind {
             "start" => self.start(),
+            "extras" => self.extras(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
@@ -463,6 +465,8 @@ impl Menu {
             "replays" => self.replays(),
             "options" => self.options(),
             "advanced" => self.advanced(),
+            "topic" => self.topic(),
+            "first-day" => self.first_day(),
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
@@ -735,7 +739,7 @@ impl Menu {
             return;
         }
         match kind {
-            "start" => self.on_start(ui, e, name),
+            "start" | "extras" => self.on_start(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
@@ -747,7 +751,8 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" | "advanced" => self.on_options(ui, e, name),
+            "options" | "advanced" | "topic" => self.on_options(ui, e, name),
+            "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
