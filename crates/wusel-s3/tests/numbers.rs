@@ -87,11 +87,15 @@ fn play(map: &MapFile, name: &str, minutes: u32, seed: u64, choose: &mut dyn FnM
     finished
 }
 
-/// `WUSEL_S3_SEEDS=7..31` plays others.
+fn deep() -> bool {
+    std::env::var_os("WUSEL_DEEP").is_some()
+}
+
+/// One with wild numbers and one with moderate ones; `WUSEL_DEEP=1`: six; `WUSEL_S3_SEEDS=7..31` plays others.
 fn seeds() -> std::ops::Range<u64> {
     let given = std::env::var("WUSEL_S3_SEEDS").ok();
     let ends = given.as_deref().and_then(|s| s.split_once("..")).and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)));
-    ends.map_or(1..7, |(a, b)| a..b)
+    ends.map_or(if deep() { 1..7 } else { 1..3 }, |(a, b)| a..b)
 }
 
 #[test]
@@ -103,7 +107,9 @@ fn a_map_can_be_played_with_other_numbers() {
         let map = &map;
         let first = scope.spawn(move || play(map, "usual", 12, 1, &mut |s| usual(s)));
         let second = scope.spawn(move || play(map, "quick", 12, 1, &mut |s| if quick(s) { s.min } else { s.original }));
-        scope.spawn(move || play(map, "slow", 12, 1, &mut |s| if quick(s) { s.max } else { s.original }));
+        if deep() {
+            scope.spawn(move || play(map, "slow", 12, 1, &mut |s| if quick(s) { s.max } else { s.original }));
+        }
         // ten thousand people take time
         scope.spawn(move || play(map, "most", 4, 1, &mut |s| if quick(s) { s.min } else { s.max }));
         for seed in seeds() {

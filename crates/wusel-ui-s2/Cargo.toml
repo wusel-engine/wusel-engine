@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "The in-game interface of The Settlers II: windows, controls, input"
 
+[[bin]]
+name = "s2-ui"
+path = "src/bin/s2-ui.rs"
+test = false
+
 [dependencies]
 wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }

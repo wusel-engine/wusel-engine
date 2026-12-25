@@ -5,7 +5,7 @@
 //! - an idle settler (not on strike) has no leftover job animation.
 //! Violations are counted per (settler type, animation, activity) and the
 //! test fails if any are found.
-//! `cargo test --release -p wusel-game --test anim -- --ignored --nocapture`
+//! `cargo test --release -p wusel-game --test all anim:: -- --ignored --nocapture`
 //! (WUSEL_ANIM_TICKS, default 9000 ≈ 10 game minutes; WUSEL_ANIM_MAPS: ';'-list).
 use wusel_formats::defines::{self, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
 use wusel_formats::{install, map::MapFile};
