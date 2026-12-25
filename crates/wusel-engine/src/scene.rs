@@ -1,5 +1,6 @@
 //! What is on screen: the landscape and the live game.
 
+use crate::ahead::Ahead;
 use crate::camera::Camera;
 use crate::gpu::Gpu;
 use crate::disguise;
@@ -749,7 +750,9 @@ fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
 /// nearest-texel: at a zoom that is not a whole number, a sprite at a
 /// fractional position would have different texel columns and rows doubled
 /// every frame as it moves, so walking settlers (most of all a carrier's
-/// striped log) seemed to wobble and stutter.
+/// striped log) seemed to wobble and stutter. An HD picture goes with the
+/// original's `offset` too: with its own, the two would be rounded apart, and
+/// houses would move by a pixel when the HD graphics are switched.
 pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
     let o = [at[0] + offset[0], at[1] + offset[1]];
     let s = to_screen(cam, w, h, o);
@@ -848,8 +851,8 @@ pub struct Scene {
     pub frozen: bool,
     /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
     pub speed: u8,
-    /// Milliseconds of the match that are to pass as fast as possible.
-    pub skip: f32,
+    /// The moment the match runs to as fast as it can.
+    pub ahead: Option<Ahead>,
     /// Which button hints to draw (set by the window code each frame).
     pub hints: crate::input::Hints,
     /// A finger was used last, not a mouse or a controller; the land is being dragged. (Set by
@@ -1157,7 +1160,7 @@ impl Scene {
             hold: false,
             frozen: false,
             speed: 1,
-            skip: 0.0,
+            ahead: None,
             hints: crate::input::Hints::None,
             finger: cfg!(target_os = "android"),
             scrolling: false,
@@ -1427,7 +1430,8 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let ms = if self.hold || paused { 0.0 } else { ms * self.game_speed() as f32 };
+        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() as f32 };
+        let ms = if self.hold || paused { 0.0 } else { ms * speed };
         if let Some((tick, film)) = self.session.take_turned()
             && self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film))
         {
@@ -1550,15 +1554,43 @@ impl Scene {
         }
         match &mut self.session {
             Session::Replay(v) => v.jump(60),
-            _ => self.skip_ahead(60_000.0),
+            _ => self.skip_ahead(60_000),
         }
         true
     }
 
-    /// The same for so many milliseconds, of whoever plays alone.
-    pub fn skip_ahead(&mut self, ms: f32) {
+    /// The same for so many milliseconds, of whoever plays alone. While it still runs ahead they
+    /// come on top.
+    pub fn skip_ahead(&mut self, ms: u64) {
         self.net.local_paused = false;
-        self.skip += ms;
+        let m = self.session.running();
+        let ahead = Ahead::more(self.ahead, m.tick(), ms);
+        log::info!("ahead from tick {} to {}", m.tick(), ahead.to(m.tick_ms()));
+        self.ahead = Some(ahead);
+    }
+
+    /// How many minutes it still has to go ahead, and how much of the first of them is over.
+    pub fn minutes_left(&self) -> Option<(u32, f32)> {
+        let m = self.session.running();
+        self.ahead.map(|a| a.left(m.tick(), m.tick_ms()))
+    }
+
+    /// One tick of that. False: it is there, or something else is more important now.
+    pub(crate) fn step_ahead(&mut self, views: &mut [(u8, &mut crate::mil_view::MilView)]) -> bool {
+        let of = |s: &Session| (s.running().tick(), s.running().tick_ms());
+        let (now, tick) = of(&self.session);
+        let stands = self.paused() || self.frozen || self.hold || self.flow.ended.is_some();
+        if stands || self.ahead.is_none_or(|a| now >= a.to(tick)) {
+            log::info!("ahead until tick {now}");
+            self.ahead = None;
+            return false;
+        }
+        self.advance_views(tick as f32, views);
+        // (it cannot go on, for a reason that is known elsewhere)
+        if of(&self.session).0 == now {
+            self.ahead = None;
+        }
+        self.ahead.is_some()
     }
 
     pub fn normal_speed(&mut self) -> bool {
@@ -2818,6 +2850,7 @@ impl Scene {
     /// Before the views of a frame are drawn; `zoom`: the nearest one's.
     pub fn begin_frame(&mut self, gpu: &Gpu, zoom: f32) {
         self.sprites.begin_frame(&gpu.device, &gpu.queue, zoom);
+        self.land_pipe.choose(&gpu.device, &gpu.queue);
         self.land_pipe.update(&gpu.device, &gpu.queue);
     }
 
@@ -2842,7 +2875,7 @@ impl Scene {
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-        let land = self.sharpen.land(gpu, target, crate::options::sharpen());
+        let land = self.sharpen.land(gpu, target, crate::options::sharpen(crate::hd::on()));
         let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
@@ -2862,7 +2895,9 @@ impl Scene {
         }
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
-            self.sharpen.put(gpu, target, load, [rect]);
+            // (the HD graphics have two dots for each of the original's)
+            let dot = self.camera.zoom * part.0 as f32 / gw as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
+            self.sharpen.put(gpu, target, load, [rect], dot);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load);
             into_part(&mut pass);
@@ -3074,7 +3109,7 @@ impl Scene {
         self.batch.clear();
         self.rows.clear();
         for d in &draws {
-            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.drawn_offset());
+            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -3194,6 +3229,7 @@ impl Scene {
         if let Some(why) = self.net.refused.take() {
             self.ui.push_state(why);
         }
+        self.ui.script.ahead = self.minutes_left();
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
