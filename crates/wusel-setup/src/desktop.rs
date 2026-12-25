@@ -15,7 +15,7 @@ fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
-fn data() -> PathBuf {
+pub(crate) fn data() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map_or_else(|| home().join(".local/share"), PathBuf::from)
 }
 
@@ -23,8 +23,12 @@ pub fn usual_folder() -> PathBuf {
     home().join(".local/opt/wusel-engine")
 }
 
-fn entry() -> PathBuf {
+pub(crate) fn entry() -> PathBuf {
     data().join("applications").join(format!("{NAME}.desktop"))
+}
+
+pub(crate) fn icon() -> (PathBuf, &'static [u8]) {
+    (data().join("icons/hicolor/256x256/apps").join(format!("{NAME}.png")), ICON)
 }
 
 /// The folder of the program that is in the menu.
@@ -37,28 +41,37 @@ pub(crate) fn entries(of: &Installed) -> Vec<PathBuf> {
     if !of.in_menu {
         return Vec::new();
     }
-    let icon = data().join("icons/hicolor/256x256/apps").join(format!("{NAME}.png"));
-    let all = [(icon, ICON.to_vec()), (entry(), text(&of.program()).into_bytes())];
+    let (icon, picture) = icon();
+    let all = [(icon, picture.to_vec()), (entry(), text(&of.program()).into_bytes())];
     all.into_iter().filter(|(to, what)| wusel_files::replace(to, what).inspect_err(|e| log::warn!("{}: {e}", to.display())).is_ok()).map(|e| e.0).collect()
 }
 
 fn text(program: &Path) -> String {
     let start = quoted(&program.display().to_string());
     let folder = escaped(&program.parent().unwrap_or(program).display().to_string());
+    let more = format!(
+        "Path={folder}\nActions=Remove;\n\n\
+         [Desktop Action Remove]\nName=Remove {FOLDER}\nName[de]={FOLDER} entfernen\nExec={start} {REMOVE}\n"
+    );
+    usual(program) + &more
+}
+
+/// What every such file says about the program.
+pub(crate) fn usual(program: &Path) -> String {
+    let start = quoted(&program.display().to_string());
     format!(
         "[Desktop Entry]\nType=Application\nName={FOLDER}\nComment=The Settlers I to IV and Widelands in one program\n\
-         Comment[de]=Die Siedler I bis IV und Widelands in einem Programm\nExec={start} %f\nPath={folder}\nIcon={NAME}\n\
-         Categories=Game;StrategyGame;\nStartupWMClass={NAME}\nTerminal=false\nActions=Remove;\n\n\
-         [Desktop Action Remove]\nName=Remove {FOLDER}\nName[de]={FOLDER} entfernen\nExec={start} {REMOVE}\n"
+         Comment[de]=Die Siedler I bis IV und Widelands in einem Programm\nExec={start} %f\nIcon={NAME}\n\
+         Categories=Game;StrategyGame;\nStartupWMClass={NAME}\nTerminal=false\n"
     )
 }
 
 /// A value of such a file.
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     text.replace('\\', "\\\\").replace('\n', "\\n")
 }
 
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.replace("\\n", "\n").replace("\\\\", "\\")
 }
 

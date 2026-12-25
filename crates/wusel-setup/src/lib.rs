@@ -9,6 +9,8 @@
 //! The pages, the languages and the arguments are the engine's (`setup.rs`).
 
 mod aside;
+#[cfg(not(windows))]
+pub mod image;
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(windows), path = "desktop.rs")]
 mod system;
