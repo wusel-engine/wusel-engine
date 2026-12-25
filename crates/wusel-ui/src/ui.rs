@@ -73,6 +73,8 @@ pub enum What {
     /// They went there: show what it is about.
     Focus,
     Press,
+    /// A button that has to be held was let go too early: say so, or nobody knows.
+    Short,
     /// "Details", the right mouse button, a long touch.
     More,
     Choose(usize),
@@ -255,7 +257,7 @@ struct Press {
     /// By a button or key, not a pointer.
     keys: bool,
     finger: bool,
-    /// 0: not to be held.
+    /// 0: not to be held. Only buttons of a controller have to be, see [`Node::hold`](crate::node::Node::hold).
     hold: f32,
     done: bool,
     drag: Drag,
@@ -1809,13 +1811,19 @@ impl Ui {
             return false;
         };
         let s = Spot { id: t.items[i].node.id, index: 0 };
-        let hold = t.items[i].node.hold;
+        let hold = self.holds(seat, t.items[i].node.hold);
         if hold > 0.0 {
             self.start_press(l, seat, s, Part::Whole, hold, true);
         } else {
             self.fire(l, seat, s, Part::Whole);
         }
         true
+    }
+
+    /// So long somebody has to hold it. On a controller the same button does something else a moment
+    /// before; whoever clicks, taps or presses a key means it.
+    fn holds(&self, seat: usize, hold: f32) -> f32 {
+        if self.seats[seat].mode == Mode::Pad { hold } else { 0.0 }
     }
 
     fn start_press(&mut self, l: usize, seat: usize, spot: Spot, part: Part, hold: f32, keys: bool) {
@@ -1906,6 +1914,7 @@ impl Ui {
         }
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let (hold, off) = self.feel(l, s);
+        let hold = self.holds(seat, hold);
         let plot = self.layers[l].tree.find(s.id).is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Plot(_)));
         if plot && !off {
             if self.cross(seat).is_some() {
@@ -2018,8 +2027,7 @@ impl Ui {
             if self.seats[seat].press.is_none()
                 && let Some((s, part)) = self.hit(l, seat, x, y)
             {
-                let (hold, _) = self.feel(l, s);
-                self.start_press(l, seat, s, part, hold, false);
+                self.start_press(l, seat, s, part, 0.0, false);
             }
             return;
         }
@@ -2118,7 +2126,7 @@ impl Ui {
             }
             self.end_press(seat);
             let same = self.layers[l].id == p.page && self.hit(l, seat, x, y).is_some_and(|h| h.0 == p.spot);
-            if p.drag == Drag::None && p.hold <= 0.0 && !p.done && same {
+            if p.drag == Drag::None && same {
                 self.fire(l, seat, p.spot, p.part);
             }
             return;
@@ -2131,17 +2139,13 @@ impl Ui {
         {
             self.finish_typing(Some(seat));
         }
-        if self.seats[seat].finger && self.seats[seat].press.is_some_and(|p| p.hold > 0.0) {
-            // the time counted, not the click that ends it
-            return;
-        }
         if let Some((s, part)) = hit {
             self.layers[l].touched = true;
             if self.layers[l].memory.here[seat] != Some(s) {
                 self.set_here(l, seat, s);
             }
-            let (hold, off) = self.feel(l, s);
-            self.start_press(l, seat, s, part, hold, false);
+            let (_, off) = self.feel(l, s);
+            self.start_press(l, seat, s, part, 0.0, false);
             if part == Part::Track && !off {
                 if let Some(p) = &mut self.seats[seat].press {
                     p.drag = Drag::Slider;
@@ -2451,7 +2455,12 @@ impl Ui {
         let out = input.update(now, &self.views());
         self.now = now;
         self.sense(input);
-        for (seat, o) in &out {
+        for (n, (seat, o)) in out.iter().enumerate() {
+            // (what somebody has in the hand comes behind the first thing they do with it)
+            let hand = out[n..].iter().find(|(s, h)| s == seat && matches!(h, Out::Hints(_)));
+            if let (Out::Act(_), Some((_, h))) = (o, hand) {
+                self.take(*seat, h);
+            }
             self.take(*seat, o);
         }
         self.tick(now)
@@ -2636,9 +2645,8 @@ impl Ui {
             (A::ListDown, _) => self.seats[seat].stick = a.amount,
             (A::RightClick, Phase::Down) => {
                 let (x, y) = self.seats[seat].pointer;
-                let held = self.seats[seat].press.is_some_and(|p| p.hold > 0.0);
                 self.end_press(seat);
-                if let Some((s, part)) = self.hit(l, seat, x, y).filter(|_| !held) {
+                if let Some((s, part)) = self.hit(l, seat, x, y) {
                     self.layers[l].touched = true;
                     self.set_here(l, seat, s);
                     self.stir();
@@ -2653,8 +2661,11 @@ impl Ui {
             (A::Confirm, Phase::Up) if self.seats[seat].cross.is_some_and(|c| c.down) => self.cross_says(seat, Grip::Up),
             (A::Back, Phase::Down) if !typing && self.cross(seat).is_some() => self.leave_cross(seat),
             (A::Confirm, Phase::Up) | (_, Phase::Up) => {
-                if self.seats[seat].press.is_some_and(|p| p.keys) {
+                if let Some(p) = self.seats[seat].press.filter(|p| p.keys) {
                     self.end_press(seat);
+                    if p.hold > 0.0 && !p.done && self.layers[l].id == p.page && !self.feel(l, p.spot).1 {
+                        self.event(l, seat, p.spot, What::Short);
+                    }
                 }
             }
             (A::PreviousTab, Phase::Down) if typing => self.press_key(seat, Do::Left),

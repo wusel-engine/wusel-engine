@@ -22,7 +22,7 @@ resolution.
 | ![Four players of Settlers II on one screen](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg) | ![The map editor with an island of Settlers II](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg) |
 | **Four friends, one screen:** everybody with a controller or mouse of their own | **One map editor** for The Settlers I to IV and Widelands |
 | ![A Roman town in Settlers III](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg) | ![Sawmills and a storage yard of Settlers IV with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) |
-| **Settlers III** with its own interface, at any resolution | **Settlers IV** with the HD graphics of Settlers United |
+| **Settlers III** with its own interface, at any resolution | **Settlers IV** with the HD patch of WizzardMaker and Cydra |
 | ![The campaigns of all games in one book](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
 | **All campaigns** of all your games in one place | **One menu** for mouse, touch and controller |
 
@@ -92,9 +92,9 @@ These are plain links: nobody pays us for them.
   Shift+F1 or from a building, to see where it belongs.
 - **Your own rules**: change the numbers of every building and unit. Rules,
   generated maps and computer players can be shared as a short text.
-- **HD graphics.** If you have the HD patch of
-  [Settlers United](https://settlers-united.com/en/) in your Settlers IV
-  folder, the engine draws its sharp settlers and buildings.
+- **HD graphics.** If you have the [HD patch](https://settlers4-hd.com/) (it
+  also comes with [Settlers United](https://settlers-united.com/en/)) in your
+  Settlers IV folder, the engine draws its sharp settlers and buildings.
 - **Gameplay helpers for Settlers IV, if you want them**: Transport+
   (carriers no longer jam on coal and other goods), no settler limit,
   selections of up to 2500 units, placing a building type several times in a
@@ -210,7 +210,10 @@ This engine stands on years of work by people who love these games.
 - **[Freeserf](https://github.com/freeserf/freeserf)** — taught the world how
   the first Settlers works.
 - **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
-  and IV alive with fixes, a lobby and the HD graphics our engine can draw.
+  and IV alive with fixes and a lobby.
+- **[The HD patch of Settlers IV](https://settlers4-hd.com/)** by WizzardMaker,
+  Cydra and their helpers — every settler, house and tree in high resolution.
+  If you have it, our engine draws it; none of it comes with us.
 - **[The players' wiki of Settlers IV](https://docs.settlers-united.com/siedler-iv-wiki-de)**
   — years of counting and timing, by people who wanted to know exactly; we
   hold our rules against their numbers.
