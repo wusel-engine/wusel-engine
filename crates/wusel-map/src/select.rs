@@ -169,7 +169,7 @@ impl Editor {
                     e.set(l, i, 0);
                 }
             }
-            e.remove_things_on(houses, &sorted, false);
+            e.remove_things_on(houses, &sorted, false, None);
             e.tidy(mark);
         });
     }
@@ -268,7 +268,7 @@ impl Editor {
         }
         if how.what.things {
             let covered: Vec<usize> = points.iter().map(|c| c.0).collect();
-            self.remove_things_on(None, &covered, false);
+            self.remove_things_on(None, &covered, false, None);
             for (d, thing) in &clip.things {
                 let Some(i) = grid.at(p + turn.direction(*d)) else { continue };
                 let (x, y) = grid.xy(i);

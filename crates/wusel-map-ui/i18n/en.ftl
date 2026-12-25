@@ -64,6 +64,7 @@ map-height-is = Height { $n }
 map-paste-how = Press where it should go. Escape when you are done.
 map-paste-finger = Touch the place where it should go.
 map-do-choose = Choose
+map-do-next = What else is here
 map-do-lower = Lower
 map-do-away = Put away
 map-do-map = Move the map
@@ -267,6 +268,7 @@ map-no-place-water = Not in the water.
 map-no-place-land = Ships belong in the water.
 map-no-place-resource = Not here: ore lies in mountains, fish live in water.
 map-no-place-plant = This does not grow here. Turn off "Only where it grows" to put it down anyway.
+map-none-here = There is nothing of this kind here.
 map-no-player = There is no player yet. First put down a start.
 map-not-everywhere = On the other sides there was not enough room everywhere.
 

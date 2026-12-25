@@ -345,6 +345,7 @@ impl Desk {
             return vec![(Action::Paint, "paste"), (away, "do-away")];
         }
         let (does, other) = match self.hand.kit {
+            Kit::Select if self.under().is_some_and(|at| self.is_picked(at)) => ("do-next", None),
             Kit::Select => ("do-choose", None),
             Kit::Height => (["heights-raise", "heights-level", "heights-flatten", "heights-smooth", "heights-rough", "heights-site"][self.hand.heights as usize], Some("do-lower")),
             Kit::Starts | Kit::Things => ("paste", Some("erase")),

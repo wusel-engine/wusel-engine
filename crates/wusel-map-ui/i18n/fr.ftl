@@ -64,6 +64,7 @@ map-height-is = Hauteur { $n }
 map-paste-how = Appuie là où il doit aller. Échap quand tu as fini.
 map-paste-finger = Touche l’endroit où il doit aller.
 map-do-choose = Choisir
+map-do-next = Quoi d’autre ici
 map-do-lower = Abaisser
 map-do-away = Ranger
 map-do-map = Bouger la carte
@@ -267,6 +268,7 @@ map-no-place-water = Pas dans l’eau.
 map-no-place-land = Les bateaux vont dans l’eau.
 map-no-place-resource = Pas ici : le minerai est dans les montagnes, les poissons dans l’eau.
 map-no-place-plant = Ça ne pousse pas ici. Désactive « Seulement où ça pousse » pour le poser quand même.
+map-none-here = Il n’y a rien de ce genre ici.
 map-no-player = Il n’y a pas encore de joueur. Pose d’abord un départ.
 map-not-everywhere = Il n’y avait pas partout assez de place des autres côtés.
 

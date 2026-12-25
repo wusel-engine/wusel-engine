@@ -504,6 +504,12 @@ impl Tour {
         let on = self.places.iter().min_by_key(|p| grid.distance(p.0, home)).unwrap().1;
         self.p.press(MouseButton::Left, on);
         assert!(self.p.has("owner") && self.p.has("move-it"), "{game:?}: {:?}", self.p.texts());
+        // pressed again: the ground under it, and then the building once more
+        for line in ["its-height", "owner"] {
+            self.p.wait(0.5);
+            self.p.press(MouseButton::Left, on);
+            assert!(self.p.has(line), "{game:?} {line}: {:?}", self.p.texts());
+        }
         if rules {
             self.does("chosen guard house, a better soldier", |t| t.pull("men:1", 0.95), |a, b| a.things.len() == b.things.len() && a.things != b.things);
         }
@@ -518,26 +524,29 @@ impl Tour {
         self.kit("things");
         self.does("building, the opposite", |t| t.against(on, on), |a, b| b.things.len() + 1 == a.things.len());
 
-        for (kind, key) in &look::KINDS[look::kinds(game)] {
-            if *kind == ThingKind::Building {
-                continue;
-            }
+        for (n, (kind, key)) in look::KINDS[look::kinds(game)].iter().enumerate().skip(1) {
             self.p.click(id(&format!("kind-{key}")));
             let all = look::things(game, *kind);
+            let is_ship = |name: &str| ["s4:warship", "s4:ferry", "s4:transportship", "s3:cargo_ship", "s3:ferry"].contains(&name);
             for (n, name) in all.iter().enumerate() {
                 self.take(n);
-                let ship = ["s4:warship", "s4:ferry", "s4:transportship", "s3:cargo_ship", "s3:ferry"].contains(&&**name);
+                let ship = is_ship(name);
                 let spot = if ship { self.at(-26, 0) } else { self.at(-8, 14) };
                 let kind = *kind;
                 self.does(&format!("{key} {name}"), |t| t.p.press(MouseButton::Left, spot), move |a, b| b.things.len() == a.things.len() + 1 && b.things.last().is_some_and(|t| t.kind == kind));
             }
             let spot = self.at(-8, 14);
-            self.take(0);
+            self.take(all.iter().position(|name| !is_ship(name)).unwrap());
             self.p.press(MouseButton::Left, spot);
             self.does(&format!("{key}, the opposite"), |t| t.against(spot, spot), |a, b| b.things.len() + 1 == a.things.len());
             self.rest();
             self.p.press(MouseButton::Left, spot);
-            assert!(self.p.has("move-it"), "{game:?} {key}: {:?}", self.p.texts());
+            // (those of the kinds before stand there as well)
+            for _ in 1..n {
+                self.p.wait(0.5);
+                self.p.press(MouseButton::Left, spot);
+            }
+            assert!(self.p.has("move-it") && self.p.has("count") == (*kind == ThingKind::Goods), "{game:?} {key}: {:?}", self.p.texts());
             if *kind == ThingKind::Goods {
                 self.does("chosen goods, more of them", |t| t.pull("count", 0.9), |a, b| b.things.last().unwrap().amount > a.things.last().unwrap().amount);
             }

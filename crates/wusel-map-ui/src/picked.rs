@@ -25,6 +25,9 @@ use wusel_ui::{
     page::*,
 };
 
+/// Two presses with less time between them, in seconds, are one.
+const AGAIN: f64 = 0.4;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Picked {
     /// With its number, and how it was when somebody looked last: undo may put it elsewhere in
@@ -83,9 +86,15 @@ impl Desk {
 
     /// The thing somebody means who presses there.
     pub(crate) fn thing_under(&self, at: usize) -> Option<usize> {
+        self.thing_of(at, None)
+    }
+
+    /// The same of a kind.
+    pub(crate) fn thing_of(&self, at: usize, kind: Option<ThingKind>) -> Option<usize> {
         let (doc, g, rules) = (self.ed.doc(), *self.ed.grid(), self.rules());
+        let meant = |t: &Thing| kind.map_or(t.kind != ThingKind::Animal, |k| t.kind == k);
         let all = |reach: i32| {
-            let near = doc.things().iter().enumerate().filter(|t| t.1.kind != ThingKind::Animal);
+            let near = doc.things().iter().enumerate().filter(|t| meant(t.1));
             near.filter_map(move |(n, t)| Some((g.distance(at, g.index(t.x, t.y)?), n, t))).filter(move |t| t.0 <= reach)
         };
         let small = |reach: i32| all(reach).filter(|t| t.2.kind != ThingKind::Building).map(|t| (t.0, t.1)).min().map(|t| t.1);
@@ -102,11 +111,32 @@ impl Desk {
         small(0).or_else(|| house(at)).or_else(|| small(1)).or_else(behind)
     }
 
-    /// Chooses what is there: a thing, the start of a player, or the place itself.
+    /// All that somebody can mean who presses there: things, the start of a player, and at last
+    /// the place itself.
+    fn all_under(&self, at: usize) -> Vec<Picked> {
+        let (doc, g) = (self.ed.doc(), *self.ed.grid());
+        let place = |t: &Thing| g.index(t.x, t.y);
+        let first = self.thing_under(at);
+        let here = first.and_then(|n| place(&doc.things()[n])).unwrap_or(at);
+        let same = doc.things().iter().enumerate().filter(|(_, t)| t.kind != ThingKind::Animal && place(t).is_some_and(|i| i == at || i == here));
+        let mut all: Vec<usize> = Vec::new();
+        for n in first.into_iter().chain(same.map(|t| t.0)).chain(self.thing_of(at, Some(ThingKind::Building))) {
+            if !all.contains(&n) {
+                all.push(n);
+            }
+        }
+        let things = all.into_iter().map(|n| Picked::Thing(n, doc.things()[n].clone()));
+        things.chain(self.start_near(at, 2).map(Picked::Start)).chain([Picked::Spot(at)]).collect()
+    }
+
+    /// Chooses what is there. Pressed again: what else is there, one after the other.
     pub(crate) fn choose_at(&mut self, at: usize) {
-        let thing = self.thing_under(at).map(|n| Picked::Thing(n, self.ed.doc().things()[n].clone()));
-        let start = || self.start_near(at, 2).map(Picked::Start);
-        self.picked = thing.or_else(start).or(Some(Picked::Spot(at)));
+        let mut all = self.all_under(at);
+        let now = all.iter().position(|p| self.is_the_picked(p));
+        // (a double click means one thing)
+        let next = usize::from(self.now - self.picked_at > AGAIN);
+        self.picked = Some(all.swap_remove(now.map_or(0, |n| (n + next) % all.len())));
+        self.picked_at = self.now;
         self.selection.clear();
         self.tuned = None;
         if self.small() {
@@ -118,10 +148,14 @@ impl Desk {
 
     /// Whether what is chosen is what somebody means who presses there.
     pub(crate) fn is_picked(&self, at: usize) -> bool {
-        match &self.picked {
-            Some(Picked::Thing(n, _)) => self.thing_under(at) == Some(*n),
-            Some(Picked::Start(p)) => self.thing_under(at).is_none() && self.start_near(at, 2) == Some(*p),
-            _ => false,
+        matches!(self.picked, Some(Picked::Thing(..) | Picked::Start(_))) && self.all_under(at).iter().any(|p| self.is_the_picked(p))
+    }
+
+    fn is_the_picked(&self, other: &Picked) -> bool {
+        match (&self.picked, other) {
+            (Some(Picked::Thing(n, _)), Picked::Thing(m, _)) => n == m,
+            (Some(p), _) => p == other,
+            (None, _) => false,
         }
     }
 

@@ -64,6 +64,7 @@ map-height-is = 高度 { $n }
 map-paste-how = 点击要放置的位置，完成后按 Esc。
 map-paste-finger = 点击要放置的位置。
 map-do-choose = 选择
+map-do-next = 此处还有什么
 map-do-lower = 降低
 map-do-away = 放下
 map-do-map = 移动地图
@@ -267,6 +268,7 @@ map-no-place-water = 不能放在水中。
 map-no-place-land = 船只必须放在水中。
 map-no-place-resource = 这里不行：矿石在山里，鱼在水里。
 map-no-place-plant = 这里长不了。关闭“仅适合处”即可照样放置。
+map-none-here = 这里没有这类东西。
 map-no-player = 还没有玩家。请先放置一个起点。
 map-not-everywhere = 其他对称位置并非都有足够空间。
 

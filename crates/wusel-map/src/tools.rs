@@ -491,21 +491,22 @@ impl Editor {
         })
     }
 
-    /// Removes all things at most `radius` steps away, and their images. With `houses` a building
-    /// is hit wherever it stands, and takes the land with it that only it has held.
-    pub fn erase_things(&mut self, houses: Option<&dyn Houses>, at: usize, radius: i32) {
+    /// Removes all things of a kind at most `radius` steps away, and their images. With `houses` a
+    /// building is hit wherever it stands, and takes the land with it that only it has held.
+    pub fn erase_things(&mut self, houses: Option<&dyn Houses>, at: usize, radius: i32, kind: ThingKind) {
         let near: Vec<usize> = self.grid().around(at, radius);
         let near: Vec<usize> = spots_of(self.grid(), self.images(), &near, 0).into_iter().map(|s| s.at).collect();
-        self.step("remove", |e| e.remove_things_on(houses, &near, true));
+        self.step("remove", |e| e.remove_things_on(houses, &near, true, Some(kind)));
     }
 
-    /// `cells` must be sorted. `whole`: a building is there with every point it takes up.
-    pub(crate) fn remove_things_on(&mut self, houses: Option<&dyn Houses>, cells: &[usize], whole: bool) {
+    /// `cells` must be sorted. `whole`: a building is there with every point it takes up. `kind`:
+    /// only those.
+    pub(crate) fn remove_things_on(&mut self, houses: Option<&dyn Houses>, cells: &[usize], whole: bool, kind: Option<ThingKind>) {
         let grid = *self.grid();
         let hit = |i: usize| cells.binary_search(&i).is_ok();
         for n in (0..self.doc().things().len()).rev() {
             let t = &self.doc().things()[n];
-            let Some(at) = grid.index(t.x, t.y) else { continue };
+            let Some(at) = grid.index(t.x, t.y).filter(|_| kind.is_none_or(|k| k == t.kind)) else { continue };
             let house = houses.filter(|_| t.kind == ThingKind::Building);
             let there = hit(at) || whole && house.is_some_and(|h| houses::floor_of(self.doc(), h, t).into_iter().any(hit));
             match house {

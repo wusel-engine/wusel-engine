@@ -234,6 +234,8 @@ pub struct Desk {
     pub(crate) houses: Option<Arc<dyn Houses>>,
     /// What is chosen on the land.
     pub(crate) picked: Option<Picked>,
+    /// And since when.
+    pub(crate) picked_at: f64,
     /// The next press puts it down somewhere else.
     pub(crate) carry: bool,
     /// The slider that was pulled last, the state of the map it made, and when.
@@ -425,6 +427,7 @@ impl Desk {
             pasting: false,
             houses,
             picked: None,
+            picked_at: 0.0,
             carry: false,
             tuned: None,
             site: None,
@@ -1043,8 +1046,15 @@ impl Desk {
                 self.fresh = true;
             }
             Kit::Things if other => {
-                let rules = self.rules();
-                self.ed.erase_things(rules.as_deref(), at, 0);
+                // (what else stands there is not meant)
+                let (rules, kind, before) = (self.rules(), self.hand.thing_kind(), self.ed.state());
+                let doc = self.ed.doc();
+                let there = self.thing_of(at, Some(kind)).map(|n| &doc.things()[n]);
+                let at = there.and_then(|t| doc.grid().index(t.x, t.y)).unwrap_or(at);
+                self.ed.erase_things(rules.as_deref(), at, 0, kind);
+                if self.ed.state() == before {
+                    self.refused("map-none-here");
+                }
             }
             Kit::Things => self.place_thing(at),
             Kit::Select if other => {
@@ -1168,6 +1178,12 @@ impl Desk {
             Doing::Carry(first) if self.is_pulled(first) => {
                 if let Some(at) = self.sight().point(self.pointer) {
                     self.move_to(at);
+                }
+            }
+            // pressed again without pulling it: what else is there
+            Doing::Carry(_) => {
+                if let Some(at) = self.sight().point(self.pointer) {
+                    self.choose_at(at);
                 }
             }
             Doing::Start(p) => {
