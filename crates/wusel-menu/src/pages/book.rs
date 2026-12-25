@@ -51,7 +51,8 @@ impl Menu {
         let all = self.book_games();
         let of = |t: &str| all.iter().copied().find(|g| tag(*g) == t);
         let played = self.world.lookup.as_deref().map(|l| &*l.game);
-        of(&self.at.book.list.game).or_else(|| of(played?)).or_else(|| self.world.only.filter(|g| all.contains(g))).or(all.last().copied())
+        let newest = || [GameId::S4, GameId::S3, GameId::S2, GameId::S1, GameId::Wl].into_iter().find(|g| all.contains(g));
+        of(&self.at.book.list.game).or_else(|| of(played?)).or_else(|| self.world.only.filter(|g| all.contains(g))).or_else(newest)
     }
 
     /// Whose buildings the chapters show: the player's own, else the first of the game.

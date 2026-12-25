@@ -566,7 +566,8 @@ impl Menu {
         let known = self.economy_of(tribe).and_then(|k| Some((k, k.economy.as_deref()?)));
         let Some((known, economy)) = known else { return Vec::new() };
         let shop = Shop { menu: self, tribe, known, economy, led: RefCell::default(), brief: true };
-        houses.iter().filter_map(|h| economy.house(h)).map(|h| shop.house_line(h)).collect()
+        let of = |h: &&str| economy.houses.iter().find(|x| crate::book::is_house(h, &x.name));
+        houses.iter().filter_map(of).map(|h| shop.house_line(h)).collect()
     }
 
     /// The house of the player's own tribe that is called this: what it is here.

@@ -22,7 +22,7 @@ pub struct Chapter {
     pub id: &'static str,
     /// Its picture: a thing of the game, by its name in the rules.
     pub pic: (Subject, &'static str),
-    /// The buildings it is about, by their names in the rules.
+    /// The buildings it is about, by their names in the rules; in Widelands without the tribe.
     pub houses: &'static [&'static str],
     /// Other chapters about the same.
     pub see: &'static [&'static str],
@@ -111,7 +111,7 @@ const fn chapter(
     Chapter { id, pic, houses, see }
 }
 
-use Subject::{Building as B, Unit as U};
+use Subject::{Building as B, Good as G, Unit as U};
 
 /// All chapters, in the order of the texts.
 #[rustfmt::skip]
@@ -136,6 +136,51 @@ pub const CHAPTERS: &[Chapter] = &[
     chapter("s4.machines", (B, "BUILDING_VEHICLEHALL"), &["BUILDING_VEHICLEHALL", "BUILDING_AMMOMAKERHUT", "BUILDING_SULFURMINE"], &["s4.attack"]),
     chapter("s4.ornaments", (B, "BUILDING_EYECATCHER02"), &["BUILDING_EYECATCHER01"], &["s4.strength", "s4.metal"]),
     chapter("s4.dark", (B, "BUILDING_MUSHROOMFARM"), &["BUILDING_MUSHROOMFARM"], &["s4.special", "s4.attack"]),
+
+    chapter("s3.begin", (B, "SMALL_LIVINGHOUSE"), &["LUMBERJACK", "FORESTER", "SAWMILL", "STONECUTTER"], &["s3.land", "s3.people"]),
+    chapter("s3.land", (B, "TOWER"), &["TOWER", "BIG_TOWER", "CASTLE", "LOOKOUT_TOWER"], &["s3.attack", "s3.people"]),
+    chapter("s3.carry", (U, "BEARER"), &["STOCK"], &["s3.people", "s3.trade"]),
+    chapter("s3.people", (B, "MEDIUM_LIVINGHOUSE"), &["SMALL_LIVINGHOUSE", "MEDIUM_LIVINGHOUSE", "BIG_LIVINGHOUSE"], &["s3.carry", "s3.soldiers"]),
+    chapter("s3.food", (B, "BAKER"), &["FARM", "MILL", "WATERWORKS", "BAKER", "FISHER", "PIG_FARM", "SLAUGHTERHOUSE", "COALMINE", "IRONMINE", "GOLDMINE"], &["s3.metal"]),
+    chapter("s3.metal", (B, "IRONMELT"), &["IRONMELT", "GOLDMELT", "WEAPONSMITH", "TOOLSMITH"], &["s3.food", "s3.soldiers", "s3.strength"]),
+    chapter("s3.soldiers", (B, "BARRACK"), &["BARRACK", "WEAPONSMITH", "HOSPITAL"], &["s3.strength", "s3.attack"]),
+    chapter("s3.strength", (G, "GOLD"), &["GOLDMELT", "GOLDMINE"], &["s3.soldiers", "s3.metal"]),
+    chapter("s3.attack", (B, "CASTLE"), &["TOWER", "BIG_TOWER", "CASTLE", "HOSPITAL"], &["s3.soldiers", "s3.machines"]),
+    chapter("s3.magic", (B, "TEMPLE"), &["TEMPLE", "BIG_TEMPLE"], &["s3.soldiers"]),
+    chapter("s3.trade", (B, "MARKET_PLACE"), &["MARKET_PLACE", "DONKEY_FARM", "DOCKYARD", "HARBOR"], &["s3.carry"]),
+    chapter("s3.machines", (B, "MACHINE_HALL"), &["MACHINE_HALL"], &["s3.attack"]),
+
+    chapter("s2.begin", (B, "Headquarters"), &["Woodcutter", "Forester", "Sawmill", "Quarry"], &["s2.roads", "s2.build", "s2.land"]),
+    chapter("s2.roads", (U, "Helper"), &["DonkeyBreeder"], &["s2.order", "s2.stores"]),
+    chapter("s2.build", (U, "Builder"), &[], &["s2.roads", "s2.order"]),
+    chapter("s2.order", (G, "Boards"), &["Metalworks"], &["s2.roads", "s2.metal"]),
+    chapter("s2.food", (B, "Bakery"), &["Fishery", "Hunter", "Farm", "Mill", "Well", "Bakery", "PigFarm", "Slaughterhouse"], &["s2.mines"]),
+    chapter("s2.mines", (B, "IronMine"), &["CoalMine", "IronMine", "GoldMine", "GraniteMine"], &["s2.food", "s2.metal"]),
+    chapter("s2.metal", (B, "IronSmelter"), &["IronSmelter", "Armory", "Mint", "Metalworks"], &["s2.mines", "s2.soldiers"]),
+    chapter("s2.soldiers", (U, "General"), &["Armory", "Brewery", "Mint"], &["s2.land", "s2.attack"]),
+    chapter("s2.land", (B, "Guardhouse"), &["Barracks", "Guardhouse", "Watchtower", "Fortress", "LookoutTower"], &["s2.soldiers", "s2.attack"]),
+    chapter("s2.attack", (B, "Fortress"), &["Catapult"], &["s2.soldiers", "s2.land"]),
+    chapter("s2.stores", (B, "Storehouse"), &["Storehouse"], &["s2.roads", "s2.ships"]),
+    chapter("s2.ships", (B, "HarborBuilding"), &["Shipyard", "HarborBuilding"], &["s2.stores", "s2.attack"]),
+
+    chapter("s1.begin", (B, "Headquarters"), &["Woodcutter", "Forester", "Sawmill", "Quarry"], &["s1.roads", "s1.food"]),
+    chapter("s1.roads", (U, "Helper"), &["Shipyard"], &["s1.order"]),
+    chapter("s1.order", (G, "Boards"), &["Metalworks"], &["s1.roads", "s1.mines"]),
+    chapter("s1.food", (B, "Farm"), &["Fishery", "Farm", "Mill", "Bakery", "PigFarm", "Slaughterhouse"], &["s1.mines"]),
+    chapter("s1.mines", (B, "CoalMine"), &["CoalMine", "IronMine", "GoldMine", "GraniteMine", "IronSmelter", "Armory"], &["s1.food", "s1.knights"]),
+    chapter("s1.knights", (U, "General"), &["Barracks", "Watchtower", "Fortress"], &["s1.gold", "s1.attack"]),
+    chapter("s1.gold", (B, "Mint"), &["Mint", "GoldMine"], &["s1.knights", "s1.attack"]),
+    chapter("s1.attack", (B, "Fortress"), &[], &["s1.knights", "s1.gold"]),
+
+    chapter("wl.begin", (B, "barbarians_headquarters"), &["lumberjacks_hut", "rangers_hut", "quarry"], &["wl.roads", "wl.workers"]),
+    chapter("wl.tribes", (B, "empire_headquarters"), &[], &["wl.begin", "wl.stock"]),
+    chapter("wl.roads", (B, "barbarians_warehouse"), &["warehouse", "ferry_yard"], &["wl.stock", "wl.ships"]),
+    chapter("wl.workers", (U, "barbarians_miner_chief"), &[], &["wl.mines", "wl.soldiers"]),
+    chapter("wl.stock", (B, "barbarians_metal_workshop"), &["metal_workshop", "toolsmithy", "warehouse"], &["wl.workers", "wl.roads"]),
+    chapter("wl.mines", (B, "barbarians_coalmine"), &["coalmine", "ironmine", "goldmine", "charcoal_kiln", "smelting_works", "tavern"], &["wl.workers", "wl.soldiers"]),
+    chapter("wl.soldiers", (B, "barbarians_battlearena"), &["trainingcamp", "battlearena", "arena", "colosseum", "dungeon", "labyrinth", "barracks"], &["wl.land", "wl.mines"]),
+    chapter("wl.land", (B, "barbarians_tower"), &["sentry", "tower", "fortress", "castle", "citadel"], &["wl.soldiers"]),
+    chapter("wl.ships", (B, "barbarians_port"), &["port", "shipyard"], &["wl.roads", "wl.land"]),
 ];
 
 /// The chapter of this name.
@@ -143,14 +188,29 @@ pub fn find(id: &str) -> Option<&'static Chapter> {
     CHAPTERS.iter().find(|c| c.id == id)
 }
 
+/// Whether a building of the rules is this one of [`Chapter::houses`]: the tribes of Widelands have
+/// buildings of their own, `empire_port` and `amazons_port`.
+pub fn is_house(named: &str, house: &str) -> bool {
+    house == named || house.strip_suffix(named).is_some_and(|tribe| tribe.ends_with('_') && TRIBES.contains(&&tribe[..tribe.len() - 1]))
+}
+
+const TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];
+
 /// The chapter a building belongs to: the first that is about it.
 pub fn about(tag: &str, house: &str) -> Option<&'static Chapter> {
-    CHAPTERS.iter().find(|c| c.tag() == tag && c.houses.contains(&house))
+    CHAPTERS.iter().find(|c| c.tag() == tag && c.houses.iter().any(|h| is_house(h, house)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn houses_of_all_tribes() {
+        assert!(is_house("port", "empire_port") && is_house("Mill", "Mill"));
+        assert!(!is_house("TOWER", "BIG_TOWER") && !is_house("coalmine", "barbarians_coalmine_deep"));
+        assert_eq!(about("wl", "frisians_port").map(|c| c.id), Some("wl.ships"));
+    }
 
     #[test]
     fn how_a_text_is_read() {
