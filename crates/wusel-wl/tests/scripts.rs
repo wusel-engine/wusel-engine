@@ -2,8 +2,7 @@
 
 //! The win conditions of the data folder, with the game's own scripts.
 
-mod common;
-
+use crate::common;
 use common::{begin, minutes, root};
 use wusel_formats_wl::Files;
 use wusel_wl::script::{self, Main};

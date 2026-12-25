@@ -1,17 +1,27 @@
 name: CI
 
 # Pull requests and branches: build everywhere, run the tests that need no
-# game data (those that do skip themselves when no game is installed).
+# game data (those that do skip themselves when no game is installed). At night
+# the same for main, with the tests that take long ("The deep set" in
+# AGENTS.md); it also keeps the compiled libraries for all other branches.
 on:
   pull_request:
   push:
     branches-ignore: [main, "wip/**"]
+  schedule:
+    - cron: '40 1 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
+  # (Windows and Android: only whether it can be built)
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
   rules:
@@ -23,31 +33,81 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - run: .github/scripts/rules.sh check
+      # no test file is forgotten
+      - run: .github/scripts/test-files.sh
       # savegames and messages of the last release must stay readable
       - run: .github/scripts/rules.sh kept
       # what the next release says in English only, a hint
       - run: .github/scripts/release-notes.sh --missing
 
-  linux:
+  known:
+    # Has this very commit been through "Programs" already, on a working branch? If it is just
+    # running there, wait for it instead of doing the same twice.
     runs-on: ubuntu-latest
+    outputs:
+      good: ${{ steps.ask.outputs.good }}
+    steps:
+      - id: ask
+        if: github.event_name == 'push'
+        # (no answer: the tests run here)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions
+        run: |
+          for i in $(seq 90); do
+            run=$(gh api "$RUNS/workflows/programs.yml/runs?head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0] | select(. != null) | "\(.id) \(.status) \(.html_url)"')
+            echo "${run:-this commit has not been on a working branch}"
+            case $run in *" completed "*) break ;; '') exit 0 ;; esac
+            sleep 30
+          done
+          gh api "$RUNS/runs/${run%% *}/jobs?per_page=50" --jq '.jobs[] | "\(.name) \(.conclusion)"' | tee jobs
+          for j in build tests; do grep -qx "$j success" jobs || exit 0; done
+          echo good=yes >> "$GITHUB_OUTPUT"
+
+  programs:
+    needs: known
+    if: needs.known.outputs.good != 'yes'
+    uses: ./.github/workflows/programs.yml
+    with:
+      deep: ${{ github.event_name == 'schedule' }}
+
+  docs:
+    # the examples in the documentation (without optimization: they only have to compile and be right)
+    runs-on: ubuntu-24.04
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --workspace
-      # (without optimization, so overflows are found; all crates, also after a failure)
-      - run: cargo test --workspace --no-fail-fast
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - run: >-
+          cargo test --doc --workspace --exclude wusel-engine-android --exclude wusel-warpzone-android
+          --config 'profile.dev.package."*".opt-level=0' --no-fail-fast
+
+  linux:
+    # the one word for all tests, wherever they ran
+    needs: [known, programs, docs]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.docs.result }}" = success
+      - run: test "${{ needs.known.outputs.good }}" = yes || test "${{ needs.programs.result }}" = success
 
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build -p wusel-engine -p wusel-tool -p wusel-warpzone
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
+      - shell: bash
+        run: cargo build -p wusel-engine -p wusel-tool -p wusel-warpzone --config 'profile.dev.package."*".opt-level=0'
 
   macos:
-    # the whole package, as in a release (AGENTS.md, "The macOS build")
+    # the whole package, as in a release (AGENTS.md, "The macOS build"); it holds nothing up
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil
       - uses: actions/checkout@v7
@@ -69,9 +129,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: |
           TC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$TC/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$TC/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
-          cargo build -p wusel-engine-android -p wusel-warpzone-android --target aarch64-linux-android
+          cargo build -p wusel-engine-android -p wusel-warpzone-android --target aarch64-linux-android \
+            --config 'profile.dev.package."*".opt-level=0'

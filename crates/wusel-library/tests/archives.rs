@@ -2,8 +2,7 @@
 
 //! Archives made to do harm, and old ones with odd names.
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::io::Write;
 use std::path::Path;

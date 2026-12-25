@@ -3,19 +3,7 @@
 //! and in a room with guests, on every screen: nothing is cut or forgotten,
 //! everything can be reached.
 
-#[path = "../../wusel-ui/examples/pages/app.rs"]
-#[allow(dead_code)]
-mod app;
-#[path = "../examples/pictures/desk.rs"]
-#[allow(dead_code)]
-mod desk;
-#[path = "../examples/pictures/real.rs"]
-#[allow(dead_code)]
-mod real;
-#[path = "../../wusel-ui/examples/pages/words.rs"]
-#[allow(dead_code)]
-mod words;
-
+use crate::{desk, real};
 use desk::screens;
 use real::Desk;
 use std::time::{Duration, Instant};
@@ -26,6 +14,9 @@ use wusel_ui::{
     page::Body,
     screen::Screen,
 };
+
+/// Built without optimization: it is slow then, and the tests make allowances for it.
+const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
 const WORLDS: [(&str, fn() -> World); 4] =
     [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
@@ -43,6 +34,10 @@ fn kinds(world: &str) -> Vec<&'static str> {
 
 /// One thread per size, one page after the other.
 fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
+    on_pages(worlds, languages, &KINDS, check);
+}
+
+fn on_pages(worlds: &[&str], languages: &[&str], those: &[&str], check: impl Fn(&mut Desk, &str) -> Vec<String> + Sync) {
     let wrong: Vec<String> = std::thread::scope(|s| {
         let check = &check;
         let one = |(size, screen): (&'static str, Screen)| {
@@ -52,7 +47,7 @@ fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &st
                     for language in languages {
                         let mut d = Desk::new(None, language, screen, make());
                         d.plug_pad(1);
-                        for kind in kinds(world) {
+                        for kind in kinds(world).into_iter().filter(|k| those.contains(k)) {
                             d.show(kind);
                             out.extend(check(&mut d, kind).into_iter().map(|p| format!("{kind} {world} {size} {language}: {p}")));
                         }
@@ -65,6 +60,26 @@ fn everywhere(worlds: &[&str], languages: &[&str], check: impl Fn(&mut Desk, &st
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// A page is whole, a stick gets everywhere on it, and every part of it is there or behind a
+/// button: it is built once for all of that, which takes longer than looking.
+fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let language = d.ui.language.clone();
+    if ["de", "zh-Hans"].contains(&language.as_str()) {
+        out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
+    }
+    // ("files" is the same in all looks, see `wusel_menu::first`)
+    if language == "de" && kind != "files" {
+        let all = d.menu.shown();
+        match d.skin.arrange(&all, &d.ui.room()) {
+            Some(n) => out.extend(usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
+            None => out.push("not arranged".into()),
+        }
+    }
+    out.extend(whole(d));
+    out
 }
 
 fn whole(d: &mut Desk) -> Vec<String> {
@@ -84,38 +99,17 @@ fn whole(d: &mut Desk) -> Vec<String> {
 
 #[test]
 fn nothing_is_cut_where_there_is_much() {
-    everywhere(&["full"], &LANGUAGES, |d, _| whole(d));
+    everywhere(&["full"], &LANGUAGES, all_of_it);
 }
 
 #[test]
 fn nothing_is_cut_where_there_is_nothing() {
-    everywhere(&["empty"], &LANGUAGES, |d, _| whole(d));
+    everywhere(&["empty"], &LANGUAGES, all_of_it);
 }
 
 #[test]
 fn nothing_is_cut_in_a_room() {
-    everywhere(&["room"], &LANGUAGES, |d, _| whole(d));
-}
-
-#[test]
-fn everything_can_be_reached_with_a_stick() {
-    everywhere(&["full", "empty", "room"], &["de", "zh-Hans"], |d, _| {
-        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
-    });
-}
-
-/// Every part of every page is there or behind a button.
-#[test]
-fn nothing_is_forgotten() {
-    everywhere(&["full", "empty", "room"], &["de"], |d, kind| {
-        if kind == "files" {
-            // (the same in all looks, see `wusel_menu::first`)
-            return Vec::new();
-        }
-        let all = d.menu.shown();
-        let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
-        usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
-    });
+    everywhere(&["room"], &LANGUAGES, all_of_it);
 }
 
 /// So many people at this screen and so many other machines, with names of one letter and of
@@ -163,10 +157,7 @@ fn everybody_has_a_place() {
 /// Nobody has to look for an answer or a switch on the first page they see.
 #[test]
 fn the_first_question_is_seen_whole() {
-    everywhere(&["full"], &LANGUAGES, |d, kind| {
-        if kind != "welcome" {
-            return Vec::new();
-        }
+    on_pages(&["full"], &LANGUAGES, &["welcome"], |d, _| {
         let page = d.menu.shown();
         let mut all: Vec<Id> = ["manner-old", "manner-new", "ok"].map(id).to_vec();
         for p in &page.parts {
@@ -230,7 +221,7 @@ fn a_walk_by_chance() {
 /// Laid out and painted again, as after every change.
 #[test]
 fn a_page_takes_less_than_a_millisecond() {
-    if cfg!(debug_assertions) {
+    if SLOW {
         return;
     }
     let mut slow = Vec::new();

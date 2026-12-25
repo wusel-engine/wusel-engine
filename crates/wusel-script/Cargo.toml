@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Deterministic interpreter for the Lua 3.2 dialect of the game's map scripts"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive", "rc"] }

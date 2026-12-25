@@ -4,14 +4,15 @@
 //! Settlers IV or III, through the real view.
 //!
 //! ```text
-//! look-view OUT.png X,Y [ZOOM] [WIDTHxHEIGHT] [II|III|IV] [TRIBE] [GROUP]
+//! look-view OUT.png X,Y [ZOOM] [WIDTHxHEIGHT] [II|III|IV] [TRIBE] [GROUP] [addons]
 //! ```
 //!
 //! X,Y is the node in the middle, counted from the settlement's corner. TRIBE is
 //! that of all four players (`roman`, `viking`, ...; `roman`, `egyptian`, ... of
 //! Settlers III), else each has the one that fits. With a group (`Buildings`,
-//! `Settlers`, ...) only that one comes from the other game. The games' folders
-//! come from `WUSEL_DATA`, `WUSEL_DATA_S3` and `WUSEL_DATA_S2`; the map is
+//! `Settlers`, ...) only that one comes from the other game. With `addons` the
+//! buildings of the addons stand there, no others. The games' folders come from
+//! `WUSEL_DATA`, `WUSEL_DATA_S3` and `WUSEL_DATA_S2`; the map is
 //! `WUSEL_MAP` or a small one of the world campaign.
 
 use std::path::Path;
@@ -24,7 +25,7 @@ use wusel_formats_s3::contents::People;
 use wusel_looks::s3::S3Look;
 use wusel_looks::s4::S4Look;
 use wusel_view_s2::s2look::S2Look;
-use wusel_view_s2::scene::Player;
+use wusel_view_s2::scene::{Player, Scene};
 use wusel_view_s2::{demo, view};
 
 const COLORS: [[u8; 3]; 4] = [[40, 80, 220], [230, 40, 30], [240, 210, 40], [40, 170, 60]];
@@ -39,7 +40,7 @@ fn pair<T: std::str::FromStr>(text: &str, by: char) -> Option<[T; 2]> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, at, more @ ..] = args.as_slice() else {
-        return Err("usage: look-view OUT.png X,Y [ZOOM] [WxH] [II|III|IV] [TRIBE] [GROUP]".into());
+        return Err("usage: look-view OUT.png X,Y [ZOOM] [WxH] [II|III|IV] [TRIBE] [GROUP] [addons]".into());
     };
     let folder = |name: &str| {
         let list = std::env::var_os(name).unwrap_or_default();
@@ -49,6 +50,7 @@ fn main() -> Result<()> {
     let at: [f32; 2] = pair(at, ',').ok_or("X,Y are not two numbers")?;
     let (mut zoom, mut size, mut only) = (2.0, [1600, 1000], None);
     let (mut game, mut tribe, mut people) = (4, None, None);
+    let mut build: fn(&mut Scene, [Player; 4], i32, i32) = demo::settle;
     for word in more {
         let named = |t: &Tribe| format!("{t:?}").eq_ignore_ascii_case(word);
         let called = |p: &People| p.name().eq_ignore_ascii_case(word);
@@ -63,6 +65,8 @@ fn main() -> Result<()> {
             people = people.or(People::ALL.iter().copied().find(called));
         } else if let Some(g) = Group::ALL.into_iter().find(|g| format!("{g:?}") == *word) {
             only = Some(g);
+        } else if word == "addons" {
+            build = demo::addons;
         } else {
             return Err(format!("what is {word}?").into());
         }
@@ -84,7 +88,7 @@ fn main() -> Result<()> {
         [(scene.land.width - demo::WIDTH) as i32 / 2, (scene.land.height - demo::HEIGHT) as i32 / 2];
     let players: [Player; 4] =
         std::array::from_fn(|n| Player::new(Nation::ALL[n], COLORS[n]));
-    demo::settle(&mut scene, players, corner[0], corner[1]);
+    build(&mut scene, players, corner[0], corner[1]);
     let center = [(corner[0] as f32 + at[0]) * 56.0, (corner[1] as f32 + at[1]) * 28.0];
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;

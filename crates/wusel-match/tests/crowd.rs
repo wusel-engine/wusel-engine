@@ -3,8 +3,7 @@
 //! A hundred players and more in every game: nobody shares the land, the colours of the sums or
 //! the orders of somebody whose number is much smaller. A game without files is skipped.
 
-mod common;
-
+use crate::common;
 use common::{crowd, first_house};
 use std::collections::BTreeSet;
 use wusel_match::ai::Crew;
