@@ -71,7 +71,6 @@ pub mod session;
 pub mod settings;
 pub mod setup;
 pub mod table;
-pub mod spmenu;
 pub mod told;
 pub mod touch;
 pub mod ui;

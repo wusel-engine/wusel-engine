@@ -476,7 +476,7 @@ impl Match {
     }
 
     /// `None`: it is not on the map.
-    pub(super) fn spot(&self, at: At) -> Option<Spot> {
+    pub(super) fn ground_at(&self, at: At) -> Option<Spot> {
         match &self.part {
             Part::S2(g) => return in_s2::spot(g, at),
             Part::Wl(g) => return in_wl::spot(g, at),
@@ -500,7 +500,7 @@ impl Match {
 
     /// Trees and rocks in an area or everywhere; with a player only those on their land.
     pub(super) fn nature(&self, what: &What, area: Option<Area>, owner: Option<u8>) -> i64 {
-        let fits = |at: At| self.spot(at).is_some_and(|s| (what.trees && s.tree || what.rocks && s.rock) && owner.is_none_or(|o| s.owner == o));
+        let fits = |at: At| self.ground_at(at).is_some_and(|s| (what.trees && s.tree || what.rocks && s.rock) && owner.is_none_or(|o| s.owner == o));
         let [w, h] = self.extent();
         let count = |all: &mut dyn Iterator<Item = At>| all.filter(|p| fits(*p)).count() as i64;
         match (area, &self.part) {

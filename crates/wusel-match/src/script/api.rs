@@ -413,10 +413,10 @@ rows! {
         "x" ("") Number "From the left." "print(player(1).start.x)" Read(|_, _, h| Ok(i64::from(super::desk::place_at(h.1)[0]).into()));
         "y" ("") Number "From the top." "print(player(1).start.y)" Read(|_, _, h| Ok(i64::from(super::desk::place_at(h.1)[1]).into()));
         "player" ("") Other "Whose land it is; nil if it is nobody's." "print(place(100, 120).player == player(1))" Read(|d, _, h| {
-            let owner = d.m.spot(super::desk::place_at(h.1)).map(|s| s.owner).filter(|o| *o > 0 && *o <= d.m.players());
+            let owner = d.m.ground_at(super::desk::place_at(h.1)).map(|s| s.owner).filter(|o| *o > 0 && *o <= d.m.players());
             Ok(owner.map_or(Value::Nil, player))
         });
-        "ground" ("") Other "\"water\", \"mountain\" (where mines can be) or \"land\"." "print(player(1).start.ground)" Read(|d, _, h| Ok(d.m.spot(super::desk::place_at(h.1)).map_or(Value::Nil, |s| s.ground.into())));
+        "ground" ("") Other "\"water\", \"mountain\" (where mines can be) or \"land\"." "print(player(1).start.ground)" Read(|d, _, h| Ok(d.m.ground_at(super::desk::place_at(h.1)).map_or(Value::Nil, |s| s.ground.into())));
         "reaches" ("where") Truth "Whether somebody could walk from here to there." "print(player(1).start:reaches(player(2).start))" Do(|d, lua, me, a| {
             lua.charge(200);
             let from = handle(&me[0]).map(|h| super::desk::place_at(h.1)).and_then(|p| d.m.ground_near(p));
