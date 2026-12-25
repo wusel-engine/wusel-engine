@@ -417,5 +417,6 @@
  "\"Open a match\" from \"Join others\" opens it for the others at once, also when no map was chosen before.": "在“联机游戏”中选择“创建游戏”后，即使之前没有选过地图，游戏也会立即对其他人开放。",
  "Wide windows: the rooms of the village menu fill them and no longer end in a blurred strip of land, and lists use the room": "宽屏窗口：村庄菜单的房间会填满整个窗口，右侧不再出现模糊的风景条，列表也会利用多出的空间",
  "Settlers IV: the block of numbers and groups in the side panel begins directly below the page and grows downwards": "《工人物语 IV》：侧边栏中数字与编队的区块紧接在页面下方，并向下延伸",
- "Settlers IV: a new free match begins with many goods, until you choose something else (Vanilla: as the map says; option \"Goods at the start\")": "《工人物语 IV》：新的自由对局以大量货物开始，直到你另行选择（Vanilla：按地图设定；选项“开局货物”）"
+ "Settlers IV: a new free match begins with many goods, until you choose something else (Vanilla: as the map says; option \"Goods at the start\")": "《工人物语 IV》：新的自由对局以大量货物开始，直到你另行选择（Vanilla：按地图设定；选项“开局货物”）",
+ "F12 lets a minute pass in Settlers III and Widelands with the keys of the original, too; in Settlers I and II, whose menu is on F12 there, Ctrl+F12 does (with the keys that are the same in all games F9 and F12 do it everywhere)": "使用原版按键时，F12 在《工人物语 III》和 Widelands 中也会快进一分钟；在《工人物语 I》和《工人物语 II》中 F12 是菜单键，因此用 Ctrl+F12（使用所有游戏统一的按键时，F9 和 F12 在所有游戏中都有效）"
 }

@@ -121,7 +121,7 @@ const TABLE: &[Line] = {
         (O(Own::Help), "F1", "", None, "PadLeftTrigger+PadLeft", ""),
         (O(Own::NewsPlace), "'g'", "", None, "", ""),
         (O(Own::Quit), "Ctrl+'q'", "", None, "", ""),
-        (O(Own::SkipMinute), "", "F9", None, "", ""),
+        (O(Own::SkipMinute), "", "F9, F12", None, "", ""),
     ]
 };
 
@@ -311,6 +311,20 @@ mod tests {
                         let has = |b: &Bindings| b.chords(i.context, i.action).iter().any(counts);
                         assert!(has(&now) || !has(&before), "{} {slot:?} {:?} {pad:?} {alone}", i.id, keys.layout);
                     }
+                }
+            }
+        }
+    }
+
+    /// The original has no key for it.
+    #[test]
+    fn f9_and_f12_skip_a_minute() {
+        use wusel_input::{chord::Input, key::Mods};
+        for keys in all() {
+            for (extras, does) in [(true, vec![keys.action(Own::SkipMinute)]), (false, vec![])] {
+                for key in [Key::F9, Key::F12] {
+                    let found = keys.bindings(PadStyle::Strategy, extras, false).find(Context::Match, &[Input::Key(key)], Mods::NONE, &[]);
+                    assert_eq!(found.iter().map(|f| f.0).collect::<Vec<_>>(), does, "{key:?} {extras} {:?}", keys.layout);
                 }
             }
         }

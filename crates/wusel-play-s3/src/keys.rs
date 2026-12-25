@@ -157,7 +157,7 @@ const TABLE: &[Line] = {
         (A(Chat), "F5, Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "F6", "Shift+Enter", None, "", ""),
         (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
-        (O(Own::SkipMinute), "F9", "", None, "PadRightTrigger+PadMenu", ""),
+        (O(Own::SkipMinute), "F9", "F12", None, "PadRightTrigger+PadMenu", ""),
         (O(Own::Settings), "", "Shift+F12", None, "", ""),
         (O(Own::Help), "", "Ctrl+F1", None, "PadRightTrigger+PadLeftStick", ""),
         (O(Own::Panel(0)), "F1", "", None, "", ""),
@@ -383,11 +383,13 @@ mod tests {
     }
 
     #[test]
-    fn f9_skips_a_minute() {
+    fn f9_and_f12_skip_a_minute() {
         use wusel_input::{chord::Input, key::{Key, Mods}};
         for keys in all() {
-            let f9 = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(Key::F9)], Mods::NONE, &[]);
-            assert_eq!(f9.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{:?}", keys.layout);
+            for key in [Key::F9, Key::F12] {
+                let does = keys.bindings(PadStyle::Strategy, true, false).find(Context::Match, &[Input::Key(key)], Mods::NONE, &[]);
+                assert_eq!(does.iter().map(|f| f.0).collect::<Vec<_>>(), [keys.action(Own::SkipMinute)], "{key:?} {:?}", keys.layout);
+            }
         }
     }
 
