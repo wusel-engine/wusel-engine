@@ -483,6 +483,9 @@ impl Home {
             new.lock(s.id, kept.contains(s.id));
         }
         new.surprise(chance());
+        if kept.contains("seed") {
+            new.seed.clone_from(&r.seed);
+        }
         self.menu.recipe(shown(&new));
     }
 

@@ -9,7 +9,7 @@
 //! to switch to, P the players page (computer control per settlement).
 //! A single-player game stands still while it is open.
 
-use wusel_engine::spmenu::{Launch, QuickMap};
+use wusel_engine::spmenu::{Launch, QuickMap, quick_tribes};
 use wusel_engine::sprite::{Atlas, Batch, SpriteRef};
 use wusel_engine::text::{Align, TextRenderer};
 use wusel_game::script::Slot;
@@ -76,8 +76,6 @@ enum Page {
     Switch,
 }
 
-const TRIBES: [u8; 4] = [0, 1, 2, 4];
-
 /// A tribe's name (0 Romans, 1 Vikings, 2 Mayans, 3 Dark Tribe, 4 Trojans, then those of Settlers III).
 pub(crate) fn tribe_name(t: u8) -> String {
     const NAMES: [&str; 9] = [
@@ -110,7 +108,8 @@ pub struct ModePage {
     maps: Vec<QuickMap>,
     map: usize,
     mode: u8,
-    /// Index into `TRIBES`.
+    /// Those to choose from, and which one it is.
+    tribes: Vec<u8>,
     tribe: usize,
     opponents: usize,
     /// Computer difficulty: false easy, true hard (map slot kinds 2/3).
@@ -127,12 +126,12 @@ const ROW_SETUP: usize = 7;
 impl ModePage {
     /// The page for these maps, starting from the last game's settings.
     pub fn new(maps: Vec<QuickMap>, last: Option<&Launch>) -> ModePage {
-        let mut p = ModePage { maps, map: 0, mode: 1, tribe: 0, opponents: 1, hard: true, resources: 2, row: 0 };
+        let mut p = ModePage { maps, map: 0, mode: 1, tribes: quick_tribes(), tribe: 0, opponents: 1, hard: true, resources: 2, row: 0 };
         if let Some(l) = last {
             if let Some(i) = p.maps.iter().position(|m| m.path == l.map) {
                 p.map = i;
                 p.mode = l.mode.unwrap_or(1);
-                if let Some(t) = l.tribes.first().and_then(|t| TRIBES.iter().position(|x| *x == *t)) {
+                if let Some(t) = l.tribes.first().and_then(|t| p.tribes.iter().position(|x| x == t)) {
                     p.tribe = t;
                 }
                 if let Some(s) = &l.slots {
@@ -184,7 +183,7 @@ impl ModePage {
                 let i = modes.iter().position(|x| *x == self.mode).unwrap_or(0);
                 self.mode = modes.get(step(i, modes.len())).copied().unwrap_or(1);
             }
-            2 if m.fixed_tribe.is_none() => self.tribe = step(self.tribe, TRIBES.len()),
+            2 if m.fixed_tribe.is_none() => self.tribe = step(self.tribe, self.tribes.len()),
             3 => {
                 let min = if self.mode == 1 { 1 } else { 0 };
                 let max = m.players.saturating_sub(1).max(min);
@@ -206,7 +205,7 @@ impl ModePage {
                 tr!("warp-row-tribe"),
                 match m.fixed_tribe {
                     Some(t) => tr!("warp-tribe-fixed", tribe = &tribe_name(t)),
-                    None => tribe_name(TRIBES[self.tribe]),
+                    None => tribe_name(self.tribes[self.tribe]),
                 },
             ),
             (tr!("warp-row-opponents"), self.opponents.to_string()),
@@ -233,7 +232,7 @@ impl ModePage {
             })
             .collect();
         let tribes = (0..m.players)
-            .map(|i| if i == 0 { TRIBES[self.tribe] } else { TRIBES[(seed / 7 + i * 3) % 4] })
+            .map(|i| self.tribes[if i == 0 { self.tribe } else { (seed / 7 + i * 3) % self.tribes.len() }])
             .collect();
         Some(Launch {
             map: m.path.clone(),

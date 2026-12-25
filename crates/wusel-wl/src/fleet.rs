@@ -1458,7 +1458,7 @@ impl State {
     pub(crate) fn recalc_seafaring(&mut self) {
         self.seafaring = false;
         let mut known: HashSet<Pt> = HashSet::new();
-        for p in &self.ground.port_spaces {
+        for p in self.ground.port_spaces.iter() {
             let mut open = self.ground.docks(*p, true);
             let mut seen: HashSet<Pt> = open.iter().copied().collect();
             while let Some(q) = open.pop() {

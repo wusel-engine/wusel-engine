@@ -4,6 +4,7 @@
 
 mod campaigns;
 mod chains;
+mod computers;
 mod editor;
 mod everybody;
 mod files;
@@ -11,13 +12,14 @@ mod first_day;
 pub(crate) mod free;
 mod generator;
 pub(crate) mod key;
-mod library;
+pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod numbers;
 mod online;
 mod options;
 mod people;
+mod plans;
 mod presets;
 mod release;
 mod rest;
@@ -60,6 +62,7 @@ pub struct Pages {
     pub options: options::Options,
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
+    pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub controls: options::Controls,
@@ -92,9 +95,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 19] = [
+const ROWS: [&str; 20] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:", "plan:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -117,6 +120,7 @@ impl Pages {
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
+            "plans" => &mut self.plans.list,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "editor" => &mut self.editor.recent,

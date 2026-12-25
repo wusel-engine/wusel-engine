@@ -54,6 +54,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-share` | Presets, map recipes and computer players as a line of text |
 | `wusel-input` | Keyboard, mice, touch and controllers for up to twelve people |
 | `wusel-files` | Writes files so that everybody finds either the old or the new one. Use it for all that is written more than once |
+| `wusel-threads` | Several cores for one match: the same work for many things at once, with the same result for any number of threads |
 | **Programs** | |
 | `wusel-net` | Lockstep multiplayer and its UDP transport |
 | `wusel-engine` | The game client. `src/home/` connects the menus, `src/table/` the matches of Settlers I to III and Widelands; Settlers IV is drawn here |
@@ -73,8 +74,8 @@ files skip themselves without them. Where they are: `WUSEL_DATA` (Settlers IV), 
   picture. `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine` walks through the menu (steps:
   `wusel-engine/src/home/script.rs`). `WUSEL_HOME=<folder>` keeps your own settings out of it.
 - **For testing**: `--clean` starts as on the very first day, with an empty folder instead of yours,
-  which it leaves alone (Android: `adb shell setprop debug.wusel.clean 1`). `--no-world` leaves out the land and everybody on it. The option `debug_view`
-  shows times, memory and checksums. Alone, or where the rules allow cheats, it also shows what is
+  which it leaves alone (Android: `adb shell setprop debug.wusel.clean 1`). `--no-world` leaves out
+  the land and everybody on it. The option `debug_view` shows times, memory and checksums. Alone, or where the rules allow cheats, it also shows what is
   under the pointer, the other players without fog and what a computer player plans.
   `--repeat 2x3` plays the map that often side by side (`2x3m`: mirrored), `WUSEL_MEMORY=<MB>`
   tries it with less memory.
@@ -207,9 +208,26 @@ belong to the match: in its `Setup`, its state, savegames and replays
 Every machine of a network game runs the same simulation from the same
 commands. In `wusel-game`: integers only (no floats), the game's own random
 generator only, a fixed order of everything (no iteration over hash maps),
-no clocks, no threads. All player input goes through `Command`s. The game
+no clocks, no threads of its own. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
+
+Several cores work on a match through `wusel_threads::pool` alone, and only on parts that
+read the match and write nothing but what belongs to their own item: `pool::each` gives each
+item to some thread, and what comes out is put together in the order of the items. So one
+thread and thirty-two do the same to the last bit; `crates/wusel-match/tests/threads.rs`
+compares whole matches of all games. Everything random in such a part needs a generator of
+its own that follows from the state of the match (`crates/wusel-game/src/ai/desk.rs`: how the
+computer players of Settlers IV think at the same time).
+
+The picture does not wait for the match: where ticks take long, `wusel_match::live::Live` computes
+the next one from a copy of the match on another thread, while this one is still drawn. Replays
+and autosaves are packed from such copies, too. A copy costs next to nothing as long as the long
+lists of a match (one entry for each cell of the land, for each settler or thing) are
+`wusel_threads::pieces::Pieces`: copies share every piece of the list nobody has written to since.
+They are saved just like a `Vec`. So take them for new lists of that kind, and write only what
+changes (`Pieces::set`). `cargo run --release -p wusel-match --example crowd table s3 100 2000 200
+1024` says what a tick, the computer players and a copy cost in a big match.
 
 ## Who can play with whom
 
@@ -334,7 +352,9 @@ A computer player is a player: it looks at the match and gives the orders a
 person could give. It runs on the host's machine only and its orders travel
 like everybody's, so it may use floating point, threads, scripts or other
 programs without any risk for the lockstep, and nobody else needs to have it.
-Replays need nothing of it.
+Replays need nothing of it. All computer players of a match think at the same
+time on several threads (`wusel_match::crew`), so keep notes in your `Brain` and
+not in something that all of them share.
 
 1. Write a crate that depends on `wusel-match` and implement two traits from
    `wusel_match::ai`: `Ai` (its `About`: id, name, author, **the tribes it can
