@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Draws a match of Widelands"
 
+[[bin]]
+name = "wl-view"
+path = "src/bin/wl-view.rs"
+test = false
+
 [dependencies]
 anyhow.workspace = true
 bytemuck = { version = "1.25.2", features = ["derive"] }

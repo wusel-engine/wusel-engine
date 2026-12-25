@@ -8,14 +8,14 @@
 
 use super::building::standing;
 use super::{OURS, Paint, S3Look, SCALE, fade, lay, on_node, put_own};
-use crate::equals::{good_s3, job_s3};
+use crate::equals::{good_s3, job_s3, load};
 use crate::look::*;
 use crate::s3_for_s4::{self, drink, figures};
 use crate::s4::figure::Figure as Rower;
 use crate::s4::pictures::own_figure;
 use crate::s4::place::{self, Place};
 use crate::s4::play::walk_frame;
-use wusel_drawings::people::{self as ours, Act, Good as Ware, Job as Trade, Move, Person as Figure};
+use wusel_drawings::people::{self as ours, Act, Job as Trade, Move, Person as Figure};
 use wusel_formats_s2::content::{Good, Job};
 use wusel_formats_s3::contents::{self as s3, Action, Direction as To, People, Settler};
 use wusel_view_s3::look::{self as three, EffectInfo, Look as _, ShipLayer};
@@ -263,17 +263,7 @@ impl S3Look {
         out: &mut Parts,
     ) -> Option<()> {
         let mut row = what.direction as u32;
-        let good = what.carrying.and_then(|good| {
-            Some(match good {
-                Good::Meat | Good::Ham => Ware::Meat,
-                Good::Wood => Ware::Log,
-                Good::Boards => Ware::Board,
-                Good::Coal => Ware::Coal,
-                Good::Stones => Ware::Stone,
-                Good::Grain => Ware::Crop,
-                _ => return None,
-            })
-        });
+        let good = what.carrying.and_then(load);
         let carried = good.and_then(|g| act(who, Move::Carry(g)));
         let walk = carried.or_else(|| act(who, Move::Walk))?;
         let through = |(_, act): (usize, &'static Act), part: f32| {

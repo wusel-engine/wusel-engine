@@ -39,9 +39,9 @@ pub struct Model {
 
 /// The house that shows a building of Settlers II.
 fn house(kind: Building, people: People) -> Option<three::BuildingInfo> {
-    let equal = building_s3(kind);
+    let equal = building_s3(kind, people);
     let same = match kind {
-        Building::Brewery | Building::Winery => Some(drink(people).0),
+        Building::Brewery => Some(drink(people).0),
         _ => equal.thing(),
     };
     let own = equal.own();

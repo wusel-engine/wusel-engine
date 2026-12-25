@@ -2,8 +2,7 @@
 
 //! Whole matches with the original data and maps.
 
-mod common;
-
+use crate::common;
 use common::*;
 use wusel_wl::State;
 

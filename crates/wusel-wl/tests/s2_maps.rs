@@ -3,8 +3,7 @@
 //! Maps of The Settlers II with the rules of Widelands. Needs the files of both games
 //! (`WUSEL_DATA_S2`, one folder or several as in `PATH`, and `WUSEL_DATA_WL`).
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
