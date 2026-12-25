@@ -135,10 +135,10 @@ pub fn was_last() -> bool {
         }
     }
     _ = std::fs::remove_dir(folder);
-    // this file goes with the last program that has it open: a small one of the system that ends
-    // right after this one
+    // this file goes with the last program that has it open, but only if it does not run any more:
+    // a small one of the system that takes four seconds, so that this one has ended for sure
     let system = std::env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from).join("System32");
-    _ = quiet(Command::new(system.join("net.exe")).current_dir(system)).spawn();
+    _ = quiet(Command::new(system.join("ping.exe")).args(["-n", "5", "127.0.0.1"]).current_dir(system)).spawn();
     true
 }
 
