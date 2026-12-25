@@ -68,6 +68,15 @@ impl Table {
         self.places.get(seat).map_or(0, |p| fingers::LEAST as u32 * p.ui.scale()) as f32
     }
 
+    /// So many pixels of the window at the left and right, and at the top of a seat's view, are under
+    /// its frame.
+    pub fn margin(&self, seat: usize) -> [u32; 2] {
+        self.places.get(seat).map_or([0; 2], |p| {
+            let (side, top) = p.ui.margin();
+            [side, top].map(|v| v as u32 * p.ui.scale())
+        })
+    }
+
     /// The buttons for the fingers of a seat, with their places in the window.
     pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
         let Some(place) = self.places.get_mut(seat) else { return };

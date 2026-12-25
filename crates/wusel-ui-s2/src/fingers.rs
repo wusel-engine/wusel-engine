@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The buttons for fingers over the land ([`wusel_players::fingers`]), like those in the game's
-//! windows: grey ones with its pictures, and in the first game's interface wooden ones with small
-//! carvings.
+//! windows: grey ones with its pictures, and in the first game's interface like those of its panel.
 
 use crate::{
     geom::{Rect, rect},
@@ -20,15 +19,18 @@ use wusel_players::fingers::{Button, Metal, Symbol, drawing};
 /// edge around it.
 pub const LEAST: i32 = 36;
 
+/// So wide are the pictures in the hollows of the first game's buttons.
+const HOLLOW: u16 = 22;
+
 /// Gold in the first game's colours, for what we have to draw ourselves.
 const GOLD: Metal = Metal { light: [0xEC, 0xEC, 0x88], middle: [0xD0, 0x98, 0x38], dark: [0x78, 0x48, 0x18], edge: [0x18, 0x0C, 0x04] };
 
 /// What is on a button that is so wide.
 fn picture(look: &Look, symbol: Symbol, wide: i32) -> Pic {
-    let own = Pic::Symbol(symbol, (wide - 8).clamp(8, 200) as u16);
     if look.first.is_some() {
-        return own;
+        return Pic::Symbol(symbol, HOLLOW);
     }
+    let own = Pic::Symbol(symbol, (wide - 8).clamp(8, 200) as u16);
     match symbol {
         // (the hourglass of the game is cut off, beside a machine, and its magnifying glass is for
         // looking at a place)
@@ -61,7 +63,8 @@ pub fn draw(p: &mut Painter, b: &Button) {
     let k = ((at.w + 2) / LEAST).max(1);
     let own = rect(0, 0, at.w / k, at.h / k);
     let show = Show::Pic(picture(p.look, b.symbol, own.w));
-    let item = Item::new(own, Kind::Button { face: Face::Raised(ButtonColor::Grey), show, on: b.lit });
+    let face = if p.look.first.is_some() { Face::Round } else { Face::Raised(ButtonColor::Grey) };
+    let item = Item::new(own, Kind::Button { face, show, on: b.lit });
     let mut painter = Painter::new(p.look);
     let touch = Touch { over: b.held.then_some(own.center()), down: b.held, chosen: false };
     item::draw(&mut painter, &item, &State::default(), touch);
@@ -97,7 +100,8 @@ mod tests {
                     let new: Vec<&Draw> = all.iter().filter(on).collect();
                     let is = |f: &dyn Fn(Pic) -> bool| new.iter().any(|d| matches!(d, Draw::Quad { pic, .. } if f(*pic)));
                     assert!(is(&|p| p == picture(&ui.look, symbol, wide / ((wide + 2) / LEAST).max(1))), "{symbol:?} {wide}");
-                    assert!(first || is(&|p| p == Pic::io(io::button(ButtonColor::Grey, held))), "{symbol:?} {wide}");
+                    let ground = if first { Pic::Hollow } else { Pic::io(io::button(ButtonColor::Grey, held)) };
+                    assert!(is(&|p| p == ground), "{symbol:?} {wide}");
                     let letters = all.iter().filter(|d| matches!(d, Draw::Quad { pic: Pic::Letter { .. }, to, .. } if !area(&button).holds(*to))).count();
                     assert_eq!(letters > 0, held, "{symbol:?}: {letters}");
                     assert!(all.len() > before);

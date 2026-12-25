@@ -31,6 +31,8 @@ pub enum Pic {
     Person { nation: Nation, job: Job, colored: bool },
     /// Entry of the first game's archive.
     First(u16),
+    /// The hollow of the round buttons in the first game's panel, with nothing in it.
+    Hollow,
     /// What an addon brings; the game has no picture of it.
     Good(Good),
     Job(Job),

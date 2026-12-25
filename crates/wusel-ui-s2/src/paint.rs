@@ -205,6 +205,18 @@ impl<'a> Painter<'a> {
         self.edge(a, color, raised);
     }
 
+    /// A thin golden line around what is chosen in the first game.
+    pub fn golden(&mut self, a: Rect) {
+        for side in [
+            rect(a.x, a.y, a.w, 1),
+            rect(a.x, a.bottom() - 1, a.w, 1),
+            rect(a.x, a.y, 1, a.h),
+            rect(a.right() - 1, a.y, 1, a.h),
+        ] {
+            self.fill(side, [255, 215, 0, 255]);
+        }
+    }
+
     /// Text whose line begins, ends or is centred at `x`, with its top at `y`.
     pub fn text(&mut self, font: Font, text: &str, x: i32, y: i32, align: Align, ink: Ink) {
         let width = self.look.width(font, text);

@@ -1594,6 +1594,17 @@ impl Ui {
         }
     }
 
+    /// So many pixels at the left and right, and at the top, are under the frame of the view.
+    pub fn margin(&self) -> (i32, i32) {
+        let part = |p| self.look.size(Pic::Part(p));
+        match () {
+            _ if !self.border => (0, 0),
+            _ if self.is_first() => first::FRAME,
+            _ if self.small => (0, 0),
+            _ => (part(Part::ScreenSide).w, part(Part::ScreenTop).h),
+        }
+    }
+
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let mut p = Painter::new(&self.look);
         let view = self.view();

@@ -219,6 +219,10 @@ pub trait Table {
     fn covered(&self, _seat: usize) -> u32 {
         0
     }
+    /// So many pixels at the left and right, and at the top of a seat's view, are under a frame.
+    fn margin(&self, _seat: usize) -> [u32; 2] {
+        [0; 2]
+    }
     /// A window or something else of the interface is at a point of a seat's view.
     fn is_covered(&self, m: &Match, seat: usize, x: f32, y: f32) -> bool {
         self.node_at(m, seat, x, y).is_none()
@@ -670,7 +674,9 @@ impl Play {
         let density = crate::home::folders::density();
         for (i, view) in self.table.views().iter().take(self.seats.len()).enumerate() {
             let there = There { signals: self.has_button(i), ..There::default() };
-            let land = self.open_land(i, view.area.map(|v| v as f32));
+            let [x, y, w, h] = self.open_land(i, view.area.map(|v| v as f32));
+            let [side, top] = self.table.margin(i).map(|v| v as f32);
+            let land = [x + side, y + top, w - 2.0 * side, h - top];
             let least = self.table.least_finger(i);
             let all = self.fingers[i].lay(there, land, density, least).to_vec();
             self.table.set_fingers(i, all);

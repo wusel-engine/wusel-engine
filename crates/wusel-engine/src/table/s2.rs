@@ -304,6 +304,10 @@ impl Table for Screen {
         self.table.touched(seat)
     }
 
+    fn margin(&self, seat: usize) -> [u32; 2] {
+        self.table.margin(seat)
+    }
+
     fn least_finger(&self, seat: usize) -> f32 {
         self.table.least_finger(seat)
     }
