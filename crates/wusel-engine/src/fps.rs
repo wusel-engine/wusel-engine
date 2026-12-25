@@ -77,6 +77,7 @@ impl FrameStats {
     /// One drawn frame: `interval` since the previous one, `work` = the time
     /// this frame took on the CPU, `sim` = the part of it spent simulating.
     pub fn frame(&mut self, interval: Duration, work: Duration, sim: Duration) {
+        crate::report::measured::frame(interval, work, sim);
         if !self.on {
             return;
         }

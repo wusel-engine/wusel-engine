@@ -80,6 +80,8 @@ pub enum Word {
     Chains,
     /// The same in at most eleven letters: the first game's are wide.
     ChainsShort,
+    Report,
+    ReportShort,
 }
 
 impl Word {
@@ -146,6 +148,8 @@ impl Word {
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
+            Report => ["Report a problem or an idea", "Problem oder Idee melden", "Signaler un problème ou une idée"],
+            ReportShort => ["Problem?", "Problem?", "Problème?"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

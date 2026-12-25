@@ -33,6 +33,8 @@ pub enum Out {
     SwitchLook,
     Fullscreen,
     Screenshot,
+    /// Write to the makers of the program. `area`: of the window, theirs who asked.
+    Report { player: Option<u8>, area: [u32; 4] },
     /// To be there when a later scenario asks for it.
     Keep { name: String, text: String },
     /// End the match, or this machine's part in it.

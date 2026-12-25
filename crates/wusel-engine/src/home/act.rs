@@ -282,6 +282,9 @@ impl Home {
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
             Out::Trick { player, trick } => self.acts.push(Act::Trick { player, trick }),
+            Out::AskReport => self.acts.push(Act::Report),
+            Out::SendReport(w) => self.send_report(*w),
+            Out::DropReport(id) => self.drop_report(&id),
             Out::Quit => self.acts.push(Act::Quit),
         }
     }

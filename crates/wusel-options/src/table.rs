@@ -212,6 +212,7 @@ pub const OPTIONS: &[Opt] = &[
     local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(

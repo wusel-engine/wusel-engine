@@ -271,6 +271,7 @@ impl Keys {
         }
         let mut set = |context, action, chords: &str| bindings.set(context, action, &read(chords));
         set(Context::Global, Action::Screenshot, if more { "PrintScreen, F12" } else { "" });
+        set(Context::Global, Action::Report, if more { "Ctrl+F11" } else { "" });
         set(Context::Global, Action::Fullscreen, if more { "Alt+Enter" } else { "" });
         // While a page is open in a small view.
         set(Context::Menu, Action::Details, "PadNorth");

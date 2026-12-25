@@ -155,6 +155,58 @@ pub struct World {
     pub bare: bool,
     /// Everybody in the match below, where people may cheat; empty: they may not.
     pub players: Vec<Somebody>,
+    /// What goes with a report to the makers of the program ([`Out::AskReport`](crate::Out::AskReport)).
+    pub report: Report,
+}
+
+/// A report that somebody is about to send, or has sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    /// This build can send none and writes a file instead.
+    pub to_file: bool,
+    /// They are signed in, so an answer reaches them.
+    pub account: bool,
+    /// The program ended by itself the last time, and nobody has said yet what they did.
+    pub crashed: bool,
+    /// The parts are still being collected.
+    pub collecting: bool,
+    /// What there is to send along.
+    pub parts: Vec<ReportPart>,
+    pub state: Reporting,
+    /// Reports that wait to be sent.
+    pub waiting: Vec<WaitingReport>,
+}
+
+/// `picture`, `match`, `log`, `system`, `setup` or `measured`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportPart {
+    pub name: &'static str,
+    pub bytes: u64,
+    /// To look at; nothing for the picture and the match.
+    pub text: Arc<str>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Reporting {
+    /// Nothing is on its way.
+    #[default]
+    Writing,
+    Sending,
+    /// With this number. `later`: picture and match follow.
+    Sent { number: String, later: bool },
+    /// There is no way to send it now: it is kept and sent later.
+    Kept,
+    /// The server does not take it, and why.
+    Refused(String),
+    /// Into this file.
+    Written(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaitingReport {
+    pub id: String,
+    pub title: String,
+    pub bytes: u64,
 }
 
 /// See [`World::players`].
@@ -1218,6 +1270,8 @@ pub enum Picture {
     Honour(String),
     /// The menu of a game as it was: `s2`.
     Game(String),
+    /// Of the report: what was on the screen when somebody asked for it.
+    Report,
 }
 
 impl Picture {
@@ -1226,7 +1280,7 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(_) | Mission(..) | Map(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) | Game(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Game(_) | Picture::Report => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,
         }

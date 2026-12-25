@@ -5,7 +5,8 @@
 //! meanwhile, one with others in the network goes on. One that has ended asks here what comes
 //! next ([`after`]).
 
-use super::{Act, Home, Prepared, after, cheating, window};
+use super::{Act, Home, Prepared, after, cheating, reporting, window};
+use crate::report::Parts;
 use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, signals};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -26,6 +27,9 @@ pub enum Goal {
     After,
     /// Do they really want to cheat in it?
     Cheats,
+    /// Something for the makers of the program, with what is just being made ready; in the part of
+    /// whoever pressed.
+    Report { coming: Receiver<Parts>, part: Share },
 }
 
 /// A part of the window: x, y, width and height, each as a share of the window's.
@@ -179,7 +183,7 @@ pub(crate) fn ask(r: &mut Running, goal: Goal) -> bool {
     let (to, from) = channel();
     let part = match &goal {
         Goal::Settings | Goal::After | Goal::Cheats => WHOLE,
-        Goal::Chains { part, .. } => *part,
+        Goal::Chains { part, .. } | Goal::Report { part, .. } => *part,
     };
     // (while a view of a split screen has an event, the window counts as large as the view)
     let size = (r.config.width, r.config.height);
@@ -207,6 +211,7 @@ pub(crate) fn look(r: &mut Running) {
     if r.table.is_some() || r.scene.is_some() {
         after::look(r);
         cheating::look(r);
+        reporting::tell_match(r);
     }
     let Some(o) = r.over.as_mut() else { return };
     if r.table.is_none() && r.scene.is_none() {
@@ -430,6 +435,7 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
             }
             Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),
+            Act::Report => reporting::from_pages(r, true),
             // (into another match only from the menu)
             _ => {}
         }

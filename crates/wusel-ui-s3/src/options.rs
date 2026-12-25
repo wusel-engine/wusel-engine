@@ -42,6 +42,8 @@ pub struct Options {
     pub touch_settings: bool,
     /// Buttons for what is made of what, in the game menu and on the pages of buildings.
     pub chains: bool,
+    /// A button in the game menu to write to the makers of the program.
+    pub report: bool,
     /// How large the pointer is, in percent of its own size, whatever the interface's is.
     pub pointer_size: i32,
 }
@@ -67,6 +69,7 @@ impl Options {
             all_settings: false,
             touch_settings: false,
             chains: false,
+            report: false,
             pointer_size: 100,
         }
     }
@@ -93,6 +96,6 @@ impl Options {
 
     /// Everything, also what needs support by the rules.
     pub const fn all() -> Self {
-        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, ..Self::plus() }
+        Self { diplomacy: true, look_switch: true, all_settings: true, touch_settings: true, chains: true, report: true, ..Self::plus() }
     }
 }

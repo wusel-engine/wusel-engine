@@ -33,6 +33,7 @@ pub mod playback;
 mod hit;
 mod hotkeys;
 mod release;
+pub(crate) mod reporting;
 mod monkey;
 mod noise;
 pub mod script;
@@ -88,6 +89,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
+    /// Somebody wants to tell the makers something: take the picture now.
+    Report,
     /// Out of the match, back to the replay from which it goes on.
     ToReplay,
     /// Show the system's window for folders or files.
@@ -228,6 +231,7 @@ pub struct Home {
     arriving: bool,
     /// Another release that comes, or starts.
     release: release::Coming,
+    reporting: reporting::Reporting,
     /// The system's window for folders is open.
     asked: Option<folders::Asked>,
     /// The games are searched for again.
@@ -376,6 +380,7 @@ impl Home {
             keeping: beside::keeping(false),
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
+            report: reporting::world(),
             // (also over a match: what is remembered there is remembered with all the rest)
             memory: Memory::read(&remembered::get(MENU)),
             ..World::default()
@@ -491,6 +496,7 @@ impl Home {
             shown: None,
             arriving: false,
             release: Default::default(),
+            reporting: Default::default(),
             asked: folders::left_open(),
             searching: None,
             looking: None,
@@ -577,6 +583,7 @@ impl Home {
                 self.menu.world.chains = *all;
                 self.menu.open_chains(&mut self.ui, tribe, house.as_deref());
             }
+            over::Goal::Report { coming, .. } => self.open_report(coming),
         }
     }
 
@@ -761,6 +768,7 @@ impl Home {
                 Some(Picture::Generated(n)) => self.generated_picture(pic, n),
                 Some(Picture::Symmetry(game, choice)) => self.symmetry_picture(pic, &game, &choice),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
+                Some(Picture::Report) => self.report_picture(pic),
                 Some(Picture::Land(_)) => {
                     if let Some(map) = &self.map {
                         let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
@@ -950,6 +958,7 @@ impl Home {
         changed |= self.look_beside();
         changed |= self.look_setup();
         changed |= self.look_own();
+        changed |= self.look_report();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,

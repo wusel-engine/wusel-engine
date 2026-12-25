@@ -943,6 +943,8 @@ pub enum Action {
     SwitchLook,
     /// The settings of the program.
     Settings,
+    /// Write to its makers.
+    Report,
     /// What is made of what, from this kind of building.
     Chains(Option<Building>),
     TogglePause,

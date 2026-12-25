@@ -106,6 +106,8 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
         "presets" => &["other", "filters"],
         "preset" => &["filter:group"],
         "advanced" => &["category", "game"],
+        "report" => &["report-parts"],
+        "options" => &["report-waiting"],
         _ => &[],
     };
     for name in ["behind:*", "behind:list", "behind:filter", "behind:chat"].iter().chain(more) {

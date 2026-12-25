@@ -518,6 +518,11 @@ pub fn may_open_chains() -> bool {
     players_own("chains_button")
 }
 
+/// The games' own menus have a button to write to the makers of the program.
+pub fn may_report() -> bool {
+    players_own("report_button")
+}
+
 /// Which keys a match begins with: those of each original, or the same in every game.
 /// (They stay in a campaign, whose missions may have a preset of their own.)
 pub fn keys() -> wusel_input::alike::Layout {

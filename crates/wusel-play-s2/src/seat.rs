@@ -338,6 +338,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.todo.push(Action::Report),
                 _ => {}
             },
             _ => self.act_world(a, input),

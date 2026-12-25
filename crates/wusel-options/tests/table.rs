@@ -147,6 +147,7 @@ fn shared_or_personal() {
         "soft_fog",
         "match_settings",
         "chains_button",
+        "report_button",
         "touch_buttons",
         "replays",
         "repeat_build",

@@ -32,6 +32,9 @@ pub fn main(ask: &Ask) -> Page {
         let picture = "images/wui/stats/menu_tab_wares_production.png";
         all.push(ask.entry(picture, words.clone(), Act::Then(Box::new(Act::Chains(None)))));
     }
+    if let Some(words) = &ask.options.report {
+        all.push(ask.entry(&menu("message_new"), words.clone(), Act::Then(Box::new(Act::Report))));
+    }
     all.push(ask.entry(&menu("exit"), ask.t("Exit Game"), ask.open(Topic::Sure(crate::act::Sure::Leave))));
     list(ask.t("Main Menu"), all)
 }

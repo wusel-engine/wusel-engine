@@ -249,6 +249,7 @@ impl Keys {
             bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
         };
         set(Context::Global, Action::Screenshot, if extras { "F11, PrintScreen" } else { "F11" });
+        set(Context::Global, Action::Report, if extras { "Ctrl+F11" } else { "" });
         set(Context::Global, Action::Fullscreen, if extras { "Ctrl+'f', Alt+Enter" } else { "Ctrl+'f'" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");

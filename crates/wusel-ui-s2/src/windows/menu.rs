@@ -31,6 +31,8 @@ pub fn main(cx: &Ctx) -> Layout {
         (cx.opt.look_switch, io::MAP, Word::OtherPictures, game(Action::SwitchLook)),
         (cx.has_settings(), wheels, Word::Settings, game(Action::Settings)),
         (cx.opt.chains, GOODS, Word::Chains, game(Action::Chains(None))),
+        // (without this window in the picture)
+        (cx.opt.report, io::NOTE, Word::Report, Act::All(vec![Act::Close, game(Action::Report)])),
     ]
     .into_iter()
     .filter(|e| e.0)

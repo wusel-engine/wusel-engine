@@ -338,6 +338,40 @@ fn the_production_chains() {
     assert_eq!(asked(&mut desk), []);
 }
 
+/// The way to the makers of the program: a key, and a button that is gone before the picture is
+/// taken.
+#[test]
+fn a_report() {
+    let with = |report| {
+        let mut options = options();
+        options.ui.report = report;
+        options
+    };
+    let Some(mut desk) = desk_of(&[Some(0)], with(true)) else { return };
+    let asked = |desk: &mut Desk| -> Vec<_> {
+        std::mem::take(&mut desk.outs).into_iter().filter(|o| matches!(o, Out::Report { .. })).collect()
+    };
+    let whole = [Out::Report { player: Some(0), area: [0, 0, 1600, 700] }];
+    let button = |act: &Act| matches!(act, Act::All(all) if all.contains(&Act::Game(Action::Report)));
+    asked(&mut desk);
+    desk.key_with(Key::ControlLeft, Key::F11);
+    assert_eq!(asked(&mut desk), whole);
+    let state = desk.state.clone();
+    desk.table.open(&state, 0, Window::MainMenu);
+    desk.wait(0.5);
+    let at = desk.at_control(0, button);
+    desk.draw("report-menu");
+    desk.click(at);
+    assert_eq!(asked(&mut desk), whole);
+    desk.wait(0.1);
+    assert!(desk.find_control(0, button).is_none(), "the menu is still open");
+
+    desk.table.set_options(&desk.gpu, with(false));
+    desk.table.open(&state, 0, Window::MainMenu);
+    desk.wait(0.5);
+    assert!(desk.find_control(0, button).is_none());
+}
+
 /// Whoever plays alone can skip a minute, with the key that does it in every game.
 #[test]
 fn a_minute_ahead() {

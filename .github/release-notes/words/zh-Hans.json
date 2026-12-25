@@ -330,5 +330,8 @@
   "录像、分屏、手柄和触屏，以及自动更新。"
  ],
  "The Settlers III and IV, new option: a balanced order of transports. When carriers are short, every good gets some of them, building sites get first what they need to be finished, and the nearest carrier goes.": "《工人物语3》和《工人物语4》新选项：均衡的运输顺序。搬运工不足时，每种货物都能分到一些搬运工，工地先得到完工所缺的货物，并由最近的搬运工去搬。",
- "The Settlers IV, Transport+: the goods take turns again as in the original, instead of all of one good before the next.": "《工人物语4》“运输+”：各种货物重新像原版那样轮流搬运，而不是搬完一种再搬下一种。"
+ "The Settlers IV, Transport+: the goods take turns again as in the original, instead of all of one good before the next.": "《工人物语4》“运输+”：各种货物重新像原版那样轮流搬运，而不是搬完一种再搬下一种。",
+ "\"Report a problem or an idea\": in every menu, in the menu of every match and with Ctrl+F11. A few words are enough. One tick sends a picture, the match, the log and details of your device along, and a page shows exactly what is sent. Names and folders are taken out.": "“报告问题或建议”：在每个菜单、每场对局的菜单里，也可以按 Ctrl+F11。写几个字就够了。勾选一项即可附上画面、对局、日志和设备信息，还有一页准确列出发送的内容。姓名和文件夹会被去掉。",
+ "Without a connection a report waits and is sent later. If the game ended by itself, the next start asks whether you want to say something about it.": "没有网络时，报告会等待并稍后发送。如果游戏自行退出，下次启动时会问你是否想说点什么。",
+ "Pictures of the game no longer have red and blue swapped on some computers.": "在某些电脑上，游戏截图不再把红色和蓝色弄反。"
 }

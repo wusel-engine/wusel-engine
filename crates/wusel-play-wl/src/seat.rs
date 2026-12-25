@@ -599,6 +599,10 @@ impl Place {
                 let area = [self.area.x, self.area.y, self.area.w, self.area.h];
                 self.out.push(Out::Chains { player, house, area });
             }
+            Act::Report => {
+                let area = [self.area.x, self.area.y, self.area.w, self.area.h];
+                self.out.push(Out::Report { player: self.seat.player, area });
+            }
             Act::SwitchLook => self.out.push(Out::SwitchLook),
             Act::Leave => self.out.push(Out::Leave),
         }
@@ -923,6 +927,7 @@ impl Place {
             Context::Global if input.phase == Phase::Down => match input.action {
                 Do::Fullscreen => self.out.push(Out::Fullscreen),
                 Do::Screenshot => self.out.push(Out::Screenshot),
+                Do::Report => self.act(a, None, Act::Report),
                 _ => {}
             },
             _ => self.input_match(a, input),

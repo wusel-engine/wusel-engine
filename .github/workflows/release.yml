@@ -18,6 +18,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # what players write on the page "Report a problem or an idea" goes there
+  WUSEL_REPORT_URL: https://warpzone.gg/api/v1
 
 jobs:
   prepare:

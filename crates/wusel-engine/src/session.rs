@@ -182,6 +182,16 @@ impl Session {
         }
     }
 
+    /// The match as it is now, for another thread.
+    pub fn shared(&self) -> Arc<Match> {
+        match self {
+            Session::Local { game, .. } => game.shared(),
+            Session::Replay(v) => v.game().shared(),
+            Session::Host(h) => h.game.shared(),
+            Session::Guest(g) => g.game.as_ref().expect("guest has a game").shared(),
+        }
+    }
+
     /// The match and what [`Session::crew_memory`] gives, as they are now, for a savegame that
     /// another thread writes.
     pub fn kept(&self) -> Kept {

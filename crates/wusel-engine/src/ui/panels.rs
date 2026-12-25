@@ -476,8 +476,13 @@ impl Ui {
                     self.settings_button(34, 32.0);
                     self.chains_button(34, 62.0);
                     // (below its question whether to leave)
+                    let mut free = 216.0;
                     if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
-                        self.way_to_all(34, 216.0, tr!("ui-give-up"), Local::GiveUp);
+                        self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
+                        free += 30.0;
+                    }
+                    if crate::options::may_report() {
+                        self.way_to_all(34, free, tr!("ui-report"), Local::Report);
                     }
                 }
                 33 => self.fill_saves(),

@@ -68,6 +68,8 @@ pub struct Options {
     /// The words on buttons that lead to what is made of what ([`crate::Out::Chains`]). `None`:
     /// there are none.
     pub chains: Option<String>,
+    /// The same for writing to the makers of the program.
+    pub report: Option<String>,
     /// Which keys everybody begins with.
     pub keys: Layout,
     /// Whose pictures each group has, in the order of [`Group::ALL`].
@@ -108,6 +110,7 @@ impl Options {
             rumble: false,
             pad: PadStyle::Mouse,
             chains: None,
+            report: None,
             keys: Layout::default(),
             styles: [Style::Original; Group::ALL.len()],
             guises: Vec::new(),
