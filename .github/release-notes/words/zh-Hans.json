@@ -444,5 +444,10 @@
  "Settlers IV: computer players go on building when they have everything they asked for: their economies grow in steps, larger the higher their level is.": "《工人物语4》：电脑玩家在满足所有需求后会继续建造：经济分阶段增长，等级越高规模越大。",
  "Settlers IV: computer players find room for new houses, order tools for houses that stand empty and dig for coal and iron even when no stone is left near them.": "《工人物语4》：电脑玩家能为新房屋找到位置，为空置的工坊订购工具，附近没有石头时也会开采煤和铁。",
  "Settlers IV: goods meant for a carrier or worker who died are free again for others.": "《工人物语4》：原本要交给已死亡的搬运工或工人的货物，现在可以重新供他人使用。",
- "The main menu, tidied up: what you play stands together at the top, continuing and loading have a button each, and help, options and the editor are plain buttons like the others. Press the name of the game to change to another one.": "主菜单更清爽：可玩的内容集中在上方，“继续”和“读取”各有一个按钮，帮助、选项和编辑器也是同样简洁的按钮。点按游戏名称即可切换到另一款游戏。"
+ "The main menu, tidied up: what you play stands together at the top, continuing and loading have a button each, and help, options and the editor are plain buttons like the others. Press the name of the game to change to another one.": "主菜单更清爽：可玩的内容集中在上方，“继续”和“读取”各有一个按钮，帮助、选项和编辑器也是同样简洁的按钮。点按游戏名称即可切换到另一款游戏。",
+ "Every game has a new menu of its own: all five work the same way, with the same things in the same places, each in the colours of its game and with its logo. Choose \"In the style of the game\" at the first start, or change it later under Options, Main menu.": "每款游戏都有了自己的新菜单：五个菜单用法一致，内容位置相同，各自采用本作的配色和标志。首次启动时选择“游戏自己的风格”，或以后在选项的“主菜单”中更改。",
+ "The list of tribes shows those of the game first; the tribes of the other games come with its last line.": "部族列表先显示本作的部族；点最后一行可显示其他游戏的部族。",
+ "On small screens the pages of the menu use the whole screen.": "在小屏幕上，菜单页面会占满整个屏幕。",
+ "Settlers IV: the Gold Edition and the History Edition now play by the same numbers, also in network matches: a fisher's working area is 20 instead of 8, a Trojan healer sees less far, and Trojan bowmen have more health in matches with others.": "《工人物语4》：黄金版和历史版现在使用相同的数值，联机时也一样：渔夫的工作范围由 8 改为 20，特洛伊医馆的视野变小，特洛伊弓箭手在与他人对战时生命值更高。",
+ "Settlers IV: the rings of a fisher's working area go on over the water.": "《工人物语4》：渔夫工作范围的圆环现在也会显示在水面上。"
 }
