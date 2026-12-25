@@ -313,7 +313,7 @@ fn dials() -> Vec<Dial> {
     };
     let name = |n: &str| Setting::Name(n.into());
     vec![
-        dial("size", "gen-land", "Size", "Length of each side.", amount(128, 1024, 64, " "), Setting::Number(384)),
+        dial("size", "gen-land", "Size", "Length of each side.", amount(128, 2048, 64, " "), Setting::Number(384)),
         dial("symmetry", "gen-land", "Symmetry", "Makes parts of the map exactly equal.", choice(&["None", "Auto", "Half_turn", "Left_right", "Eight"]), name("none")),
         dial("tiles_across", "gen-land", "Copies side by side", "How often the land is there.", amount(1, 250, 1, " "), Setting::Number(1)),
         dial("tiles_down", "gen-land", "Copies below", "How often the land is there.", amount(1, 250, 1, " "), Setting::Number(1)),

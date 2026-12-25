@@ -498,6 +498,8 @@ opt-peace-time-more = Cela vaut aussi pour les sorts, les navires et les machine
 opt-peace-time-10 = 10 minutes
 opt-peace-time-20 = 20 minutes
 opt-peace-time-45 = 45 minutes
+opt-random-peace = Paix au début sur les cartes aléatoires
+opt-random-peace-desc = Une nouvelle partie sur une carte aléatoire propose un temps de paix : 90 minutes contre des ordinateurs faciles, 60 contre des normaux et 45 contre des difficiles. Il se change avant le départ.
 opt-peace-axis = En paix, chacun reste de son côté
 opt-peace-axis-desc = Tant que dure la paix du début, chaque endroit appartient au camp qui a commencé le plus près. S'il est à un ennemi, vous ne pouvez y envoyer personne, ni y construire, ni y prendre des terres.
 opt-goal = But de la partie
@@ -1143,6 +1145,7 @@ gen-note-instead = { $name } : { $now }
 gen-note-other-version = Créée avec une autre version : la carte peut être différente.
 gen-note-larger = La carte a été agrandie ({ $from } → { $to }) pour que chacun ait de la place.
 gen-note-no-room = Il n’y avait pas de place pour : { $what }
+gen-note-large = Une carte aussi grande prend un moment à créer, et une partie dessus demande environ { $need } Go de mémoire.
 gen-note-players = Un fichier de carte de ce jeu ne contient que { $n } joueurs.
 gen-no-game = Les fichiers du jeu de cette carte manquent.
 

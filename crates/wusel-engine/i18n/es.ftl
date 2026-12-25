@@ -498,6 +498,8 @@ opt-peace-time-more = También vale para hechizos, barcos y máquinas de guerra.
 opt-peace-time-10 = 10 minutos
 opt-peace-time-20 = 20 minutos
 opt-peace-time-45 = 45 minutos
+opt-random-peace = Paz inicial en mapas aleatorios
+opt-random-peace-desc = Una partida nueva en un mapa aleatorio propone un tiempo de paz: 90 minutos contra ordenadores fáciles, 60 contra normales y 45 contra difíciles. Se puede cambiar antes de empezar.
 opt-peace-axis = En paz, cada uno en su lado
 opt-peace-axis-desc = Mientras dura la paz del principio, cada lugar pertenece al bando que empezó más cerca. Si es de un enemigo, no puedes enviar a nadie allí, ni construir, ni tomar tierra.
 opt-goal = Objetivo de la partida
@@ -1143,6 +1145,7 @@ gen-note-instead = { $name }: { $now }
 gen-note-other-version = Hecho con otra versión: el mapa puede verse distinto.
 gen-note-larger = El mapa se ha agrandado ({ $from } → { $to }) para que quepan todos.
 gen-note-no-room = No había sitio para: { $what }
+gen-note-large = Un mapa tan grande tarda un rato en hacerse, y una partida en él necesita unos { $need } GB de memoria.
 gen-note-players = Un archivo de mapa de este juego solo admite { $n } jugadores.
 gen-no-game = Faltan los archivos del juego para el que es este mapa.
 

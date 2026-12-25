@@ -252,6 +252,8 @@
  "Repaired: the first picture of the screen was not saved, and \"Production chains\" covered \"HD graphics\" in the side panel of The Settlers IV.": "已修复：第一张屏幕截图没有保存，以及《工人物语4》侧栏中“生产链”遮住了“高清画面”。",
  "\"What's new\" and the page on Warpzone speak your language, and dates are written as you know them.": "“新内容”和 Warpzone 上的页面使用你的语言，日期也按你熟悉的方式书写。",
  "Buttons for fingers in a match look like those of the game that is shown (The Settlers I to IV, Widelands), are as wide as a finger, and say what they do while you hold them.": "对局中的手指按钮与所显示游戏（工人物语1至4、Widelands）自己的按钮外观一致，宽度与手指相当，按住时会说明其作用。",
+ "Random maps can have up to 2048 × 2048 fields. The page says how much memory a match on such a map takes.": "随机地图最大可达 2048 × 2048 格。页面会显示在这样的地图上对局需要多少内存。",
+ "A new match on a random map proposes a peace time: 90 minutes against easy computer players, 60 against normal and 45 against hard ones. You can change it before the start or switch it off in the options.": "在随机地图上新开对局时会建议和平时间：简单电脑 90 分钟，普通 60 分钟，困难 45 分钟。可以在开始前更改，也可以在设置中关闭。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "有许多电脑玩家的对局不再使画面卡顿：它们同时在处理器的多个核心上思考，对局则在后台计算，所有游戏都是如此。",

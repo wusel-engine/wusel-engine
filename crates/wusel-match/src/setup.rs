@@ -1112,6 +1112,15 @@ impl Setup {
         }
     }
 
+    /// How strong the strongest computer player is: 0 easy, 1 normal, 2 hard. `None`: there is none.
+    pub fn strongest(&self) -> Option<u8> {
+        let of_three = |c: &Computer| match ai::find(c).map_or(1, |a| a.about().levels.len()) {
+            0 | 1 => 1,
+            all => ((usize::from(c.level).clamp(1, all) * 3).div_ceil(all) - 1) as u8,
+        };
+        self.places.iter().filter_map(|p| p.computer.as_ref()).map(of_three).max()
+    }
+
     /// Places with a computer player.
     pub fn computer_places(&self) -> Vec<u8> {
         (1..=self.places.len() as u8).filter(|n| self.place(*n).is_some_and(|p| p.computer.is_some())).collect()

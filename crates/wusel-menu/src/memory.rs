@@ -225,6 +225,8 @@ impl Menu {
     pub(crate) fn own_rules(&self, s: &Setup) -> BTreeMap<String, i32> {
         let Some(p) = self.world.presets.get(self.world.preset) else { return BTreeMap::new() };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
+        // (a proposed peace time comes from the preset, too)
+        let rules = rules.filter(|o| o.key != "peace_time" || !self.proposes_peace());
         let own = rules.filter_map(|o| s.options.iter().find(|v| v.0 == o.key && v.1 != self.usual_rule(p, o)));
         own.cloned().collect()
     }
@@ -246,7 +248,7 @@ impl Menu {
             file: at.on.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             recipe: at.on.recipe.clone(),
             preset: self.world.presets.get(self.world.preset).map(|p| p.id.clone()).unwrap_or_default(),
-            own: self.own_rules(s),
+            own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
             drawn: self.areas_drawn(),
             door: self.world.lobby.door,
             ..Plan::default()

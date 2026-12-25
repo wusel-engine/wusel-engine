@@ -497,6 +497,8 @@ opt-peace-time-more = Das gilt auch für Zauber, Schiffe und Kriegsmaschinen. Ei
 opt-peace-time-10 = 10 Minuten
 opt-peace-time-20 = 20 Minuten
 opt-peace-time-45 = 45 Minuten
+opt-random-peace = Frieden zu Beginn auf Zufallskarten
+opt-random-peace-desc = Eine neue Partie auf einer Zufallskarte schlägt eine Friedenszeit vor: 90 Minuten gegen leichte, 60 gegen normale und 45 gegen schwere Computerspieler. Vor dem Start lässt sie sich ändern.
 opt-peace-axis = Im Frieden bleibt jeder auf seiner Seite
 opt-peace-axis-desc = Solange die Friedenszeit dauert, gehört jeder Ort der Seite, die ihm am nächsten begonnen hat. Gehört er einem Gegner, kannst du niemanden hinschicken, dort nicht bauen und kein Land nehmen.
 opt-goal = Spielziel
@@ -1142,6 +1144,7 @@ gen-note-instead = { $name }: { $now }
 gen-note-other-version = Mit einer anderen Version gemacht: Die Karte kann anders aussehen.
 gen-note-larger = Die Karte wurde größer ({ $from } → { $to }), damit alle Platz haben.
 gen-note-no-room = Kein Platz war für: { $what }
+gen-note-large = Eine so große Karte braucht eine Weile, bis sie fertig ist, und eine Partie darauf etwa { $need } GB Speicher.
 gen-note-players = Eine Kartendatei dieses Spiels fasst nur { $n } Spieler.
 gen-no-game = Die Dateien des Spiels, für das diese Karte ist, fehlen.
 

@@ -497,6 +497,8 @@ opt-peace-time-more = That goes for spells, ships and war machines, too. A new t
 opt-peace-time-10 = 10 minutes
 opt-peace-time-20 = 20 minutes
 opt-peace-time-45 = 45 minutes
+opt-random-peace = Peace at first on random maps
+opt-random-peace-desc = A new match on a random map proposes a peace time: 90 minutes against easy computer players, 60 against normal and 45 against hard ones. You can change it before the start.
 opt-peace-axis = Everybody on their own side in peace
 opt-peace-axis-desc = As long as the peace time lasts, every place belongs to the side that began nearest to it. You cannot send anybody there, build there or take land there if it is an enemy's.
 opt-goal = Goal of the match
@@ -1142,6 +1144,7 @@ gen-note-instead = { $name }: { $now }
 gen-note-other-version = Made with another version: the map may look different.
 gen-note-larger = The map got larger ({ $from } → { $to }) so that everybody has room.
 gen-note-no-room = There was no room for: { $what }
+gen-note-large = So large a map takes a while to make, and a match on it about { $need } GB of memory.
 gen-note-players = A map file of this game keeps only { $n } players.
 gen-no-game = The files of the game this map is for are missing.
 

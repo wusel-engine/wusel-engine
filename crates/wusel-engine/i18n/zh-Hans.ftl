@@ -497,6 +497,8 @@ opt-peace-time-more = 法术、船只和战争机器同样如此。新建的塔�
 opt-peace-time-10 = 10 分钟
 opt-peace-time-20 = 20 分钟
 opt-peace-time-45 = 45 分钟
+opt-random-peace = 随机地图开局和平
+opt-random-peace-desc = 在随机地图上新开对局时会建议和平时间：简单电脑 90 分钟，普通 60 分钟，困难 45 分钟。开始前可以更改。
 opt-peace-axis = 和平期内各守一方
 opt-peace-axis-desc = 在开局和平期内，每个地点都属于起始位置离它最近的阵营。如果那是敌方的地盘，你就不能派人过去，也不能在那里建造或占地。
 opt-goal = 对局目标
@@ -1142,6 +1144,7 @@ gen-note-instead = { $name }：{ $now }
 gen-note-other-version = 由其他版本生成：地图可能有所不同。
 gen-note-larger = 地图已变大（{ $from } → { $to }），以便容纳所有玩家。
 gen-note-no-room = 没有空间放置：{ $what }
+gen-note-large = 这么大的地图需要一些时间生成，在上面对局约需 { $need } GB 内存。
 gen-note-players = 此游戏的地图文件只能容纳 { $n } 名玩家。
 gen-no-game = 缺少此地图所属游戏的文件。
 
