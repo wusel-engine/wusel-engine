@@ -1,7 +1,6 @@
 //! What is on screen: the landscape and the live game.
 
 use crate::ahead::Ahead;
-use wusel_input::speed::{self, Pace, RANGE};
 use crate::camera::Camera;
 use crate::gpu::Gpu;
 use crate::guise::{self, Brush, Spot, Whose};
@@ -18,6 +17,7 @@ use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
+use wusel_input::speed::{self, Pace, RANGE};
 use wusel_match::{GameId, Match};
 use wusel_players::sites::{self, Palette};
 
@@ -774,8 +774,6 @@ fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, lo
         ..Default::default()
     })
 }
-
-/// Fastest single-player game speed (`Scene::speed`).
 
 pub struct Scene {
     pub land: LandscapeMesh,
