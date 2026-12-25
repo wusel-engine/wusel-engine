@@ -45,6 +45,8 @@ enum What {
     Tribe(Tribe),
     /// Something of a game: of the tribe with this number, or of whoever has it.
     Thing(GameId, Option<u8>, Thing),
+    /// Its main menu, in this language.
+    Game(GameId, &'static str, bool),
     /// In the pictures of others, if they have some for it.
     Dressed(Tribe, Thing, Worn),
 }
@@ -90,7 +92,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         waiting.extend(asked.try_iter());
         let Some((pic, what)) = waiting.pop() else { continue };
         let image = match what {
-            What::Preview(path) => preview(&path),
+            What::Preview(path) => super::seen::or_make(&path, || preview(&path)),
             What::Land(map, repeat) => land(&map, &repeat),
             What::Repeated(path, repeat) => {
                 if open.as_ref().is_none_or(|m| m.path != path) {
@@ -103,6 +105,15 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             What::Dressed(tribe, thing, worn) => {
                 let found = portraits.dressed(tribe, &thing, &worn).or_else(|| portraits.find(tribe.game, Some(tribe.number), &thing));
                 found.map(|p| framed(&p, matches!(thing, Thing::Good(_))))
+            }
+            What::Game(game, language, fine) => {
+                // (all of them are to be seen at once, and nobody waits for the slowest)
+                let send = send.clone();
+                std::thread::spawn(move || {
+                    let made = wusel_match::files::folder(game).and_then(|f| wusel_skin_original::poster(game, &f, language, fine));
+                    made.map(|i| send.send((pic, i)))
+                });
+                None
             }
         };
         if let Some(image) = image
@@ -181,6 +192,7 @@ impl Pictures {
             Picture::Dressed(game, number, kind, name, _) => {
                 of(game, kind, name).map(|(game, thing)| What::Dressed(Tribe { game, number: *number }, thing, super::chains::worn(game)))
             }
+            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_original::language_of(&crate::tr::language()), super::look::fine())),
             _ => None,
         };
         if let Some(what) = what {

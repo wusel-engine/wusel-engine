@@ -5,6 +5,7 @@
 //! others behind "more".
 
 use crate::{
+    memory::SEED,
     menu::{Menu, Over, Question, Then},
     out::Out,
     words::plain,
@@ -74,9 +75,9 @@ impl Menu {
     }
 
     /// Games there are random maps for; nobody can work on the worlds of Settlers I.
-    fn games_with_maps(&self) -> Vec<GameId> {
+    pub(crate) fn games_with_maps(&self) -> Vec<GameId> {
         let of_editor = |g: &GameId| !self.at.generator.for_editor || *g != GameId::S1;
-        self.world.generator.games.iter().copied().filter(of_editor).collect()
+        self.own_first(self.world.generator.games.iter().copied().filter(of_editor))
     }
 
     /// Whoever asked for a random map of a game gets the settings for that game.
@@ -92,12 +93,20 @@ impl Menu {
         self.at.generator.recipe.values.get(&d.id).cloned().unwrap_or_else(|| d.usual.clone())
     }
 
-    /// First visit: a seed, and the usual values.
+    /// First visit: as last time with a new seed, or the usual values.
     pub(crate) fn start_generator(&mut self) {
-        let Some(game) = self.world.generator.games.first().copied() else { return };
+        let games = &self.world.generator.games;
+        let Some(game) = self.own_first(games.iter().copied()).first().or(games.first()).copied() else { return };
         if self.at.generator.recipe.seed.is_empty() {
-            let seed = self.new_seed();
-            self.at.generator.recipe = Recipe { game, seed, values: self.usual_values(), ..Recipe::default() };
+            let games = self.games_with_maps();
+            let last = self.world.memory.random.recipe.clone().filter(|r| games.contains(&r.game));
+            let pinned = |r: &Recipe| self.at.generator.locks.contains(SEED) && !r.seed.is_empty();
+            self.at.generator.recipe = match last {
+                Some(r) if pinned(&r) => r,
+                // (what a new generator can do better is for new maps)
+                Some(r) => Recipe { seed: self.new_seed(), version: 0, ..r },
+                None => Recipe { game, seed: self.new_seed(), values: self.usual_values(), ..Recipe::default() },
+            };
             self.generate();
         } else if self.at.keyed.shown {
             self.generate();
@@ -293,6 +302,12 @@ impl Menu {
         if w.dials.is_empty() {
             return p.with("story", self.empty("generator-none", "generator-none-text"));
         }
+        // (it is one of the tabs of the maps)
+        if self.comes_from("generator", "maps")
+            && let Some(tabs) = self.map_folders(true)
+        {
+            p = p.with("folders", tabs);
+        }
         let groups = self.groups();
         let at = g.group.min(groups.len());
         let basic = at == 0;
@@ -347,17 +362,17 @@ impl Menu {
             act.push(self.small("no-sketch", "no-sketch", Some(Sign::Rubber)));
         }
         p = p.with("act", Body::Items(Items::new("generator-act", act)));
-        let locks = w.dials.iter().map(|d| {
-            Entry::new(self.id(&format!("lock:{}", d.id)), &self.text(&d.name), &self.t("lock-help"), Value::Switch(self.is_kept(d)))
-        });
+        let lock = |id: &str, name: &str, on: bool| Entry::new(self.id(&format!("lock:{id}")), name, &self.t("lock-help"), Value::Switch(on));
+        let seed = lock(SEED, &self.t("seed"), g.locks.contains(SEED));
+        let locks = std::iter::once(seed).chain(w.dials.iter().map(|d| lock(&d.id, &self.text(&d.name), self.is_kept(d))));
         if g.locking {
             p = p.with("locks", Body::Options(locks.collect::<Vec<_>>().into()));
         }
         let mut more = Vec::new();
         if basic {
-            // (the same words as on the page of the original's keys)
+            // (a text is pasted on the page of templates: there is no room for both here)
+            more.push(self.small("plans", "plans", Some(Sign::Star)));
             more.push(Item { help: self.t("copy-text-help").into(), ..self.small("copy", "key-copy", None) });
-            more.push(Item { help: self.t("paste-text-help").into(), ..self.small("paste", "key-paste", None) });
         } else {
             if g.recipe.game != GameId::S1 {
                 more.push(self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush)));
@@ -382,6 +397,7 @@ impl Menu {
                     self.change_recipe(|r| (r.values, r.version) = (values, 0));
                 }
             }
+            (What::Choose(n), "folders") => self.take_folder(ui, *n, true),
             (What::Choose(n), "game") => {
                 if let Some(game) = self.games_with_maps().get(*n).copied() {
                     self.generator_for(game);
@@ -393,23 +409,23 @@ impl Menu {
             }
             (What::Press, "take") => {
                 let r = self.at.generator.recipe.clone();
+                self.world.memory.random.last = Some(r.clone());
                 if self.at.generator.for_editor {
                     return self.out(Out::EditGenerated(r));
                 }
-                self.at.free.shown = Some(Picture::Generated(self.world.generator.picture));
-                let name = self.tw("map-generated", &[("seed", &r.seed)]);
-                self.wait_for_map(&name);
-                self.out(Out::OpenGenerated(r));
+                self.take_generated(r);
                 self.open(ui, "free");
             }
             (What::Press, "surprise") => {
-                let kept = self.world.generator.dials.iter().filter(|d| self.is_kept(d)).map(|d| d.id.clone()).collect();
+                let mut kept: BTreeSet<String> = self.world.generator.dials.iter().filter(|d| self.is_kept(d)).map(|d| d.id.clone()).collect();
+                kept.extend(self.at.generator.locks.get(SEED).cloned());
                 self.out(Out::Surprise(self.at.generator.recipe.clone(), kept));
             }
             (What::Press, "reseed") => {
                 let seed = self.new_seed();
                 self.change_recipe(|r| (r.seed, r.version) = (seed, 0));
             }
+            (What::Press, "plans") => self.show_plans(ui, true),
             (What::Press, "map-key") => {
                 self.key_for(self.at.generator.recipe.game);
                 self.follow(ui, e, name);
@@ -439,7 +455,6 @@ impl Menu {
                 self.out(Out::CopyRecipe(r));
                 ui.notify(&self.t("copied"), 2.5);
             }
-            (What::Press, "paste") => self.out(Out::Paste),
             (What::Switch(on), _) if name.starts_with("lock:") => self.keep_dial(&name[5..], *on),
             // "details" on a setting: keep it
             (What::More, _) if name.starts_with("dial:") && self.at.generator.group > 0 => {
@@ -464,9 +479,10 @@ impl Menu {
     }
 
     fn keep_dial(&mut self, id: &str, on: bool) {
-        let Some(d) = self.world.generator.dials.iter().find(|d| d.id == id) else { return };
+        let d = self.world.generator.dials.iter().find(|d| d.id == id);
+        let Some(usual) = d.map(|d| d.kept).or((id == SEED).then_some(false)) else { return };
         let l = &mut self.at.generator.locks;
-        if on != d.kept { _ = l.insert(id.into()) } else { _ = l.remove(id) }
+        if on != usual { _ = l.insert(id.into()) } else { _ = l.remove(id) }
     }
 
     /// What was in a pasted text (`Out::ReadRecipe`): shown before it is taken.

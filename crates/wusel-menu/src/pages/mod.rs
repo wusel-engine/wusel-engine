@@ -4,33 +4,41 @@
 
 mod campaigns;
 mod chains;
+mod computers;
+mod copies;
 mod duel;
 mod editor;
 mod everybody;
 mod files;
+mod first_day;
+mod games;
 pub(crate) mod free;
 mod generator;
 pub(crate) mod key;
-mod library;
+pub(crate) mod library;
 pub(crate) mod maps;
 mod minds;
 mod numbers;
 mod online;
 mod options;
 mod people;
+mod plans;
+mod players;
 mod presets;
 mod release;
 mod rest;
 mod saves;
+mod setup;
 mod sheets;
 pub(crate) mod shelf;
+mod sources;
 mod start;
 mod repeat;
 mod starts;
 
 use crate::{
     menu::Menu,
-    world::{Net, badge},
+    world::{Net, badge, tag},
 };
 use std::rc::Rc;
 use wusel_catalog::fold;
@@ -46,12 +54,19 @@ pub struct Pages {
     pub leaving: bool,
     /// Machines whose people are not shown one by one.
     pub folded: std::collections::BTreeSet<u32>,
+    /// The start page of an original game shows what one can play alone.
+    pub single: bool,
     pub campaigns: List,
+    /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
+    pub pack: Option<String>,
     pub campaign: campaigns::Open,
     pub free: free::Free,
     pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
+    pub sources: sources::Sources,
+    pub setup: setup::At,
+    pub copies: copies::At,
     pub generator: generator::Workshop,
     pub keyed: key::Keyed,
     pub online: online::Online,
@@ -60,13 +75,17 @@ pub struct Pages {
     pub options: options::Options,
     pub preset: shelf::Chooser,
     pub presets: presets::Shelf,
+    pub plans: plans::Plans,
     pub numbers: numbers::Shown,
     pub chains: chains::Shown,
     pub controls: options::Controls,
+    /// What goes when everything is to be as on the first day.
+    pub first_day: std::collections::BTreeSet<String>,
     pub duel: duel::Armies,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
+    pub players: List,
     pub editor: editor::Editor,
     pub honours: List,
     pub credits: List,
@@ -91,9 +110,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 19] = [
+const ROWS: [&str; 25] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "house:", "thing:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "plan:", "player:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -109,6 +128,7 @@ impl Pages {
             "campaign" => &mut self.campaign.list,
             "maps" => &mut self.maps.list,
             "library" => &mut self.library.list,
+            "sources" => &mut self.sources.list,
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
             "saves" => &mut self.saves,
@@ -116,6 +136,8 @@ impl Pages {
             "preset" => &mut self.preset.list,
             "presets" => &mut self.presets.list,
             "minds" => &mut self.minds,
+            "plans" => &mut self.plans.list,
+            "players" => &mut self.players,
             "numbers" => &mut self.numbers.list,
             "chains" => &mut self.chains.list,
             "editor" => &mut self.editor.recent,
@@ -196,7 +218,25 @@ impl Menu {
         items
     }
 
-    /// The games there is something of. Empty tag: all.
+    /// The game whose things a list shows; empty: all of them.
+    pub(crate) fn game_of<'a>(&self, l: &'a List) -> &'a str {
+        self.world.alone().map_or(&*l.game, |g| tag(g))
+    }
+
+    /// In the menu of one game there is no other, unless as a guest.
+    pub(crate) fn shows(&self, g: GameId) -> bool {
+        self.world.alone().is_none_or(|only| only == g)
+    }
+
+    /// These games, the one whose menu it is before its guests.
+    pub(crate) fn own_first(&self, games: impl IntoIterator<Item = GameId>) -> Vec<GameId> {
+        let mut all: Vec<GameId> = games.into_iter().filter(|g| self.shows(*g)).collect();
+        all.sort_by_key(|g| self.world.only != Some(*g));
+        all
+    }
+
+    /// The games there is something of. Empty tag: all. (The page leaves them out if only one
+    /// game is shown: `Menu::build`.)
     pub(crate) fn game_tabs(&self, at: &str, there: impl Fn(&str) -> bool) -> (Pick, Vec<&'static str>) {
         let tags: Vec<&str> = std::iter::once("").chain(TAGS.into_iter().filter(|t| there(t))).collect();
         let names = tags.iter().map(|t| if t.is_empty() { self.t("all-games") } else { badge(t).to_string() }).collect();

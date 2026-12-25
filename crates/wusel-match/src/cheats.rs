@@ -8,10 +8,23 @@
 //! when the rules of a network game say so. From the moment somebody has switched them on, a match
 //! counts for nothing outside itself ([`Cheats::used`]).
 
+use crate::ai::{Cheat, Gift};
 use crate::sandbox::Change;
 use crate::{GameId, Match, Order, Part};
 use serde::{Deserialize, Serialize};
 use wusel_players::Players;
+
+/// Stands before the name of whoever has the debug view, wherever others read the name.
+pub const MARK: &str = "[DEBUG] ";
+
+pub fn is_marked(name: &str) -> bool {
+    name.starts_with(MARK.trim_end())
+}
+
+/// The name with [`MARK`], which it may have already.
+pub fn marked(name: &str) -> String {
+    if is_marked(name) { name.to_owned() } else { format!("{MARK}{name}") }
+}
 
 /// Longer lines are no orders for a script.
 const LINE: usize = 500;
@@ -24,7 +37,7 @@ pub enum Trick {
     /// The whole map is shown, or again only what is known. Only the screens ask for it: what is
     /// explored stays as it is.
     Sight(bool),
-    /// The team of the player has won (Settlers IV).
+    /// The team of the player has won.
     Win,
     /// A line for the script of the map (Settlers IV).
     Script(String),
@@ -34,6 +47,12 @@ pub enum Trick {
     /// Looks at what the others have and plan, with the debug view. That changes nothing, but the
     /// match counts no longer. Nothing has to be switched on for it.
     Look,
+    /// This player has the debug view from now on. Everybody sees that beside the name, for as long
+    /// as there is something of this match ([`Cheats::has_debug_view`]).
+    DebugView,
+    /// Something for nothing, one of [`Cheat::GIFTS`]: as much as a computer player can get at a
+    /// time.
+    Gift(Cheat),
     /// Somebody has gone back in time and played on from there. Only the game itself says so
     /// (player 0), on the machine where the match runs.
     Turned,
@@ -53,6 +72,8 @@ pub struct Cheats {
     /// Whose are switched on, and who sees everything: players counted from 1.
     on: Players,
     sight: Players,
+    /// Who has, or had, the debug view.
+    debug: Players,
 }
 
 impl Cheats {
@@ -72,6 +93,11 @@ impl Cheats {
 
     pub fn on(&self, player: u8) -> bool {
         self.allowed() && self.on.contains(player)
+    }
+
+    /// This player has, or had, the debug view in this match.
+    pub fn has_debug_view(&self, player: u8) -> bool {
+        self.debug.contains(player)
     }
 
     /// This player's screens show the whole map.
@@ -94,8 +120,20 @@ impl Match {
     /// Where a match begins or goes on: does somebody play it alone, or over the network? The
     /// cheats are off then, as in the originals, until somebody switches them on.
     pub fn play_alone(&mut self, alone: bool) {
-        self.cheats = Cheats { alone, rule: self.cheats.rule, used: self.cheats.used, ..Cheats::default() };
+        self.cheats = Cheats { alone, rule: self.cheats.rule, used: self.cheats.used, debug: std::mem::take(&mut self.cheats.debug), ..Cheats::default() };
         self.tell_cheats();
+    }
+
+    /// These had the debug view already when the match was arranged.
+    pub(crate) fn mark(&mut self, players: impl IntoIterator<Item = u8>) {
+        for p in players {
+            self.cheats.debug.insert(p);
+        }
+    }
+
+    /// The name of a player as everybody reads it, wherever there is something of this match.
+    pub fn known_as(&self, player: u8, name: &str) -> String {
+        if self.cheats.has_debug_view(player) { marked(name) } else { name.to_owned() }
     }
 
     /// After the tick that the orders were given for.
@@ -108,7 +146,7 @@ impl Match {
             if let Order::Cheat(trick) = order
                 && *player > 0
                 && self.plays(*player)
-                && (matches!(trick, Trick::Switch(_) | Trick::Look) || self.cheats.on.contains(*player))
+                && (matches!(trick, Trick::Switch(_) | Trick::Look | Trick::DebugView) || self.cheats.on.contains(*player))
             {
                 self.cheat(*player, trick);
             }
@@ -125,16 +163,16 @@ impl Match {
                 self.tell_cheats();
             }
             Trick::Look => self.cheats.used = true,
+            Trick::DebugView => {
+                self.cheats.used = true;
+                self.cheats.debug.insert(player);
+            }
             // (see `take_cheats`)
             Trick::Turned => {}
             Trick::Sight(true) => _ = self.cheats.sight.insert(player),
             Trick::Sight(false) => _ = self.cheats.sight.remove(player),
-            Trick::Win => {
-                if let Some(g) = self.s4_mut() {
-                    let team = g.alliance(player);
-                    g.team_won(team, None, None);
-                }
-            }
+            Trick::Win => self.let_win(player),
+            Trick::Gift(what) => self.give(player - 1, *what, Gift::most(*what)),
             Trick::Script(line) => {
                 if let Some(g) = self.s4_mut()
                     && line.len() <= LINE

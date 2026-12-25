@@ -14,10 +14,12 @@ use super::{Clock, Film, Screen, Shelf};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wusel_match::ai::Crew;
 use wusel_match::cheats::Trick;
+use wusel_match::live::Live;
 use wusel_match::{Match, Order, Rulebook};
 
 /// So many lines are kept; the oldest of the others goes for the next one.
@@ -26,10 +28,6 @@ const LINES: usize = 12;
 /// computer players remember.
 const ASIDE: usize = 4;
 const MINDS: usize = 8;
-/// A copy of a very large match takes long enough to be seen as a jolt. Then there are fewer of
-/// them: one part in so many of the time, but one after so many seconds at the latest.
-const SHARE: u32 = 1000;
-const RAREST: u32 = 180;
 
 /// Orders of a tick, with the players who gave them.
 type Orders = Vec<(u8, Order)>;
@@ -50,10 +48,13 @@ pub struct Past {
     packer: Option<JoinHandle<()>>,
     /// Ticks between two states, at least.
     stride: u32,
+    /// What the computer players remembered after this tick of the line that is played, as soon as
+    /// it is written down.
+    coming: Option<(u32, Receiver<Vec<u8>>)>,
     /// A line that is not played goes on beside the match.
     growing: Option<Growing>,
-    /// The next one not before this tick.
-    next: u32,
+    /// Somebody looks at it in a window, see [`Screen::is_watched`].
+    pub is_watched: bool,
 }
 
 /// One way the match went.
@@ -97,12 +98,14 @@ struct Back {
 }
 
 /// The match as it is played.
-pub struct Live<'a> {
-    pub game: &'a mut Match,
-    pub crew: &'a mut Crew,
+pub struct Present<'a> {
+    /// With its computer players.
+    pub game: &'a mut Live,
     /// The orders for the next tick. While somebody looks back: what they want to be done there;
     /// then the match goes on from that moment.
     pub pending: &'a mut Vec<(u8, Order)>,
+    /// So many of them are in the tick that has been begun already ([`Live::begin`]).
+    pub begun: &'a mut Option<usize>,
 }
 
 /// A line, for whoever chooses one.
@@ -116,30 +119,26 @@ pub struct Way {
     pub now: bool,
 }
 
-/// Ticks until the next copy, after one that took `cost`; `stride` ticks are [`STRIDE`] seconds.
-fn rest(cost: Duration, stride: u32) -> u32 {
-    let seconds = (cost * SHARE).as_secs().clamp(STRIDE.into(), RAREST.into()) as u32;
-    seconds * stride / STRIDE
-}
-
 impl Past {
     /// `game` begins now, or goes on with a savegame. `room`: bytes for states.
-    pub fn new(game: &Match, crew: &Crew, room: usize) -> Past {
+    pub fn new(game: &Live, room: usize) -> Past {
         let at = game.tick();
         let film = Film { start: at, end: at, first: write(game), ..Film::default() };
-        let minds = BTreeMap::from([(at, Arc::new(crew.to_bytes()))]);
+        let minds = BTreeMap::from([(at, Arc::new(game.crew_memory()))]);
         let line = Line { number: 0, film: Arc::new(film), shelf: Shelf::sparse(room), minds, parted: at };
         let stride = (STRIDE * 1000 / game.tick_ms().max(1)).max(1);
-        Past { book: game.book(), room, lines: vec![line], now: 0, back: None, turned: None, jumped: false, packer: None, stride, next: at, growing: None }
+        let (book, lines) = (game.book(), vec![line]);
+        Past { book, room, lines, now: 0, back: None, turned: None, jumped: false, packer: None, stride, coming: None, growing: None, is_watched: false }
     }
 
     fn line(&self) -> &Line {
         &self.lines[self.now]
     }
 
-    /// After every tick that was played, with the orders it ran; the crew has thought about it.
-    pub fn played(&mut self, game: &Match, orders: &[(u8, Order)], crew: &Crew) {
-        let (tick, room) = (game.tick(), self.room);
+    /// After every tick that was played, with the orders it ran; the computer players think about
+    /// it already.
+    pub fn played(&mut self, game: &Live, orders: &[(u8, Order)]) {
+        let tick = game.tick();
         let line = &mut self.lines[self.now];
         let film = Arc::make_mut(&mut line.film);
         if !orders.is_empty() {
@@ -149,20 +148,24 @@ impl Past {
         if tick % self.stride != 0 {
             return;
         }
-        line.remember(tick, crew, room);
-        // (one that is still being packed is as good; `next` may belong to a line that went further)
-        let due = tick >= self.next || self.next - tick > RAREST * self.stride / STRIDE;
-        if due && self.packer.as_ref().is_none_or(JoinHandle::is_finished) {
-            let shelf = line.shelf.clone();
-            let begun = Instant::now();
-            let copy = game.clone();
-            self.next = tick + rest(begun.elapsed(), self.stride);
-            self.pack(copy, shelf);
+        self.gather();
+        self.coming = Some((tick, game.crew_memory_later()));
+        // (one that is still being packed is as good)
+        if self.packer.as_ref().is_none_or(JoinHandle::is_finished) {
+            self.pack(game.shared(), self.line().shelf.clone());
+        }
+    }
+
+    /// Waits for what the computer players write down.
+    fn gather(&mut self) {
+        if let Some((tick, mind)) = self.coming.take().and_then(|(tick, mind)| Some((tick, mind.recv().ok()?))) {
+            let room = self.room;
+            self.lines[self.now].remember(tick, mind, room);
         }
     }
 
     /// Beside the match: that takes a while on large maps.
-    fn pack(&mut self, game: Match, shelf: Shelf) {
+    fn pack(&mut self, game: Arc<Match>, shelf: Shelf) {
         let work = move || shelf.put(game.tick(), write(&game), game.tick());
         match std::thread::Builder::new().name("past".into()).spawn(work) {
             Ok(thread) => self.packer = Some(thread),
@@ -177,10 +180,10 @@ impl Past {
 
     /// The match as it was then; `None`: nobody looks back.
     pub fn shown(&self) -> Option<&Match> {
-        self.back.as_ref().map(|b| &b.screen.game)
+        self.back.as_ref().map(|b| &*b.screen.game)
     }
 
-    pub fn shown_mut(&mut self) -> Option<&mut Match> {
+    pub fn shown_mut(&mut self) -> Option<&mut Live> {
         self.back.as_mut().map(|b| &mut b.screen.game)
     }
 
@@ -205,16 +208,19 @@ impl Past {
     }
 
     /// Look at `tick`, or at the nearest one there is.
-    pub fn go(&mut self, live: Live, tick: u32) {
+    pub fn go(&mut self, live: Present, tick: u32) {
         let (start, end) = self.span();
         let tick = tick.clamp(start, end);
         if self.back.is_none() {
             if tick == end {
                 return;
             }
+            self.gather();
             let line = self.line();
             let ahead = std::thread::available_parallelism().is_ok_and(|n| n.get() > 2);
-            let screen = Screen::at_match(live.game.clone(), line.film.clone(), line.shelf.clone(), self.book.clone(), ahead);
+            let shown = Match::clone(live.game).into();
+            let mut screen = Screen::at_match(shown, line.film.clone(), line.shelf.clone(), self.book.clone(), ahead);
+            screen.is_watched = self.is_watched;
             let clock = Clock::new(start, end, live.game.tick_ms());
             self.back = Some(Back { screen, clock, held: std::mem::take(live.pending) });
         }
@@ -224,7 +230,7 @@ impl Past {
     }
 
     /// So many ticks further back or forth. The answer: so many of them lie beyond the end.
-    pub fn go_by(&mut self, live: Live, ticks: i64) -> u32 {
+    pub fn go_by(&mut self, live: Present, ticks: i64) -> u32 {
         let (start, end) = self.span();
         let to = (i64::from(self.goal()) + ticks).max(start.into());
         self.go(live, u32::try_from(to).unwrap_or(u32::MAX).min(end));
@@ -232,7 +238,7 @@ impl Past {
     }
 
     /// Back to the match as it is played, at once.
-    pub fn leave(&mut self, live: Live) {
+    pub fn leave(&mut self, live: Present) {
         if let Some(back) = self.back.take() {
             self.jumped |= back.screen.game.tick() != live.game.tick();
             *live.pending = back.held;
@@ -257,16 +263,14 @@ impl Past {
         if let Some(mind) = self.line().minds.get(&game.tick()) {
             return Some(mind.to_vec());
         }
-        let mut crew = Crew::default();
-        self.wake(&mut crew, game);
-        Some(crew.to_bytes())
+        Some(self.wake(game).0.to_bytes())
     }
 
     /// So many milliseconds later (0: it stands still), as long as somebody looks back. At the end
     /// of the film the match itself is shown again; if there are orders, it goes on from where they
     /// were given. `on_tick` after every tick, for `most` at longest. The answer: so many
     /// milliseconds of the next tick have passed.
-    pub fn advance(&mut self, live: Live, ms: f32, most: Duration, on_tick: impl FnMut(&Match)) -> f32 {
+    pub fn advance(&mut self, live: Present, ms: f32, most: Duration, on_tick: impl FnMut(&Match)) -> f32 {
         let Some(Back { screen, clock, .. }) = &mut self.back else { return 0.0 };
         let orders = !live.pending.is_empty();
         clock.paused = ms <= 0.0 || orders;
@@ -293,16 +297,16 @@ impl Past {
 
     /// The match goes on from the moment that is shown. False if that is the end, or if the picture
     /// is still on its way. What came after it stays as a line of its own.
-    pub fn resume(&mut self, live: Live) -> bool {
+    pub fn resume(&mut self, live: Present) -> bool {
         if !self.is_there() {
             return false;
         }
         let Some(Back { screen, .. }) = self.back.take() else { return false };
         let tick = screen.game.tick();
-        self.put_away(live.game, live.crew);
+        self.put_away(live.game);
         let line = self.line().fork(tick, self.new_number(), self.room);
         self.lines.push(line);
-        self.turn(self.lines.len() - 1, tick, screen.game, live);
+        self.turn(self.lines.len() - 1, tick, screen.game.into_match(), live);
         true
     }
 
@@ -313,11 +317,11 @@ impl Past {
     /// Another line begins at the moment that is shown, though nothing is different yet: whatever
     /// is done from now on belongs to it, and what there was stays as it is. False: the picture is
     /// still on its way.
-    pub fn part(&mut self, live: Live) -> bool {
+    pub fn part(&mut self, live: Present) -> bool {
         if self.is_back() {
             return self.resume(live);
         }
-        self.put_away(live.game, live.crew);
+        self.put_away(live.game);
         let line = self.line().fork(live.game.tick(), self.new_number(), self.room);
         self.lines.push(line);
         self.now = self.lines.len() - 1;
@@ -387,7 +391,7 @@ impl Past {
 
     /// The line `number` is played on, from its end. False: there is no such line, or it is played
     /// already.
-    pub fn choose(&mut self, live: Live, number: usize) -> bool {
+    pub fn choose(&mut self, live: Present, number: usize) -> bool {
         let Some(to) = self.lines.iter().position(|l| l.number == number).filter(|to| *to != self.now) else { return false };
         let line = &self.lines[to];
         let game = match line.at(line.film.end, &self.book) {
@@ -403,19 +407,20 @@ impl Past {
         }
         (self.back, self.jumped) = (None, true);
         live.pending.clear();
-        self.put_away(live.game, live.crew);
+        self.put_away(live.game);
         self.turn(to, common, game, live);
         true
     }
 
     /// The line `to` is played now, with `game`. It is the same as the one before up to `common`.
-    fn turn(&mut self, to: usize, common: u32, game: Match, live: Live) {
+    fn turn(&mut self, to: usize, common: u32, game: Match, live: Present) {
         self.now = to;
         self.turned = Some(self.turned.map_or(common, |t| t.min(common)));
         self.lines[to].shelf.set_room(self.room);
         self.tidy();
-        let mut orders = self.wake(live.crew, &game);
-        *live.game = game;
+        let (crew, mut orders) = self.wake(&game);
+        *live.game = Live::new(game, crew);
+        *live.begun = None;
         // (such a match counts for nothing outside itself)
         orders.push((0, Order::Cheat(Trick::Turned)));
         orders.append(live.pending);
@@ -440,10 +445,11 @@ impl Past {
     }
 
     /// The line that was played is left at its end.
-    fn put_away(&mut self, live: &Match, crew: &Crew) {
+    fn put_away(&mut self, live: &Live) {
+        self.gather();
         let room = self.room;
         let line = &mut self.lines[self.now];
-        line.remember(live.tick(), crew, room);
+        line.remember(live.tick(), live.crew_memory(), room);
         line.shelf.put(live.tick(), write(live), live.tick());
     }
 
@@ -462,8 +468,8 @@ impl Past {
 
     /// The computer players as they were when the line that is played was at `game`, and what they
     /// want of the next tick.
-    fn wake(&self, crew: &mut Crew, game: &Match) -> Orders {
-        self.line().wake(crew, game, &self.book)
+    fn wake(&self, game: &Match) -> (Crew, Orders) {
+        self.line().wake(game, &self.book)
     }
 }
 
@@ -484,40 +490,39 @@ impl Line {
         Line { number, film: Arc::new(film), shelf: self.shelf.fork(tick, room), minds, parted: tick }
     }
 
-    fn wake(&self, crew: &mut Crew, game: &Match, book: &Rulebook) -> Orders {
-        *crew = Crew::default();
+    fn wake(&self, game: &Match, book: &Rulebook) -> (Crew, Orders) {
+        let nobody = (Crew::default(), Vec::new());
         if (1..=game.players()).all(|p| game.guest_computer(p).is_none()) {
-            return Vec::new();
+            return nobody;
         }
         let tick = game.tick();
-        let Some((&at, mind)) = self.minds.range(..=tick).next_back() else { return Vec::new() };
-        *crew = Crew::from_bytes(mind);
+        let Some((&at, mind)) = self.minds.range(..=tick).next_back() else { return nobody };
+        let mut crew = Crew::from_bytes(mind);
         // (what they wanted then has happened, unless it is that very tick)
         let mut orders = crew.take_orders();
         if at == tick {
-            return orders;
+            return (crew, orders);
         }
         match self.at(at, book) {
             Ok(mut before) => {
-                crew.wake(&before);
+                crew.sit_down(&before);
                 while before.tick() < tick && self.film.step(&mut before) {
                     orders = crew.think(&before);
                 }
+                (crew, orders)
             }
             Err(e) => {
                 log::warn!("the computer players begin anew: {e}");
-                (*crew, orders) = (Crew::default(), Vec::new());
+                nobody
             }
         }
-        orders
     }
 
     /// Goes on from the end to `to`: nobody but the computer players does anything. `at` tells how
     /// far it is, `stop` ends it before.
     fn further(&self, to: u32, book: &Rulebook, (stride, room): (u32, usize), at: &AtomicU32, stop: &AtomicBool) -> Result<Grown, String> {
         let mut game = self.at(self.film.end, book)?;
-        let mut crew = Crew::default();
-        let mut orders = self.wake(&mut crew, &game, book);
+        let (mut crew, mut orders) = self.wake(&game, book);
         let end = self.film.end;
         let mut new = Grown { orders: BTreeMap::new(), minds: BTreeMap::new(), shelf: self.shelf.fork(end, room), end };
         while game.tick() < to && !stop.load(Relaxed) {
@@ -537,8 +542,8 @@ impl Line {
         Ok(new)
     }
 
-    fn remember(&mut self, tick: u32, crew: &Crew, room: usize) {
-        self.minds.insert(tick, Arc::new(crew.to_bytes()));
+    fn remember(&mut self, tick: u32, mind: Vec<u8>, room: usize) {
+        self.minds.insert(tick, Arc::new(mind));
         while self.minds.values().map(|m| m.len()).sum::<usize>() > room / MINDS {
             let Some(least) = thinnest(self.minds.keys().copied(), tick) else { break };
             self.minds.remove(&least);
@@ -556,16 +561,5 @@ impl Line {
 impl Drop for Past {
     fn drop(&mut self) {
         self.stop_growing();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slow_copies_are_rare() {
-        let after = |ms| rest(Duration::from_millis(ms), 140) / 14;
-        assert_eq!([0, 9, 45, 343].map(after), [10, 10, 45, 180]);
     }
 }

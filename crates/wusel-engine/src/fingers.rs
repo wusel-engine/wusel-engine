@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What fingers do with the buttons over the land, in all games: which ones a view has now, and
+//! what is pressed. Where they go and what is on them says [`wusel_players::fingers`]; the interface
+//! that is shown there draws them, like buttons of its own.
+
+use winit::event::{Touch, TouchPhase};
+use wusel_match::signals::Signal;
+pub use wusel_players::fingers::{Area, Button, Key, Symbol};
+use wusel_players::fingers::{places, side};
+
+/// Which buttons there are in a view.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct There {
+    pub minute: bool,
+    /// The two for what the view shows, and whether one finger chooses instead of moving the land.
+    pub view: Option<bool>,
+    /// Somebody could see a signal.
+    pub signals: bool,
+}
+
+/// The buttons of a view, and the fingers on them.
+#[derive(Default)]
+pub struct Fingers {
+    /// The three signals are there to choose from.
+    open: bool,
+    /// What the next tap on the land is to say.
+    armed: Option<Signal>,
+    /// A finger that came down on a button: which one, and whether it is still there.
+    pressed: Option<(u64, Key, bool)>,
+    /// One that has come down on the land for the signal: where, and what it did so far.
+    held: Option<(u64, [f32; 2], Vec<Touch>)>,
+    /// As they were shown last.
+    buttons: Vec<Button>,
+}
+
+/// What a finger did, in [`Fingers::finger`].
+#[derive(Debug, PartialEq)]
+pub enum Finger {
+    /// It is for the view.
+    Pass(Vec<Touch>),
+    Taken,
+    Press(Key),
+    /// A signal for this point of the window. The touches are for the view if it has something
+    /// else there.
+    Show(Signal, [f32; 2], Vec<Touch>),
+}
+
+fn signal_of(key: Key) -> Option<Signal> {
+    Some(match key {
+        Key::Look => Signal::Look,
+        Key::Attack => Signal::Attack,
+        Key::Help => Signal::Help,
+        _ => return None,
+    })
+}
+
+/// The signals are called as in the list of keys.
+fn name(key: Key, chooses: bool) -> String {
+    match key {
+        Key::Minute => tr!("touch-minute"),
+        Key::Zoom => tr!("touch-zoom"),
+        Key::Drag if chooses => tr!("touch-select"),
+        Key::Drag => tr!("touch-scroll"),
+        Key::Signals => tr!("touch-signals"),
+        Key::Look => tr!("action-match-ping"),
+        Key::Attack => tr!("action-match-ping-attack"),
+        Key::Help => tr!("action-match-ping-defend"),
+    }
+}
+
+impl Fingers {
+    /// The buttons for the next picture. `land`: the part of the view that no panel covers;
+    /// `density`: pixels per millimetre, 0 if nobody knows; `least`: so wide the interface needs
+    /// them.
+    pub fn lay(&mut self, there: There, land: [f32; 4], density: f32, least: f32) -> &[Button] {
+        if !there.signals {
+            self.disarm();
+        }
+        let chooses = there.view == Some(true);
+        let view = there.view.map(|_| [Key::Zoom, Key::Drag]).into_iter().flatten();
+        let row: Vec<Key> = there.minute.then_some(Key::Minute).into_iter().chain(view).collect();
+        let group: &[Key] = match (there.signals, self.open) {
+            (false, _) => &[],
+            (true, false) => &[Key::Signals],
+            (true, true) => &[Key::Signals, Key::Look, Key::Attack, Key::Help],
+        };
+        if self.pressed.is_some_and(|(_, k, _)| !row.contains(&k) && !group.contains(&k)) {
+            self.pressed = None;
+        }
+        let side = side(density, (land[2], land[3]), least);
+        let at = places(land.map(|v| v.round() as i32), side, row.len(), group.len());
+        let one = |(&key, at): (&Key, Area)| {
+            let symbol = match key {
+                Key::Minute => Symbol::Minute,
+                Key::Zoom => Symbol::Zoom,
+                Key::Drag if chooses => Symbol::Box,
+                Key::Drag => Symbol::Hand,
+                Key::Signals => self.armed.map_or(Symbol::Signals, crate::signals::symbol),
+                Key::Look => Symbol::Look,
+                Key::Attack => Symbol::Attack,
+                Key::Help => Symbol::Help,
+            };
+            let lit = match key {
+                Key::Drag => chooses,
+                Key::Signals => self.open || self.armed.is_some(),
+                _ => false,
+            };
+            Button { key, symbol, at, held: self.pressed.is_some_and(|p| p.1 == key && p.2), lit, name: name(key, chooses) }
+        };
+        self.buttons = row.iter().zip(at.0).chain(group.iter().zip(at.1)).map(one).collect();
+        &self.buttons
+    }
+
+    /// What the next tap on the land is to say.
+    pub fn armed(&self) -> Option<Signal> {
+        self.armed
+    }
+
+    /// The next tap on the land is for this.
+    pub fn arm(&mut self, signal: Signal) {
+        (self.armed, self.open) = (Some(signal), false);
+    }
+
+    pub fn disarm(&mut self) {
+        (self.armed, self.open) = (None, false);
+    }
+
+    fn at(&self, [x, y]: [f32; 2]) -> Option<Key> {
+        let within = |[left, top, w, h]: [f32; 4]| x >= left && x < left + w && y >= top && y < top + h;
+        self.buttons.iter().find(|b| within(b.at.map(|v| v as f32))).map(|b| b.key)
+    }
+
+    /// Whether a finger is on the buttons, and what it has pressed when it goes up: whoever slides off
+    /// a button does not press it.
+    pub fn press(&mut self, t: &Touch) -> Option<Option<Key>> {
+        let at = [t.location.x as f32, t.location.y as f32];
+        if t.phase == TouchPhase::Started {
+            let hit = self.at(at).filter(|_| self.pressed.is_none());
+            // (the signs are not in the way of anything else)
+            self.open &= hit.is_some();
+            self.pressed = hit.map(|key| (t.id, key, true)).or(self.pressed);
+            return hit.map(|_| None);
+        }
+        let (_, key, _) = self.pressed.filter(|p| p.0 == t.id)?;
+        let over = self.at(at) == Some(key);
+        if t.phase == TouchPhase::Moved {
+            self.pressed = Some((t.id, key, over));
+            return Some(None);
+        }
+        self.pressed = None;
+        if t.phase != TouchPhase::Ended || !over {
+            return Some(None);
+        }
+        match (key, signal_of(key)) {
+            (Key::Signals, _) if self.open || self.armed.is_some() => self.disarm(),
+            (Key::Signals, _) => self.open = true,
+            (_, Some(signal)) => (self.armed, self.open) = (Some(signal), false),
+            _ => return Some(Some(key)),
+        }
+        Some(None)
+    }
+
+    /// For views that look themselves what fingers mean: also the tap on the land after a signal was
+    /// chosen. `slop`: so far a finger that taps may move.
+    pub fn finger(&mut self, t: &Touch, slop: f32) -> Finger {
+        let at = [t.location.x as f32, t.location.y as f32];
+        // (two fingers move the land)
+        if t.phase == TouchPhase::Started
+            && let Some((_, _, mut before)) = self.held.take()
+        {
+            before.push(*t);
+            return Finger::Pass(before);
+        }
+        match self.press(t) {
+            Some(Some(key)) => return Finger::Press(key),
+            Some(None) => return Finger::Taken,
+            None => {}
+        }
+        if t.phase == TouchPhase::Started {
+            if self.armed.is_some() {
+                self.held = Some((t.id, at, vec![*t]));
+                return Finger::Taken;
+            }
+            return Finger::Pass(vec![*t]);
+        }
+        let Some((_, from, mut before)) = self.held.take_if(|h| h.0 == t.id) else { return Finger::Pass(vec![*t]) };
+        before.push(*t);
+        match (t.phase, self.armed) {
+            (TouchPhase::Ended, Some(signal)) => Finger::Show(signal, from, before),
+            (TouchPhase::Moved, _) if (at[0] - from[0]).hypot(at[1] - from[1]) <= slop => {
+                self.held = Some((t.id, from, before));
+                Finger::Taken
+            }
+            _ => Finger::Pass(before),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use TouchPhase::*;
+
+    const LAND: [f32; 4] = [0.0, 0.0, 800.0, 600.0];
+
+    fn touch(id: u64, phase: TouchPhase, [x, y]: [f32; 2]) -> Touch {
+        let location = winit::dpi::PhysicalPosition::new(x.into(), y.into());
+        Touch { device_id: winit::event::DeviceId::dummy(), phase, location, force: None, id }
+    }
+
+    fn lay(f: &mut Fingers, there: There) -> Vec<Button> {
+        f.lay(there, LAND, 0.0, 40.0).to_vec()
+    }
+
+    fn middle(all: &[Button], key: Key) -> [f32; 2] {
+        let b = all.iter().find(|b| b.key == key).unwrap();
+        [(b.at[0] + b.at[2] / 2) as f32, (b.at[1] + b.at[3] / 2) as f32]
+    }
+
+    /// The button, a sign, a place: that is a signal. A finger that moves goes on moving the
+    /// land in between.
+    #[test]
+    fn a_signal() {
+        let there = There { signals: true, ..There::default() };
+        let mut f = Fingers::default();
+        let land = [200.0, 400.0];
+        assert_eq!(lay(&mut f, there).len(), 1);
+        assert!(matches!(f.finger(&touch(1, Started, land), 12.0), Finger::Pass(t) if t.len() == 1));
+        assert!(matches!(f.finger(&touch(1, Ended, land), 12.0), Finger::Pass(_)));
+        for key in [Key::Signals, Key::Attack] {
+            let at = middle(&lay(&mut f, there), key);
+            assert_eq!(f.finger(&touch(1, Started, at), 12.0), Finger::Taken);
+            assert!(lay(&mut f, there).iter().all(|b| b.held == (b.key == key)));
+            assert_eq!(f.finger(&touch(1, Ended, at), 12.0), Finger::Taken);
+        }
+        let all = lay(&mut f, there);
+        assert_eq!((f.armed(), all.len(), all[0].symbol, all[0].lit), (Some(Signal::Attack), 1, Symbol::Attack, true));
+        // moving the land
+        assert_eq!(f.finger(&touch(1, Started, land), 12.0), Finger::Taken);
+        assert_eq!(f.finger(&touch(1, Moved, [205.0, 400.0]), 12.0), Finger::Taken);
+        assert!(matches!(f.finger(&touch(1, Moved, [260.0, 400.0]), 12.0), Finger::Pass(t) if t.len() == 3));
+        assert!(matches!(f.finger(&touch(1, Ended, [260.0, 400.0]), 12.0), Finger::Pass(t) if t.len() == 1));
+        // the signal
+        assert_eq!(f.finger(&touch(1, Started, land), 12.0), Finger::Taken);
+        assert!(matches!(f.finger(&touch(1, Ended, land), 12.0), Finger::Show(Signal::Attack, at, t) if at == land && t.len() == 2));
+        // the button again: nothing after all
+        let at = middle(&lay(&mut f, there), Key::Signals);
+        f.press(&touch(1, Started, at));
+        assert_eq!((f.press(&touch(1, Ended, at)), f.armed()), (Some(None), None));
+    }
+
+    /// It is pressed when the finger goes up, if it is still there.
+    #[test]
+    fn whoever_slides_off_presses_nothing() {
+        let there = There { minute: true, view: Some(false), signals: false };
+        let mut f = Fingers::default();
+        let all = lay(&mut f, there);
+        assert_eq!(all.iter().map(|b| b.key).collect::<Vec<_>>(), [Key::Minute, Key::Zoom, Key::Drag]);
+        let (at, away) = (middle(&all, Key::Zoom), [300.0, 300.0]);
+        assert_eq!(f.press(&touch(7, Started, at)), Some(None));
+        // (another finger is for the land)
+        assert_eq!(f.press(&touch(8, Started, away)), None);
+        assert_eq!(f.press(&touch(7, Moved, away)), Some(None));
+        assert!(lay(&mut f, there).iter().all(|b| !b.held));
+        assert_eq!(f.press(&touch(7, Ended, away)), Some(None));
+        f.press(&touch(7, Started, at));
+        assert_eq!(f.press(&touch(7, Ended, at)), Some(Some(Key::Zoom)));
+        assert_eq!(f.press(&touch(7, Started, away)), None);
+    }
+
+    /// Every button has a name of its own.
+    #[test]
+    fn names() {
+        let there = |select| There { minute: true, view: Some(select), signals: true };
+        let mut f = Fingers { open: true, ..Fingers::default() };
+        let mut all: Vec<String> = [false, true].into_iter().flat_map(|s| lay(&mut f, there(s))).map(|b| b.name).collect();
+        assert!(all.iter().all(|n| !n.is_empty() && !n.contains("touch-") && !n.contains("action-")), "{all:?}");
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), 8, "{all:?}");
+    }
+}

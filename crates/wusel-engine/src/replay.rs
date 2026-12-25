@@ -28,6 +28,7 @@ use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules as Rules4;
 use std::time::Duration;
 use wusel_input::action::Action;
+use wusel_match::live::Live;
 use wusel_match::setup::{Keeper, Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::release::Rules;
@@ -35,6 +36,10 @@ use crate::again::Choice;
 use crate::along::Along;
 use crate::moments::Moments;
 use wusel_net::show::{Ask, Clock, Film, SPEEDS, Screen, Shelf, Who};
+
+pub mod behind;
+
+use behind::{Behind, Pack, Tick};
 
 /// So many players have a button each in the bar. (Those for fingers are large.)
 fn most_faces() -> u8 {
@@ -46,7 +51,7 @@ pub const KEEP: usize = 40;
 /// Ticks per second, rounded.
 pub const TICK_RATE: u32 = 1000 / MS_PER_TICK;
 /// Keyframes every two minutes of game time (whole game states: megabytes
-/// on large maps, a fraction of a second to pack).
+/// on large maps, seconds to pack with very many players, see [`behind`]).
 pub const KEYFRAME_TICKS: u64 = TICK_RATE as u64 * 120;
 
 static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -80,19 +85,19 @@ pub fn recording() -> bool {
 
 /// The simulation a viewer runs.
 pub struct Sim {
-    pub game: Match,
+    pub game: Live,
     pub rules: Rulebook,
 }
 
 impl Sim {
     /// A simulation from a keyframe's state.
     pub fn from_state(state: &[u8], rules: Rulebook) -> Result<Sim> {
-        Ok(Sim { game: read_state(state, &rules)?, rules })
+        Ok(Sim { game: read_state(state, &rules)?.into(), rules })
     }
 
     /// Replace the state with a keyframe's.
     pub fn restore(&mut self, state: &[u8]) -> Result<()> {
-        self.game = read_state(state, &self.rules)?;
+        self.game = read_state(state, &self.rules)?.into();
         Ok(())
     }
 
@@ -119,6 +124,9 @@ fn read_state(state: &[u8], rules: &Rulebook) -> Result<Match> {
 pub fn tick_bytes(cmds: &[(u8, Order)]) -> Vec<u8> {
     bincode::serialize(cmds).expect("serialize commands")
 }
+
+/// Letters of a name, and of what may stand before it.
+const NAME: usize = 32 + wusel_match::cheats::MARK.len();
 
 /// Who sat where, for the header: (player number, name if a human, computer).
 pub type SeatInfo = (u8, Option<String>, bool);
@@ -242,6 +250,8 @@ pub struct Entry {
     /// When the match began that this one was played on from (0: nobody knows), and the seconds
     /// into it.
     pub parent: Option<(i64, u64)>,
+    /// Somebody cheated in it.
+    pub cheated: bool,
 }
 
 /// Writes a recording.
@@ -252,7 +262,7 @@ pub trait Writer: Send {
     fn finish(&mut self) -> Result<u64>;
     /// The match has gone back to `tick` and from there on as in `film`, whose end it has reached:
     /// what is written after that tick is taken back. False: this one cannot do that.
-    fn turn(&mut self, _tick: u32, _film: &Film) -> Result<bool> {
+    fn turn(&mut self, _tick: u32, _film: &Arc<Film>) -> Result<bool> {
         Ok(false)
     }
     fn path(&self) -> &Path;
@@ -412,7 +422,7 @@ impl Recorder {
             map: map.to_string(),
             seats: seats
                 .iter()
-                .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(32).collect()), *bot))
+                .map(|(p, n, bot)| (*p, n.as_ref().map(|n| n.chars().filter(|c| !c.is_control()).take(NAME).collect()), *bot))
                 .collect(),
             parent: NEXT_PARENT.lock().unwrap().take(),
             games: game.games(),
@@ -445,7 +455,7 @@ impl Recorder {
 
     /// The match has gone back to `tick` and from there on as in `film` ([`crate::rewind`]): the
     /// recording has what was played in the end. False: there has to be another one from now on.
-    pub fn turn(&mut self, tick: u32, film: &Film) -> bool {
+    pub fn turn(&mut self, tick: u32, film: &Arc<Film>) -> bool {
         let Some(w) = self.writer.as_mut() else { return true };
         match w.turn(tick, film) {
             Ok(true) => return true,
@@ -500,7 +510,9 @@ pub struct FileStore {
 const MAGIC: &[u8; 8] = b"WUSELRP1";
 const EXTENSION: &str = "replay";
 /// Records: a keyframe (tick, compressed state), the commands of a tick
-/// (tick, commands), a checksum (tick, checksum).
+/// (tick, commands), a checksum (tick, checksum), and at the end and whenever that changes
+/// what the lists say of the match (tick, 1 if somebody cheated, who had the debug view).
+const END: u8 = 0;
 const KEYFRAME: u8 = 1;
 const COMMANDS: u8 = 2;
 const CHECKSUM: u8 = 3;
@@ -555,19 +567,26 @@ impl Store for FileStore {
             self.dir.join(format!("{}{n}-{kind}{}-{}.{EXTENSION}", header.started, header.texture_set, slug(&header.map)))
         };
         let mut n = 0;
-        let mut path = name(0);
-        while path.exists() {
-            n += 1;
-            path = name(n);
-        }
-        let file = std::fs::File::create(&path).with_context(|| format!("recording {}", path.display()))?;
-        let mut w = FileWriter { out: std::io::BufWriter::new(file), path, start: game.tick() as u64, last: game.tick() as u64 };
-        w.out.write_all(MAGIC)?;
+        let (file, path) = loop {
+            let path = name(n);
+            match std::fs::File::create_new(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+                file => break (file.with_context(|| format!("recording {}", path.display()))?, path),
+            }
+        };
+        let mut out = std::io::BufWriter::new(file);
+        out.write_all(MAGIC)?;
         let h = serde_json::to_vec(&header)?;
-        w.out.write_all(&(h.len() as u32).to_le_bytes())?;
-        w.out.write_all(&h)?;
-        w.keyframe(game)?;
-        Ok(Box::new(w))
+        out.write_all(&(h.len() as u32).to_le_bytes())?;
+        out.write_all(&h)?;
+        let start = u64::from(game.tick());
+        let own = path.clone();
+        let behind = Behind::new(game, move |game| {
+            let mut pack = FilePack { path: own, out, start, last: start, marks: vec![0] };
+            pack.keyframe(start, game)?;
+            Ok(pack)
+        })?;
+        Ok(Box::new(FileWriter { behind, path }))
     }
 
     fn list(&self) -> Vec<Entry> {
@@ -576,7 +595,8 @@ impl Store for FileStore {
             .filter_map(|path| {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
-                let players = r.header.seats.iter().filter_map(|s| s.1.clone()).collect();
+                let known = |p: u8, name: &str| if r.debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
+                let players = r.header.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect();
                 let seconds = |ticks: u64| seconds(ticks, &r.header.rules);
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
                 let parent = r.header.parent.as_ref().map(|p| {
@@ -584,7 +604,7 @@ impl Store for FileStore {
                     (began, seconds(p.tick))
                 });
                 let seconds = seconds(u64::from(r.end.saturating_sub(r.start)));
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs, parent })
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: r.header.games, needs, parent, cheated: r.cheated })
             })
             .collect()
     }
@@ -598,14 +618,50 @@ impl Store for FileStore {
     }
 }
 
-struct FileWriter {
-    out: std::io::BufWriter<std::fs::File>,
-    path: PathBuf,
-    start: u64,
-    last: u64,
+/// What the lists say of a match without playing it: 1 if somebody cheated, then who had the
+/// debug view.
+pub fn marks(m: &Match) -> Vec<u8> {
+    let c = m.cheats();
+    let debug = (1..=m.players()).filter(|p| c.has_debug_view(*p));
+    std::iter::once(u8::from(c.used())).chain(debug).collect()
 }
 
-impl FileWriter {
+struct FileWriter {
+    behind: Behind,
+    path: PathBuf,
+}
+
+impl Writer for FileWriter {
+    fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
+        self.behind.tick(cmds, game)
+    }
+
+    fn finish(&mut self) -> Result<u64> {
+        self.behind.finish()
+    }
+
+    fn turn(&mut self, tick: u32, film: &Arc<Film>) -> Result<bool> {
+        self.behind.turn(tick, film.clone()).map(|()| true)
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+struct FilePack {
+    path: PathBuf,
+    out: std::io::BufWriter<std::fs::File>,
+    start: u64,
+    last: u64,
+    marks: Vec<u8>,
+}
+
+impl FilePack {
     fn record(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
         self.out.write_all(&[kind])?;
         self.out.write_all(&(payload.len() as u32).to_le_bytes())?;
@@ -613,46 +669,48 @@ impl FileWriter {
         Ok(())
     }
 
-    fn keyframe(&mut self, game: &Match) -> Result<()> {
-        let state = game.to_bytes();
-        let mut p = (game.tick() as u64).to_le_bytes().to_vec();
-        p.extend(miniz_oxide::deflate::compress_to_vec(&state, 6));
-        self.record(KEYFRAME, &p)?;
+    /// Something about a tick.
+    fn at(&mut self, kind: u8, tick: u64, what: &[u8]) -> Result<()> {
+        self.record(kind, &[&tick.to_le_bytes()[..], what].concat())
+    }
+
+    /// The match lasted at least until the last tick, with these [`marks`].
+    fn end(&mut self) -> Result<()> {
+        let marks = std::mem::take(&mut self.marks);
+        let done = self.at(END, self.last, &marks);
+        self.marks = marks;
+        done
+    }
+
+    fn keyframe(&mut self, tick: u64, game: &Match) -> Result<()> {
+        self.at(KEYFRAME, tick, &miniz_oxide::deflate::compress_to_vec(&game.to_bytes(), 6))?;
         self.out.flush()?;
         Ok(())
     }
 }
 
-impl Writer for FileWriter {
-    fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
-        let t = game.tick() as u64;
-        self.last = t;
-        if !cmds.is_empty() {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(tick_bytes(cmds));
-            self.record(COMMANDS, &p)?;
+impl Pack for FilePack {
+    fn tick(&mut self, t: Tick) -> Result<()> {
+        self.last = t.tick;
+        if !t.orders.is_empty() {
+            self.at(COMMANDS, t.tick, &t.orders)?;
         }
-        if t % TICK_RATE as u64 == 0 {
-            let mut p = t.to_le_bytes().to_vec();
-            p.extend(game.quick_hash().to_le_bytes());
-            self.record(CHECKSUM, &p)?;
+        if let Some(c) = t.checksum {
+            self.at(CHECKSUM, t.tick, &c.to_le_bytes())?;
         }
-        if t > self.start && (t - self.start) % KEYFRAME_TICKS == 0 {
-            self.keyframe(game)?;
+        // (when they change, so that they are also there after a crash)
+        if let Some(marks) = t.marks {
+            self.marks = marks;
+            self.end()?;
+            self.out.flush()?;
+        }
+        if let Some(game) = &t.state {
+            self.keyframe(t.tick, game)?;
         }
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<u64> {
-        // the last tick, so the length is known without commands at the end
-        let mut p = self.last.to_le_bytes().to_vec();
-        p.extend(0u64.to_le_bytes());
-        self.record(0, &p)?;
-        self.out.flush()?;
-        Ok(self.last - self.start)
-    }
-
-    fn turn(&mut self, tick: u32, film: &Film) -> Result<bool> {
+    fn turn(&mut self, tick: u32, film: &Film) -> Result<()> {
         self.out.flush()?;
         let mut file = std::io::BufReader::new(std::fs::File::open(&self.path)?);
         let mut word = [0; 4];
@@ -674,20 +732,19 @@ impl Writer for FileWriter {
         out.set_len(at)?;
         out.seek(std::io::SeekFrom::Start(at))?;
         for (t, orders) in film.orders.range(tick.saturating_add(1)..=film.end.max(tick.saturating_add(1))) {
-            let mut p = u64::from(*t).to_le_bytes().to_vec();
-            p.extend(orders);
-            self.record(COMMANDS, &p)?;
+            self.at(COMMANDS, (*t).into(), orders)?;
         }
         self.last = film.end.max(tick).into();
-        Ok(true)
+        // (what comes next says it anew: such a match counts for nothing)
+        self.marks = vec![0];
+        Ok(())
     }
 
-    fn path(&self) -> &Path {
-        &self.path
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
+    fn finish(&mut self) -> Result<u64> {
+        // the last tick, so the length is known without commands at the end
+        self.end()?;
+        self.out.flush()?;
+        Ok(self.last - self.start)
     }
 }
 
@@ -701,6 +758,9 @@ pub struct FileReader {
     checksums: BTreeMap<u32, u64>,
     start: u32,
     end: u32,
+    /// Somebody cheated, and these had the debug view.
+    cheated: bool,
+    debug: Vec<u8>,
 }
 
 impl FileReader {
@@ -718,6 +778,8 @@ impl FileReader {
             checksums: Default::default(),
             start: 0,
             end: 0,
+            cheated: false,
+            debug: Vec::new(),
         };
         let mut i = 12 + hl;
         while i + 5 <= data.len() {
@@ -730,7 +792,7 @@ impl FileReader {
                 continue;
             }
             let t = u32::try_from(u64::from_le_bytes(p[..8].try_into()?));
-            let (0..=CHECKSUM, Ok(t)) = (kind, t) else {
+            let (END..=CHECKSUM, Ok(t)) = (kind, t) else {
                 // damaged from here on
                 break;
             };
@@ -745,6 +807,12 @@ impl FileReader {
                 CHECKSUM if p.len() >= 16 => {
                     r.checksums.insert(t, u64::from_le_bytes(p[8..16].try_into()?));
                 }
+                // (zeros in the recordings up to 0.5.1719)
+                END => {
+                    let marks = p[8..].split_first();
+                    r.cheated |= marks.is_some_and(|m| *m.0 != 0);
+                    r.debug.extend(marks.into_iter().flat_map(|m| m.1).filter(|p| **p != 0));
+                }
                 _ => {}
             }
         }
@@ -753,7 +821,7 @@ impl FileReader {
     }
 
     fn recording(self) -> Result<Recording> {
-        let FileReader { header, path, mut keyframes, commands, checksums, start, end } = self;
+        let FileReader { header, path, mut keyframes, commands, checksums, start, end, .. } = self;
         let first = keyframes.remove(&start).context("the replay is empty")?;
         let first = part_of(&path, first)?;
         let states: Vec<u32> = keyframes.keys().copied().collect();
@@ -917,7 +985,12 @@ pub struct Viewer {
     waited: f32,
     /// The others are gone: why, and for how many more milliseconds that is said.
     left: Option<(String, f32)>,
+    /// The speed that somebody chooses is there again the next time.
+    keeps: bool,
 }
+
+/// What [`crate::remembered`] calls it.
+const SPEED: &str = "replay_speed";
 
 /// So long a frame may calculate.
 const FRAME: Duration = Duration::from_millis(40);
@@ -977,7 +1050,16 @@ impl Viewer {
             jumped: false,
             waited: 0.0,
             left: None,
+            keeps: false,
         }
+    }
+
+    /// At the speed that was chosen last. (Whoever watches with others begins at the usual one.)
+    pub fn as_last_time(&mut self) {
+        if let Some(speed) = crate::remembered::get(SPEED).as_f64().filter(|s| *s > 0.0) {
+            self.set_speed(speed as f32);
+        }
+        self.keeps = true;
     }
 
     pub fn is_live(&self) -> bool {
@@ -996,14 +1078,14 @@ impl Viewer {
     }
 
     /// The match as it is shown.
-    pub fn game(&self) -> &Match {
+    pub fn game(&self) -> &Live {
         match &self.way {
             Way::Film { screen, .. } => &screen.game,
             Way::Live { sim, .. } => &sim.game,
         }
     }
 
-    pub fn game_mut(&mut self) -> &mut Match {
+    pub fn game_mut(&mut self) -> &mut Live {
         match &mut self.way {
             Way::Film { screen, .. } => &mut screen.game,
             Way::Live { sim, .. } => &mut sim.game,
@@ -1113,9 +1195,10 @@ impl Viewer {
                 } else {
                     // (as fast as this machine can)
                     clock.waits = mine.is_none();
-                    let most = mine.unwrap_or(clock.tick()) + clock.ticks_in(1000.0) as u32 + 4;
+                    let most = mine.unwrap_or(clock.tick()) + clock.close();
                     clock.run(ms, most);
                 }
+                screen.is_watched = crate::session::is_watched();
                 self.jumped |= screen.keep_up(clock, FRAME, |m| on_tick(m, &[])).jumped;
                 self.waited = if screen.at().is_none() || clock.waits && self.room.is_some() { self.waited + ms } else { 0.0 };
                 let there = screen.at() == Some(clock.tick()) && !clock.is_over();
@@ -1179,6 +1262,9 @@ impl Viewer {
             Ask::Speed(speed) => clock.set_speed(speed),
             Ask::Go(tick) => clock.go(tick),
             Ask::Take(_) => return false,
+        }
+        if self.keeps && matches!(ask, Ask::Speed(_)) {
+            crate::remembered::set(SPEED, self.speed().into());
         }
         true
     }
@@ -1565,6 +1651,43 @@ mod tests {
             let _ = FileReader::open(&path).and_then(FileReader::recording);
         }
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The list knows whom a match was marked for, also when the program did not come to its end.
+    #[test]
+    fn cheats_are_in_the_list() {
+        use wusel_match::cheats::Trick;
+        use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
+        let tmp = std::env::temp_dir().join(format!("wusel-replay-marks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let store = FileStore { dir: tmp.clone() };
+        let players = [Nation::Romans, Nation::Africans].map(PlayerSetup::human);
+        let mut state = State::new(Land::S2(S2Ground::flat(Size::new(64, 64), Surface::MEADOW)), &players, Settings::default()).unwrap();
+        state.start(&[Some(Pt::new(16, 16)), Some(Pt::new(48, 48))]).unwrap();
+        let mut game: Match = state.into();
+        game.agree_on_cheats(true);
+        let seats = [(1, Some("Ann".to_owned()), false), (2, Some("Ben".to_owned()), false)];
+        let mut rec = Recorder::start_with(&store, &game, true, 0, "meadow", &seats, false).unwrap();
+        let path = rec.path.clone();
+        let mut run = |ticks: u32, orders: &[(u8, Order)]| {
+            for t in 0..ticks {
+                let orders = if t == 0 { orders } else { &[] };
+                game.step(orders);
+                rec.tick(orders, &game);
+            }
+        };
+        run(100, &[]);
+        run(100, &[(2, Order::Cheat(Trick::DebugView))]);
+        drop(rec);
+        let listed = || store.list().pop().map(|e| (e.cheated, e.players)).unwrap();
+        let marked = (true, vec!["Ann".to_owned(), "[DEBUG] Ben".to_owned()]);
+        assert_eq!(listed(), marked);
+        // without the record at the end
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &whole[..whole.len() - 5]).unwrap();
+        assert_eq!(listed(), marked);
+        assert_eq!(FileReader::open(&path).unwrap().start, 0);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// Record a game with commands, play it back: the same state, tick for tick.

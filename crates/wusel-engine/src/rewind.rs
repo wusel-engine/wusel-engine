@@ -11,9 +11,9 @@ use crate::replay::{Control, Step, clock};
 use crate::session::Session;
 use wusel_input::action::{Action, Context};
 use wusel_match::cheats::Trick;
+use wusel_match::live::Live;
 use wusel_match::{GameId, Match, Order};
-use wusel_match::ai::Crew;
-use wusel_net::show::{Live, Past, Way};
+use wusel_net::show::{Past, Present, Way};
 use wusel_ui::node::Id;
 use wusel_ui::ui::What;
 
@@ -38,13 +38,18 @@ pub struct Turn {
     stop: bool,
     /// Somebody has asked for the panel in this match, whatever the options say.
     wanted: bool,
+    /// The speed that was chosen there and that the match does not have yet.
+    speed: Option<f32>,
 }
 
 impl Turn {
-    pub fn new(game: &Match, crew: &Crew) -> Turn {
+    pub fn new(game: &Live) -> Turn {
         // (half of what the machine has is what a match may take)
         let room = (wusel_map::memory::here() as usize / 16).clamp(LEAST, MOST);
-        Turn { past: Past::new(game, crew, room << 20), open: false, ways: false, ahead: 0, moments: Moments::default(), lab: Lab::default(), stop: false, wanted: false }
+        let mut past = Past::new(game, room << 20);
+        past.is_watched = crate::session::is_watched();
+        let (moments, lab) = (Moments::default(), Lab::default());
+        Turn { past, open: false, ways: false, ahead: 0, moments, lab, stop: false, wanted: false, speed: None }
     }
 
     /// After a tick that was played. True: somebody has waited for this, the match stands still now.
@@ -57,15 +62,15 @@ impl Turn {
 /// The bar of such a match.
 pub struct Hand<'a> {
     turn: &'a mut Turn,
-    live: Live<'a>,
+    live: Present<'a>,
     /// Who sits here.
     me: u8,
     paused: &'a mut bool,
 }
 
 impl Hand<'_> {
-    fn both(&mut self) -> (&mut Past, Live<'_>) {
-        (&mut self.turn.past, Live { game: self.live.game, crew: self.live.crew, pending: self.live.pending })
+    fn both(&mut self) -> (&mut Past, Present<'_>) {
+        (&mut self.turn.past, Present { game: self.live.game, pending: self.live.pending, begun: self.live.begun })
     }
 
     /// Milliseconds of a tick.
@@ -127,6 +132,7 @@ impl Hand<'_> {
             // (a match that goes on by itself needs no push for an order)
             self.turn.ahead = if ticks == 1 && !*self.paused { self.turn.ahead } else { ticks };
         }
+        self.turn.speed = wish.speed.or(self.turn.speed);
         if let Some(on) = wish.paused {
             *self.paused = on;
         }
@@ -141,11 +147,11 @@ impl Session {
     /// Before every frame in a window: what is played is kept, so that somebody can go back in
     /// it, if the player wants it so.
     pub fn keep_past(&mut self) {
-        let Session::Local { game, crew, past, .. } = self else { return };
+        let Session::Local { game, past, .. } = self else { return };
         let taught = game.s4().is_some_and(|g| g.script.setup.tutorial);
         let wanted = past.as_ref().is_some_and(|t| t.wanted);
         if (crate::options::on("turn_back") || wanted) && !taught {
-            past.get_or_insert_with(|| Box::new(Turn::new(game, crew))).moments.tend(game);
+            past.get_or_insert_with(|| Box::new(Turn::new(game))).moments.tend(game);
         } else if past.as_ref().is_some_and(|t| !t.past.is_back()) {
             *past = None;
         }
@@ -154,8 +160,8 @@ impl Session {
     /// The panel for whoever tries things, in a match that is played alone. `from_now`: it counts
     /// for nothing from now on, whatever is done.
     pub fn try_things(&mut self, from_now: bool) {
-        let Session::Local { game, crew, past, pending, .. } = self else { return };
-        let turn = past.get_or_insert_with(|| Box::new(Turn::new(game, crew)));
+        let Session::Local { game, past, pending, .. } = self else { return };
+        let turn = past.get_or_insert_with(|| Box::new(Turn::new(game)));
         (turn.wanted, turn.open, turn.lab.open, turn.ways) = (true, true, true, false);
         if from_now {
             pending.push((0, Order::Cheat(Trick::Turned)));
@@ -177,9 +183,9 @@ impl Session {
     pub fn timeline<'a>(&'a mut self, paused: &'a mut bool) -> Option<Box<dyn Timeline + 'a>> {
         match self {
             Session::Replay(v) => Some(Box::new(crate::home::playback::Watched(v))),
-            Session::Local { game, crew, pending, me, past: Some(turn), .. } => {
+            Session::Local { game, pending, begun, me, past: Some(turn), .. } => {
                 *paused |= std::mem::take(&mut turn.stop);
-                Some(Box::new(Hand { turn, live: Live { game, crew, pending }, me: *me, paused }))
+                Some(Box::new(Hand { turn, live: Present { game, pending, begun }, me: *me, paused }))
             }
             _ => None,
         }
@@ -196,8 +202,8 @@ impl Session {
 
     /// Back to the match as it is played.
     pub fn leave_past(&mut self) {
-        if let Session::Local { game, crew, pending, past: Some(turn), .. } = self {
-            turn.past.leave(Live { game, crew, pending });
+        if let Session::Local { game, pending, begun, past: Some(turn), .. } = self {
+            turn.past.leave(Present { game, pending, begun });
         }
     }
 
@@ -206,10 +212,18 @@ impl Session {
         self.turn().is_some_and(|t| t.ahead > 0 || t.past.is_back())
     }
 
-    /// How many times as fast as usual a match goes in which somebody tries things, and whether that
-    /// is as fast as it can.
-    pub fn pace(&self) -> (f32, bool) {
-        self.turn().map_or((1.0, false), |t| t.lab.pace())
+    /// Before every frame: `now` is how many times as fast as usual the match goes, unless somebody
+    /// has chosen another speed in the panel.
+    pub fn share_speed(&mut self, now: &mut f32) {
+        if let Session::Local { past: Some(turn), .. } = self {
+            *now = turn.speed.take().unwrap_or(*now);
+            turn.lab.speed = *now;
+        }
+    }
+
+    /// Somebody has opened the panel: they may choose the speed, whatever the options say.
+    pub fn is_tried(&self) -> bool {
+        self.turn().is_some_and(|t| t.wanted || t.lab.open)
     }
 
     /// Somebody has something in hand that a click on the land puts there.
@@ -512,8 +526,8 @@ mod tests {
         let mut rec = Recorder::start_with(&store, &game, false, 2, "back", &[(1, Some("Tester".into()), false)], false).unwrap();
         let (tick_ms, mut acc, mut paused) = (game.tick_ms() as f32, 0.0, false);
         let mut session = Session::local(game, 1);
-        let Session::Local { game, crew, past, .. } = &mut session else { unreachable!() };
-        *past = Some(Box::new(Turn::new(game, crew)));
+        let Session::Local { game, past, .. } = &mut session else { unreachable!() };
+        *past = Some(Box::new(Turn::new(game)));
         let mut hashes = vec![0];
         let wander = |on| Order::from(Command::Wander { player: 1, on });
         for t in 0..600 {

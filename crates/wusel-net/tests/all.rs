@@ -13,5 +13,6 @@ mod random;
 mod releases;
 mod show;
 mod starts;
+mod state;
 mod udp;
 mod wl_on_s2;

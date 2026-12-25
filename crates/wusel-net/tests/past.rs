@@ -6,9 +6,10 @@
 use std::sync::Once;
 use std::time::{Duration, Instant};
 use wusel_match::ai::{self, About, Ai, Brain, Computer, Crew, Seat};
+use wusel_match::live::Live;
 use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order};
-use wusel_net::show::{Live, Past};
+use wusel_net::show::{Past, Present};
 use wusel_s2::commands::Command;
 use wusel_s2::data::{MILITARY_SCALE, Nation};
 use wusel_s2::geometry::Size;
@@ -48,9 +49,9 @@ fn order(x: u32, y: u32) -> Order {
 
 /// Somebody plays against that.
 struct Table {
-    game: Match,
-    crew: Crew,
+    game: Live,
     pending: Vec<(u8, Order)>,
+    begun: Option<usize>,
     past: Past,
 }
 
@@ -74,23 +75,28 @@ impl Table {
         let players = [Nation::Romans, Nation::Vikings].map(PlayerSetup::human);
         let mut game: Match = wusel_s2::State::new(Land::S2(land), &players, Settings::default()).unwrap().into();
         game.set_computer(2, Some(Computer::new("restless", 1)));
-        let crew = Crew::default();
-        let past = Past::new(&game, &crew, 4 << 20);
-        Table { game, crew, pending: Vec::new(), past }
+        let game = Live::new(game, Crew::default());
+        let past = Past::new(&game, 4 << 20);
+        Table { game, pending: Vec::new(), begun: None, past }
     }
 
     fn play(&mut self, ticks: u32, orders: impl Fn(u32) -> Option<Order>) {
         for _ in 0..ticks {
             self.pending.extend(orders(self.game.tick() + 1).map(|o| (1, o)));
-            let cmds = std::mem::take(&mut self.pending);
+            // (every other tick is begun before its time, as in a match with long ones)
+            let mut cmds = self.game.orders();
+            cmds.append(&mut self.pending);
+            if self.game.tick() % 2 == 0 {
+                self.game.begin(&cmds);
+            }
             self.game.step(&cmds);
-            self.pending.extend(self.crew.think(&self.game));
-            self.past.played(&self.game, &cmds, &self.crew);
+            self.game.think();
+            self.past.played(&self.game, &cmds);
         }
     }
 
-    fn live(&mut self) -> (&mut Past, Live<'_>) {
-        (&mut self.past, Live { game: &mut self.game, crew: &mut self.crew, pending: &mut self.pending })
+    fn live(&mut self) -> (&mut Past, Present<'_>) {
+        (&mut self.past, Present { game: &mut self.game, pending: &mut self.pending, begun: &mut self.begun })
     }
 
     fn advance(&mut self, ms: f32, on_tick: impl FnMut(&Match)) -> f32 {

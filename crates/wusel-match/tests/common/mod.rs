@@ -85,11 +85,12 @@ fn land(game: GameId, size: u16) -> Option<MapData> {
     Some(if made < size { repeated(map.unwrap(), size) } else { map.unwrap() })
 }
 
-/// `players` computer players of `game` on large land; `None` if the game is not installed.
+/// `players` computer players of `game` on large land; `None` if that needs files of the game and
+/// it is not installed.
 pub fn crowd(game: GameId, players: usize, size: u16) -> Option<Crowd> {
     computers();
     let folder = files::folder(game);
-    if game != GameId::S1 && folder.is_none() {
+    if matches!(game, GameId::S4 | GameId::Wl) && folder.is_none() {
         eprintln!("skipped: no {}", game.title());
         return None;
     }

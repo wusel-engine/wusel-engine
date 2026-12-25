@@ -96,9 +96,16 @@ impl Build<'_> {
         // without either the arch shows the land
         let gate = ["files", "continue", "free", "campaigns"].iter().find_map(|n| take(&mut main, n))?;
         let mut bays = Vec::new();
-        for (name, relief) in [("campaigns", "campaigns"), ("free", "free"), ("ranked", "ranked"), ("online", "ranked"), ("editor", "free"), ("library", "free"), ("saves", "campaigns")] {
+        for (name, relief) in [("campaigns", "campaigns"), ("free", "free"), ("ranked", "ranked"), ("online", "ranked"), ("editor", "free"), ("sources", "free"), ("saves", "campaigns")] {
             if bays.len() < 3 && !bays.iter().any(|b: &(&Item, &str)| b.1 == relief) {
                 bays.extend(take(&mut main, name).or_else(|| take(&mut small, name)).map(|i| (i, relief)));
+            }
+        }
+        // before the first match the way to play is in the gate, and a bay is free
+        for name in ["saves", "options"] {
+            let relief = ["free", "ranked", "campaigns"].into_iter().find(|r| !bays.iter().any(|b| b.1 == *r));
+            if let Some(relief) = relief.filter(|_| bays.len() < 3) {
+                bays.extend(take(&mut small, name).map(|i| (i, relief)));
             }
         }
         if bays.len() < 3 {
@@ -107,7 +114,7 @@ impl Build<'_> {
         // in the order of the hall
         bays.sort_by_key(|b| crate::chisel::BAYS.iter().position(|n| *n == b.1));
         let mut big = main;
-        for name in ["online", "saves", "options", "quit"] {
+        for name in ["online", "saves", "options", "extras", "quit"] {
             big.extend(take(&mut small, name));
         }
         while big.len() < 3 && !small.is_empty() {
@@ -245,7 +252,13 @@ impl Build<'_> {
     fn courses(&self, p: &Parts, wide: f32, most: f32) -> Option<(Node, f32, Vec<f32>)> {
         let floor = 66.0f32.max(self.finger);
         let few: Vec<Stone> = p.few.iter().map(|i| Stone::of(i, SMALL)).collect();
-        let big: Vec<Stone> = p.big.iter().map(|i| Stone::of(i, LARGE)).collect();
+        let mut big: Vec<Stone> = p.big.iter().map(|i| Stone::of(i, LARGE)).collect();
+        let mut few = few;
+        if few.is_empty() && big.len() > 3 && self.course(&big, wide, 0).is_none() {
+            // two courses then
+            few = p.big[big.len() - 2..].iter().map(|i| Stone::of(i, SMALL)).collect();
+            big.truncate(big.len() - 2);
+        }
         for rows in 1..=3usize {
             // all in as few courses as possible; the last ones behind one stone,
             let found = self.split(&big, &few, wide, rows).or_else(|| {

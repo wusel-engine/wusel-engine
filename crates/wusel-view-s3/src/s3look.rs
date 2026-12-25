@@ -21,7 +21,7 @@ use wusel_formats_s3::{
         self, Action, Building, Direction, Good, Landscape, People, PictureRef, Settler, landscape,
         machines, objects, settlers, settlers::Animation, ui,
     },
-    graphics::Graphics,
+    graphics::{self, Graphics},
     map::types::Resource,
     picture::Picture,
     version::Edition,
@@ -110,6 +110,10 @@ impl S3Look {
             .with_context(|| format!("no folder GFX in {}", installation.display()))?;
         let graphics = Graphics::open(&folder.path())?;
         let edition = edition(&folder.path(), &graphics)?;
+        let graphics = match graphics::pack() {
+            Some(pack) => graphics.with_pack(&pack),
+            None => graphics,
+        };
         Self::new(graphics.with_edition(edition))
     }
 

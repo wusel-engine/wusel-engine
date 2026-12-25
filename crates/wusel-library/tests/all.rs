@@ -7,7 +7,9 @@ mod common;
 
 mod archives;
 mod downloads;
+mod handing;
 mod index_file;
+mod known;
 mod library;
 mod lists;
 mod real;

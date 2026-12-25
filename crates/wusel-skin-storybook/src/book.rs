@@ -29,14 +29,14 @@ pub fn area(kind: &str) -> Area {
         "campaigns" | "campaign" => (0, "ship"),
         "start" | "news" | "welcome" => (0, "castle"),
         "free" | "people" | "maps" => (1, "castle"),
-        "library" => (1, "chest"),
+        "library" | "sources" => (1, "chest"),
         "generator" | "map-key" => (1, "treehouse"),
         "ranked" => (2, "colosseum"),
         "online" => (2, "pagoda"),
         "honours" => (2, "temple"),
         "result" => (2, "gate"),
         "editor" | "new-map" => (3, "mushroom"),
-        "options" | "advanced" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
+        "options" | "advanced" | "topic" | "first-day" | "preset" | "presets" | "numbers" | "controls" | "files" => (4, "lighthouse"),
         "saves" | "replays" => (5, "chest"),
         _ => (5, "longship"),
     };
@@ -73,7 +73,7 @@ impl Stand {
         } else if small {
             (16.0, 16.0, t + 18.0, 16.0)
         } else {
-            let x = 50.0 + (room.w - 1600.0).max(0.0) * 0.31;
+            let x = 50.0 + (room.w.min(1920.0) - 1600.0).max(0.0) * 0.31 + (room.w - 1920.0).max(0.0) * 0.1;
             // less of the match where there is less room
             let low = room.h < 800.0;
             (x, x, t.max(66.0) + if low { 20.0 } else { 28.0 }, if low { 16.0 } else { 48.0 } + (room.h - 900.0).clamp(0.0, 180.0) * 0.36)
@@ -465,6 +465,8 @@ impl<'a> Maker<'a> {
         let right_w = s.inner(s.w * 0.6);
         let broad = parts.iter().any(|p| matches!(&p.body, Body::People(x) if table_w(x, right_w) > right_w));
         let one_leaf = !s.spread || alone || broad;
+        // a large window shows the rules of a match, too
+        let open = table && !one_leaf && self.room.w >= skin::TELLS;
         let list_left = (told && story_right) || settings || table;
         // here the numbers come first, then their picture
         let repeat = &*self.page.kind == "repeat";
@@ -567,7 +569,9 @@ impl<'a> Maker<'a> {
                 Body::People(x) => {
                     let all = x.rows.len() as f32 * (s.t + 6.0) + 46.0;
                     let least = if s.h > 720.0 { all.min(s.h * 0.62).max(low(4.0)) } else { low(4.0) };
-                    right.push(piece(people(x, iw), least, 5.0, 0));
+                    // (what is left over is for the rules below them, if these are open)
+                    let rules = open && has(&|p| p.slot == "rules" && matches!(p.body, Body::Options(_)));
+                    right.push(piece(people(x, iw), least, if rules && least >= all { 0.01 } else { 5.0 }, 0));
                 }
                 // all about what is chosen on the other leaf
                 Body::Own(f) if p.slot == "story" => {
@@ -579,12 +583,18 @@ impl<'a> Maker<'a> {
                     let room = Room { w: s.inner(if one_leaf { s.w } else { wr }), ..*self.room };
                     right.push(Piece { slot: p.slot, body: Some(&p.body), make: Box::new(move |h| f(&Room { h, ..room })), least: 420.0f32.min(s.h * if repeat && one_leaf { 0.3 } else { 0.72 }), grows: 5.0, rank: 0 });
                 }
-                Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room), low(4.0), 5.0, 0)),
+                Body::Options(o) if p.slot == "main" => right.push(piece(skin::options_list(o, self.room, s.inner(if one_leaf { s.w } else { wr })), low(4.0), 5.0, 0)),
                 Body::Options(o) => {
                     // a few conditions: each is a line of its own
                     let to_right = table || (p.slot == "rules" && !one_leaf && !halves && !repeat);
                     let w = s.inner(if one_leaf { s.w } else if to_right { wr } else { wl });
                     let h = o.iter().map(|e| entry_h(e, w, self.room) + 6.0).sum::<f32>() - 6.0;
+                    if open {
+                        // as many of them as there is room for below the places
+                        let n = scroll(id(p.slot).at(1), column(skin::entries(o, self.room, w)).gap(6.0));
+                        right.push(piece(n, h.min(s.h * 0.3), 3.0, 6));
+                        continue;
+                    }
                     let n = column(o.iter().map(skin::entry).collect()).gap(6.0);
                     if halves || repeat {
                         // what the page is for: more than there is room for can be moved
@@ -640,7 +650,10 @@ impl<'a> Maker<'a> {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
                     let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0;
-                    let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
+                    // (in a large window what narrows the list down waits behind its button rather than leave little of it)
+                    let much = self.room.w >= skin::TELLS && has(&|p| p.slot == "filter");
+                    let (cards, few) = if much { (460.0f32, 6.0) } else { (230.0, 2.5) };
+                    let least = if shelved { cards.min(s.h * 0.42) } else { low(few) };
                     // (a card that is cut has no name: where there is no room for a whole one there are lines)
                     let finger = self.room.finger;
                     let make = Box::new(move |room| if shelved && room >= card_size(l, w, finger).1 { shelf(l, w, told, finger) } else { lines(l, w, finger) });

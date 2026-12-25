@@ -610,7 +610,7 @@ impl State {
     /// Whether a port can be put up there, also when trees are in the way.
     pub fn port_fits(&self, player: u8, p: Pt) -> bool {
         use Dir::*;
-        if !self.ground.port_spaces.contains(&p) || self.ground.region(p, 2).any(|q| ![0, player].contains(&self.ground[q].owner)) {
+        if !self.ground.port_spaces.contains(p) || self.ground.region(p, 2).any(|q| ![0, player].contains(&self.ground[q].owner)) {
             return false;
         }
         if self.ground[p].caps & caps::SIZE == caps::BIG && !self.ground.docks(p, false).is_empty() {

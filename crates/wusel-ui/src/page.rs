@@ -46,6 +46,9 @@ pub struct Page {
     /// Help has a strip of its own at the lower edge of the screen, the same in every look, and never
     /// lies over anything. No skin has to care: it gets a page that is a little lower.
     pub told: Option<Told>,
+    /// Ways to go that stand one page further, for looks whose scenery has a place for them. No skin
+    /// has to care.
+    pub aside: Vec<Item>,
 }
 
 /// See [`Page::told`].

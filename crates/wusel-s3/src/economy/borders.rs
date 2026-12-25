@@ -21,6 +21,7 @@ use crate::state::World;
 use crate::timer::{SLICE, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use wusel_threads::pieces::Pieces;
 
 /// A tower or castle that holds land.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,13 +44,13 @@ impl Tower {
 #[derive(Clone, Debug, Default)]
 pub struct Seen {
     turn: u32,
-    marks: Vec<u32>,
+    marks: Pieces<u32>,
 }
 
 impl Seen {
     fn begin(&mut self, tiles: usize) {
         if self.marks.len() != tiles || self.turn == u32::MAX {
-            self.marks = vec![0; tiles];
+            self.marks = Pieces::of(0, tiles);
             self.turn = 0;
         }
         self.turn += 1;
@@ -412,7 +413,7 @@ impl World<'_> {
         new.tiles += old.tiles;
         new.sum = (new.sum.0 + old.sum.0, new.sum.1 + old.sum.1);
         new.settings.professions.join(&old.settings.professions);
-        for (new, old) in new.offers.iter_mut().zip(&mut old.offers) {
+        for (new, old) in new.offers.iter_mut().zip(old.offers.iter_mut()) {
             for (new, old) in new.iter_mut().zip(old) {
                 for &k in old.iter() {
                     if let Some(o) = e.offers.get_mut(k) {
@@ -422,7 +423,7 @@ impl World<'_> {
                 new.append(old);
             }
         }
-        for queues in &mut old.requests {
+        for queues in old.requests.iter_mut() {
             for key in queues.take(|_| true) {
                 if let Some(r) = e.requests.get_mut(key) {
                     r.home = Some(into);

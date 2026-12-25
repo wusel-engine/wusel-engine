@@ -24,8 +24,16 @@ const CONNECT: Duration = Duration::from_secs(10);
 pub struct Lan;
 
 /// This player's identity on the network: a random id kept in the user
-/// directory, so a reconnect (also after a restart) gets the seat back.
+/// directory, so a reconnect (also after a restart) gets the seat back. A second
+/// program with the same directory is another player.
 pub fn identity() -> String {
+    match wusel_formats::home::instance() {
+        1 => identity_kept(),
+        n => format!("{}-{n}", identity_kept()),
+    }
+}
+
+fn identity_kept() -> String {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
         let path = crate::paths::user_dir().join("player-id");
@@ -46,7 +54,7 @@ pub fn identity() -> String {
 }
 
 fn name() -> String {
-    crate::platform::get().player_name()
+    crate::platform::own_name()
 }
 
 /// `host[:port]` (the default port when none is given) as an address.
@@ -159,7 +167,7 @@ impl Online for Lan {
         let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: saved.game.games()[0], max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
         let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, Some(&id));
-        host.crew = saved.crew;
+        host.game.set_crew(saved.crew);
         if saved.desk.again {
             host.set_options(crate::options::session_rules_again(&host.game));
         }
@@ -202,6 +210,8 @@ impl Online for Lan {
                             friends: false,
                             watchable: false,
                             replay: g.replay,
+                            cheats: g.cheats,
+                            people: Vec::new(),
                         })
                         .collect();
                     if tx.send(BrowserMsg::Rooms(Ok(rooms))).is_err() {

@@ -6,6 +6,7 @@
 use super::Table;
 use crate::seat::{Place, node_at};
 use wusel_gpu::WorldView;
+use wusel_players::fingers::Button;
 use wusel_players::marks::Mark;
 use wusel_s2::geometry::Pt;
 
@@ -65,6 +66,19 @@ impl Table {
 
     /// Somebody plays here with their fingers.
     pub fn touched(&self, seat: usize) -> bool {
-        self.places.get(seat).is_some_and(|p| p.touch)
+        self.places.get(seat).is_some_and(|p| p.touch && !p.waiting)
+    }
+
+    /// So wide are the buttons for fingers at least that fit the interface of a seat, in pixels of
+    /// the window.
+    pub fn least_finger(&self, seat: usize) -> f32 {
+        self.places.get(seat).map_or(0.0, |p| crate::node::BUTTON * p.k)
+    }
+
+    /// The buttons for the fingers of a seat, with their places in the window.
+    pub fn set_fingers(&mut self, seat: usize, all: Vec<Button>) {
+        if let Some(place) = self.places.get_mut(seat) {
+            place.fingers = all;
+        }
     }
 }

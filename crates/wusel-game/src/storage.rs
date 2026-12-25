@@ -33,16 +33,7 @@ impl Game {
             {
                 continue;
             }
-            let held = b.piles.iter().copied().find(|&p| {
-                !self.slot_free(p)
-                    && self.entities.pile(p).is_some_and(|s| {
-                        s.role == PileRole::Trade && s.good == good && s.has_space(self.numbers().pile as u8)
-                    })
-            });
-            let Some(slot) = held.or_else(|| b.piles.iter().copied().find(|&p| self.slot_free(p)))
-            else {
-                continue;
-            };
+            let Some(slot) = self.slot_in(e.id, good) else { continue };
             if self.entity_eco(e.id) != eco {
                 continue;
             }
@@ -55,6 +46,16 @@ impl Game {
             }
         }
         best.map(|b| b.1)
+    }
+
+    /// The slot of a storage that takes one more `good`, if it accepts it: one that holds some
+    /// already, else its first free one.
+    pub(crate) fn slot_in(&self, storage: Id, good: u8) -> Option<Id> {
+        let b = self.entities.building(storage).filter(|b| good < 64 && b.accept & (1u64 << good) != 0)?;
+        let room = self.numbers().pile as u8;
+        let holds = |p: &Id| self.entities.pile(*p).is_some_and(|s| s.role == PileRole::Trade && s.good == good && s.has_space(room));
+        let held = b.piles.iter().copied().find(|p| !self.slot_free(*p) && holds(p));
+        held.or_else(|| b.piles.iter().copied().find(|&p| self.slot_free(p)))
     }
 
     /// A production or anywhere pile sends one unit to a storage, if one

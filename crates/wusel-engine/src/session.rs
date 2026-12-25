@@ -5,14 +5,81 @@ use wusel_game::game::Game;
 use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
 use wusel_match::cheats::{Said, Trick};
+use wusel_match::live::Live;
 use wusel_match::{GameId, Match, Order};
 use wusel_net::lockstep::{GuestSession, Host, Line};
-use wusel_net::show::Live;
+use wusel_net::show::Present;
 use wusel_net::transport::{DynLink, LinkEvent};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-/// So long a frame may calculate to get to another time.
-const FRAME: Duration = Duration::from_millis(25);
+/// See [`set_watched`].
+static WATCHED: AtomicBool = AtomicBool::new(false);
+
+/// Somebody looks at the matches of this program, in a window. Then a match rather runs late than
+/// hold up the picture: while another thread is still at the next tick, pictures go on, and what a
+/// machine is too slow for is played slower. Else (tests, scripts) every tick runs when it is asked
+/// for.
+pub fn set_watched(on: bool) {
+    WATCHED.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn is_watched() -> bool {
+    WATCHED.load(Ordering::Relaxed)
+}
+
+/// So long may ticks take before the next picture, if there are several.
+const LIMIT: Duration = Duration::from_millis(40);
+
+/// How many ticks fit between two pictures.
+pub(crate) struct Pace {
+    begun: Instant,
+    watched: bool,
+    /// A picture for every tick at least. (Whoever is in a hurry would rather have the ticks.)
+    calm: bool,
+}
+
+impl Pace {
+    /// `ms`: so much of the match's time goes by until the picture.
+    pub(crate) fn new(ms: f32, tick_ms: f32) -> Pace {
+        Pace { begun: Instant::now(), watched: is_watched(), calm: ms < tick_ms }
+    }
+
+    /// Whether another tick is run, after `ran` of them.
+    pub(crate) fn allows(&self, game: &Live, ran: u32) -> bool {
+        match ran {
+            _ if !self.watched => true,
+            0 => !(self.calm && game.is_busy()),
+            _ => self.begun.elapsed() < LIMIT,
+        }
+    }
+}
+
+/// A match as it was at one moment, see [`Session::kept`].
+pub struct Kept {
+    pub game: Arc<Match>,
+    /// Nothing if no computer players run here.
+    crew: Option<Receiver<Vec<u8>>>,
+}
+
+impl Kept {
+    /// What the computer players remembered ([`Crew::to_bytes`]); waits until they have written it
+    /// down.
+    pub fn crew(&self) -> anyhow::Result<Vec<u8>> {
+        match &self.crew {
+            Some(memory) => Ok(memory.recv()?),
+            None => Ok(Crew::default().to_bytes()),
+        }
+    }
+}
+
+/// A match that one person plays alone.
+fn alone(mut game: Match, crew: Crew) -> Live {
+    game.play_alone(true);
+    Live::new(game, crew)
+}
 
 /// Whom a chat line is for.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -27,12 +94,14 @@ pub enum Hearers {
 
 pub enum Session {
     Local {
-        game: Box<Match>,
+        /// With its computer players.
+        game: Box<Live>,
+        /// The orders for the next tick.
         pending: Vec<(u8, Order)>,
+        /// So many of them are in the tick that has been begun already.
+        begun: Option<usize>,
         /// The player who sits here (1 unless played on from a replay).
         me: u8,
-        /// The computer players.
-        crew: Crew,
         /// What the savegame had for the screen, until that takes it.
         desk: Desk,
         /// What they have written to themselves.
@@ -50,12 +119,12 @@ pub enum Session {
 impl Session {
     /// A match on this machine alone.
     pub fn local(game: Match, me: u8) -> Session {
-        Session::alone(game, me, Crew::default(), Desk::default())
+        Session::alone(game, Crew::default(), me, Desk::default())
     }
 
     /// Go on from a replay, alone.
     pub fn again(game: Match, me: u8) -> Session {
-        Session::alone(game, me, Crew::default(), Desk { again: true, ..Desk::default() })
+        Session::alone(game, Crew::default(), me, Desk { again: true, ..Desk::default() })
     }
 
     /// The match goes on from a replay: it counts for nothing, whoever wins.
@@ -71,21 +140,20 @@ impl Session {
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
         let desk = Desk { people: saved.people(), ..saved.desk };
-        Session::alone(saved.game, me, saved.crew, desk)
+        Session::alone(saved.game, saved.crew, me, desk)
     }
 
-    fn alone(mut game: Match, me: u8, crew: Crew, desk: Desk) -> Session {
-        game.play_alone(true);
-        Session::Local { game: Box::new(game), pending: Vec::new(), me, crew, desk, chat: Vec::new(), past: None }
+    fn alone(game: Match, crew: Crew, me: u8, desk: Desk) -> Session {
+        Session::Local { game: Box::new(alone(game, crew)), pending: Vec::new(), begun: None, me, desk, chat: Vec::new(), past: None }
     }
 
     /// Another match in place of the running one. False in a network game.
     pub fn replace(&mut self, saved: Loaded) -> bool {
-        let Session::Local { game, pending, crew, desk, past, .. } = self else { return false };
-        **game = saved.game;
-        game.play_alone(true);
-        (*crew, *desk, *past) = (saved.crew, saved.desk, None);
+        let Session::Local { game, pending, begun, desk, past, .. } = self else { return false };
+        **game = alone(saved.game, saved.crew);
+        (*desk, *past) = (saved.desk, None);
         pending.clear();
+        *begun = None;
         true
     }
 
@@ -111,12 +179,24 @@ impl Session {
     /// What the computer players running here remember, for a savegame.
     pub fn crew_memory(&self) -> Vec<u8> {
         match self {
-            Session::Local { crew, past, .. } => {
-                past.as_ref().and_then(|t| t.past.memory()).unwrap_or_else(|| crew.to_bytes())
+            Session::Local { game, past, .. } => {
+                past.as_ref().and_then(|t| t.past.memory()).unwrap_or_else(|| game.crew_memory())
             }
-            Session::Host(h) => h.crew.to_bytes(),
+            Session::Host(h) => h.game.crew_memory(),
             Session::Guest(_) | Session::Replay(_) => Crew::default().to_bytes(),
         }
+    }
+
+    /// The match and what [`Session::crew_memory`] gives, as they are now, for a savegame that
+    /// another thread writes.
+    pub fn kept(&self) -> Kept {
+        let (game, crew) = match self {
+            Session::Local { game, .. } => (game.shared(), Some(game.crew_memory_later())),
+            Session::Host(h) => (h.game.shared(), Some(h.game.crew_memory_later())),
+            Session::Guest(g) => (g.game.as_ref().expect("guest has a game").shared(), None),
+            Session::Replay(v) => (v.game().shared(), None),
+        };
+        Kept { game, crew }
     }
 
     /// What the computer players have on their minds. Only where nobody else could be given away.
@@ -124,7 +204,7 @@ impl Session {
         match self {
             // (they think in the match as it is played)
             _ if self.is_back() => Vec::new(),
-            Session::Local { crew, .. } => crew.thoughts(),
+            Session::Local { game, .. } => game.thoughts(),
             _ => Vec::new(),
         }
     }
@@ -133,8 +213,8 @@ impl Session {
     pub fn plans(&self, player: u8) -> Option<Vec<String>> {
         match self {
             _ if self.is_back() => None,
-            Session::Local { game, crew, .. } => crew.plans(player, game),
-            Session::Host(h) => h.crew.plans(player, &h.game),
+            Session::Local { game, .. } => game.plans(player),
+            Session::Host(h) => h.game.plans(player),
             Session::Guest(_) | Session::Replay(_) => None,
         }
     }
@@ -187,8 +267,12 @@ impl Session {
         }
     }
 
-    /// To take what the rules tell this machine alone (notes, sounds).
+    /// To change the match outside of its rules, for tests.
     pub fn running_mut(&mut self) -> Option<&mut Match> {
+        self.live_mut().map(Live::get_mut)
+    }
+
+    fn live_mut(&mut self) -> Option<&mut Live> {
         match self {
             Session::Local { game, past, .. } => Some(past.as_mut().and_then(|t| t.past.shown_mut()).unwrap_or(game)),
             Session::Replay(v) => Some(v.game_mut()),
@@ -206,7 +290,7 @@ impl Session {
     pub fn game_mut(&mut self) -> Option<&mut Game> {
         match self {
             _ if self.is_back() => None,
-            Session::Local { game, .. } => game.s4_mut(),
+            Session::Local { game, .. } => game.get_mut().s4_mut(),
             _ => None,
         }
     }
@@ -249,14 +333,15 @@ impl Session {
     /// at what was: the match goes on from there.
     pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
         let cmd = cmd.into();
-        if self.running().is_too_late(issuer, &cmd) {
+        let m = self.running();
+        if m.is_too_late(issuer, &cmd) || !self.is_replay() && crate::home::cheating::holds_back(m, issuer, &cmd) {
             return;
         }
         match self {
             Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
                 // (nothing happens in the match by these)
                 (Order::Signal { .. }, Some(_)) => {}
-                (look @ Order::Cheat(Trick::Look), Some(turn)) => _ = turn.past.hold(issuer, look),
+                (look @ Order::Cheat(Trick::Look | Trick::DebugView), Some(turn)) => _ = turn.past.hold(issuer, look),
                 (order, _) => pending.push((issuer, order)),
             },
             Session::Replay(_) => {}
@@ -290,66 +375,92 @@ impl Session {
     /// commands it ran (client state that follows the game tick by tick:
     /// fog, cosmetic events, the replay recording).
     pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
-        let (began, mut ticks) = (std::time::Instant::now(), 0);
+        let (began, before, mut ticks) = (Instant::now(), self.worked(), 0);
         self.go_on(ms, acc, |m, orders| {
             ticks += 1;
             crate::debug_view::ticked(m);
             on_tick(m, orders);
         });
-        crate::debug_view::ran(began, ticks);
+        // (a tick that ran on another thread took longer than it kept this one busy)
+        crate::debug_view::ran(began.elapsed().max(self.worked().saturating_sub(before)), ticks);
+    }
+
+    /// See [`Live::worked`].
+    fn worked(&mut self) -> Duration {
+        self.live_mut().map_or(Duration::ZERO, |m| m.worked())
     }
 
     fn go_on(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
+        crate::options::use_cores();
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
         let me = self.player_of_s4();
-        let Some(running) = self.running_mut() else { return };
+        let Some(running) = self.live_mut() else { return };
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;
+        let (pace, mut ran) = (Pace::new(ms, tick_ms), 0);
         // (whoever watches has a speed of their own, and so has what was)
-        let (pace, flat_out) = self.pace();
         if !matches!(self, Session::Replay(_)) && !self.is_back() {
-            *acc += ms.min(1000.0) * pace;
+            *acc += ms.min(1000.0);
         }
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
-            Session::Local { game, pending, crew, past, .. } => {
+            Session::Local { game, pending, begun, past, .. } => {
                 if let Some(turn) = past.as_mut().filter(|t| t.past.is_back()) {
-                    let live = Live { game, crew, pending };
-                    *acc = turn.past.advance(live, ms.min(1000.0) * pace, FRAME, |m| on_tick(m, &[]));
+                    let live = Present { game, pending, begun };
+                    *acc = turn.past.advance(live, ms.min(1000.0), LIMIT, |m| on_tick(m, &[]));
                     return;
                 }
-                let until = Instant::now() + FRAME;
+                let until = Instant::now() + LIMIT;
                 loop {
+                    let due = *acc >= tick_ms;
                     let waits = past.as_ref().is_some_and(|t| t.lab.waits());
+                    // (ticks that somebody wants to have behind them, whatever the time)
                     let ahead = past.as_mut().map(|t| &mut t.ahead).filter(|n| **n > 0);
-                    let late = Instant::now() >= until;
-                    match ahead {
-                        // (more than the machine can do is left out)
-                        ahead if *acc >= tick_ms && !(late && pace > 1.0) => {
-                            *acc -= tick_ms;
-                            ahead.into_iter().filter(|_| waits).for_each(|n| *n -= 1);
-                        }
-                        Some(ahead) if !late => *ahead -= 1,
-                        _ if flat_out && ms > 0.0 && !late => {}
-                        _ => break,
+                    if !due && (ahead.is_none() || Instant::now() >= until) {
+                        break;
                     }
-                    let cmds = std::mem::take(pending);
+                    if !pace.allows(game, ran) {
+                        *acc = acc.min(tick_ms);
+                        break;
+                    }
+                    ran += 1;
+                    if due {
+                        *acc -= tick_ms;
+                    }
+                    // (one whose time has come counts only for whoever waits for something)
+                    if let Some(ahead) = ahead.filter(|_| waits || !due) {
+                        *ahead -= 1;
+                    }
+                    let cmds = match begun.take() {
+                        // (what people have ordered since then comes a tick later)
+                        Some(n) => pending.drain(..n).collect(),
+                        None => with_thoughts(game, pending),
+                    };
                     game.step(&cmds);
                     on_tick(game, &cmds);
-                    pending.extend(crew.think(game));
+                    game.think();
                     if let Some(turn) = past {
-                        turn.past.played(game, &cmds, crew);
+                        turn.past.played(game, &cmds);
                         if turn.look(game) {
                             *acc = 0.0;
                             break;
                         }
                     }
                 }
-                *acc = acc.min(tick_ms);
+                // Long ticks are begun before their time, so that the picture does not wait for
+                // them, but as late as possible: they do not have the orders that come after that.
+                // (Faster than one tick for each picture, there is no time in between.)
+                let left = tick_ms - *acc;
+                if begun.is_none() && game.is_slow() && left > ms && left <= 2.0 * ms + game.lead().as_secs_f32() * 1000.0 && game.has_thought() {
+                    *pending = with_thoughts(game, pending);
+                    game.begin(pending);
+                    *begun = Some(pending.len());
+                }
             }
             Session::Host(h) => {
+                h.percent = (crate::options::match_speed() * 100.0) as u32;
                 h.poll();
                 for e in h.transport.take_events() {
                     match e {
@@ -372,6 +483,11 @@ impl Session {
                         *acc = tick_ms - 1.0;
                         break;
                     }
+                    if !pace.allows(&h.game, ran) {
+                        *acc = tick_ms;
+                        break;
+                    }
+                    ran += 1;
                     *acc -= tick_ms;
                     h.tick();
                     on_tick(&h.game, &h.last_step);
@@ -402,14 +518,16 @@ impl Session {
                 if ready > 8 {
                     budget = budget.max(ready - 4);
                 }
-                let mut ran = 0;
-                while ran < budget && g.try_tick() {
+                while ran < budget && g.game.as_ref().is_none_or(|game| pace.allows(game, ran)) && g.try_tick() {
                     ran += 1;
                     if let Some(game) = g.game.as_ref() {
                         on_tick(game, &g.last_step);
                     }
                 }
                 *acc -= ran.min((*acc / tick_ms) as u32) as f32 * tick_ms;
+                if ran < budget {
+                    *acc = acc.min(tick_ms);
+                }
                 if g.ready_ticks() == 0 {
                     *acc = acc.min(tick_ms - 1.0);
                 }
@@ -436,7 +554,7 @@ impl Session {
     /// Guest → host of the same game (host migration).
     fn become_host(&mut self) {
         let Session::Guest(g) = self else { return };
-        let Some(game) = g.game.clone() else { return };
+        let Some(game) = g.game.as_ref().map(|g| Match::clone(g)) else { return };
         let old = std::mem::replace(
             self,
             Session::local(game, 1),
@@ -480,11 +598,7 @@ impl Session {
     /// not come again for somebody who looks back.
     pub fn take_script_output(&mut self) -> Vec<wusel_game::script::ScriptOutput> {
         let back = self.is_back();
-        self.running_mut()
-            .and_then(|m| m.s4_mut())
-            .map(|g| std::mem::take(&mut g.script.outbox))
-            .filter(|_| !back)
-            .unwrap_or_default()
+        self.live_mut().map(Live::take_script_output).filter(|_| !back).unwrap_or_default()
     }
 
     /// The other humans' display names by player number: the host asks its transport about each connected guest, a
@@ -513,6 +627,8 @@ impl Session {
             }
         }
         out.retain(|_, n| !n.trim().is_empty());
+        let m = self.running();
+        out.iter_mut().for_each(|(p, n)| *n = m.known_as(*p, n));
         out
     }
 
@@ -580,8 +696,8 @@ impl Session {
             Said::Chat => {}
         }
         match self {
-            Session::Local { chat, .. } => {
-                chat.push(Line { from: crate::platform::get().player_name(), text: text.to_owned(), ..Line::default() })
+            Session::Local { chat, game, .. } => {
+                chat.push(Line { from: game.known_as(me, &crate::platform::own_name()), text: text.to_owned(), ..Line::default() })
             }
             Session::Replay(_) => {}
             Session::Host(h) => h.say(text),
@@ -772,5 +888,45 @@ impl Session {
             }
             Session::Guest(_) => None,
         }
+    }
+}
+
+/// The orders for the next tick: what the computer players have thought of since the last one, then
+/// what people have ordered.
+fn with_thoughts(game: &mut Live, pending: &mut Vec<(u8, Order)>) -> Vec<(u8, Order)> {
+    let mut orders = game.orders();
+    orders.append(pending);
+    orders
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    use wusel_match::setup::{MapData, Setup};
+    use wusel_match::{GameId, Rulebook, files};
+
+    #[test]
+    fn pictures_go_on_while_a_tick_takes_long() {
+        // (Settlers I makes its land without any files)
+        let land = MapData::open(GameId::S1, Path::new("8667715887436237-4.s1world")).unwrap();
+        let setup = Setup::for_map(&land, "Small", "Host", files::installed()).unwrap();
+        let mut game = Live::from(setup.begin(&land, None, &Rulebook::default(), 1).unwrap());
+        let pace = |watched, calm, since| Pace { begun: Instant::now() - Duration::from_millis(since), watched, calm };
+        // nobody is at anything: one tick at least, however long the picture has taken
+        assert!(pace(true, true, 500).allows(&game, 0));
+        assert!(pace(true, true, 0).allows(&game, 1));
+        assert!(!pace(true, true, 500).allows(&game, 1));
+        // without a window every tick runs
+        assert!(pace(false, true, 500).allows(&game, 1));
+        wusel_threads::pool::with(2, || game.begin(&[]));
+        while !game.is_ready() {
+            if game.is_busy() && !pace(true, true, 0).allows(&game, 0) {
+                // whoever is in a hurry waits for it
+                assert!(pace(true, false, 0).allows(&game, 0) && pace(false, true, 0).allows(&game, 0));
+            }
+            std::thread::yield_now();
+        }
+        assert!(pace(true, true, 0).allows(&game, 0));
     }
 }

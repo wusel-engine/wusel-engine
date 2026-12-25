@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use winit::event::{ElementState, MouseButton, WindowEvent};
+use wusel_input::speed::{self, SPEEDS};
 use wusel_match::ai::{self, Computer};
 use wusel_match::cheats::Trick;
 use wusel_match::chronicle::Number;
@@ -25,8 +26,6 @@ use wusel_portraits::Thing as Portrait;
 use wusel_ui::node::{Chart, Curve, Id, Sign, id};
 use wusel_ui::ui::What as Did;
 
-/// How many times as fast as usual; after the last one: as fast as the machine can.
-const PACES: [u32; 5] = [1, 2, 4, 8, 16];
 /// The match is looked at for what somebody waits for after so many ticks.
 const GLANCE: u32 = 10;
 /// Whoever waits for something that never happens gets the match back after so many minutes.
@@ -263,6 +262,8 @@ pub struct Wish {
     pub ahead: Option<u32>,
     /// The match is to go on by itself, or to stand still.
     pub paused: Option<bool>,
+    /// It is to go so many times as fast as usual.
+    pub speed: Option<f32>,
     /// Another line begins here.
     pub part: bool,
     /// The other lines go on up to this tick.
@@ -369,7 +370,8 @@ pub struct Lab {
     site: bool,
     count: usize,
     radius: u16,
-    pace: usize,
+    /// How many times as fast as usual the match goes ([`Session::share_speed`]).
+    pub speed: f32,
     /// How many minutes somebody wants to go on.
     minutes: u32,
     wait: Option<Wait>,
@@ -412,11 +414,6 @@ fn players(m: &Match) -> impl Iterator<Item = u8> + '_ {
 }
 
 impl Lab {
-    /// How many times as fast it goes, and whether that is as fast as it can.
-    pub fn pace(&self) -> (f32, bool) {
-        PACES.get(self.pace).map_or((1.0, true), |p| (*p as f32, false))
-    }
-
     /// Somebody waits for something.
     pub fn waits(&self) -> bool {
         self.waits
@@ -542,7 +539,7 @@ impl Lab {
         let ticks = |minutes: u32| (u64::from(minutes) * 60_000 / u64::from(about.game.tick_ms().max(1))) as u32;
         match (press, did) {
             (Press::Part(p), Did::Press) => (self.part, self.armed) = (p, false),
-            (Press::Pace, Did::Choose(n)) => self.pace = *n,
+            (Press::Pace, Did::Choose(n)) => wish.speed = SPEEDS.get(*n).copied(),
             (Press::Minute, Did::Slide(v)) => self.minutes = (*v as u32).clamp(1, FAR),
             (Press::GoMinute, Did::Press) => {
                 self.rest();
@@ -646,8 +643,9 @@ impl Lab {
     }
 
     fn go_on(&self, about: &About, rows: &mut Vec<Row>) -> String {
-        let paces = PACES.iter().map(|p| format!("{p}×")).chain([tr!("lab-flat-out")]).collect();
-        rows.push(Row::Set(Press::Pace.id(), tr!("lab-pace"), Value::Choice(paces, self.pace)));
+        let speeds = SPEEDS.iter().map(|s| speed::said(*s, None)).collect();
+        let now = SPEEDS.iter().rposition(|s| *s <= self.speed * 1.01).unwrap_or(0);
+        rows.push(Row::Set(Press::Pace.id(), tr!("lab-pace"), Value::Choice(speeds, now)));
         if self.waits {
             rows.push(Row::Acts(vec![button(Press::Stop, Some(Sign::Pause), tr!("lab-stop"))]));
             return tr!("lab-waits");
