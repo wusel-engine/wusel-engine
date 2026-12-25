@@ -17,12 +17,12 @@ use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
-use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
 use wusel_looks::guise::{self as looks, Guise};
@@ -363,7 +363,18 @@ impl Table for Screen {
         if let Some(folder) = files::folder(self.game) {
             speaker.open(game, &folder);
             speaker.load(game);
-            let pieces = music::pieces(game, &folder, None, Default::default(), Default::default());
+            // (another copy may have the CD)
+            let read = |from: &Path| music::pieces(game, from, None, Default::default(), Default::default());
+            let mut pieces = Vec::new();
+            if let Some(from) = lends::music(self.game).filter(|f| *f != folder) {
+                pieces = read(&from);
+                if !pieces.is_empty() {
+                    speaker.music_from(game, &from);
+                }
+            }
+            if pieces.is_empty() {
+                pieces = read(&folder);
+            }
             self.table.client().tracks = pieces.iter().map(|p| p.name()).collect();
         }
         self.speaker = Some(speaker);

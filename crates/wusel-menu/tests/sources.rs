@@ -60,7 +60,7 @@ fn which_copy_of_a_game() {
     d.click("copy:0");
     assert!(!has(&d, "act", "use-copy"), "it is in use already");
     d.click("copy:1");
-    assert!(d.reads("/home/anna/Settlers 2"));
+    assert!(d.reads("/home/anna/Settlers 2") && d.reads("is read from this one: music, 2 maps."));
     d.click("use-copy");
     let folder = PathBuf::from("/home/anna/Settlers 2");
     assert_eq!(d.asked(|o| *o == Out::UseCopy { tag: "s2".into(), folder: folder.clone() }), 1);

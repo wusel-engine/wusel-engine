@@ -32,6 +32,7 @@ pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
+pub mod edition;
 mod ahead;
 pub mod goal;
 pub mod front;

@@ -849,9 +849,10 @@ impl<'a> Maker<'a> {
                         let (all, told) = settings(o, w, true, self.room.finger);
                         if all.iter().all(|p| p.1 < f32::MAX) {
                             most_told = told;
-                            high = all.iter().map(|p| p.1 + 2.0).sum::<f32>() + 2.0;
-                            // (some of it is left: every size is rounded)
-                            n = planks(all, high - 3.0);
+                            let need = all.iter().map(|p| p.1 + 2.0).sum::<f32>();
+                            // (every size is rounded: the more of them, the more has to be left)
+                            high = need + 2.0 + 0.7 * all.len() as f32;
+                            n = planks(all, need - 1.0);
                         }
                         // (they are another question)
                         n = column(vec![batten(), n]).gap(4.0);

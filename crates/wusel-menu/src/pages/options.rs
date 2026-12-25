@@ -317,7 +317,8 @@ impl Menu {
         let k = &self.world.keeping;
         // (on a phone there is nothing beside the program)
         let beside = (k.is_beside || !k.beside.is_empty()).then(|| self.keep_beside());
-        k.can_install.then(install).into_iter().chain(beside).collect()
+        let edition = || Entry::new(self.id("edition"), &self.t("edition"), &self.t("own-all-desc"), Value::Press(self.t("edition-open").into()));
+        k.can_install.then(install).into_iter().chain(beside).chain(self.world.edition.is_some().then(edition)).collect()
     }
 
     fn keep_beside(&self) -> Entry {
@@ -631,6 +632,7 @@ impl Menu {
             (What::Press, _) if name.starts_with("topic:") => self.open_topic(ui, &name[6..]),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "install") => self.out(Out::Install),
+            (What::Press, "edition") => self.open(ui, "edition"),
             (What::Press, "report") => self.out(Out::AskReport),
             (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
             (What::Press, "keep-beside") => {

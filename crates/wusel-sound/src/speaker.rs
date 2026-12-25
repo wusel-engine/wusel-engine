@@ -155,6 +155,8 @@ pub struct Speaker {
     settings: Settings,
     muted: bool,
     shelves: BTreeMap<Game, Shelf>,
+    /// Where the music is, if not beside the sounds.
+    records: BTreeMap<Game, PathBuf>,
     places: BTreeMap<u32, Place>,
     voices: Vec<Voice>,
     jukebox: Jukebox,
@@ -187,6 +189,7 @@ impl Speaker {
             settings,
             muted: false,
             shelves: BTreeMap::new(),
+            records: BTreeMap::new(),
             places: BTreeMap::new(),
             voices: Vec::new(),
             jukebox: Jukebox::default(),
@@ -213,6 +216,11 @@ impl Speaker {
         if !known {
             self.shelves.insert(game, Shelf::Closed(folder.to_owned()));
         }
+    }
+
+    /// The music of a game is taken from another copy of it.
+    pub fn music_from(&mut self, game: Game, folder: &Path) {
+        self.records.insert(game, folder.to_owned());
     }
 
     /// Reads the sounds of a game now, on another thread: before the first click that is to
@@ -386,7 +394,8 @@ impl Speaker {
         else {
             return;
         };
-        let pieces = music::pieces(game, f, people, tune.2, tune.3);
+        let from = self.records.get(&game).unwrap_or(f);
+        let pieces = music::pieces(game, from, people, tune.2, tune.3);
         let mut list = Playlist::new(pieces, 1500);
         if game == Game::S3 {
             list = list.shuffled(&mut self.rng);

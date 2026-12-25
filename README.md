@@ -67,6 +67,10 @@ the app), or let the options do it: *Advanced*, *General*, *Keep everything besi
 Games in a folder `games` beside the program are found by themselves. `--home <folder>` names
 another place for one start.
 
+*My own edition*, in the same place, puts the program, your games, maps, settings and savegames
+together in one folder or ZIP file: for a stick, for another computer or to keep. It is for you
+alone, as the games in it belong to their makers.
+
 </details>
 
 ## Your games
@@ -93,8 +97,9 @@ plain links: nobody pays us for them.
 On Windows and Linux an installed copy is usually found by itself. If not, the first page of the
 menu lists the games and lets you choose their folders; later the page **Games and add-ons** does.
 If you have a game more than once, for example as the History Edition and from GOG, choose there
-which one is used. On a Mac, copy the folders from another computer into `Games` in your home
-folder. On Android, copy them to the device, best into a folder named `WuselEngine`. The
+which one is used: what it lacks (music, films, texts, maps) is read from the other. The setup of
+a game that you downloaded from GOG can be handed over there as it is, without installing it. On a
+Mac, copy the folders from another computer into `Games` in your home folder. On Android, copy them to the device, best into a folder named `WuselEngine`. The
 [wiki](https://github.com/wusel-engine/wusel-engine/wiki/Game-files) has the details, also for
 handhelds, and environment variables that name a folder.
 

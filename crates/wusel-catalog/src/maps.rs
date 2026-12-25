@@ -6,7 +6,7 @@ use crate::{Language, Text, files::Files, fold, texts::S4Texts};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use wusel_match::GameId;
+use wusel_match::{GameId, lends};
 
 /// The kind of land that covers most of a map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -136,14 +136,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
 /// Folders with a game's maps for free play; the last one is for the
 /// player's own.
 pub(crate) fn folders(game: GameId, files: &mut Files) -> Vec<(PathBuf, bool)> {
-    let names: &[(&str, bool)] = match game {
-        GameId::S1 => &[],
-        GameId::S2 => &[("DATA/MAPS3", false), ("DATA/MAPS4", false), ("WORLDS", true)],
-        GameId::S3 => &[("Map/MULTI", false), ("Map/SINGLE", false), ("Map/User", true)],
-        GameId::Wl => &[("maps", false)],
-        GameId::S4 => &[("Map/Singleplayer", false), ("Map/Multiplayer", false), ("Map/User", true)],
-    };
-    names.iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
+    lends::map_folders(game).iter().filter_map(|&(name, own)| Some((files.find(name)?, own))).collect()
 }
 
 /// What a map says about itself.

@@ -61,6 +61,7 @@ pub const ASIDE: &[Aside] = &[
     aside(SHARED, "crew", &["Crew"], "Computer players think on the host's machine, and their orders travel."),
     aside(SHARED, "live", &[], "On which thread a tick is worked out, never what comes out."),
     aside(SHARED, "folders", &[], "Where the games are installed."),
+    aside(SHARED, "lends", &[], "Where music, films, texts and maps are read; a map goes to everybody as it is."),
     aside(SHARED, "adopted", &[], "Which tribes the host may offer."),
     aside(SHARED, "again", &[], HOST),
     aside(SHARED, "guise", &[], "Whose pictures somebody has."),
