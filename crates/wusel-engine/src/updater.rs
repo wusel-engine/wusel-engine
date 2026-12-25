@@ -222,9 +222,10 @@ pub(crate) fn sha256_hex(path: &Path) -> Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
-/// Start the check in the background (once per run).
+/// Start the check in the background (once per run). At the first start this waits until somebody
+/// has said whether there are to be updates.
 pub fn start() {
-    if !enabled() || own_suffix().is_none() {
+    if !enabled() || own_suffix().is_none() || !crate::settings::first_launch_done() {
         return;
     }
     set_status(Status::Checking);
@@ -329,6 +330,13 @@ fn read_pending() -> Option<Pending> {
 /// (or it failed: this version runs on).
 pub fn install_pending() {
     cleanup_old();
+    // (one that was loaded before somebody switched them off waits, too)
+    if enabled() {
+        install_waiting();
+    }
+}
+
+fn install_waiting() {
     if !on_our_own() {
         return;
     }
@@ -387,7 +395,7 @@ pub fn restart_now() {
     #[cfg(target_os = "android")]
     android_install(true);
     #[cfg(not(target_os = "android"))]
-    install_pending();
+    install_waiting();
 }
 
 /// The program's folder (macOS: the .app bundle) and the program.
@@ -684,6 +692,38 @@ mod tests {
         left.sort();
         assert_eq!(left, ["Mein Spiel.AppImage", "new"]);
         std::fs::remove_dir_all(top).unwrap();
+    }
+
+    /// From a server of our own: what is damaged on the way is not kept.
+    #[test]
+    fn loads_what_the_sums_say() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in server.incoming() {
+                let (mut c, mut asked) = (c.unwrap(), [0; 4096]);
+                let n = c.read(&mut asked).unwrap();
+                let path = String::from_utf8_lossy(&asked[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                let good = "30e4af48343ed4e5b11ac1d072de79d7b02107894975ceda841cce472a63ab33";
+                let body = match path.as_str() {
+                    "/good/SHA256SUMS" => format!("{good}  wusel-engine-9-x86_64.AppImage\n"),
+                    "/bad/SHA256SUMS" => format!("{}  wusel-engine-9-x86_64.AppImage\n", good.replace('3', "8")),
+                    _ => "new version".into(),
+                };
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let to = std::env::temp_dir().join(format!("wusel-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&to).unwrap();
+        for (what, right) in [("bad", false), ("good", true)] {
+            let asset = |n: &str| serde_json::json!({ "name": n, "browser_download_url": format!("{at}/{what}/{n}") });
+            let release = serde_json::json!({ "assets": [asset("wusel-engine-9-x86_64.AppImage"), asset("SHA256SUMS")] });
+            let got = Package::of(&release, IMAGE).unwrap().fetch(&to, &mut |_| true);
+            assert_eq!(got.is_ok(), right, "{got:?}");
+            assert_eq!(to.join("wusel-engine-9-x86_64.AppImage").exists(), right);
+        }
+        std::fs::remove_dir_all(&to).unwrap();
     }
 
     #[test]

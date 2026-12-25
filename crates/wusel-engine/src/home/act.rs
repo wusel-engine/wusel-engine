@@ -267,6 +267,7 @@ impl Home {
             Out::Welcomed => {
                 crate::desktop::settle();
                 settings::set_first_launch_done();
+                updater::start();
                 self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);
             }
