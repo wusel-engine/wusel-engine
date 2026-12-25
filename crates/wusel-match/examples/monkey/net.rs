@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use wusel_match::{Match, Rulebook};
 use wusel_net::lockstep::{GuestSession, Host};
-use wusel_net::msg::{Msg, encode};
+use wusel_net::msg::{Joiner, Msg, encode};
 use wusel_net::transport::{MAX_DATAGRAM, NetEvent, PeerId, Transport};
 
 /// What is on its way: when it arrives, from whom, to whom.
@@ -101,6 +101,17 @@ impl Transport for End {
     fn chat_allowed(&self) -> bool {
         true
     }
+
+    fn real_time(&self) -> bool {
+        packs_beside()
+    }
+}
+
+/// A guest's state is packed beside the match, as in a real one, and is on its way whenever it is
+/// ready; otherwise at once, so that a seed always plays the same match.
+fn packs_beside() -> bool {
+    static BESIDE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("MONKEY_PACKS_BESIDE").is_some());
+    *BESIDE
 }
 
 /// A machine: whose it is, and since when it has been away.
@@ -193,12 +204,13 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
                 }
                 if evil && rng.below(300) == 0 {
                     let h = Hints::default();
-                    if let Ok(msg) = random::<Msg>(rng, &h)
-                        && !matches!(msg, Msg::Pause { .. } | Msg::Hello { .. })
-                    {
+                    let b = random::<Msg>(rng, &h).map(|m| encode(&m)).unwrap_or_default();
+                    let b = &b[..b.len().min(MAX_DATAGRAM)];
+                    // (a part of nothing is a greeting, too: from a release that nobody can play with)
+                    let is_heard = matches!(Joiner::default().push(host_id, b), Some(Msg::Pause { .. } | Msg::Hello { .. }));
+                    if !b.is_empty() && !is_heard {
                         nonsense += 1;
-                        let b = encode(&msg);
-                        g.transport.send(host_id, true, &b[..b.len().min(MAX_DATAGRAM)]);
+                        g.transport.send(host_id, true, b);
                     }
                 }
             } else if m.back_at.is_some_and(|t| t <= now) {
@@ -281,7 +293,7 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
                 saved += 1;
                 desyncs += host.desyncs;
                 let bytes = host.game.to_bytes();
-                let crew = host.crew.to_bytes();
+                let crew = host.game.crew_memory();
                 let roster = host.roster();
                 let game = Match::from_bytes(&bytes, book).map_err(|e| format!("CHECK the state cannot be read: {e}"))?;
                 if game.state_hash() != host.game.state_hash() {
@@ -301,7 +313,7 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
                 let end = peer(&me);
                 host_id = end.id;
                 host = Host::resume(end, game, &roster, Some(&me));
-                host.crew = wusel_match::ai::Crew::from_bytes(&crew);
+                host.game.set_crew(wusel_match::ai::Crew::from_bytes(&crew));
                 let keep = names.iter().filter(|n| **n != me).cloned().collect::<Vec<_>>();
                 others = keep.into_iter().map(|name| Machine { name, session: None, back_at: Some(now + rng.below(4_000) as u64) }).collect();
                 phase("in a network match");
@@ -311,11 +323,12 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
     // everybody comes to rest
     phase("while everybody catches up");
     for i in 0..6_000 {
-        let now = {
-            let mut w = wires.borrow_mut();
-            w.now += 10;
-            w.now
-        };
+        wires.borrow_mut().now += 10;
+        TICK.store(host.game.tick(), Relaxed);
+        if packs_beside() {
+            // (that thread needs real time)
+            std::thread::sleep(Duration::from_millis(1));
+        }
         host.poll();
         if host.paused != 0 && (!host.waiting_for_seats || i > 2_000) {
             host.set_paused(false, 1);
@@ -333,7 +346,6 @@ pub fn play(rng: &mut Rng, m: Match, book: &Rulebook, people: Vec<u8>, monkeys: 
         if host.can_tick() && i % 5 == 0 && i < 2_500 {
             host.tick();
         }
-        let _ = now;
         if i > 3_000 && begin.elapsed().as_secs() > seconds + 25 {
             break;
         }

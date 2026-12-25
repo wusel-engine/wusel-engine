@@ -285,10 +285,10 @@ pub(crate) fn tale(t: &Tale, room: &Room) -> Node {
                     sides.push(lines(from).wide());
                 }
                 if !to.is_empty() {
-                    sides.push(sign(Sign::Right, 30.0).tone(Tone::Accent));
-                    sides.push(lines(to).wide());
+                    sides.push(row(vec![sign(Sign::Right, 30.0).tone(Tone::Accent), lines(to).wide()]).gap(8.0).wide());
                 }
-                let work = row(sides).gap(8.0);
+                // (below each other where the words have no room beside each other)
+                let work = turning(sides).late().gap(8.0);
                 if n.is_empty() { work } else { column(vec![work, note(n).lines(3)]).gap(2.0) }
             }
         });
