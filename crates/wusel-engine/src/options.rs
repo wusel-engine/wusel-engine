@@ -65,6 +65,7 @@ pub fn offered(o: &Opt) -> bool {
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
+        "offer_warpzone" => crate::platform::get().offers_warpzone(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
         "graphics_packs" => crate::home::sources::has_packs(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
@@ -509,6 +510,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "auto_updates" => s.auto_updates as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "offer_warpzone" => s.offer_warpzone as i32,
         _ => 0,
     }
 }
@@ -524,6 +526,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "auto_updates" => s.auto_updates = on,
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "offer_warpzone" => s.offer_warpzone = on,
         _ => {}
     }
 }

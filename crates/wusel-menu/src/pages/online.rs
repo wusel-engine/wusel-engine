@@ -204,6 +204,7 @@ impl Menu {
         if can.ranked {
             more.push(self.small("ranked", "ranked", Some(Sign::Star)));
         }
+        more.extend(self.offer());
         if let (Some(c), true) = (&net.friend_code, friends) {
             more.push(named(self.small("copy-friend", "copy-friend", None), &self.tw("friend-code", &[("code", c)])));
         }

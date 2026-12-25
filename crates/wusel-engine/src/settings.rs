@@ -47,6 +47,8 @@ pub struct Settings {
     pub fullscreen: Option<bool>,
     /// Send crash reports (on unless switched off).
     pub crash_reports: bool,
+    /// Tell of the Warpzone build where one opens or joins a match, until it is refused.
+    pub offer_warpzone: bool,
     /// The active options preset (`options::Preset::id`).
     pub preset: String,
     /// Game controllers act as a mouse (pad.rs).
@@ -90,6 +92,7 @@ impl Default for Settings {
             intro_seen: false,
             fullscreen: None,
             crash_reports: true,
+            offer_warpzone: true,
             preset: crate::options::DEFAULT.into(),
             controller: true,
             auto_updates: true,
@@ -256,6 +259,7 @@ impl Settings {
                 "intro_seen" => s.intro_seen = flag.unwrap_or(s.intro_seen),
                 "fullscreen" => s.fullscreen = flag.or(s.fullscreen),
                 "crash_reports" => s.crash_reports = flag.unwrap_or(s.crash_reports),
+                "offer_warpzone" => s.offer_warpzone = flag.unwrap_or(s.offer_warpzone),
                 "preset" => {
                     let id: String = v.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
                     if !id.is_empty() {
@@ -319,6 +323,7 @@ impl Settings {
             kv("fullscreen", (v as u8).to_string());
         }
         kv("crash_reports", (self.crash_reports as u8).to_string());
+        kv("offer_warpzone", (self.offer_warpzone as u8).to_string());
         kv("preset", self.preset.clone());
         kv("controller", (self.controller as u8).to_string());
         kv("auto_updates", (self.auto_updates as u8).to_string());
@@ -663,6 +668,7 @@ mod tests {
             intro_seen: true,
             fullscreen: Some(true),
             crash_reports: false,
+            offer_warpzone: false,
             preset: "my-game".into(),
             controller: false,
             auto_updates: false,

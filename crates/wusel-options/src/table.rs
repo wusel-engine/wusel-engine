@@ -112,6 +112,7 @@ pub const OPTIONS: &[Opt] = &[
     global("auto_updates", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
+    global("offer_warpzone", Kind::Switch),
     // whose main menu: with the original one only Settlers IV can be started
     local(
         "menu",

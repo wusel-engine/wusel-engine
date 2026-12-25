@@ -147,6 +147,8 @@ pub(crate) enum Then {
     Leave,
     /// Take the program off the computer: with everything of the player's, or without it.
     Remove,
+    /// About the build for matches over the internet: never again, or its page.
+    Offer,
     /// Leave the room, and then do these.
     Apart(Vec<Out>),
     /// Kind of thing and its id.
@@ -729,6 +731,10 @@ impl Menu {
 
     /// Open the page of this name if it is one: many buttons are just that.
     pub(crate) fn follow(&mut self, ui: &mut Ui, e: &Event, name: &str) -> bool {
+        if e.what == What::Press && name == "offer" {
+            self.show_offer(ui);
+            return true;
+        }
         let there = e.what == What::Press && KINDS.contains(&name);
         if there {
             self.open(ui, name);

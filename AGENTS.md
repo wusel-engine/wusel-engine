@@ -487,6 +487,10 @@ patch or a distribution package:
   of it on Windows before each release;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
+- where one opens or joins a match, the program on its own tells of the Warpzone
+  build with one small button (`pages/offer.rs` of the menu, option
+  `offer_warpzone`). It is not there where `manages_updates`; online play of your
+  own answers `Platform::offers_warpzone` with `false`;
 - a match or a replay may need another release (above, "Who can play with
   whom"). The engine fetches it from the project's releases, puts it beside
   itself with a folder of its own (`releases.rs`) and starts it. Where a launcher

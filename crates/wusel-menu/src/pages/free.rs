@@ -687,6 +687,9 @@ impl Menu {
         if !w.together() && (w.can.lan || w.can.public || w.can.code) {
             more.push(self.small("online", "join-others", Some(Sign::Globe)));
         }
+        if w.together() && w.host() {
+            more.extend(self.offer());
+        }
         p.with("more", self.small_items("free-more", more))
             .with("help", Body::Explain(2))
             .first("begin")

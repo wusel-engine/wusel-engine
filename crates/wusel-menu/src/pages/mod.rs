@@ -14,6 +14,7 @@ mod library;
 pub(crate) mod maps;
 mod minds;
 mod numbers;
+pub(crate) mod offer;
 mod online;
 mod options;
 mod people;
