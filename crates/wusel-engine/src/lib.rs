@@ -1021,6 +1021,7 @@ impl App {
                     .with_visible(!platform::get().start_hidden()),
             )?,
         );
+        cursor::measure(&window);
         if self.args.fullscreen {
             log::info!("fullscreen");
         }
@@ -3257,6 +3258,7 @@ fn debug_building(sc: &Scene, i: usize) -> u16 {
 
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running, el: &ActiveEventLoop) {
+    cursor::measure(&r.window);
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
     let over = home::over::is_open(r).then(|| home::over::pages(r)).flatten();
     let table = || r.table.as_ref().is_some_and(|t| t.hides_pointer());
