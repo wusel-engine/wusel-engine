@@ -69,7 +69,7 @@ impl Menu {
     }
 
     fn with_size(&self, p: &ReportPart) -> String {
-        Menu::line(&[&self.part_name(p), &Menu::megabytes(p.bytes)])
+        Menu::line(&[&self.part_name(p), &self.megabytes(p.bytes)])
     }
 
     /// What was sent, or why not, and nothing else.
@@ -173,7 +173,7 @@ impl Menu {
         if waiting.is_empty() {
             return None;
         }
-        let row = |w: &WaitingReport| Entry::new(self.id(&format!("drop:{}", w.id)), &Menu::line(&[&w.title, &Menu::megabytes(w.bytes)]), &self.t("report-waiting-help"), Value::Press(self.t("delete").into()));
+        let row = |w: &WaitingReport| Entry::new(self.id(&format!("drop:{}", w.id)), &Menu::line(&[&w.title, &self.megabytes(w.bytes)]), &self.t("report-waiting-help"), Value::Press(self.t("delete").into()));
         Some(Page::new("behind", "behind", &self.t("report-waiting")).with("rules", Body::Options(waiting.iter().map(row).collect::<Vec<_>>().into())))
     }
 
