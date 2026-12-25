@@ -34,7 +34,13 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
-use wusel_ui::{node::Node, page::Page, screen::Room, skin::Skin, theme::Theme};
+use wusel_ui::{
+    node::{Node, space},
+    page::Page,
+    screen::Room,
+    skin::Skin,
+    theme::Theme,
+};
 
 /// The games whose menus are here.
 pub const GAMES: [GameId; 5] = [GameId::S4, GameId::S3, GameId::S2, GameId::S1, GameId::Wl];
@@ -166,6 +172,11 @@ impl Skin for Original {
             GameId::S1 => i::arrange(page, room, &self.theme),
             GameId::Wl => wl::arrange(page, room, &self.theme),
         }
+    }
+
+    /// The page of Settlers IV ends above the help; the land of the others goes on behind it.
+    fn ground(&self, _room: &Room, _high: f32) -> Option<Node> {
+        (self.game == GameId::S4).then(|| space().look("below").fill().bleed())
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
