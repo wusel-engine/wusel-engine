@@ -624,9 +624,9 @@ impl Table {
         self.sign = text;
     }
 
-    /// The speed stands beside the clock, not in the sign.
+    /// The speed stands beside the clock or at the small map, not in the sign.
     pub fn tells_speed(&self) -> bool {
-        crate::overlay::has_clock(&self.shared)
+        crate::overlay::has_clock(&self.shared) || !self.shared.client.numbers.is_empty()
     }
 
     /// Without the world: the match goes on, and only the interface is drawn.
@@ -1410,7 +1410,9 @@ impl Table {
 
     fn interface(&mut self, gpu: &Gpu, state: &State, i: usize) {
         let a = around!(self, state);
-        self.places[i].ui.show_pointer = !self.places[i].touch && !self.places[i].waiting;
+        let place = &mut self.places[i];
+        let hidden = a.shared.options.hide_dragging && place.drags_map().is_some();
+        place.ui.show_pointer = !place.touch && !place.waiting && !hidden;
         let known = std::mem::take(&mut self.places[i].signs);
         self.places[i].signs = signs::look(&self.places[i], a, known);
         let place = &self.places[i];
@@ -1436,6 +1438,12 @@ impl Table {
     /// The table paints the pointers itself; the system's own is hidden.
     pub fn hides_pointer(&self) -> bool {
         true
+    }
+
+    /// Where the hand with the window's mouse began to drag the map, if it does: the pointer
+    /// has to stay there.
+    pub fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.places.iter().enumerate().find_map(|(i, p)| p.drags_map().filter(|_| self.input.has_mouse(i)))
     }
 
     /// Sprites in the last pictures of all views, and pictures on the graphics
@@ -1464,6 +1472,12 @@ impl Table {
     pub fn ask(&mut self, state: &State, seat: usize, action: Action) {
         self.places[seat].todo.push(action);
         self.settle(state, seat);
+    }
+
+    /// The small map of a seat over the land, or its next size.
+    pub fn enlarge_map(&mut self, state: &State, seat: usize) {
+        let place = &mut self.places[seat];
+        place.ui.enlarge_map(&place.me.answers(&self.shared, state));
     }
 
     /// Begins to place a building. `false`: the seat's player cannot.

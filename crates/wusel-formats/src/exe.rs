@@ -203,6 +203,37 @@ impl<'a> Pe<'a> {
             rgba,
         })
     }
+
+    /// Bitmap resource `id` with sixteen colours as a mark over the picture: pure black and pure
+    /// white are drawn, everything else is transparent. The hotspot is left at the corner.
+    pub fn mark(&self, id: u32) -> Option<Cursor> {
+        let d = self.resource(2, id)?;
+        let r32 = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+        let (hdr, w, h) = (r32(0)? as usize, r32(4)? as usize, r32(8)? as usize);
+        let bpp = u16::from_le_bytes(d.get(14..16)?.try_into().ok()?);
+        if bpp != 4 || r32(16)? != 0 || w == 0 || h == 0 || w > 256 || h > 256 {
+            return None;
+        }
+        let colors = match r32(32)? as usize {
+            0 => 16,
+            n => n.min(16),
+        };
+        let rows = hdr + colors * 4;
+        let stride = (w * 4).div_ceil(32) * 4;
+        let mut rgba = Vec::with_capacity(w * h * 4);
+        for y in 0..h {
+            for x in 0..w {
+                let two = *d.get(rows + (h - 1 - y) * stride + x / 2)?; // bottom-up
+                let n = usize::from(if x % 2 == 0 { two >> 4 } else { two & 15 });
+                rgba.extend(match r32(hdr + n * 4).filter(|_| n < colors)? & 0xFF_FFFF {
+                    0 => [0, 0, 0, 255],
+                    0xFF_FFFF => [255; 4],
+                    _ => [0; 4],
+                });
+            }
+        }
+        Some(Cursor { width: w as u16, height: h as u16, hotspot: (0, 0), rgba })
+    }
 }
 
 /// A Windows cursor resource, decoded.

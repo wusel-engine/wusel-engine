@@ -169,7 +169,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         Act::Pointer(x, y) => {
-            _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            crate::hold::put(r, (x.into(), y.into()));
             Ok(())
         }
         Act::Intro(game) => crate::show_intro(r, game),

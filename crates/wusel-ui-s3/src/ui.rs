@@ -34,6 +34,10 @@ const TEXT_LENGTH: usize = 80;
 /// The strip at the bottom of small views.
 const STRIP: i32 = 40;
 const STRIP_BUTTON: i32 = 42;
+/// Cloth around the large map.
+const MAP_RIM: i32 = 5;
+/// Fingers that go so many steps of the zoom apart on a map change its size.
+const PINCH: f32 = 3.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Seat {
@@ -60,7 +64,7 @@ enum Held {
     Item(Rect),
     /// One of the numbers of the bar over the land.
     Number(usize),
-    Map,
+    Map(Rect),
     /// Selecting: where it began.
     Select { from: (i32, i32), moved: bool },
     /// Ordering, or scrolling.
@@ -91,6 +95,9 @@ pub struct Ui {
     view: (u32, u32, Seat, Option<u32>),
 
     show: MapShow,
+    /// Which size of the large map is open: 0 for none.
+    large: usize,
+    pinched: f32,
     page: Option<Page>,
     /// Pages to return to.
     before: Vec<Page>,
@@ -130,6 +137,8 @@ pub struct Shown {
     pub page: Option<Page>,
     /// The page's window in a small view, or the table at the end.
     pub window: Option<Rect>,
+    /// The large map over the land.
+    pub large: Option<Rect>,
     /// Everything that can be seen or pressed, first what is below.
     pub items: Vec<Item>,
     /// So many of them, the first ones, are the strip of a small view.
@@ -158,6 +167,8 @@ impl Ui {
             preferred: None,
             view: (width, height, seat, None),
             show: MapShow::default(),
+            large: 0,
+            pinched: 0.0,
             page: None,
             before: Vec::new(),
             last: [Page::Build(0), Page::Stock, Page::Population],
@@ -326,6 +337,13 @@ impl Ui {
             let at = rect(p.help.0, p.help.1, p.map_button.0, p.map_button.1);
             out.push(words(at, "?", Act::Game(Action::Help)).tip(cx.word(crate::words::Word::Help)));
         }
+        let sizes = self.large_maps(game).len();
+        if sizes > 0 {
+            use crate::words::Word;
+            let word = if self.large < sizes { Word::EnlargeMap } else { Word::CloseMap };
+            let at = rect(p.chat.0, p.settlers.1, p.map_button.0, p.map_button.1);
+            out.push(button(at, Pic::Magnifier(s), cx.word(word), Act::Enlarge));
+        }
         let top = p.map_height;
         let tab = self.page.and_then(Page::tab);
         for (i, b) in pics::MAIN_TABS.into_iter().enumerate() {
@@ -355,6 +373,65 @@ impl Ui {
             out.push(button(at, cx.pic(if lit { b.normal } else { b.active }), cx.t(173 + i as u16), act));
         }
         out
+    }
+
+    /// Where the small map can be shown larger: beside the panel, and as large as there is room.
+    fn large_maps(&self, game: &dyn Game) -> Vec<Rect> {
+        if self.small || !self.options.large_map || self.page == Some(Page::End) {
+            return Vec::new();
+        }
+        let free = self.free();
+        let top = self.glance(game).map_or(0, |g| g.bar.bottom());
+        let room = rect(free.x, top, free.w, free.h - top).inset(MAP_RIM + 4);
+        // It is always half as wide again as it is high.
+        let map = panel(self.panel).map;
+        let (twice, most) = (map.h, (room.w / 3).min(room.h / 2));
+        let beside = rect(room.x, room.y, 3 * twice, 2 * twice);
+        let whole = rect(room.x + (room.w - 3 * most) / 2, room.y + (room.h - 2 * most) / 2, 3 * most, 2 * most);
+        // Only if one sees more than in the size before.
+        let fits = twice <= most;
+        let before = if fits { 2 * map.h } else { map.h };
+        let all = [(beside, fits), (whole, 2 * most > before * 5 / 4)];
+        all.into_iter().filter(|m| m.1).map(|m| m.0).collect()
+    }
+
+    /// The one that is open.
+    fn large_map(&self, game: &dyn Game) -> Option<Rect> {
+        let open = self.large.checked_sub(1)?;
+        let all = self.large_maps(game);
+        all.get(open).or(all.last()).copied()
+    }
+
+    pub fn is_map_large(&self) -> bool {
+        self.large > 0 && !self.small
+    }
+
+    /// The next size, or none after the largest. A small view has a window for the map.
+    pub fn enlarge_map(&mut self, game: &dyn Game) {
+        if self.small {
+            self.show(Page::Map);
+        } else {
+            self.large = (self.large + 1) % (self.large_maps(game).len() + 1);
+        }
+    }
+
+    /// Two fingers on one of the maps change its size, not that of the land. False: they are not
+    /// on one.
+    pub fn pinch_map(&mut self, game: &dyn Game, by: f32) -> bool {
+        let sizes = self.large_maps(game).len();
+        let items = self.shown(game).items;
+        let on = self.item_at(game, &items, self.pointer).is_some_and(|i| matches!(items[i].kind, Kind::Map));
+        if sizes == 0 || !on {
+            return false;
+        }
+        self.pinched += by;
+        if self.pinched.abs() >= PINCH {
+            self.large = match std::mem::take(&mut self.pinched) > 0.0 {
+                true => (self.large + 1).min(sizes),
+                false => self.large.saturating_sub(1),
+            };
+        }
+        true
     }
 
     /// (The list of what can be counted needs all of a small view.)
@@ -438,14 +515,16 @@ impl Ui {
         }
     }
 
-    /// The panel or the strip, without the page that is open.
+    /// The panel or the strip and the large small map, without the page that is open.
     fn edge_items(&self, game: &dyn Game) -> Vec<Item> {
-        match () {
+        let mut items = match () {
             _ if self.page == Some(Page::End) => Vec::new(),
             _ if self.strip_shown() => self.strip_items(game),
             _ if self.small => Vec::new(),
             _ => self.panel_items(game),
-        }
+        };
+        items.extend(self.large_map(game).map(|at| Item::new(at, Kind::Map)));
+        items
     }
 
     /// The "?" for fingers.
@@ -463,6 +542,7 @@ impl Ui {
     pub fn shown(&self, game: &dyn Game) -> Shown {
         let modal = self.page == Some(Page::End);
         let mut items = self.edge_items(game);
+        let large = self.large_map(game);
         let (placed, size) = self.placed_with_size(game).map_or((None, self.picture_size()), |(p, s)| (Some(p), s));
         let window = placed.as_ref().filter(|_| self.small || modal).map(|p| p.area);
         let (fold, folds) = placed.as_ref().map_or((0, 1), |p| (p.fold, p.folds));
@@ -470,7 +550,7 @@ impl Ui {
         items.extend(self.question_item(game));
         items.extend(self.glance(game).into_iter().flat_map(|g| g.items));
         items.extend(placed.into_iter().flat_map(|p| p.items));
-        Shown { page: self.page, window, items, strip, size, fold, folds }
+        Shown { page: self.page, window, large, items, strip, size, fold, folds }
     }
 
     // --- Opening and closing ---
@@ -658,7 +738,7 @@ impl Ui {
             let p = panel(self.panel);
             // The upper part ends in a slanted edge.
             let slant = p.wedge * (p.map_height - y).max(0) / p.map_height;
-            return x < p.width + slant;
+            return x < p.width + slant || self.large_map(game).is_some_and(|l| l.inset(-MAP_RIM).contains(x, y));
         }
         match self.placed(game) {
             Some(p) => p.area.contains(x, y),
@@ -710,7 +790,7 @@ impl Ui {
                     out.push(Action::Scroll { dx, dy });
                 }
             }
-            Some(Held::Map) => self.press_map(game, false, out),
+            Some(Held::Map(map)) => self.press_map(game, map, false, out),
             Some(Held::Item(at)) if self.options.quick_bars => {
                 // A bar follows the pointer.
                 let shown = self.shown(game);
@@ -727,11 +807,9 @@ impl Ui {
         true
     }
 
-    fn press_map(&mut self, game: &dyn Game, strict: bool, out: &mut Vec<Action>) {
-        let shown = self.shown(game);
-        let map = shown.items.iter().find(|i| matches!(i.kind, Kind::Map));
-        if let (Some(map), Some(at)) = (map, self.pointer)
-            && let Some(point) = Self::map_point(game, map.at, self.own(at), strict)
+    fn press_map(&mut self, game: &dyn Game, map: Rect, strict: bool, out: &mut Vec<Action>) {
+        if let Some(at) = self.pointer
+            && let Some(point) = Self::map_point(game, map, self.own(at), strict)
         {
             out.push(Action::GoTo(Spot::Map(point)));
         }
@@ -773,8 +851,8 @@ impl Ui {
         match &item.kind {
             Kind::Bar { setting, .. } => self.set(*setting, item::bar_value(item.at, x) as u16, out),
             Kind::Map => {
-                self.held = Some(Held::Map);
-                self.press_map(game, true, out);
+                self.held = Some(Held::Map(item.at));
+                self.press_map(game, item.at, true, out);
             }
             Kind::List { rows, first, .. } => {
                 let row = (y - item.at.y - 2) / item::row_height(&self.look, self.picture_size());
@@ -1033,6 +1111,7 @@ impl Ui {
                 }
             }
             Act::MapBuildings => self.show.buildings = !self.show.buildings,
+            Act::Enlarge => self.enlarge_map(game),
             Act::Counting => self.counting = !self.counting,
             Act::Targets => self.state.targets = !self.state.targets,
             Act::Ranks => (self.state.ranks, self.fold) = (!self.state.ranks, 0),
@@ -1171,6 +1250,7 @@ impl Ui {
             _ if self.counting => self.counting = false,
             _ if self.adjust => self.adjust = false,
             _ if self.state.mode.is_some() => self.state.mode = None,
+            _ if self.is_map_large() => self.large = 0,
             _ if self.page == Some(Page::Selected) => {
                 out.push(Action::Deselect);
                 self.close_all();
@@ -1348,6 +1428,10 @@ impl Ui {
         let shown = self.shown(game);
         let mut p = Painter::new(&self.look, shown.size);
         let view = rect(0, 0, self.size.0, self.size.1);
+        if let Some(at) = shown.large {
+            paint_window(&mut p, at.inset(-MAP_RIM));
+            self.paint_map(game, &mut p, at);
+        }
         self.paint_over_map(game, &mut p, shown.window);
         if self.page == Some(Page::End) {
             // The rest of the screen is dark.
@@ -1459,6 +1543,16 @@ impl Ui {
         let extra = self.extra as u16;
         p.pic(Pic::Panel { size: s, extra }, 0, places.map_height, shade);
         p.pic(Pic::PanelEdge { size: s, extra }, places.width, places.map_height, shade);
+        // The numbers of the match stand on the stone below the buttons, along the slanted edge
+        // of the map, which goes one to the left with each two down.
+        let line = self.look.height(Font::Small, p.size);
+        let mut y = places.buildings.1 + places.map_button.1 + 4;
+        for text in game.numbers() {
+            let edge = places.map.x + (places.map.bottom() - y - line) / 2 - 5;
+            let x = (edge - self.look.width(Font::Small, p.size, &text)).max(4);
+            p.text(Font::Small, &text, x, y, Align::Left, WHITE);
+            y += line;
+        }
     }
 
     fn paint_map(&self, game: &dyn Game, p: &mut Painter, at: Rect) {
@@ -1545,9 +1639,13 @@ impl Ui {
                 }
             }
         }
-        // (the bar has a clock of its own)
-        if status.left.is_some() || self.options.clock && glance.is_none() {
-            let text = glance::time(status.left.unwrap_or(status.time));
+        // The time that is left; without the panel the numbers of the small map are here, too.
+        let mut corner: Vec<String> = status.left.map(glance::time).into_iter().collect();
+        if self.small {
+            corner.extend(game.numbers());
+        }
+        if !corner.is_empty() {
+            let text = corner.join("  ");
             let width = self.look.width(Font::Text, p.size, &text);
             let at = rect(free.right() - 8 - width, self.size.1 - line - 6, width, line);
             // Not half behind a window.

@@ -54,6 +54,14 @@ const MINES: Kind = Kind::Choice(&[
 /// What captured military buildings do with coins or armour.
 const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
 
+/// When the panel asks before it pulls a building down. The first: as the original does.
+const ASK_CRUSH: Kind = Kind::Choice(&[
+    ("always", "opt-ask-always"),
+    ("twice", "opt-ask-twice"),
+    ("last", "opt-ask-last"),
+    ("never", "opt-ask-never"),
+]);
+
 /// Whose pictures are drawn. A game that has none of these shows its own.
 const LOOK: Kind =
     Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
@@ -110,6 +118,7 @@ pub const OPTIONS: &[Opt] = &[
     global("menu_size", Kind::Choice(&[("small", "opt-size-small"), ("normal", "opt-size-normal"), ("large", "opt-size-large"), ("largest", "opt-size-largest")])),
     global("fx_volume", Kind::Volume),
     global("music_volume", Kind::Volume),
+    Opt { games: &[S4], ..global("own_music", Kind::Switch) },
     global("controller", Kind::Switch),
     global("auto_updates", Kind::Switch),
     global("show_changelog", Kind::Switch),
@@ -146,13 +155,13 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    local("fullscreen_key", C::Display, ALL, Kind::Switch, [1, 1, 1]),
     local(
         "hd_graphics",
         C::Display,
         &[S4],
         Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
-        [0, 0, 2],
+        [0, 2, 2],
     ),
     local(
         "hd_ground",
@@ -209,7 +218,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 3, 3],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
+    local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("help_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -262,7 +271,14 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 1, 1],
     ),
-    local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    // (a switch in older files: on is the time)
+    local(
+        "clock",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("off", "sp-off"), ("time", "opt-clock-time"), ("all", "opt-clock-all")]),
+        [0, 1, 2],
+    ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
@@ -306,7 +322,13 @@ pub const OPTIONS: &[Opt] = &[
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (the matches of the other games always do it themselves)
-    local("own_pointer", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local(
+        "own_pointer",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[("remote", "opt-own-pointer-remote"), ("on", "opt-ask-always"), ("off", "opt-ask-never")]),
+        [0, 0, 0],
+    ),
     local("pointer_size", C::Interface, ALL, amount(Unit::Percent, 100, (100, 400), 50), [0, 0, 0]),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
@@ -324,12 +346,30 @@ pub const OPTIONS: &[Opt] = &[
     local("computer_thoughts", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
     local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
+    local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
+    local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
+    local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("workshop_reasons", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("army_ranks", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
-    local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
+    local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
-    local("drag_land", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
+    local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
+    local("drag_hides_pointer", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local(
+        "side_columns",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("click", "opt-side-columns-click"), ("open", "opt-side-columns-open")]),
+        [0, 2, 2],
+    ),
+    local("message_kinds", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // the panel's bars glide and show parts of a pixel; the strength says what it is made of
+    local("fine_bars", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("pad_strategy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("button_hints", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("rumble", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),

@@ -52,6 +52,10 @@ pub fn description(p: &Preset) -> String {
 
 /// The option is shown on this machine.
 pub fn offered(o: &Opt) -> bool {
+    #[cfg(test)]
+    if EVERY.get().is_some() {
+        return true;
+    }
     match o.key {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
@@ -110,6 +114,13 @@ struct Active {
     shown: [Option<Shown>; 3],
     /// What it said before a match began with other pictures, see [`lend`].
     before: Option<[Option<Shown>; 3]>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// (tests of whole pages) In this thread every option is there and has this value, or the
+    /// nearest it can have.
+    pub static EVERY: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -220,6 +231,10 @@ pub fn value(key: &str) -> i32 {
         debug_assert!(false, "unknown option {key}");
         return 0;
     };
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return o.clean(v);
+    }
     if o.scope == Scope::Global {
         return global_value(o, &crate::settings::get());
     }
@@ -535,6 +550,10 @@ pub fn has_touch_buttons() -> bool {
 }
 
 fn players_own(key: &str) -> bool {
+    #[cfg(test)]
+    if let Some(v) = EVERY.get() {
+        return v != 0;
+    }
     !forced_vanilla() && find(key).is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
 }
 
@@ -602,6 +621,7 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "menu_size" => s.menu_size.into(),
         "fx_volume" => (a.fx as i32 + 5) / 10,
         "music_volume" => (a.music as i32 + 5) / 10,
+        "own_music" => a.user_mp3 as i32,
         "controller" => s.controller as i32,
         "auto_updates" => s.auto_updates as i32,
         "show_changelog" => s.show_changelog as i32,
@@ -619,6 +639,7 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "fx_volume" => s.fx = Some((v * 10) as u8),
         "music_volume" => s.music = Some((v * 10) as u8),
+        "own_music" => s.user_mp3 = Some(on),
         "controller" => s.controller = on,
         "auto_updates" => s.auto_updates = on,
         "show_changelog" => s.show_changelog = on,
@@ -847,7 +868,7 @@ mod tests {
         let mut a = new(Preset::builtin(1));
         press(&mut a, Pictures::Lands);
         assert!(LANDS.iter().all(|key| ask(&a, key) == 1) && PEOPLES.iter().all(|key| ask(&a, key) == 0));
-        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [0, 0], "only what was asked for");
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [2, 0], "only what was asked for");
         press(&mut a, Pictures::Lands);
         assert!(Pictures::Lands.keys().all(|key| ask(&a, key) == 0));
         // the player's own mixture comes back

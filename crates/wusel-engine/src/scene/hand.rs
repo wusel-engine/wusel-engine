@@ -13,9 +13,9 @@ use super::{Scene, to_screen};
 use crate::keys::{Keys, Own};
 use crate::landscape;
 use crate::mil_view::{SelKind, Sort, sel_kind, selectable, sort_of};
-use crate::minimap::{self, Minimap};
 use crate::ui::UiEvent;
 use crate::ui::keys::Jump;
+use crate::ui::zoom::Reach;
 
 /// Cells around a click with Shift, and with Alt, that are searched for others of the kind.
 const ALIKE: [i32; 2] = [31, 80];
@@ -23,8 +23,6 @@ const ALIKE: [i32; 2] = [31, 80];
 const TRADE_REACH: i32 = 5;
 /// The second press of a number is quicker than this.
 const TWICE: Duration = Duration::from_millis(430);
-/// One notch of the wheel, or one press of the key.
-const ZOOM: f32 = 1.15;
 
 /// The keys held down with a mouse button or another key.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -62,6 +60,9 @@ pub struct Hand {
     pub(super) areas: bool,
     /// Every sign over houses, and what all towers in view can hit.
     pub(super) signs: bool,
+    /// Working areas for buildings that were just ordered, and the last one that was looked for.
+    pub(super) wishes: Vec<super::near_work::Wish>,
+    pub(super) found: Option<super::near_work::Found>,
     /// What a finger has put somewhere to look at it, and where.
     pub(super) tried: Option<(u16, Pos)>,
 }
@@ -234,6 +235,19 @@ impl Scene {
         }
     }
 
+    /// The button of group `n` was clicked: its members are selected. If the key is held that
+    /// makes a group, or the button is there for the next new one, the selected become it.
+    pub fn press_group(&mut self, n: u8, make: bool) {
+        let free = self.group(n).is_empty() && crate::options::value("side_columns") != 0;
+        if !(make || free) {
+            self.select_group(n);
+            self.ui.came_by_group();
+        } else if !self.mil.selected.is_empty() {
+            self.assign_group(n);
+            self.ui.made_group();
+        }
+    }
+
     /// The next control group that has somebody in it, or the one before.
     fn next_group(&mut self, back: bool) -> bool {
         let mut groups: Vec<(u8, Vec<Id>)> = (1..=9).chain([0]).map(|n| (n, self.group(n))).filter(|g| !g.1.is_empty()).collect();
@@ -329,10 +343,11 @@ impl Scene {
             self.ui.leave_modes();
             if self.select_unit_at(x, y, size, held) {
                 // selected
-            } else if let Some(id) = self.building_at(at) {
+            } else if let Some(id) = self.building_at(at).filter(|&id| self.is_own_building(id)) {
                 self.select(id);
             } else if !held.ctrl {
                 self.set_selection(Vec::new());
+                self.ui.land_clicked();
             }
         }
     }
@@ -345,6 +360,7 @@ impl Scene {
             return;
         }
         self.player_command(Command::Build { player, btype, at });
+        self.wish_area(btype, at);
         self.hand.placed = Some(btype);
         let again = match crate::options::value("repeat_build") {
             1 => shift,
@@ -373,8 +389,7 @@ impl Scene {
     /// spell, sends the selected units or closes the panel of a building. On the small
     /// map it is the same; on the interface see [`Jump`].
     pub fn right_click(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) {
-        let small = x < minimap::W as f32 && y < minimap::H as f32;
-        if let Some(at) = small.then(|| Minimap::cell_at(&self.session.game().world, x, y)).flatten() {
+        if let Some(at) = self.cell_on_map(x, y) {
             self.order_at(at, held);
         } else if self.ui.covers(x, y) {
             match self.ui.right_click(self.session.game(), x, y, held.ctrl) {
@@ -515,8 +530,8 @@ impl Scene {
 
     // ---- the keyboard ----
 
-    fn zoom_by(&mut self, f: f32) {
-        self.camera.zoom = (self.camera.zoom * f).clamp(0.05, 8.0);
+    fn zoom_by(&mut self, steps: f32) {
+        self.camera.zoom = Reach::now().stepped(self.camera.zoom, steps, false);
     }
 
     /// What a key or a button does on the map view.
@@ -526,8 +541,8 @@ impl Scene {
         match action {
             Action::Group(n) => self.group_key(n, Group::Select),
             Action::MakeGroup(n) => self.group_key(n, Group::Make),
-            Action::ZoomIn => self.zoom_by(ZOOM),
-            Action::ZoomOut => self.zoom_by(1.0 / ZOOM),
+            Action::ZoomIn => self.zoom_by(1.0),
+            Action::ZoomOut => self.zoom_by(-1.0),
             Action::ZoomReset => self.camera.zoom = 1.0,
             Action::Faster => return done(self.change_speed(true)),
             Action::Slower => return done(self.change_speed(false)),
@@ -554,10 +569,12 @@ impl Scene {
             Action::PreviousOfKind => return done(self.next_of_kind(true)),
             Action::StopWork => return event(self.ui.press_on_panel(&["GUI_CT_STPWRK_TT"])),
             Action::StopWorkOfKind => return done(self.stop_kind()),
-            Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT"])),
+            Action::Demolish => return event(self.ui.press_on_panel(&["GUI_CT_DSTROY_TT", "GUI_Q_YES_TT"])),
             Action::WorkArea => return event(self.ui.press_on_panel(&["GUI_CT_WRKAR_TT", "GUI_CTB_WORKAREA_TT"])),
             Action::AllWorkAreas => self.hand.areas = !self.hand.areas,
             Action::AllSigns => self.hand.signs = !self.hand.signs,
+            Action::LargeMap => self.enlarge_map(),
+            Action::Numbers => self.ui.pulse_hidden = !self.ui.pulse_hidden,
             Action::RepeatBuilding => return event(self.place_again()),
             Action::NextGroup => return done(self.next_group(false)),
             Action::PreviousGroup => return done(self.next_group(true)),
@@ -574,7 +591,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && (crate::options::on("clock") || crate::glance::on()) {
+                    if clock.is_none_or(|c| c == 0) && crate::glance::on() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         return Pressed::Done;
                     }

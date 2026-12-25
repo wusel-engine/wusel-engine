@@ -5,6 +5,8 @@
 
 use super::fingers::GOLD;
 use super::{Context, Extra, Local, Ui};
+use crate::objects::SpriteCache;
+use crate::sprite::Batch;
 use wusel_game::game::Game;
 use wusel_game::ids::building;
 use wusel_input::lookup::Asked;
@@ -78,8 +80,35 @@ impl Ui {
         if crate::options::may_ask_for_help() {
             // (for fingers it lies over the land, and is a picture: no letter is that large)
             let large = self.question.map(|at| Extra::local(at.map(|v| v as f32), "", Local::Help));
-            self.extras.push(large.unwrap_or_else(|| Extra::local(PLACE, "?", Local::Help)));
+            let button = large.unwrap_or_else(|| Extra::local(PLACE, "?", Local::Help));
+            self.extras.push(Extra { tip: self.name_of_button(Local::Help), ..button });
         }
+    }
+
+    /// What lies below the letter of a "?". True: there is no letter, the picture is all of it.
+    pub(super) fn draw_question(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, e: &Extra) -> bool {
+        // (drawn in twice the size: the interface may be shown larger)
+        const SIDE: u32 = 56;
+        let (px, py) = self.pointer;
+        let on = usize::from(e.contains(px, py));
+        let help = matches!(e.local, Some(Local::Help));
+        if help && e.text.is_empty() {
+            // (on the stone that fingers get: [`super::fingers`])
+            let [x, y, w, h] = e.rect;
+            let side = (w.min(h) * 0.62).round().clamp(8.0, 256.0);
+            if self.mark[on].is_none_or(|m| m.0 != side as u32) {
+                let n = side as u32;
+                self.mark[on] = Some((n, cache.atlas.add(device, queue, n, n, &mark(n, on == 1), [0.0; 2])));
+            }
+            if let Some((_, s)) = &self.mark[on] {
+                batch.push_rect(s, [x + ((w - side) / 2.0).round(), y + ((h - side) / 2.0).round(), side, side], [255; 4]);
+            }
+            return true;
+        }
+        let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &round(SIDE, on == 1), [0.0; 2]));
+        // (what stands beside the small map is of brass)
+        batch.push_rect(&round, e.rect, if help { [255, 212, 138, 255] } else { [255; 4] });
+        false
     }
 
     /// Where a text of this size about something in the panel stands, at which the pointer is: beside it, below the label
@@ -141,7 +170,7 @@ impl Ui {
             }
         }
         for e in self.extras.iter().filter(|e| e.clickable()) {
-            let name = e.local.and_then(|l| self.name_of_button(l)).unwrap_or_else(|| e.text.clone());
+            let name = e.tip.clone().or_else(|| e.local.and_then(|l| self.name_of_button(l))).unwrap_or_else(|| e.text.clone());
             out.see(e.rect, scale, &name, "");
         }
         out.goal.extend(self.script.briefing.clone());

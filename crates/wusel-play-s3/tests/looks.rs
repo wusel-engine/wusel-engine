@@ -253,12 +253,12 @@ fn the_settings() {
         options
     };
     let state = desk.state.clone();
-    // (with the keys of the original F11 is still free in this game)
+    // (the same key with the keys of the original, and F11 is that for the full screen)
     let mut original = with(true, false);
     original.keys = Default::default();
     desk.table.set_options(&state, original);
     asked(&mut desk);
-    desk.key(Key::F11);
+    desk.key_with(Key::ShiftLeft, Key::F12);
     assert_eq!(asked(&mut desk), 1);
     desk.table.set_options(&state, with(true, false));
     desk.key(Key::F11);

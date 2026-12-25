@@ -121,7 +121,8 @@ fn count_near(g: &Game, p: Pos, r: usize, f: impl Fn(&Game, usize) -> bool) -> u
 /// Cells in the working area of a `name` building at `p` satisfying `f`.
 fn in_area(g: &Game, name: &str, p: Pos, f: impl Fn(&Game, usize) -> bool) -> usize {
     let info = g.building_info(g.players[0].tribe, bt(name)).unwrap();
-    let c = p.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
+    let (x, y) = g.first_work_center(1, bt(name)).unwrap();
+    let c = p.offset(x, y);
     count_near(g, c, info.working_area_radius.max(1) as usize, f)
 }
 
@@ -312,6 +313,29 @@ fn water_works_draw_from_river() {
     let t = run_until(&mut g, 6000, |g| produced(g, 1, water) >= 2);
     eprintln!("water after {t:?}: {}", describe(&g, ww));
     assert!(t.is_some());
+}
+
+/// A new working area lies around the flag, and water counts where the worker can get to it.
+#[test]
+fn working_area_at_the_flag() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    for name in ["WATERWORKHUT", "FISHERHUT", "HUNTERHUT", "WOODCUTTERHUT", "STONECUTTERHUT", "FORESTERHUT", "GRAINFARM"] {
+        let flag = g.building_info(g.players[0].tribe, bt(name)).unwrap().flag;
+        assert_eq!(g.first_work_center(1, bt(name)), Some((flag.0 as i32, flag.1 as i32)), "{name}");
+    }
+    run(&mut g, 1);
+    let start = g.players[0].start;
+    let eco = g.eco_of(start);
+    let water = |g: &mut Game, own: bool| {
+        let near = Spiral::get().up_to(70).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+        let c = near.into_iter().find(|&c| g.world.inside(c) && (g.eco_of(c) == eco) == own && g.world.deco[g.world.idx(c)] == 0).unwrap();
+        let i = g.world.idx(c);
+        g.world.ground[i] = 0x60;
+        g.search_target_ok(wusel_game::nature::Search::Water, c, eco)
+    };
+    assert_eq!([water(&mut g, true), water(&mut g, false)], [true, false]);
 }
 
 /// Sum of resource amounts of `kind` within 4 cells of `p`.
@@ -612,6 +636,15 @@ fn temples_give_mana() {
     let t = run_until(&mut g, 400, |g| g.count_settlers(1, 45) >= 1);
     eprintln!("priest after {t:?}: {}", describe(&g, big));
     assert!(t.is_some(), "the big temple releases a priest");
+    // everybody who comes out obeys
+    run_until(&mut g, 2000, |g| g.entities.building(big).unwrap().to_release == 0);
+    let priests: Vec<Id> = g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Settler(s) if s.stype == 45)).map(|e| e.id).collect();
+    assert!(!priests.is_empty() && priests.iter().all(|id| g.mil.units.contains_key(id)), "{} priests", priests.len());
+    // (also those of a savegame from when they did not)
+    g.mil.units.remove(&priests[0]);
+    g.entities.settler_mut(priests[0]).unwrap().activity = Activity::Idle;
+    run(&mut g, 20);
+    assert!(g.mil.units.contains_key(&priests[0]));
 }
 
 fn rawness(g: &Game, p: Pos) -> i32 {
@@ -638,7 +671,8 @@ fn crop_chain(
     };
     let Some(f) = place_where(&mut g, 1, farm, 74, |g, p| {
         let info = g.building_info(g.players[0].tribe, bt(farm)).unwrap();
-        let c = p.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
+        let (x, y) = g.first_work_center(1, bt(farm)).unwrap();
+        let c = p.offset(x, y);
         Spiral::get()
             .up_to(info.working_area_radius as usize)
             .iter()
@@ -757,18 +791,8 @@ fn fisher_catches_and_depletes() {
         eprintln!("roman01: no fishing water");
         return;
     };
-    let info = g.building_info(0, bt("FISHERHUT")).unwrap();
-    let at = g.entities.get(f).unwrap().pos;
-    let center = at.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
-    let fish_total = |g: &Game| -> u32 {
-        Spiral::get()
-            .up_to(info.working_area_radius as usize + 2)
-            .iter()
-            .map(|e| center.offset(e.dx as i32, e.dy as i32))
-            .filter(|&c| g.world.inside(c) && fishy(g, g.world.idx(c)))
-            .map(|c| (g.world.resource[g.world.idx(c)] & 15) as u32)
-            .sum()
-    };
+    // (of all waters: they swim from one cell to the next)
+    let fish_total = |g: &Game| -> u32 { (0..g.world.cells()).filter(|&i| fishy(g, i)).map(|i| u32::from(g.world.resource[i] & 15)).sum() };
     let before = fish_total(&g);
     give(&mut g, 1, gd("ROD"), 1);
     // the map has its own fisher: count this hut's catches

@@ -525,6 +525,15 @@ impl Session {
         }
     }
 
+    /// In a network match how long the way to the others and back takes, in milliseconds.
+    pub fn delay(&self) -> Option<u32> {
+        match self {
+            Session::Host(h) => h.round_trip(),
+            Session::Guest(g) => g.round_trip(),
+            Session::Local { .. } | Session::Replay(_) => None,
+        }
+    }
+
     /// One-line network status for the window title.
     pub fn status(&mut self) -> String {
         match self {

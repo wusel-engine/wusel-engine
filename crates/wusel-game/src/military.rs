@@ -696,25 +696,23 @@ impl Game {
 
     // ---------------------------------------------------------- strength
 
-    /// Fighting strength of every player.
-    pub fn recompute_strength(&mut self) {
-        let n = self.players.len() as i32;
-        let divisor = match self
-            .rules()
-            .config
-            .int("LOGIC", "FightingStrengthDivisor", 1000)
-        {
+    fn strength_divisor(&self) -> i64 {
+        match self.rules().config.int("LOGIC", "FightingStrengthDivisor", 1000) {
             d if d <= 0 => 1000,
-            d => d,
-        };
-        let ignore = self
-            .rules()
-            .config
-            .int("LOGIC", "DbgIgnoreFightingStrength", 0)
-            == 1;
-        // per player: material, eyecatcher material, eyecatcher counts
-        let mut mat = vec![0i64; self.players.len() + 1];
-        let mut eye = vec![0i64; self.players.len() + 1];
+            d => d.into(),
+        }
+    }
+
+    /// Everybody begins with this, of 256. (For more players than the original has: as for its
+    /// eight.)
+    fn strength_at_first(&self) -> i64 {
+        768 / (self.players.len().min(8) as i64 + 4)
+    }
+
+    /// By player: the material in all buildings, that in ornaments, and how many complete sets
+    /// of them there are.
+    fn strength_material(&self) -> Vec<(i64, i64, i64)> {
+        let mut all = vec![(0i64, 0i64, 0i64); self.players.len() + 1];
         let mut sets = vec![[0i32; 12]; self.players.len() + 1];
         let rules = self.rules();
         for e in self.entities.iter() {
@@ -732,32 +730,57 @@ impl Game {
                 continue;
             };
             let m = (info.stone + info.boards + 2 * info.gold) as i64;
-            mat[e.owner as usize] += m;
+            all[e.owner as usize].0 += m;
             if (bt::EYECATCHER_FIRST..=bt::EYECATCHER_LAST).contains(&b.btype) {
-                eye[e.owner as usize] += m;
+                all[e.owner as usize].1 += m;
                 sets[e.owner as usize][(b.btype - bt::EYECATCHER_FIRST) as usize] += 1;
             }
         }
-        for p in 1..=self.players.len() {
+        for (a, s) in all.iter_mut().zip(sets) {
+            a.2 = s.into_iter().min().unwrap_or(0).into();
+        }
+        all
+    }
+
+    /// What the strength of somebody's soldiers abroad comes from, each of 256: what everybody
+    /// begins with, buildings, ornaments, complete sets of these. Together that may be more than
+    /// the strength: beyond half of 256 only a part counts. `None`: it is fixed.
+    pub fn strength_parts(&self, player: u8) -> Option<[i32; 4]> {
+        let p = usize::from(player).checked_sub(1).filter(|p| *p < self.players.len())?;
+        if self.players[p].tribe == DARK_TRIBE || self.mil.players[p].strength_override > 0 {
+            return None;
+        }
+        let (all, ornaments, sets) = self.strength_material()[p + 1];
+        let of = |material: i64| (material * 256 / self.strength_divisor()) as i32;
+        Some([self.strength_at_first() as i32, of(all - ornaments), of(3 * ornaments), 30 * sets as i32])
+    }
+
+    /// Fighting strength of every player.
+    pub fn recompute_strength(&mut self) {
+        let divisor = self.strength_divisor();
+        let ignore = self
+            .rules()
+            .config
+            .int("LOGIC", "DbgIgnoreFightingStrength", 0)
+            == 1;
+        let base = self.strength_at_first();
+        for (p, (mut mat, eye, k)) in self.strength_material().into_iter().enumerate().skip(1) {
             let tribe = self.players[p - 1].tribe;
-            // (for more players than the original has: as for its eight)
-            let base = 768 / (n.min(8) + 4);
             let mut t: i64;
             let played = self.dark_playable(p as u8);
             if played {
-                mat[p] = i64::from(self.dark.players[p - 1].land) / i64::from(crate::dark::play::LAND_PER_UNIT);
+                mat = i64::from(self.dark.players[p - 1].land) / i64::from(crate::dark::play::LAND_PER_UNIT);
             }
             if tribe == DARK_TRIBE && !played {
                 t = 256;
             } else {
                 // bonus material: AI at difficulty ≥ 2 counts all material
                 let b = if self.ai_bonus_level(p as u8, crate::ai::steer::dial::FAIR_STRENGTH) >= 2 {
-                    mat[p]
+                    mat
                 } else {
-                    2 * eye[p]
+                    2 * eye
                 };
-                let k = *sets[p].iter().min().unwrap_or(&0) as i64;
-                t = base as i64 + ((mat[p] + b) * 256 + 127) / divisor as i64 + 30 * k;
+                t = base + ((mat + b) * 256 + 127) / divisor + 30 * k;
                 if t > 128 {
                     t = 128 + (t - 128) / 2;
                 }
@@ -770,7 +793,7 @@ impl Game {
                 t = t.min(384);
                 let o = self.mil.players[p - 1].strength_override;
                 if o > 0 {
-                    t = (o as i64 * 256 / 100).clamp(base as i64, 384);
+                    t = (o as i64 * 256 / 100).clamp(base, 384);
                 }
             }
             if ignore {

@@ -22,6 +22,8 @@ macro_rules! words {
 
 words! {
     Map = "Karte|Map|Mappa|Carte|Mapa|Mapa|지도|地図",
+    EnlargeMap = "Karte vergrößern|Enlarge the map|Ingrandisci la mappa|Agrandir la carte|Powiększ mapę|Ampliar el mapa|지도 확대|地図を拡大",
+    CloseMap = "Große Karte schließen|Close the large map|Chiudi la mappa grande|Fermer la grande carte|Zamknij dużą mapę|Cerrar el mapa grande|큰 지도 닫기|大きな地図を閉じる",
     Selected = "Auswahl|Selection|Selezione|Sélection|Wybór|Selección|선택|選択",
     Settings = "Einstellungen|Settings|Impostazioni|Réglages|Ustawienia|Ajustes|설정|設定",
     Music = "Musik|Music|Musica|Musique|Muzyka|Música|음악|音楽",

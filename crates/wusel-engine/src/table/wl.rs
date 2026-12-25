@@ -7,6 +7,7 @@ use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
 use crate::options::{may_ask_for_help, may_open_chains, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
@@ -129,13 +130,13 @@ impl Screen {
             wl::Out::Speed(speed) => Out::Speed(speed),
             wl::Out::SkipMinute => Out::Skip(60_000.0),
             wl::Out::Save => Out::Save(String::new()),
-            wl::Out::Load => {
+            wl::Out::Load | wl::Out::LoadNow => {
                 let newest = savegame::list_matches().into_iter().find(|(_, head, _)| head.has(GameId::Wl));
                 let Some((path, ..)) = newest else {
                     self.table.message(&tr!("no-saves"));
                     return None;
                 };
-                Out::Load(path)
+                if out == wl::Out::LoadNow { Out::Load(path) } else { Out::QuickLoad(path) }
             }
             wl::Out::Settings => Out::Settings,
             wl::Out::Chains { player, house, area, beside } => Out::Chains { player, house, area, beside },
@@ -341,12 +342,22 @@ impl Table for Screen {
         }
     }
 
+    fn pulse(&mut self, pulse: Pulse) {
+        // (time and speed are there anyway, as in the original)
+        self.table.client().numbers = Pulse { time: None, speed: None, ..pulse }.lines();
+    }
+
     fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
         self.table.mode(wl::Mode { paused, speed, reached, ahead, network, chat, watches });
     }
 
     fn message(&mut self, text: &str) {
         self.table.message(text);
+    }
+
+    fn ask_to_load(&mut self, words: [String; 3]) -> bool {
+        self.table.ask_to_load(words);
+        true
     }
 
     fn take_back(&mut self, text: &str) {
@@ -370,6 +381,9 @@ impl Table for Screen {
 
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
+    }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
     }
 
     fn is_typing(&self) -> bool {
@@ -436,6 +450,7 @@ fn options() -> wl::Options {
         zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: on("drag_hides_pointer"),
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),

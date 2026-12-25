@@ -9,6 +9,7 @@ use crate::among;
 use crate::fingers::{Area, Button};
 use crate::gpu::Gpu;
 use crate::options::{self as choices, has_touch_buttons, may_ask_for_help, may_open_chains, may_open_settings, may_switch_pictures, on, value};
+use crate::pulse::Pulse;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use crate::savegame::{self, Head};
@@ -478,6 +479,15 @@ impl Table for Screen {
         }
     }
 
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
+    }
+
+    fn pulse(&mut self, pulse: Pulse) {
+        let client = self.table.client();
+        (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
+    }
+
     fn mode(&mut self, Mode { paused, speed, network, chat, watches, .. }: Mode) {
         self.watched = watches;
         self.table.mode(s2::Mode { paused, speed, network, chat });
@@ -512,6 +522,9 @@ impl Table for Screen {
 
     fn hides_pointer(&self) -> bool {
         self.table.hides_pointer()
+    }
+    fn holds_pointer(&self) -> Option<(f32, f32)> {
+        self.table.holds_pointer()
     }
 
     fn is_typing(&self) -> bool {
@@ -678,6 +691,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        hide_dragging: on("drag_hides_pointer"),
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),

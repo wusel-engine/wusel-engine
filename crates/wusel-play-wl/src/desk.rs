@@ -184,7 +184,8 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, cuts
         items(place, pen, s, Some(s.id), under, cuts);
     }
     crate::overlay::texts(place, a, banner, pen);
-    if !place.touch && !place.waiting {
+    let hidden = a.options.hide_dragging && place.drags_map().is_some();
+    if !place.touch && !place.waiting && !hidden {
         if !place.is_dragging() {
             tip(place, pen);
         }

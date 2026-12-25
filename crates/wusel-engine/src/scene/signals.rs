@@ -12,7 +12,7 @@ use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
 use crate::fingers::{Key, There};
-use crate::minimap::{self, Minimap};
+use crate::minimap;
 use crate::session::Session;
 use crate::signals::{self, Pictures, Signals};
 
@@ -39,8 +39,7 @@ impl Scene {
 
     /// The cell under a point of the view, also on the small map; none under the interface.
     fn shown_cell(&self, x: f32, y: f32) -> Option<Pos> {
-        let world = &self.session.game().world;
-        if let Some(p) = Minimap::cell_at(world, x, y) {
+        if let Some(p) = self.cell_on_map(x, y) {
             return Some(p);
         }
         let (w, h) = self.ui.screen;
@@ -189,7 +188,7 @@ impl Scene {
     /// On the small map, under its frame: also where the player is attacked.
     pub(super) fn mark_signals(&mut self, gpu: &Gpu) {
         let g = self.session.game();
-        let (m, world) = (self.session.running(), &g.world);
+        let m = self.session.running();
         let shows = crate::options::on("attack_marks") && self.viewer() == Some(self.player);
         let attacks: Vec<(Pos, f32)> = if shows { self.mil.attacks(g.tick).collect() } else { Vec::new() };
         if !attacks.is_empty() {
@@ -197,11 +196,14 @@ impl Scene {
         }
         let Some(pictures) = &self.signs.pictures else { return };
         for (at, age) in attacks {
-            pictures.draw_mark(&mut self.ui_batch, ATTACK, age, Minimap::spot(world, at));
+            for spot in self.spots_on_maps(at) {
+                pictures.draw_mark(&mut self.ui_batch, ATTACK, age, spot);
+            }
         }
         for s in self.signs.all.of(m, self.viewer()) {
-            let at = Minimap::spot(world, Pos::new(s.shown.at[0].into(), s.shown.at[1].into()));
-            pictures.draw_mark(&mut self.ui_batch, s.color, s.age, at);
+            for spot in self.spots_on_maps(Pos::new(s.shown.at[0].into(), s.shown.at[1].into())) {
+                pictures.draw_mark(&mut self.ui_batch, s.color, s.age, spot);
+            }
         }
     }
 

@@ -136,6 +136,10 @@ fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
         }
         Sure::Resign => ("Resign?", "Do you really want to give up and become a spectator?", Act::Order(Order::GiveUp)),
         Sure::Leave => ("Exit Game", "Are you sure you wish to exit this game?", Act::Leave),
+        Sure::Load([title, about, keys]) => {
+            named = format!("{about}\n\n{keys}");
+            (title.as_str(), named.as_str(), Act::LoadNow)
+        }
     };
     let mut lines = vec![wrapped(ask.t(body), 260.0).wide()];
     if let Some(tip) = extra {

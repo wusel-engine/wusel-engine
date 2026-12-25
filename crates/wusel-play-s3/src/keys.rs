@@ -131,6 +131,8 @@ const TABLE: &[Line] = {
         (O(Own::Bar), "", "F4", None, "PadMenu", "PadMenu"),
         (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
         (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
+        (A(Numbers), "", "", None, "", ""),
+        (A(LargeMap), "", "", None, "", ""),
         (A(LastMessage), "", "Backspace", None, "PadUp", ""),
         // (they do nothing without their option)
         (A(Ping), "", "'j'", None, "PadLeftStick", "PadLeftStick"),
@@ -156,7 +158,7 @@ const TABLE: &[Line] = {
         (A(TeamChat), "F6", "Shift+Enter", None, "", ""),
         (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
         (O(Own::SkipMinute), "F9", "", None, "PadRightTrigger+PadMenu", ""),
-        (O(Own::Settings), "", "F11", None, "", ""),
+        (O(Own::Settings), "", "Shift+F12", None, "", ""),
         (O(Own::Help), "", "Ctrl+F1", None, "PadRightTrigger+PadLeftStick", ""),
         (O(Own::Panel(0)), "F1", "", None, "", ""),
         (O(Own::Panel(1)), "F2", "", None, "", ""),
@@ -274,8 +276,8 @@ impl Keys {
             bindings.set(Context::Match, Action::MakeGroup(n), &read(&format!("Alt+Digit{n}{more}")));
         }
         let mut set = |context, action, chords: &str| bindings.set(context, action, &read(chords));
-        set(Context::Global, Action::Screenshot, if more { "PrintScreen, F12" } else { "" });
-        set(Context::Global, Action::Fullscreen, if more { "Alt+Enter" } else { "" });
+        set(Context::Global, Action::Screenshot, if more { "PrintScreen" } else { "" });
+        set(Context::Global, Action::Fullscreen, if more { "F11, Alt+Enter" } else { "F11" });
         // While a page is open in a small view.
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");

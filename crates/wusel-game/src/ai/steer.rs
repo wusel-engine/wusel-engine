@@ -236,7 +236,7 @@ impl Game {
 
     /// Two people of a player have both stood in each other's crowd for a long time: people who
     /// walk in a ring wait for each other for ever unless two of them change places.
-    pub(crate) fn ai_in_a_jam(&self, id: Id, other: Id) -> bool {
+    pub(crate) fn in_a_jam(&self, id: Id, other: Id) -> bool {
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
         let stands = |id: Id| self.entities.settler(id).is_some_and(|s| s.step_start + JAM < self.tick);
         // whoever works on his cell stays there
