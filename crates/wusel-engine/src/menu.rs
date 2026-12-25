@@ -1975,6 +1975,9 @@ impl Menu {
                     if r.modded {
                         line.push_str(&format!(", {}", tr!("mp-room-mods")));
                     }
+                    if r.cheats {
+                        line.push_str(&format!(", {}", tr!("cheats-sign")));
+                    }
                     if let Some(l) = &r.language {
                         line.push_str(&format!(", {l}"));
                     }

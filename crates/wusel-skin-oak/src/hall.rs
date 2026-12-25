@@ -25,7 +25,7 @@ pub fn trade(kind: &str) -> Trade {
     let (emblem, toy) = match kind {
         "campaigns" | "campaign" => ("campaigns", SHIP),
         "free" | "starts" | "choosing" => ("free", HOUSE),
-        "people" | "seat" | "tribe" => ("people", ARMS),
+        "people" | "players" | "seat" | "tribe" => ("people", ARMS),
         "map" | "maps" => ("maps", HOUSE),
         "library" | "chains" => ("library", HOUSE),
         "generator" | "map-key" => ("generator", HOUSE),

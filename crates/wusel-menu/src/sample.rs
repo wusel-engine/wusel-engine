@@ -390,6 +390,7 @@ fn room(n: usize) -> Room {
         running: n % 4 == 2,
         needs: (n % 3 == 2).then(|| needs(n / 3)),
         replay: n % 5 == 3,
+        cheats: n % 5 == 1,
     }
 }
 
@@ -436,6 +437,7 @@ pub fn full() -> World {
         elsewhere: n % 11 == 5,
         broken: (n == 4).then(|| "The files of Settlers III are missing.".into()),
         picture: (n % 4 > 0).then(|| Picture::Save(format!("save-{n}"))),
+        cheated: n % 8 == 2,
     };
     let replay = |n: usize| Replay {
         id: format!("replay-{n}"),
@@ -455,6 +457,7 @@ pub fn full() -> World {
             8 => Still::Left,
             _ => Still::Over,
         },
+        cheated: n % 6 == 2,
     };
     let mut presets = built_in();
     let mut own = Preset { id: "own-1".into(), name: "Friday evening".into(), base: 1, ..Preset::default() };
@@ -589,6 +592,7 @@ pub fn full() -> World {
             next: true,
             again: true,
             replay: Some("replay-1".into()),
+            cheated: false,
         }),
         ..World::default()
     }
@@ -1059,4 +1063,22 @@ pub fn choosing() -> crate::choosing::Choosing {
         host: false,
         pad: false,
     }
+}
+
+/// Everybody in a match, as over one that somebody plays alone.
+pub fn somebodies() -> Vec<Somebody> {
+    let of = |player: u8, name: &str, game, number, tricks: &[(&'static str, &str)]| Somebody {
+        player,
+        name: name.into(),
+        tribe: Some(Tribe { game, number }),
+        color: player - 1,
+        computer: player > 1,
+        own: player == 1,
+        about: vec!["Land: 1204 · Buildings: 41".into(), "Settlers: 188 · Soldiers: 37".into()],
+        tricks: tricks.iter().map(|(name, word)| (*name, (*word).into())).collect(),
+    };
+    let four = [("switch", "!incubation2"), ("goods", "!Goods.AddPileEx(x, y, good, n)"), ("settlers", "!Settlers.AddSettlers(x, y, player, type, n)"), ("soldiers", "")];
+    let own: Vec<_> = four.into_iter().chain([("sight", "Ctrl+F8"), ("win", "!win"), ("lose", "")]).collect();
+    let other: Vec<_> = [("play", "Ctrl+2"), ("look", "")].into_iter().chain(four).chain([("win", "!win"), ("lose", "")]).collect();
+    vec![of(1, "[DEBUG] Anna", GameId::S4, 0, &own), of(2, "Computer player", GameId::S4, 1, &other), of(3, "Hard one", GameId::S3, 2, &[("look", ""), ("goods", "")])]
 }

@@ -955,6 +955,12 @@ impl Menu {
         (value != 0).then(|| format!("{}: {}", self.option_name(o), self.value_name(o, value)))
     }
 
+    /// Whoever comes to a match with others should know before it begins that its rules allow cheats.
+    fn with_cheats(&self) -> bool {
+        let agreed = |s: &Setup| s.options.iter().any(|v| v.0 == "cheats" && v.1 != 0);
+        self.world.setup.as_ref().is_some_and(agreed)
+    }
+
     pub(crate) fn free(&self) -> Page {
         let w = &self.world;
         let title = self.t(if w.setup.as_ref().is_some_and(|s| s.campaign) { "free-mission" } else { "free" });
@@ -1011,9 +1017,11 @@ impl Menu {
         let state = self.state(&w.lobby.state, "room-opening").filter(|_| w.together());
         let again = if self.at.free.recalled { self.t("plan-last") } else { String::new() };
         let goal = w.setup.as_ref().and_then(|s| self.other_goal(s)).unwrap_or_default();
-        let usual = Some(Menu::line(&[&again, &goal])).filter(|l| !l.is_empty());
-        if let Some(s) = state.or_else(|| self.host_chooses()).or(usual) {
-            p = p.note(&s);
+        let rules = self.host_chooses().unwrap_or_else(|| Menu::line(&[&again, &goal]));
+        let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
+        let note = state.unwrap_or_else(|| Menu::line(&[&rules, &cheats]));
+        if !note.is_empty() {
+            p = p.note(&note);
         }
         let mut more = Vec::new();
         if self.all_open() {

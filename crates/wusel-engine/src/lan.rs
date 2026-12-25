@@ -46,7 +46,7 @@ pub fn identity() -> String {
 }
 
 fn name() -> String {
-    crate::platform::get().player_name()
+    crate::platform::own_name()
 }
 
 /// `host[:port]` (the default port when none is given) as an address.
@@ -207,6 +207,7 @@ impl Online for Lan {
                             friends: false,
                             watchable: false,
                             replay: g.replay,
+                            cheats: g.cheats,
                         })
                         .collect();
                     if tx.send(BrowserMsg::Rooms(Ok(rooms))).is_err() {

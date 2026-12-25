@@ -454,12 +454,15 @@ impl Menu {
                 n => self.out(Out::Ended { leave: n > 1 }),
             };
         }
+        if then == Then::Cheats {
+            return self.out(Out::Cheats(answer > 0));
+        }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Cheats => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::Open(kind) => self.open(ui, kind),
             Then::Leave => {

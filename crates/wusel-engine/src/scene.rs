@@ -1190,8 +1190,10 @@ impl Scene {
         }
         let g = self.session.game();
         let mut names = self.session.player_names();
-        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::get().player_name()));
+        names.insert(self.own_player(), self.name.clone().unwrap_or_else(|| crate::platform::own_name()));
         names.extend(self.company.iter().cloned());
+        let m = self.session.running();
+        names.iter_mut().for_each(|(p, n)| *n = m.known_as(*p, n));
         let seats: Vec<crate::replay::SeatInfo> = (1..=g.players.len() as u8)
             .map(|p| {
                 let n = names.get(&p).cloned();
@@ -1371,7 +1373,8 @@ impl Scene {
     pub fn desk(&self) -> crate::savegame::Desk {
         let player = self.own_player();
         let known = || self.session.player_names().remove(&player);
-        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
+        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::own_name());
+        let name = self.session.running().known_as(player, &name);
         crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(player, name)], memory: Vec::new(), mission: None }
     }
 

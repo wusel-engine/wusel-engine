@@ -303,7 +303,11 @@ impl Menu {
     /// games if only another one than the chosen has it.
     fn found_options(&self) -> Vec<Entry> {
         let text = &self.at.options.text;
-        let hit = |x: &&Opt| Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &self.theirs(&x.category)]);
+        let hit = |x: &&Opt| {
+            // the words people look for it with, where its name has none of them
+            let words = self.maybe(&format!("{}-words", key(x))).unwrap_or_default();
+            Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &words, &self.theirs(&x.category)])
+        };
         let game = self.option_game();
         let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
@@ -394,7 +398,7 @@ impl Menu {
         Some(self.tw("reset-to", &[("name", &self.t(&format!("preset-{}", wusel_options::BUILTIN[base])))]))
     }
 
-    /// Over a running match, before all options: the way out of it for each player at this screen.
+    /// Over a running match, before all options: the way out of it for each player at this screen, and the page of cheats.
     /// (On small screens the buttons beside the list lie behind one with another name.)
     fn giving_up(&self) -> Vec<Entry> {
         let all = &self.world.may_give_up;
@@ -402,7 +406,9 @@ impl Menu {
             let title = if all.len() > 1 { name.clone() } else { self.t("this-match") };
             Entry::new(self.id(&format!("give-up:{player}")), &title, &self.t("ask-give-up-text"), Value::Press(self.t("give-up").into()))
         };
-        all.iter().map(row).collect()
+        let cheats = (!self.world.players.is_empty())
+            .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
+        all.iter().map(row).chain(cheats).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.

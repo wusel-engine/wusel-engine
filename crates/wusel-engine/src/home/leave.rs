@@ -53,6 +53,7 @@ pub(crate) fn begin(r: &mut Running, mut old: Old, result: Option<spmenu::GameRe
     }
     r.over = None;
     r.after = Default::default();
+    super::cheating::forget(&mut r.debug);
     wait(r, old, tr!("leaving-match"), To::Back(result, outcome));
 }
 

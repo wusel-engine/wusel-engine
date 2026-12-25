@@ -9,6 +9,7 @@ mod act;
 pub(crate) mod after;
 pub mod bench;
 pub(crate) mod chains;
+pub(crate) mod cheating;
 mod choosing;
 pub mod controls;
 mod drawn;
@@ -93,6 +94,10 @@ pub enum Act {
     GiveUp(u8),
     /// The match below has ended: away from it, or stay.
     Ended { leave: bool },
+    /// Whether they want to cheat in the match below.
+    Cheats(bool),
+    /// Something for this player of the match below ([`cheating`]).
+    Trick { player: u8, trick: String },
     Quit,
 }
 
@@ -425,7 +430,7 @@ impl Home {
         world.last = gather::last(&world.saves);
         gather::previews(&mut world);
         world.online.account = gather::account();
-        let name = crate::platform::get().player_name();
+        let name = crate::platform::own_name();
         world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
         world.news = gather::news(&world.update);
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
@@ -567,6 +572,11 @@ impl Home {
                 self.menu.refresh(&mut self.ui);
                 self.menu.ask_after_match(&mut self.ui);
             }
+            over::Goal::Cheats => {
+                self.menu.world.bare = true;
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_cheats(&mut self.ui);
+            }
             over::Goal::Chains { all, house, .. } => {
                 let tribe = all.tribes.first().copied();
                 self.menu.world.chains = *all;
@@ -581,8 +591,8 @@ impl Home {
 
     /// Whoever came for them has left them.
     pub fn is_done(&self) -> bool {
-        // (after a match only an answer ends it)
-        self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
+        // (only an answer ends a question)
+        !self.menu.world.bare && self.menu.world.ended.is_none() && self.below.is_some_and(|page| page == self.menu.page() || self.menu.page() == "start")
     }
 
     /// The first page, and nothing going on.

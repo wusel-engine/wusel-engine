@@ -261,6 +261,18 @@ pub fn start_without_world() {
     NO_WORLD.store(true, Ordering::Relaxed);
 }
 
+static DEBUG: AtomicBool = AtomicBool::new(false);
+
+/// The program was started with `--debug`: the debug view is there, new matches allow cheats
+/// without asking, and everybody sees it at the player's name.
+pub fn start_with_debug() {
+    DEBUG.store(true, Ordering::Relaxed);
+}
+
+pub fn started_with_debug() -> bool {
+    DEBUG.load(Ordering::Relaxed)
+}
+
 /// In a match only the interface is drawn, not the land and what is on it.
 pub fn hides_world() -> bool {
     NO_WORLD.load(Ordering::Relaxed) || on("no_world")
@@ -586,7 +598,11 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
 /// The options that every player of a match of these games shares, for
 /// `wusel_match::setup::Setup::options`.
 pub fn rules(games: &[GameId]) -> Vec<(String, i32)> {
-    effective().rules(&games.iter().map(|&g| Game::from(g)).collect::<Vec<_>>())
+    let mut all = effective().rules(&games.iter().map(|&g| Game::from(g)).collect::<Vec<_>>());
+    if started_with_debug() {
+        all.iter_mut().filter(|(key, _)| key == "cheats").for_each(|r| r.1 = 1);
+    }
+    all
 }
 
 /// The same for a new match of Settlers IV that is made without a setup.

@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use wusel_input::action::Context;
 use wusel_input::mapper::Act;
 use wusel_match::ai::Thought;
+use wusel_match::cheats::Trick;
 use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
@@ -529,7 +530,8 @@ impl Play {
     }
 
     fn desk(&mut self) -> Desk {
-        let people = self.seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))).collect();
+        let m = self.session.running();
+        let people = self.seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))).collect();
         Desk { map: self.title.clone(), people, memory: self.memory(), mission: self.mission.clone() }
     }
 
@@ -995,6 +997,28 @@ impl Play {
         self.table.watch(gpu, m.unwrap_or_else(|| self.session.running()), &players, on);
     }
 
+    /// Whoever plays alone goes on as this player, with the cheats on: at a table of their game.
+    pub fn play_as(&mut self, gpu: &Gpu, player: u8) -> Result<()> {
+        let m = self.session.running();
+        let [seat] = &self.seats[..] else { anyhow::bail!("several people play here") };
+        if !matches!(self.session, Session::Local { .. }) || !m.plays(player) || seat.player == Some(player) {
+            return Ok(());
+        }
+        // (a name for the player is not that of whoever plays it now)
+        let seats = vec![Seat { player: Some(player), ..seat.clone() }];
+        let table = open(gpu, self.format, m, &seats, &names(&self.session, &seats))?;
+        let game = game_at(m, &seats).unwrap_or_default();
+        self.backdrop = Backdrop::of(self.format, m, self.texture_set, game);
+        self.session.play_as(player);
+        self.session.command(player, Order::Cheat(Trick::Switch(true)));
+        (self.table, self.seats, self.options) = (table, seats, crate::options::version());
+        (self.looked, self.kept, self.all, self.mode, self.listened, self.named) = (None, None, false, None, None, None);
+        self.view = (vec![0], false);
+        self.attach();
+        self.tell_mode();
+        Ok(())
+    }
+
     /// The first person looks at this player with the debug view; `None`: at their own again.
     pub fn look_at(&mut self, player: Option<u8>) {
         if let Session::Replay(v) = &mut self.session {
@@ -1211,13 +1235,14 @@ fn player_at(people: &[Seat], seat: usize) -> u8 {
 /// The people of the match by player, as far as they are known.
 pub fn names(session: &Session, seats: &[Seat]) -> BTreeMap<u8, String> {
     let mut names: BTreeMap<u8, String> = session.player_names().into_iter().collect();
-    names.extend(seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))));
+    let m = session.running();
+    names.extend(seats.iter().filter_map(|s| Some((s.player?, m.known_as(s.player?, &s.name)))));
     names
 }
 
 /// The people a savegame goes on with.
 pub fn seats_of(saved: &savegame::Loaded) -> Vec<Seat> {
-    let own = || crate::platform::get().player_name();
+    let own = || crate::platform::own_name();
     let seat = |(player, name): (u8, String)| Seat { player: Some(player), name: if name.is_empty() { own() } else { name }, device: String::new() };
     saved.people().into_iter().map(seat).collect()
 }
@@ -1225,7 +1250,7 @@ pub fn seats_of(saved: &savegame::Loaded) -> Vec<Seat> {
 /// The people of this machine: those of the savegame, else as the session
 /// knows them.
 pub fn people(session: &Session) -> Vec<Seat> {
-    let own = || crate::platform::get().player_name();
+    let own = || crate::platform::own_name();
     let seat = |(player, name): &(u8, String)| Seat { player: Some(*player), name: if name.is_empty() { own() } else { name.clone() }, device: String::new() };
     match session {
         Session::Local { desk, .. } if !desk.people.is_empty() => desk.people.iter().map(seat).collect(),
@@ -1236,7 +1261,7 @@ pub fn people(session: &Session) -> Vec<Seat> {
 /// The people of this machine, as the session knows them.
 fn local_seats(session: &Session) -> Vec<Seat> {
     let names = session.player_names();
-    let own = crate::platform::get().player_name();
+    let own = crate::platform::own_name();
     let seat = |player: u8| Seat {
         player: (player > 0).then_some(player),
         name: names.get(&player).cloned().unwrap_or_else(|| own.clone()),

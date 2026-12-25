@@ -186,7 +186,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::Platform(_) | Act::GiveUp(_) | Act::Ended { .. } => Ok(()),
+        Act::Platform(_) | Act::GiveUp(_) | Act::Ended { .. } | Act::Cheats(_) | Act::Trick { .. } => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -206,6 +206,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     replay::set_trial(trial);
     (r.bar, r.play_on) = (None, false);
     r.after = Default::default();
+    super::cheating::forget(&mut r.debug);
     if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
@@ -294,7 +295,7 @@ fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
     let (session, texture_set) = crate::launch_game(l, rules)?;
     platform::get().game_started(Some(l));
     let first = session.player();
-    let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name(), device: String::new() };
+    let seat = |player: u8| table::Seat { player: Some(player), name: platform::own_name(), device: String::new() };
     let seats = std::iter::once(first).chain(l.views.iter().copied()).map(seat).collect();
     begin(r, args.zoom, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None, trial: false })
 }
@@ -427,7 +428,7 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
 /// How a match has ended.
 pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool) -> Outcome {
     let (tables, courses) = numbers(m, names);
-    Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, ..Outcome::default() }
+    Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, cheated: m.cheats().used(), ..Outcome::default() }
 }
 
 /// The same from Settlers IV.
@@ -444,6 +445,7 @@ pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
         seconds: seconds.max(0) as u64,
         tables,
         courses,
+        cheated: r.scene.as_ref().is_some_and(|s| s.session.running().cheats().used()),
         again: !network,
         ..Outcome::default()
     }

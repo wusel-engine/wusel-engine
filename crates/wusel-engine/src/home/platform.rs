@@ -92,7 +92,7 @@ impl Home {
         w.campaign_preset = settings::get().campaign_preset.min(2).into();
         w.online.account = gather::account();
         if let Some(p) = w.people.iter_mut().find(|p| p.seat == 0) {
-            p.name = crate::platform::get().player_name();
+            p.name = crate::platform::own_name();
         }
         self.remote_saves.clear();
         w.replays = gather::replays();

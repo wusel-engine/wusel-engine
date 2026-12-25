@@ -77,7 +77,7 @@ fn verdict_here(r: &Running) -> Option<bool> {
 pub(super) fn look(r: &mut Running) {
     let now = verdict_here(r);
     match (now, r.after.seen) {
-        (None, None) => return,
+        (None, None) => return open_land(r, sees_by_cheat(r)),
         (None, _) => r.after = After::default(),
         (Some(won), Some((before, _))) if won == before => {}
         (Some(won), _) => {
@@ -89,7 +89,7 @@ pub(super) fn look(r: &mut Running) {
     let since = r.after.seen.map_or(Duration::ZERO, |(_, since)| since.elapsed());
     // (a match that has just begun may look like a lost one until everybody has a house)
     let open = since >= Duration::from_secs(1) && now.is_some_and(|won| may_open(r, won));
-    open_land(r, open);
+    open_land(r, open || sees_by_cheat(r));
     if since >= MOMENT && !r.after.asked && is_wanted() {
         ask(r);
     }
@@ -121,6 +121,16 @@ fn may_open(r: &Running, won: bool) -> bool {
     // as the original does it
     let original = four && (won || session.is_multiplayer());
     all && (is_wanted() || original)
+}
+
+/// Somebody at a table has the cheat that shows the whole map. (The scene of Settlers IV follows it
+/// itself.)
+fn sees_by_cheat(r: &Running) -> bool {
+    let sees = |t: &table::Play| {
+        let c = t.session.running().cheats();
+        t.seats.iter().filter_map(|s| s.player).any(|p| c.sees_all(p))
+    };
+    r.table.as_ref().is_some_and(sees)
 }
 
 fn open_land(r: &mut Running, on: bool) {

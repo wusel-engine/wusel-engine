@@ -103,6 +103,8 @@ pub trait Link: Transport + std::any::Any + Send {
     /// Host: people do not play here, they watch a replay together. For the list of matches;
     /// called every frame, like `announce` and before it.
     fn shows_replay(&mut self, _on: bool) {}
+    /// Host: the rules of the match allow cheats. Like `shows_replay`.
+    fn allows_cheats(&mut self, _on: bool) {}
     /// Peers connected now.
     fn peer_count(&self) -> usize;
     /// A rated match whose result is not reported yet.

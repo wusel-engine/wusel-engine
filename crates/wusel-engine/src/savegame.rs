@@ -136,6 +136,8 @@ pub struct Head {
     pub people: Vec<(u8, String)>,
     /// Campaign and mission, if the match is one.
     pub mission: Option<(String, String)>,
+    /// Somebody cheated in the match.
+    pub cheated: bool,
 }
 
 impl Head {
@@ -270,7 +272,8 @@ fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<V
     let games = m.games();
     let with = games[1..].to_vec();
     let (map, people) = (desk.map.clone(), desk.people.clone());
-    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission: desk.mission.clone() };
+    let (mission, cheated) = (desk.mission.clone(), m.cheats().used());
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission, cheated };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
@@ -363,7 +366,7 @@ fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<
     // show, at the end, where earlier versions do not look
     let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
     let (map, mission) = (desk.map.clone(), desk.mission.clone());
-    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, ..Head::default() };
+    let head = Head { game: Some(GameId::S4), map, seconds, texture_set, mission, cheated: m.cheats().used(), ..Head::default() };
     let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
@@ -763,7 +766,9 @@ mod tests {
         let mut setup = Setup::for_map(&map, "Test", "", vec![GameId::S2]).unwrap();
         setup.apply(0, wusel_match::setup::Wish::Join { local: 0, name: "Ann".into(), device: Default::default() });
         let mut m = setup.begin(&map, None, &Rulebook::default(), 5).unwrap();
-        for _ in 0..200 {
+        m.play_alone(true);
+        m.step(&[(1, wusel_match::Order::Cheat(wusel_match::cheats::Trick::Look))]);
+        for _ in 1..200 {
             m.step(&[]);
         }
         let people = vec![(1, "Ann".to_owned())];
@@ -779,7 +784,7 @@ mod tests {
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, ..Default::default() };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, cheated: true, ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic

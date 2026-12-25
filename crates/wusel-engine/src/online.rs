@@ -86,6 +86,8 @@ pub struct RoomEntry {
     pub watchable: bool,
     /// They do not play: they watch a replay together.
     pub replay: bool,
+    /// The rules of the match allow cheats.
+    pub cheats: bool,
 }
 
 impl RoomEntry {
@@ -451,7 +453,9 @@ impl HostMap {
                 if is_campaign_map(&self.path) {
                     g.tweaks.agreed = Default::default();
                 }
-                g.into()
+                let mut m = Match::from(g);
+                m.agree_on_cheats(wusel_options::value_in(&crate::options::rules(&[GameId::S4]), "cheats") != 0);
+                m
             }
             _ => {
                 let mut setup = self.setup("")?;

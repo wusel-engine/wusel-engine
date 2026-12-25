@@ -44,7 +44,8 @@ impl Menu {
             false if r.running => self.t("room-running"),
             false => String::new(),
         };
-        Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running])
+        let cheats = if r.cheats { self.t("with-cheats") } else { String::new() };
+        Menu::line(&[&self.needs_note(r.needs.as_ref()), &r.map, &players, &place, &running, &cheats])
     }
 
     /// Why nobody here can join it.
@@ -113,6 +114,9 @@ impl Menu {
         }
         if r.modded {
             lines.push(self.t("room-modded"));
+        }
+        if r.cheats {
+            lines.push(self.t("with-cheats"));
         }
         let other = r.needs.as_ref().map(|n| self.needs_words(n, false));
         let problem = self.room_problem(r).or(other).map_or(String::new(), |p| format!("*{}*\n\n", plain(&p)));

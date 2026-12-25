@@ -151,7 +151,9 @@ impl Room {
                 // (the map may be another one, or repeated, since the room was opened)
                 let (title, watches) = (lobby.setup.title(), lobby.setup.show.is_some());
                 let places = if watches { online::WATCHERS } else { lobby.setup.places.len() };
+                let cheats = !watches && wusel_options::value_in(&lobby.setup.options, "cheats") != 0;
                 lobby.transport.shows_replay(watches);
+                lobby.transport.allows_cheats(cheats);
                 lobby.transport.announce(&title, lobby.setup.rules(), places);
                 lobby.transport.plays(&lobby.setup.games());
                 for e in lobby.transport.take_events() {
@@ -315,7 +317,7 @@ impl Room {
 /// Open a room for a replay.
 fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
     let (recording, of) = replay::read(path)?;
-    let (setup, tick_ms, games) = recording.set_up(&crate::platform::get().player_name())?;
+    let (setup, tick_ms, games) = recording.set_up(&crate::platform::own_name())?;
     let mut lobby = online::provider().host_show(setup, vis)?;
     lobby.show(recording.film, recording.shelf, tick_ms, games);
     lobby.change(|s| s.show.iter_mut().for_each(|s| s.of = of.unwrap_or(0)));

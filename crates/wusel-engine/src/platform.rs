@@ -335,3 +335,14 @@ pub fn install(p: Box<dyn Platform>) {
 pub fn get() -> &'static dyn Platform {
     PLATFORM.get_or_init(|| Box::new(Standalone)).as_ref()
 }
+
+/// The name of the player here as everybody reads it in a match, its rooms, savegames and replays.
+pub fn own_name() -> String {
+    known_as(&get().player_name())
+}
+
+/// A name that somebody here has, for others: whoever has started with the debug view is known
+/// for it.
+pub fn known_as(name: &str) -> String {
+    if crate::options::started_with_debug() { wusel_match::cheats::marked(name) } else { name.to_owned() }
+}

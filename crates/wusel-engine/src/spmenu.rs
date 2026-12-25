@@ -1414,7 +1414,7 @@ impl SpMenu {
         }
         let name = match &self.account {
             Some(a) => a.seat_name(),
-            None => crate::platform::get().player_name(),
+            None => crate::platform::own_name(),
         };
         if let Some(g) = self.free.slots.first_mut() {
             g.name = name;
