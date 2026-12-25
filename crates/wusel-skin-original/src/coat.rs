@@ -6,7 +6,7 @@
 
 use crate::{
     board::{self, Stage, Start, acts},
-    stuff::{self, CALM, DOWN, Hue, Kind, LIT, Mood, Rim, Stuff, plate},
+    stuff::{self, CALM, DOWN, Hue, LIT, Made, Mood, Rim, Stuff, plate},
 };
 use std::{borrow::Cow, fmt::Write, path::Path};
 use wusel_input::draw::Image;
@@ -22,8 +22,8 @@ use wusel_ui::{
 /// Colours as they are written in a theme.
 struct Coat {
     /// What the pages stand on, and buttons are made of: from its dark to its light places.
-    board: (Kind, u32, u32),
-    button: (Kind, u32, u32),
+    board: (Made, u32, u32),
+    button: (Made, u32, u32),
     /// The button a page is about, and what is chosen.
     main: u32,
     /// Lists and fields.
@@ -42,8 +42,8 @@ struct Coat {
 fn coat(game: GameId) -> Coat {
     match game {
         GameId::S1 => Coat {
-            board: (Kind::Wood(4), 0x43_24_12, 0x86_54_2e),
-            button: (Kind::Wood(0), 0x6c_42_22, 0xb0_78_44),
+            board: (Made::Wood(4), 0x43_24_12, 0x86_54_2e),
+            button: (Made::Wood(0), 0x6c_42_22, 0xb0_78_44),
             main: 0x3f_7d_25,
             field: 0x3a_20_12,
             metal: [0xd9_a5_66, 0x8c_5a_2e, 0x2c_16_09],
@@ -55,8 +55,8 @@ fn coat(game: GameId) -> Coat {
             title: 0xff_df_7a,
         },
         GameId::S2 => Coat {
-            board: (Kind::Marble([150.0, 176.0, 140.0]), 0x14_2c_24, 0x2e_54_43),
-            button: (Kind::Stone(1.5), 0x5e_4c_28, 0x95_7b_48),
+            board: (Made::Marble([150.0, 176.0, 140.0]), 0x14_2c_24, 0x2e_54_43),
+            button: (Made::Stone(1.5), 0x5e_4c_28, 0x95_7b_48),
             main: 0xa0_32_1e,
             field: 0x12_28_20,
             metal: [0xe4_cc_8b, 0xa0_85_49, 0x2e_26_10],
@@ -68,8 +68,8 @@ fn coat(game: GameId) -> Coat {
             title: 0xf6_e0_96,
         },
         GameId::S3 => Coat {
-            board: (Kind::Stone(2.0), 0x10_1c_3a, 0x2a_42_72),
-            button: (Kind::Stone(1.6), 0x24_40_7c, 0x48_6e_b0),
+            board: (Made::Stone(2.0), 0x10_1c_3a, 0x2a_42_72),
+            button: (Made::Stone(1.6), 0x24_40_7c, 0x48_6e_b0),
             main: 0x9c_66_0a,
             field: 0x0b_14_30,
             metal: [0xf1_d2_7a, 0xb9_8d_32, 0x3b_2a_0c],
@@ -81,8 +81,8 @@ fn coat(game: GameId) -> Coat {
             title: 0xff_d9_64,
         },
         GameId::S4 => Coat {
-            board: (Kind::Stone(2.6), 0x2c_30_1a, 0x5c_60_3a),
-            button: (Kind::Stone(2.0), 0x4e_48_26, 0x84_79_48),
+            board: (Made::Stone(2.6), 0x2c_30_1a, 0x5c_60_3a),
+            button: (Made::Stone(2.0), 0x4e_48_26, 0x84_79_48),
             main: 0x8e_2f_1c,
             field: 0x24_27_14,
             metal: [0xd8_cd_92, 0x8d_7f_45, 0x26_23_11],
@@ -94,8 +94,8 @@ fn coat(game: GameId) -> Coat {
             title: 0xff_e9_a0,
         },
         GameId::Wl => Coat {
-            board: (Kind::Wood(5), 0x2c_1c_14, 0x5e_40_2c),
-            button: (Kind::Wood(0), 0x5a_3e_28, 0x92_6c_4a),
+            board: (Made::Wood(5), 0x2c_1c_14, 0x5e_40_2c),
+            button: (Made::Wood(0), 0x5a_3e_28, 0x92_6c_4a),
             main: 0x2c_5e_84,
             field: 0x2a_1b_12,
             metal: [0xc9_a9_7b, 0x7d_5c_39, 0x1c_11_0a],
@@ -160,12 +160,12 @@ pub fn fonts() -> Vec<(String, Cow<'static, [u8]>)> {
 pub fn pictures(game: GameId, folder: &Path, language: &str) -> Vec<(String, Image)> {
     let c = coat(game);
     let seed = game as u32 * 100 + 7;
-    let of = |(kind, dark, light): &(Kind, u32, u32), seed| Stuff::new(kind, hue(*dark), hue(*light), seed);
+    let of = |(kind, dark, light): &(Made, u32, u32), seed| Stuff::new(kind, hue(*dark), hue(*light), seed);
     let [light, middle, dark] = c.metal.map(hue);
     let rim = |wide: f32| Rim { light, middle, dark, wide, round: c.round, nails: c.nails };
     let plain = |c: u32, rough: f32, seed: u32| {
         let by = |k: f32| hue(c).map(|v| v * k);
-        Stuff::new(&Kind::Stone(rough), by(0.78), by(1.14), seed)
+        Stuff::new(&Made::Stone(rough), by(0.78), by(1.14), seed)
     };
     let (board, button) = (of(&c.board, seed), of(&c.button, seed + 40));
     let (main, field) = (plain(c.main, 1.2, seed + 60), plain(c.field, 0.6, seed + 80));
@@ -197,7 +197,12 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
 /// right.
 fn start(page: &Page, room: &Room, theme: &Theme, named: bool) -> Node {
     let mut s = Start::of(page);
-    (s.signs, s.size, s.letters) = (true, (34.0, 30.0), Role::Head);
+    (s.signs, s.size, s.letters) = (true, (34.0, 34.0), Role::Head);
+    // (what is seldom needed, and the way out, stand in one quiet row)
+    if s.is_tidy() {
+        let out = std::mem::take(&mut s.last);
+        s.small.extend(out);
+    }
     let mut stage = Stage::new(room);
     let (low, slim) = (room.h < 760.0, room.w < 1000.0);
     let edge = if low || slim { 16.0 } else { 44.0 };

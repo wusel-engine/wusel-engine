@@ -16,7 +16,7 @@ pub const EDGE: u32 = 26;
 /// Units per pixel of a plate.
 pub const SCALE: f32 = 2.0 / 3.0;
 
-pub enum Kind {
+pub enum Made {
     /// In boards lying one above the other; 0: one piece.
     Wood(usize),
     /// How rough it is.
@@ -80,21 +80,21 @@ fn times(a: Hue, by: f32) -> Hue {
 
 impl Stuff {
     /// Between these two colours.
-    pub fn new(kind: &Kind, dark: Hue, light: Hue, seed: u32) -> Stuff {
+    pub fn new(kind: &Made, dark: Hue, light: Hue, seed: u32) -> Stuff {
         let (mut high, mut lit) = match kind {
-            Kind::Wood(_) => {
+            Made::Wood(_) => {
                 let (warp, grain) = (clouds((3, 6), seed, 3), clouds((3, 40), seed + 9, 3));
                 let ring = |i: usize| 0.5 + 0.5 * (((i / N) as f32 / N as f32 * 11.0 + warp[i] * 2.2) * std::f32::consts::TAU).sin();
                 let high = (0..N * N).map(|i| 0.5 * grain[i] + 0.2 * ring(i) + 0.3 * warp[i]).collect();
                 (high, relief(&grain, 0.9))
             }
-            Kind::Stone(rough) => {
+            Made::Stone(rough) => {
                 let (large, fine) = (clouds((4, 4), seed, 5), clouds((16, 16), seed + 9, 4));
                 let high: Vec<f32> = large.iter().zip(&fine).map(|(a, b)| 0.6 * a + 0.4 * b).collect();
                 let lit = relief(&high, *rough);
                 (high, lit)
             }
-            Kind::Marble(_) => {
+            Made::Marble(_) => {
                 let high = clouds((3, 3), seed, 5);
                 let lit = relief(&high, 1.2);
                 (high, lit)
@@ -102,7 +102,7 @@ impl Stuff {
         };
         let (least, most) = high.iter().fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
         high.iter_mut().for_each(|v| *v = (*v - least) / (most - least).max(1e-6));
-        if let Kind::Wood(boards @ 1..) = kind {
+        if let Made::Wood(boards @ 1..) = kind {
             let each = N as f32 / *boards as f32;
             for (i, l) in lit.iter_mut().enumerate() {
                 let y = (i / N) as f32;
@@ -113,7 +113,7 @@ impl Stuff {
             }
         }
         let mut out: Vec<Hue> = high.iter().zip(&lit).enumerate().map(|(i, (h, l))| times(mix(dark, light, *h), 1.0 + l + (dice(i % N, i / N, seed + 77) - 0.5) * 0.05)).collect();
-        if let Kind::Marble(vein) = kind {
+        if let Made::Marble(vein) = kind {
             let (way, thick) = (clouds((2, 2), seed + 20, 5), clouds((5, 5), seed + 30, 3));
             for (i, c) in out.iter_mut().enumerate() {
                 let near = 1.0 - (way[i] * 6.0 * std::f32::consts::PI).sin().abs() * 10.0;
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn it_goes_on_in_itself() {
-        for kind in [Kind::Wood(0), Kind::Stone(2.0), Kind::Marble([200.0; 3])] {
+        for kind in [Made::Wood(0), Made::Stone(2.0), Made::Marble([200.0; 3])] {
             let s = Stuff::new(&kind, [40.0; 3], [160.0; 3], 5).0;
             let line = |x: usize| s.iter().skip(x).step_by(N).copied();
             let inside = (1..N).map(|x| step(line(x - 1), line(x))).fold(0.0, f32::max);
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn a_plate_has_a_rim_and_round_corners() {
-        let of = Stuff::new(&Kind::Stone(2.0), [40.0; 3], [60.0; 3], 5);
+        let of = Stuff::new(&Made::Stone(2.0), [40.0; 3], [60.0; 3], 5);
         let rim = Rim { light: [250.0; 3], middle: [150.0; 3], dark: [20.0; 3], wide: 5.0, round: 12.0, nails: false };
         let p = plate(&of, &rim, CALM);
         let at = |x: u32, y: u32| p.rgba[((y * p.w + x) * 4) as usize..][..4].to_vec();
