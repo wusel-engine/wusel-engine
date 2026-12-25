@@ -1260,6 +1260,12 @@ impl Scene {
         }
     }
 
+    /// To one of the player's own vehicles, and its page.
+    pub fn show_unit(&mut self, id: Id, at: Pos) {
+        self.center_on(at);
+        self.set_selection(vec![id]);
+    }
+
     /// Refresh the interface from the game state and issue the commands
     /// and settings it produced.
     pub fn ui_frame(&mut self) {

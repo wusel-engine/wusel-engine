@@ -116,7 +116,6 @@ flow-stat-all = Cifras
 
 ## Paneles del juego (ui/)
 
-ui-back = Atrás
 ui-autosave-off = Autoguardado: no
 ui-autosave-every = Autoguardado: cada { $count } min
 ui-health = Salud: { $percent } %
@@ -128,7 +127,6 @@ ui-ammo = Munición: { $count ->
 ui-ammo-pickup-on = { $caption }: sí
 ui-ammo-pickup-off = { $caption }: no
 ui-request-ammo = Pedir munición
-ui-foundation-cart = Carro de cimientos
 ui-manakopter = Manacóptero
 ui-kopter-flying = volando
 ui-kopter-landed = aterrizado
@@ -324,6 +322,9 @@ opt-destination-list-more = Sin ella eliges el destino en el mapa, como en el or
 opt-save-name = Nombre listo para las partidas guardadas
 opt-save-name-desc = La página de guardar ya muestra un nombre con fecha y hora; basta un clic en el disquete.
 opt-save-name-more = Sin esta opción el campo está vacío hasta que escribas algo, como en el original.
+opt-vehicle-details = Detalles de barcos y máquinas
+opt-vehicle-details-desc = La página de las máquinas y los barcos elegidos muestra también cuántos son, su salud y su munición.
+opt-vehicle-details-more = Un clic en la munición hace que traigan más; la marca dice si la recogen ellos mismos. Sin esta opción la página es como en el original.
 opt-keys = Teclas y botones
 opt-keys-desc = Lo que se puede hacer en varios juegos tiene en todos la misma tecla, el mismo botón del ratón y del mando. Si no, cada juego tiene los de su original; lo que hayas cambiado tú se conserva en ambos casos.
 opt-keys-same = Los mismos en todos los juegos

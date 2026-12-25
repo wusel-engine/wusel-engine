@@ -3426,6 +3426,11 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.center_on(p);
             }
         }
+        ui::UiEvent::Unit(id, p) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.show_unit(id, p);
+            }
+        }
         ui::UiEvent::Visit(p, house) => {
             if let Some(sc) = r.scene.as_mut() {
                 sc.visit(p, house);
@@ -3652,6 +3657,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
         Some(ui::UiEvent::Visit(p, house)) => scene.visit(p, house),
+        Some(ui::UiEvent::Unit(id, p)) => scene.show_unit(id, p),
         Some(ui::UiEvent::Write) => scene.net.open_chat(&scene.session),
         Some(ui::UiEvent::Hearers) => scene.net.next_hearers(&scene.session),
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),

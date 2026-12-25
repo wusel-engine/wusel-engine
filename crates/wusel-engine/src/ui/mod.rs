@@ -102,6 +102,8 @@ pub(super) struct Extra {
     pub image: Option<u16>,
     /// What the label at the pointer says about it.
     pub tip: String,
+    /// The original's health bar instead of a text, so many percent of it green.
+    pub bar: Option<i32>,
 }
 
 /// Interface actions of owner-drawn buttons.
@@ -109,8 +111,6 @@ pub(super) struct Extra {
 pub(super) enum Local {
     /// Choose / unchoose a shaman cast for the next map click.
     ShamanCast(u8),
-    /// Switch the vehicle panel view (0 list, 1 cargo).
-    VehView(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(Id),
     /// Other pictures, or the original's again.
@@ -156,6 +156,7 @@ impl Extra {
             wrap: false,
             image: None,
             tip: String::new(),
+            bar: None,
         }
     }
 
@@ -208,6 +209,8 @@ pub enum UiEvent {
     GoTo(wusel_game::grid::Pos),
     /// The same, and choose the building there.
     Visit(wusel_game::grid::Pos, Option<Id>),
+    /// The same, and choose the vehicle there.
+    Unit(Id, wusel_game::grid::Pos),
     /// A line for the others.
     Write,
     /// Whom it is for: the next ones.
@@ -414,8 +417,8 @@ pub struct Ui {
     pub window: crate::scene::window::Window,
     visited: keys::Visited,
     pub(crate) above_window: usize,
-    /// Vehicle panels: 0 = list (40), 1 = cargo (41/42).
-    veh_view: u8,
+    /// A ferry shows the general page of vehicles (40) and not its own (42).
+    general_page: bool,
     /// Vehicle type chosen in the workshop bar (51); category and good
     /// chosen in the trade bar (53).
     veh_type: u8,
@@ -617,7 +620,7 @@ impl Ui {
             window: Default::default(),
             visited: Default::default(),
             above_window: 0,
-            veh_view: 0,
+            general_page: false,
             veh_type: 0,
             trade_cat: 0,
             trade_good: 0,
@@ -1081,7 +1084,6 @@ impl Ui {
                     self.leave_modes();
                     self.shaman_cast = on.then_some(s);
                 }
-                Some(Local::VehView(v)) => self.veh_view = v,
                 Some(Local::TradePick(id)) => {
                     let on = self.trade_pick != Some(id);
                     self.leave_modes();
@@ -1456,34 +1458,7 @@ impl Ui {
                         );
                     }
                 } else if k.kind == 10 {
-                    let v = st.value.unwrap_or(k.param2.max(0) as i32) as f32 / 100.0;
-                    // bottom n rows green, the rest red, each inner column
-                    // shaded by its ramp entry; sunken frame
-                    let (w, h) = (k.width as f32, k.height as f32);
-                    let pct = (v * 100.0).round().clamp(0.0, 100.0);
-                    let ih = (h - 2.0).max(0.0);
-                    let n = (pct * (ih * 0.01) + 0.5).trunc().min(ih);
-                    let iw = (w - 2.0).max(1.0) as usize;
-                    let ramp = |base: [f32; 3], e: usize| -> [u8; 4] {
-                        let f = if e == 0 { 1.0 } else { 1.0 + (e as f32 - 1.0) * 0.08 };
-                        let c = base.map(|b| (b * f).trunc().min(255.0) as u8);
-                        [c[0], c[1], c[2], 255]
-                    };
-                    for col in 0..iw {
-                        let e = col * 16 / iw;
-                        let x = kx + 1.0 + col as f32;
-                        if n > 0.0 {
-                            batch.push_rect(&white, [x, ky + h - 1.0 - n, 1.0, n], ramp([10.0, 150.0, 3.0], e));
-                        }
-                        if n < ih {
-                            batch.push_rect(&white, [x, ky + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
-                        }
-                    }
-                    let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);
-                    batch.push_rect(&white, [kx, ky, 1.0, h], dark);
-                    batch.push_rect(&white, [kx + w - 1.0, ky, 1.0, h], light);
-                    batch.push_rect(&white, [kx, ky, w, 1.0], dark);
-                    batch.push_rect(&white, [kx, ky + h - 1.0, w, 1.0], light);
+                    health_bar(batch, &white, [kx, ky, k.width as f32, k.height as f32], st.value.unwrap_or(k.param2.max(0) as i32));
                 } else if k.kind == 9 {
                     if let Some(graph) = &st.graph {
                         Self::draw_graph(
@@ -1613,7 +1588,9 @@ impl Ui {
         // owner-drawn lines
         let (px, py) = self.pointer;
         for e in self.extras.clone() {
-            if let Some(image) = e.image {
+            if let Some(percent) = e.bar {
+                health_bar(batch, &white, e.rect, percent);
+            } else if let Some(image) = e.image {
                 let lit = u8::from(e.contains(px, py));
                 let gfx = sets.get(self.set).unwrap();
                 if let Some(s) = self.image(device, queue, cache, gfx, image, lit) {
@@ -1726,6 +1703,34 @@ impl Ui {
             crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
+}
+
+/// The original's health bar: the lower part green, the rest red, each inner column shaded
+/// by its ramp entry, in a sunken frame.
+fn health_bar(batch: &mut Batch, white: &SpriteRef, [x0, y, w, h]: [f32; 4], percent: i32) {
+    let ih = (h - 2.0).max(0.0);
+    let n = (percent.clamp(0, 100) as f32 * (ih * 0.01) + 0.5).trunc().min(ih);
+    let iw = (w - 2.0).max(1.0) as usize;
+    let ramp = |base: [f32; 3], e: usize| -> [u8; 4] {
+        let f = if e == 0 { 1.0 } else { 1.0 + (e as f32 - 1.0) * 0.08 };
+        let c = base.map(|b| (b * f).trunc().min(255.0) as u8);
+        [c[0], c[1], c[2], 255]
+    };
+    for col in 0..iw {
+        let e = col * 16 / iw;
+        let x = x0 + 1.0 + col as f32;
+        if n > 0.0 {
+            batch.push_rect(white, [x, y + h - 1.0 - n, 1.0, n], ramp([10.0, 150.0, 3.0], e));
+        }
+        if n < ih {
+            batch.push_rect(white, [x, y + 1.0, 1.0, ih - n], ramp([150.0, 4.0, 12.0], e));
+        }
+    }
+    let (dark, light) = ([50, 41, 45, 255], [199, 178, 111, 255]);
+    batch.push_rect(white, [x0, y, 1.0, h], dark);
+    batch.push_rect(white, [x0 + w - 1.0, y, 1.0, h], light);
+    batch.push_rect(white, [x0, y, w, 1.0], dark);
+    batch.push_rect(white, [x0, y + h - 1.0, w, 1.0], light);
 }
 
 /// Labels (type 4) directly below a control, left to right.

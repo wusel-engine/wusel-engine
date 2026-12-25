@@ -75,6 +75,10 @@ fn drawn_in_hd(set: u32) -> bool {
     !matches!(set, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40)
 }
 
+/// Pictures that are worse in HD than the original ones: (set, picture).
+/// The Viking warship, turning: its sail has lost the player's stripes.
+const SPOILT: [(u32, usize); 1] = [(31, 16)];
+
 /// An animation (the first picture's number) of a set, full or small.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Key {
@@ -213,7 +217,7 @@ impl Hd {
     /// `player` counts from 0.
     pub fn get(&mut self, store: &mut FineStore, gfx: &GfxFile, image: usize, player: u8) -> Option<SpriteRef> {
         let full = self.full?;
-        if !drawn_in_hd(gfx.number) {
+        if !drawn_in_hd(gfx.number) || SPOILT.contains(&(gfx.number, image)) {
             return None;
         }
         let (first, count) = self.animation(gfx, image as u32)?;
