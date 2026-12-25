@@ -387,6 +387,7 @@ opt-big-selection = Große Auswahl
 opt-big-selection-desc = Befehle erreichen bis zu 2500 ausgewählte Einheiten statt 100.
 opt-make-way = Platz machen
 opt-make-way-desc = Siedler und Soldaten, die sich im Gedränge gegenseitig blockieren, tauschen nach einer Weile die Plätze. Im Original bleiben sie manchmal für immer stehen.
+opt-make-way-more = Auch Kriegsmaschinen und Karren kommen durch eine stehende Menge: Die hinten Stehenden treten zuerst zurück.
 opt-sturdy-computers = Bessere Computerspieler
 opt-sturdy-computers-desc = Die Computerspieler von Siedler IV planen voraus, versorgen ihre Bergwerke gut und bleiben nie für immer stehen. Die drei Stufen liegen weiter auseinander.
 opt-sturdy-computers-more = Aus: Sie spielen wie im Original, wo viele früher oder später für den Rest der Partie feststecken.

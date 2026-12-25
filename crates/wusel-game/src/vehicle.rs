@@ -991,7 +991,7 @@ impl Game {
                 }
                 let o = self.world.map_obj[self.world.idx(c)];
                 if o >= 7 && o != id && self.entities.settler(o).is_some() {
-                    self.push_aside(o, pos);
+                    self.push_out(o, pos, if self.tweaks.make_way { 4 } else { 0 });
                 }
             }
             ok = self.wheeler_fits(to, id);

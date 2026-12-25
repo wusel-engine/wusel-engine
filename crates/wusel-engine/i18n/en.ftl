@@ -387,6 +387,7 @@ opt-big-selection = Large selections
 opt-big-selection-desc = Orders reach up to 2500 selected units instead of 100.
 opt-make-way = People make way
 opt-make-way-desc = Settlers and soldiers who block each other in a crowd change places after a while. In the original they can stand there for ever.
+opt-make-way-more = War machines and carts get through a standing crowd, too: those behind step back first.
 opt-sturdy-computers = Better computer players
 opt-sturdy-computers-desc = The computer players of Settlers IV plan ahead, feed their mines well and never stand still for good. The three levels are further apart.
 opt-sturdy-computers-more = Off: they play as in the original, where many are stuck sooner or later for the rest of the match.

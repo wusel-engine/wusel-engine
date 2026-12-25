@@ -387,6 +387,7 @@ opt-big-selection = 大规模选择
 opt-big-selection-desc = 命令可作用于最多 2500 个选中的单位，而不是 100 个。
 opt-make-way = 互相让路
 opt-make-way-desc = 在人群中互相堵住的居民和士兵过一会儿会交换位置。在原版中他们可能永远站着不动。
+opt-make-way-more = 战争机器和货车也能穿过站立的人群：后面的人会先往后退。
 opt-sturdy-computers = 更好的电脑玩家
 opt-sturdy-computers-desc = 《工人物语4》的电脑玩家会提前规划，妥善供应矿山，也不会永远停滞。三个级别的差距更大。
 opt-sturdy-computers-more = 关闭：与原版相同，原版中许多电脑玩家迟早会在剩下的对局里停滞不前。
