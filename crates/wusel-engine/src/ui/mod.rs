@@ -1627,7 +1627,9 @@ impl Ui {
                 // (drawn in twice the size: the interface may be shown larger)
                 const SIDE: u32 = 56;
                 let round = *self.round[on].get_or_insert_with(|| cache.atlas.add(device, queue, SIDE, SIDE, &told::round(SIDE, on == 1), [0.0; 2]));
-                batch.push_rect(&round, e.rect, [255; 4]);
+                // (what stands beside the small map is of brass)
+                let metal = if matches!(e.local, Some(Local::Help)) { [255, 212, 138, 255] } else { [255; 4] };
+                batch.push_rect(&round, e.rect, metal);
             } else if e.clickable() || e.on {
                 let hover = e.clickable() && e.contains(px, py);
                 self.draw_button((device, queue), cache, sets, batch, &white, e.rect, e.on, hover);
