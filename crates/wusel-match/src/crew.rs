@@ -113,7 +113,7 @@ impl Crew {
 impl New {
     fn begin(&self, of_match: u64, m: &Match) -> Box<dyn Brain> {
         let (player, computer) = (self.player, &self.computer);
-        let seat = Seat::of(player, computer, of_match);
+        let seat = Seat { temper: m.temper(player), ..Seat::of(player, computer, of_match) };
         if let Some(ai) = find(computer) {
             return ai.begin(seat, m, self.memory.as_deref());
         }

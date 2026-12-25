@@ -197,14 +197,9 @@ impl Game {
                 free.push((e.pos.dist(at), e.id));
             }
         }
-        let min = self
-            .players
-            .get(owner as usize - 1)
-            .map_or(5, |p| p.min_carriers as usize);
-        if free.len() <= min {
-            return None;
-        }
-        free.iter().min().map(|x| x.1)
+        // (counting is only worth it if somebody could go)
+        let (_, first) = *free.iter().min()?;
+        (self.may_take_carriers(owner, Some(eco)) && self.ai_spares_a_soldier(owner)).then_some(first)
     }
 
     /// Change a recruitment order.

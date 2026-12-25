@@ -156,6 +156,45 @@ impl Gift {
     }
 }
 
+/// How quick a computer player is to go to war. Whoever arranges a match chooses it for every seat
+/// ([`crate::setup::Place::temper`]), and it stays the same for the whole match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+pub enum Temper {
+    /// As that computer player plays by itself.
+    #[default]
+    Usual,
+    /// Defends itself, but never attacks first.
+    Peaceful,
+    /// Attacks early and often.
+    Aggressive,
+}
+
+impl Temper {
+    pub const ALL: [Temper; 3] = [Temper::Peaceful, Temper::Usual, Temper::Aggressive];
+
+    /// For texts and files, for ever.
+    pub fn name(self) -> &'static str {
+        match self {
+            Temper::Usual => "usual",
+            Temper::Peaceful => "peaceful",
+            Temper::Aggressive => "aggressive",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Temper> {
+        Temper::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    /// Of how it was before: `peaceful`, `usual` or `aggressive`.
+    pub fn of<T>(self, peaceful: T, usual: T, aggressive: T) -> T {
+        match self {
+            Temper::Usual => usual,
+            Temper::Peaceful => peaceful,
+            Temper::Aggressive => aggressive,
+        }
+    }
+}
+
 /// Which computer player has a seat, and how it plays. Everything that has to
 /// be shown is in here: other machines may not have that computer player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -307,13 +346,14 @@ pub struct Seat {
     /// Different for every match and seat, the same when a match is started
     /// again or loaded.
     pub seed: u64,
+    pub temper: Temper,
 }
 
 impl Seat {
     /// `of_match`: a number that all seats of a match share.
     pub fn of(player: u8, computer: &Computer, of_match: u64) -> Seat {
         let seed = (of_match ^ u64::from(player)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed }
+        Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed, temper: Temper::Usual }
     }
 }
 
@@ -324,6 +364,11 @@ pub trait Ai: Send + Sync {
     /// [`set_maker`]'s function; empty: it is part of the program.
     fn recipe(&self) -> String {
         String::new()
+    }
+
+    /// Whether it keeps to a [`Temper`] other than its own.
+    fn has_tempers(&self) -> bool {
+        false
     }
 
     /// What it gets if it has a cheat of [`Cheat::GIFTS`], where that is not the usual.
@@ -517,6 +562,11 @@ impl S4Own {
 impl Ai for S4Own {
     fn about(&self) -> &About {
         &self.0
+    }
+
+    /// (the rules know it: [`Match::set_tempers`])
+    fn has_tempers(&self) -> bool {
+        true
     }
 
     /// Never called: the rules run it.

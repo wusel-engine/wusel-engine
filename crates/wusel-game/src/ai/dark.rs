@@ -99,7 +99,9 @@ impl DarkAi {
         let share = if alarm {
             SHARE_ALARM
         } else if wish.is_some() {
-            SHARE
+            // (whoever steers it says how much is for the army)
+            let army = (100 - SHARE) * pa.dial(super::steer::dial::WAR_GOODS).unwrap_or(100) as u32 / 100;
+            100 - army.min(100 - SHARE_ALARM)
         } else {
             0
         };

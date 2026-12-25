@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use town::Town;
 use wusel_ai::chance::Chance;
-use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, Temper, tribes_of};
 use wusel_match::{GameId, Match, Order};
 use wusel_wl::{Order as Wl, STEP_MS, State};
 
@@ -123,9 +123,21 @@ impl Ai for Steward {
         &self.0
     }
 
+    fn has_tempers(&self) -> bool {
+        true
+    }
+
     fn begin(&self, seat: Seat, _m: &Match, memory: Option<&[u8]>) -> Box<dyn Brain> {
         let memory = memory.and_then(|m| bincode::deserialize(m).ok()).unwrap_or_default();
-        let level = &LEVELS[usize::from(seat.level.max(1) - 1).min(LEVELS.len() - 1)];
+        let mut level = LEVELS[usize::from(seat.level.max(1) - 1).min(LEVELS.len() - 1)];
+        match seat.temper {
+            Temper::Usual => {}
+            Temper::Peaceful => level.peace = u32::MAX,
+            Temper::Aggressive => {
+                (level.rest, level.peace) = ((level.rest / 2).max(1), level.peace / 3);
+                level.caution = level.caution * 3 / 4;
+            }
+        }
         Box::new(Mind { seat, level, chance: Chance(seat.seed), memory, book: None, town: Town::default(), looked: false, longing: Longing::default(), cramped: 0 })
     }
 }
@@ -150,7 +162,7 @@ pub fn wishes(m: &Match, player: u8, level: u8) -> Vec<(String, i32, bool)> {
 
 struct Mind {
     seat: Seat,
-    level: &'static Level,
+    level: Level,
     chance: Chance,
     memory: Memory,
     book: Option<Book>,
@@ -185,7 +197,7 @@ impl Brain for Mind {
         let now = s.time / 1000;
         let name = |kind: wusel_formats_wl::model::BuildingId| s.data.buildings[kind.index()].object.name.as_str();
         let look = Look { s, player: self.seat.player, sees_all: self.seat.sees_all, book, town: &self.town, memory: &self.memory };
-        let wishes = plan::wishes(look, self.level, &plan::Flows::new(look, self.level));
+        let wishes = plan::wishes(look, &self.level, &plan::Flows::new(look, &self.level));
         let (nowhere, there): (Vec<&plan::Wish>, Vec<_>) = wishes.iter().partition(|w| self.memory.nowhere.get(&w.kind.0).is_some_and(|t| *t > now));
         let mut lines = Vec::new();
         for (what, all) in [("wants (of 100)", there), ("no place for", nowhere)] {
@@ -206,7 +218,9 @@ impl Brain for Mind {
         }
         let last = self.memory.tried.iter().max_by_key(|t| t.1.1).map(|(at, (force, when))| format!(", the last one with {force} at {at:?} {} s ago", now.saturating_sub(*when)));
         lines.push(format!("{} attacks{}", self.memory.attacked, last.unwrap_or_default()));
-        if self.level.peace > now {
+        if self.level.peace == u32::MAX {
+            lines.push("never attacks first".into());
+        } else if self.level.peace > now {
             lines.push(format!("peace for another {} s", self.level.peace - now));
         }
         lines
@@ -277,7 +291,7 @@ impl Mind {
                 }
                 out
             }),
-            13 if every(self.level.rest) && now >= self.level.peace => army::attack(eyes!(), self.level).map_or_else(Vec::new, |(at, force, order)| {
+            13 if every(self.level.rest) && now >= self.level.peace => army::attack(eyes!(), &self.level).map_or_else(Vec::new, |(at, force, order)| {
                 memory.tried.insert((at.x, at.y), (force, now));
                 memory.attacked += 1;
                 vec![order]
@@ -321,8 +335,8 @@ impl Mind {
         let sites = self.town.sites().filter(|h| role(h.kind) != Some(Role::Military)).count() as u32;
         let done = self.town.houses.iter().filter(|h| h.done).count() as u32;
         let room = self.level.sites + done / self.level.more_sites;
-        let flows = plan::Flows::new(look, self.level);
-        let wishes = plan::wishes(look, self.level, &flows);
+        let flows = plan::Flows::new(look, &self.level);
+        let wishes = plan::wishes(look, &self.level, &flows);
         // more would only wait for each other
         let enough = |e: &book::Entry| flows.enough(&self.town, e);
         let mut nowhere = Vec::new();
@@ -377,12 +391,12 @@ impl Mind {
 
     fn expand(&mut self, s: &State, book: &Book, memory: &mut Memory, chance: &mut Chance) -> Vec<Wl> {
         let look = look!(self, s, book, memory);
-        let flows = plan::Flows::new(look, self.level);
+        let flows = plan::Flows::new(look, &self.level);
         // the land is all taken: then the others' land
         let all = self.town.land.len();
         let edge = self.town.land.iter().filter(|p| s.ground[**p].border).count();
         self.longing.enemies = edge * 6 < all;
-        match army::expand(look, &flows, self.level, self.longing, chance) {
+        match army::expand(look, &flows, &self.level, self.longing, chance) {
             Some((kind, p)) => vec![Wl::Build { at: p, kind: kind }],
             None => Vec::new(),
         }

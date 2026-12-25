@@ -555,7 +555,8 @@ impl MilAi {
         let mut cand = pool
             .iter()
             .filter(|u| warrior_type(u.1) == wt::SWORD)
-            .min_by_key(|u| (u.2.dist(tpos), u.0))
+            // (the better ones are of more use outside)
+            .min_by_key(|u| (if pa.sturdy(g) { u.1 } else { 0 }, u.2.dist(tpos), u.0))
             .map(|u| u.0);
         if cand.is_none() {
             // take one from a defence squad
@@ -839,7 +840,7 @@ impl MilAi {
         if free > 0 && !under.is_empty() {
             let k = SQUAD_MAX_RECRUITS.min(need.max(free) / under.len()).max(1);
             for &i in &under {
-                self.recruit_into(g, player, i, k, &mut pool);
+                self.recruit_into(g, player, i, k, &mut pool, 50);
             }
         }
         self.rebalance(g, player, &goals);
@@ -868,6 +869,7 @@ impl MilAi {
         i: usize,
         k: usize,
         pool: &mut Vec<(Id, u16, Pos)>,
+        bows: usize,
     ) {
         let Some(at) = Self::ensign(g, self.squads[i].tower) else {
             return;
@@ -882,7 +884,7 @@ impl MilAi {
         };
         let mut new: Vec<Id> = Vec::new();
         while taken < k {
-            let want_bow = bw * 2 < sw;
+            let want_bow = bw * 100 < sw * bows;
             let pick = if want_bow {
                 take(pool, &|t| warrior_type(t) == wt::BOW)
                     .or_else(|| take(pool, &|t| warrior_type(t) == wt::SWORD))
@@ -1008,6 +1010,7 @@ impl MilAi {
                 .unwrap_or_default();
         let sw = ev.swordsmen as i64;
         let bw = ev.bowmen as i64;
+        // (so many bowmen for a hundred swordsmen)
         let d = sw - 2 * bw;
         let (mut swords, bows) = match d {
             0..=6 => (12, 12),
@@ -1019,7 +1022,12 @@ impl MilAi {
         };
         let tribe = g.tribe_of(player);
         let mut special = 0;
-        if pa.level != 1 && sw > 10 && (ev.specialists as i64) < (sw + bw) / 8 {
+        let enough = match pa.dial(super::steer::dial::SPECIAL) {
+            Some(percent) => (sw + bw) * i64::from(percent) / 100,
+            None if pa.level != 1 => (sw + bw) / 8,
+            None => 0,
+        };
+        if sw > 10 && (ev.specialists as i64) < enough {
             special = (g.rng.next() & 3) as i64 + 1;
             if matches!(tribe, 0 | crate::folk::ROMANS_3) {
                 swords += special;
@@ -1118,6 +1126,9 @@ impl MilAi {
                     _ if crate::production::special_weapon(tribe).is_some() => {
                         want[6] = 12;
                         want[7] = 4;
+                        if pa.dial(super::steer::dial::SPECIAL).is_some() {
+                            (want[7], want[8]) = (8, 8);
+                        }
                     }
                     0 | crate::folk::ROMANS_3 if self.want_specialists => {
                         want[6] = 1;

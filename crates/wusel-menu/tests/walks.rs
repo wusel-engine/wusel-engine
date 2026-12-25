@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_match::{
     GameId,
-    ai::Cheat,
+    ai::{Cheat, Temper},
     setup::{Tribe, Wish},
 };
 use wusel_menu::{Errand, KINDS, Menu, Out, Question, sample, words, world::*};
@@ -240,11 +240,21 @@ fn another_computer_player_and_its_tribes() {
     assert!(!who(&d, 2).is_empty());
     d.click("who:2");
     assert!(d.ui.is_open("seat"));
+    // first the usual one at each of its levels; everybody else is one click away
+    let usual = d.menu.world.setup.as_ref().unwrap().usual_computer(2).unwrap();
+    // (whoever is chosen next begins at the level that was the last)
+    for level in [1, 3, 2] {
+        d.click(&format!("ai:{}@{level}", usual.ai));
+        assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().map(|c| (&*c.ai, c.level)), Some((&*usual.ai, level)));
+    }
+    assert!(!d.reads("Gudrun the Quick"));
+    d.click("others");
     // who cheats is marked in the list
     assert!(d.reads("Gudrun the Quick") && d.reads("cheats"), "{:?}", d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>());
     d.click("ai:gudrun");
     assert!(who(&d, 2).contains("Gudrun the Quick") && who(&d, 2).contains("cheats"), "{}", who(&d, 2));
     assert!(d.reads("knows the whole map"));
+    assert!(d.reads("only a temper of its own"));
     let s = d.menu.world.setup.clone().unwrap();
     assert_eq!(s.place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
     // the tribes it can play, all of this game
@@ -260,8 +270,13 @@ fn another_computer_player_and_its_tribes() {
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight, Cheat::Goods]);
     assert!(d.reads("gets goods for nothing"));
     // one that does not cheat, unless people let it
-    d.click("ai:bertha");
+    d.click(&format!("ai:{}@2", usual.ai));
     assert!(d.reads("It does not cheat."));
+    assert!(!d.reads("only a temper of its own"));
+    d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: wusel_ui::node::id("seat"), id: "temper".into(), index: 0, what: What::Choose(0) });
+    d.wait(0.1);
+    assert_eq!(d.menu.world.setup.as_ref().unwrap().temper(2), Temper::Peaceful);
+    assert!(who(&d, 2).contains("peaceful"), "{}", who(&d, 2));
     d.click("cheat:sight");
     assert_eq!(d.menu.world.setup.as_ref().unwrap().place(2).unwrap().computer.as_ref().unwrap().cheats, [Cheat::Sight]);
     assert!(who(&d, 2).contains("cheats"));
@@ -1403,7 +1418,7 @@ fn egyptians_with_the_economy_of_the_trojans() {
     let other = if own == 1 { 2 } else { 1 };
     d.click(&format!("who:{other}"));
     d.wait(0.4);
-    d.click("ai:s4");
+    d.click("ai:s4@2");
     let s = d.menu.world.setup.clone().unwrap();
     let amazons = s.guises(other).iter().position(|g| g.0 == s3(3)).expect("Amazons");
     d.click(&format!("its-tribe:{}", 1 + s.all_tribes(other).len() + amazons));
@@ -2032,6 +2047,9 @@ fn all_places_at_once() {
     let level = |d: &Desk| there.iter().map(|n| setup(d).place(*n).unwrap().computer.clone().unwrap().level).collect::<Vec<_>>();
     choose(&mut d, "all-level", 0);
     assert!(level(&d).iter().all(|l| *l == 1), "{:?}", level(&d));
+    choose(&mut d, "all-temper", 2);
+    assert!(there.iter().all(|n| setup(&d).place(*n).unwrap().temper == Temper::Aggressive));
+    assert_eq!(setup(&d).temper_of_all(), Some(Temper::Aggressive));
     // (none, 2, 3, 4 …, and before them "as chosen for each" while it is so)
     let own = |d: &Desk| usize::from(setup(d).teams_shared().is_none());
     let four = own(&d) + 3;

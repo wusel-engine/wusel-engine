@@ -128,6 +128,10 @@ impl Ai for Dummy {
         &self.0
     }
 
+    fn has_tempers(&self) -> bool {
+        self.0.id != "gudrun"
+    }
+
     fn begin(&self, _: ai::Seat, _: &Match, _: Option<&[u8]>) -> Box<dyn Brain> {
         Box::new(Asleep)
     }

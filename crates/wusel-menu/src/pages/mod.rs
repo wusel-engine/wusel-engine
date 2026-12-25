@@ -4,6 +4,7 @@
 
 mod campaigns;
 mod chains;
+mod computers;
 mod editor;
 mod everybody;
 mod files;
