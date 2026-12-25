@@ -327,7 +327,8 @@ fn the_setup_of_a_game() {
     assert_eq!((got.what, got.ids.len()), (What::Game(GameId::S2), 1));
     let at = got.folder.unwrap();
     let mut files: Vec<_> = wusel_library::recognise::files_in(&at, &[]);
-    files.retain(|f| !f.starts_with('.') && !f.ends_with(".toml") && !f.ends_with(".json"));
+    // (without what the library writes about itself)
+    files.retain(|f| !f.starts_with('.') && !f.ends_with(".toml") && !f.ends_with(".json") && f != wusel_library::store::SOURCE_FILE);
     files.sort();
     assert_eq!(files, ["DATA/MAP_0_Z.LST", "GFX/PALETTE/PAL5.BBM", "goggame-1.info"], "only what is read");
     assert_eq!(std::fs::read(at.join("DATA/MAP_0_Z.LST")).unwrap(), b"list");
