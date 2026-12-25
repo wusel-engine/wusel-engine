@@ -62,7 +62,7 @@ impl Game {
             plant::HIVE => object::HIVE,
             plant::MUSHROOM => match self.rng.modulo(100) {
                 0..30 => object::MUSHROOM_DARK1,
-                30..70 => object::MUSHROOM_DARK2,
+                30..70 => object::MUSHROOM_DARK1 + 1,
                 _ => object::MUSHROOM_DARK3,
             },
             _ => return,
