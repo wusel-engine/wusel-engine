@@ -502,9 +502,6 @@ pub fn browser() -> Browser {
                 let code = api.friend_code().ok().map(|c| c.code);
                 let mut raw: Vec<warpzone_protocol::api::RoomInfo> = Vec::new();
                 let mut friend_list = None;
-                // when the accounts of friends were made: asked once for each, one after the other
-                let mut since = std::collections::BTreeMap::new();
-                let mut asked = Instant::now();
                 let mut last: Option<Instant> = None;
                 while !stopped() {
                     if last.is_none_or(|l| l.elapsed() > Duration::from_secs(4)) {
@@ -566,15 +563,8 @@ pub fn browser() -> Browser {
                             _ => {}
                         }
                     }
-                    if asked.elapsed() > Duration::from_millis(200)
-                        && let Some(name) = friend_list.as_ref().and_then(|l| crate::friends::unknown(l, &since))
-                    {
-                        since.insert(name.clone(), api.profile(&name).map_or(0, |p| p.created));
-                        asked = Instant::now();
-                        changed = true;
-                    }
                     if changed && let Some(l) = &friend_list {
-                        let v = crate::friends::view(l, &raw, code.clone(), crate::wz::GAME_ID, &since);
+                        let v = crate::friends::view(l, &raw, code.clone(), crate::wz::GAME_ID);
                         if tx.send(BrowserMsg::Friends(v)).is_err() {
                             return;
                         }
