@@ -127,6 +127,7 @@ action-match-team-chat = 与盟友聊天
 action-match-ping = 信号：看这里
 action-match-ping-attack = 信号：进攻这里
 action-match-ping-defend = 信号：支援这里
+action-match-draw = 按住并绘制：给盟友画线
 action-match-quick-save = 快速存档
 action-match-quick-load = 快速读档
 action-match-tutorial-next = 继续教程

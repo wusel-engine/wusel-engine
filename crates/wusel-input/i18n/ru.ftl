@@ -127,6 +127,7 @@ action-match-team-chat = Чат с союзниками
 action-match-ping = Сигнал: смотри сюда
 action-match-ping-attack = Сигнал: атакуй здесь
 action-match-ping-defend = Сигнал: помоги здесь
+action-match-draw = Удерживать и рисовать: линия для союзников
 action-match-quick-save = Быстрое сохранение
 action-match-quick-load = Быстрая загрузка
 action-match-tutorial-next = Дальше в обучении
