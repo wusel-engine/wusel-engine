@@ -4,7 +4,7 @@
 //! the clock.
 
 use crate::art::{Art, Pen, Rgb};
-use crate::ask::{clock, fill};
+use crate::ask::{Mode, clock, fill};
 use crate::node::{HIGH, LOW, MEDIUM};
 use crate::seat::{Around, Place};
 use wusel_s2::geometry::Pt;
@@ -151,7 +151,8 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
     pen.text(&numbers.join("   "), [left + 6.0 * k, top + 4.0 * k], px, true, PALE, true);
     let speed = match a.mode {
         m if m.paused => Some(a.texts.get("PAUSE")),
-        m if (m.speed - 1.0).abs() > 0.01 => Some(format!("{}×", (m.speed * 100.0).round() / 100.0)),
+        Mode { ahead: Some(minutes), .. } => Some(format!("+{minutes}:00")),
+        m if (m.speed - 1.0).abs() > 0.01 => Some(wusel_input::speed::said(m.speed, m.reached)),
         _ => None,
     };
     if let Some(text) = speed {

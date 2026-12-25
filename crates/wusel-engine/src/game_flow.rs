@@ -4,7 +4,7 @@
 
 use crate::landscape;
 use crate::scene::Scene;
-use crate::spmenu::GameResult;
+use crate::launch::GameResult;
 use wusel_game::entity::Kind;
 use wusel_game::grid::Pos;
 use wusel_game::script::ScriptOutput;
@@ -103,7 +103,7 @@ impl Scene {
         } else if let Some(p) = map {
             if let Ok(m) = wusel_match::setup::random::settlers_iv(p) {
                 let german = crate::settings::language() == wusel_formats::text::Language::GERMAN;
-                let (t, goal) = crate::spmenu::map_description(&m, self.ui.texts_ref(), german);
+                let (t, goal) = crate::launch::map_description(&m, self.ui.texts_ref(), german);
                 info.title = if t.is_empty() {
                     p.file_stem()
                         .map(|s| s.to_string_lossy().into_owned())
@@ -413,15 +413,11 @@ impl Scene {
             .as_ref()
             .map_or((false, None), |e| (e.won, e.message.clone()));
         let title = self.flow.info.title.clone();
-        let decided = self.flow.ended.is_some().then_some(won);
-        // a lesson ends without numbers
-        let table = self.flow.info.tutorial.is_none().then(|| self.end_table(decided, &title));
         GameResult {
             won,
             campaign: self.flow.info.campaign,
             tutorial: self.flow.info.tutorial.is_some(),
             title,
-            table,
             message,
         }
     }

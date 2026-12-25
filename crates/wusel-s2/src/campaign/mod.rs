@@ -214,6 +214,11 @@ impl Character {
         own.nth(nth % 3).unwrap_or(Self::Octavius)
     }
 
+    /// By its number in maps and scripts.
+    pub fn numbered(number: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(number)).copied()
+    }
+
     /// The number of the portrait, from the first one in the game's file.
     pub fn portrait(self) -> u8 {
         [12, 0, 1, 10, 5, 4, 3, 2, 9, 7, 11, 6][self as usize]

@@ -119,6 +119,21 @@ impl Session {
         Session::alone(game, Crew::default(), me, Desk::default())
     }
 
+    /// Go on from a replay, alone.
+    pub fn again(game: Match, me: u8) -> Session {
+        Session::alone(game, Crew::default(), me, Desk { again: true, ..Desk::default() })
+    }
+
+    /// The match goes on from a replay: it counts for nothing, whoever wins.
+    pub fn is_again(&self) -> bool {
+        match self {
+            Session::Local { desk, .. } => desk.again,
+            Session::Host(h) => crate::options::is_again(h.options.as_deref()),
+            Session::Guest(g) => crate::options::is_again(g.options.as_deref()),
+            Session::Replay(_) => false,
+        }
+    }
+
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
         let desk = Desk { people: saved.people(), ..saved.desk };
@@ -149,7 +164,13 @@ impl Session {
 
     /// What the savegame remembered for the screen of the match, once.
     pub fn take_desk(&mut self) -> Desk {
-        if let Session::Local { desk, .. } = self { std::mem::take(desk) } else { Desk::default() }
+        match self {
+            Session::Local { desk, .. } => {
+                let again = desk.again;
+                std::mem::replace(desk, Desk { again, ..Desk::default() })
+            }
+            _ => Desk::default(),
+        }
     }
 
     /// What the computer players running here remember, for a savegame.
@@ -302,7 +323,8 @@ impl Session {
     /// Issue a command as player `issuer` (0 = debug/system, local only).
     pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
         let cmd = cmd.into();
-        if self.running().is_too_late(issuer, &cmd) {
+        let m = self.running();
+        if m.is_too_late(issuer, &cmd) || !self.is_replay() && crate::home::cheating::holds_back(m, issuer, &cmd) {
             return;
         }
         match self {
@@ -397,6 +419,7 @@ impl Session {
                 }
             }
             Session::Host(h) => {
+                h.percent = (crate::options::match_speed() * 100.0) as u32;
                 h.poll();
                 for e in h.transport.take_events() {
                     match e {
@@ -570,6 +593,8 @@ impl Session {
             }
         }
         out.retain(|_, n| !n.trim().is_empty());
+        let m = self.running();
+        out.iter_mut().for_each(|(p, n)| *n = m.known_as(*p, n));
         out
     }
 
@@ -637,8 +662,8 @@ impl Session {
             Said::Chat => {}
         }
         match self {
-            Session::Local { chat, .. } => {
-                chat.push(Line { from: crate::platform::get().player_name(), text: text.to_owned(), ..Line::default() })
+            Session::Local { chat, game, .. } => {
+                chat.push(Line { from: game.known_as(me, &crate::platform::own_name()), text: text.to_owned(), ..Line::default() })
             }
             Session::Replay(_) => {}
             Session::Host(h) => h.say(text),
@@ -778,8 +803,24 @@ impl Session {
         }
     }
 
+    /// It goes on from a replay, and that takes a moment.
+    fn begins(&self) -> Option<String> {
+        let (left, from) = match self {
+            Session::Host(h) if !h.waiting_for_seats => (h.begins_in(), h.room.as_ref().map(|r| r.from())),
+            Session::Guest(g) => (g.begins_in(), g.lobby.as_ref().and_then(|s| s.show.as_ref()?.from)),
+            _ => return None,
+        };
+        match left {
+            Some(left) => Some(tr!("again-begins", seconds = left.as_millis().div_ceil(1000) as u32)),
+            None => (self.paused_by() != 0 && from == Some(self.running().tick())).then(|| tr!("again-begins-soon")),
+        }
+    }
+
     /// Network trouble worth showing on screen.
     pub fn banner(&self) -> Option<String> {
+        if let Some(begins) = self.begins() {
+            return Some(begins);
+        }
         if let Session::Host(h) = self {
             if h.waiting_for_seats {
                 let (back, all) = h.seats_back();

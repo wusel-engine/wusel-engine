@@ -5,7 +5,7 @@
 use super::named;
 use crate::{
     menu::{Menu, Question, Then},
-    out::Out,
+    out::{Out, SetupStep},
     words::plain,
     world::*,
 };
@@ -40,9 +40,12 @@ impl Menu {
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Played> {
         let Some(p) = s.place(n) else { return Vec::new() };
         let chance = (!p.fixed).then_some(None).into_iter();
-        let tribes = s.all_tribes(n).into_iter().filter(|t| !p.fixed || Some(*t) == p.tribe).map(Some);
+        // (in the menu of one game its own people play)
+        let alone = self.world.alone().is_some();
+        let own = |t: &Tribe| !alone || (self.shows(t.game) && !t.is_adopted()) || Some(*t) == p.tribe;
+        let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
         let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
-        for (guise, usual) in s.guises(n) {
+        for (guise, usual) in s.guises(n).into_iter().filter(|_| !alone) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
             all.extend(variants.map(|v| Played { tribe: Some(v), guise: Some(guise) }));
@@ -222,7 +225,7 @@ impl Menu {
     /// The files of a tribe's game are missing.
     fn lacks(&mut self, ui: &mut Ui, t: Tribe) {
         let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
-        self.no_files(ui, &self.tribe_name(t), text);
+        self.no_files(ui, &self.tribe_name(t), text, tag(t.game));
     }
 
     fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
@@ -451,17 +454,22 @@ impl Menu {
         if then == Then::Ended {
             return match answer {
                 1 => self.open(ui, "result"),
+                2 if self.world.to_replay => self.out(Out::ToReplay),
                 n => self.out(Out::Ended { leave: n > 1 }),
             };
+        }
+        if then == Then::Cheats {
+            return self.out(Out::Cheats(answer > 0));
         }
         if answer == 0 {
             return;
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Ended => {}
+            Then::Client | Then::Nothing | Then::Ended | Then::Cheats => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
-            Then::Open(kind) => self.open(ui, kind),
+            Then::Source(id) => self.show_source(ui, &id),
+            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {

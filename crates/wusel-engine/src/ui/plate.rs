@@ -95,6 +95,10 @@ impl Ui {
             let over = e.clickable() && e.contains(px, py);
             let held = over && matches!(self.held, Some(Held::Extra(r)) if r == e.rect);
             let [x, y, w, h] = e.rect;
+            if let Some(percent) = e.bar {
+                super::health_bar(batch, white, e.rect, percent as f32, false);
+                continue;
+            }
             if e.clear {
                 if e.on || over {
                     outline(batch, white, e.rect, if e.on { CHOSEN } else { UNDER });

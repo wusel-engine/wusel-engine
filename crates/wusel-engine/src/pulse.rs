@@ -14,19 +14,17 @@ pub struct Pulse {
 }
 
 impl Pulse {
-    pub fn now(seconds: i64, delay: Option<u32>, speed: f32) -> Pulse {
+    /// `speed`: the wanted one, and what the machine reaches if that is less.
+    pub fn now(seconds: i64, delay: Option<u32>, speed: (f32, Option<f32>)) -> Pulse {
         Pulse::of(crate::options::value("clock"), seconds, crate::fps::rate(), delay, speed)
     }
 
-    fn of(option: i32, seconds: i64, rate: u32, delay: Option<u32>, speed: f32) -> Pulse {
+    fn of(option: i32, seconds: i64, rate: u32, delay: Option<u32>, (speed, reached): (f32, Option<f32>)) -> Pulse {
         Pulse {
             time: (option > 0).then(|| crate::ui::script::hms(seconds)),
             rate: (option == ALL && rate > 0).then(|| format!("{rate} FPS")),
             delay: delay.filter(|_| option == ALL).map(|ms| format!("{ms} ms")),
-            speed: (option > 0 && (speed - 1.0).abs() > 0.01).then(|| match speed >= crate::pace::MOST {
-                true => "×\u{221e}".into(),
-                false => format!("×{}", (speed * 100.0).round() / 100.0),
-            }),
+            speed: (option > 0 && (speed - 1.0).abs() > 0.01).then(|| crate::pace::said(speed, reached)),
         }
     }
 
@@ -42,12 +40,12 @@ mod tests {
 
     #[test]
     fn what_is_written() {
-        let lines = |option, seconds, rate, delay, speed| Pulse::of(option, seconds, rate, delay, speed).lines();
+        let lines = |option, seconds, rate, delay, speed| Pulse::of(option, seconds, rate, delay, (speed, None)).lines();
         assert!(lines(0, 60, 60, Some(40), 2.0).is_empty());
         assert_eq!(lines(1, 3723, 60, Some(40), 1.0), ["1:02:03"]);
-        assert_eq!(lines(1, 5, 60, None, 0.5), ["0:00:05", "×0.5"]);
-        assert_eq!(lines(2, 5, 60, Some(40), 2.0), ["0:00:05", "60 FPS", "40 ms", "×2"]);
-        assert_eq!(lines(1, 5, 60, None, crate::pace::MOST), ["0:00:05", "×\u{221e}"]);
+        assert_eq!(lines(1, 5, 60, None, 0.5), ["0:00:05", "0.5×"]);
+        assert_eq!(lines(2, 5, 60, Some(40), 2.0), ["0:00:05", "60 FPS", "40 ms", "2×"]);
+        assert_eq!(lines(1, 5, 60, None, crate::pace::MOST), ["0:00:05", "∞×"]);
         // (nothing has been counted yet)
         assert_eq!(lines(2, 5, 0, None, 1.0), ["0:00:05"]);
     }

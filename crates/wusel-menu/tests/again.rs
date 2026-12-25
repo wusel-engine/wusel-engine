@@ -13,7 +13,7 @@ use wusel_ui::{
     ui::{Event, What},
 };
 
-const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
+const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0, desk: 0.0 };
 
 fn desk(world: World) -> Desk {
     let mut d = Desk::new("paper", "en", HD, world);
@@ -122,6 +122,22 @@ fn a_free_game_after_a_restart() {
     let mut d = restart(&d);
     d.show("free");
     assert_eq!(setup(&d), clean);
+}
+
+/// Whoever has chosen the menu of one original game does not find a match of another in it.
+#[test]
+fn the_menu_of_one_game_remembers_only_its_own() {
+    let d = arranged();
+    let kept = kept(&d);
+    let last = kept.now.clone();
+    for (game, own) in [(GameId::S4, true), (GameId::S2, false)] {
+        let w = later(&d);
+        let mut d = desk(World { memory: Memory { last: last.clone(), ..kept.clone() }, presets: w.presets, preset: w.preset, ..sample::original(game) });
+        d.show("free");
+        assert_eq!((setup(&d).map.game, setup(&d) == setup(&arranged()), d.reads("As last time")), (game, own, own));
+        d.say("plans", What::Press);
+        assert_eq!(read(&d, "list").contains("As last time"), own, "{}", read(&d, "list"));
+    }
 }
 
 #[test]
@@ -314,6 +330,78 @@ fn a_random_map() {
     d.show("free");
     let again = d.client.done.iter().find_map(|o| if let Out::OpenGenerated(r) = o { Some(r.seed.clone()) } else { None });
     assert_eq!(again, Some(made), "{:?}", d.client.done);
+}
+
+/// A match on a random map proposes peace at the beginning, the longer the easier the computer
+/// players are. Whoever chooses another time has the last word, also after a restart.
+#[test]
+fn peace_on_a_random_map() {
+    use wusel_match::options::peace_time;
+    let with_options = |mut w: World| {
+        let like = w.options.iter().find(|o| o.key == "start_secret").unwrap().clone();
+        let times = (0..10).map(|n| Named::is(&n.to_string(), &format!("time {n}"))).collect();
+        w.options.push(Opt { key: "peace_time".into(), kind: OptKind::Choice(times), presets: Some([0; 3]), ..like.clone() });
+        w.options.push(Opt { key: "random_peace".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), rule: false, lobby: false, ..like });
+        w
+    };
+    let peace = |d: &Desk| setup(d).options.iter().find(|o| o.0 == "peace_time").unwrap().1;
+    let level = |d: &mut Desk, n: usize| {
+        d.say("everybody", What::Press);
+        for (id, what) in [("all-level", What::Choose(n)), ("", What::Back)] {
+            d.menu.event(&mut d.ui, &Event { seat: 0, page: "everybody".into(), id: id.into(), index: 0, what });
+        }
+        d.wait(0.3);
+        assert_eq!(setup(d).strongest(), Some(n as u8));
+    };
+    let random = |d: &mut Desk| {
+        d.show("generator");
+        d.say("take", What::Press);
+        assert_eq!(d.menu.page(), "free");
+    };
+    let mut d = desk(World { preset: 2, ..with_options(fresh()) });
+    random(&mut d);
+    for (n, minutes) in [(0, 90), (2, 45), (1, 60)] {
+        level(&mut d, n);
+        assert_eq!(peace(&d), peace_time(minutes), "{n}");
+        // (that is said on the page, not only among the rules, and it is no change of the preset)
+        let note = d.menu.shown().note.to_string();
+        assert!(note.contains(&format!("time {}", peace_time(minutes))), "{note}");
+        assert!(!setup(&d).called.changed, "{:?}", setup(&d).called);
+    }
+    let again = |d: &Desk| {
+        let mut d = desk(with_options(later(d)));
+        d.show("free");
+        d
+    };
+    // after a restart it is still only proposed
+    let mut d = again(&d);
+    assert_eq!(peace(&d), peace_time(60));
+    level(&mut d, 0);
+    assert_eq!(peace(&d), peace_time(90));
+    // somebody chooses: no peace at all, too
+    for own in [1, 0] {
+        d.say("opt:peace_time", What::Choose(own));
+        level(&mut d, 2);
+        random(&mut d);
+        assert_eq!(peace(&d), own as i32);
+        d = again(&d);
+        level(&mut d, 0);
+        assert_eq!(peace(&d), own as i32);
+    }
+    // another preset begins anew, and Vanilla proposes nothing
+    for (id, wanted) in [("vanilla", 0), ("recommended", peace_time(90))] {
+        d.say("rules-preset", What::Press);
+        assert_eq!(d.menu.page(), "preset");
+        d.say(&format!("preset:{id}"), What::Press);
+        assert_eq!(d.menu.page(), "free");
+        assert_eq!((&*d.menu.world.presets[d.menu.world.preset].id, peace(&d)), (id, wanted));
+    }
+    // nor does a map that is no random one
+    let path = d.menu.world.maps.iter().find(|m| m.game == GameId::S4 && m.players >= 3 && m.needs.is_none() && !m.coop).and_then(|m| m.path()).unwrap().to_path_buf();
+    d.show("maps");
+    d.say(&format!("map:{}", path.display()), What::Press);
+    d.say("take", What::Press);
+    assert_eq!((d.menu.page(), peace(&d)), ("free", 0));
 }
 
 /// The random maps of the originals have no file and stand in no list.

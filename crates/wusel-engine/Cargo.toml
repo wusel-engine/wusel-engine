@@ -23,6 +23,7 @@ wusel-catalog = { path = "../wusel-catalog" }
 wusel-chains = { path = "../wusel-chains" }
 wusel-formats = { path = "../wusel-formats" }
 wusel-formats-hd = { path = "../wusel-formats-hd" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3" }
 wusel-game = { path = "../wusel-game" }
 wusel-gpu = { path = "../wusel-gpu" }
@@ -51,10 +52,12 @@ wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-oak = { path = "../wusel-skin-oak" }
+wusel-skin-original = { path = "../wusel-skin-original" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
 wusel-skin-stone = { path = "../wusel-skin-stone" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-skin-village = { path = "../wusel-skin-village" }
+wusel-setup = { path = "../wusel-setup" }
 wusel-sound = { path = "../wusel-sound" }
 wusel-threads = { path = "../wusel-threads" }
 wusel-drawings = { path = "../wusel-drawings" }
@@ -102,6 +105,5 @@ libc = "0.2"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [dev-dependencies]
-wusel-formats-s2 = { path = "../wusel-formats-s2" }
 fontdue = "0.9.4"
 toml = "0.9"

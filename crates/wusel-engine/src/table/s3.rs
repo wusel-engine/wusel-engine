@@ -71,6 +71,7 @@ pub(crate) fn open(
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
 ) -> Result<s3::Table> {
+    crate::home::sources::use_packs();
     let state = m.s3().context("no match of Settlers III")?;
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
@@ -463,8 +464,9 @@ impl Table for Screen {
         (client.numbers, client.live_map) = (pulse.lines(), on("live_map"));
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
-        self.table.mode(s3::Mode { paused, speed, network, chat });
+    fn mode(&mut self, Mode { paused, speed, reached, ahead, network, chat, watches }: Mode) {
+        let told = (speed != 1.0 && ahead.is_none() && !watches).then_some((speed, reached));
+        self.table.mode(s3::Mode { paused, speed, network, chat, told });
         self.paused = paused;
         self.tell_world();
     }
@@ -483,6 +485,10 @@ impl Table for Screen {
 
     fn sign(&mut self, text: Option<(String, bool)>) {
         self.table.sign(text);
+    }
+
+    fn tells_speed(&self) -> bool {
+        self.table.tells_speed()
     }
 
     fn blind(&mut self, on: bool) {

@@ -16,7 +16,7 @@ use wusel_game::military::{DARK_TRIBE, TowerOp, warrior_type, wt};
 /// The build page that shows the houses.
 const PAGE: usize = 9;
 /// Its picture of boards becomes the one of mana.
-const MANA_ICON: u16 = 503;
+pub(super) const MANA_ICON: u16 = 503;
 
 const SLOTS: [&str; 4] = ["ui-dark-swordsmen", "ui-dark-bowmen", "ui-dark-shamans", "ui-dark-gardeners"];
 

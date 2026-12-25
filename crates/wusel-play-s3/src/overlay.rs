@@ -4,6 +4,7 @@
 //! of a seat. Chat and messages belong to the interface.
 
 use crate::seat::{Around, Place};
+use crate::shared::Shared;
 use crate::words::Word;
 use std::sync::Arc;
 use wusel_formats_s3::picture::Picture;
@@ -69,6 +70,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     if let Some((text, warns)) = sign {
         strip(p, text, 4, width, Font::Text, if *warns { WARNING } else { WHITE });
     }
+    speed(place, a, p);
     if let Some(text) = banner {
         strip(p, text, height / 5, width, Font::Title, WHITE);
     }
@@ -81,6 +83,33 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
         let (name, word) = (&place.me.seat.name, word.get(language));
         let text = if name.is_empty() { word.to_string() } else { format!("{name}: {word}") };
         strip(p, &text, height / 2, width, Font::Title, WHITE);
+    }
+}
+
+/// The clock is in the lower right corner.
+pub fn has_clock(shared: &Shared) -> bool {
+    shared.options.ui.clock && shared.client.counters.is_none() || shared.client.left.is_some()
+}
+
+/// The numbers at the small map are there: the speed is one of them.
+fn has_numbers(place: &Place, a: Around) -> bool {
+    !place.me.own.no_numbers && !a.shared.client.numbers.is_empty()
+}
+
+/// How fast the match runs, beside the clock.
+fn speed(place: &Place, a: Around, p: &mut Painter) {
+    if has_numbers(place, a) {
+        return;
+    }
+    let Some((wanted, reached)) = a.shared.mode.told.filter(|_| has_clock(a.shared)) else { return };
+    let text = wusel_input::speed::said(wanted, reached);
+    let ((width, height), size) = (place.ui.size(), p.size);
+    let [long, clock] = [text.as_str(), "00:00:00"].map(|t| p.look.width(Font::Text, size, t));
+    let line = p.look.height(Font::Text, size);
+    let at = rect(width - 8 - clock - 10 - long, height - line - 6, long, line);
+    // (as the clock itself: not half behind a window)
+    if place.ui.shown(&place.me.answers(a.shared, a.state)).window.is_none_or(|w| !w.inset(-3).overlaps(at)) {
+        p.text(Font::Text, &text, at.x, at.y, Align::Left, WHITE);
     }
 }
 
@@ -127,9 +156,8 @@ pub fn hints(place: &Place, a: Around, input: &Input, p: &mut Painter) {
     let (width, height) = place.ui.size();
     let scale = place.ui.scale();
     // The time that is left is in the lower right corner, without the panel also other numbers.
-    let has_numbers = place.ui.is_small() && !place.me.own.no_numbers && !a.shared.client.numbers.is_empty();
-    let has_clock = has_numbers || a.shared.client.left.is_some();
-    let clock = if has_clock { p.look.height(Font::Text, p.size) + 6 } else { 0 };
+    let has_numbers = place.ui.is_small() && has_numbers(place, a);
+    let clock = if has_numbers || has_clock(a.shared) { p.look.height(Font::Text, p.size) + 6 } else { 0 };
     for (i, (context, action, word)) in list.into_iter().enumerate() {
         let Some(chord) = input.hint(place.number, context, action) else { continue };
         let image = button(a, chord, kind, BUTTON as u32 * scale, input.devices.labels());

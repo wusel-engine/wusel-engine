@@ -51,6 +51,10 @@ impl Screen {
         &self.film
     }
 
+    pub fn shelf(&self) -> &Shelf {
+        &self.shelf
+    }
+
     /// The tick to be seen; `None` while a jump is on its way.
     pub fn at(&self) -> Option<u32> {
         self.reel.going().is_none().then(|| self.game.tick())

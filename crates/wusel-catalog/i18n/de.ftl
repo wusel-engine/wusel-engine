@@ -74,6 +74,7 @@ catalog-pack-new-world = Die Neue Welt
 catalog-pack-great = Große Feldzüge
 catalog-mission = Mission { $number }
 catalog-chapter = Kapitel { $number }
+catalog-without-script = Zu dieser Mission gehört ein Skript ihres Autors, das das Spiel noch nicht ausführt: Du gewinnst, wenn alle anderen besiegt sind, und alle Missionen der Kampagne sind offen.
 
 ## Difficulty
 

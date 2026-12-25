@@ -27,6 +27,11 @@ pub trait Transport {
     fn peer_name(&self, _peer: PeerId) -> Option<String> {
         None
     }
+    /// When the account of `peer` was made, or this machine's own (`None`): Unix time. 0: not known,
+    /// or there are no accounts.
+    fn since(&self, _peer: Option<PeerId>) -> i64 {
+        0
+    }
     /// Whether free-text chat may run here. Only private rooms (reachable
     /// by code or invite, never listed) carry chat; a public room has none.
     fn chat_allowed(&self) -> bool {
@@ -55,6 +60,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn peer_name(&self, peer: PeerId) -> Option<String> {
         (**self).peer_name(peer)
+    }
+    fn since(&self, peer: Option<PeerId>) -> i64 {
+        (**self).since(peer)
     }
     fn chat_allowed(&self) -> bool {
         (**self).chat_allowed()
@@ -103,6 +111,8 @@ pub trait Link: Transport + std::any::Any + Send {
     /// Host: people do not play here, they watch a replay together. For the list of matches;
     /// called every frame, like `announce` and before it.
     fn shows_replay(&mut self, _on: bool) {}
+    /// Host: the rules of the match allow cheats. Like `shows_replay`.
+    fn allows_cheats(&mut self, _on: bool) {}
     /// Peers connected now.
     fn peer_count(&self) -> usize;
     /// A rated match whose result is not reported yet.
@@ -155,6 +165,8 @@ pub mod loopback {
         events: Vec<(PeerId, NetEvent)>,
         pub latency_ms: u64,
         identities: std::collections::BTreeMap<PeerId, String>,
+        /// When the accounts of the endpoints were made ([`Transport::since`]).
+        pub since: std::collections::BTreeMap<PeerId, i64>,
         /// Endpoints whose traffic is dropped (simulated outage).
         pub cut: std::collections::BTreeSet<PeerId>,
         /// Simulate a public room (no chat).
@@ -249,6 +261,10 @@ pub mod loopback {
 
         fn peer_identity(&self, peer: PeerId) -> Option<String> {
             self.hub.borrow().identities.get(&peer).cloned()
+        }
+
+        fn since(&self, peer: Option<PeerId>) -> i64 {
+            self.hub.borrow().since.get(&peer.unwrap_or(self.id)).copied().unwrap_or(0)
         }
 
         fn chat_allowed(&self) -> bool {

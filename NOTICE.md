@@ -128,6 +128,7 @@ under version 3 or later of the GNU General Public License (`LICENSE`):
 - `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`, `ground.wgsl`): how a match is drawn
 - `crates/wusel-play-wl/src/pages`: what its windows show
 - `crates/wusel-sound/src/wl.rs`: which sounds are played, and from which side
+- `crates/wusel-skin-original/src/wl.rs`: where things are on its first page
 
 Ported files say so in their header. The data files themselves are not part of this repository.
 

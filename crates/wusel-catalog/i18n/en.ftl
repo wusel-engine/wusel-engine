@@ -74,6 +74,7 @@ catalog-pack-new-world = The New World
 catalog-pack-great = Great Campaigns
 catalog-mission = Mission { $number }
 catalog-chapter = Chapter { $number }
+catalog-without-script = This mission has a script by its author, which the game does not run yet: you win by conquering all others, and all missions of the campaign are open.
 
 ## Difficulty
 

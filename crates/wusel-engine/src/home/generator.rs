@@ -143,17 +143,18 @@ fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
         let mut g = match Generator::new(&recipe) {
             Ok(g) => g,
             Err(e) => {
-                answer(Made::Failed(e.to_string()));
+                answer(Made::Failed(why(e)));
                 continue;
             }
         };
-        let mut last = Instant::now();
+        // (of a large map something is seen as soon as there is land)
+        let mut last = need_of(&recipe).is_none().then(Instant::now);
         let mut more = true;
         while more && next.is_none() {
             more = g.step();
-            if !more || last.elapsed() > PATIENCE {
+            if !more || g.progress().0 > 1 && last.is_none_or(|l| l.elapsed() > PATIENCE) {
                 picture(&g);
-                last = Instant::now();
+                last = Some(Instant::now());
             }
             next = newer();
         }
@@ -166,11 +167,32 @@ fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
                     }
                     Made::Ready(Box::new(m))
                 }
-                Err(wusel_mapgen::Error::Map(wusel_map::Error::Memory { need, have })) => Made::Failed(crate::online::no_memory(need, have)),
-                Err(e) => Made::Failed(e.to_string()),
+                Err(e) => Made::Failed(why(e)),
             });
         }
     }
+}
+
+fn why(e: wusel_mapgen::Error) -> String {
+    match e {
+        wusel_mapgen::Error::Map(wusel_map::Error::Memory { need, have }) => crate::online::no_memory(need, have),
+        e => e.to_string(),
+    }
+}
+
+/// The memory (in MB) that a match takes on a map larger than those of the original games.
+fn need_of(r: &Recipe) -> Option<u32> {
+    let number = |id| if let Some(Value::Number(n)) = r.get(id) { u64::from(n.unsigned_abs()) } else { 0 };
+    let (w, h) = (number("size"), if number("height") > 0 { number("height") } else { number("size") });
+    let copies = r.repeat().copies() as u64;
+    let large = w.max(h) > settings::usual_largest(r.game()) as u64;
+    large.then(|| wusel_map::memory::of_match(r.game(), w * h * copies, number("players") * copies))
+}
+
+/// Whoever chooses such a map should know what it takes.
+fn large(r: &Recipe) -> Option<String> {
+    let need = wusel_match::repeat::gigabytes(need_of(r)?);
+    Some(format!("{}: {}", tr!("gen-note"), tr!("gen-note-large", need = &need)))
 }
 
 /// The finished map as it is, with a spot for every player.
@@ -259,7 +281,9 @@ fn number(p: &mut wusel_map::picture::Picture, (x, y): (i32, i32), n: usize) {
         for i in (0..15).filter(|i| DIGITS[d] >> (14 - i) & 1 == 1) {
             // (dots of two by two)
             let (x, y) = (left + 8 * k + i % 3 * 2, y - 5 + i / 3 * 2);
-            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| dot(x + a, y + b, ink));
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                dot(x + a, y + b, ink);
+            }
         }
     }
 }
@@ -452,6 +476,7 @@ impl Home {
         }
         w.newest += 1;
         (w.ready, w.wanted) = (None, false);
+        self.menu.world.generator.notes = large(&new).into_iter().collect();
         w.recipe = Some(new.clone());
         self.ask_for(Wish::Recipe(new));
     }
@@ -590,7 +615,8 @@ impl Home {
                     ];
                     let notes: Vec<String> = m.notes.iter().map(|n| note(n, &g.dials)).collect();
                     let troubles = m.troubles.iter().map(|t| trouble(t.what));
-                    g.notes = notes.into_iter().chain(troubles).map(|n| format!("{}: {n}", tr!("gen-note"))).collect();
+                    let notes = notes.into_iter().chain(troubles).map(|n| format!("{}: {n}", tr!("gen-note")));
+                    g.notes = self.workshop.recipe.as_ref().and_then(large).into_iter().chain(notes).collect();
                     self.workshop.ready = Some(Playable::Map(m));
                     self.take_generated();
                 }

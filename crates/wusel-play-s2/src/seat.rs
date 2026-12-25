@@ -853,13 +853,4 @@ fn is_large(kind: &Kind) -> bool {
     matches!(kind, Kind::List { .. } | Kind::Page { .. } | Kind::World { .. } | Kind::Map { .. })
 }
 
-const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
-
-/// The next speed.
-pub fn speed(now: f32, faster: bool) -> f32 {
-    let next = match faster {
-        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
-        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
-    };
-    next.unwrap_or(now)
-}
+pub use wusel_input::speed::next as speed;

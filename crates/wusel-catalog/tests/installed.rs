@@ -47,6 +47,12 @@ fn has_texts(game: GameId, folder: &Path) -> bool {
     game != GameId::S2 || folder.join("LOCA").is_dir() || folder.join("DATA/TXT/ONGAME.ENG").is_file()
 }
 
+/// The Gold Edition of Settlers IV has one language, its texts in an archive,
+/// and not the missions that came with the later add-ons.
+fn is_gold(game: GameId, folder: &Path) -> bool {
+    game == GameId::S4 && !folder.join("Txt").is_dir()
+}
+
 /// Runs `check` for all of `list` on four threads.
 fn each<T: Sync>(list: &[T], check: impl Fn(&T) + Sync) {
     let next = AtomicUsize::new(0);
@@ -66,6 +72,10 @@ fn campaigns_have_files_and_texts() {
     for (game, folder) in games() {
         for language in [Language::English, Language::German, Language::French] {
             for c in campaigns::of(game, Some(&folder), language) {
+                if is_gold(game, &folder) && c.missing.len() == c.missions.len() {
+                    assert!(["s4:md2_", "s4:xmd3_"].iter().any(|n| c.id.starts_with(n)), "{}", c.id);
+                    continue;
+                }
                 assert!(c.ready(), "{}: {:?} are missing", c.id, c.missing);
                 let own_words = game == GameId::S1 || !has_texts(game, &folder);
                 assert!(own_words || matches!(c.title, Text::Game(_)) || c.id.starts_with("s4:"), "{}", c.id);
@@ -113,8 +123,8 @@ fn widelands_has_tutorials_and_campaigns() {
 
 #[test]
 fn texts_are_in_the_players_language() {
-    // the older editions of Settlers II have one or two languages
-    let all_languages = |g: GameId, f: &Path| g != GameId::S2 || f.join("LOCA").is_dir();
+    // the older editions of Settlers II have one or two languages, the Gold Edition of IV one
+    let all_languages = |g: GameId, f: &Path| if g == GameId::S2 { f.join("LOCA").is_dir() } else { !is_gold(g, f) };
     for (game, folder) in games().into_iter().filter(|(g, f)| *g != GameId::S1 && all_languages(*g, f)) {
         let [en, de, fr] = [Language::English, Language::German, Language::French].map(|l| campaigns::of(game, Some(&folder), l));
         for (i, c) in en.iter().enumerate().filter(|(_, c)| c.kind != Kind::Tutorial) {

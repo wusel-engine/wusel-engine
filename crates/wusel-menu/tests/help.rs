@@ -39,7 +39,8 @@ fn check(d: &mut Desk, top: &mut Option<f32>) -> Vec<String> {
         d.wait(1.5);
         out.extend(d.ui.problems());
         out.extend(d.ui.floating().iter().map(|t| format!("over the page: {:?}", t.text)));
-        let Some(at) = d.ui.texts().iter().find(|t| t.text == help).map(|t| t.at) else {
+        // (a wide list tells it beside the name as well)
+        let Some(at) = d.ui.texts().iter().filter(|t| t.text == help).map(|t| t.at).max_by(|a, b| a.y.total_cmp(&b.y)) else {
             out.push(format!("nowhere: {help:?}"));
             continue;
         };
@@ -121,6 +122,25 @@ fn a_sheet_leaves_it_alone() {
             d.wait(1.0);
             assert!(d.ui.places().iter().all(|(_, r)| r.bottom() <= strip.y + 1.0), "{look} {size}: the sheet reaches into the strip");
         }
+    }
+}
+
+/// A large window at a desk shows more, not the same larger: what an option does stands beside its
+/// name, in all rows at the same place.
+#[test]
+fn a_large_window_says_more() {
+    let size = |name: &str| screens().into_iter().find(|s| s.0 == name).unwrap().1;
+    for look in LOOKS {
+        let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", size("uhd"), sample::full());
+        wear(&mut d, look, "en");
+        d.show("advanced");
+        d.cursor(1.0, 1.0);
+        d.wait(0.5);
+        let helps = helps(&d);
+        let told: Vec<_> = d.ui.texts().iter().filter(|t| helps.iter().any(|h| h.1 == t.text)).collect();
+        assert!(told.len() > 1, "{look}: nothing is told in the rows");
+        assert!(told.iter().all(|t| (t.at.x - told[0].at.x).abs() < 2.0 && t.fits), "{look}: {told:?}");
+        assert!(d.ui.screen().unit() < size("tv").unit());
     }
 }
 

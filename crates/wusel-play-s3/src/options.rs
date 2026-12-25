@@ -141,7 +141,7 @@ impl Options {
     }
 
     pub fn recommended() -> Self {
-        Self { placement_preview: true, house_signs: Which::Important, ranges: Rings::Towers, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
+        Self { placement_preview: true, house_signs: Which::Important, zoom: (0.125, 4.0), ..Self::vanilla_plus() }
     }
 }
 

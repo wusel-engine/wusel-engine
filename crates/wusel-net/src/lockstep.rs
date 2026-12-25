@@ -1,5 +1,6 @@
 //! Host and guest lockstep sessions.
 
+use crate::again::{Room, Start};
 use crate::lobby::{BEAT, Countdown, HOST};
 use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
 use crate::release::{Other, Release, Why};
@@ -33,6 +34,10 @@ pub const MAX_DELAY: u32 = 28;
 /// A guest holding everybody up this long is detached: the game goes on
 /// without waiting for it, and it rejoins the pace once it has caught up.
 pub const STALL_DETACH: Duration = Duration::from_secs(20);
+
+/// Among the options of a match (`Msg::Options`): Settlers IV is played with the values it has for
+/// one player, as in a campaign that several people play, or in a match that goes on from a replay.
+pub const VALUES_ALONE: &str = "values-alone";
 
 type Bundle = Vec<(u8, Order)>;
 
@@ -88,7 +93,7 @@ impl Line {
     }
 }
 
-struct Guest {
+pub(crate) struct Guest {
     /// Player number of each person there (0: watches).
     players: Vec<u8>,
     /// The protocol it speaks; 0: it has not said so yet.
@@ -104,6 +109,8 @@ struct Guest {
     last_advance: Instant,
     /// Not waited for (it stalled); re-attached when it has caught up.
     detached: bool,
+    /// It has the match.
+    pub(crate) there: bool,
     /// The state it was sent last gives a hash at this tick first. All that come before that one
     /// are of the state it had until then.
     first_hash: Option<u32>,
@@ -120,6 +127,7 @@ impl Guest {
             resyncs: 0,
             last_advance: Instant::now(),
             detached: false,
+            there: false,
             first_hash: None,
         }
     }
@@ -169,8 +177,8 @@ pub struct Host<T: Transport> {
     /// Player number of each person at this machine (split screen; 0:
     /// watches).
     pub players: Vec<u8>,
-    guests: BTreeMap<PeerId, Guest>,
-    free_slots: Vec<u8>,
+    pub(crate) guests: BTreeMap<PeerId, Guest>,
+    pub(crate) free_slots: Vec<u8>,
     /// Player numbers of every identity that has played, so that whoever
     /// reconnects gets their own settlements back.
     seats: BTreeMap<String, Vec<u8>>,
@@ -181,6 +189,8 @@ pub struct Host<T: Transport> {
     /// Next tick a bundle will be created for.
     next_bundle: u32,
     pub delay: u32,
+    /// How fast the match runs, of its usual speed: a tick is that much shorter.
+    pub percent: u32,
     hashes: BTreeMap<u32, Hashes>,
     /// Those of this tick, in the making.
     hashing: Option<(u32, Later<Hashes>)>,
@@ -213,7 +223,11 @@ pub struct Host<T: Transport> {
     pub last_step: Vec<(u8, Order)>,
     /// Open seats a game played on from a replay waits for (paused) before
     /// it runs; 0 otherwise.
-    open_seats: usize,
+    pub(crate) open_seats: usize,
+    /// The match went on from a replay that people watched together, and they can go back to it.
+    pub room: Option<Box<Room>>,
+    /// … and it has not begun yet.
+    pub(crate) starts: Option<Start>,
     /// Archon mode: a player joining a full game shares the seat with the
     /// fewest players (one tribe, each with their own view and selection).
     pub archon: bool,
@@ -292,6 +306,7 @@ impl<T: Transport> Host<T> {
             bundles: BTreeMap::new(),
             next_bundle: next,
             delay: MIN_DELAY,
+            percent: 100,
             hashes: BTreeMap::new(),
             hashing: None,
             snapshot_id: 0,
@@ -310,6 +325,8 @@ impl<T: Transport> Host<T> {
             waiting_for_seats: false,
             last_step: Vec::new(),
             open_seats: 0,
+            room: None,
+            starts: None,
             archon: false,
             options: None,
             next_member: 1,
@@ -320,24 +337,13 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    /// A game played on from a replay: `open` are the seats for players who
-    /// join with the room code; it starts paused and runs once they are all
-    /// in (or when the host resumes it).
-    pub fn from_replay(transport: T, game: impl Into<Match>, player: u8, open: Vec<u8>, texture_set: u8) -> Self {
-        let mut h = Host::new(transport, game, player, open.clone());
-        h.texture_set = texture_set;
-        h.open_seats = open.len();
-        h.paused = player;
-        h.waiting_for_seats = !open.is_empty();
-        h
-    }
-
     /// Carry on a game whose host went away: `g` becomes the host, with the
     /// seats from the last roster reserved for the other players. Commands
     /// already scheduled by the old host are kept.
     pub fn from_guest(g: GuestSession<T>) -> Option<Self> {
         let roster = g.roster?;
         let game = g.game?.into_match();
+        let room = Room::of_guest(g.show, g.lobby, g.machine);
         let next = g
             .bundles
             .keys()
@@ -383,6 +389,7 @@ impl<T: Transport> Host<T> {
         h.texture_set = roster.texture_set;
         h.chat = g.chat;
         h.identity = mine;
+        h.room = room.map(Box::new);
         Some(h)
     }
 
@@ -410,6 +417,9 @@ impl<T: Transport> Host<T> {
 
     /// Seats of a resumed game: (players back, players expected).
     pub fn seats_back(&self) -> (usize, usize) {
+        if self.room.is_some() {
+            return (self.open_seats.saturating_sub(self.free_slots.len()), self.open_seats);
+        }
         let playing = |v: &[u8]| v.iter().filter(|&&p| p > 0).count();
         let back = self
             .seats
@@ -500,7 +510,7 @@ impl<T: Transport> Host<T> {
         if !self.transport.chat_allowed() {
             return;
         }
-        let from = self.name.clone();
+        let from = self.game.known_as(self.player, &self.name);
         self.chat.push(Line::for_all(from.clone(), text.to_string()));
         self.broadcast(&Msg::Chat {
             from,
@@ -511,7 +521,7 @@ impl<T: Transport> Host<T> {
     /// Chat line from player `by` at this machine for the players `to` only.
     pub fn say_to(&mut self, by: u8, to: &[u8], text: &str) {
         if self.transport.chat_allowed() && self.players.contains(&by) {
-            self.hand_on(Line { from: self.name.clone(), by, text: text.to_string(), to: distinct(to) });
+            self.hand_on(Line { from: self.game.known_as(by, &self.name), by, text: text.to_string(), to: distinct(to) });
         }
     }
 
@@ -538,7 +548,7 @@ impl<T: Transport> Host<T> {
             self.waiting_for_seats = false;
         }
         let by = if on { by.max(1) } else { 0 };
-        if by != self.paused {
+        if self.starts.take().is_some() || by != self.paused {
             self.paused = by;
             self.broadcast(&Msg::Pause { on, by });
         }
@@ -580,7 +590,7 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    fn broadcast(&mut self, m: &Msg) {
+    pub(crate) fn broadcast(&mut self, m: &Msg) {
         let frames = frames(m);
         let peers: Vec<PeerId> = self.guests.keys().copied().collect();
         for p in peers {
@@ -699,7 +709,11 @@ impl<T: Transport> Host<T> {
                 log::info!("all players are back: resuming");
                 self.waiting_for_seats = false;
                 let me = self.player;
-                self.set_paused(false, me);
+                // (a match that goes on from a replay counts down first)
+                match self.room {
+                    Some(_) => self.starts = Some(Start::new()),
+                    None => self.set_paused(false, me),
+                }
             }
         }
         if self.paused != 0 {
@@ -831,7 +845,8 @@ impl<T: Transport> Host<T> {
                         Msg::Hello { protocol, game_version, oldest, rules } => {
                             let guest = Release { version: game_version, protocol, oldest, rules };
                             let games = self.game.games();
-                            if let Some(why) = self.release.apart(&guest, &games) {
+                            let too_old = self.room.is_some() && guest.protocol < show::PROTOCOL;
+                            if let Some(why) = self.release.apart(&guest, &games).or(too_old.then_some(Why::Messages)) {
                                 log::info!("a guest with release {} cannot play here: {why:?}", guest.version);
                                 let other = Other { release: self.release.clone(), why, games };
                                 self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
@@ -850,11 +865,13 @@ impl<T: Transport> Host<T> {
                                 .transport
                                 .peer_name(peer)
                                 .unwrap_or_else(|| format!("player {player}"));
+                            let from = self.game.known_as(player, &from);
                             self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         Msg::Talk { by, to, text, .. } if self.transport.chat_allowed() && by > 0 && players.contains(&by) => {
                             let from = self.transport.peer_name(peer).unwrap_or_else(|| format!("player {by}"));
+                            let from = self.game.known_as(by, &from);
                             self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
                         Msg::Pause { on, .. } => self.set_paused(on, player),
@@ -862,6 +879,7 @@ impl<T: Transport> Host<T> {
                         Msg::Progress { tick } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
                         Msg::Progress { tick } => {
                             if let Some(g) = self.guests.get_mut(&peer) {
+                                g.there = true;
                                 g.advanced(tick);
                             }
                         }
@@ -881,6 +899,7 @@ impl<T: Transport> Host<T> {
             }
         }
         self.update_detached();
+        self.tend_start();
         self.tell_roster();
     }
 
@@ -946,7 +965,7 @@ impl<T: Transport> Host<T> {
     /// Adapt the scheduling delay to the slowest connection.
     fn update_delay(&mut self) {
         let worst = self.round_trip().unwrap_or(0);
-        let ms = self.game.tick_ms();
+        let ms = (self.game.tick_ms() * 100 / self.percent.max(1)).max(1);
         // a bundle must reach the guest (half RTT) before its tick comes up, plus margin
         let need =
             ((worst / 2 + ms).div_ceil(ms) + 1).clamp(MIN_DELAY, MAX_DELAY);
@@ -1038,6 +1057,8 @@ pub struct GuestSession<T: Transport> {
     /// campaign lobby, see `set_rules`).
     pub single_player_rules: bool,
     bundles: BTreeMap<u32, Bundle>,
+    /// The state is here, but it needs other rules ([`GuestSession::needs_values_alone`]).
+    waiting: Option<(u32, Vec<u8>)>,
     /// Number, tick, parts that are missing, parts.
     snapshot: Option<(u32, u32, u32, Vec<Option<Vec<u8>>>)>,
     pub kicked: Option<String>,
@@ -1083,8 +1104,13 @@ pub struct GuestSession<T: Transport> {
     pub options: Option<Vec<(String, i32)>>,
     /// Messages from the host that came in parts.
     joiner: Joiner,
-    /// The replay that everybody in the room watches (`Setup::show`).
+    /// The replay that everybody in the room watches (`Setup::show`), or from which this match
+    /// went on.
     pub show: Option<Box<show::Guest>>,
+    /// The match begins then.
+    pub(crate) begins: Option<Instant>,
+    /// The host has gone back to the replay: see [`GuestSession::back_to_replay`].
+    pub over: bool,
 }
 
 impl<T: Transport> GuestSession<T> {
@@ -1110,6 +1136,7 @@ impl<T: Transport> GuestSession<T> {
             member: 0,
             single_player_rules: false,
             bundles: BTreeMap::new(),
+            waiting: None,
             snapshot: None,
             kicked: None,
             other: None,
@@ -1134,6 +1161,8 @@ impl<T: Transport> GuestSession<T> {
             options: None,
             joiner: Joiner::default(),
             show: None,
+            begins: None,
+            over: false,
         };
         g.hello();
         g
@@ -1172,9 +1201,38 @@ impl<T: Transport> GuestSession<T> {
 
     /// The rules the game state is read with (before the game starts: a
     /// co-op campaign plays with the single-player ones).
-    pub fn set_rules(&mut self, rules: Arc<Rules>) {
-        self.single_player_rules = !rules.multiplayer;
+    pub fn set_rules(&mut self, rules: impl Into<Rulebook>) {
         self.rules = rules.into();
+        self.single_player_rules = self.rules.s4.as_ref().is_some_and(|r| !r.multiplayer);
+        if let Some((tick, state)) = self.waiting.take() {
+            self.read_state(tick, &state);
+        }
+    }
+
+    /// Whether the match needs [`GuestSession::set_rules`] with the values of Settlers IV for one
+    /// player.
+    pub fn needs_values_alone(&self) -> bool {
+        self.options.iter().flatten().any(|(key, on)| key == VALUES_ALONE && *on != 0) || self.lobby.as_ref().is_some_and(|l| l.campaign)
+    }
+
+    fn read_state(&mut self, tick: u32, packed: &[u8]) {
+        let state = decompress(packed).ok_or("damaged data".to_string());
+        match state.and_then(|b| Match::from_bytes(&b, &self.rules)) {
+            Ok(g) => {
+                debug_assert_eq!(g.tick(), tick);
+                self.bundles.retain(|&k, _| k > tick);
+                self.game = Some(Live::from(g));
+                // (nobody asks any more what was wrong)
+                self.hashing = None;
+                self.resyncs += 1;
+                // (a match that waits for everybody waits for this)
+                self.send(&Msg::Progress { tick });
+            }
+            Err(e) => {
+                log::warn!("the host's game state: {e}");
+                self.not_understood();
+            }
+        }
     }
 
     fn send(&mut self, m: &Msg) {
@@ -1326,20 +1384,11 @@ impl<T: Transport> GuestSession<T> {
                                     parts.iter().flatten().flatten().copied().collect();
                                 let tick = *tick;
                                 self.snapshot = None;
-                                let state = decompress(&bytes).ok_or("damaged data".to_string());
-                                match state.and_then(|b| Match::from_bytes(&b, &self.rules)) {
-                                    Ok(g) => {
-                                        debug_assert_eq!(g.tick(), tick);
-                                        self.bundles.retain(|&k, _| k > tick);
-                                        self.game = Some(Live::from(g));
-                                        // (nobody asks any more what was wrong)
-                                        self.hashing = None;
-                                        self.resyncs += 1;
-                                    }
-                                    Err(e) => {
-                                        log::warn!("the host's game state: {e}");
-                                        self.not_understood();
-                                    }
+                                // (without its files there is nothing to choose)
+                                if self.needs_values_alone() && !self.single_player_rules && self.rules.s4.is_some() {
+                                    self.waiting = Some((tick, bytes));
+                                } else {
+                                    self.read_state(tick, &bytes);
                                 }
                             }
                         }
@@ -1366,6 +1415,7 @@ impl<T: Transport> GuestSession<T> {
                         Some(s) if self.show.as_ref().is_some_and(|g| g.is_of(s)) => {}
                         Some(s) => self.show = Some(Box::new(show::Guest::new(s))),
                     }
+                    self.over = self.game.is_some() && setup.show.is_some();
                     self.lobby = Some(setup);
                 }
                 Msg::Land(data) => match crate::lobby::land(&data, &self.rules) {
@@ -1375,7 +1425,8 @@ impl<T: Transport> GuestSession<T> {
                 Msg::NoStart { local, why } => self.refused.push((local, why)),
                 Msg::Stands { chooses, stands } => (self.host_chooses, self.stands) = (chooses, stands),
                 Msg::Roster(r) => self.roster = Some(r),
-                Msg::Pause { by, .. } => self.paused = by,
+                Msg::Pause { by, .. } => (self.paused, self.begins) = (by, None),
+                Msg::Begins { ms } => self.begins = Some(Instant::now() + Duration::from_millis(ms.into())),
                 Msg::Options { values } => self.options = Some(values),
                 Msg::Show(word) => {
                     if let Some(show) = &mut self.show {
@@ -1407,6 +1458,11 @@ impl<T: Transport> GuestSession<T> {
         let games = self.lobby.as_ref().map(Setup::games).unwrap_or_default();
         let other = Other { release: host, why: Why::Messages, games };
         (self.kicked, self.other) = (Some(other.to_string()), Some(other));
+    }
+
+    pub(crate) fn forget_ticks(&mut self) {
+        self.bundles.clear();
+        (self.snapshot, self.waiting, self.hashing) = (None, None, None);
     }
 
     /// Ticks that could run right now (bundles available).

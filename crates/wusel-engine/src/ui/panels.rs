@@ -103,6 +103,10 @@ pub(super) struct Snap {
     pub tower_wish: [u8; 2],
     /// Selected wheeled vehicles (crush button).
     pub wheelers: Vec<Id>,
+    /// The ferry they would go aboard.
+    pub ferry: Option<Id>,
+    /// Where the arrow on the page of a single vehicle leads.
+    pub next_vehicle: Option<(Id, wusel_game::grid::Pos)>,
     /// The selection is a manakopter.
     pub kopter: bool,
     /// A priest (or shaman) is selected.
