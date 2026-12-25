@@ -6,9 +6,7 @@
 //!
 //! `WUSEL_LONG=<n>` plays that many times as long.
 
-mod common;
-
-use common::crowd;
+use crate::common::crowd;
 use wusel_match::ai::Crew;
 use wusel_match::live::Live;
 use wusel_match::{GameId, Order};

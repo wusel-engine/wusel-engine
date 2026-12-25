@@ -9,6 +9,11 @@ autotests = false
 name = "all"
 path = "tests/all.rs"
 
+# (alone: it needs to know what all threads are doing)
+[[test]]
+name = "state"
+path = "tests/state.rs"
+
 [dependencies]
 anyhow.workspace = true
 bincode = "1"

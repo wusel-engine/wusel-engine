@@ -469,7 +469,10 @@ fn over_udp() {
 /// moment longer if one is late. What it shows is the same.
 #[test]
 fn long_ticks_do_not_hold_up_the_picture() {
-    wusel_threads::pool::set(4);
+    wusel_threads::pool::with(4, watch_long_ticks);
+}
+
+fn watch_long_ticks() {
     let (film, shelf, hashes) = film(1200);
     let mut screen = Screen::new(film.clone(), shelf, Rulebook::default(), true).unwrap();
     screen.is_watched = true;
