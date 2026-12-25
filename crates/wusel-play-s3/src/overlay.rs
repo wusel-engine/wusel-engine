@@ -86,9 +86,9 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     }
 }
 
-/// The clock is in the lower right corner.
+/// The time that is left is in the lower right corner.
 pub fn has_clock(shared: &Shared) -> bool {
-    shared.options.ui.clock && shared.client.counters.is_none() || shared.client.left.is_some()
+    shared.client.left.is_some()
 }
 
 /// The numbers at the small map are there: the speed is one of them.
