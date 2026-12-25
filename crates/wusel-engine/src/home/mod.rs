@@ -58,7 +58,7 @@ use wusel_input::input::Input;
 use wusel_match::GameId;
 use wusel_match::setup::{Device, Setup};
 use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
-use wusel_menu::{Menu, words::Say};
+use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
