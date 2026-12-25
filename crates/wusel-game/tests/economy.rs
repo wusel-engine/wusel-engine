@@ -3,7 +3,7 @@
 //! handed out as map storage piles, so each chain runs quickly.
 
 use wusel_formats::{install, map::MapFile};
-use wusel_game::entity::{Activity, Id, JobRun, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, JobRun, Kind, PileRole, RoleState};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::grid::{Pos, Spiral};
 use std::sync::{Arc, OnceLock};
@@ -604,7 +604,14 @@ fn animal_ranch_and_slaughterhouse() {
     give(&mut g, 1, gd("GRAIN"), 24);
     give(&mut g, 1, gd("WATER"), 24);
     let (sheep, meat) = (gd("SHEEP"), gd("MEAT"));
-    let t = run_until(&mut g, 20_000, |g| produced(g, 1, meat) >= 1);
+    let mut herd = 1;
+    let t = run_until(&mut g, 20_000, |g| {
+        let b = g.entities.building(ranch).unwrap();
+        // a new one is there as soon as they begin to feed them, not when they are done
+        assert!(b.counter <= herd || b.role == RoleState::Working, "{} after {herd}", b.counter);
+        herd = b.counter;
+        produced(g, 1, meat) >= 1
+    });
     eprintln!(
         "meat after {t:?}: sheep {}\n  ranch {}\n  slaughter {}",
         produced(&g, 1, sheep),
@@ -1596,7 +1603,7 @@ fn workshops_say_why_they_stand_still() {
         cmd(&mut g, Command::SetWorkArea { id: cutter, at: p });
         run(&mut g, 1);
         let b = g.entities.building(cutter).unwrap();
-        b.role == wusel_game::entity::RoleState::WorkCheck && g.why_idle(cutter) == Some(Idle::NothingFound)
+        b.role == RoleState::WorkCheck && g.why_idle(cutter) == Some(Idle::NothingFound)
     });
     if bare.is_some() {
         run(&mut g, 1000);
