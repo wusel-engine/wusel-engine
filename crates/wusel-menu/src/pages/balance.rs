@@ -12,6 +12,7 @@ use crate::{
 use wusel_options::{BUILTIN, clean_name, preset::clean_description};
 use wusel_stats::{Stat, Subject};
 use wusel_ui::{
+    draw::Pic,
     node::Sign,
     page::*,
     ui::{Event, Place, Ui, What},
