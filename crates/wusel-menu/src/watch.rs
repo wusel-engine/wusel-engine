@@ -144,10 +144,15 @@ pub(crate) fn bar(page: &Page, room: &Room, theme: &Theme, high: f32) -> Option<
         });
         return Some(Node { id: l.id, ..row(all.collect()) }.plate(bar_plate(theme)).anchor(0.5, 0.0));
     }
-    let usual: f32 = if page.part("seats").is_some() { 860.0 } else { 1240.0 };
+    let far = room.w - 40.0;
+    let usual: f32 = match page.part("seats") {
+        Some(_) => 860.0,
+        // (buttons for fingers are large: rather a wide bar than a high one)
+        None if room.finger > 90.0 => far,
+        None => 1240.0,
+    };
     // (one line of buttons is worth a wider bar)
     let line = width(items(page, "play"), room) + APART + width(items(page, "more"), room) + 40.0;
-    let far = room.w - 40.0;
     let most = if line <= far { usual.max(line) } else { usual }.min(far);
     let mut kids = Vec::new();
     let list = match page.part("seats") {
