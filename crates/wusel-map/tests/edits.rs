@@ -273,6 +273,17 @@ fn tells_what_to_draw() {
     assert_eq!(e.take_changes().cells, c.cells);
 }
 
+/// Every point of a map with more of them than are sorted at once.
+#[test]
+fn a_step_over_a_very_large_map() {
+    let mut e = Editor::new(Document::new(Game::S4, 0, 1280, 1280).unwrap());
+    e.take_changes();
+    e.begin("all");
+    (0..1280 * 1280).for_each(|i| e.set(Layer::Resource, i, 5));
+    assert!(e.commit());
+    assert_eq!(e.take_changes().cells.len(), 1280 * 1280);
+}
+
 #[test]
 fn a_map_that_is_in_no_file_yet() {
     let mut e = Editor::new(Document::new(Game::S2, 0, 32, 32).unwrap());

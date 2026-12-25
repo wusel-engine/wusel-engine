@@ -98,11 +98,14 @@ impl Changed {
         *self == Changed::default()
     }
 
-    fn cell(&mut self, layer: Layer, at: u32) {
+    /// `tidied`: how many were left when that was last done. The list may grow to twice as many
+    /// before it is done again: else a map with more points would be sorted for each of them.
+    fn cell(&mut self, layer: Layer, at: u32, tidied: &mut usize) {
         self.layers |= 1 << layer as u32;
         self.cells.push(at);
-        if self.cells.len() >= 1 << 20 {
+        if self.cells.len() >= 2 * *tidied + (1 << 20) {
             self.tidy();
+            *tidied = self.cells.len();
         }
     }
 
@@ -127,6 +130,8 @@ pub struct Editor {
     bytes: usize,
     limit: usize,
     changed: Changed,
+    /// Points in `changed` when it was last tidied.
+    tidied: usize,
     next_id: u64,
     /// The last step forgotten, 0 = none: the state before the first in `undo`.
     base: u64,
@@ -149,6 +154,7 @@ impl Editor {
             bytes: 0,
             limit: UNDO_BYTES,
             changed: Changed { whole: true, ..Changed::default() },
+            tidied: 0,
             next_id: 1,
             base: 0,
             saved: 0,
@@ -279,7 +285,7 @@ impl Editor {
     fn apply(&mut self, step: &mut Step, forward: bool) {
         for c in &step.cells {
             self.doc.put(c.layer, c.at as usize, if forward { c.new } else { c.old });
-            self.changed.cell(c.layer, c.at);
+            self.changed.cell(c.layer, c.at, &mut self.tidied);
         }
         let n = step.changes.len();
         for i in 0..n {
@@ -320,6 +326,7 @@ impl Editor {
         }
         self.doc = doc;
         self.changed = Changed { whole: true, info: true, things: true, ..Changed::default() };
+        self.tidied = 0;
     }
 
     fn swap_thing(&mut self, at: usize, was_there: bool, new: Option<Thing>) {
@@ -362,7 +369,7 @@ impl Editor {
         }
         self.step("change", |e| {
             e.doc.put(layer, at, new);
-            e.changed.cell(layer, at as u32);
+            e.changed.cell(layer, at as u32, &mut e.tidied);
             if let Some(step) = &mut e.open {
                 step.cells.push(Cell { layer, at: at as u32, old, new });
             }
@@ -476,6 +483,7 @@ impl Editor {
     /// What has to be drawn again.
     pub fn take_changes(&mut self) -> Changed {
         let mut out = std::mem::take(&mut self.changed);
+        self.tidied = 0;
         out.tidy();
         out
     }
