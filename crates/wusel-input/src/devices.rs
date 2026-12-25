@@ -11,6 +11,15 @@ use crate::{
     kind::PadKind,
 };
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// What was pressed last in this program was a controller's or the glass.
+static FAR: AtomicBool = AtomicBool::new(false);
+
+/// Whoever pressed something last did so with a mouse or on a keyboard, and so sits near the screen.
+pub fn is_near() -> bool {
+    !FAR.load(Ordering::Relaxed)
+}
 
 /// Who reports a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -433,6 +442,11 @@ impl Devices {
                 self.slots[i].axes[axis as usize] = value;
             }
             return;
+        }
+        match kind {
+            EventKind::Key { down: true, .. } | EventKind::Button { down: true, .. } => FAR.store(false, Ordering::Relaxed),
+            EventKind::Pad { down: true, .. } | EventKind::Touch { phase: TouchPhase::Down, .. } => FAR.store(true, Ordering::Relaxed),
+            _ => {}
         }
         match kind {
             EventKind::Key { key, ch, down, repeat } => {

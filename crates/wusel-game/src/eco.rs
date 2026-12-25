@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 /// Pile/role update interval.
 pub const PILE_TICKS: u32 = 31;
-/// Settler limit per player.
+/// The most carriers a player can keep back in the original.
+const MOST_KEPT: usize = 999;
 
 /// Urgency score of a finished building's input pile, reproducing the
 /// original's 32-bit wrap-around.
@@ -435,7 +436,8 @@ impl Game {
                     || allowed == Consumer::Anyone
                     || (allowed == Consumer::Type(self.btype_of(b)) && self.is_working(b))
             })
-            .take(100)
+            // (the original has room for 100)
+            .take(self.widened(100))
             .collect();
         if last_pass {
             let set: std::collections::BTreeSet<Id> = reqs.iter().copied().collect();
@@ -664,11 +666,21 @@ impl Game {
     pub(crate) fn settler_limit(&self) -> usize {
         // For more than four players the sum of four; for more than the eight of the original
         // everybody has as many as with eight.
-        let limit = self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8);
+        self.widened(self.numbers().settler_limit as usize * 4 / self.players.len().clamp(4, 8))
+    }
+
+    /// An amount that was a limit of the original's memory, with what the players agreed on: they
+    /// are all lifted together.
+    pub(crate) fn widened(&self, amount: usize) -> usize {
         match self.tweaks.settler_limit {
-            more @ 0..=2 => limit << more,
+            more @ 0..=2 => amount << more,
             _ => usize::MAX,
         }
+    }
+
+    /// The most carriers that can be kept back from other work.
+    pub fn most_kept_carriers(&self) -> u16 {
+        self.widened(MOST_KEPT).min(u16::MAX.into()) as u16
     }
 
     /// Building roles of finished buildings.

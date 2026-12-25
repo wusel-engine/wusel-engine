@@ -206,6 +206,11 @@ fn end(kind: &Kind, high: bool) -> Value {
     }
 }
 
+/// The largest side the original knew: larger ones take as long as they are large (`far_beyond_the_originals`).
+fn usual(game: Game) -> i32 {
+    wusel_map::memory::usual_side(game).into()
+}
+
 /// Whether to do all of it (`WUSEL_DEEP=1`): see AGENTS.md, "The deep set".
 fn deep() -> bool {
     std::env::var_os("WUSEL_DEEP").is_some()
@@ -302,7 +307,7 @@ fn smallest_and_largest() {
                 // one of the largest is enough: Settlers III and IV are alike, and it takes long
                 if !high || game == Game::S4 || deep() {
                     let mut r = Recipe::new(game, "size");
-                    r.set("size", end(&s.kind, high)).unwrap();
+                    r.set("size", if high { usual(game).into() } else { end(&s.kind, false) }).unwrap();
                     r.set("players", players).unwrap();
                     list.push(r);
                 }
@@ -315,6 +320,24 @@ fn smallest_and_largest() {
     list.push(r);
     many(&list, |r| {
         make(r);
+    });
+}
+
+/// Larger than any map of the originals; in the deep set the largest there is.
+#[test]
+fn far_beyond_the_originals() {
+    many(&[Game::S2, Game::S4], |&game| {
+        let mut r = Recipe::new(game, "far");
+        let side = if deep() { wusel_map::memory::longest_side(game).into() } else { usual(game) * 3 / 2 };
+        r.set("size", side).unwrap();
+        r.set("players", 6).unwrap();
+        if game == Game::S2 && !deep() {
+            r.set("height", usual(game) / 2).unwrap();
+        }
+        let begun = std::time::Instant::now();
+        let map = make(&r);
+        println!("{game:?} {:?}: {:.1?}", map.doc.size(), begun.elapsed());
+        assert_eq!(i32::from(map.doc.size().0), side);
     });
 }
 

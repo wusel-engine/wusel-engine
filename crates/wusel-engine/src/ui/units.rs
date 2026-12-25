@@ -5,6 +5,8 @@
 //! in code but the DAT has no control for (ammunition, states) are
 //! owner-drawn lines (`Extra`).
 
+use super::plate::Look;
+use super::sidebars::GROUPS;
 use super::{Extra, Local, Ui, UiEvent, labels_below};
 use wusel_formats::guidat::{Container, Control};
 use wusel_game::entity::{Id, Kind};
@@ -74,6 +76,11 @@ const AMMUNITION: [[f32; 4]; 3] = [[9.0, 4.0, 32.0, 32.0], [7.0, 36.0, 36.0, 18.
 /// Health left of the picture on the page of a single vehicle, from the page's corner.
 const HEALTH_OF_ONE: [f32; 4] = [17.0, 50.0, 6.0, 41.0];
 
+/// A picture that is no button: it looks the same while it is held.
+fn alone(image: u16) -> Look {
+    Look::Picture(image, image)
+}
+
 /// The selected of one kind of vehicle.
 #[derive(Default)]
 struct Chosen {
@@ -100,7 +107,7 @@ impl Chosen {
     /// Their health as the soldiers' page shows it.
     fn health(&self, [x, y]: [f32; 2], at: [f32; 4]) -> Extra {
         let percent = (self.hp * 100 / self.max.max(1)) as i32;
-        Extra { bar: Some(percent), tip: tr!("ui-health", percent = percent), ..Extra::label([x + at[0], y + at[1], at[2], at[3]], "") }
+        Extra { bar: Some(percent), tip: Some(tr!("ui-health", percent = percent)), ..Extra::label([x + at[0], y + at[1], at[2], at[3]], "") }
     }
 }
 
@@ -237,7 +244,7 @@ impl Ui {
                     self.set_value(c, b, if max > 0 { (hp * 100 / max) as i32 } else { 0 });
                 }
             } else if n == "GUI_CT_SBGROUP_TT" {
-                self.set_pressed(c, k.id, self.is_open(55));
+                self.set_pressed(c, k.id, self.is_open(GROUPS));
             } else if n == "GUI_CT_SELBAD_TT" {
                 self.set_disabled(c, k.id, self.snap.wounded.is_empty());
             }
@@ -308,7 +315,7 @@ impl Ui {
                     self.units = self.snap.wounded.clone();
                 }
             }
-            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
+            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
             "GUI_CT_MORPH_TT" => {
                 // back into carriers
                 let ids = self.units.clone();
@@ -391,7 +398,7 @@ impl Ui {
                 "GUI_CT_LOAD_TT" => self.set_disabled(c, k.id, self.snap.wheelers.is_empty()),
                 // nobody is escorted in the original either: its button is lit and does nothing
                 "GUI_CT_ESCORT_TT" => self.set_disabled(c, k.id, details || !some(vt::WARSHIP)),
-                "GUI_CT_SBGROUP_TT" => self.set_pressed(c, k.id, self.is_open(55)),
+                "GUI_CT_SBGROUP_TT" => self.set_pressed(c, k.id, self.is_open(GROUPS)),
                 _ => {}
             }
         }
@@ -401,23 +408,24 @@ impl Ui {
     /// shots left and whether it fetches ammunition itself. The Vikings' take mana.
     fn ammunition(&mut self, these: &Chosen, tribe: u8, [x, y]: [f32; 2]) {
         let [ammo, number, tick] = AMMUNITION.map(|r| [x + r[0], y + r[1], r[2], r[3]]);
-        let count = |tip: String| Extra { center: true, font: 3, tip, ..Extra::label(number, these.shots.to_string()) };
+        let count = |tip: String| Extra { center: true, font: 3, tip: Some(tip), ..Extra::label(number, these.shots.to_string()) };
         if wusel_game::vehicle::shoots_with_mana(tribe) {
             let mana = tr!("ui-shots-mana", count = these.shots);
-            self.extras.push(Extra { image: Some(super::dark::MANA_ICON), tip: mana.clone(), ..Extra::label(ammo, "") });
+            self.extras.push(Extra { look: alone(super::dark::MANA_ICON), tip: Some(mana.clone()), ..Extra::label(ammo, "") });
             self.extras.push(count(mana));
             return;
         }
         let bring = these.ids.iter().map(|&id| Command::RequestAmmo { id }).collect();
         let image = Game::ammo_good(tribe).and_then(|good| self.good_icon.get(&good).copied());
-        self.extras.push(Extra { image, tip: tr!("ui-request-ammo"), ..Extra::button(ammo, "", bring) });
+        self.extras.push(Extra { look: image.map_or(Look::Plate, alone), tip: Some(tr!("ui-request-ammo")), ..Extra::button(ammo, "", bring) });
         self.extras.push(count(tr!("ui-ammo", count = these.shots)));
         let on = these.fetching * 2 >= these.ids.len();
         let caption = self.text_or("GUI_CAPTION_AMMO_PICKUP", "Collect Ammunition");
         let turn = these.ids.iter().map(|&id| Command::SetVehicleAutoAmmo { id, on: !on }).collect();
         self.extras.push(Extra {
-            image: Some(if on { super::wares::TICKED } else { super::wares::EMPTY }),
-            tip: tr!(if on { "ui-ammo-pickup-on" } else { "ui-ammo-pickup-off" }, caption = &caption),
+            look: Look::Switch,
+            on,
+            tip: Some(tr!(if on { "ui-ammo-pickup-on" } else { "ui-ammo-pickup-off" }, caption = &caption)),
             ..Extra::button(tick, "", turn)
         });
     }
@@ -480,7 +488,7 @@ impl Ui {
                     self.commands.push(Command::FoundSettlement { id });
                 }
             }
-            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
+            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(GROUPS),
             _ => return None,
         }
         Some(UiEvent::Clicked)

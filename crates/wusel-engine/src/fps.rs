@@ -35,6 +35,39 @@ pub fn lap(phase: usize) {
     });
 }
 
+/// Pictures and microseconds since the last count, and what that was.
+#[derive(Clone, Copy)]
+struct Count {
+    frames: u32,
+    us: u64,
+    rate: u32,
+}
+
+impl Count {
+    const NONE: Count = Count { frames: 0, us: 0, rate: 0 };
+
+    /// One more picture after so long; counted anew each second.
+    fn add(&mut self, us: u64) {
+        // (a pause is no picture)
+        if us >= 1_000_000 {
+            return;
+        }
+        (self.frames, self.us) = (self.frames + 1, self.us + us);
+        if self.us >= 1_000_000 {
+            *self = Count { rate: (f64::from(self.frames) * 1e6 / self.us as f64).round() as u32, ..Count::NONE };
+        }
+    }
+}
+
+thread_local! {
+    static COUNT: Cell<Count> = const { Cell::new(Count::NONE) };
+}
+
+/// How many pictures a second there are; 0 before the first second is over.
+pub fn rate() -> u32 {
+    COUNT.with(|c| c.get().rate)
+}
+
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
 }
@@ -77,10 +110,15 @@ impl FrameStats {
     /// One drawn frame: `interval` since the previous one, `work` = the time
     /// this frame took on the CPU, `sim` = the part of it spent simulating.
     pub fn frame(&mut self, interval: Duration, work: Duration, sim: Duration) {
+        let us = interval.as_micros() as u64;
+        COUNT.with(|c| {
+            let mut count = c.get();
+            count.add(us);
+            c.set(count);
+        });
         if !self.on {
             return;
         }
-        let us = interval.as_micros() as u64;
         // a pause (menu, app in the background) is no frame interval
         if us < 1_000_000 {
             self.frames += 1;
@@ -135,6 +173,18 @@ impl FrameStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_a_second() {
+        let mut c = Count::NONE;
+        (0..59).for_each(|_| c.add(16_667));
+        assert_eq!(c.rate, 0);
+        c.add(5_000_000);
+        c.add(16_667);
+        assert_eq!((c.rate, c.frames), (60, 0));
+        (0..30).for_each(|_| c.add(33_334));
+        assert_eq!(c.rate, 30);
+    }
 
     #[test]
     fn summary_counts_dropped_frames() {

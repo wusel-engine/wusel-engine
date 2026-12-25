@@ -283,4 +283,8 @@ pub enum SetupStep {
     Start,
     /// `all`: with settings and savegames.
     Remove { all: bool },
+    /// It is installed: start it.
+    Play,
+    /// Nothing more to do.
+    Close,
 }

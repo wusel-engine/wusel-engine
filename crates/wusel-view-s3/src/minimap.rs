@@ -63,55 +63,99 @@ const SLANT: f32 = 0.5;
 /// Draws the map into a picture of the given size. In the original it is one
 /// and a half times as wide as high: a point is as wide as a row is high.
 pub fn draw(scene: &SceneData, options: Options, width: u32, height: u32) -> Minimap {
-    let land = &scene.land;
-    let mut map = Minimap { width, height, rgba: vec![0; width as usize * height as usize * 4] };
-    if !land.is_valid() || width == 0 || height == 0 {
-        return map;
+    let mut painting = Painting::new(width, height);
+    painting.go_on(&scene.land, &scene.players, options, usize::MAX);
+    painting.with(&scene.land, scene, options)
+}
+
+/// The land of a small map, drawn some rows at a time, so that a large one
+/// does not take longer than there is between two pictures.
+#[derive(Debug, Clone)]
+pub struct Painting {
+    map: Minimap,
+    numbers: Numbers,
+    /// The next one to be drawn.
+    row: u32,
+}
+
+/// Up to so many pixels each of them is counted for the place of the numbers.
+const COUNTED: u32 = 65_536;
+
+impl Painting {
+    pub fn new(width: u32, height: u32) -> Self {
+        let map = Minimap { width, height, rgba: vec![0; width as usize * height as usize * 4] };
+        Self { map, numbers: Numbers::new(width, height, false), row: 0 }
     }
-    let reach = [
-        land.width as f32 * (1.0 + SLANT) / width as f32,
-        land.height as f32 / height as f32,
-    ];
-    // how far to look so that a border has no gaps: at least to the next pixel
-    let look = reach.map(|r| r.ceil().max(1.0) as i32);
-    let mut numbers = Numbers::new(width, height, false);
-    for py in 0..height {
-        for px in 0..width {
-            let Some((x, y)) = point_at(land, [px as f32 + 0.5, py as f32 + 0.5], width, height)
-            else {
-                continue;
-            };
-            let color = color(land, &scene.players, options, x as i32, y as i32, look);
-            let owner = land.owner(x as i32, y as i32);
-            if owner != NOBODY && land.fog(x as i32, y as i32) != UNEXPLORED {
-                numbers.add(owner + 1, px, py);
-            }
-            let i = (py * width + px) as usize * 4;
-            map.rgba[i..i + 3].copy_from_slice(&color);
-            map.rgba[i + 3] = 255;
+
+    /// Draws the next rows, about so many pixels. `true`: that was all.
+    pub fn go_on(&mut self, land: &Land, players: &[PlayerView], options: Options, pixels: usize) -> bool {
+        let (width, height) = (self.map.width, self.map.height);
+        if !land.is_valid() || width == 0 || height == 0 {
+            return true;
         }
-    }
-    if options.buildings {
-        for b in &scene.buildings {
-            if land.fog(b.x as i32, b.y as i32) > UNEXPLORED {
-                dot(&mut map, land, (b.x, b.y), 3.0, reach, [0; 3]);
+        let reach = reach(land, width, height);
+        // how far to look so that a border has no gaps: at least to the next pixel
+        let look = reach.map(|r| r.ceil().max(1.0) as i32);
+        let counts = options.numbers && options.territory != Territory::Hidden;
+        let each = (width * height / COUNTED).isqrt().max(1);
+        let rows = (pixels / width as usize).clamp(1, (height - self.row).max(1) as usize) as u32;
+        for py in self.row..(self.row + rows).min(height) {
+            for px in 0..width {
+                let Some((x, y)) = point_at(land, [px as f32 + 0.5, py as f32 + 0.5], width, height)
+                else {
+                    continue;
+                };
+                let (x, y) = (x as i32, y as i32);
+                let color = color(land, players, options, x, y, look);
+                if counts && px % each == 0 && py % each == 0 {
+                    let owner = land.owner(x, y);
+                    if owner != NOBODY && land.fog(x, y) != UNEXPLORED {
+                        self.numbers.add(owner + 1, px, py);
+                    }
+                }
+                let i = (py * width + px) as usize * 4;
+                self.map.rgba[i..i + 3].copy_from_slice(&color);
+                self.map.rgba[i + 3] = 255;
             }
         }
+        self.row = (self.row + rows).min(height);
+        self.row == height
     }
-    if options.settlers {
-        for s in &scene.settlers {
-            let soldier = s.kind.name().contains("MAN_L"); // SWORDSMAN_L1 and so on
-            let visible = land.fog(s.x as i32, s.y as i32) > EXPLORED;
-            if visible && (soldier || !options.only_soldiers) {
-                let color = player_color(&scene.players, s.player);
-                dot(&mut map, land, (s.x, s.y), 0.5, reach, color);
+
+    /// The map with the houses and people of `scene` on it, whose land is `land`.
+    pub fn with(&self, land: &Land, scene: &SceneData, options: Options) -> Minimap {
+        let mut map = self.map.clone();
+        if !land.is_valid() || map.width == 0 || map.height == 0 {
+            return map;
+        }
+        let reach = reach(land, map.width, map.height);
+        if options.buildings {
+            for b in &scene.buildings {
+                if land.fog(b.x as i32, b.y as i32) > UNEXPLORED {
+                    dot(&mut map, land, (b.x, b.y), 3.0, reach, [0; 3]);
+                }
             }
         }
+        if options.settlers {
+            for s in &scene.settlers {
+                let soldier = s.kind.name().contains("MAN_L"); // SWORDSMAN_L1 and so on
+                let visible = land.fog(s.x as i32, s.y as i32) > EXPLORED;
+                if visible && (soldier || !options.only_soldiers) {
+                    let color = player_color(&scene.players, s.player);
+                    dot(&mut map, land, (s.x, s.y), 0.5, reach, color);
+                }
+            }
+        }
+        if options.numbers && options.territory != Territory::Hidden {
+            self.numbers.write(&mut map.rgba, |n| player_color(&scene.players, n - 1));
+        }
+        map
     }
-    if options.numbers && options.territory != Territory::Hidden {
-        numbers.write(&mut map.rgba, |n| player_color(&scene.players, n - 1));
-    }
-    map
+}
+
+/// Points of the land per pixel.
+fn reach(land: &Land, width: u32, height: u32) -> [f32; 2] {
+    [land.width as f32 * (1.0 + SLANT) / width as f32, land.height as f32 / height as f32]
 }
 
 /// A thing on the small map, `size` points in every direction but at least a
@@ -322,6 +366,24 @@ mod tests {
         draw_frame(&mut map, [-5.0, 2.0, 100.0, 3.0]);
         assert_eq!(map.rgba[2 * 40 + 3], 255);
         assert_eq!(map.rgba[3 * 40 + 3], 0);
+    }
+
+    #[test]
+    fn in_parts_as_at_once() {
+        let mut scene = scene();
+        scene.land.owner = (0..100 * 100).map(|i| if i % 100 < 40 { 2 } else { NOBODY }).collect();
+        scene.buildings = vec![BuildingView::new(1, 50, 50, Building::Castle, People::Roman, 0)];
+        for (numbers, (w, h)) in [(false, (150, 100)), (true, (150, 100)), (true, (900, 600))] {
+            let options = Options { numbers, ..Options::default() };
+            let mut parts = Painting::new(w, h);
+            let mut times = 1;
+            while !parts.go_on(&scene.land, &scene.players, options, 1000) {
+                times += 1;
+            }
+            // (at least a row each time)
+            assert_eq!(times, h.div_ceil((1000 / w).max(1)));
+            assert_eq!(parts.with(&scene.land, &scene, options), draw(&scene, options, w, h));
+        }
     }
 
     #[test]

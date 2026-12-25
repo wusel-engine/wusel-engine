@@ -145,6 +145,8 @@ pub enum Sign {
     Wait,
     /// Nobody is there now.
     Moon,
+    /// From one thing to what comes of it. (Left and right are buttons, and look like them.)
+    Leads,
     // of whoever watches
     /// To an earlier moment.
     Before,
@@ -173,7 +175,8 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 53] = [
+pub const SIGNS: [(Sign, &str); 54] = [
+    (Sign::Leads, "leads"),
     (Sign::Easy, "easy"),
     (Sign::Fair, "fair"),
     (Sign::Hard, "hard"),
@@ -375,6 +378,9 @@ pub enum Kind {
     /// As many columns as fit, none narrower than `least`, at most `most`. `even`: also where
     /// there is nothing to stand in them, so that grids below each other have the same.
     Grid { least: f32, most: usize, even: bool },
+    /// As in a newspaper: from top to bottom, then on in the next column; as many of them as make
+    /// all of it lowest, none narrower than `least`.
+    Flow { least: f32, most: usize },
     /// A window that moves over its only child.
     Scroll { across: bool },
     Text(Text),
@@ -420,6 +426,7 @@ impl std::fmt::Debug for Kind {
             Kind::Column => "Column",
             Kind::Stack => "Stack",
             Kind::Grid { .. } => "Grid",
+            Kind::Flow { .. } => "Flow",
             Kind::Scroll { .. } => "Scroll",
             Kind::Text(t) => return write!(f, "Text({:?})", t.text),
             Kind::Picture { .. } => "Picture",
@@ -977,6 +984,12 @@ pub fn grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
 /// A grid whose columns do not become wider where it has only a few children.
 pub fn even_grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
     Node { kids, ..Node::new(Kind::Grid { least, most, even: true }) }
+}
+
+/// Things of different heights in columns that end at about the same height, read from top to
+/// bottom.
+pub fn flow(least: f32, most: usize, kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Flow { least, most }) }
 }
 
 pub fn scroll(id: impl Into<Id>, kid: Node) -> Node {

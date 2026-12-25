@@ -386,9 +386,10 @@ pub struct Tweaks {
     /// The transport pass goes round again as long as there are carriers, not just once: one piece
     /// per good (the original's goods jam, coal above all), see `haul.rs`.
     pub transport_plus: bool,
-    /// Settler limit: 0 the original's, 1 twice, 2 four times as high, 3 none.
+    /// How many settlers a player can have, and what else ended in the original where its memory
+    /// did (`Game::widened`): 0 as there, 1 twice, 2 four times as many, 3 no limit.
     pub settler_limit: u8,
-    /// Orders reach up to 2500 selected units instead of 100.
+    /// Orders reach all selected units, not only 100.
     pub big_selection: bool,
     /// People who walk in a ring and wait for each other change places after a
     /// while. (In the original they stand there for ever.)
@@ -438,11 +439,10 @@ pub struct Tweaks {
     pub agreed: crate::agreed::Agreed,
 }
 
-/// Units one order reaches (original, `Tweaks::big_selection`).
+/// Units one order reaches in the original (`Tweaks::big_selection`: all of them).
 pub const MAX_GROUP: usize = 100;
 /// The middle of a working area is nearer to its building than this.
 pub const WORK_AREA_REACH: i32 = 60;
-pub const MAX_GROUP_BIG: usize = 2500;
 
 /// Phases timed by `Game::prof`.
 pub const PROF_PHASES: [&str; 11] = [
@@ -739,7 +739,7 @@ impl Game {
     /// Recompute caches that are not part of the saved state.
     /// Units one order reaches.
     pub fn max_group(&self) -> usize {
-        if self.tweaks.big_selection { MAX_GROUP_BIG } else { MAX_GROUP }
+        if self.tweaks.big_selection { usize::MAX } else { MAX_GROUP }
     }
 
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
@@ -1061,13 +1061,10 @@ impl Game {
                 }
             }
             Command::SetMinCarriers { player, count } => {
-                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER) as u16;
+                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER);
+                let most = usize::from(self.most_kept_carriers()).min(carriers).max(5) as u16;
                 if let Some(p) = self.player_mut(player) {
-                    let mut n = count.clamp(5, 999);
-                    if n > carriers {
-                        n = carriers.max(5);
-                    }
-                    p.min_carriers = n;
+                    p.min_carriers = count.clamp(5, most);
                 }
             }
             Command::SetTarget { player, good, amount } => self.set_stock_target(player, good, amount),

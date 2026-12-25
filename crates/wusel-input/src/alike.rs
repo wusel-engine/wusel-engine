@@ -38,10 +38,12 @@ pub struct Function {
     alone: Option<&'static str>,
     /// Controller for strategy games; controller as a mouse.
     pads: [&'static str; 2],
+    /// It has no key, but a game whose original has one keeps that.
+    kept: bool,
 }
 
 const fn f(id: &'static str, keys: &'static str, pad: &'static str, mouse: &'static str) -> Function {
-    Function { id, names: &[], keys, alone: None, pads: [pad, mouse] }
+    Function { id, names: &[], keys, alone: None, pads: [pad, mouse], kept: false }
 }
 
 impl Function {
@@ -51,6 +53,10 @@ impl Function {
 
     const fn named(self, names: &'static [&'static str]) -> Self {
         Self { names, ..self }
+    }
+
+    const fn kept(self) -> Self {
+        Self { kept: true, ..self }
     }
 
     /// What the games call it.
@@ -95,7 +101,8 @@ pub const TABLE: &[Function] = &[
     f("match.zoom_in", "WheelUp, PageUp", "PadLeftTrigger+PadRightStickUp", "PadRightBumper").alone("PageUp"),
     f("match.zoom_out", "WheelDown, PageDown", "PadLeftTrigger+PadRightStickDown", "PadLeftBumper").alone("PageDown"),
     f("match.zoom_reset", "NumpadDivide", "PadRightStick", "PadRightStick"),
-    f("match.switch_look", "F7", "PadLeftTrigger+PadRight", ""),
+    // (whoever wants other pictures chooses them once)
+    f("match.switch_look", "", "PadLeftTrigger+PadRight", "").kept(),
     f("match.minimap_view", "'m'", "PadView", "PadNorth+PadView"),
     f("match.go_home", "Home, 'h'", "PadDown", ""),
     f("match.last_place", "'b'", "PadRightTrigger+PadLeft", "PadNorth+PadLeft")
@@ -105,7 +112,8 @@ pub const TABLE: &[Function] = &[
     // the game
     f("match.game_menu", "F10", "PadMenu", "PadMenu"),
     f("match.settings", "Shift+F12", "", "").named(&["match.s2_settings", "match.s3_settings", "match.s4_settings"]),
-    f("match.help", "F1", "", "").named(&["match.s2_keyboard", "match.s4_manual", "match.wl_help"]),
+    f("match.help", "F1", "PadRightTrigger+PadLeftStick", "PadNorth+PadLeftTrigger")
+        .named(&["match.s2_keyboard", "match.s3_help", "match.s4_manual", "match.wl_help"]),
     f("match.chains", "Shift+F1", "", ""),
     f("match.quick_save", "F5, Ctrl+'s'", "", ""),
     f("match.quick_load", "Ctrl+'l'", "", ""),
@@ -204,11 +212,11 @@ pub const TABLE: &[Function] = &[
     f("match.s3_keep_group", "Ctrl+'g'", "PadRightTrigger+PadDown", ""),
     f("match.s3_louder", "Ctrl+NumpadAdd, Ctrl+'+'", "", ""),
     f("match.s3_quieter", "Ctrl+NumpadSubtract, Ctrl+'-'", "", ""),
+    f("match.s3_panel_small", "Ctrl+F1", "", ""),
     f("match.s3_soldiers", "KeyD", "", "").alone("KeyC"),
     f("match.s3_tools", "KeyF", "", ""),
     f("match.s4_all_alike", "Alt+MouseLeft", "PadRightTrigger+PadNorth", ""),
     f("match.s4_healthy", "Shift+Backspace", "PadLeftTrigger+PadLeftBumper", ""),
-    f("match.s4_clock", "Shift+F7", "", ""),
     f("match.s4_debug_build", "Ctrl+'b'", "", ""),
     f("match.wl_wares", "Ctrl+'p'", "", ""),
     f("match.wl_buildings", "Ctrl+'b'", "", ""),
@@ -277,11 +285,14 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
     let is_key = |c: &Chord| Slot::of(c) == Slot::KeysAndMouse;
     let here = || actions.list().iter().filter(|i| matches!(i.context, Context::Match | Context::Global));
     let keys_of = |i: (Context, Action)| original.chords(i.0, i.1).iter().copied().filter(is_key).collect::<Vec<_>>();
-    let mut set = Vec::new();
+    let (mut set, mut kept) = (Vec::new(), Vec::new());
     for i in here() {
         let Some(f) = of(&i.id) else { continue };
         let place = (i.context, i.action);
         let mut chords = if off(i) { Vec::new() } else { f.chords(b.profile()) };
+        if f.kept && !off(i) {
+            kept.push(place);
+        }
         // (without the option for them there are only keys for what the original has a key for)
         if !b.profile().extras && keys_of(place).is_empty() {
             chords.retain(|c| !is_key(c));
@@ -301,7 +312,7 @@ fn same(b: &mut Bindings, original: &Bindings, actions: &Actions, off: &dyn Fn(&
     let minute = of("match.skip_minute").map_or_else(Vec::new, |f| read(f.keys));
     for (context, action) in set {
         let mut chords = b.chords(context, action).to_vec();
-        if chords.iter().any(is_key) {
+        if chords.iter().any(is_key) || kept.contains(&(context, action)) {
             let written = |c: &Chord| c.label(&labels, PadKind::default());
             for c in keys_of((context, action)) {
                 if b.clashes(context, action, c, &labels).is_empty() && !minute.contains(&c) && !chords.iter().any(|x| written(x) == written(&c)) {

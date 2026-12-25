@@ -873,10 +873,11 @@ impl<'a> Painter<'a> {
                 self.switch(at, on, it.node.id);
             }
             Kind::Slider { v, from, to, step, unit } => {
-                let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
+                let part = parts::share_of(*v, *from, *to);
                 let track = parts::track(it, m).shift(dx, dy);
                 let digits = if step.fract() == 0.0 { 0 } else { 1 };
-                let text: Rc<str> = format!("{v:.digits$}{unit}").into();
+                let text = format!("{v:.digits$}{unit}");
+                let text: Rc<str> = if self.fonts.comma { text.replace('.', ",") } else { text }.into();
                 let numbered = !unit.is_empty();
                 let x = track.x + track.w * part;
                 let (w, h) = (m.px(self.th.knob_w), m.px(self.th.knob_h));
@@ -993,7 +994,7 @@ impl<'a> Painter<'a> {
             }
             Kind::Rows(_) => self.rows(t, i, dx, dy, ink, offset.1),
             Kind::Carousel { .. } => self.carousel(t, i, inner, ink),
-            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
+            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } | Kind::Flow { .. } | Kind::Scene(_) => self.kids(t, i, dx, dy, ink),
             Kind::Space => {}
         }
     }

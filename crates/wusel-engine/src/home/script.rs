@@ -29,7 +29,8 @@
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages or in a frame on this one |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
-//! | `chains <file> [house] [n/of]` | the same with the chains of goods, at this house; in the nth part of a split screen for so many |
+//! | `chains <file> [house] [beside] [n/of]` | the same with the chains of goods, at this house (or only this house in the small window beside a panel); in the nth part of a split screen for so many |
+//! | `help <file> [n/of]` | the same with the page of all help, about what is on the screen now |
 //! | `save <name>` | what `play` has shown |
 //! | `switch <file>` | the key for other pictures in what `play` has shown, and how long that takes |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
@@ -108,6 +109,31 @@ impl Played {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat, b: Begin) -> Result<Played> {
         let people = b.seats.clone();
         Ok(Played { on: On::open(gpu, format, b)?, people, behind: None, waiting: Default::default(), hashes: Hashes::default(), gpu: gpu.clone(), format })
+    }
+
+    /// What F1 asks for, by whoever is the first at this screen.
+    fn help(&mut self, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Result<Goal> {
+        let sheet = shot::Sheet::new(gpu, format, size);
+        let mut goal = match &mut self.on {
+            On::Table(t) => {
+                hit::at_table(t, "F1", (size.0 as f32 / 2.0, size.1 as f32 / 2.0))?;
+                let wish = |o| if let table::Out::Help(asked) = o { Some(asked) } else { None };
+                let asked = (0..10).find_map(|_| t.frame(FRAME, size).into_iter().find_map(wish)).context("F1 opens no help")?;
+                t.finish(gpu);
+                t.render(gpu, &sheet.view(), size);
+                super::over::help(&t.session, *asked.clone(), super::over::share(asked.area, size))
+            }
+            On::Scene(s) => {
+                let [x, y, w, h] = crate::split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
+                s.render(gpu, &sheet.view(), size.0, size.1);
+                let asked = s.scene.ui.asked(s.scene.game(), [0, 0, w, h], crate::upscale::factor(h));
+                super::over::help(&s.scene.session, asked, super::over::share([x, y, w, h], size))
+            }
+        };
+        if let Goal::Help(help) = &mut goal {
+            help.look_at(&sheet.read(gpu)?, size);
+        }
+        Ok(goal)
     }
 
     /// As in a window, at its speed.
@@ -484,7 +510,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 println!("{text:?} after {:.0?}", started.elapsed());
             }
-            "settings" | "chains" | "after" => {
+            "settings" | "chains" | "help" | "after" => {
                 let p = played.as_mut().context("no match was played")?;
                 let mut words = rest.split(' ');
                 let file = words.next().unwrap_or_default();
@@ -493,9 +519,22 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let part = part.and_then(|(n, of)| crate::split::rects(of, size.0, size.1).get(n.wrapping_sub(1)).copied());
                 let part = part.unwrap_or([0, 0, size.0, size.1]);
                 let asked = h.is_done() || h.below.is_none();
+                if asked {
+                    // (over a match the pages begin with this one, too)
+                    h.open("start");
+                }
+                // (as if they asked at a panel on the left)
+                let high = size.1 as f32;
+                let beside = if house.contains(&"beside") { [0.0, high * 0.25, high * 0.195, high * 0.5] } else { [0.0; 4] };
                 if what == "chains" && asked {
                     let all = super::chains::of_match(p.on.session().running(), 1);
-                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE }, super::over::first_game(p.on.session()));
+                    h.over_match(Goal::Chains { all: all.into(), house: house.first().map(|&h| h.into()), part: super::over::WHOLE, beside }, super::over::first_game(p.on.session()));
+                } else if what == "help" && asked {
+                    let help = p.help(&gpu, format, size)?;
+                    h.menu.world.options = super::gather::options();
+                    let Goal::Help(mut help) = help else { bail!("no help") };
+                    h.menu.world.lookup = help.question.take().map(|q| Box::new(q.read()));
+                    h.over_match(Goal::Help(help), super::over::first_game(p.on.session()));
                 } else if what == "after" && asked {
                     match &mut p.on {
                         On::Table(t) => t.show_all(&gpu, None, true),
@@ -521,7 +560,9 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     h.menu.world.to_replay = again::can_go_back(p.on.session(), p.behind.as_deref());
                     h.over_match(Goal::Settings, super::over::first_game(p.on.session()));
                 }
+                // (in a match it is prepared in this look; here it changes to it)
                 frames(&mut h, (part[2], part[3]), &mut begun, |_| true)?;
+                frames(&mut h, (part[2], part[3]), &mut begun, |h| !h.is_drawing())?;
                 h.take_fresh(&gpu, PATIENCE);
                 if let On::Table(t) = &mut p.on {
                     t.finish(&gpu);

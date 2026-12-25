@@ -258,7 +258,7 @@ pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     let all = column(kids).fill();
     let all = if theme.panels { all.plate(Plate::Panel) } else { all };
-    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
+    column(vec![all.most(theme.page_width * room.fine, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
 }
 
 /// A page as a scene: every item that has a place there as a `board`, each part
@@ -703,7 +703,7 @@ mod tests {
 
     #[test]
     fn a_wide_list_says_more_or_has_two_columns() {
-        let room = |w: f32| Room { w, h: 1600.0, touch: false, finger: 0.0, screen: crate::geom::Rect::new(0.0, 0.0, w, 1600.0) };
+        let room = |w: f32| Room { w, h: 1600.0, touch: false, finger: 0.0, fine: 1.0, screen: crate::geom::Rect::new(0.0, 0.0, w, 1600.0) };
         let some = |n: usize, help: &dyn Fn(usize) -> String| -> Vec<Entry> {
             (0..n).map(|i| Entry::new(id("line").at(i), "A name", &help(i), Value::Switch(true))).collect()
         };

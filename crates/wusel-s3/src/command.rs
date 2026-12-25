@@ -22,9 +22,6 @@ use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// Most movables in one command.
-pub const MOST_MOVABLES: usize = 10_000;
-
 /// A command of a player. New ones are added at the end, so that recorded
 /// games stay readable. The settings belong to the partition at `at`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,9 +368,6 @@ impl World<'_> {
 
     /// Those of the movables the player can order about, each once.
     fn own_units(&self, player: u8, movables: &[MovableId]) -> Result<Vec<MovableId>, CommandError> {
-        if movables.len() > MOST_MOVABLES {
-            return Err(E::BadValue);
-        }
         let is_own = |id: &MovableId| {
             self.s.movables.get(*id).is_some_and(|m| m.player == player && m.kind.is_controllable() && m.visible && units::obeys(m))
         };

@@ -3,7 +3,8 @@
 
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::hand::{Mods, Pressed};
-use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, load_into, options, outside, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
+use crate::ui::zoom::Reach;
+use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, install, options, outside, quick_load, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
@@ -14,10 +15,10 @@ use wusel_input::window::{key_inputs, mouse_button};
 
 /// A click may move so many pixels.
 const SLOP: f64 = 6.0;
+/// So many pixels the mouse may move before the map goes with it.
+const STILL: f64 = 4.0;
 /// The map moves so far with each press of a key (screen pixels).
 const STEP: f32 = 200.0;
-/// One step of the wheel.
-const ZOOM: f32 = 1.15;
 
 /// What a button, or a key in its place, began and goes on until it is let go.
 #[derive(Clone, Debug)]
@@ -25,6 +26,43 @@ pub struct Begun {
     input: Input,
     start: Start,
     from: (f64, f64),
+    /// A finger or a controller holds it.
+    fixed: bool,
+    /// The map has moved with it.
+    moved: bool,
+}
+
+/// Where a hand began that drags the map with the mouse.
+pub(crate) fn drags(begun: &[Begun]) -> Option<(f64, f64)> {
+    begun.iter().find(|b| b.start.drag && b.moved && !b.fixed).map(|b| b.from)
+}
+
+pub(crate) fn has_moved(begun: &[Begun]) -> bool {
+    begun.iter().any(|b| b.start.drag && b.moved)
+}
+
+/// The pointer went there: the map goes with it, if it is dragged. True: the pointer itself
+/// stays where the hand began.
+pub(crate) fn drag(r: &mut Running, to: (f64, f64)) -> bool {
+    let (Some(last), Some(sc)) = (r.drag, r.scene.as_mut()) else { return false };
+    let by = (to.0 - last.0, to.1 - last.1);
+    let mut mouse = false;
+    if let Some(b) = r.begun.iter_mut().find(|b| b.start.drag) {
+        if !b.moved && !b.fixed && by.0.abs().max(by.1.abs()) <= STILL {
+            return false;
+        }
+        (b.moved, mouse) = (true, !b.fixed);
+        if mouse {
+            (r.cursor, sc.cursor) = (b.from, (b.from.0 as f32, b.from.1 as f32));
+        }
+    }
+    // the view goes the way of the mouse, or the land does
+    let way = if mouse && !options::on("drag_land") { 1.0 } else { -1.0 };
+    sc.camera.center[0] += way * by.0 as f32 / sc.camera.zoom;
+    sc.camera.center[1] += way * by.1 as f32 / sc.camera.zoom;
+    r.drag = Some(to);
+    r.window.request_redraw();
+    mouse
 }
 
 /// The player's keys, made again when options or keys changed.
@@ -92,6 +130,12 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
     if e.repeat && r.begun.iter().any(|b| inputs.contains(&b.input)) {
         return;
     }
+    if matches!(e.physical_key, PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter)) && !e.repeat
+        && r.scene.as_mut().is_some_and(|sc| sc.ui.answer_crush(true).is_some())
+    {
+        r.window.request_redraw();
+        return;
+    }
     let actions = keys(r).pressed(&inputs, held, e.repeat);
     let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || a == Action::DragMap;
     let (hands, once): (Vec<Action>, Vec<Action>) = actions.into_iter().partition(|a| hand(r, *a));
@@ -104,7 +148,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
                 None => start.drag = true,
             }
         }
-        begin(r, el, *input, start);
+        begin(r, el, *input, start, false);
     }
     for a in once {
         if a == Action::LastMessage && !space && let Some(sc) = r.scene.as_mut() {
@@ -163,10 +207,10 @@ pub(crate) fn mouse(r: &mut Running, el: &ActiveEventLoop, state: ElementState, 
             keys(r).start(input, m)
         }
     };
-    begin(r, el, input, start);
+    begin(r, el, input, start, fixed.is_some());
 }
 
-fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start) {
+fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixed: bool) {
     let from = r.cursor;
     let at_once = if start.drag { Vec::new() } else { start.other.clone() };
     if start.drag {
@@ -177,7 +221,7 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start) {
     }
     let select = start.select;
     r.begun.retain(|b| b.input != input);
-    r.begun.push(Begun { input, start, from });
+    r.begun.push(Begun { input, start, from, fixed, moved: false });
     if select && press(r) {
         return;
     }
@@ -218,7 +262,8 @@ fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
         None => keys(r).meant(hand, b.input, held),
     };
     let (select, order) = (meant(Hand::Select), meant(Hand::Order));
-    let near = (r.cursor.0 - b.from.0).abs() + (r.cursor.1 - b.from.1).abs() < SLOP;
+    let stood = b.fixed || !b.moved;
+    let near = stood && (r.cursor.0 - b.from.0).abs() + (r.cursor.1 - b.from.1).abs() < SLOP;
     if b.start.drag {
         r.drag = None;
     }
@@ -307,9 +352,12 @@ pub(crate) fn zoom(r: &mut Running, steps: f32) {
     let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
     let anchored = r.drag.is_some();
     let Some(sc) = r.scene.as_mut() else { return };
+    if anchored && sc.pinch_map((r.cursor.0 as f32, r.cursor.1 as f32), steps) {
+        return;
+    }
     let cam = &mut sc.camera;
     let z0 = cam.zoom;
-    cam.zoom = (z0 * ZOOM.powf(steps)).clamp(0.05, 8.0);
+    cam.zoom = Reach::now().stepped(z0, steps, anchored);
     if anchored {
         cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
         cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
@@ -346,11 +394,14 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::TeamChat => sc.net.open_team_chat(&sc.session),
         Action::Pause => sc.net.toggle_pause(&mut sc.session),
         Action::QuickSave => quick_save(r),
-        Action::QuickLoad => load_into(r, &savegame::latest(&savegame::slot("quicksave"))),
+        Action::QuickLoad => quick_load(r, &savegame::latest(&savegame::slot("quicksave"))),
         Action::ScrollLeft => sc.camera.center[0] -= step,
         Action::ScrollRight => sc.camera.center[0] += step,
         Action::ScrollUp => sc.camera.center[1] -= step,
         Action::ScrollDown => sc.camera.center[1] += step,
+        _ if known.own(action) == Some(crate::keys::Own::Manual) && options::may_ask_for_help() => {
+            ui_event(r, Some(crate::ui::UiEvent::Help));
+        }
         _ if known.own(action) == Some(crate::keys::Own::Manual) => {
             _ = install::find().is_some_and(|dir| outside::manual(&dir));
         }

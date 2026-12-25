@@ -80,8 +80,6 @@ pub struct Ctx<'a> {
     pub occ: &'a dyn Occupancy,
     /// Next fine cell of the walker standing on a cell (head-on detection).
     pub next_of: &'a dyn Fn(Pos) -> Option<Pos>,
-    /// Two who walk towards each other may change places.
-    pub swap: bool,
 }
 
 impl Walker {
@@ -105,11 +103,6 @@ impl Walker {
     pub fn again(&mut self, pos: Pos) {
         let retry = if self.next == Some(pos) { 0 } else { self.retry };
         *self = Walker { retry, ..Walker::default() };
-    }
-
-    /// Whoever is in the way is about to go: this attempt does not count.
-    pub fn not_in_vain(&mut self) {
-        self.retry = self.retry.saturating_sub(1);
     }
 
     fn arrived_at(&self, pos: Pos) -> bool {
@@ -284,10 +277,7 @@ impl Walker {
                             self.state = State::PlanFine;
                             continue;
                         }
-                        if (self.retry == 1 || !ctx.swap)
-                            && w.map_obj[w.idx(next)] != 0
-                            && (ctx.next_of)(next) == Some(pos)
-                        {
+                        if w.map_obj[w.idx(next)] != 0 && (ctx.next_of)(next) == Some(pos) {
                             // head-on: re-plan at once
                             met |= self.retry == 1;
                             self.next = None;

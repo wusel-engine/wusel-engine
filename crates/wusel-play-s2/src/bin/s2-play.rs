@@ -211,7 +211,7 @@ fn args() -> Result<Args> {
     }
     a.options = Options { language, ..a.options.with_style(style) };
     if client {
-        (a.options.ui.settings, a.options.ui.chains, a.options.ui.look_switch) = (true, true, true);
+        (a.options.ui.settings, a.options.ui.chains, a.options.ui.help, a.options.ui.look_switch) = (true, true, true, true);
     }
     if a.addons {
         (a.options.national_catapults, a.options.military_aid) = (true, Military::Attack);

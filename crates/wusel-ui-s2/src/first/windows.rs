@@ -35,7 +35,7 @@ mod pattern {
 }
 
 /// Icons with a meaning, by their numbers.
-mod sign {
+pub(super) mod sign {
     pub const EXIT: usize = 60;
     pub const TURN: usize = 61;
     /// The first good.

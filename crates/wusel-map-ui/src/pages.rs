@@ -1056,10 +1056,20 @@ impl Desk {
         let (w, h) = self.new_size;
         let grid = *self.ed.grid();
         let step = if self.ed.doc().ground().has_triangles() { 4.0 } else { 16.0 };
-        let size = |v: u16| Value::Slider { v: v.into(), from: f32::from(MIN_SIDE).max(step), to: f32::from(MAX_SIDE).min(1024.0f32.max(v.into())), step, unit: " ".into() };
+        let game = self.ed.doc().ground();
+        let longest = memory::longest_side(game);
+        let size = |v: u16| Value::Slider { v: v.into(), from: MIN_SIDE.into(), to: longest.max(v).into(), step, unit: " ".into() };
         let mut lines = vec![self.head("size-of-map")];
         lines.push(self.entry("width", Do::Width, size(w)));
         lines.push(self.entry("height", Do::Height, size(h)));
+        if w.max(h) > memory::usual_side(game) {
+            let need = memory::of_match(game, u64::from(w) * u64::from(h), 0);
+            let mut text = self.words.fill("map-land-memory", &[("need", &memory::gigabytes(need))]);
+            if memory::here() > 0 {
+                text = format!("{text} {}", self.words.fill("map-land-memory-here", &[("have", &memory::gigabytes(memory::here()))]));
+            }
+            lines[1..].iter_mut().for_each(|e| e.help = text.as_str().into());
+        }
         let mut e = self.line_to_press("resize", Do::Resize);
         e.off = self.ed.doc().size() == (w, h);
         lines.push(e);

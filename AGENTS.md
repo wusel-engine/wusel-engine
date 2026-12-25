@@ -29,6 +29,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-players` | Any number of players: a set of them, a colour and a number for each |
 | `wusel-haul` | The balanced order of transports in Settlers III and IV: which waiting goods the carriers take first, and who takes them |
 | `wusel-stats` | The numbers of buildings and units that people can change |
+| `kit-cup` | Tournaments for any game: who plays whom in every format, picks and bans, tables, places, and where everything is in the picture of a bracket. No engine, no clock, no network; under MIT or Apache-2.0, so nothing ported goes in |
 | `wusel-chains` | What a tribe makes of what, computed from the rules in force |
 | `wusel-rules` | The number of each game's rules ("Who can play with whom") |
 | **Computer players** | |
@@ -177,6 +178,15 @@ button for all of them. `crates/wusel-input/src/alike.rs` has the table; the opt
   (`home/controls.rs`, `labels`).
 - What somebody has set themselves always wins, and a key for a single game wins
   over the one for all games.
+
+### Help in a match
+
+The "?" of each game's panel and F1 ask for one page (`help` in `wusel-menu`,
+`pages/help.rs`). What is on the screen is told by each interface itself: a new
+button needs a name (its tip) and is on the page then (`told.rs` of
+`wusel-ui-s2`, `-s3`, `wusel-play-wl` and of the client's `ui`, which fill in
+`wusel_input::lookup::Asked`). Goal, rules, numbers and tables of the match come
+from `home/lookup.rs`: computed from the rules in force, never typed in.
 
 The tests of these crates find two things on one key and actions that lost theirs.
 
