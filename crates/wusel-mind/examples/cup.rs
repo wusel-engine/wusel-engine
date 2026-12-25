@@ -227,6 +227,8 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
                 let tools = made(&[good::AXE, good::HAMMER, good::PICKAXE, good::ROD, good::SAW, good::SCYTHE, good::SHOVEL]);
                 let special = made(&[good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT, good::SLING, good::FIRELANCE, good::NET]);
                 let attacks = g.ai.players[usize::from(p) - 1].mil.as_ref().map_or(0, |m| m.attacks);
+                let of = |types: std::ops::RangeInclusive<u16>| g.entities.iter().filter(|e| e.alive && e.owner == p && matches!(&e.kind, Kind::Settler(s) if types.contains(&s.stype))).count();
+                println!("  {now} min {} {} medics {} leaders {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], of(35..=37), of(wusel_game::military::SQUAD_LEADER..=wusel_game::military::SQUAD_LEADER));
                 println!("  {now} min {} {} iron: tools {tools} special {special} attacks {attacks} armour {} land {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], made(&[good::ARMOR]), g.world.owner.iter().filter(|o| **o == p).count() / 40);
                 let folk = format!("could [{}] {} on strike {strike} still [{}] lost {lost} {} mines {} priests {priests} mana {}", could.join(" "), people.join(" "), still.join(" "), plans.unwrap_or_default(), mines.join(" "), g.players[usize::from(p) - 1].mana);
                 println!("  {now} min {} {}: {:?} {} | {} | {} sites {} | {} | ores {}", sides[usize::from(p) - 1].0, NAMES[usize::from(g.tribe_of(p))], done(g, p, &seen), houses.join(" "), stock.join(" "), sites.len(), sites.join(" "), folk, ores.join(" "));

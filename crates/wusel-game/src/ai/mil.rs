@@ -39,6 +39,8 @@ pub(crate) type UnitThere = (Pos, u8, i32, u16);
 const SQUAD_MIN_FIGHTERS: usize = 10;
 const SQUAD_MIN_EXTRA: usize = 2;
 const SQUAD_MAX_RECRUITS: usize = 5;
+/// So far its swordsmen go for a bowman.
+const HUNTS: i32 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Agent {
@@ -1049,7 +1051,7 @@ impl MilAi {
             .iter()
             .filter(|s| Self::squad_counts(g, s).3 == 0)
             .count() as i64;
-        let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2);
+        let armor = ((no_leader - leaders_pool) / 2).clamp(0, 2).min(pa.skill_if_sturdy(g).leaders.into());
         // soldier limit
         let fighters = sw + bw + ev.specialists as i64 + ev.leaders as i64;
         let abs = pa.var(var::SOLDIER_LIMIT_ABSOLUTE) as i64;
@@ -1294,6 +1296,9 @@ impl MilAi {
             }
             _ => {
                 self.check_squads(g, player);
+                if pa.skill_if_sturdy(g).hunts_bowmen > 0 {
+                    self.hunt_bowmen(g, player);
+                }
                 if !self.squads.iter().any(|s| s.kind == sk::ATTACK) {
                     self.all_home(g, player);
                 }
@@ -1509,6 +1514,27 @@ impl MilAi {
                 }
             }
         }
+    }
+
+    /// Whoever of its swordsmen does not fight yet goes for the nearest bowman, who is of little
+    /// use against somebody beside him.
+    fn hunt_bowmen(&self, g: &mut Game, player: u8) {
+        let units = Self::units(g);
+        let mut orders = Vec::new();
+        for s in self.squads.iter().filter(|s| s.kind == sk::ATTACK) {
+            let Some(center) = Self::squad_center(g, s) else { continue };
+            let bows: Vec<Pos> = units.iter().filter(|u| warrior_type(u.3) == wt::BOW && g.enemies(player, u.1) && u.0.dist(center) <= 2 * HUNTS).map(|u| u.0).collect();
+            for &(id, uid) in &s.members {
+                let Some(at) = g.entities.get(id).filter(|e| e.alive && e.uid == uid).map(|e| e.pos) else { continue };
+                let sword = g.entities.settler(id).is_some_and(|x| warrior_type(x.stype) == wt::SWORD);
+                let Some(unit) = g.unit(id).filter(|u| sword && (u.target == 0 || u.chasing)) else { continue };
+                let Some(&to) = bows.iter().filter(|b| b.dist(at) <= HUNTS).min_by_key(|b| (b.dist(at), b.y, b.x)) else { continue };
+                if unit.dest.is_none_or(|d| d.dist(to) > 2) && g.tiling().sector(&g.world, to) == g.tiling().sector(&g.world, at) {
+                    orders.push(Command::MoveUnits { player, ids: vec![id], to, flags: 0 });
+                }
+            }
+        }
+        orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }
 
     pub(super) fn all_home(&mut self, g: &mut Game, _player: u8) {

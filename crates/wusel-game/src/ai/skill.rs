@@ -55,6 +55,8 @@ skill! {
     spare: 30,
     /// Leaders it orders at once.
     leaders: 12,
+    /// In an attack its swordsmen go for the bowmen nearby first.
+    hunts_bowmen: 0,
 }
 
 /// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
