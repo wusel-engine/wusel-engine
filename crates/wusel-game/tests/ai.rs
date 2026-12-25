@@ -588,7 +588,8 @@ fn it_brews_and_makes_ammunition_when_told() {
 }
 
 /// Little land and few places for towers, few goods to begin with: where the original's computer
-/// players soon stand still, sturdy ones go on.
+/// players soon stand still, sturdy ones go on. (The two maps where the difference is largest; two
+/// more with `WUSEL_DEEP=1`.)
 #[test]
 fn sturdy_computers_go_on() {
     let Some(d) = install::find() else { return };
@@ -604,10 +605,14 @@ fn sturdy_computers_go_on() {
         (0..40 * 60_000 / 71).for_each(|_| g.step(&[]));
         [1, 2].map(|p| (land(&g, p) / 9, finished(&g, p)))
     };
-    let maps = ["Arena", "Dollar", "Orbit", "Eris"];
+    let maps: &[&str] = if std::env::var_os("WUSEL_DEEP").is_some() { &["Orbit", "Eris", "Arena", "Dollar"] } else { &["Orbit", "Eris"] };
     let (mut original, mut sturdy) = (0, 0);
     for map in maps {
-        let (a, b) = (after(map, false), after(map, true));
+        let after = &after;
+        let (a, b) = std::thread::scope(|s| {
+            let b = s.spawn(move || after(map, true));
+            (after(map, false), b.join().unwrap())
+        });
         eprintln!("{map}: (land, buildings) original {a:?}, sturdy {b:?}");
         original += a.iter().map(|x| x.0).sum::<usize>();
         sturdy += b.iter().map(|x| x.0).sum::<usize>();

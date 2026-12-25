@@ -7,7 +7,7 @@
 //! (towers, castle, dark temple/fortress) of the enemies (conquer) or of
 //! player 1 (lose) is destroyed, repeatedly for up to 5 minutes, to check
 //! that the mission script ends the game the right way.
-//! `cargo test --release -p wusel-game --test campaign_play -- --ignored --nocapture`
+//! `cargo test --release -p wusel-game --test all campaign_play:: -- --ignored --nocapture`
 use wusel_formats::{install, map::MapFile};
 use std::sync::{Arc, Mutex};
 

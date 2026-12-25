@@ -1,7 +1,7 @@
 //! Robustness sweep (ignored): every map under Map/ is started like the
 //! client does (scripts, start resources, computer players) and run for
 //! WUSEL_SWEEP_TICKS ticks (default 3000) on all cores; panics are reported
-//! per map. `cargo test --release -p wusel-game --test sweep -- --ignored --nocapture`
+//! per map. `cargo test --release -p wusel-game --test all sweep:: -- --ignored --nocapture`
 use wusel_formats::{install, map::MapFile};
 use std::sync::{Arc, Mutex};
 

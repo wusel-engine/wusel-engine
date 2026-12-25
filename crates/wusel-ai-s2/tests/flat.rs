@@ -3,8 +3,7 @@
 //! The computer players on a made-up map: meadows, a wood and two mountains at each
 //! headquarters, one with coal and one with granite. No game files needed.
 
-mod common;
-
+use crate::common;
 use common::{MINUTE, THINKING, Table};
 use std::sync::Once;
 use wusel_ai_s2::aijh::{Mind, Style};

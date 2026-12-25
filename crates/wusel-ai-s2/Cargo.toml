@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Computer players for The Settlers II"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[lib]
+test = false
 
 [dependencies]
 bincode = "1"

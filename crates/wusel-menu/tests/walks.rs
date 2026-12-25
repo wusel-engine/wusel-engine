@@ -2,8 +2,7 @@
 
 //! What people do with the pages, step by step.
 
-mod desk;
-
+use crate::desk;
 use desk::{Desk, screens};
 use std::path::PathBuf;
 use wusel_input::{device::PadButton as B, key::Key};
