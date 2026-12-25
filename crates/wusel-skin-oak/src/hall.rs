@@ -574,8 +574,8 @@ impl<'a> Maker<'a> {
     fn boards(&self, l: &[Item], chosen: Option<usize>, w: f32, least: f32) -> (Node, f32) {
         let long = l.iter().map(Self::need).fold(least, f32::max).min(w);
         let mut most = (((w + 12.0) / (long + 12.0)) as usize).clamp(1, l.len().max(1));
-        // many under each other: rather long names on two lines
-        if most == 1 && l.len() > 3 && l.iter().all(|i| has_room(i, (w - 12.0) / 2.0)) {
+        // several under each other: rather long names on two lines
+        if most == 1 && l.len() > 2 && l.iter().all(|i| has_room(i, (w - 12.0) / 2.0)) {
             most = 2;
         }
         let one = (w - 12.0 * (most as f32 - 1.0)) / most as f32;
@@ -899,7 +899,8 @@ impl<'a> Maker<'a> {
                     let placed = if p.slot == "main" { self.on_picture() } else { None };
                     let w = if list_left { s.inner(wl) } else { iw };
                     // (a card would be alone on a phone)
-                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side;
+                    // (where one is only chosen to set it there may be hundreds: lines, or two of them would be all there is)
+                    let shelved = has_pictures(l) && w > 520.0 && s.h > 420.0 && !s.side && !(set && p.slot == "list");
                     let least = if shelved { 230.0f32.min(s.h * 0.42) } else { low(2.5) };
                     // (boards on a map must not hide the whole land)
                     let boards: f32 = l.items.iter().map(|i| (wide(&i.name, 28.0) + 110.0) * (s.t + 8.0)).sum();
