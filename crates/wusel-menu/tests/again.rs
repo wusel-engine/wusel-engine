@@ -424,6 +424,8 @@ fn goods_at_the_start() {
     };
     let preset = |d: &mut Desk, id: &str| {
         d.say("rules-preset", What::Press);
+        // (Vanilla+ is not among the few that are there at once)
+        d.say("all-presets", What::Press);
         d.say(&format!("preset:{id}"), What::Press);
         assert_eq!((d.menu.page(), &*d.menu.world.presets[d.menu.world.preset].id), ("free", id));
     };
