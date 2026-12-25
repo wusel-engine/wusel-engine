@@ -345,14 +345,8 @@ impl Playback {
             true => Value::Head,
             false => Value::Slider { v: now.at as f32, from: 0.0, to: now.length.max(1) as f32, step: 1.0, unit: "".into() },
         };
-        let time = Entry {
-            id: TIME,
-            name: now.status.as_str().into(),
-            help: now.steers.as_ref().err().map_or("", |why| why).into(),
-            value,
-            changed: false,
-            off: v.seats.is_some() || now.steers.is_err(),
-        };
+        let why = now.steers.as_ref().err().map_or("", |why| why);
+        let time = Entry { off: v.seats.is_some() || now.steers.is_err(), ..Entry::new(TIME, &now.status, why, value) };
         let mut page = Page::new(PAGE, "land", &now.title).with("time", Body::Options([time].into()));
         if !now.title.is_empty() {
             let chosen = now.list.iter().position(|r| r.chosen);
