@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Real maps of every game, several times side by side: everybody begins, and as well as on the
-//! map itself. A game without files is skipped. `WUSEL_ALL_MAPS=1`: every map there is.
+//! map itself. A game without files is skipped. `WUSEL_DEEP=1`: every map there is.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Once};
@@ -83,7 +83,7 @@ fn first_house(m: &Match, player: u8) -> Option<Node> {
 }
 
 fn all() -> bool {
-    std::env::var_os("WUSEL_ALL_MAPS").is_some()
+    std::env::var_os("WUSEL_DEEP").is_some()
 }
 
 /// Begins the map and the repeated map. What is wrong with it.
@@ -109,6 +109,13 @@ fn try_out(game: GameId, path: &PathBuf, (across, down, mirrored): (u16, u16, bo
     let many = Spots::of(&large, book)?;
     let m = s.begin(&large, Some(path), book, 1)?;
     let mut wrong = Vec::new();
+    // (maps with an edge have less: the sea there is left out)
+    let edge = matches!(game, GameId::S3 | GameId::S4);
+    let fits = |want: u16, is: u16| is == want || edge && (want / 2..want).contains(&is);
+    let (want, is) = (s.repeat.sides().unwrap(), large.sides());
+    if !fits(want.0, is.0) || !fits(want.1, is.1) {
+        wrong.push(format!("the land is to be {want:?}"));
+    }
     for n in 0..s.places.len() {
         let house = first_house(&m, n as u8 + 1);
         if there[n % of_map] && house.is_none() {
@@ -140,7 +147,7 @@ fn try_out(game: GameId, path: &PathBuf, (across, down, mirrored): (u16, u16, bo
 fn everywhere(game: GameId, how: &[(u16, u16, bool)]) {
     let (book, maps) = (book(), maps(game));
     // (a few of all sizes, else)
-    let step = if all() { 1 } else { (maps.len() / 5).max(1) };
+    let step = if all() { 1 } else { maps.len().div_ceil(5).max(1) };
     let maps: Vec<&PathBuf> = maps.iter().step_by(step).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());

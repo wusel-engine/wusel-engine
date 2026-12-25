@@ -2,8 +2,7 @@
 
 //! Reading the list, whatever is in it, and getting a newer one.
 
-mod common;
-
+use crate::common;
 use common::*;
 use serde_json::{Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};

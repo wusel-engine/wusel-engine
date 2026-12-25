@@ -2,10 +2,7 @@
 
 //! People at work: with a mouse, with fingers and with a controller, on a small island.
 
-#[path = "../examples/pictures/person.rs"]
-#[allow(dead_code)]
-mod person;
-
+use crate::person;
 use person::{Person, island, screens, terrain};
 use std::path::PathBuf;
 use wusel_input::{
