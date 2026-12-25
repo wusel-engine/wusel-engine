@@ -50,6 +50,19 @@ impl<'a> Rest<'a> {
     }
 }
 
+/// One choice, or a few settings that are nothing but choices: they can stand in a row.
+fn choices(p: &Part) -> Option<Vec<Pick>> {
+    let one = |e: &Entry| match &e.value {
+        Value::Choice { names, at } if !e.off => Some(Pick { id: e.id, name: e.name.clone(), names: names.clone(), at: *at, help: e.help.clone(), tabs: false, key: None }),
+        _ => None,
+    };
+    match &p.body {
+        Body::Pick(k) => Some(vec![k.clone()]),
+        Body::Options(o) if o.len() <= 3 => o.iter().map(one).collect(),
+        _ => None,
+    }
+}
+
 /// A list without anything is shown (it may fill later), buttons that are not
 /// there are not.
 fn empty(b: &Body) -> bool {
@@ -411,6 +424,21 @@ impl Build<'_> {
         // beside the middle: words about what is chosen, what can be done
         let act = rest.slot("act");
         let tale = rest.slot("story");
+        // two lists beside each other and no words: what decides about them has a row of its own above
+        if two && !low && tale.is_none() && tools.is_empty() {
+            let mut room = self.inner();
+            let picks = std::mem::take(&mut dropped);
+            for p in picks.into_iter().chain(rest.take(|p| choices(p).is_some())) {
+                let all = choices(p).unwrap_or_default();
+                let w = all.iter().map(|k| self.pick_w(k, true) + 12.0).sum::<f32>();
+                if w < room {
+                    room -= w;
+                    tools.extend(all.iter().map(|k| pick(k).width(Len::Units(self.pick_w(k, true)))));
+                } else {
+                    dropped.push(p);
+                }
+            }
+        }
         let mut side: Vec<Node> = Vec::new();
         let mut foot: Vec<Node> = Vec::new();
         let high = BLOCK.max(self.finger) + 8.0;
