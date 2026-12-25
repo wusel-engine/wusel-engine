@@ -368,5 +368,6 @@
   "Repeticiones, pantalla dividida, mandos y pantallas táctiles, actualizaciones automáticas."
  ],
  "The Settlers III and IV, new option: a balanced order of transports. When carriers are short, every good gets some of them, building sites get first what they need to be finished, and the nearest carrier goes.": "The Settlers III y IV, nueva opción: un orden equilibrado de los transportes. Si faltan porteadores, cada mercancía recibe algunos, las obras reciben primero lo que les falta para terminarse y va el porteador más cercano.",
- "The Settlers IV, Transport+: the goods take turns again as in the original, instead of all of one good before the next.": "The Settlers IV, Transporte+: las mercancías vuelven a turnarse como en el original, en vez de llevar todo de una antes de pasar a la siguiente."
+ "The Settlers IV, Transport+: the goods take turns again as in the original, instead of all of one good before the next.": "The Settlers IV, Transporte+: las mercancías vuelven a turnarse como en el original, en vez de llevar todo de una antes de pasar a la siguiente.",
+ "With the debug view on, matches alone and replays can also run 100 times as fast, or as fast as possible": "Con la vista de diagnóstico, las partidas a solas y las repeticiones también pueden ir 100 veces más rápido o lo más rápido posible"
 }

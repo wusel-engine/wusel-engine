@@ -12,7 +12,7 @@ use wusel_players::marks::ATTACK;
 
 use super::{Gpu, Scene, landscape, to_screen};
 use crate::fingers::{Key, There};
-use crate::minimap::{self, Minimap};
+use crate::minimap;
 use crate::session::Session;
 use crate::signals::{self, Pictures, Signals};
 
