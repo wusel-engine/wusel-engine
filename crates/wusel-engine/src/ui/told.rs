@@ -81,7 +81,8 @@ impl Ui {
         if crate::options::may_ask_for_help() {
             // (for fingers it lies over the land, and is a picture: no letter is that large)
             let large = self.help_at.map(|at| Extra::local(at.map(|v| v as f32), "", Local::Help));
-            let button = large.unwrap_or_else(|| Extra::local(PLACE, "?", Local::Help));
+            let times = self.map_times();
+            let button = large.unwrap_or_else(|| Extra::local(PLACE.map(|v| (v * times).round()), "?", Local::Help));
             self.extras.push(Extra { tip: self.name_of_button(Local::Help), ..button });
         }
     }
@@ -110,22 +111,6 @@ impl Ui {
         // (what stands beside the small map is of brass)
         batch.push_rect(&round, e.rect, if help { [255, 212, 138, 255] } else { [255; 4] });
         false
-    }
-
-    /// Where a text of this size about something in the panel stands, at which the pointer is: beside it, below the label
-    /// at the pointer, or in the corner of the original.
-    pub(super) fn place_of_explanation(&self, (px, py): (f32, f32), w: f32, h: f32) -> (f32, f32) {
-        // (above the messages, where they take the whole edge)
-        let left = self.screen.0 as f32 - w;
-        let corner = (left, self.messages_top_at(left + 1.0).unwrap_or(self.screen.1 as f32) - h);
-        if !crate::options::on("explain_beside") {
-            return corner;
-        }
-        let columns = self.open.iter().filter_map(|d| self.container(d.container)).filter(|c| px >= f32::from(c.x) && px < f32::from(c.x) + f32::from(c.width));
-        let right = columns.map(|c| f32::from(c.x) + f32::from(c.width)).fold(0.0, f32::max);
-        // (a label is about 20 high and hangs below the pointer)
-        let at = (right + 6.0, (py + 48.0).min(corner.1).max(0.0));
-        if at.0 + w <= self.screen.0 as f32 { at } else { corner }
     }
 
     /// Where the panel of the chosen building is; nothing there: it is not open.

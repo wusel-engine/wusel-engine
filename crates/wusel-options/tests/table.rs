@@ -136,6 +136,8 @@ fn shared_or_personal() {
         "menus_tidy",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
+        // the same with the goods at the start
+        "usual_goods",
         "menu_match",
         "menu_hour",
         "resizable_window",
@@ -228,6 +230,7 @@ fn shared_or_personal() {
         "placement_preview",
         "near_work",
         "map_marks",
+        "panel_map",
         "large_map",
         // (who is in the fog stays there)
         "live_map",
@@ -242,6 +245,7 @@ fn shared_or_personal() {
         "edge_scroll",
         "drag_land",
         "drag_hides_pointer",
+        "map_middle",
         "side_columns",
         "message_kinds",
         "fine_bars",

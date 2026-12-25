@@ -4,7 +4,9 @@
 //! What the matches hear of the mouse meanwhile are places as if it went on and on. The system's
 //! pointer is kept in the middle of the window for that (Windows, X11), or locked, and only its
 //! movement counts (Wayland, macOS). Where neither works, as on some remote desktops, it runs
-//! free: it stops at the edge, and is where the hand has moved it to afterwards.
+//! free: it stops at the edge, and is where the hand has moved it to afterwards. Windows keeps it
+//! within the window meanwhile: a quick hand would be on the next screen before it is put back, and
+//! there it would be seen again. What is seen in its place is painted (`paint_pointer`).
 
 use crate::{Running, hands, home, upscale};
 use winit::dpi::PhysicalPosition;
@@ -16,6 +18,8 @@ pub type At = (f64, f64);
 /// The system's pointer.
 pub trait System {
     fn lock(&self, on: bool) -> bool;
+    /// Keep it within the window, where the system has to be asked for that.
+    fn confine(&self, on: bool);
     fn put(&self, at: At) -> bool;
     fn size(&self) -> At;
 }
@@ -23,6 +27,15 @@ pub trait System {
 impl System for Window {
     fn lock(&self, on: bool) -> bool {
         self.set_cursor_grab(if on { CursorGrabMode::Locked } else { CursorGrabMode::None }).is_ok()
+    }
+
+    fn confine(&self, on: bool) {
+        // (elsewhere the window has the hidden pointer as long as a button is down)
+        if cfg!(windows)
+            && let Err(e) = self.set_cursor_grab(if on { CursorGrabMode::Confined } else { CursorGrabMode::None })
+        {
+            log::info!("the pointer cannot be kept in the window: {e}");
+        }
     }
 
     fn put(&self, at: At) -> bool {
@@ -133,6 +146,9 @@ impl Hold {
         } else {
             Way::Free
         };
+        if way != Way::Locked {
+            sys.confine(true);
+        }
         self.held = Some(Held { way, from, told: now, seen: now, put: None });
         self.keep_in(sys);
     }
@@ -194,6 +210,9 @@ impl Hold {
     /// Lets go. Where the pointer is now.
     pub fn end(&mut self, sys: &impl System) -> Option<At> {
         let h = self.held.take()?;
+        if h.way != Way::Locked {
+            sys.confine(false);
+        }
         let back = h.way != Way::Free && sys.put(h.from);
         if h.way == Way::Locked {
             sys.lock(false);
@@ -214,6 +233,7 @@ mod tests {
         puts: bool,
         locks: bool,
         locked: Cell<bool>,
+        confined: Cell<bool>,
         put: RefCell<Vec<At>>,
     }
 
@@ -223,6 +243,9 @@ mod tests {
                 self.locked.set(on);
             }
             self.locks
+        }
+        fn confine(&self, on: bool) {
+            self.confined.set(on);
         }
         fn put(&self, at: At) -> bool {
             if self.puts || self.locked.get() {
@@ -241,6 +264,7 @@ mod tests {
         let mut hold = Hold::default();
         hold.begin(&sys, (900.0, 100.0), (905.0, 100.0));
         assert_eq!(sys.put.borrow().last(), Some(&(500.0, 400.0)), "into the middle, away from the edge");
+        assert!(sys.confined.get(), "it cannot get to another screen");
         // one was on its way already, then it is seen in the middle
         assert_eq!(hold.moved(&sys, (910.0, 100.0)), (910.0, 100.0));
         assert_eq!(hold.moved(&sys, (520.0, 400.0)), (930.0, 100.0));
@@ -254,6 +278,7 @@ mod tests {
         }
         assert_eq!(hold.end(&sys), Some((900.0, 100.0)));
         assert_eq!(sys.put.borrow().last(), Some(&(900.0, 100.0)));
+        assert!(!sys.confined.get());
         assert_eq!(hold.moved(&sys, (7.0, 8.0)), (7.0, 8.0), "nothing is held any more");
     }
 
@@ -274,7 +299,7 @@ mod tests {
         let mut hold = Hold::default();
         assert_eq!(hold.motion((1.0, 1.0)), None);
         hold.begin(&sys, (10.0, 20.0), (10.0, 20.0));
-        assert!(sys.locked.get());
+        assert!(sys.locked.get() && !sys.confined.get());
         assert_eq!(hold.motion((-50.0, 5.0)), Some((-40.0, 25.0)));
         assert_eq!(hold.moved(&sys, (10.0, 20.0)), (-40.0, 25.0));
         assert_eq!(hold.end(&sys), Some((10.0, 20.0)));
@@ -303,6 +328,8 @@ mod tests {
         let mut hold = Hold::default();
         hold.begin(&sys, (900.0, 700.0), (900.0, 700.0));
         assert_eq!(hold.moved(&sys, (950.0, 790.0)), (950.0, 790.0));
+        assert!(sys.confined.get(), "free, but not out of the window");
         assert_eq!(hold.end(&sys), Some((950.0, 790.0)));
+        assert!(!sys.confined.get());
     }
 }

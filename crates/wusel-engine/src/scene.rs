@@ -818,7 +818,8 @@ pub struct Scene {
     trade_route: ((u32, u32, u32), Vec<Pos>),
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
-    minimap_sprite: Option<SpriteRef>,
+    /// By its size.
+    minimap_sprites: std::collections::HashMap<(u32, u32), SpriteRef>,
     large: large_map::LargeMap,
     /// Sound effects and music (silent until `audio.start()`).
     pub audio: crate::audio::Audio,
@@ -1118,7 +1119,7 @@ impl Scene {
             view: (1, 1),
             audio,
             minimap,
-            minimap_sprite: None,
+            minimap_sprites: std::collections::HashMap::new(),
             large: Default::default(),
             mil,
             hand: Default::default(),
@@ -1356,19 +1357,25 @@ impl Scene {
         )
     }
 
-    /// Click on the minimap: the view's top-left corner goes to that cell,
-    /// like the original; on the large map the view's middle does. Returns true if handled.
+    /// Click on the minimap: the view's middle goes to that cell. Without the option `map_middle`
+    /// it is the view's top-left corner, like the original, but not on the large map, which it
+    /// does not have. Returns true if handled.
     pub fn minimap_click(&mut self, x: f32, y: f32) -> bool {
         if let Some(p) = self.cell_on_large_map(x, y) {
             self.center_on(p);
             return true;
         }
-        if x >= crate::minimap::W as f32 || y >= crate::minimap::H as f32 {
+        let map = self.ui.map_shape();
+        if x >= map.w as f32 || y >= map.h as f32 {
             return false;
         }
-        let Some(p) = crate::minimap::SMALL.cell_at(self.land_size(), x, y) else {
+        let Some(p) = map.cell_at(self.land_size(), x, y) else {
             return false;
         };
+        if crate::options::on("map_middle") {
+            self.center_on(p);
+            return true;
+        }
         let (w, h) = self.ui.screen;
         let tl = landscape::point_pos(p.x as u32, p.y as u32, 0);
         let z = self.camera.zoom;
@@ -3191,15 +3198,19 @@ impl Scene {
         };
         let others = || self.session.running().mixed().map(|m| m.people(GameId::S4)).unwrap_or_default();
         let begun = std::time::Instant::now();
+        let map = self.ui.map_shape();
+        if self.minimap.shape != map {
+            self.minimap = crate::minimap::Minimap::new(map);
+        }
         let img = self.minimap.update(&shown, begun, others);
-        let people = if shown.live { crate::minimap::people(crate::minimap::SMALL, &shown, &others()) } else { Vec::new() };
+        let people = if shown.live { crate::minimap::people(map, &shown, &others()) } else { Vec::new() };
         log::trace!("the small map took {:?}", begun.elapsed());
         if let Some(img) = img {
-            match &self.minimap_sprite {
+            match self.minimap_sprites.get(&(map.w, map.h)) {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
                 None => {
-                    let (w, h) = (crate::minimap::W, crate::minimap::H);
-                    self.minimap_sprite = Some(self.sprites.atlas.add(&gpu.device, &gpu.queue, w, h, &img, [0.0, 0.0]));
+                    let sprite = self.sprites.atlas.add(&gpu.device, &gpu.queue, map.w, map.h, &img, [0.0, 0.0]);
+                    self.minimap_sprites.insert((map.w, map.h), sprite);
                 }
             }
         }
@@ -3209,15 +3220,16 @@ impl Scene {
         self.look_for_signals();
         self.draw_work_areas(gpu, (w, h));
         self.draw_signals(gpu, (w, h));
-        if let Some(sp) = &self.minimap_sprite {
+        if let Some(sp) = self.minimap_sprites.get(&(map.w, map.h)) {
             self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
         }
         let white = self.white(gpu);
+        let dot = map.side() as f32 / crate::minimap::SMALL.side() as f32;
         for ([x, y], [r, g, b]) in people {
-            self.ui_batch.push_rect(&white, [x, y, 1.0, 1.0], crate::sprite::linear([r, g, b, 255]));
+            self.ui_batch.push_rect(&white, [x, y, dot, dot], crate::sprite::linear([r, g, b, 255]));
         }
         let size = (self.session.game().world.w, self.session.game().world.h);
-        for line in crate::minimap::SMALL.frame(size, self.minimap_view(w, h)) {
+        for line in map.frame(size, self.minimap_view(w, h)) {
             self.ui_batch.push_rect(&white, line, [255; 4]);
         }
         self.draw_large_map(gpu, (w, h));

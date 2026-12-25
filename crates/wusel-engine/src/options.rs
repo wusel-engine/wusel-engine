@@ -276,6 +276,24 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
+/// The mouse pointer while the map is dragged (option `drag_hides_pointer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dragging {
+    /// The pointer or the sign of the original stands where the hand began.
+    Original,
+    Hidden,
+    /// It stands there as it was.
+    Stays,
+}
+
+pub fn dragging() -> Dragging {
+    match value("drag_hides_pointer") {
+        0 => Dragging::Original,
+        1 => Dragging::Hidden,
+        _ => Dragging::Stays,
+    }
+}
+
 /// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
 /// the original with them sharpens as much as this. The steps are far enough apart to be seen.
 pub fn sharpen(hd: bool) -> i32 {
@@ -331,7 +349,8 @@ pub fn set_active(p: Preset) {
     if p.id != active().id {
         for game in PINNED {
             if let Some(all) = p.pinned(game) {
-                crate::settings::update(|s| _ = s.counters.insert(game.into(), all.into()));
+                let block = (game == "s4").then_some(crate::glance::BLOCK);
+                crate::settings::update(|s| s.counters.extend([game].into_iter().chain(block).map(|kept| (kept.into(), all.into()))));
             }
         }
     }

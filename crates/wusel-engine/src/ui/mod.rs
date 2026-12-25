@@ -12,6 +12,7 @@ mod bars;
 mod crush;
 mod dark;
 mod edges;
+mod explain;
 pub mod fingers;
 mod fifty;
 #[cfg(test)]
@@ -22,6 +23,7 @@ mod history;
 pub mod keys;
 mod leaves;
 mod map_sign;
+mod map_size;
 mod menu_names;
 mod military;
 pub mod news;
@@ -407,6 +409,8 @@ pub struct Ui {
     pub pulse_hidden: bool,
     /// The sign at the small map was pressed.
     pub enlarge: bool,
+    /// How large it is itself (option `panel_map`).
+    map_size: map_size::MapSize,
     /// What the panel asks before it pulls a building down.
     question: Option<crush::Question>,
     /// Current tooltip: (text id, extended text id) or a replacement.
@@ -415,7 +419,7 @@ pub struct Ui {
     /// The label with the name at the pointer, and the explanation in the
     /// corner with the time it was last asked for.
     pub label: crate::label::Label,
-    explained: Option<(String, std::time::Instant, (f32, f32))>,
+    explained: Option<(String, std::time::Instant)>,
     /// Explanation of what is under the pointer, where the files have none.
     about: Option<String>,
     commands: Vec<Command>,
@@ -636,6 +640,7 @@ impl Ui {
             pulse: Vec::new(),
             pulse_hidden: false,
             enlarge: false,
+            map_size: Default::default(),
             work_area: None,
             units: Vec::new(),
             patrol: false,
@@ -938,6 +943,7 @@ impl Ui {
     /// Below the side panel, high windows have an overview of the realm, and higher
     /// ones a second view of the map.
     pub fn fit_window(&mut self) {
+        self.fit_map();
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
@@ -1090,7 +1096,7 @@ impl Ui {
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
         let extra = || self.extras.iter().any(|e| e.clickable() && e.contains(x, y));
-        let rest = || self.rest().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
+        let rest = || self.ground().is_some_and(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
         self.overlay_hit(x, y) || self.glance.covers(x, y) || self.news.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
     }
 
@@ -1470,6 +1476,7 @@ impl Ui {
             let state: HashMap<u16, Ctl> =
                 self.dialog(ci).map(|d| d.ctl.clone()).unwrap_or_default();
             let (cx, cy) = (c.x as f32, c.y as f32);
+            let times = if ci == 0 { self.map_times() } else { 1.0 };
             if (60..=71).contains(&ci) {
                 // the message window's background is all shadow pixels: the
                 // original darkens the view behind it by a 50% dither
@@ -1482,7 +1489,10 @@ impl Ui {
             } else if c.background > 0 {
                 let gfx = sets.get(self.set).unwrap();
                 if let Some(s) = cache.get(device, queue, gfx, c.background as usize, 0) {
-                    batch.push(&s, [cx, cy], [255; 4]);
+                    batch.push_scaled(&s, [cx, cy], times, [255; 4]);
+                }
+                if times > 1.0 {
+                    self.draw_map_foot((device, queue), cache, sets, batch);
                 }
             }
             let mut track_value = 0;
@@ -1615,7 +1625,7 @@ impl Ui {
                     if img > 0 || (zero_ok && st.pressed) {
                         let gfx = sets.get(set).unwrap();
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
-                            batch.push(&s, at, [255; 4]);
+                            batch.push_scaled(&s, at, times, [255; 4]);
                         }
                     }
                 }
@@ -1706,7 +1716,7 @@ impl Ui {
         self.draw_news((device, queue), cache, sets, batch, &white);
         self.draw_glance(device, queue, cache, sets, batch, &white);
         self.draw_script(device, queue, cache, sets, batch, &white);
-        self.draw_tooltip(device, queue, cache, batch, &white);
+        self.draw_tooltip(device, queue, cache, sets, batch, &white);
     }
 
     /// Horizontal bars in an owner-drawn area (statistics).
@@ -1752,18 +1762,20 @@ impl Ui {
 
     /// The explanation of what is under the pointer in the bottom-right
     /// corner (the size of container 73, taller for long translations), above
-    /// the messages if they reach that far, or beside the panel, and the label
-    /// with its name at the pointer.
-    fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef) {
+    /// the messages if they reach that far, and the label with its name at the
+    /// pointer; or both in one box.
+    fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) {
         const FONT: u8 = 6;
+        if crate::options::on("explain_beside") {
+            self.explained = None;
+            return self.draw_explanation((device, queue), cache, sets, batch);
+        }
         if let Some((_, ext, _)) = self.tip {
             let text = self.about.clone().unwrap_or_else(|| self.text_id(ext));
-            // (it does not run after the pointer)
-            let before = self.explained.take().filter(|e| e.0 == text && e.1.elapsed() < crate::label::STAYS);
-            self.explained = Some((text, std::time::Instant::now(), before.map_or(self.pointer, |e| e.2)));
+            self.explained = Some((text, std::time::Instant::now()));
         }
         let (tip, screen) = (self.tip.clone(), self.screen);
-        if let Some((text, since, about)) = self.explained.clone()
+        if let Some((text, since)) = self.explained.clone()
             && self.ext_tips
             && since.elapsed() < crate::label::STAYS
         {
@@ -1772,7 +1784,9 @@ impl Ui {
                 let line = TextRenderer::line_height(FONT);
                 let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
                 let h = h.max(lines.len() as f32 * line + 8.0);
-                let (x, y) = self.place_of_explanation(about, w, h);
+                // (above the messages, where they take the whole edge)
+                let x = screen.0 as f32 - w;
+                let y = self.messages_top_at(x + 1.0).unwrap_or(screen.1 as f32) - h;
                 // the original's dither over the view
                 batch.push_rect(white, [x, y, w, h], [0, 0, 0, 128]);
                 for (i, l) in lines.iter().enumerate() {

@@ -62,6 +62,19 @@ const ASK_CRUSH: Kind = Kind::Choice(&[
     ("never", "opt-ask-never"),
 ]);
 
+/// With how many goods a new match begins until somebody chooses. The first: as its map says, which
+/// is what the original does.
+const USUAL_GOODS: Kind = Kind::Choice(&[
+    ("map", "opt-usual-goods-map"),
+    ("few", "opt-usual-goods-few"),
+    ("medium", "opt-usual-goods-medium"),
+    ("many", "opt-usual-goods-many"),
+]);
+
+/// The mouse pointer while the map is dragged. The first: what that original shows, which is a sign
+/// of its own in some.
+const DRAG_POINTER: Kind = Kind::Choice(&[ORIGINAL, ("hidden", "opt-drag-hides-pointer-hidden"), ("stays", "opt-drag-hides-pointer-stays")]);
+
 /// Whose pictures are drawn. A game that has none of these shows its own.
 const LOOK: Kind =
     Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4"), ("s3", "opt-look-s3"), ("s2", "opt-look-s2")]);
@@ -360,6 +373,15 @@ pub const OPTIONS: &[Opt] = &[
     local("placement_preview", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 1]),
     local("near_work", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("map_marks", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    // (the other games do that anyway)
+    local("map_middle", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local(
+        "panel_map",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("larger", "opt-panel-map-larger"), ("double", "opt-panel-map-double")]),
+        [0, 0, 0],
+    ),
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
@@ -371,7 +393,8 @@ pub const OPTIONS: &[Opt] = &[
     local("explain_refusals", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("edge_scroll", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
     local("drag_land", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
-    local("drag_hides_pointer", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    // (before there was a third way, 0 and 1 were off and on)
+    local("drag_hides_pointer", C::Interface, ALL, DRAG_POINTER, [0, 2, 2]),
     local(
         "side_columns",
         C::Interface,
@@ -447,6 +470,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only what a new match proposes: the match has it in `peace_time`)
     local("random_peace", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
+    // (and so does this: the match has them in its setup)
+    local("usual_goods", C::Gameplay, &[S4], USUAL_GOODS, [0, 3, 3]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("quick_steps", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
