@@ -1335,7 +1335,7 @@ impl EcoAi {
     /// waits.
     fn enough_begun(&self, pa: &PlayerAi) -> bool {
         let begun = self.entries.iter().filter(|(_, e)| matches!(e, Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER))).count();
-        begun >= if super::steer::is_scarce(pa) || super::steer::begins(pa) { trial(pa, "scarcetowers", 1) as usize } else { trial(pa, "begun", 2) as usize }
+        begun >= if super::steer::is_scarce(pa) || super::steer::begins(pa) { trial(pa, "scarcetowers", pa.skill().short_towers) as usize } else { trial(pa, "begun", 2) as usize }
     }
 
     pub(super) fn start_expansion(&mut self, code: i32, requester: u32) {
@@ -1577,8 +1577,10 @@ impl EcoAi {
         let bl = census.settlers(crate::ids::settler::BUILDER) as i32;
         let (td, tb) = if toolsmith_working {
             let orders = g.players[player as usize - 1].tool_orders.clone();
-            let want_sh = (trial(pa, "diggers", 10) - trial(pa, "diggersby", 2) * d + (trial(pa, "pioneers", 0) - census.settlers(crate::specialists::PIONEER) as i32).max(0)).clamp(0, 99) as u8;
-            let want_ha = (trial(pa, "builders", 15) - trial(pa, "diggersby", 2) * bl).clamp(0, 99) as u8;
+            // (pioneers want shovels, too)
+            let pioneers = (trial(pa, "pioneers", pa.skill_if_sturdy(g).pioneers) - census.settlers(crate::specialists::PIONEER) as i32).max(0);
+            let want_sh = (trial(pa, "diggers", 10) - 2 * d + pioneers).clamp(0, 99) as u8;
+            let want_ha = (trial(pa, "builders", 15) - 2 * bl).clamp(0, 99) as u8;
             if orders[good::SHOVEL as usize] < want_sh {
                 g.ai_cmd(
                     player,
@@ -1709,8 +1711,9 @@ impl EcoAi {
             if trial(pa, "teardown", 0) > 0 {
                 self.tear_down(g, player, pa);
             }
-            if trial(pa, "pioneers", 0) > 0 {
-                self.pioneers(g, player, pa, trial(pa, "pioneers", 0) as u32);
+            let pioneers = trial(pa, "pioneers", pa.skill().pioneers);
+            if pioneers > 0 {
+                self.pioneers(g, player, pa, pioneers as u32);
                 self.geologists(g, player);
             }
         }
@@ -2339,7 +2342,7 @@ impl EcoAi {
                 };
                 let enough = if pa.sturdy(g) {
                     // one forester does not keep more than one woodcutter going
-                    near(b::FORESTER) + planned(2) >= (near(b::WOODCUTTER) * trial(pa, "foresters", 100) as usize).div_ceil(100) || self.count_all(pa, b::FORESTER) > pa.census.count(b::WOODCUTTER)
+                    near(b::FORESTER) + planned(2) >= (near(b::WOODCUTTER) * trial(pa, "foresters", pa.skill().foresters) as usize).div_ceil(100) || self.count_all(pa, b::FORESTER) > pa.census.count(b::WOODCUTTER)
                 } else {
                     near(b::FORESTER) + planned(u8::MAX) > 0
                 };
@@ -2739,7 +2742,7 @@ impl EcoAi {
             bbox: bbox_of(g, tribe, btype),
             ends: match job.everywhere {
                 true => g.tick,
-                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * trial(pa, "think", 100) as u32 / 100,
+                false => g.tick + self.search_ticks(g, tribe, btype, &fresh, whole.then_some(own.len())) * trial(pa, "think", pa.skill_if_sturdy(g).think) as u32 / 100,
             },
         }
     }

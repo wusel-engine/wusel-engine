@@ -1,4 +1,12 @@
 {
+ "Computer players can be peaceful or aggressive: beside their level in the lobby": "电脑玩家可以是和平的或好斗的：在大厅中其等级旁选择",
+ "Choosing computer players is simpler: easy, normal and hard come first, with a sign in yellow, orange or red; all others are behind \"More computer players\"": "选择电脑玩家更简单了：简单、普通和困难排在最前，带有黄色、橙色或红色标志；其他的都在“更多电脑玩家”里",
+ "Settlers IV: the Asians and Egyptians of Settlers III pay a little more for their first buildings; the Asians are now about equally strong on every map": "工人物语4：来自工人物语3的亚洲人和埃及人的最初几座建筑稍贵一些；亚洲人现在在各张地图上的实力大致相当",
+ "Settlers IV: diggers, builders and soldiers are trained as soon as there are enough carriers, as in the original, and not only when some have nothing to do": "工人物语4：只要搬运工足够就会训练平地工、建筑工和士兵，与原版一致，而不再只在有人空闲时才训练",
+ "A quick match offers the tribes of Settlers III too, when \"More tribes\" is on.": "开启“更多部族”后，快速对局也提供工人物语3的部族。",
+ "Settlers IV: our own computer players brew and build temples, cast spells, train special fighters and use war machines": "工人物语4：我们自己的电脑玩家会酿造饮品、建造神庙、施放法术、训练特殊战士并使用战争机器",
+ "Settlers IV: better computer players no longer come to a standstill: they dig for stones in time, keep the food for the right mines, make room for their foresters and always keep carriers": "工人物语4：改进的电脑玩家不再停滞不前：及时开采石头，把食物留给合适的矿井，为护林员留出空间，并始终保留搬运工",
+ "Settlers IV: the hard computer player plans faster and takes land with pioneers": "工人物语4：困难电脑玩家规划得更快，并用拓荒者占领土地",
  "Two new looks for the menu: \"The carpenter's work\", carved boards above a valley, and \"Carved in stone\", a temple front with reliefs in the style of the people you played last (seven styles). Options, Main menu.": "菜单新增两种外观：“橡木”，山谷之上的雕花木板；“石刻”，神庙正面配有你最近使用的部族风格的浮雕（七种风格）。选项，主菜单。",
  "Joining a match: the loading page no longer stays on the screen while the match already runs": "加入对局时，对局已经开始后加载页面不再停留在屏幕上。",
  "A match or replay that needs another release says which one, and one press fetches and starts it. Your own release, settings and savegames stay as they are.": "需要其他版本的对局或录像会说明是哪个版本，按一下即可下载并启动。你自己的版本、设置和存档保持不变。",

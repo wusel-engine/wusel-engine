@@ -20,6 +20,7 @@ pub mod mil;
 mod needs;
 pub mod script_squads;
 pub mod steer;
+mod skill;
 mod trial;
 pub mod tribe;
 

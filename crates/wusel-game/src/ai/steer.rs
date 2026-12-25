@@ -578,7 +578,7 @@ impl EcoAi {
         let towers = || c.buildings.iter().filter(|x| x.btype == bt::SMALL_TOWER);
         let open = towers().filter(|x| !c.occupied.iter().any(|o| o.0 == x.id)).count();
         let most = match pa.dial(dial::EXPAND).unwrap_or(100) {
-            _ if is_scarce(pa) || begins(pa) => trial(pa, "scarcetowers", 1) as usize,
+            _ if is_scarce(pa) || begins(pa) => trial(pa, "scarcetowers", pa.skill().short_towers) as usize,
             ..=30 => 4,
             ..=100 => trial(pa, "towers", 3) as usize,
             _ => 2,
