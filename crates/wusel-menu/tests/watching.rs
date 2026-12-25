@@ -2,9 +2,7 @@
 
 //! The bar over the land of whoever watches a replay (`watch.rs`), as the client fills it.
 
-mod desk;
-
-use desk::{SKINS, alone, screens};
+use crate::desk::{SKINS, alone, screens};
 use wusel_ui::{
     node::{Id, Sign, id},
     page::{Body, Cell, Entry, Item, Items, Page, People, Person, Value},

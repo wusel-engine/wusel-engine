@@ -33,6 +33,22 @@ ONE = {
     "trojan4-head": dict(gain=1.18),
     "trojan4-guard": dict(gain=1.26, color=.82),
     "trojan4-cata": dict(gain=1.0),
+    "roman4-skinner": dict(gain=1.02, color=.8),
+    "roman4-tannery": dict(gain=1.04, color=.8),
+    "roman4-leather": dict(color=.8),
+    "roman4-winery": dict(gain=1.2, color=.85),
+    "viking4-skinner": dict(gain=1.15, color=.95),
+    "viking4-tannery": dict(gain=1.15, color=.95),
+    "viking4-leather": dict(gain=1.35),
+    "viking4-winery": dict(gain=1.35),
+    "mayan4-skinner": dict(gain=1.25, gamma=1.05, color=.95),
+    "mayan4-tannery": dict(color=.9),
+    "mayan4-leather": dict(gain=1.25, gamma=1.08, color=.88),
+    "mayan4-winery": dict(gain=1.35, gamma=1.15),
+    "mayan4-vineyard": dict(gain=1.15, gamma=1.1),
+    "trojan4-skinner": dict(gain=1.3, color=.9),
+    "trojan4-tannery": dict(gain=1.4, gamma=1.15, color=.95),
+    "trojan4-vineyard": dict(gain=1.35, gamma=1.15),
 }
 
 if __name__ == "__main__":

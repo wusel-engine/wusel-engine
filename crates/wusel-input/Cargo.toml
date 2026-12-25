@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Keyboard, mice, touch and controllers for every screen of Wusel Engine"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [features]
 default = ["system", "winit"]

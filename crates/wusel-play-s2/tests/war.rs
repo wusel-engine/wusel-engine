@@ -3,8 +3,7 @@
 //! Soldiers, catapults and ships: what the rules do with them is drawn, in small
 //! worlds without files; with the game's files, all of it has a picture.
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use wusel_formats_s2::terrain::Landscape;

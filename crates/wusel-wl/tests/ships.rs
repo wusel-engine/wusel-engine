@@ -3,8 +3,7 @@
 //! Ships, ports and expeditions, on the map of the seafaring tutorial. A
 //! script puts everything into its place, as in the original's own tests.
 
-mod common;
-
+use crate::common;
 use common::begin;
 use std::collections::BTreeSet;
 use wusel_wl::ground::{Dir, Pt, Steps, Wish};
