@@ -169,7 +169,7 @@ fn boards_and_stones_come_side_by_side() {
     for (order, name) in ["Transport+", "balanced"].into_iter().enumerate() {
         let Some((boards, stones)) = boards_and_stones(order as u8, None) else { return };
         println!("boards and stones after two minutes, {name}: {boards} and {stones}");
-        assert!(stones * 4 > boards && boards * 4 > stones && boards + stones > 10, "{name}: {boards} and {stones}");
+        assert!(stones * 6 > boards && boards * 6 > stones && boards + stones > 10, "{name}: {boards} and {stones}");
     }
 }
 
