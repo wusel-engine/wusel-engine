@@ -99,6 +99,10 @@ struct Machine<T: Transport> {
     /// Of the match: what has passed of the next tick, and how it was at some of them.
     acc: f32,
     log: BTreeMap<u32, u64>,
+    /// It has a processor core to calculate ahead with.
+    ahead: bool,
+    /// Ticks that its picture went through one after the other.
+    played: u32,
 }
 
 const FAST: Duration = Duration::from_millis(20);
@@ -114,7 +118,7 @@ enum Side<T: Transport> {
 
 impl<T: Transport> Machine<T> {
     fn new(side: Side<T>, screen: Option<Screen>) -> Self {
-        Machine { side, screen, most: FAST, acc: 0.0, log: BTreeMap::new() }
+        Machine { side, screen, most: FAST, ahead: true, played: 0, acc: 0.0, log: BTreeMap::new() }
     }
 
     fn host(lobby: HostLobby<T>) -> Self {
@@ -133,8 +137,8 @@ impl<T: Transport> Machine<T> {
                 h.poll(|_, p| Some(format!("Guest {p}")));
                 h.run_show(ms, mine);
                 let show = h.show.as_mut().unwrap();
-                let screen = self.screen.get_or_insert_with(|| Screen::new(show.film().clone(), show.shelf.clone(), Rulebook::default(), true).unwrap());
-                screen.keep_up(&show.clock, self.most, |_| {});
+                let screen = self.screen.get_or_insert_with(|| Screen::new(show.film().clone(), show.shelf.clone(), Rulebook::default(), self.ahead).unwrap());
+                self.played += screen.keep_up(&show.clock, self.most, |_| {}).ticks;
             }
             Side::Nobody => {}
             Side::Match(h) => {
@@ -162,10 +166,10 @@ impl<T: Transport> Machine<T> {
                 g.run_show(ms, mine);
                 let Some(show) = &mut g.show else { return };
                 let Some(film) = show.film.clone() else { return };
-                let screen = self.screen.get_or_insert_with(|| Screen::new(film, show.shelf.clone(), Rulebook::default(), true).unwrap());
+                let screen = self.screen.get_or_insert_with(|| Screen::new(film, show.shelf.clone(), Rulebook::default(), self.ahead).unwrap());
                 show.set_tick_ms(screen.game.tick_ms());
                 let clock = show.clock.clone().unwrap();
-                screen.keep_up(&clock, self.most, |_| {});
+                self.played += screen.keep_up(&clock, self.most, |_| {}).ticks;
                 if let Some(t) = screen.lacks(&clock) {
                     show.want(t);
                 }
@@ -350,9 +354,25 @@ fn three_watch_and_everybody_steers() {
     host.ask(Ask::Pause(true));
     play(&hub, &mut [&mut host, &mut a, &mut b], 10);
     assert!(settle(&mut [&mut host, &mut a, &mut b], &hub, &hashes) >= 6500);
-    // (on a busy computer it may have calculated one as near itself, before that came)
-    let near = b.session().show.as_ref().unwrap().shelf.tick_before(6500);
-    assert!(near.is_some_and(|t| t > 5000), "it took the state it needed: {near:?}");
+}
+
+/// Whoever comes late to a machine that would need long for the whole way gets a state of the
+/// recording from the host and begins there. (One that is fast enough may be there before it.)
+#[test]
+fn a_slow_machine_that_comes_late_does_not_play_the_whole_way() {
+    let (film, shelf, hashes) = film(7000);
+    let hub = Hub::new(30);
+    let mut host = Machine::host(room(end(&hub, 1), &film, &shelf));
+    play(&hub, &mut [&mut host], 5);
+    host.ask(Ask::Go(6500));
+    host.ask(Ask::Pause(true));
+    hub.borrow_mut().join(1, 2);
+    let mut slow = Machine::guest(end(&hub, 2), 1);
+    (slow.most, slow.ahead) = (Duration::ZERO, false);
+    assert_eq!(settle(&mut [&mut host, &mut slow], &hub, &hashes), 6500);
+    assert!(slow.played < 100, "it played {} ticks", slow.played);
+    let shelf = &slow.session().show.as_ref().unwrap().shelf;
+    assert!(shelf.has(6000) && shelf.tick_before(5999).is_none(), "nothing before it was calculated beside it");
 }
 
 /// The others do not wait for a machine that cannot keep up; it is told to be behind and comes

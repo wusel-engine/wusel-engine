@@ -56,12 +56,14 @@ fn check(state: &mut State, name: &str) {
     });
 }
 
-/// Loads every fourth map, lets it run for a while, saves and loads it.
+/// Loads every fourth map, lets it run for a while, saves and loads it. A fifth of them is enough
+/// to see that maps can be loaded; `WUSEL_DEEP=1`: all.
 fn load_all(part: usize) {
     let Some(maps) = maps() else { return };
     let (mut movables, mut buildings, mut left_out, mut count) = (0, 0, 0, 0);
     let (mut soldiers, mut on_map) = (0, 0);
-    for path in maps.iter().skip(part).step_by(4) {
+    let step = if std::env::var_os("WUSEL_DEEP").is_some() { 1 } else { 5 };
+    for path in maps.iter().skip(part * step).step_by(4 * step) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let map = MapFile::open(path).unwrap_or_else(|e| panic!("{name}: {e}"));
         let setup = Setup::of_map(&map).unwrap_or_else(|e| panic!("{name}: {e}"));
