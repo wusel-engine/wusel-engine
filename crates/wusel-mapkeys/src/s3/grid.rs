@@ -27,7 +27,7 @@ impl Grid {
 
     pub fn at(self, (x, y): (i32, i32)) -> Option<usize> {
         let all = 0..self.side as i32;
-        (all.contains(&x) && all.contains(&y)).then_some(y as usize * self.side + x as usize)
+        (all.contains(&x) && all.contains(&y)).then(|| y as usize * self.side + x as usize)
     }
 
     pub fn around(self, i: usize) -> impl Iterator<Item = usize> {
