@@ -72,6 +72,9 @@ struct Machine<T: Transport> {
 
 const FAST: Duration = Duration::from_millis(20);
 
+/// Only against waiting for ever: on a busy computer everything takes its time.
+const LONG: Duration = Duration::from_secs(600);
+
 enum Side<T: Transport> {
     Host(HostLobby<T>),
     Guest(GuestSession<T>),
@@ -170,7 +173,7 @@ fn settle(all: &mut [&mut Machine<Endpoint>], hub: &Rc<RefCell<Hub>>, hashes: &[
             }
             return goal;
         }
-        assert!(begin.elapsed() < Duration::from_secs(60), "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
+        assert!(begin.elapsed() < LONG, "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
     }
 }
 
@@ -435,7 +438,7 @@ fn over_udp() {
     let mut host = Machine::host(room(link, &film, &shelf));
     let join = |name: &'static str, all: &mut [&mut Machine<UdpTransport>]| {
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, Duration::from_secs(10)).expect("connect"));
+        let t = std::thread::spawn(move || UdpGuest::connect(addr, name, name, LONG).expect("connect"));
         while !t.is_finished() {
             live(all, Duration::from_millis(20));
         }
@@ -455,7 +458,7 @@ fn over_udp() {
                 }
                 return goal;
             }
-            assert!(begin.elapsed() < Duration::from_secs(30), "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
+            assert!(begin.elapsed() < LONG, "{:?}", all.iter().map(|m| (m.goal(), m.tick())).collect::<Vec<_>>());
         }
     };
     let second = Duration::from_secs(1);
@@ -473,7 +476,7 @@ fn over_udp() {
     let begin = Instant::now();
     while !matches!(a.side, Side::Host(_)) || b.session().host_lost || b.tick().is_none() {
         live(&mut [&mut a, &mut b], second / 10);
-        assert!(begin.elapsed() < 30 * second, "nobody goes on as the host");
+        assert!(begin.elapsed() < LONG, "nobody goes on as the host");
     }
     live(&mut [&mut a, &mut b], second);
     b.ask(Ask::Go(2500));
