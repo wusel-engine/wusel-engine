@@ -1128,10 +1128,12 @@ mod tests {
             height: 900,
         };
         let mut sounds: HashMap<u16, usize> = HashMap::new();
+        let mut moving = Moving::of(&game);
         for t in 0..3000 {
             game.step(&[]);
+            moving.on_tick(&game);
             for sub in 0..2 {
-                a.update(&game, &view, game.tick as f32 + sub as f32 * 0.5, None);
+                a.update(&game, &view, game.tick as f32 + sub as f32 * 0.5, None, &moving);
             }
             for c in rx.try_iter() {
                 if let Cmd::Play { sample, .. } = c {

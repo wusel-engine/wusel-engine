@@ -293,7 +293,7 @@ mod tests {
     fn each_round_is_heard_once() {
         let heard = |p: &Patch, state: State, pace: u32| (100..124).filter(|&t| part(p, state, 1, pace, t, 4).sound.is_some()).collect::<Vec<_>>();
         let wheel = patch(ALWAYS, 0);
-        assert_eq!(heard(&wheel, State::at_first(&wheel), 1), []);
+        assert!(heard(&wheel, State::at_first(&wheel), 1).is_empty(), "it stands still");
         assert_eq!(heard(&wheel, State::at_first(&wheel).after(Start, 100, 1), 1), [101, 105, 109, 113, 117, 121]);
         assert_eq!(heard(&wheel, State::at_first(&wheel).after(Start, 100, 3), 3), [103, 115]);
         let once = patch(WHEN_STARTED, 0);
