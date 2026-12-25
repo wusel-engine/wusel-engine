@@ -66,6 +66,12 @@ pub struct Launch {
     pub changes: Changes,
 }
 
+/// The tribes of a quick match: the game's own, and with "More tribes" those of other games.
+pub fn quick_tribes() -> Vec<u8> {
+    let more = crate::options::on("more_tribes");
+    GameId::S4.all_tribes().filter(|t| more || GameId::S4.tribes().contains(t)).collect()
+}
+
 /// A map for a quick free game (`SpMenu::quick_maps`).
 #[derive(Clone, Debug)]
 pub struct QuickMap {
@@ -1490,8 +1496,8 @@ impl SpMenu {
                 _ => Slot { team: 0, kind: 0 },
             })
             .collect();
-        // random races: Roman, Viking, Maya or Trojan
-        let tribes = (0..n).map(|i| [0u8, 1, 2, 4][(seed / 7 + i * 3) % 4]).collect();
+        let all = quick_tribes();
+        let tribes = (0..n).map(|i| all[(seed / 7 + i * 3) % all.len()]).collect();
         Some(Launch {
             map: map.path.clone(),
             difficulty: 0,

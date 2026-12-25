@@ -64,13 +64,18 @@ pub struct Menu {
     colors: bool,
     /// Beginning of all chance here.
     chance: u64,
+    /// Something may be worth remembering, and somebody is still about to change it.
+    pub(crate) touched: bool,
+    pub(crate) holds: bool,
+    /// What the client keeps.
+    pub(crate) sent: Memory,
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 34] = [
-    "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
-    "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind",
+pub const KINDS: [&str; 38] = [
+    "start", "extras", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
+    "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
+    "news", "welcome", "loading", "result", "minds", "mind", "plans",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -156,6 +161,11 @@ pub(crate) enum Then {
     /// What is typed is the new name of this group, or of a new one.
     Group(String),
     TakeRecipe(Recipe),
+    /// What is typed is the name of what stands on the page.
+    NamePlan,
+    TakePlan(Box<Plan>),
+    /// Somebody is sure that it can go.
+    DropPlan(String),
     /// And the row it will have.
     TakeMind(Box<Mind>, String),
     /// Page and text of an options line: type it or take the usual value.
@@ -176,7 +186,8 @@ impl Menu {
         // different every time, without asking for more than the standard library
         use std::hash::{BuildHasher, Hasher};
         let chance = std::collections::hash_map::RandomState::new().build_hasher().finish();
-        Menu {
+        let sent = world.memory.clone();
+        let mut menu = Menu {
             world,
             say,
             stack: Vec::new(),
@@ -191,7 +202,12 @@ impl Menu {
             insert: None,
             colors: false,
             chance,
-        }
+            touched: false,
+            holds: false,
+            sent,
+        };
+        menu.recall_pages();
+        menu
     }
 
     /// For tests: the same chance every time.
@@ -209,6 +225,7 @@ impl Menu {
 
     /// What there is to do since the last call.
     pub fn take(&mut self) -> Vec<Out> {
+        self.remember();
         std::mem::take(&mut self.out)
     }
 
@@ -305,6 +322,7 @@ impl Menu {
 
     /// Before a page is made for the first time.
     fn arrive(&mut self, kind: &str) {
+        self.mend_lists();
         match kind {
             "free" | "starts" | "repeat" => self.first_map(),
             "maps" => self.describe(),
@@ -314,6 +332,7 @@ impl Menu {
             "chains" => self.ask_economy(),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
+            "first-day" => self.start_first_day(),
             "people" => {
                 self.first_map();
                 self.out(Out::Joining(true));
@@ -331,7 +350,7 @@ impl Menu {
             "controls" => self.world.listening = None,
             "mind" => self.insert = None,
             // whoever comes back begins with the few again, not with what was looked for
-            "options" | "advanced" => self.at.options.text.clear(),
+            "options" | "advanced" | "topic" => self.at.options.text.clear(),
             _ => {}
         }
     }
@@ -391,6 +410,7 @@ impl Menu {
     /// `world` has changed: show it. Focus, scrolling and what is typed stay.
     pub fn refresh(&mut self, ui: &mut Ui) {
         self.lists.borrow_mut().clear();
+        self.mend_lists();
         self.first_map();
         self.show(ui);
     }
@@ -428,6 +448,7 @@ impl Menu {
         }
         let p = match kind {
             "start" => self.start(),
+            "extras" => self.extras(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "free" => self.free(),
@@ -444,6 +465,8 @@ impl Menu {
             "replays" => self.replays(),
             "options" => self.options(),
             "advanced" => self.advanced(),
+            "topic" => self.topic(),
+            "first-day" => self.first_day(),
             "preset" => self.preset_page(),
             "presets" => self.presets(),
             "numbers" => self.numbers(),
@@ -460,6 +483,7 @@ impl Menu {
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
+            "plans" => self.plans(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
         // a skin may put any slot behind a button: see `behind`
@@ -650,6 +674,7 @@ impl Menu {
 
     /// What somebody did. Give it everything `Ui::run` returns.
     pub fn event(&mut self, ui: &mut Ui, e: &Event) {
+        self.touch(&e.what);
         if let What::Seat(s) = e.what {
             self.seated(e.seat, Seated::from(s));
             return self.refresh(ui);
@@ -693,7 +718,7 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets") && self.pick_row(kind, name);
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
             let changed = if kind == "chains" { self.look_at_chains(ui.points(seat), name) } else { self.look(kind, name) };
             if changed || chosen {
                 if kind == "maps" {
@@ -714,7 +739,7 @@ impl Menu {
             return;
         }
         match kind {
-            "start" => self.on_start(ui, e, name),
+            "start" | "extras" => self.on_start(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "free" => self.on_free(ui, e, name, seat),
             "starts" => self.on_starts(ui, e, name),
@@ -726,7 +751,8 @@ impl Menu {
             "symmetry" => self.on_symmetry(ui, e, name),
             "online" | "ranked" => self.on_online(ui, e, name),
             "saves" | "replays" => self.on_saves(ui, e, name),
-            "options" | "advanced" => self.on_options(ui, e, name),
+            "options" | "advanced" | "topic" => self.on_options(ui, e, name),
+            "first-day" => self.on_first_day(ui, e, name),
             "preset" => self.on_preset(ui, e, name),
             "presets" => self.on_presets(ui, e, name),
             "numbers" => self.on_numbers(ui, e, name),
@@ -735,6 +761,7 @@ impl Menu {
             "files" => self.on_files(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
+            "plans" => self.on_plans(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }

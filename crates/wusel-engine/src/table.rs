@@ -601,12 +601,12 @@ impl Play {
         if !self.is_kept() {
             return;
         }
-        let (m, crew) = (self.session.running().clone(), self.session.crew_memory());
+        let kept = self.session.kept();
         let desk = self.desk();
         let ground = self.texture_set;
-        let path = savegame::path_of("autosave", &m);
+        let path = savegame::path_of("autosave", &kept.game);
         let write = move || {
-            let done = savegame::save_with(&path, &m, &crew, ground, &desk);
+            let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ground, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() {
                 crate::platform::get().saved(&path);

@@ -12,6 +12,7 @@ use crate::geometry::{Dir, Pt, Size};
 use crate::ground::Use;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
+use wusel_threads::pieces::Pieces;
 use std::collections::VecDeque;
 
 /// Direction in which a ship leaves.
@@ -52,12 +53,12 @@ pub struct HarborPlace {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Seas {
     /// Sea per node, counted from 1, 0 for land.
-    sea: Vec<u16>,
+    sea: Pieces<u16>,
     /// Nodes per sea; the first entry stands for "no sea".
     sizes: Vec<u32>,
     pub harbors: Vec<HarborPlace>,
     /// Harbour place per node (index + 1).
-    pub(crate) harbor: Vec<u16>,
+    pub(crate) harbor: Pieces<u16>,
 }
 
 /// Smaller waters are ponds, no ship goes there.
@@ -65,7 +66,7 @@ const SMALLEST_SEA: u32 = 20;
 
 impl Seas {
     pub(crate) fn empty(count: usize) -> Self {
-        Self { sea: vec![0; count], sizes: vec![0], harbors: Vec::new(), harbor: vec![0; count] }
+        Self { sea: Pieces::of(0, count), sizes: vec![0], harbors: Vec::new(), harbor: Pieces::of(0, count) }
     }
 
     /// The harbour place on a node (by index of the node).

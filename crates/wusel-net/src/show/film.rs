@@ -45,13 +45,15 @@ impl Film {
 
     /// The next tick of `game`, which is at any tick of this replay. False if there is none.
     pub fn step(&self, game: &mut Match) -> bool {
-        let next = game.tick() + 1;
-        if next > self.end {
-            return false;
-        }
-        let orders: Vec<(u8, Order)> = self.orders.get(&next).and_then(|o| bincode::deserialize(o).ok()).unwrap_or_default();
+        let Some(orders) = self.next_orders(game) else { return false };
         game.step(&orders);
         true
+    }
+
+    /// The orders of the tick after `game`; `None`: there is no such tick.
+    pub fn next_orders(&self, game: &Match) -> Option<Vec<(u8, Order)>> {
+        let next = game.tick() + 1;
+        (next <= self.end).then(|| self.orders.get(&next).and_then(|o| bincode::deserialize(o).ok()).unwrap_or_default())
     }
 
     /// Whether it goes here as it went when it was recorded. (True, too, if nobody knows.)
