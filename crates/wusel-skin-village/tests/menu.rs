@@ -179,6 +179,10 @@ fn the_setup_is_seen_whole() {
                     if !d.ui.rect(id(button)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom() && r.y >= 0.0) {
                         out.push(format!("no {button}"));
                     }
+                    // (the scene is above the ways to go)
+                    if (size, state) == ("window 200 %", "new") && !d.ui.rect(id("setup-install")).is_some_and(|r| r.y > screen.h * 0.4) {
+                        out.push("no scene".into());
+                    }
                     out.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in \"{}\"", t.text)));
                     wrong.extend(out.into_iter().map(|p| (p, format!("{size}, {state}, {language}"))));
                 }

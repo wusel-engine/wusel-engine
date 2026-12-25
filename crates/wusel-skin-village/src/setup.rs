@@ -95,8 +95,8 @@ fn high(text: &str, w: f32) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
-    // (thick letters are a little wider)
-    text.split('\n').map(|l| f32::from(lines_of(l, 30.0, if l.contains('*') { w * 0.94 } else { w }).max(1)) * 37.5).sum()
+    // (measured are thick letters: those of a plain text need 7 % less)
+    text.split('\n').map(|l| f32::from(lines_of(l, 30.0, if l.contains('*') { w * 0.94 } else { w * 1.06 }).max(1)) * 37.5).sum()
 }
 
 /// A way to go: its picture above its name, or beside it, or none.
