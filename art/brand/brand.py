@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """The pictures by which the project shows itself, from the houses and people of the village:
 blender -b --python brand.py -- SCENE OUT.png [percent] [samples] [size=WIDTHxHEIGHT] [part=x0,y0,x1,y1] [check]
-SCENE: site (the name is being built), shore (the evening by the sea), gear (the village on a gear wheel),
+SCENE: site (the name is being built), place (the same without the name), shore (the evening by the sea), gear (the village on a gear wheel),
 name and name2 (only the golden letters, in one row and in two), icon-letter, icon-settler, icon-gear; for 16 to 32 pixels
 icon-letter-small and icon-gear-small."""
 import math
@@ -229,44 +229,54 @@ def green(g, p, tufts=900, flowers=40, bushes=16):
 
 # ---- the name is being built -----------------------------------------------------------------------------------------
 
-def site(w, h):
-    main = [(-900, -92), (-520, -104), (-200, -86), (120, -100), (430, -84), (900, -110)]
+def site(w, h, letters=True):
+    """letters=False: the same place before anybody thought of a name, for pages that have their own words."""
+    main = [(-900, -122), (-520, -134), (-200, -120), (120, -132), (430, -118), (900, -140)]
     back = [(-900, 190), (-420, 196), (-100, 176), (200, 190), (560, 170), (900, 190)]
-    g = Ground(2300, 1900, [(main, 34), (back, 24), ([(-420, 196), (-520, 60), (-560, -100)], 20), ([(470, 176), (560, 40), (600, -96)], 22)],
-               [(0, -20, 560, 74), (150, 300, 200, 140), (-300, 280, 100, 80), (470, 40, 90, 70)], None, [(-700, 900, 420, 200, 90), (250, 980, 520, 220, 110), (900, 900, 300, 200, 80)])
+    g = Ground(2300, 1900, [(main, 34), (back, 24), ([(-420, 196), (-520, 60), (-560, -130)], 20), ([(470, 176), (560, 40), (600, -126)], 22)],
+               [(0, -30, 560, 84), (150, 300, 200, 140), (-300, 280, 100, 80), (470, 40, 90, 70)], None, [(-700, 900, 420, 200, 90), (250, 980, 520, 220, 110), (900, 900, 300, 200, 80)])
     house(g, "headquarters", 150, 330, 1.12, None, (260, 230))
     house(g, "inn", -300, 270, 1.1, None, (130, 130))
     house(g, "toolmaker", -120, 300, 1.05, GREY, (120, 120))
     house(g, "store", 420, 300, 1.0, BROWN, (180, 160), lambda: stores4.roman4(False))
     house(g, "lookout", -470, 330, 1.0, None, (70, 70))
     q = P(-452, 0, -1)
-    a = golden("Wusel Engine", q, 118, 14, tilt={11: (-13, 10, 34)})
-    wide = a[-1][2] + a[-1][3]
-    print("letters are", wide, "wide", flush=True)
-    X = [q_[2] - 452 for q_ in a]                          # where each letter begins
-    W_ = [q_[3] for q_ in a]
-    put(thing("scaffold", scaffold, X[9] - 6, X[10] + 4, 20, (46, 88)), P(0, 0))
-    put(thing("crane2", crane2, 206, 58, 122), g.at(X[10] + W_[10] * .5 + 72, 14))
-    put(thing("ladder", ladder, P(X[1] + W_[1] * .5, -34, 0), P(X[1] + W_[1] * .5, 4, 104)), P(0, 0))
-    put(thing("boards", stacks, "boards", 0, 0), g.at(-330, -60), 20, 1.2)
-    put(thing("logs", stacks, "logs", 0, 0), g.at(X[5] - 26, 26), 0, 1.2)
-    put(thing("crates", stacks, "crates", 0, 0), g.at(250, -62), 30, 1.1)
-    on = lambda x, a_, z: P(x, a_, z)
-    posed(R4, "w1", WAVE, on(X[1] + W_[1] * .5, -4, 78), 270, RED, 1.6)
-    posed(M4, "sit", seated, on(X[4] + W_[4] * .42, 17, 68), 100, BLUE, 1.6)
-    posed(R4, "l1", LIFT, on(X[10] + W_[10] * .75, 30, 88), 20, RED, 1.6)
-    man("s3-roman-vehiclemaker", "work", 5, on(X[9] + W_[9] * .4, 28, 46), 90, RED, 1.6)
-    men(g, [(R4, "walk_plank", 4, -390, -96, 0, RED), (R4, "walk_plank", 10, -330, -98, 0, RED), (T4, "walk_coal", 3, 150, -96, 180, YELLOW), (M4, "walk", 5, 36, -84, 180, GREEN),
-            ("s3-roman-vehiclemaker", "work", 7, X[2] + 30, -34, 200, RED), (VK, "walk", 2, 520, -92, 180, BLUE), (R4, LIFT, 0, X[10] + 4, -24, 250, RED), (M4, LIFT, 0, X[10] + W_[10] * .6, -30, 300, BLUE),
-            (R4, REACH, 0, X[7] + 20, -36, 270, PURPLE), ("s3-amazon-gardener", "work", 3, -110, -40, 250, PURPLE), (AL, "walk", 4, -200, 186, 0, BLUE), ("s4-roman-pikeman2", "walk", 0, 60, 206, 90, RED)])
-    cart_at(g.at(300, -104), 180, RED, "roman", 1.5)
-    f = g.at(-486, -86)
+    # (the last letter still hangs on the crane, high enough that nobody takes it for a mistake)
+    a = golden("Wusel Engine", q, 120, 14, tilt={11: (-4, 8, 40)}) if letters else []
+    if letters:
+        wide = a[-1][2] + a[-1][3]
+        print("letters are", wide, "wide", flush=True)
+        X, W_ = [q_[2] - 452 for q_ in a], [q_[3] for q_ in a]    # where each begins, and its width
+        end = X[10] + 8 + W_[10] * .5
+        put(thing("scaffold", scaffold, X[9] - 6, X[9] + W_[9] + 4, 20, (46, 88)), P(0, 0))
+        put(thing("crane2", crane2, 222, 62, 119), g.at(end + 66, 16))
+        put(thing("ladder", ladder, P(X[1] + W_[1] * .5, -34, 0), P(X[1] + W_[1] * .5, 4, 104)), P(0, 0))
+        put(thing("logs", stacks, "logs", 0, 0), g.at(X[5] - 26, 26), 0, 1.2)
+        posed(R4, "w1", WAVE, P(X[1] + W_[1] * .5, -4, 80), 270, RED, 1.6)
+        posed(M4, "sit", seated, P(X[4] + W_[4] * .42, 17, 70), 100, BLUE, 1.6)
+        man("s3-roman-vehiclemaker", "work", 5, P(X[9] + W_[9] * .4, 28, 46), 90, RED, 1.6)
+        men(g, [(R4, PULL, 0, end + 112, -14, 200, RED), (R4, WAVE, 0, end - 6, -92, 60, PURPLE)])
+    else:
+        put(thing("scaffold", scaffold, 230, 330, 20, (46, 88)), P(0, 0))
+        put(thing("crane2", crane2, 226, 62, 136), g.at(470, 16))
+        put(thing("logs", stacks, "logs", 0, 0), g.at(20, 10), 0, 1.4)
+        put(thing("boards2", stacks, "boards", 0, 0), g.at(-150, 20), 0, 1.4)
+        men(g, [(R4, PULL, 0, 520, -14, 200, RED), ("s3-roman-vehiclemaker", "work", 5, -176, 6, 20, RED)])
+        man("s3-roman-vehiclemaker", "work", 5, P(290, 30, 46), 90, RED, 1.6)
+        posed(M4, "sit", seated, P(248, 17, 86), 100, BLUE, 1.6)
+    put(thing("boards", stacks, "boards", 0, 0), g.at(-300, -92), 20, 1.2)
+    put(thing("crates", stacks, "crates", 0, 0), g.at(214, -88), 30, 1.1)
+    men(g, [(R4, "walk_plank", 4, -400, -148, 0, RED), (R4, "walk_plank", 10, -338, -150, 0, RED), (T4, "walk_coal", 3, 140, -146, 180, YELLOW), (M4, "walk", 5, 30, -138, 180, GREEN),
+            ("s3-roman-vehiclemaker", "work", 7, -246, -112, 200, RED), (VK, "walk", 2, 500, -140, 180, BLUE), ("s3-amazon-gardener", "work", 3, -110, -118, 250, PURPLE),
+            (AL, "walk", 4, -200, 186, 0, BLUE), ("s4-roman-pikeman2", "walk", 0, 60, 206, 90, RED)])
+    cart_at(g.at(316, -156), 180, RED, "roman", 1.5)
+    f = g.at(-496, -120)
     put(thing("fire", __import__("camp").campfire, 2), f, size=1.3)
     lamp(f + UP * 22 + FRONT * 6, 260000, (1, .5, .16), 6)
     for dx, da, head, kind, team in ((-34, 4, 340, VK, BLUE), (32, 10, 200, T4, YELLOW)):
-        posed(kind, "sitf", seated, g.at(-486 + dx, -86 + da) + UP * 7, head, team, 1.6)
-    for x in (-430, -180, 60, 300):                         # light for the letters from below, as from torches
-        lamp(P(x, -70, 26), 60000, (1, .62, .28), 10)
+        posed(kind, "sitf", seated, g.at(-496 + dx, -120 + da) + UP * 7, head, team, 1.6)
+    for x in (-430, -260, -90, 80, 250, 420) if letters else (-430, -90, 250):   # light for the letters from below, as from torches
+        lamp(P(x, -78, 30), 62000, (1, .66, .32), 10)
     for x, a_, z in ((-300, 200, 60), (-120, 226, 40), (120, 230, 60), (60, 330, 50), (420, 220, 50)):
         lamp(P(x, a_, z), 160000, (1, .56, .22), 6)
     p = plants()
@@ -274,8 +284,10 @@ def site(w, h):
     g.scatter(p["oaks"], 12, 12, near=[(-560, 260, 90), (-200, 460, 60), (560, 330, 70), (0, 420, 60), (700, 60, 70), (-700, 60, 60)], sizes=(1.0, 1.5))
     g.keep(0, -20, 540, 60)
     green(g, p, 1300, 60, 22)
-    Eye(w, h, P(22, 16, 88), 1900, 21, 1075)
+    # (whoever wants more height gets most of it above: the sky, not grass)
+    Eye(w, h, P(22, 16, 88), 1900, 21, 1075, 0, (0, max(0, h / w - 620 / 1920) * .32))
     light(**DUSK)
+    sky((1.0, .56, .22), (.93, .40, .30), (.24, .20, .42))
 
 
 # ---- the evening by the sea --------------------------------------------------------------------------------------------
@@ -517,14 +529,14 @@ def icon_gear(w, h, small=False):
         p = plants()
         for x, a, k in ((66, 26, .95), (-70, 20, .85), (52, 56, .9)):
             put(p["firs"][0], P(x, a), 0, k)
-    v = View(w, h, w / 285)
+    v = View(w, h, w / 300)
     v.camera()
     bpy.context.scene.camera.matrix_world.translation += UP * 26
     lamp(P(-50, -40, 50), 60000, (1, .6, .25), 6)
     base.light(**dict(DUSK, travel=(.95, -.55, -.85), sun=4.2, sun_color=(1, .74, .48), sky=.95, sky_color=(.75, .74, .95)))
 
 
-SCENES = {"site": (site, 1920, 620, False), "shore": (shore, 1920, 620, False), "gear": (gear, 1920, 620, True), "name": (name, 1600, 260, True),
+SCENES = {"site": (site, 1920, 620, False), "place": (lambda w, h: site(w, h, False), 1920, 620, False), "shore": (shore, 1920, 620, False), "gear": (gear, 1920, 620, True), "name": (name, 1600, 260, True),
           "name2": (lambda w, h: name(w, h, ("Wusel", "Engine")), 1000, 520, True), "icon-letter": (icon_letter, 512, 512, True), "icon-settler": (icon_settler, 512, 512, True), "icon-gear": (icon_gear, 512, 512, True),
           "icon-letter-small": (lambda w, h: icon_letter(w, h, True), 256, 256, True), "icon-gear-small": (lambda w, h: icon_gear(w, h, True), 256, 256, True)}
 
