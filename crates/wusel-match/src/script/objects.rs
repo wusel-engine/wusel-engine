@@ -18,7 +18,9 @@ use wusel_s2::State as S2;
 use wusel_s2::arena::ObjId;
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::Pos as Pos3;
-use wusel_s3::kinds::{Good, HEALTH_UNIT, MovableKind};
+use wusel_s3::ground::Ground as _;
+use wusel_s3::kinds::{Good, HEALTH_UNIT, Landscape, MovableKind, Priority};
+use wusel_s3::land::NatureKind;
 use wusel_s3::state::State as S3;
 use wusel_wl::State as Wl;
 
@@ -169,6 +171,15 @@ impl From<Vec<Unit>> for Made {
     fn from(units: Vec<Unit>) -> Made {
         Made { count: units.len(), units }
     }
+}
+
+/// What a point of the map is.
+pub(super) struct Spot {
+    /// 0: nobody.
+    pub owner: u8,
+    pub ground: &'static str,
+    pub tree: bool,
+    pub rock: bool,
 }
 
 pub(super) fn not_here<T>() -> Result<T, Why> {
@@ -464,6 +475,42 @@ impl Match {
         (land, owned)
     }
 
+    /// `None`: it is not on the map.
+    pub(super) fn spot(&self, at: At) -> Option<Spot> {
+        match &self.part {
+            Part::S2(g) => return in_s2::spot(g, at),
+            Part::Wl(g) => return in_wl::spot(g, at),
+            _ => {}
+        }
+        let named = |water: bool, mountain: bool| if water { "water" } else if mountain { "mountain" } else { "land" };
+        // (the land of Settlers IV belongs to the players of all games)
+        if let Some(g) = self.s4() {
+            let w = &g.world;
+            let i = Some(pos4(at)).filter(|p| w.inside(*p)).map(|p| w.idx(p))?;
+            let ground = named(wusel_game::world::ground::is_water(w.ground[i]), matches!(w.ground[i], 0x20..=0x2f));
+            let (tree, rock) = (wusel_game::nature::is_tree(w.deco[i]), wusel_game::nature::stone_size(w.deco[i]).is_some());
+            return Some(Spot { owner: w.owner[i], ground, tree, rock });
+        }
+        let (land, p) = (self.s3()?.land()?, pos3(at));
+        self.s3()?.read()?.tile(p)?;
+        let ground = named(land.landscape(p).is_water(), land.landscape(p) == Landscape::Mountain);
+        let there = |kind| land.nature(p).any(|n| n.kind == kind);
+        Some(Spot { owner: land.owner(p).map_or(0, |o| o + 1), ground, tree: there(NatureKind::Tree), rock: there(NatureKind::Stone) })
+    }
+
+    /// Trees and rocks in an area or everywhere; with a player only those on their land.
+    pub(super) fn nature(&self, what: &What, area: Option<Area>, owner: Option<u8>) -> i64 {
+        let fits = |at: At| self.spot(at).is_some_and(|s| (what.trees && s.tree || what.rocks && s.rock) && owner.is_none_or(|o| s.owner == o));
+        let [w, h] = self.extent();
+        let count = |all: &mut dyn Iterator<Item = At>| all.filter(|p| fits(*p)).count() as i64;
+        match (area, &self.part) {
+            (None, _) => count(&mut (0..h).flat_map(|y| (0..w).map(move |x| [x, y]))),
+            (Some(a), Part::S2(g)) => count(&mut g.circle(in_s2::pos2(a.at), a.radius.into()).into_iter().map(in_s2::at2)),
+            (Some(a), Part::Wl(g)) => count(&mut g.circle(in_wl::pos_wl(a.at), a.radius.into()).into_iter().map(in_wl::at_wl)),
+            (Some(a), _) => count(&mut wusel_s3::geo::Circle::new(pos3(a.at), a.radius.into()).places().filter_map(at3)),
+        }
+    }
+
     /// Goods in stock, finished buildings, people and land, whatever the word means.
     pub(super) fn count(&self, player: u8, what: &What, area: Option<Area>) -> i64 {
         let land = if what.land { self.land(area).1.get(usize::from(player) - 1).copied().unwrap_or(0) } else { 0 };
@@ -472,12 +519,13 @@ impl Match {
         // (who is no unit)
         let people = self.plays2(player).map_or(0, |g| in_s2::people(g, player, &what.s2, area));
         let people = people + self.plays_wl(player).map_or(0, |g| in_wl::people(g, player, &what.wl, area));
-        land + houses as i64 + units as i64 + people + self.stock(player, what, area)
+        let nature = if what.has_nature() { self.nature(what, area, Some(player)) } else { 0 };
+        land + nature + houses as i64 + units as i64 + people + self.stock(player, what, area)
     }
 
     /// Whether the player's people can have any of this at all.
     pub(super) fn can_have(&self, player: u8, what: &What) -> bool {
-        if what.land {
+        if what.land || what.has_nature() {
             return true;
         }
         if let Some(g) = self.plays4(player) {
@@ -818,6 +866,35 @@ impl Match {
             Unit::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_remove_unit(id)),
             // (a ship belongs to those who sail with it)
             Unit::S2(_) | Unit::Wl(_) => {}
+        }
+    }
+
+    /// Its health goes up or down by so many percent; without any it dies.
+    pub(super) fn change_health(&mut self, unit: Unit, by: i32) {
+        let Some(now) = self.unit(unit).map(|i| i32::from(i.health)) else { return };
+        let percent = (now + by).clamp(0, 100) as u8;
+        match unit {
+            Unit::S4(id, _) => self.s4_mut().into_iter().for_each(|g| g.script_health(id, percent)),
+            Unit::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_health(id, percent)),
+            Unit::S2(_) | Unit::Wl(_) => {}
+        }
+    }
+
+    pub(super) fn stop_house(&mut self, house: House, on: bool) {
+        match house {
+            House::S4(id, _) => self.s4_mut().into_iter().for_each(|g| g.script_stop(id, on)),
+            House::S3(id) => self.s3_mut().into_iter().for_each(|g| g.script_stop(id, on)),
+            House::S2(id) => self.s2_mut().into_iter().for_each(|g| g.script_stop(id, on)),
+            House::Wl(id) => self.wl_mut().into_iter().for_each(|g| g.script_stop(g.by_first_name(id), on)),
+        }
+    }
+
+    pub(super) fn is_stopped(&self, house: House) -> bool {
+        match house {
+            House::S4(id, _) => self.s4().and_then(|g| g.entities.building(id)).is_some_and(|b| !b.working),
+            House::S3(id) => self.s3().and_then(|g| g.buildings.get(id)).is_some_and(|b| b.priority == Priority::Stopped),
+            House::S2(id) => self.s2().and_then(|g| g.is_stopped(id)).unwrap_or(false),
+            House::Wl(id) => self.wl().is_some_and(|g| g.is_stopped(g.by_first_name(id))),
         }
     }
 

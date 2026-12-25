@@ -5,7 +5,7 @@
 //! means is looked up in the data by name; the tribe decides which of several names it is.
 
 use super::names_wl::{self, InWl};
-use super::objects::{HouseInfo, UnitInfo, Why, not_here};
+use super::objects::{HouseInfo, Spot, UnitInfo, Why, not_here};
 use super::state::{Area, At};
 use super::words::Thing;
 use wusel_formats_wl::model::{BuildingId, Data, WareId, WorkerId};
@@ -142,6 +142,20 @@ pub(super) fn land(g: &Wl, area: Option<Area>, mut count: impl FnMut(u8)) {
         Some((at, radius)) => g.circle(at, radius).into_iter().filter_map(one).for_each(&mut count),
         None => g.ground.size.points().filter_map(one).for_each(&mut count),
     }
+}
+
+pub(super) fn spot(g: &Wl, at: At) -> Option<Spot> {
+    let p = Some(pos_wl(at)).filter(|p| g.ground.size.contains(*p))?;
+    let (tree, rock) = g.wood_and_rocks(p);
+    let has = |cap| g.ground[p].max_caps & cap != 0;
+    let ground = if has(caps::SWIM) {
+        "water"
+    } else if has(caps::MINE) {
+        "mountain"
+    } else {
+        "land"
+    };
+    Some(Spot { owner: g.ground[p].owner, ground, tree, rock })
 }
 
 pub(super) fn can_have(g: &Wl, player: u8, what: &InWl) -> bool {

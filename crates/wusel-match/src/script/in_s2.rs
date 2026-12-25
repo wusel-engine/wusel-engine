@@ -6,7 +6,7 @@
 //! Nobody commands single people in these games, so only ships are units; everybody else is a
 //! number. New people wait in a storehouse until somebody needs them.
 
-use super::objects::{HouseInfo, UnitInfo, Why, not_here};
+use super::objects::{HouseInfo, Spot, UnitInfo, Why, not_here};
 use super::state::{Area, At};
 use super::words::{In2, Thing};
 use wusel_s2::State as S2;
@@ -14,6 +14,7 @@ use wusel_s2::arena::ObjId;
 use wusel_s2::data::{BuildingType, Good, SOLDIERS};
 use wusel_s2::first;
 use wusel_s2::geometry::Pt;
+use wusel_s2::ground::{Ground as _, Use};
 use wusel_s2::object::Kind;
 use wusel_s2::settings::Exploration;
 
@@ -82,6 +83,19 @@ pub(super) fn land(g: &S2, area: Option<Area>, mut count: impl FnMut(u8)) {
         Some((at, radius)) => g.circle(at, radius).into_iter().filter_map(one).for_each(&mut count),
         None => g.world.size().points().filter_map(one).for_each(&mut count),
     }
+}
+
+pub(super) fn spot(g: &S2, at: At) -> Option<Spot> {
+    let p = Some(pos2(at)).filter(|p| g.world.size().contains(*p))?;
+    let on = g.object_at(p).and_then(|id| g.obj(id)).map(|o| &o.kind);
+    let ground = if g.world.is_water(p) {
+        "water"
+    } else if g.world.around(p).iter().all(|s| s.allows == Use::Mine) {
+        "mountain"
+    } else {
+        "land"
+    };
+    Some(Spot { owner: g.world.owner(p), ground, tree: matches!(on, Some(Kind::Tree(_))), rock: matches!(on, Some(Kind::Granite(_))) })
 }
 
 fn knows_house(g: &S2, player: u8, b: BuildingType) -> bool {

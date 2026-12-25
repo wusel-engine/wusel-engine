@@ -84,6 +84,8 @@ pub fn answers(r: &Row) -> &'static str {
         (Of::Player | Of::Area, "units") | (Of::Player, "create") => "Units",
         (Of::Team | Of::List, "players" | "people" | "computers") => "Players",
         (Of::Place, "edge") => "Place",
+        (Of::Place, "player") => "Player?",
+        (Of::Place, "ground") => "string?",
         (Of::Place, "distance") => "integer",
         (Of::Area, "center") => "Place",
         (Of::Area, "holder") => "Team?",

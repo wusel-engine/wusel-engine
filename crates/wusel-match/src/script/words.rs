@@ -51,6 +51,9 @@ pub struct In2 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct What {
     pub land: bool,
+    /// What grows and lies on the land, whoever owns that.
+    pub trees: bool,
+    pub rocks: bool,
     pub s4: In4,
     pub s3: In3,
     pub s2: In2,
@@ -68,6 +71,8 @@ fn join<T: PartialEq + Copy>(to: &mut Vec<T>, more: &[T]) {
 impl What {
     fn add(&mut self, other: &What) {
         self.land |= other.land;
+        self.trees |= other.trees;
+        self.rocks |= other.rocks;
         join(&mut self.s4.goods, &other.s4.goods);
         join(&mut self.s4.houses, &other.s4.houses);
         join(&mut self.s4.people, &other.s4.people);
@@ -88,12 +93,17 @@ impl What {
     }
 
     pub fn is_in(&self, game: GameId) -> bool {
-        match game {
-            GameId::S4 => self.land || self.s4 != In4::default(),
-            GameId::S3 => self.land || self.s3 != In3::default(),
-            GameId::S2 | GameId::S1 => self.land || self.s2 != In2::default(),
-            GameId::Wl => self.land || self.wl != InWl::default(),
-        }
+        let own = match game {
+            GameId::S4 => self.s4 != In4::default(),
+            GameId::S3 => self.s3 != In3::default(),
+            GameId::S2 | GameId::S1 => self.s2 != In2::default(),
+            GameId::Wl => self.wl != InWl::default(),
+        };
+        own || self.land || self.has_nature()
+    }
+
+    pub fn has_nature(&self) -> bool {
+        self.trees || self.rocks
     }
 
     pub fn has_goods(&self) -> bool {
@@ -442,6 +452,8 @@ fn groups() -> Vec<Word> {
     let spells = What { s4: In4 { spells: (0..8).collect(), ..In4::default() }, s3: In3 { spells: Spell::ALL.to_vec(), ..In3::default() }, ..What::default() };
     let list = [
         ("land", What { land: true, ..What::default() }),
+        ("trees", What { trees: true, ..What::default() }),
+        ("rocks", What { rocks: true, ..What::default() }),
         ("goods", goods((1..=42).collect(), Good::droppable(), goods_2())),
         ("food", goods(vec![9, 11, 24], &[Good::Bread, Good::Fish, Good::Meat], vec![Good2::Bread, Good2::Fish, Good2::Meat])),
         ("weapons", goods(vec![34, 8, 3, 5, 6, 38], &Good::ALL_WEAPONS, vec![Good2::Sword, Good2::ShieldRomans])),

@@ -38,6 +38,17 @@ yes(gate and gate ~= home, "edge")
 yes(area(home, 5):has(home) and not area(home, 5):has(b.start), "area.has")
 is(area(home, 5).center, home, "center")
 
+-- the land, and what grows on it
+is(home.player, a, "whose land")
+is(home.ground, "land", "ground")
+yes(gate:reaches(home) and home:reaches(gate), "a way to the edge")
+local wide = area(home, 60)
+local trees, rocks = wide:count("trees"), wide:count("rocks")
+yes(trees > 0, "trees")
+is(wide:count({ "trees", "rocks" }), trees + rocks, "both")
+yes(a:count("trees", wide) <= trees and a:count("trees") <= trees, "own trees")
+print("trees", trees, a:count("trees"), "rocks", rocks)
+
 -- goods
 is(a:give("board", 20), 20, "given boards")
 local boards = a:count("board")
@@ -117,6 +128,17 @@ if commands then
   yes(came, "they went away")
   is(came.unit:is("swordsman"), true, "who went")
   wait(1)
+  band:hurt(30)
+  yes(math.abs(band[1].health - 70) <= 1, "hurt: " .. band[1].health)
+  band:heal(10)
+  yes(math.abs(band[1].health - 80) <= 1, "healed: " .. band[1].health)
+  band:heal()
+  is(band[1].health, 100, "healthy")
+  band[5]:hurt(100)
+  is(band[5].alive, false, "dead")
+  wait(1)
+  is(heard.unit_died.what, "swordsman", "who died")
+  is(heard.unit_died.player, b, "whose it was")
   band:remove()
   is(band[1].alive, false, "gone")
   is(band[1].player, nil, "nobody's")
@@ -136,6 +158,14 @@ tower:remove()
 is(tower.alive, false, "the tower is gone")
 wait(1)
 is(heard.building_lost.what, "tower", "a lost tower")
+
+-- a workshop that stands still
+local hut = a:build("woodcutter", home)
+yes(hut and hut.working, "it works")
+hut:stop()
+is(hut.working, false, "it stands still")
+hut:go_on()
+is(hut.working, true, "it works again")
 
 -- clocks, goals and scores
 local c = clock{ text = text{ en = "Peace", de = "Frieden" }, seconds = 3 }
@@ -183,6 +213,7 @@ is(wait_until(function() return 7 end), 7, "at once")
 local hello = text{ en = "{who} has {n} {what}", de = "{who} hat {n} {what}" }
 a:say(hello{ who = a, n = 5, what = "board" }, home)
 a:look(home)
+a:point(home)
 players:say("Hello!")
 
 -- an error ends only its own line, and what is no word is a mistake

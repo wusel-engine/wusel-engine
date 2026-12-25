@@ -377,7 +377,24 @@ impl Desk<'_> {
             lua.charge(u64::from(a.radius).pow(2) * 3);
         }
         lua.charge(self.m.steps_through(p));
+        self.charge_nature(lua, what, area);
         self.m.count(p, what, area)
+    }
+
+    fn charge_nature(&self, lua: &mut Lua, what: &What, area: Option<Area>) {
+        if what.has_nature() {
+            let [w, h] = self.m.extent().map(u64::from);
+            lua.charge(area.map_or(w * h / 8, |a| u64::from(a.radius).pow(2) * 3));
+        }
+    }
+
+    /// How many there are in an area, of everybody.
+    pub fn count_all(&mut self, lua: &mut Lua, what: &What, area: Area) -> i64 {
+        // (trees stand on land of nobody, too)
+        self.charge_nature(lua, what, Some(area));
+        let nature = if what.has_nature() { self.m.nature(what, Some(area), None) } else { 0 };
+        let rest = What { trees: false, rocks: false, ..what.clone() };
+        nature + self.everybody().into_iter().map(|p| self.count(lua, p, &rest, Some(area))).sum::<i64>()
     }
 
     pub fn houses(&mut self, lua: &mut Lua, p: u8, what: &What, area: Option<Area>) -> Vec<Value> {
@@ -438,6 +455,12 @@ impl Desk<'_> {
     pub fn look(&mut self, player: u8, at: At) {
         if self.may_tell(player) {
             self.common.notes.push(Note::Look { player, at });
+        }
+    }
+
+    pub fn point(&mut self, player: u8, at: At) {
+        if self.may_tell(player) {
+            self.common.notes.push(Note::Point { player, at });
         }
     }
 

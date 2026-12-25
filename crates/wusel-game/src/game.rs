@@ -966,18 +966,7 @@ impl Game {
                 self.found_settlement(owner, id)
             }
             Command::MorphFoundationCart { id } => self.morph_foundation_cart(id),
-            Command::SetWorking { id, on } => {
-                if let Some(b) = self.entities.building_mut(id) {
-                    b.working = on;
-                }
-                if !on {
-                    // a stopped building's requests are removed
-                    for r in &mut self.requests {
-                        r.retain(|&b| b != id);
-                    }
-                    self.stop_site(id);
-                }
-            }
+            Command::SetWorking { id, on } => self.set_working(id, on),
             Command::WantSpecialists {
                 player,
                 stype,

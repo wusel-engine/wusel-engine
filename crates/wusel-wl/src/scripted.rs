@@ -7,6 +7,7 @@
 use crate::arena::Id;
 use crate::building::{Former, Use};
 use crate::ground::{Dir, Pt, caps};
+use crate::order::Order;
 use crate::script::Ending;
 use crate::state::{Class, Event, Note, State};
 use std::sync::OnceLock;
@@ -247,6 +248,15 @@ impl State {
     pub(crate) fn goes_on_as(&mut self, name: Id, new: Id) {
         self.building_mut(new).first = Some(name);
         self.now.insert(name, new);
+    }
+
+    /// A workshop or a building site stands still, or goes on.
+    pub fn script_stop(&mut self, id: Id, on: bool) {
+        self.obey(self.owner(id), &Order::Stop { building: id, on });
+    }
+
+    pub fn is_stopped(&self, id: Id) -> bool {
+        self.as_building(id).is_some_and(|b| b.production().map_or_else(|| b.construction().is_some_and(|s| s.settings.stopped), |p| p.stopped))
     }
 
     /// It burns down.

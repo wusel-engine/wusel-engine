@@ -186,6 +186,45 @@ impl Game {
         true
     }
 
+    /// A building works or stands still, as its owner could order.
+    pub(crate) fn set_working(&mut self, id: Id, on: bool) {
+        if let Some(b) = self.entities.building_mut(id) {
+            b.working = on;
+        }
+        if !on {
+            // a stopped building's requests are removed
+            for r in &mut self.requests {
+                r.retain(|&b| b != id);
+            }
+            self.stop_site(id);
+        }
+    }
+
+    pub fn script_stop(&mut self, id: Id, on: bool) {
+        if self.entities.get(id).is_some_and(|e| e.alive) && self.entities.building(id).is_some() {
+            self.set_working(id, !on);
+        }
+    }
+
+    /// A unit or a vehicle has so much health, in percent of all it can have. Without any it dies,
+    /// killed by nobody; who is inside somewhere keeps a little.
+    pub fn script_health(&mut self, id: Id, percent: u8) {
+        let Some(e) = self.entities.get(id).filter(|e| e.alive) else { return };
+        let drives = matches!(e.kind, Kind::Vehicle(_));
+        let full = match &e.kind {
+            Kind::Settler(s) if self.unit(id).is_some() => self.max_hp(e.tribe, s.stype),
+            Kind::Vehicle(v) => self.vehicle_max_hp(e.tribe, v.vtype),
+            _ => return,
+        };
+        if percent == 0 && drives {
+            self.destroy_vehicle(id, 0);
+        } else if percent == 0 && self.on_map(id) {
+            self.kill_entity(id, 0);
+        } else if let Some(e) = self.entities.get_mut(id) {
+            e.health = (full * i32::from(percent.min(100)) + 99) / 100;
+        }
+    }
+
     /// Goods for everybody of the player's, in his people's way (honey instead of grain). Answers
     /// how many found room.
     pub fn script_give(&mut self, player: u8, good: u8, amount: u32, at: Pos) -> u32 {

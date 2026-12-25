@@ -4,6 +4,7 @@
 //! are no single persons here: whoever is new waits in a storehouse until somebody needs him.
 
 use crate::arena::ObjId;
+use crate::buildings::What;
 use crate::data::{BuildingType, Good, Job, Quality, RANKS, SOLDIERS};
 use crate::geometry::{Dir, Pt};
 use crate::object::{Blocking, Kind};
@@ -131,6 +132,21 @@ impl State {
             self.note(crate::notes::Note::SitePlaced { player, at: p, building: typ });
         }
         Some(id)
+    }
+
+    /// A workshop stands still, or goes on.
+    pub fn script_stop(&mut self, id: ObjId, on: bool) {
+        if self.is_stopped(id).is_some() {
+            self.set_production(id, !on);
+        }
+    }
+
+    /// `None`: nobody works there, so it cannot stand still.
+    pub fn is_stopped(&self, id: ObjId) -> Option<bool> {
+        match &self.obj(id)?.kind {
+            Kind::Building(b) => if let What::Usual(u) = &b.what { Some(u.stopped) } else { None },
+            _ => None,
+        }
     }
 
     /// It burns down.

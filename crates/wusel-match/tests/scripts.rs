@@ -163,6 +163,7 @@ fn everything_works_in_every_game() {
         let said: Vec<String> = notes.iter().filter_map(|n| if let Note::Say { player: 1, text, .. } = n { Some(text.read("de", &|p| format!("P{p}"))) } else { None }).collect();
         assert_eq!(said, ["P1 hat 5 Bretter", "Hello!"], "{games:?}");
         assert!(notes.iter().any(|n| matches!(n, Note::Look { player: 1, .. })) && notes.iter().any(|n| matches!(n, Note::Error { .. })));
+        assert!(notes.iter().any(|n| matches!(n, Note::Point { player: 1, .. })));
         assert!(has_won(&m, 1) && m.defeated(2) && !m.defeated(1));
     });
 }

@@ -387,6 +387,8 @@ pub enum Note {
     Look { player: u8, at: At },
     /// Something is wrong with the script itself.
     Error { script: String, text: String },
+    /// A sign on the land and on the small map.
+    Point { player: u8, at: At },
 }
 
 impl Scripts {
