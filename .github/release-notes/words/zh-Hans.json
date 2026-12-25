@@ -416,5 +416,6 @@
  "Where you open or join a match, a small button tells how to play over the internet without setting anything up. Refuse it once and it is gone (Options, General).": "在你创建或加入对局的地方，一个小按钮会告诉你如何无需设置就能通过互联网游玩。拒绝一次它就会消失（选项，常规）。",
  "If a game is here in two editions, what one lacks is read from the other: music, films, texts and maps. The page of your games says what.": "如果同一款游戏有两个版本，一个版本缺少的内容会取自另一个：音乐、影片、文字和地图。你的游戏页面会说明具体是什么。",
  "The setup of a game that you downloaded from GOG can be handed over as it is (\"Games and add-ons\", \"Add a file\", or drop it on the window): its files are read, nothing is installed or started.": "从 GOG 下载的游戏安装程序可以直接交给我们（“游戏与附加内容”，“添加文件”，或拖到窗口上）：只读取其中的文件，不安装也不运行任何东西。",
- "The program, your games, maps, settings and savegames together in one folder or ZIP file, for a stick or another computer: Options, Advanced, “My own edition”.": "把程序、你的游戏、地图、设置和存档一起放进一个文件夹或ZIP文件，方便放进U盘或带到另一台电脑：选项 → 高级 →“我的专属版本”。"
+ "The program, your games, maps, settings and savegames together in one folder or ZIP file, for a stick or another computer: Options, Advanced, “My own edition”.": "把程序、你的游戏、地图、设置和存档一起放进一个文件夹或ZIP文件，方便放进U盘或带到另一台电脑：选项 → 高级 →“我的专属版本”。",
+ "“Copy the games” also takes along the music, films and maps that only a second copy of a game has, such as the music of the CD of The Settlers II.": "“复制游戏”也会带上只有另一份游戏才有的音乐、影片和地图，例如《工人物语2》光盘里的音乐。"
 }

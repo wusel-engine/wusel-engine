@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Copies of the games in a folder of ours, if somebody wants everything together: the page
-//! `own-copies`. Only what we read of a game is copied (`wusel_match::copies::needed`); the
-//! player's own folders are only read. The copying is `wusel_files::carry`.
+//! `own-copies`. Only what we read of a game is copied (`wusel_match::copies::needed`), with what
+//! only another copy of it has (`lends`); the player's own folders are only read. The copying is
+//! `wusel_files::carry`.
 
 use super::{Home, folders, gather};
 use crate::edition::{self, HD, HD_PLACE};
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home;
-use wusel_match::{GameId, copies, files};
+use wusel_match::{GameId, files, lends};
 use wusel_menu::OwnStep;
 use wusel_menu::world::{OwnCopies, OwnCopy, tag};
 
@@ -63,7 +64,9 @@ fn is_kept(folder: &Path) -> bool {
 
 fn game_plan(game: GameId) -> Option<Plan> {
     let from = files::folders(game).into_iter().find(|f| !is_kept(f))?;
-    Some(Plan::new(&from, &copies::needed(game, &from)))
+    // (whoever deletes the installations afterwards still has the music of the other one)
+    let lent = if files::folder(game).is_some_and(|f| f == from) { lends::files(game) } else { Vec::new() };
+    Some(edition::game_plan(game, &from, &lent))
 }
 
 fn hd_plan() -> Option<Plan> {

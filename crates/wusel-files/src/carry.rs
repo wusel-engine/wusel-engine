@@ -23,6 +23,8 @@ const DEEP: usize = 16;
 struct Part {
     /// As seen from the folder.
     path: PathBuf,
+    /// Where it lies, if it is from another one ([`Plan::and`]).
+    from: Option<PathBuf>,
     bytes: u64,
     when: Option<SystemTime>,
 }
@@ -60,6 +62,20 @@ impl Plan {
         plan
     }
 
+    /// With these files of another folder in `to`, where they are not there already.
+    pub fn and(mut self, other: Plan, to: &Path) -> Plan {
+        let Plan { from, parts, empty } = other;
+        for p in parts {
+            let path = to.join(&p.path);
+            if let Err(at) = self.parts.binary_search_by(|o| o.path.cmp(&path)) {
+                let from = p.from.unwrap_or_else(|| from.join(&p.path));
+                self.parts.insert(at, Part { path, from: Some(from), ..p });
+            }
+        }
+        self.empty.extend(empty.iter().map(|e| to.join(e)));
+        self
+    }
+
     fn gather(&mut self, path: &Path, deep: usize) {
         let Ok(about) = std::fs::metadata(self.from.join(path)) else { return };
         if about.is_dir() {
@@ -70,7 +86,7 @@ impl Plan {
             }
             inside.iter().for_each(|e| self.gather(&path.join(e.file_name()), deep + 1));
         } else if about.is_file() && path.file_name().is_some_and(|n| n != NOTE) {
-            self.parts.push(Part { path: path.into(), bytes: about.len(), when: about.modified().ok() });
+            self.parts.push(Part { path: path.into(), from: None, bytes: about.len(), when: about.modified().ok() });
         }
     }
 
@@ -87,9 +103,13 @@ impl Plan {
         &self.from
     }
 
-    /// Its files as seen from there.
-    pub fn files(&self) -> impl Iterator<Item = &Path> {
-        self.parts.iter().map(|p| p.path.as_path())
+    /// Its files: where they are, and as seen from the folder.
+    pub fn files(&self) -> impl Iterator<Item = (PathBuf, &Path)> {
+        self.parts.iter().map(|p| (self.source(p), p.path.as_path()))
+    }
+
+    fn source(&self, part: &Part) -> PathBuf {
+        part.from.clone().unwrap_or_else(|| self.from.join(&part.path))
     }
 
     /// Folders in it with nothing in them.
@@ -173,7 +193,7 @@ impl Plan {
         let work = || {
             to.parent().map_or(Ok(()), std::fs::create_dir_all)?;
             // (not as a copy of the system's: one from a disc could not be deleted again)
-            let (mut from, mut file) = (File::open(self.from.join(&part.path))?, File::create(&new)?);
+            let (mut from, mut file) = (File::open(self.source(part))?, File::create(&new)?);
             loop {
                 let n = copy(&mut Read::by_ref(&mut from).take(BLOCK), &mut file)?;
                 if n == 0 {
@@ -338,6 +358,22 @@ mod tests {
         plan.bring(&other, false, &Watch::default()).unwrap();
         assert_eq!(sizes(&other), of(&[("b", 8), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
         assert_eq!(sizes(&from), of(&[("b", 5), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn what_another_folder_adds() {
+        let top = std::env::temp_dir().join(format!("wusel-and-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&top);
+        let (one, other, copies) = (top.join("one"), top.join("other"), top.join("games"));
+        write(&one, &[("DATA/a", 1), ("Worlds/mine.swd", 2)]);
+        write(&other, &[("CD.gog", 30), ("maps/mine.swd", 9), ("maps/theirs.swd", 4)]);
+        let plan = Plan::new(&one, &["DATA".into(), "Worlds".into()]);
+        let plan = plan.and(Plan::new(&other, &["CD.gog".into()]), Path::new("")).and(Plan::new(&other.join("maps"), &["".into()]), Path::new("Worlds"));
+        plan.carry(&copies, "II", &copies.join("II"), &Watch::default()).unwrap();
+        let size = |name: &str| std::fs::metadata(copies.join("II").join(name)).map(|m| m.len()).ok();
+        assert_eq!(["CD.gog", "DATA/a", "Worlds/mine.swd", "Worlds/theirs.swd"].map(size), [Some(30), Some(1), Some(2), Some(4)]);
+        assert_eq!(all(&copies), [(copies.join("II"), Origin { from: one, bytes: 37 })]);
         std::fs::remove_dir_all(&top).unwrap();
     }
 

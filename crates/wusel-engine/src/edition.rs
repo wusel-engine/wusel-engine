@@ -57,6 +57,12 @@ pub fn hd_plan(from: &Path) -> Plan {
     Plan::new(from, &parts.into_iter().flatten().collect::<Vec<_>>())
 }
 
+/// What we read of a game, with what this copy lacks and another one has.
+pub fn game_plan(game: GameId, from: &Path, lent: &[lends::Files]) -> Plan {
+    let plan = Plan::new(from, &copies::needed(game, from));
+    lent.iter().fold(plan, |p, l| p.and(Plan::new(&l.from, &l.names), &l.to))
+}
+
 fn hd_place(game: &Path) -> PathBuf {
     HD_PLACE.iter().fold(game.into(), |p, n| p.join(n))
 }
@@ -64,8 +70,6 @@ fn hd_place(game: &Path) -> PathBuf {
 #[derive(PartialEq)]
 enum Of {
     Game(GameId),
-    /// What that copy lacks and another one has, and the folder in the copy it goes to.
-    Lent(GameId, PathBuf),
     Hd,
     Ours,
 }
@@ -99,11 +103,7 @@ impl Goods {
     fn new(ours: Vec<PathBuf>, games: Vec<(GameId, PathBuf, Vec<lends::Files>)>, hd: Option<PathBuf>, program: Option<PathBuf>) -> Goods {
         let mut pieces = Vec::new();
         for (game, from, lent) in &games {
-            pieces.push(Piece { tag: tag(*game), plan: Plan::new(from, &copies::needed(*game, from)), of: Of::Game(*game) });
-            // (after the game itself: it goes into its folder)
-            for l in lent {
-                pieces.push(Piece { tag: tag(*game), plan: Plan::new(&l.from, &l.names), of: Of::Lent(*game, l.to.clone()) });
-            }
+            pieces.push(Piece { tag: tag(*game), plan: game_plan(*game, from, lent), of: Of::Game(*game) });
             if let Some(hd) = hd.as_ref().filter(|_| *game == GameId::S4) {
                 pieces.push(Piece { tag: HD, plan: hd_plan(hd), of: Of::Hd });
             }
@@ -197,15 +197,6 @@ impl Goods {
                     p.plan.bring(data, both && p.tag == SAVES, watch)?;
                     continue;
                 }
-                Of::Lent(game, to) => {
-                    let copy = games.join(game.title());
-                    match carry::origin(&copy) {
-                        Some(_) => p.plan.bring(&copy.join(to), false, watch).map_err(closed)?,
-                        // (a copy that somebody has put there is theirs)
-                        None => _ = watch.done.fetch_add(p.plan.bytes(), Ordering::Relaxed),
-                    }
-                    continue;
-                }
                 Of::Game(game) => (game.title(), games.join(game.title())),
                 Of::Hd => ("HD", hd_place(&s4)),
             };
@@ -269,12 +260,11 @@ impl Goods {
                 let place = match &p.of {
                     Of::Ours => PathBuf::from(home::PORTABLE),
                     Of::Game(game) => Path::new("games").join(game.title()),
-                    Of::Lent(game, to) => Path::new("games").join(game.title()).join(to),
                     Of::Hd if !wants(wanted, tag(GameId::S4)) => continue,
                     Of::Hd => hd_place(&Path::new("games").join(GameId::S4.title())),
                 };
                 p.plan.empty().try_for_each(|e| to.folder(&slashes(&place.join(e))))?;
-                p.plan.files().try_for_each(|f| to.file(&p.plan.from().join(f), &slashes(&place.join(f))))?;
+                p.plan.files().try_for_each(|(from, f)| to.file(&from, &slashes(&place.join(f))))?;
                 if p.of != Of::Ours {
                     let (name, text) = p.plan.note();
                     to.text(&slashes(&place.join(name)), text.as_bytes())?;
