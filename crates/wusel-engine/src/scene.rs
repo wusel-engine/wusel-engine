@@ -2767,7 +2767,7 @@ impl Scene {
         let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-        let land = self.sharpen.land(gpu, target, crate::options::sharpen());
+        let land = self.sharpen.land(gpu, target, crate::options::sharpen(crate::hd::on()));
         let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);

@@ -220,12 +220,14 @@ pub fn on(key: &str) -> bool {
     value(key) != 0
 }
 
-/// How much sharper the land is drawn, in percent.
-pub fn sharpen() -> i32 {
+/// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
+/// the original with them sharpens as much as this.
+pub fn sharpen(hd: bool) -> i32 {
     match value("sharpen") {
-        0 => 0,
         1 => 40,
-        _ => 90,
+        2 => 90,
+        3 if hd => 80,
+        _ => 0,
     }
 }
 

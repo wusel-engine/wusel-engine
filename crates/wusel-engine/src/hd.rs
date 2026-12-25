@@ -41,6 +41,11 @@ pub fn folder() -> Option<&'static HdFolder> {
     FOLDER.get_or_init(|| HdFolder::find(&wusel_formats::install::find()?)).as_ref()
 }
 
+/// They are there and wanted.
+pub fn on() -> bool {
+    crate::options::on("hd_graphics") && folder().is_some()
+}
+
 /// Bytes on the card for the option `hd_memory`.
 pub fn budget(option: i32, card: wgpu::DeviceType) -> u64 {
     let mb = match option {
