@@ -42,6 +42,14 @@ words! {
     AllSettings = "Alle Einstellungen|All settings|Tutte le impostazioni|Tous les réglages|Wszystkie ustawienia|Todos los ajustes|모든 설정|すべての設定",
     Chains = "Warenketten|Production chains|Catene di merci|Chaînes de production|Łańcuchy towarów|Cadenas de producción|생산 사슬|生産の流れ",
     SkipMinute = "Eine Minute weiter|One minute ahead|Avanti di un minuto|Avancer d'une minute|Minuta naprzód|Avanzar un minuto|1분 앞으로|1分進める",
+    Soldiers = "Soldaten|Soldiers|Soldati|Soldats|Żołnierze|Soldados|병사|兵士",
+    StrengthAbroad = "Kampfkraft auf fremdem Land in Prozent|Fighting strength on foreign land in percent|Forza in terra straniera in percentuale|Force en terre étrangère en pour cent|Siła bojowa na obcej ziemi w procentach|Fuerza en tierra ajena en porcentaje|적지에서의 전투력 (%)|敵地での戦闘力（%）",
+    /// Before the number, or "any amount".
+    KeepInStock = "Auf Lager halten|Keep in stock|Tenere in magazzino|Garder en stock|Trzymaj w magazynie|Mantener en almacén|비축량 유지|在庫を保つ",
+    AnyAmount = "beliebig viel|any amount|senza limite|sans limite|bez limitu|sin límite|제한 없음|無制限",
+    /// Behind the name of a good, the second one behind a number.
+    NoneFree = "nichts frei|none free|niente di libero|rien de libre|nic wolnego|nada libre|여유 없음|空きなし",
+    AreFree = "frei|free|liberi|libres|wolne|libres|여유|空き",
     /// How much of a good shall lie in stock.
     Target = "Ziel|Target|Obiettivo|Objectif|Cel|Objetivo|목표|目標",
     NoTarget = "Kein Ziel: es wird immer weiter hergestellt|No target: work never pauses|Nessun obiettivo: si produce sempre|Aucun objectif : on produit toujours|Bez celu: produkcja trwa stale|Sin objetivo: se produce siempre|목표 없음: 계속 생산|目標なし：作り続ける",
@@ -64,7 +72,8 @@ words! {
     AnimalsGrow = "Die Tiere wachsen noch|The animals are growing|Gli animali crescono|Les animaux grandissent|Zwierzęta rosną|Los animales crecen|동물이 자라는 중|動物が成長中",
     NobodyHurt = "Niemand ist verletzt|Nobody is hurt|Nessun ferito|Aucun blessé|Nikt nie jest ranny|Nadie está herido|다친 사람 없음|けが人なし",
     /// How the last pieces of work went; `{a}` and `{b}` are numbers.
-    LastRuns = "Zuletzt: {a}-mal etwas, {b}-mal nichts gefunden|Last runs: {a} made, {b} nothing found|Ultimi turni: {a} riusciti, {b} a vuoto|Derniers essais : {a} réussis, {b} sans rien|Ostatnio: {a} udane, {b} bez skutku|Últimos intentos: {a} con éxito, {b} sin nada|최근: 성공 {a}, 허탕 {b}|直近：成功{a}、空振り{b}",
+    Efficiency = "Ausbeute: {a} %|Efficiency: {a} %|Resa: {a} %|Rendement : {a} %|Wydajność: {a} %|Rendimiento: {a} %|효율: {a} %|効率：{a} %",
+    LastRuns = "Letzte Arbeitsgänge: {a} brachten etwas, {b} nichts.|Last rounds of work: {a} brought something, {b} nothing.|Ultimi turni: {a} riusciti, {b} a vuoto.|Derniers essais : {a} réussis, {b} sans rien.|Ostatnie próby: {a} udane, {b} bez skutku.|Últimos intentos: {a} con éxito, {b} sin nada.|최근 작업: 성공 {a}, 허탕 {b}.|直近の作業：成功{a}、空振り{b}。",
     /// What the bar over the land can count.
     IdleCarriers = "Träger ohne Arbeit|Idle carriers|Portatori inattivi|Porteurs inoccupés|Tragarze bez pracy|Porteadores sin trabajo|쉬는 운반꾼|手の空いた運搬人",
     IdleDiggers = "Planierer ohne Arbeit|Idle diggers|Sterratori inattivi|Terrassiers inoccupés|Kopacze bez pracy|Niveladores sin trabajo|쉬는 땅파기꾼|手の空いた整地人",

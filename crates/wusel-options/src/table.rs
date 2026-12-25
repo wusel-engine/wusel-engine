@@ -240,6 +240,16 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("clock", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local(
+        "message_list",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[ORIGINAL, ("time", "opt-message-list-time"), ("apart", "opt-message-list-apart")]),
+        [0, 1, 2],
+    ),
+    local("chat_see_through", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
+    local("ware_pages", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local(
         "house_signs",
         C::Interface,
