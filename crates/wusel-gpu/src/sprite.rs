@@ -432,6 +432,17 @@ impl Batch {
         self.items.push(d.instance([l, pos[1]], [r - l, d.size[1]], uv, tint));
     }
 
+    /// Like `push`, but only so many pixels of it from above.
+    pub fn push_top(&mut self, s: &SpriteRef, at: [f32; 2], high: f32, tint: [u8; 4]) {
+        let d = s.drawn();
+        let shown = (high - d.offset[1]).min(d.size[1]);
+        if shown <= 0.0 {
+            return;
+        }
+        let end = d.uv[1] + (d.uv[3] - d.uv[1]) * shown / d.size[1];
+        self.items.push(d.instance([at[0] + d.offset[0], at[1] + d.offset[1]], [d.size[0], shown], [d.uv[0], d.uv[1], d.uv[2], end], tint));
+    }
+
     /// Queue `s` with its top-left at `at`, scaled by `k`.
     pub fn push_scaled(&mut self, s: &SpriteRef, at: [f32; 2], k: f32, tint: [u8; 4]) {
         let d = s.drawn();

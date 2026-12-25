@@ -33,7 +33,7 @@ const MACHINES: u16 = 356;
 
 /// In each row, as we lay it: who is in the group, its number, how many they are (from the left,
 /// and how wide).
-const WHO: (u16, u16) = (4, 26);
+const WHO: (u16, u16) = (3, 30);
 const NUMBER: (u16, u16) = (29, 30);
 const COUNT: (f32, f32) = (56.0, 26.0);
 /// From one row to the next.
@@ -363,7 +363,7 @@ impl Ui {
             let (tribe, player) = (self.tribe, self.player.saturating_sub(1));
             if let Some(s) = self.ctl(GROUPS, picture) {
                 s.hidden = first.is_none();
-                s.small = image.is_some();
+                s.cut = image.is_some();
                 s.image = image.or(first.map(portrait)).map(|i| (i, 0));
                 (s.shown, s.vehicle) = match who {
                     Some(Member::Settler(t)) => (Some(Shown::Settler(t)), None),
@@ -381,7 +381,7 @@ impl Ui {
                 continue;
             }
             self.place(GROUPS, k.id, [NUMBER.0, y, NUMBER.1, high]);
-            self.place(GROUPS, picture, [WHO.0, (y + high / 2).saturating_sub(ROW / 2), WHO.1, ROW]);
+            self.place(GROUPS, picture, [WHO.0, (y + high / 2).saturating_sub(ROW / 2), WHO.1, ROW - 1]);
             if count > 0 {
                 let at = [f32::from(cont.x) + COUNT.0, f32::from(cont.y + y), COUNT.1, f32::from(high)];
                 self.extras.push(Extra { font: 3, right: true, ..Extra::label(at, count.to_string()) });

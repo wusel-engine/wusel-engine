@@ -81,8 +81,8 @@ struct Ctl {
     graph: Option<history::Graph>,
     /// Draw this vehicle (tribe, vehicle type, player) instead of the image.
     vehicle: Option<(u8, u8, u8)>,
-    /// The image is made to fit the control.
-    small: bool,
+    /// Of the image only as much from above as the control has room for.
+    cut: bool,
 }
 
 /// An owner-drawn text line inside a panel (absolute pixels); clickable
@@ -1485,12 +1485,10 @@ impl Ui {
                             [255; 4],
                         );
                     }
-                } else if let Some((image, _)) = st.image.filter(|_| st.small) {
-                    let frame = [k.width as f32, k.height as f32];
+                } else if let Some((image, _)) = st.image.filter(|_| st.cut) {
                     let gfx = sets.get(self.set).unwrap();
-                    if let Some(s) = self.small_pic(device, queue, cache, gfx, (self.set, image as usize, false), frame) {
-                        let at = |i: usize| ((frame[i] - s.size[i]) / 2.0).round();
-                        batch.push(&s, [kx + at(0), ky + at(1)], [255; 4]);
+                    if let Some(s) = self.image(device, queue, cache, gfx, image, 0) {
+                        batch.push_top(&s, [kx + ((k.width as f32 - s.size[0]) / 2.0).round(), ky], k.height as f32, [255; 4]);
                     }
                 } else if k.kind == 10 {
                     let v = st.value.unwrap_or(k.param2.max(0) as i32) as f32 / 100.0;
