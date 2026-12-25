@@ -1022,14 +1022,19 @@ impl Scene {
         if !self.touch_ui {
             return false;
         }
+        let hit = |r: &[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+        let [minute, zoom, mode] = Self::touch_buttons(w);
+        // (while the match goes ahead: one more minute there, anywhere else it stops)
+        if self.ahead.is_some() && !(crate::options::on("touch_buttons") && hit(&minute)) {
+            self.ahead = None;
+            return true;
+        }
         if self.signal_tap(x, y) {
             return true;
         }
         if !crate::options::on("touch_buttons") {
             return false;
         }
-        let hit = |r: &[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
-        let [minute, zoom, mode] = Self::touch_buttons(w);
         if hit(&minute) && self.skip_minute() {
             true
         } else if hit(&zoom) {
