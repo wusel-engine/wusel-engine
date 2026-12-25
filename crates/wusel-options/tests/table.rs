@@ -216,6 +216,7 @@ fn shared_or_personal() {
         "attack_marks",
         // allies could tell each other in the chat
         "signals",
+        "pointer",
         "own_pointer",
         "pointer_size",
         // everybody could count this out, or ask for the place without a mark

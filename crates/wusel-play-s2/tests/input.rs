@@ -5,6 +5,7 @@
 
 use crate::common;
 use common::*;
+use wusel_drawings::pointers::Sign;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_play_s2::names;
 use wusel_play_s2::options::Options;
@@ -72,7 +73,13 @@ fn by_mouse() {
         desk.click(desk.at_node(0, flag));
         desk.click(desk.at_control(0, starts_road));
         assert!(desk.table.place(0).ui.road().is_some());
-        desk.click(desk.at_node(0, home_flag));
+        let goal = desk.at_node(0, home_flag);
+        desk.mouse(goal);
+        desk.frame();
+        assert_eq!(desk.table.pointers(), [(Sign::Road, goal)]);
+        desk.click(goal);
+        desk.frame();
+        assert_eq!(desk.table.pointers()[0].0, Sign::Arrow);
         check(&mut desk, at, home_flag);
         assert!(!desk.sounds.is_empty());
     }

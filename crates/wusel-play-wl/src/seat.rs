@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use wusel_formats_wl::model::BuildingId;
 use wusel_formats_wl::po::Texts;
 use wusel_gpu::layout::Area;
+use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
@@ -828,6 +829,16 @@ impl Place {
 
     pub fn is_pressed(&self, window: Option<u32>, i: &Placed) -> bool {
         matches!(&self.held, Some(Held::Button { window: w, rect, .. }) if *w == window && *rect == i.rect)
+    }
+
+    /// What a click does here, for pointers that show it.
+    pub fn sign(&self) -> Sign {
+        match &self.held {
+            Some(Held::Land { .. } | Held::Map { .. } | Held::World { .. }) => Sign::Scroll,
+            Some(_) => Sign::Hand,
+            _ if self.road.is_some() => Sign::Road,
+            _ => Sign::Arrow,
+        }
     }
 
     pub fn is_dragging(&self) -> bool {

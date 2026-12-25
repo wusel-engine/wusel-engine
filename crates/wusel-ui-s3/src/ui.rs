@@ -1417,10 +1417,15 @@ impl Ui {
         }
     }
 
+    /// Somebody's pointer is to be seen, and what clicks is not chosen with keys.
+    pub fn has_pointer(&self) -> bool {
+        self.show_pointer && !self.keys && self.pointer.is_some()
+    }
+
     /// The pointer above everything else, in the pixels of the screen: it is not enlarged with the
     /// interface.
     pub fn paint_pointer(&self) -> Vec<Draw> {
-        let (true, false, Some(at)) = (self.show_pointer, self.keys, self.pointer) else { return Vec::new() };
+        let Some(at) = self.pointer.filter(|_| self.has_pointer() && self.options.pointer_size > 0) else { return Vec::new() };
         let mut p = Painter::new(&self.look, Size::Small);
         match self.cursor() {
             arrow @ Pic::Arrow(_) => p.pic(arrow, at.0, at.1, [255; 4]),
