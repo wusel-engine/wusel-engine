@@ -39,10 +39,11 @@ impl Form {
         if device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) { Self::Blocks } else { Self::Pixels }
     }
 
+    /// Not as sRGB: the card is to mix the shown values (see `fine.wgsl`).
     fn formats(self) -> [wgpu::TextureFormat; 2] {
         match self {
-            Self::Blocks => [wgpu::TextureFormat::Bc3RgbaUnormSrgb, wgpu::TextureFormat::Bc4RUnorm],
-            Self::Pixels => [wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::TextureFormat::R8Unorm],
+            Self::Blocks => [wgpu::TextureFormat::Bc3RgbaUnorm, wgpu::TextureFormat::Bc4RUnorm],
+            Self::Pixels => [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::R8Unorm],
         }
     }
 

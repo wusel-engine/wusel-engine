@@ -141,7 +141,7 @@ impl S4 {
         let S4 { sprites, sets, batch, jobs, placed, highest, .. } = self;
         let mut put = |gfx: &GfxFile, image: usize, player: u8, at: [f32; 2]| {
             if let Some(s) = sprites.get(&gpu.device, &gpu.queue, gfx, image, player) {
-                batch.push(&s, scene::snap_to_pixels(camera, sw, sh, at, s.drawn_offset()), [255; 4]);
+                batch.push(&s, scene::snap_to_pixels(camera, sw, sh, at, s.offset), [255; 4]);
             }
         };
         // what stands farther down can reach into the picture

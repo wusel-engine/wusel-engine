@@ -1006,6 +1006,12 @@ page-defeat = Defeat
 page-next-mission = Next mission
 page-again = Again
 page-to-start = To the menu
+page-statistics = Statistics
+page-look-on = Look on
+page-play-on = Play on
+page-to-campaign = To the campaign
+page-lost-text = You can stay and look on, but you give no more orders.
+page-won-text = You can go on playing for as long as you like.
 
 # Thanks
 
