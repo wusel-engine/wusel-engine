@@ -343,7 +343,7 @@ fn old_codes() {
 }
 
 /// Prints new lines for `codes.txt`:
-/// `cargo test -p wusel-options --test presets -- --ignored --nocapture new_codes`
+/// `cargo test -p wusel-options --test all presets:: -- --ignored --nocapture new_codes`
 #[test]
 #[ignore = "prints codes for codes.txt"]
 fn new_codes() {

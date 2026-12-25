@@ -3,8 +3,7 @@
 //! Other options while a match runs, above all the pictures of another game: nothing else of the
 //! match changes, and the way back leads to where one was.
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::time::Instant;
 use wusel_input::device::PadButton;

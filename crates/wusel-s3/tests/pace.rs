@@ -3,7 +3,7 @@
 //! How long things take at the beginning of a match, against what was seen in
 //! the original on the same map with the same orders. Needs the game, see
 //! `maps.rs`. The first house does not keep to these times yet, so nothing of
-//! this runs by itself: `cargo test -p wusel-s3 --test pace -- --ignored --nocapture`.
+//! this runs by itself: `cargo test -p wusel-s3 --test all pace:: -- --ignored --nocapture`.
 
 use std::path::Path;
 use wusel_formats_s3::DATA_VARIABLE;
