@@ -22,7 +22,7 @@ use wusel_engine::session::Session;
 use wusel_engine::table::{Play, wanted};
 use wusel_engine::{landscape, savegame, shot};
 use wusel_match::ai::{Computer, Crew, stand_in};
-use wusel_match::setup::{MapData, Setup, Tribe};
+use wusel_match::setup::{Device, MapData, Person, Setup, Tribe};
 use wusel_match::{GameId, Rulebook, files};
 
 fn tribe(text: &str) -> Result<Tribe> {
@@ -73,6 +73,10 @@ fn make(map: &str, seats: &str, minutes: u32, to: &Path, options: &[&str]) -> Re
                 (place.computer, place.closed) = (computer, false);
             }
             None => (place.computer, place.closed) = (None, true),
+        }
+        if place.computer.is_none() && !place.closed {
+            let person = Person { machine: 0, local: n - 1, name: "pictures".to_string(), device: Device::Mouse, place: Some(n), ready: true };
+            setup.people.push(person);
         }
     }
     setup.look_beside(data.game(), path).map_err(anyhow::Error::msg)?;

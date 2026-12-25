@@ -648,7 +648,11 @@ impl Ui {
                 false,
             );
         }
-        let bottom = if self.tutorial_shown() { self.tutorial_rect()[1] } else { self.screen.1 as f32 };
+        // (over the messages, or over what leads to them)
+        let messages = self.message_window().or_else(|| self.open.iter().map(|d| d.container).find(|c| *c == 59));
+        let messages = messages.and_then(|c| self.container(c)).map_or(f32::INFINITY, |c| f32::from(c.y));
+        let tutorial = if self.tutorial_shown() { self.tutorial_rect()[1] } else { f32::INFINITY };
+        let bottom = tutorial.min(messages).min(self.screen.1 as f32);
         self.draw_question(device, queue, cache, batch, white, bottom);
         // tutorial window: a dither over the view, the main text (font 11)
         // in the top 68 px, the second line (font 14, light blue) below; red
