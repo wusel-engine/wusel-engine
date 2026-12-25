@@ -325,7 +325,8 @@ def tile(w, h, which="tile"):
     base_ = g.at(0, near).z
     for kind, pose, x, a, head, team, size in friends:
         if pose is None:
-            man(kind, "walk_plank", 4, P(x, near + a, g.at(x, near + a).z), head, team, size)
+            o = man(kind, "walk_plank", 6, P(x, near + a), head, team, size)
+            o.matrix_world.translation.z = g.at(x, near + a).z - min(v.co.z for v in o.data.vertices) * size - .4   # his sole on the ground
             continue
         posed(kind, f"f{id(pose)}", pose, P(x, near + a, g.at(x, near + a).z + .3), head, team, size)
     if wall:

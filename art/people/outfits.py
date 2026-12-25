@@ -101,6 +101,17 @@ BURNER = dict(s3=dict(walk=walking(12), walk_log=walking(12, log_load, swing=.65
               s4=dict(walk=walking(13), walk_plank=walking(13, plank_load, swing=.65), walk_coal=walking(13, basket_load, lean=15, twist=4), take_plank=lift_log(9), take_coal=lift_basket(7)))
 
 
+def grip(s, b, on, along):
+    """The right hand around the planks on the shoulder, for large pictures: the palm below, the fingers up their outer side."""
+    y = unit(np.cross(UP, along))
+    R = np.stack([along, y, np.cross(along, y)], 1)
+    at = on + along * (b.hand("R")[0] - on).dot(along)
+    s.blob(at + R @ V(0, -.5, -1.9), (2.0, 1.9, 1.0), "skin", R, (8, 12))
+    for i in range(4):
+        q = (i - 1.5) * .98
+        s.tube([at + R @ V(q, *p) for p in ((-.9, -1.9), (-2.5, -1.6), (-2.75, -.1), (-2.55, 1.0), (-1.7, 1.55))], (.62, .62, .58, .54, .46), "skin", 9, 3)
+
+
 def loads(s, b, x, fill="coal", slat=False, bmat="wicker", n=1, size=1.0):
     """What the burner has with him."""
     k, t = x.get("load"), x.get("t")
@@ -109,6 +120,8 @@ def loads(s, b, x, fill="coal", slat=False, bmat="wicker", n=1, size=1.0):
     wood = (lambda p, a: planks(s, p, a, 24)) if x.get("plank") else (lambda p, a: log(s, p, a, 23, 2.5, n=n))
     if k in ("log_load", "plank_load"):
         wood(on, along)
+        if FRIENDLY[0] and x.get("plank"):
+            grip(s, b, on, along)
     elif k == "log_lift":
         h = (b.arms["L"][2] + b.arms["R"][2]) / 2
         w = smooth(.45, 1, t)

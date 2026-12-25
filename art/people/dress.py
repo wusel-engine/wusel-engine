@@ -159,7 +159,10 @@ def limbs(s, b, skin="skin", sleeve=None, leggings=None, shoes=None, gloves=None
             s.tube([e + (h - e) * .62, e + (h - e) * .92], (r[3] + .55, r[3] + .5), cuffs, 12, 2, straight=True)
         hip, knee, ank, F = b.legs[k]
         r = B["leg"]
-        s.tube([hip, hip + (knee - hip) * .5, knee, knee + (ank - knee) * .4, ank], (r[0], r[0] * .92, r[1], r[2], r[3]), skin, 12, 3)
+        if FRIENDLY[0]:                                 # large, one would see the hips through the cloth
+            s.tube([hip, hip + (knee - hip) * .3, hip + (knee - hip) * .6, knee, knee + (ank - knee) * .4, ank], (r[0] * .6, r[0] * .72, r[0] * .88, r[1], r[2], r[3]), skin, 12, 3)
+        else:
+            s.tube([hip, hip + (knee - hip) * .5, knee, knee + (ank - knee) * .4, ank], (r[0], r[0] * .92, r[1], r[2], r[3]), skin, 12, 3)
         if leggings:
             mat, part, wide = leggings
             pts, rad = [hip, hip + (knee - hip) * min(1, part)], [r[0] + wide, r[1] + wide]
