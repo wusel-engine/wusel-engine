@@ -506,7 +506,7 @@ impl Table {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
             camera: p.me.eye.camera(),
-            player: p.me.seat.player,
+            player: self.shared.viewers[p.me.viewer].player,
         };
         self.places.iter().map(one).collect()
     }

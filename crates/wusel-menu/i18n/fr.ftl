@@ -1006,6 +1006,12 @@ page-defeat = Défaite
 page-next-mission = Mission suivante
 page-again = Rejouer
 page-to-start = Au menu
+page-statistics = Statistiques
+page-look-on = Regarder
+page-play-on = Continuer à jouer
+page-to-campaign = À la campagne
+page-lost-text = Tu peux rester et regarder, mais tu ne donnes plus d’ordres.
+page-won-text = Tu peux continuer à jouer aussi longtemps que tu veux.
 
 # Thanks
 

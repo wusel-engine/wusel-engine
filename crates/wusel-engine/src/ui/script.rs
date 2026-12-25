@@ -134,7 +134,6 @@ impl Ui {
     /// A message of the game by the name of its text, unless the settings keep this kind away or
     /// the installed game has no such text.
     pub fn push_warning(&mut self, name: &str, kind: u32, spot: Spot) {
-        let at = spot.at;
         if !crate::warnings::Wishes::now().lets(kind) {
             return;
         }
