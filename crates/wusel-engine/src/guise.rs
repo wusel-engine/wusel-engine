@@ -702,7 +702,8 @@ impl<'a> Brush<'a> {
         let spot = spot.moved(b.fit.at).moved(s.at.map(|v| v * b.fit.scale));
         let people = b.what.people;
         if s.roof {
-            let pose = same::Pose { kind: s.kind, action: Action::NoAction, good: Good::NoMaterial, progress: 0.0 };
+            let action = if s.shoots.is_some() { Action::Action1 } else { Action::NoAction };
+            let pose = same::Pose { kind: s.kind, action, good: Good::NoMaterial, progress: s.shoots.unwrap_or(0.0) };
             self.settler(spot, people, s.dir, &pose);
         } else {
             self.put(spot, SCALE, |l, o| l.guard(s.kind, people, s.right, o));
@@ -800,6 +801,8 @@ struct Soldier {
     roof: bool,
     right: bool,
     dir: u8,
+    /// How far he is with his shot, 0 to 1.
+    shoots: Option<f32>,
 }
 
 /// A building of Settlers IV as one of Settlers III.
@@ -890,7 +893,7 @@ pub fn building(
     if stage != Stage::Finished {
         return brush.building(spot, &site);
     }
-    site.soldiers = soldiers(brush, g, e, &plan, &what);
+    site.soldiers = soldiers(brush, g, e, &plan, &what, tick);
     if !brush.building(spot, &site) {
         return false;
     }
@@ -919,7 +922,7 @@ pub fn there(p: Pos, tick: f32) -> Moment {
 }
 
 /// The garrison at the places of the picture: bowmen on the roof, the others behind the windows.
-fn soldiers(brush: &Brush, g: &Game, e: &Entity, plan: &Plan, what: &BuildingInfo) -> Vec<Soldier> {
+fn soldiers(brush: &Brush, g: &Game, e: &Entity, plan: &Plan, what: &BuildingInfo, tick: f32) -> Vec<Soldier> {
     let (Some(tower), Some(places)) = (g.mil.towers.get(&e.id), brush.faces.look.places_of(what)) else {
         return Vec::new();
     };
@@ -932,8 +935,10 @@ fn soldiers(brush: &Brush, g: &Game, e: &Entity, plan: &Plan, what: &BuildingInf
         // a place of the other kind if there is none left of this one
         let Some(n) = free.iter().position(|p| p.roof == bowman).or(free.first().map(|_| 0)) else { break };
         let place = free.remove(n);
-        let dir = plan.soldiers.get(i).map_or(2, |s| s.direction.rem_euclid(6) as u8);
-        found.push(Soldier { kind, at: place.at, roof: place.roof, right: place.right, dir });
+        let shot = tower.shots.get(i).filter(|shot| s.anim > 0 && shot.until > s.anim_start);
+        let shoots = shot.map(|shot| ((tick - s.anim_start as f32) / (shot.until - s.anim_start) as f32).clamp(0.0, 1.0));
+        let dir = if shoots.is_some() { s.dir } else { plan.soldiers.get(i).map_or(2, |s| s.direction.rem_euclid(6) as u8) };
+        found.push(Soldier { kind, at: place.at, roof: place.roof, right: place.right, dir, shoots });
     }
     found
 }

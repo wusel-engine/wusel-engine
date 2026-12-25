@@ -296,6 +296,7 @@ impl Demo {
                 counted.retain(|c| c != what);
                 counted.extend(shown.then_some(*what));
             }
+            Action::CountAll(all) => self.counted = Some(all.clone()),
             Action::SetStored { store, good, on } => {
                 let change = |list: &mut Vec<Good>| {
                     list.retain(|g| g != good);
@@ -440,7 +441,13 @@ impl Game for Demo {
         let there = |what: &Counted| !matches!(what, Counted::Good(good) if !is_made_by(*good, self.people, self.guest));
         let number = |i: usize| (i * i * 7 % 113) as u32;
         let all = Counted::all().filter(there).enumerate();
-        Some(all.map(|(i, what)| Counter { what, n: number(i), shown: counted.contains(&what) }).collect())
+        Some(all.map(|(i, what)| Counter { what, n: number(i), shown: counted.iter().position(|c| *c == what) }).collect())
+    }
+
+    fn counter_sets(&self) -> (Vec<CounterSet>, Option<String>) {
+        let set = |name: &str, all: &[Counted]| CounterSet { name: name.into(), all: all.to_vec() };
+        let some = [Counted::Carriers, Counted::Soldiers, Counted::Good(Good::Coal)];
+        (vec![set("Little", &some[..1]), set("War", &some), set("Everything", &some[1..])], Some("Keep".into()))
     }
 
     fn map_size(&self) -> (u16, u16) {
