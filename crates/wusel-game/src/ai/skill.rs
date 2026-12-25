@@ -19,8 +19,10 @@ pub(super) struct Skill {
 }
 
 const USUAL: Skill = Skill { think: 100, pioneers: 0, short_towers: 1, foresters: 100, tears_down: false };
+/// (Over all tribes the hard one is ahead of the middle one in four matches of five, and that one of
+/// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
-    USUAL,
+    Skill { think: 250, ..USUAL },
     USUAL,
     Skill { think: 30, pioneers: 4, short_towers: 2, foresters: 100, tears_down: true },
 ];
