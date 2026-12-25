@@ -46,6 +46,9 @@ pub struct Controls {
     pub pad: bool,
 }
 
+/// The category that has what belongs to no option.
+const GENERAL: &str = "optcat-general";
+
 fn key(o: &Opt) -> String {
     format!("opt-{}", o.key.replace('_', "-"))
 }
@@ -122,6 +125,8 @@ impl Menu {
 
     pub(crate) fn option_entry(&self, o: &Opt, value: i32) -> Entry {
         let control = match &o.kind {
+            // (nothing to choose between yet)
+            _ if o.lacks.is_some() => Value::Press(self.t("get-here").into()),
             // (a list with pictures opens)
             OptKind::Choice(_) if !o.peoples.is_empty() => Value::Press(self.value_name(o, value).into()),
             OptKind::Switch => Value::Switch(value != 0),
@@ -137,6 +142,12 @@ impl Menu {
             off: o.off.is_some() || fixed,
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), control)
         }
+    }
+
+    /// The source with what this option needs, if it is not here.
+    fn lacking(&self, name: &str) -> Option<String> {
+        let key = name.strip_prefix("opt:")?;
+        self.world.options.iter().find(|o| o.key == key)?.lacks.clone()
     }
 
     /// The values of an option about peoples, with their pictures.
@@ -299,6 +310,33 @@ impl Menu {
         heads.into_iter().flat_map(with_head).collect()
     }
 
+    /// No options that a preset has a value for, but where people look for them: among the general
+    /// ones, at the end.
+    fn where_it_lives(&self) -> Vec<Entry> {
+        let install = || Entry::new(self.id("install"), &self.t("install"), &self.t("setup-install-desc"), Value::Press(self.t("install-do").into()));
+        let k = &self.world.keeping;
+        // (on a phone there is nothing beside the program)
+        let beside = (k.is_beside || !k.beside.is_empty()).then(|| self.keep_beside());
+        k.can_install.then(install).into_iter().chain(beside).collect()
+    }
+
+    fn keep_beside(&self) -> Entry {
+        let k = &self.world.keeping;
+        let folder = |key: &str, folder: &str| self.tw(key, &[("folder", folder)]);
+        let help = match &k.off {
+            _ if k.is_beside => folder("beside-is", &k.here),
+            Some(why) => format!("{why} {}", folder("beside-here", &k.here)),
+            None => format!("{} {}", self.t("beside-desc"), folder("beside-here", &k.here)),
+        };
+        let value = match k.progress {
+            _ if k.is_beside => Value::Switch(true),
+            Some(p) => Value::Press(format!("{:.0} %", p * 100.0).into()),
+            None => Value::Press(self.t("beside-do").into()),
+        };
+        let off = k.is_beside || k.off.is_some() || k.progress.is_some();
+        Entry { off, ..Entry::new(self.id("keep-beside"), &self.t("beside"), &help, value) }
+    }
+
     /// Options under the names of the games that have them; those of all games stand first, without.
     fn by_games<'a>(&self, shown: impl Iterator<Item = &'a Opt>, title: impl Fn(&Opt, &str) -> String) -> Vec<Entry> {
         let mut heads: Vec<(String, Vec<Entry>)> = Vec::new();
@@ -329,6 +367,18 @@ impl Menu {
         let game = self.option_game();
         let (here, there): (Vec<&Opt>, Vec<&Opt>) = self.world.options.iter().filter(|x| self.fits_game(x, self.only_game())).filter(hit).partition(|x| self.fits_game(x, game));
         let mut all = self.under_heads(here.into_iter(), |_, _| {});
+        let found: Vec<Entry> = self.where_it_lives().into_iter().filter(|e| Menu::fits(text, &[&e.name, &e.help, &self.theirs(GENERAL)])).collect();
+        if !found.is_empty() {
+            let is_head = |e: &Entry| matches!(e.value, Value::Head);
+            let head = self.head(GENERAL, &self.theirs(GENERAL));
+            match all.iter().position(|e| e.id == head.id) {
+                Some(n) => {
+                    let end = all[n + 1..].iter().position(is_head).map_or(all.len(), |k| n + 1 + k);
+                    all.splice(end..end, found);
+                }
+                None => all.extend(std::iter::once(head).chain(found)),
+            }
+        }
         all.extend(self.by_games(there.into_iter(), |x, games| format!("{} ({games})", self.theirs(&x.category))));
         all.extend(self.first_day_entry().filter(|e| Menu::fits(text, &[&e.name, &e.help])));
         all
@@ -497,6 +547,9 @@ impl Menu {
                     all.push(Entry::new(self.id("game"), &self.t("options-game"), &self.t("options-game-help"), Value::Choice { names, at }));
                 }
                 all.extend(self.by_games(of, |_, games| if game.is_empty() { games.into() } else { String::new() }));
+                if category == GENERAL {
+                    all.extend(self.where_it_lives());
+                }
                 if categories.first() == Some(&category) {
                     all.extend(self.first_day_entry());
                 }
@@ -523,7 +576,7 @@ impl Menu {
         if !self.world.numbers.is_empty() {
             more.push(self.small("numbers", "numbers", None));
         }
-        more.push(self.small("files", "files", None));
+        more.push(self.small("sources", "sources", None));
         if !self.world.news.is_empty() {
             more.push(self.small("news", "news-all", None));
         }
@@ -557,10 +610,21 @@ impl Menu {
             }
             (What::Press, _) if name.starts_with("topic:") => self.open_topic(ui, &name[6..]),
             (What::Text(t), "search") => self.at.options.text = t.clone(),
+            (What::Press, "install") => self.out(Out::Install),
+            (What::Press, "keep-beside") => {
+                let k = &self.world.keeping;
+                let text = self.tw("ask-beside-text", &[("folder", &k.beside), ("old", &k.here)]);
+                let q = Question { text, ..self.question("ask-beside", "", &["no", "beside-yes"]) };
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::KeepBeside])));
+            }
             (What::Press, "reset") if self.changes_built_in() => self.reset_to_built_in(ui),
             (What::Press, "reset") => {
                 let q = self.question("reset-options", "ask-reset-options", &["no", "reset"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Option("*".into())));
+            }
+            (What::Press, _) if self.lacking(name).is_some() => {
+                let id = self.lacking(name).unwrap_or_default();
+                self.show_source(ui, &id);
             }
             (What::Press, _) if name.starts_with("give-up:") => {
                 if let Ok(player) = name["give-up:".len()..].parse() {

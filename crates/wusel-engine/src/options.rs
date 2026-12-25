@@ -56,6 +56,7 @@ pub fn offered(o: &Opt) -> bool {
         // a platform that installs updates itself has no use for it
         "auto_updates" => !crate::platform::get().manages_updates(),
         "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
+        "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose(),
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
         // only the menu of one game leaves the others out

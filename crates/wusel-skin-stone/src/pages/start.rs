@@ -96,7 +96,7 @@ impl Build<'_> {
         // without either the arch shows the land
         let gate = ["files", "continue", "free", "campaigns"].iter().find_map(|n| take(&mut main, n))?;
         let mut bays = Vec::new();
-        for (name, relief) in [("campaigns", "campaigns"), ("free", "free"), ("ranked", "ranked"), ("online", "ranked"), ("editor", "free"), ("library", "free"), ("saves", "campaigns")] {
+        for (name, relief) in [("campaigns", "campaigns"), ("free", "free"), ("ranked", "ranked"), ("online", "ranked"), ("editor", "free"), ("sources", "free"), ("saves", "campaigns")] {
             if bays.len() < 3 && !bays.iter().any(|b: &(&Item, &str)| b.1 == relief) {
                 bays.extend(take(&mut main, name).or_else(|| take(&mut small, name)).map(|i| (i, relief)));
             }

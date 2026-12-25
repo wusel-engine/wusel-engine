@@ -8,6 +8,7 @@
 mod act;
 pub(crate) mod after;
 pub mod bench;
+pub mod beside;
 pub(crate) mod chains;
 mod choosing;
 pub mod controls;
@@ -18,9 +19,11 @@ mod gather;
 mod generator;
 mod ground;
 pub(crate) mod leave;
+mod installing;
 mod library;
 mod look;
 pub(crate) mod over;
+mod own;
 mod pictures;
 mod places;
 mod platform;
@@ -34,6 +37,7 @@ pub mod script;
 mod seen;
 pub mod minds;
 mod shell;
+pub mod sources;
 pub mod window;
 
 use crate::gpu::Gpu;
@@ -82,8 +86,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
-    /// Show the system's window for folders, for this game (empty: any).
-    ChooseFolder(String),
+    /// Show the system's window for folders or files.
+    Choose(folders::Wanted),
     /// Put the system's pointer there.
     Pointer(f32, f32),
     /// The film this game begins with.
@@ -220,6 +224,14 @@ pub struct Home {
     asked: Option<folders::Asked>,
     /// The games are searched for again.
     searching: Option<folders::Search>,
+    looking: Option<sources::Looking>,
+    taken: sources::Taken,
+    /// Everything is being copied beside the program.
+    moving: Option<beside::Moving>,
+    /// The program is being installed or removed.
+    working: Option<installing::Work>,
+    /// Copies of the games are being made or deleted.
+    owning: Option<own::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -345,6 +357,9 @@ impl Home {
             short: few(wusel_options::SHORT, folders::phone()),
             topics: few(wusel_options::TOPICS, folders::phone()),
             update: gather::update(),
+            keeping: beside::keeping(false),
+            installing: crate::setup::wanted().then(crate::setup::state),
+            own_copies: own::offered(),
             // (also over a match: what is remembered there is remembered with all the rest)
             memory: Memory::read(&remembered::get(MENU)),
             ..World::default()
@@ -462,6 +477,11 @@ impl Home {
             release: Default::default(),
             asked: folders::left_open(),
             searching: None,
+            looking: None,
+            taken: Default::default(),
+            moving: None,
+            working: None,
+            owning: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -474,14 +494,7 @@ impl Home {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
-        let w = &home.menu.world;
-        let first = match () {
-            // nothing else makes sense without them, and whoever comes for the first
-            // time hears why one of them cannot be played
-            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
-            _ if w.first => "welcome",
-            _ => "start",
-        };
+        let first = home.first_page();
         home.menu.open(&mut home.ui, first);
         home.fit();
         home.release_came_back();
@@ -489,6 +502,20 @@ impl Home {
             home.wake();
         }
         Ok(home)
+    }
+
+    fn first_page(&self) -> &'static str {
+        let w = &self.menu.world;
+        match () {
+            _ if w.installing.is_some() => "setup",
+            // (after it, everybody sees which of the games are found)
+            _ if crate::setup::is_done() => "files",
+            // nothing else makes sense without them, and whoever comes for the first
+            // time hears why one of them cannot be played
+            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
+            _ if w.first => "welcome",
+            _ => "start",
+        }
     }
 
     /// The window is to be seen: with sound and controllers from now on.
@@ -516,6 +543,7 @@ impl Home {
             over::Goal::Settings => {
                 // a mission has the options of its campaign
                 self.menu.world.preset_fixed = options::campaign().then(|| tr!("options-of-mission"));
+                self.menu.world.keeping = beside::keeping(true);
                 self.open("options");
             }
             over::Goal::After => {
@@ -860,6 +888,7 @@ impl Home {
                 gather::lacking(&mut w.maps, &w.campaigns);
                 w.maps_done = self.maps.done;
                 gather::previews(w);
+                w.origins = sources::origins(&self.shelf.library, &w.maps);
                 changed = true;
             }
         }
@@ -896,6 +925,10 @@ impl Home {
         self.look_release();
         changed |= self.look_generator();
         changed |= self.look_library();
+        changed |= self.look_sources();
+        changed |= self.look_beside();
+        changed |= self.look_setup();
+        changed |= self.look_own();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,
@@ -1211,8 +1244,9 @@ const BEHIND: [f64; 4] = [0.01, 0.02, 0.03, 1.0];
 
 fn maps_to_read() -> Request {
     let mut own_folders = gather::own_maps();
-    own_folders.push(gather::library_folders().maps);
-    Request { own_folders, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+    let (more, without) = wusel_library::kept::map_places(&gather::library_folders());
+    own_folders.extend(more);
+    Request { own_folders, without, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
 }
 
 /// The missions won so far, also those the older menu of Settlers IV knows.

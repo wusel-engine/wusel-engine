@@ -138,7 +138,7 @@ fn sheets(d: &mut Desk, kind: &str) -> Vec<String> {
 
 /// B leads back to the start page from everywhere.
 fn back(d: &mut Desk, kind: &str) -> Option<String> {
-    if ["start", "welcome"].contains(&kind) {
+    if ["start", "welcome", "setup"].contains(&kind) {
         return None;
     }
     for _ in 0..6 {
@@ -304,7 +304,7 @@ fn the_table_says_all_slots_and_ids() {
     }
     // slots that no page has, except those that need a button or a search first, or the menu of one
     // original game
-    let asked = [("generator", "locks"), ("maps", "tabs"), ("maps", "kind"), ("generator", "folders"), ("map-key", "folders")];
+    let asked = [("sources", "game"), ("generator", "locks"), ("maps", "tabs"), ("maps", "kind"), ("generator", "folders"), ("map-key", "folders")];
     for kind in KINDS.into_iter().filter(|k| *k != "mind") {
         let slots = row(kind).split('|').nth(2).unwrap();
         for slot in slots.split('`').skip(1).step_by(2).filter(|s| !s.contains(char::is_uppercase)) {

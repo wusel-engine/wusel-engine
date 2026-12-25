@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use wusel_catalog::{Campaign, Language, MapEntry};
 use wusel_library::widelands;
 use wusel_match::setup::Tribe;
-use wusel_match::{GameId, files};
+use wusel_match::{GameId, copies, files};
 use wusel_menu::world::*;
 use wusel_options::{Game, Unit};
 
@@ -69,8 +69,7 @@ pub fn can() -> Can {
         quit: true,
         editor: files::installed().iter().any(|g| *g != GameId::S1),
         library: true,
-        // (a list of maps and campaigns by players does not come with the game yet)
-        community: false,
+        community: true,
         minds: true,
         generator: [GameId::S1, GameId::S2, GameId::S4].iter().any(|g| files::folder(*g).is_some()),
         lan: caps.address,
@@ -80,6 +79,8 @@ pub fn can() -> Can {
         ranked: caps.ranked,
         watch: caps.spectate,
         folders: true,
+        files: true,
+        downloads: true,
         phone,
         people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
     }
@@ -91,14 +92,15 @@ pub fn power() -> Power {
 }
 
 pub fn games() -> Vec<GameFiles> {
-    // Widelands can be a download of ours
-    files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));
+    // Widelands can be a download of ours, and others have been handed over
+    files::add_folders(widelands::games(&library_folders()));
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.as_deref().is_some_and(crate::outside::has_manual);
-        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem, intro, manual }
+        let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, intro, manual }
     };
     TAGS.map(of).into()
 }
@@ -116,18 +118,6 @@ pub fn library_folders() -> wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
     }
-}
-
-/// The shops' files next to the game tell where it comes from.
-fn edition(folder: &Path) -> String {
-    let here = |names: &[&str]| names.iter().any(|n| folder.join(n).exists());
-    let gog = std::fs::read_dir(folder).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("goggame-"));
-    match () {
-        _ if gog => "GOG",
-        _ if here(&["uplay_install.manifest", "uplay_install.state", "Exe/S4_MainR.pdb", "S4_MainR.pdb"]) => "History Edition",
-        _ => "",
-    }
-    .into()
 }
 
 // ---- options and presets ----
@@ -159,6 +149,16 @@ fn peoples(o: &options::Opt) -> Vec<Option<Tribe>> {
     if all.iter().any(Option::is_some) { all } else { Vec::new() }
 }
 
+/// Which source has the pictures an option needs, if they are not here.
+fn lacks(o: &options::Opt) -> Option<String> {
+    let source = match o.key {
+        "hd_graphics" | "hd_ground" if crate::hd::folder().is_none() && files::folder(GameId::S4).is_some() => super::sources::HD,
+        "graphics_packs" if !super::sources::has_packs() => super::sources::PACK,
+        _ => return None,
+    };
+    Some(source.into())
+}
+
 pub fn options() -> Vec<Opt> {
     let locked = options::host_rules();
     let one = |o: &options::Opt| Opt {
@@ -183,9 +183,10 @@ pub fn options() -> Vec<Opt> {
         lobby: o.scope == Scope::Rule,
         restart: false,
         off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+        lacks: lacks(o),
         peoples: peoples(o),
     };
-    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect();
+    let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
     // over a match: whose signals are to be seen
     if let Some(n) = all.iter().position(|o| o.key == "signals") {
         let of = |(i, name): (usize, String)| {

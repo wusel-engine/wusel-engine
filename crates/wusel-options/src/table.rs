@@ -164,6 +164,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    // what the player has handed over: other ground for II, winter for III
+    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 0, 1]),
     // only seen, of the installation's own two sets
     local(
         "ground_set",

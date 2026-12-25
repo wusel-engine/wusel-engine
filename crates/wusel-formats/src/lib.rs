@@ -11,6 +11,7 @@ pub mod exe;
 pub mod gamedata;
 pub mod gfx;
 pub mod guidat;
+pub mod home;
 pub mod install;
 pub mod landtex;
 pub mod libarchive;

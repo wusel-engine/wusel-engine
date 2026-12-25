@@ -107,6 +107,17 @@ pub struct World {
     pub online: Online,
     pub library: Vec<Offer>,
     pub library_state: Net,
+    /// Every copy of a game that was found, the page `sources` shows them.
+    pub copies: Vec<GameCopy>,
+    /// What there is for the games, and what of it is here.
+    pub sources: Vec<Source>,
+    /// Of maps that were handed over or loaded.
+    pub origins: HashMap<PathBuf, Arc<Origin>>,
+    pub downloads: Downloads,
+    /// What is being read now, and how much of it (0 to 1).
+    pub handing: Option<(String, f32)>,
+    /// Why the last thing could not be taken, ready to read.
+    pub handing_failed: Option<String>,
     /// Computer players people here have made or taken from others.
     pub minds: Vec<Mind>,
     pub generator: Generator,
@@ -123,6 +134,11 @@ pub struct World {
     pub first: bool,
     /// The system has not allowed us yet to see the files of the games.
     pub no_access: bool,
+    pub keeping: Keeping,
+    /// The program runs as its own setup.
+    pub installing: Option<Installing>,
+    /// Copies of the games in a folder of ours; `None`: this is not the place for it.
+    pub own_copies: Option<OwnCopies>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -141,6 +157,44 @@ pub struct Ended {
     pub mission: bool,
     /// How they have done, in a line.
     pub numbers: String,
+}
+
+/// The program puts itself on this computer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Installing {
+    /// The version that is there already.
+    pub installed: Option<String>,
+    /// Where it goes, and where if everything is to stay in one folder.
+    pub folder: String,
+    pub portable: String,
+    /// Entries in the system's menu and on the desktop, where the system has such.
+    pub in_menu: Option<bool>,
+    pub on_desktop: Option<bool>,
+    /// Somebody has come to remove it.
+    pub removing: bool,
+    /// It was started from a folder where nothing stays for long.
+    pub passing: bool,
+    /// It is being done: how much of it (0 to 1).
+    pub part: Option<f32>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+}
+
+/// Where everything of the player's is kept.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Keeping {
+    /// The folder now.
+    pub here: String,
+    /// The folder beside the program. Empty: there is none, as on a phone.
+    pub beside: String,
+    /// It is the one.
+    pub is_beside: bool,
+    /// The program can be installed on this computer: it is not yet.
+    pub can_install: bool,
+    /// Why it cannot be changed, ready to read.
+    pub off: Option<String>,
+    /// It is being copied: how much (0 to 1).
+    pub progress: Option<f32>,
 }
 
 /// What this machine can bear, for warnings only.
@@ -180,6 +234,10 @@ pub struct Can {
     pub watch: bool,
     /// The system has a window to choose a folder.
     pub folders: bool,
+    /// And one to choose a file.
+    pub files: bool,
+    /// We can look through the player's downloads if they want that.
+    pub downloads: bool,
     /// A phone or tablet: the games come from a computer.
     pub phone: bool,
     /// Most people at this screen.
@@ -202,6 +260,8 @@ impl Default for Can {
             ranked: false,
             watch: false,
             folders: true,
+            files: true,
+            downloads: true,
             phone: false,
             people: 12,
         }
@@ -241,6 +301,179 @@ pub struct GameFiles {
     pub intro: bool,
     /// So is its manual.
     pub manual: bool,
+}
+
+/// Copies of the games that we make in a folder of ours if somebody wants them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnCopies {
+    /// Where they go.
+    pub folder: String,
+    /// How much still fits there; `None`: the system does not tell.
+    pub free: Option<u64>,
+    pub rows: Vec<OwnCopy>,
+    /// We are still looking how large they are.
+    pub looking: bool,
+    /// What is being copied (the tag of a row), and how much of all (0 to 1).
+    pub now: Option<(String, f32)>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnCopy {
+    /// The game, or `hd`: the graphics that the community has made for IV.
+    pub tag: String,
+    pub bytes: u64,
+    /// Of them there already, from an earlier time.
+    pub begun: u64,
+    /// The copy is complete.
+    pub done: bool,
+    /// And the game is read from it.
+    pub used: bool,
+    /// The player wants one.
+    pub on: bool,
+    /// The folder it is from is not there any more.
+    pub gone: bool,
+}
+
+impl OwnCopies {
+    /// What is to be copied.
+    pub fn wanted(&self) -> impl Iterator<Item = &OwnCopy> {
+        self.rows.iter().filter(|r| r.on && !r.done)
+    }
+
+    /// It does not fit there.
+    pub fn is_full(&self) -> bool {
+        self.free.is_some_and(|f| f < self.wanted().map(OwnCopy::left).sum())
+    }
+
+    pub fn can_begin(&self) -> bool {
+        self.now.is_none() && !self.looking && !self.is_full() && self.wanted().next().is_some()
+    }
+}
+
+impl OwnCopy {
+    pub fn left(&self) -> u64 {
+        self.bytes.saturating_sub(self.begun)
+    }
+}
+
+/// One copy of a game: many people have several.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GameCopy {
+    pub tag: String,
+    /// "History Edition"; empty: nobody knows.
+    pub edition: String,
+    /// "Deutsch, English"; empty: not known.
+    pub languages: String,
+    pub folder: PathBuf,
+    /// It is the one that is played.
+    pub used: bool,
+    /// The player has shown us this folder; it can be forgotten.
+    pub added: bool,
+    /// We have unpacked it ourselves and can delete it: the id for `Out::Forget`.
+    pub ours: Option<String>,
+    /// What it lacks, if it cannot be played.
+    pub lacks: Option<String>,
+}
+
+/// The parts of the page `sources` beside the games.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Group {
+    Pictures,
+    #[default]
+    Maps,
+    Campaigns,
+    /// For Widelands.
+    AddOns,
+}
+
+/// Something that people have made for the games and keep on a page of their
+/// own, or what the player has handed over without anybody knowing where it
+/// is from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Source {
+    /// Stays the same for ever.
+    pub id: String,
+    pub group: Group,
+    /// `s1` to `s4`, `wl`.
+    pub games: Vec<String>,
+    pub name: String,
+    /// What it is, in one or two sentences.
+    pub about: String,
+    /// What else has to be said.
+    pub note: String,
+    pub people: Vec<String>,
+    /// `None`: not stated.
+    pub licence: Option<String>,
+    pub page: Option<String>,
+    /// How to get it, one after the other.
+    pub steps: Vec<String>,
+    /// Its licence allows us to load it: it is on the page `library`.
+    pub press: bool,
+    /// Our own.
+    pub built_in: bool,
+    /// Handed over, and not from a source that is known.
+    pub own: bool,
+    pub on: bool,
+    pub here: Vec<Here>,
+    /// How many of its things have a newer version.
+    pub newer: usize,
+    /// It is being taken in: how much of it (0 to 1).
+    pub busy: Option<f32>,
+}
+
+/// Something of a source that is here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Here {
+    /// For `Out::Forget`. Empty: it belongs to a game and goes with it.
+    pub id: String,
+    pub title: String,
+    pub group: Group,
+    pub tag: String,
+    pub folder: PathBuf,
+    /// The player's own folder; else a copy of ours.
+    pub watched: bool,
+    /// The folder is not there now.
+    pub gone: bool,
+    pub maps: usize,
+    pub bytes: u64,
+    /// The date.
+    pub when: String,
+    /// The player says that its maps are a campaign.
+    pub campaign: bool,
+}
+
+/// Where a map is from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Origin {
+    /// Id of a [`Source`].
+    pub source: String,
+    pub people: Vec<String>,
+    pub licence: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Downloads {
+    /// Somebody has asked for it.
+    pub looked: bool,
+    pub state: Net,
+    pub files: Vec<Found>,
+}
+
+/// Something among the player's downloads that we can use.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub path: PathBuf,
+    pub name: String,
+    /// "Maps for The Settlers II", ready to read.
+    pub what: String,
+    pub tag: String,
+    /// The source it is probably from.
+    pub source: Option<String>,
+    pub bytes: u64,
+    /// It has been taken in.
+    pub here: bool,
 }
 
 /// The land of the map that is open.
@@ -405,6 +638,9 @@ pub struct Opt {
     pub restart: bool,
     /// Why nobody can change it now.
     pub off: Option<String>,
+    /// The source with the pictures it needs, if they are not here: pressing
+    /// the option shows how to get them.
+    pub lacks: Option<String>,
     /// For a choice of peoples: whom each value names. They are chosen by their pictures.
     pub peoples: Vec<Option<Tribe>>,
 }

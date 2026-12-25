@@ -5,7 +5,7 @@
 use super::named;
 use crate::{
     menu::{Menu, Question, Then},
-    out::Out,
+    out::{Out, SetupStep},
     words::plain,
     world::*,
 };
@@ -225,7 +225,7 @@ impl Menu {
     /// The files of a tribe's game are missing.
     fn lacks(&mut self, ui: &mut Ui, t: Tribe) {
         let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
-        self.no_files(ui, &self.tribe_name(t), text);
+        self.no_files(ui, &self.tribe_name(t), text, tag(t.game));
     }
 
     fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
@@ -464,7 +464,8 @@ impl Menu {
         match then {
             Then::Client | Then::Nothing | Then::Ended => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
-            Then::Open(kind) => self.open(ui, kind),
+            Then::Source(id) => self.show_source(ui, &id),
+            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {

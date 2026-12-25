@@ -16,7 +16,7 @@ const ROOMS: [(&str, &[&str]); 15] = [
     ("store", &["saves", "result", "chains"]),
     ("tower", &["replays"]),
     ("terrace", &["editor", "new-map", "generator", "map-key", "symmetry"]),
-    ("stall", &["library"]),
+    ("stall", &["library", "sources"]),
     ("lab", &["minds", "mind"]),
     ("toolmaker", &["options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "controls"]),
     ("treasury", &["honours"]),

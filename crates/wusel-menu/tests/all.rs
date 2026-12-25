@@ -13,4 +13,5 @@ mod help;
 mod memory;
 mod pages;
 mod party;
+mod sources;
 mod walks;

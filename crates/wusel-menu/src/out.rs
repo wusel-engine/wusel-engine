@@ -181,6 +181,30 @@ pub enum Out {
     ChooseFolder(String),
     /// The player typed one; empty: look for it again.
     Folder { tag: String, folder: String },
+    /// This copy of the game (`World::copies`) from now on.
+    UseCopy { tag: String, folder: PathBuf },
+    /// Do not look for games in this folder any more.
+    ForgetCopy(PathBuf),
+    // ---- what the player has loaded ----
+    /// Show the system's window for files, then do what `HandOver` does. With
+    /// the source (`World::sources`) somebody was at.
+    ChooseFile(Option<String>),
+    /// The same for a folder with maps, graphics or a game.
+    ChooseShelf(Option<String>),
+    /// Find out what these files and folders are and take them in; tell how it
+    /// went with `Menu::handed`. `copy`: also a folder, else it is read where
+    /// it is.
+    HandOver { files: Vec<PathBuf>, source: Option<String>, copy: bool },
+    StopHanding,
+    /// Look once through the player's downloads: `World::downloads`.
+    LookInDownloads,
+    /// Show what is there of this source in the game, or nothing of it.
+    Switch { source: String, on: bool },
+    /// Something handed over (its id) is a campaign, or is not.
+    IsCampaign { id: String, yes: bool },
+    /// Delete our copy of something handed over; a folder of the player's is
+    /// only not read any more.
+    Forget(String),
     /// Ask the system to let us see the files (`World::no_access`).
     AskAccess,
     Rescan,
@@ -205,6 +229,10 @@ pub enum Out {
     /// The answer to a question of the client's (`Menu::ask`).
     Answer { id: String, answer: usize, text: String },
     RestartNow,
+    /// Copy everything of the player's beside the program and start again (`World::keeping`).
+    KeepBeside,
+    /// End here and begin again with the page `setup` (`World::keeping`).
+    Install,
     /// The player has seen what is new.
     NewsSeen,
     Welcomed,
@@ -218,4 +246,34 @@ pub enum Out {
     /// The match under the pages has ended (`World::ended`): away from it, or stay there.
     Ended { leave: bool },
     Quit,
+    /// The program as its own setup (`World::installing`).
+    Installing(SetupStep),
+    /// Copies of the games in our own folder (`World::own_copies`).
+    Own(OwnStep),
+}
+
+/// What the page `own-copies` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnStep {
+    /// Which games there are and how large they are.
+    Look,
+    /// Copy those that are switched on.
+    Make,
+    /// Not now; it can go on later.
+    Stop,
+    /// Delete the copies and use the games where they were again.
+    Drop,
+}
+
+/// What the page `setup` asks for; the switches are in `World::installing`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupStep {
+    /// Another folder.
+    Choose { portable: bool },
+    /// Or bring the installed one up to date.
+    Install { portable: bool },
+    /// Nothing is installed.
+    Start,
+    /// `all`: with settings and savegames.
+    Remove { all: bool },
 }

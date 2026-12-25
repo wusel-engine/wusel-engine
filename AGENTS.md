@@ -13,10 +13,10 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 |---|---|
 | **Files of the games** | |
 | `wusel-formats`, `-s1`, `-s2`, `-s3`, `-wl` | Readers for Settlers IV, I (with its generator of worlds), II, III and Widelands |
-| `wusel-formats-hd` | Reader for the HD graphics that some players have in their Settlers IV folder |
+| `wusel-formats-hd` | Reader for the HD graphics that some players have in their Settlers IV folder or hand over on the page "Games and add-ons". `hd-inspect` lists and checks them |
 | `wusel-lzhl` | The compression in maps and savegames of Settlers IV |
 | `wusel-catalog` | One list of the campaigns and maps of all installed games. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds |
-| `wusel-library` | Maps and campaigns of other people, and the data of Widelands: a signed list, downloads, a place on disk. At the moment the list has only the data of Widelands |
+| `wusel-library` | What others have made: where people get it (`library/known-sources.toml`), what they hand over is recognised by its contents, unpacked safely and kept; what has a free licence can be loaded with one press, from a signed list |
 | `wusel-portraits` | Single pictures of tribes and buildings for menus and help pages |
 | **Rules** (deterministic, no drawing) | |
 | `wusel-game` | Settlers IV |
@@ -60,7 +60,8 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | **Programs** | |
 | `wusel-net` | Lockstep multiplayer and its UDP transport |
 | `wusel-engine` | The game client. `src/home/` connects the menus, `src/table/` the matches of Settlers I to III and Widelands; Settlers IV is drawn here |
-| `wusel-tool` | Inspects and exports the files of Settlers IV |
+| `wusel-setup` | What the program needs to install and remove itself on Windows and Linux |
+| `wusel-tool` | Inspects and exports the files of Settlers IV; a download of its own (`wusel-tool-<version>-windows.zip`, `-linux.tar.gz`), in none of the players' packages |
 
 Besides: `android/` is the app around the client, `warpzone/` the layer for warpzone.gg
 ("Bundling the engine"), `packaging/` what the packages need, `art/` the programs that paint our
@@ -432,6 +433,33 @@ People may have thousands of presets. Each is one file in `presets/` of the play
 there are many: `cargo test -p wusel-menu --test all walks::thousands` measures it, and
 `wusel_menu::sample::many` is a world like that for tests and pictures.
 
+## Maps, campaigns and graphics of other people
+
+The page "Games and add-ons" (`crates/wusel-menu/src/pages/sources.rs`, filled by
+`crates/wusel-engine/src/home/sources.rs`) says what exists, whose it is and where
+it is found, opens that page in the browser, and takes what the player loaded there.
+
+**Adding a source** needs no code: one entry in
+`crates/wusel-library/library/known-sources.toml`, whose first lines explain every
+field, then `cargo test -p wusel-library`. The rules, which that test checks as far
+as it can:
+
+- Name whose it is, or say that nobody knows. What the page says about a licence goes
+  into `licence`, else `not-stated`; "found on a site with the words public domain" is no
+  licence of the author.
+- Without a free licence or a yes of its author there is only the address of the
+  page, never of a file. `one_press` is for free licences alone.
+- No pages with the original games, their maps or cracks; no pages behind a login;
+  nobody who does not want it. Whoever asks to be removed is removed, without a reason.
+- `names`, `holds`, `parts` help to recognise the archive. They are a hint which source it is;
+  what is in it our readers find out, never the name of a file.
+- All six languages, in plain words, and only what we have seen ourselves.
+
+Everything handed over is a stranger's data: `unpack.rs` checks names, sizes, numbers
+and links before a byte is written, and nothing is ever started. The folders of the
+player and of the games are only read. A new kind of things (say, computer
+players) is a new `Sort` in `known.rs`, a new `What` in `recognise.rs` and a group on the page.
+
 ## Clean room
 
 The engine is written from the games' own data files, from observed behaviour and from
@@ -456,6 +484,25 @@ distribution:
 - a platform talks to the menu through `Running::front()` (`front.rs`):
   rooms, questions, savegames that are elsewhere. Accounts are
   `Platform::accounts` and `use_account`;
+- where the player's things are kept is decided in one place,
+  `wusel_formats::home`: `WUSEL_HOME` (or `--home <folder>`), else a folder
+  `portable` beside the program, else the system's usual place. A platform that
+  has its own rule calls `home::set_rule` in `Platform::init`. Folders in the
+  settings go through `home::written` and `home::read`, so that they move with a
+  portable program. Two running programs may share the folder: write files with
+  `wusel_files::replace`, and what has a fixed name with a name of
+  `home::instance`. Nothing is ever written into the folder of a game;
+- copies of the games that somebody has asked for (the page `own-copies`) lie in
+  `home::copies`, each with a note that says where it is from
+  (`wusel_files::carry`). Only what we read of a game is copied: whoever makes the
+  engine read another file or folder of a game adds it to `read_of` in
+  `wusel_match::copies`, or players with a copy do not have it;
+- the program is its own setup (`setup.rs`, crate `wusel-setup`, the page
+  `setup` of the menu): the same file with `-setup` in its name. With `--silent`
+  it installs without a window, see the top of `setup.rs`. A new file in the
+  packages of a release goes into the list in `wusel_setup`, or it stays behind
+  when somebody removes the program. `.github/scripts/test-setup.ps1` tries all
+  of it on Windows before each release;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a match or a replay may need another release (above, "Who can play with

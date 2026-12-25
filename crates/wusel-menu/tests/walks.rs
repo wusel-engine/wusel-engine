@@ -969,6 +969,7 @@ fn every_option_can_be_reached() {
         kind: OptKind::Switch,
         presets: o.in_presets().then_some([0, 0, 0]),
         value: 0,
+        lacks: None,
         rule: false,
         lobby: false,
         restart: false,
@@ -2101,7 +2102,152 @@ fn chat() {
     assert_eq!(d.asked(|o| *o == Out::Say("hi".into())), 1, "{:?}", d.client.done);
 }
 
-/// Every text that is asked for on any page exists, and none is there in vain.
+#[test]
+fn the_program_sets_itself_up() {
+    use wusel_menu::SetupStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu = Menu::new(sample::full(), sample::say("en"));
+    d.menu.open(&mut d.ui, "setup");
+    let rules = |d: &Desk| -> Vec<&str> {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("rules") else { panic!("no switches") };
+        ["setup-folder", "setup-in-menu", "setup-on-desktop"].into_iter().filter(|n| all.iter().any(|e| e.id == (*n).into())).collect()
+    };
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Installing(s) = o { Some(s) } else { None }).next_back();
+    // what people want first is chosen already
+    assert_eq!(rules(&d), ["setup-folder", "setup-in-menu", "setup-on-desktop"]);
+    d.say("setup-on-desktop", What::Switch(true));
+    assert_eq!(d.menu.world.installing.as_ref().and_then(|s| s.on_desktop), Some(true));
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Install { portable: false }));
+    d.say("setup-portable", What::Press);
+    assert_eq!(rules(&d), ["setup-folder"]);
+    d.say("setup-folder", What::Press);
+    assert_eq!(last(&mut d), Some(Choose { portable: true }));
+    // (where the system has no window for folders)
+    d.menu.type_folder(&mut d.ui, "setup-portable");
+    d.wait(0.3);
+    assert!(d.reads("The whole path of a folder"));
+    d.click("answer:0");
+    d.say("setup-start", What::Press);
+    assert!(rules(&d).is_empty());
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Start));
+    // it is there already; the savegames stay unless somebody says otherwise
+    d.menu.world.installing.as_mut().unwrap().installed = Some("0.5.900".into());
+    d.menu.refresh(&mut d.ui);
+    d.say("setup-remove", What::Press);
+    for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
+        d.say("setup-ok", What::Press);
+        assert_eq!(last(&mut d), None, "asked first");
+        d.click(&format!("answer:{answer}"));
+        assert_eq!(last(&mut d), step);
+    }
+    // nothing twice
+    d.menu.world.installing.as_mut().unwrap().part = Some(0.5);
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), None);
+}
+
+#[test]
+fn a_copy_of_the_games() {
+    use wusel_menu::OwnStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.open(&mut d.ui, "start");
+    d.show("sources");
+    d.click("own-copies");
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Own(s) = o { Some(s) } else { None }).next_back();
+    assert_eq!(last(&mut d), Some(Look));
+    let on = |d: &Desk| -> Vec<String> { d.menu.world.own_copies.as_ref().unwrap().wanted().map(|r| r.tag.clone()).collect() };
+    let story = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no text") };
+        text.to_string()
+    };
+    // what is so now: II is read from its copy
+    d.say("own-leave", What::Press);
+    assert!(story(&d).contains("The Settlers II: read from /home/anna/Wusel Engine/games"), "{}", story(&d));
+    d.say("own-make", What::Press);
+    // IV was begun: it goes on. The graphics lie in its copy.
+    assert!(story(&d).contains("340.0 MB are there"), "{}", story(&d));
+    d.say("own:s4", What::Switch(false));
+    assert_eq!(on(&d), ["s3"]);
+    d.say("own:hd", What::Switch(true));
+    assert_eq!(on(&d), ["s3", "s4", "hd"]);
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Make));
+    d.menu.world.own_copies.as_mut().unwrap().now = Some(("s3".into(), 0.42));
+    assert!(story(&d).contains("42 %"));
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Stop));
+    d.menu.world.own_copies.as_mut().unwrap().now = None;
+    // no room
+    d.menu.world.own_copies.as_mut().unwrap().free = Some(1 << 30);
+    d.say("own-ok", What::Press);
+    assert!(last(&mut d).is_none() && story(&d).contains("does not fit"), "{}", story(&d));
+    // back again, after a question
+    d.say("own-drop", What::Press);
+    d.say("own-ok", What::Press);
+    assert_eq!(last(&mut d), None);
+    d.click("answer:0");
+    assert_eq!(last(&mut d), None);
+    d.say("own-ok", What::Press);
+    d.click("answer:1");
+    assert_eq!(last(&mut d), Some(Drop));
+    // nothing is copied for somebody who only looks
+    d.menu.world.own_copies.as_mut().unwrap().rows.iter_mut().for_each(|r| (r.begun, r.done, r.used) = (0, false, false));
+    d.say("own-leave", What::Press);
+    assert!(story(&d).contains("installed in"), "{}", story(&d));
+    d.say("own-ok", What::Press);
+    assert_eq!((last(&mut d), d.menu.page()), (None, "sources"));
+}
+
+#[test]
+fn everything_beside_the_program() {
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.open(&mut d.ui, "start");
+    d.show("advanced");
+    let entry = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
+        let e = all.iter().find(|e| e.id == "keep-beside".into())?;
+        let value = if let Value::Press(v) = &e.value { v.to_string() } else { "on".into() };
+        Some((e.off, value, e.help.to_string()))
+    };
+    let categories = d.menu.world.options.iter().map(|o| o.category.clone()).fold(Vec::new(), |mut all, c| {
+        if !all.contains(&c) {
+            all.push(c);
+        }
+        all
+    });
+    let general = categories.iter().position(|c| c == "optcat-general").expect("a general category");
+    for n in 0..categories.len() {
+        d.say("category", What::Choose(n));
+        assert_eq!(entry(&d).is_some(), n == general, "{}", categories[n]);
+    }
+    // also by its name, whatever is shown
+    d.say("search", What::Text("beside the program".into()));
+    let (off, _, help) = entry(&d).expect("found by its name");
+    assert!(!off && help.contains("/home/anna/.local/share/wusel-engine"), "{help}");
+    d.say("install", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::Install)), 1);
+    // asked first
+    d.say("keep-beside", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::KeepBeside)), 0);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| matches!(o, Out::KeepBeside)), 1);
+    d.menu.world.keeping.progress = Some(0.42);
+    assert_eq!(entry(&d).map(|e| (e.0, e.1)), Some((true, "42 %".into())));
+    d.menu.world.keeping = Keeping { is_beside: true, here: "E:\\Wusel Engine\\portable".into(), ..Keeping::default() };
+    let (off, value, help) = entry(&d).unwrap();
+    assert!(off && value == "on" && help.contains("E:\\Wusel Engine\\portable"), "{help}");
+    d.menu.world.keeping = Keeping { off: Some("Not here.".into()), beside: "/opt/portable".into(), ..Keeping::default() };
+    assert!(entry(&d).is_some_and(|e| e.0 && e.2.starts_with("Not here.")));
+    // a phone
+    d.menu.world.keeping = Keeping::default();
+    assert!(entry(&d).is_none());
+}
+
 #[test]
 fn every_text_is_there() {
     use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
@@ -2174,7 +2320,7 @@ fn texts_of_rare_cases() {
         .filter(|k| {
             let whole = |k: &str| source.contains(&format!("\"{k}\""));
             let made = k.match_indices('-').any(|(n, _)| source.contains(&format!("\"{}-{{", &k[..n])));
-            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
+            let ending = ["-help", "-pick-help", "-text", "-desc", "-note", "-ok", "-none", "-none-text"].iter().any(|e| k.strip_suffix(e).is_some_and(whole));
             !whole(k) && !made && !ending
         })
         .collect();

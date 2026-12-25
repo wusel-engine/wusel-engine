@@ -11,8 +11,9 @@
 //! older and newer versions can share it.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use wusel_formats::home;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -116,12 +117,15 @@ impl Default for Settings {
     }
 }
 
-/// Languages with a text file in the HE: number, name.
+/// Languages of our own texts, then the others with a text file in the History Edition of
+/// Settlers IV: number, name. What a game or we do not have in one is there in English.
 pub const LANGUAGES: &[(u32, &str)] = &[
     (0, "English"),
     (1, "Deutsch"),
     (2, "Français"),
     (3, "Español"),
+    (16, "Русский"),
+    (7, "简体中文"),
     (4, "Italiano"),
     (5, "Polski"),
     (6, "Korean"),
@@ -134,16 +138,39 @@ pub const LANGUAGES: &[(u32, &str)] = &[
     (18, "Japanese"),
 ];
 
-/// Language number of the user's locale (`LC_ALL`/`LC_MESSAGES`/`LANG`),
-/// mapped like the original maps the Windows locale.
+/// Language number of the user's locale (`LC_ALL`/`LC_MESSAGES`/`LANG`, else what Windows or macOS
+/// says), mapped like the original maps the Windows locale.
 fn system_language() -> u32 {
-    let loc = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find(|v| !v.is_empty())
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    language_for(&loc)
+    let told = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty());
+    language_for(&told.or_else(system_locale).unwrap_or_default())
+}
+
+/// The language in which Windows itself talks to the player, such as `de-DE`.
+#[cfg(windows)]
+fn system_locale() -> Option<String> {
+    const NAMES: u32 = 8;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserPreferredUILanguages(flags: u32, count: *mut u32, names: *mut u16, length: *mut u32) -> i32;
+    }
+    let (mut count, mut names) = (0, [0; 256]);
+    let mut length = names.len() as u32;
+    // SAFETY: it writes no more than `length` letters
+    let found = unsafe { GetUserPreferredUILanguages(NAMES, &mut count, names.as_mut_ptr(), &mut length) } != 0 && count > 0;
+    let first = names.iter().copied().take_while(|c| *c != 0);
+    found.then(|| char::decode_utf16(first).filter_map(Result::ok).collect())
+}
+
+/// (a program that was not started from a terminal has no `LANG` there)
+#[cfg(target_os = "macos")]
+fn system_locale() -> Option<String> {
+    let said = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLocale"]).output().ok()?;
+    String::from_utf8(said.stdout).ok()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system_locale() -> Option<String> {
+    None
 }
 
 /// Text language number for a locale or language tag (`de_DE.UTF-8`, `pt-BR`).
@@ -254,13 +281,13 @@ impl Settings {
                 "last_seen_version" => s.last_seen_version = clean_version(v),
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
                 "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
-                "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
+                "last_map" => s.last_map = (!v.is_empty()).then(|| home::read(Path::new(v))),
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
                 "original" => s.original = (!v.is_empty()).then(|| v.into()),
                 "guests" => s.guests = flag.unwrap_or(s.guests),
                 _ => {
                     if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
-                        s.folders.insert(tag.into(), v.into());
+                        s.folders.insert(tag.into(), home::read(Path::new(v)));
                     }
                     // (empty: only the time)
                     if let Some(game) = k.strip_prefix("counters_") {
@@ -322,7 +349,8 @@ impl Settings {
         kv("first_launch_done", (self.first_launch_done as u8).to_string());
         kv("campaign_preset", self.campaign_preset.to_string());
         // (a line break in a name would be a line of its own here)
-        let line = |p: &PathBuf| p.to_str().filter(|p| !p.contains(['\n', '\r'])).map(str::to_owned);
+        // what lies beside the program moves with it
+        let line = |p: &PathBuf| home::written(p).to_str().filter(|p| !p.contains(['\n', '\r'])).map(str::to_owned);
         if let Some(v) = self.last_map.as_ref().and_then(line) {
             kv("last_map", v);
         }
@@ -508,6 +536,33 @@ pub fn reload() {
     }
 }
 
+/// What to write: `now`, but of what has not changed here since `before`, what is in the file. That
+/// is where another running program with the same folder has written meanwhile. A key that this
+/// version does not know stays, unless it is `foreign` to this file.
+fn with_changes(file: &str, before: &str, now: &str, foreign: impl Fn(&str) -> bool) -> String {
+    let lines = |text: &str| -> Vec<(String, String)> {
+        let of = |l: &str| l.split_once('=').map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()));
+        text.lines().map(str::trim).filter(|l| !l.starts_with(['#', ';'])).filter_map(of).collect()
+    };
+    let (file, before, now_lines) = (lines(file), lines(before), lines(now));
+    let value = |all: &[(String, String)], key: &str| all.iter().rfind(|(k, _)| k == key).map(|(_, v)| v.clone());
+    let mut out: String = now.lines().filter(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
+    let mut done: Vec<&str> = Vec::new();
+    for (key, _) in now_lines.iter().chain(&file) {
+        if done.contains(&key.as_str()) || foreign(key) {
+            continue;
+        }
+        done.push(key);
+        let (old, new, there) = (value(&before, key), value(&now_lines, key), value(&file, key));
+        // (a file that lacks it: it was never written, or by an older version)
+        let kept = if old == new { there.or(new) } else { new };
+        if let Some(v) = kept {
+            out.push_str(&format!("{key} = {v}\n"));
+        }
+    }
+    out
+}
+
 /// Change the settings and write them to disk (if anything changed).
 pub fn update(f: impl FnOnce(&mut Settings)) {
     let mut s = get();
@@ -528,12 +583,38 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
         if new == before && p.is_file() {
             continue;
         }
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
+        let new = with_changes(&crate::paths::text_of(&p), &before, &new, |k| is_account_key(k) != account);
         if let Err(e) = wusel_files::replace(&p, new.as_bytes()) {
             log::warn!("writing {}: {e}", p.display());
         }
+    }
+}
+
+/// What was changed in the settings of the setup goes into the file of the program it has installed.
+pub fn hand_on(to: &Path, before: &str, now: &str) {
+    let text = with_changes(&crate::paths::text_of(to), before, now, |_| false);
+    if let Err(e) = wusel_files::replace(to, text.as_bytes()) {
+        log::warn!("writing {}: {e}", to.display());
+    }
+}
+
+/// At start, if everything is beside the program: folders that move with it are written as seen from
+/// there. (They may come from the time before, or somebody has copied the files.)
+pub fn move_along() {
+    if !home::is_portable() {
+        return;
+    }
+    let text = crate::paths::text_of(&path());
+    let line = |l: &str| {
+        let Some((k, v)) = l.split_once('=').filter(|(k, _)| k.trim() == "last_map" || k.starts_with("folder_")) else { return l.to_owned() };
+        let place = home::written(&home::read(Path::new(v.trim())));
+        place.to_str().map_or(l.to_owned(), |p| format!("{k}= {p}"))
+    };
+    let new: String = text.lines().map(|l| line(l) + "\n").collect();
+    if new != text
+        && let Err(e) = wusel_files::replace(&path(), new.as_bytes())
+    {
+        log::warn!("writing {}: {e}", path().display());
     }
 }
 
@@ -571,6 +652,24 @@ pub fn load_texts(game_dir: &std::path::Path) -> (Option<wusel_formats::text::Te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two running programs with the same folder, and an older version's file.
+    #[test]
+    fn only_what_was_changed_here_is_written() {
+        let of = |text: &str| Settings::parse(text).text("# head\n", |k| !is_account_key(k));
+        let started = of("language = 1\nfx_volume = 30\npreset = mine\n");
+        // the other one has chosen another preset and a folder, and is of a later version
+        let file = of("language = 1\nfx_volume = 30\npreset = theirs\nfolder_s3 = /games/III\n") + "later = 7\nscroll_speed = 9\n";
+        let mut here = Settings::parse(&started);
+        (here.language, here.fx) = (2, None);
+        let new = with_changes(&file, &started, &here.text("# head\n", |k| !is_account_key(k)), is_account_key);
+        let read = Settings::parse(&new);
+        assert_eq!((read.language, read.fx, read.preset.as_str()), (2, None, "theirs"));
+        assert_eq!(read.folders["s3"], PathBuf::from("/games/III"));
+        assert!(new.starts_with("# head\n") && new.contains("\nlater = 7\n") && !new.contains("scroll_speed"), "{new}");
+        // nothing there yet
+        assert_eq!(with_changes("", &started, &started, is_account_key), started);
+    }
 
     #[test]
     fn roundtrip() {

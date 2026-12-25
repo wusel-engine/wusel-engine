@@ -1811,6 +1811,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+
+[[package]]
 name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3080,6 +3086,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sevenz-rust2"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "efc3f083f72b3e6eb599b32659a3fad0297d5b0eb36ba219c56c7143c3fc768d"
+dependencies = [
+ "crc32fast",
+ "js-sys",
+ "lzma-rust2",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -4732,6 +4750,7 @@ dependencies = [
  "wusel-rules",
  "wusel-s2",
  "wusel-s3",
+ "wusel-setup",
  "wusel-skin-living",
  "wusel-skin-oak",
  "wusel-skin-original",
@@ -4761,6 +4780,9 @@ dependencies = [
 [[package]]
 name = "wusel-files"
 version = "0.5.0"
+dependencies = [
+ "rustix 1.1.6",
+]
 
 [[package]]
 name = "wusel-formats"
@@ -4892,8 +4914,10 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "sevenz-rust2",
  "sha2",
  "thiserror 2.0.21",
+ "toml",
  "ureq",
  "wusel-catalog",
  "wusel-files",
@@ -5269,6 +5293,19 @@ version = "0.5.0"
 dependencies = [
  "bincode",
  "serde",
+ "wusel-formats",
+]
+
+[[package]]
+name = "wusel-setup"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "windows",
+ "winreg",
+ "wusel-files",
  "wusel-formats",
 ]
 

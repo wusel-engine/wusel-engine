@@ -83,9 +83,19 @@ jobs:
         run: |
           d=wusel-engine-$V-linux-x86_64
           mkdir -p "$d"
-          cp target/release/wusel-engine target/release/wusel-tool "$d/"
-          cp LICENSE NOTICE.md README.md "$d/"
+          cp target/release/wusel-engine "$d/"
+          cp LICENSE NOTICE.md packaging/README.txt "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
+          # (the same program: by this name it installs itself)
+          ln -s wusel-engine "$d/wusel-engine-setup"
+          tar -czf "$d.tar.gz" "$d"
+      - name: Package (the tool for makers of maps)
+        run: |
+          # (not named like the packages of the engine: updaters go by the end of the name)
+          d=wusel-tool-$V-linux
+          mkdir -p "$d"
+          cp target/release/wusel-tool LICENSE NOTICE.md "$d/"
+          cp packaging/tools.txt "$d/README.txt"
           tar -czf "$d.tar.gz" "$d"
       - name: Package (Warpzone)
         run: |
@@ -93,7 +103,7 @@ jobs:
           d=wusel-engine-wz-$V-linux-x86_64
           mkdir -p "$d/licenses/libwarpzone"
           cp target/release/wusel-engine-wz "$d/wusel-engine"
-          cp target/release/wusel-tool target/libwarpzone/libwarpzone.so "$d/"
+          cp target/libwarpzone/libwarpzone.so "$d/"
           cp target/libwarpzone/licenses/* "$d/licenses/libwarpzone/"
           cp LICENSE NOTICE.md README.md warpzone/NOTICE-libwarpzone.md "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
@@ -101,7 +111,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: wusel-engine-*-linux-x86_64.tar.gz
+          path: |
+            wusel-engine-*-linux-x86_64.tar.gz
+            wusel-tool-*-linux.tar.gz
 
   windows:
     needs: prepare
@@ -126,9 +138,27 @@ jobs:
         run: |
           $d = "wusel-engine-$env:V-windows-x86_64"
           New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md, README.md $d
+          Copy-Item target/release/wusel-engine.exe, LICENSE, NOTICE.md $d
+          # (Windows line ends and a mark for UTF-8, for every editor)
+          function Text($from, $to) {
+            $text = (Get-Content -Raw -Encoding utf8 $from) -replace "`r?`n", "`r`n"
+            Set-Content -NoNewline -Encoding utf8BOM -Path $to -Value $text
+          }
+          Text packaging/README.txt "$d/README.txt"
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
+          # the tool for makers of maps
+          # (not named like the packages of the engine: updaters go by the end of the name)
+          $t = "wusel-tool-$env:V-windows"
+          New-Item -ItemType Directory -Force $t | Out-Null
+          Copy-Item target/release/wusel-tool.exe, LICENSE, NOTICE.md $t
+          Text packaging/tools.txt "$t/README.txt"
+          Compress-Archive -Path $t -DestinationPath "$t.zip"
+          # (the same program: by its name it knows that it is to install itself)
+          Copy-Item target/release/wusel-engine.exe "wusel-engine-$env:V-setup.exe"
+      - name: The setup installs, updates and removes
+        shell: pwsh
+        run: .github/scripts/test-setup.ps1 "wusel-engine-$env:V-setup.exe" "$env:RUNNER_TEMP/pictures"
       - name: Fetch libwarpzone
         shell: bash
         run: .github/scripts/fetch-libwarpzone.sh x86_64-windows-gnu
@@ -138,14 +168,17 @@ jobs:
           $d = "wusel-engine-wz-$env:V-windows-x86_64"
           New-Item -ItemType Directory -Force "$d/licenses/libwarpzone" | Out-Null
           Copy-Item target/release/wusel-engine-wz.exe "$d/wusel-engine.exe"
-          Copy-Item target/release/wusel-tool.exe, target/libwarpzone/warpzone.dll, LICENSE, NOTICE.md, README.md, warpzone/NOTICE-libwarpzone.md $d
+          Copy-Item target/libwarpzone/warpzone.dll, LICENSE, NOTICE.md, README.md, warpzone/NOTICE-libwarpzone.md $d
           Copy-Item target/libwarpzone/licenses/* "$d/licenses/libwarpzone/"
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: wusel-engine-*-windows-x86_64.zip
+          path: |
+            wusel-engine-*-windows-x86_64.zip
+            wusel-engine-*-setup.exe
+            wusel-tool-*-windows.zip
 
   # The release does not wait for this one, and it may fail: `macos-later` adds what comes late.
   macos:
@@ -269,13 +302,13 @@ jobs:
           # (for programs: which rules it has)
           { cat notes.md; echo; cat rules.txt; } > release.md
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
-          sha256sum wusel-engine-* > SHA256SUMS
+          sha256sum wusel-engine-* wusel-tool-* > SHA256SUMS
           cat SHA256SUMS
           # (what the updater of an older version shows in the player's language)
           cp history.json whats-new.json
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Wusel Engine $V" --notes-file release.md \
-            wusel-engine-* SHA256SUMS whats-new.json
+            wusel-engine-* wusel-tool-* SHA256SUMS whats-new.json
       - name: Publish on warpzone.gg
         env:
           WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}

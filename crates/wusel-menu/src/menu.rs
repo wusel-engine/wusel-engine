@@ -3,7 +3,7 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::Out,
+    out::{Out, OwnStep},
     pages::{Pages, free::Seated},
     words::{self, Say},
     world::*,
@@ -72,10 +72,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 39] = [
+pub const KINDS: [&str; 42] = [
     "start", "extras", "games", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "topic", "first-day", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "plans",
+    "news", "welcome", "loading", "result", "minds", "mind", "plans", "sources", "own-copies", "setup",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -150,6 +150,8 @@ pub(crate) enum Then {
     Do(Vec<Out>),
     /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
+    /// Take the program off the computer: with everything of the player's, or without it.
+    Remove,
     /// Leave the room, and then do these.
     Apart(Vec<Out>),
     /// Kind of thing and its id.
@@ -177,8 +179,8 @@ pub(crate) enum Then {
     /// What the people do whose match has ended.
     Ended,
     Account,
-    /// Go to this page.
-    Open(&'static str),
+    /// What the page `sources` says about this game (`s2`) or source.
+    Source(String),
 }
 
 impl Menu {
@@ -287,7 +289,7 @@ impl Menu {
             ui.close(s.id);
         }
         // what was waited for is there; the first questions are answered
-        if self.stack.len() > 1 && ["loading", "welcome"].contains(&self.page()) && self.page() != kind {
+        if self.stack.len() > 1 && ["loading", "welcome", "setup"].contains(&self.page()) && self.page() != kind {
             self.leave(ui);
         }
         if self.stack.contains(&kind) {
@@ -304,7 +306,7 @@ impl Menu {
         }
         self.stack.push(kind);
         // nobody goes back to those, also when nothing was before them, and nowhere from the start
-        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
+        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome", "setup"].contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
             let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
             before.into_iter().for_each(|k| self.gone(k));
@@ -338,6 +340,7 @@ impl Menu {
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
             "chains" => self.ask_economy(),
+            "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
@@ -393,6 +396,7 @@ impl Menu {
             "loading" if self.world.loading.can_stop => return self.out(Out::StopLoading),
             "loading" | "welcome" => return,
             "start" if self.at.single => return self.open_single(ui, 0, false),
+            "setup" => return self.out(Out::Quit),
             _ => {}
         }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
@@ -466,6 +470,7 @@ impl Menu {
             "repeat" => self.repeat(),
             "maps" => self.maps(),
             "library" => self.library(),
+            "sources" => self.sources(),
             "generator" => self.generator(),
             "map-key" => self.map_key(),
             "symmetry" => self.symmetry(),
@@ -490,6 +495,8 @@ impl Menu {
             "credits" => self.credits(),
             "news" => self.news(),
             "welcome" => self.welcome(),
+            "own-copies" => self.own_copies(),
+            "setup" => self.setup(),
             "loading" => self.loading(),
             "result" => self.result(),
             "minds" => self.minds(),
@@ -505,8 +512,10 @@ impl Menu {
             p.parts.retain(|x| x.slot != "game");
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
-        let p = Page { id: id(kind), kind: kind.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
-        if self.stack.len() > 1 && !["loading", "welcome"].contains(&kind) { p.back(&self.t("back")) } else { p }
+        // (what has the same parts as the page of the first start looks like it, in every skin)
+        let looks = if ["setup", "own-copies"].contains(&kind) { "welcome" } else { kind };
+        let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
     /// The tribe of the first at this screen, chosen now or played last.
@@ -761,6 +770,7 @@ impl Menu {
             "repeat" => self.on_repeat(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
+            "sources" => self.on_sources(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
             "map-key" => self.on_map_key(ui, e, name),
             "symmetry" => self.on_symmetry(ui, e, name),
@@ -774,6 +784,8 @@ impl Menu {
             "chains" => self.on_chains(ui, e, name),
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
+            "own-copies" => self.on_own_copies(ui, e, name),
+            "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
             "plans" => self.on_plans(ui, e, name),

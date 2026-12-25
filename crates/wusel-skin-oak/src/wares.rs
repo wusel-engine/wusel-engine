@@ -464,9 +464,11 @@ pub fn pick_h(k: &Pick, w: f32, room: &Room) -> (bool, f32) {
 pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     // (what is locked has no focus, and then its control is as high as a finger)
     let t = room.finger.max(64.0) + if e.off { 16.0 } else { 0.0 };
+    // (a name that takes two lines needs more than its row has)
+    let second = |room: f32| if lines_of(&e.name, 28.0, room * 0.97) > 1 { 34.0 } else { 0.0 };
     let control = match &e.value {
         Value::Head => return 52.0,
-        Value::Press(_) => return t,
+        Value::Press(value) => return t + second((w - 80.0 - wide(value, 28.0) * 1.03).max(60.0)),
         Value::Switch(_) => 84.0f32.max(room.finger),
         Value::Choice { .. } => control_w(e, room.finger),
         // (with less than they like the name would take two lines)
@@ -478,9 +480,7 @@ pub fn entry_h(e: &Entry, w: f32, room: &Room) -> f32 {
     if wide(&e.name, 28.0) * 1.03 + 20.0 + star + control <= w - 60.0 {
         return t;
     }
-    // (a long name takes two lines there, too)
-    let more = if wide(&e.name, 28.0) * 1.03 > w - 60.0 { 36.0 } else { 0.0 };
-    t + 58.0 + more + if e.changed { 46.0 } else { 0.0 }
+    t + 58.0 + second(w - 60.0) + if e.changed { 46.0 } else { 0.0 }
 }
 
 /// Room for the control of a setting, as wide as the longest of its words.

@@ -15,6 +15,7 @@ pub mod again;
 pub mod ai;
 pub mod cheats;
 pub mod chronicle;
+pub mod copies;
 pub mod crew;
 pub mod files;
 pub mod folders;

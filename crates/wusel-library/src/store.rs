@@ -7,7 +7,7 @@
 //! Everything is prepared in a work folder beside it and moved into place in
 //! one step. Whatever happens before leaves nothing where maps are looked for.
 
-use crate::download::Watch;
+use crate::download::{Stop, Watch};
 use crate::entry::{Entry, Get, Kind};
 use crate::error::{Error, Result};
 use crate::facts::Facts;
@@ -17,14 +17,18 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const ENTRY_FILE: &str = "entry.json";
 /// Beside the data of a free game: where it is from and where its source is.
 pub const SOURCE_FILE: &str = "SOURCE.txt";
 const WORK: &str = ".work";
+/// The folders in [`Folders::maps`].
+pub const GAMES: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
+/// What Settlers United puts beside a map.
+pub(crate) const SIDECAR: &str = "meta.json";
 /// The list itself.
 pub(crate) const LIST: &str = ".list";
 /// Parts of downloads that nobody goes on with are thrown away after this.
@@ -53,6 +57,10 @@ pub struct InstalledMap {
     pub file: String,
     pub sha256: String,
     pub facts: Facts,
+    /// What the file was called before its name was made safe, without its
+    /// ending: the title of many maps is nowhere else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub was: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -80,7 +88,9 @@ pub struct Installed {
     pub bytes: u64,
     /// Names of all files, with `/`; not for data packs with their thousands.
     pub files: Vec<String>,
-    /// Settlers II: what the missions' text files say, by file name.
+    /// Not a copy of ours: the player's own folder, which nobody touches.
+    pub watched: bool,
+    /// Settlers II: what the missions' text files say, by their path.
     pub(crate) texts: BTreeMap<String, MissionTexts>,
 }
 
@@ -119,7 +129,7 @@ impl Folders {
     /// For `wusel_catalog::Request::own_folders`: one per game, so that the
     /// catalog never sees unfinished work.
     pub fn map_folders(&self) -> Vec<PathBuf> {
-        ["s1", "s2", "s3", "s4"].iter().map(|g| self.maps.join(g)).filter(|f| f.is_dir()).collect()
+        GAMES.iter().map(|g| self.maps.join(g)).filter(|f| f.is_dir()).collect()
     }
 
     /// The file a download grows in. On the same disk as its target, so that
@@ -236,20 +246,20 @@ impl Drop for Work {
     }
 }
 
-fn entries(folder: &Path) -> Vec<PathBuf> {
+pub(crate) fn entries(folder: &Path) -> Vec<PathBuf> {
     let Ok(list) = fs::read_dir(folder) else { return Vec::new() };
     let mut out: Vec<PathBuf> = list.flatten().map(|e| e.path()).collect();
     out.sort();
     out
 }
 
-fn read(folder: &Path) -> Result<Installed> {
+pub(crate) fn read(folder: &Path) -> Result<Installed> {
     let mut text = Vec::new();
     fs::File::open(folder.join(ENTRY_FILE))?.take(8 << 20).read_to_end(&mut text)?;
     let record: Record = serde_json::from_slice(&text).map_err(|e| Error::Disk(e.to_string()))?;
     let mut files = Vec::new();
     if matches!(record.entry.kind, Kind::Map | Kind::Campaign) {
-        walk(folder, "", 4, &mut files);
+        walk(folder, "", 14, &mut files);
     }
     let mut maps = record.maps;
     // a file the player deleted is not there; the rest still is
@@ -262,6 +272,7 @@ fn read(folder: &Path) -> Result<Installed> {
         entry: record.entry,
         maps,
         files,
+        watched: false,
         bytes: record.bytes,
     })
 }
@@ -278,17 +289,17 @@ fn walk(folder: &Path, before: &str, depth: usize, out: &mut Vec<String>) {
 }
 
 /// Story and task of Settlers II's missions, `miss_000.ger` or `.eng`.
-fn mission_texts(folder: &Path, files: &[String]) -> BTreeMap<String, MissionTexts> {
+pub(crate) fn mission_texts(folder: &Path, files: &[String]) -> BTreeMap<String, MissionTexts> {
     let mut out = BTreeMap::new();
     for file in files {
-        let name = file.rsplit('/').next().unwrap_or(file);
+        let name = file.rsplit('/').next().unwrap_or(file).to_ascii_lowercase();
         let path = folder.join(file);
-        if !(name.starts_with("miss_") && has_ending(name, &["eng", "ger"])) || path.metadata().is_ok_and(|m| m.len() > 1 << 20) {
+        if !(name.starts_with("miss_") && has_ending(&name, &["eng", "ger"])) || path.metadata().is_ok_and(|m| m.len() > 1 << 20) {
             continue;
         }
         if let Ok(texts) = wusel_formats_s2::text::open(&path) {
             let get = |i: usize| texts.get(i).cloned().flatten().map(|t| tidy_text(&t)).filter(|t| !t.is_empty());
-            out.insert(name.to_string(), MissionTexts { story: get(0), task: get(1) });
+            out.insert(file.to_ascii_lowercase(), MissionTexts { story: get(0), task: get(1) });
         }
     }
     out
@@ -341,24 +352,21 @@ pub fn unfold(work: &Work, file: &Path, name: &str, get: Option<&Get>, limits: u
 
 /// Reads every map in a work folder. Files that only look like maps are
 /// thrown away; without a single good one it is an error.
-pub fn check_maps(work: &Work, content: &mut Content, check: &Check) -> Result<Vec<InstalledMap>> {
-    let mut maps = Vec::new();
-    let mut why = Error::NoMap;
-    let mut bad = Vec::new();
-    for f in content.files.iter().filter(|f| has_ending(&f.name, &MAP_ENDINGS)) {
+pub fn check_maps(work: &Work, content: &mut Content, check: &Check, stop: &Stop) -> Result<Vec<InstalledMap>> {
+    let list: Vec<&Unpacked> = content.files.iter().filter(|f| has_ending(&f.name, &MAP_ENDINGS)).collect();
+    let results = read_all(&list, stop, |f| {
         let path = work.path().join(&f.name);
         if let Ok(unpack::FileKind::Foreign(_)) = unpack::kind_of(&path) {
-            why = Error::SavedGame;
-            bad.push(f.name.clone());
-            continue;
+            return Err(Error::SavedGame);
         }
-        // The readers return errors, but this is a stranger's file: should one
-        // of them have a bug, it costs the map and not the game.
-        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&path)));
-        match read.unwrap_or_else(|_| Err("the reader failed".into())) {
-            Ok(facts) => maps.push(InstalledMap { file: f.name.clone(), sha256: f.sha256.clone(), facts }),
+        check_one(&path, check)
+    })?;
+    let (mut maps, mut bad, mut why) = (Vec::new(), Vec::new(), Error::NoMap);
+    for (f, result) in list.iter().zip(results) {
+        match result {
+            Ok(facts) => maps.push(InstalledMap { file: f.name.clone(), sha256: f.sha256.clone(), facts, was: stem(&f.was) }),
             Err(e) => {
-                why = Error::NotAMap(e);
+                why = e;
                 bad.push(f.name.clone());
             }
         }
@@ -367,7 +375,65 @@ pub fn check_maps(work: &Work, content: &mut Content, check: &Check) -> Result<V
         fs::remove_file(work.path().join(&name))?;
         content.files.retain(|f| f.name != name);
     }
+    let alone: Vec<bool> = maps.iter().map(|m| maps.iter().filter(|o| before(&o.file) == before(&m.file)).count() == 1).collect();
+    for (m, alone) in maps.iter_mut().zip(alone) {
+        if alone && m.facts.author.is_none() {
+            m.facts.author = sidecar(work.path(), &m.file);
+        }
+    }
     if maps.is_empty() { Err(why) } else { Ok(maps) }
+}
+
+/// The readers return errors, but this is a stranger's file: should one of
+/// them have a bug, it costs the map and not the game.
+fn check_one(path: &Path, check: &Check) -> Result<Facts> {
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(path)));
+    read.unwrap_or_else(|_| Err("the reader failed".into())).map_err(Error::NotAMap)
+}
+
+/// Collections have thousands of maps: several are read at a time, but not
+/// with all of the computer.
+fn read_all<T: Sync, R: Send>(list: &[T], stop: &Stop, one: impl Fn(&T) -> R + Sync) -> Result<Vec<R>> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4).min(list.len());
+    let (next, all) = (AtomicUsize::new(0), Mutex::new(Vec::with_capacity(list.len())));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(f) = list.get(i).filter(|_| !stop.stopped()) else { return };
+                    let r = one(f);
+                    all.lock().unwrap_or_else(|e| e.into_inner()).push((i, r));
+                }
+            });
+        }
+    });
+    let mut all = all.into_inner().unwrap_or_else(|e| e.into_inner());
+    if all.len() < list.len() {
+        return Err(Error::Stopped);
+    }
+    all.sort_by_key(|r| r.0);
+    Ok(all.into_iter().map(|r| r.1).collect())
+}
+
+/// The folder a file is in, with `/`.
+pub(crate) fn before(file: &str) -> &str {
+    file.rfind('/').map_or("", |i| &file[..=i])
+}
+
+/// The name of a file without folders and ending.
+pub(crate) fn stem(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.rsplit_once('.').map_or(name, |n| n.0).to_string()
+}
+
+/// Whom the file beside a map names as its author.
+pub(crate) fn sidecar(folder: &Path, map: &str) -> Option<String> {
+    let mut text = Vec::new();
+    let file = folder.join(format!("{}{SIDECAR}", before(map)));
+    fs::File::open(file).ok()?.take(64 << 10).read_to_end(&mut text).ok()?;
+    let about: serde_json::Value = serde_json::from_slice(text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&text)).ok()?;
+    Some(crate::index::clean(about.get("author")?.as_str()?, 80)).filter(|a| !a.is_empty())
 }
 
 /// Writes `entry.json` and moves everything into place.
@@ -403,5 +469,9 @@ fn source_text(entry: &Entry) -> String {
     line("Loaded from", entry.get.as_ref().map_or("", |g| &g.url));
     line("SHA-256", entry.get.as_ref().map_or("", |g| &g.sha256));
     line("Licences and credits", &entry.documents.join(", "));
-    out + "\nThese files were loaded by Wusel Engine from the address above and are unchanged.\n"
+    let end = match entry.get {
+        Some(_) => "These files were loaded by Wusel Engine from the address above and are unchanged.",
+        None => "These are copies of files that the player gave to Wusel Engine; they are unchanged.",
+    };
+    format!("{out}\n{end}\n")
 }

@@ -1188,7 +1188,7 @@ impl Menu {
         if !self.world.installed(tag(game)) {
             let name = self.t(&format!("game-{}", tag(game)));
             let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &name)]), self.t("files-how"));
-            return self.no_files(ui, &name, text);
+            return self.no_files(ui, &name, text, tag(game));
         }
         let wishes = self.at.free.wl;
         self.change(|s| {

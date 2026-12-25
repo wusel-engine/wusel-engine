@@ -273,7 +273,7 @@ pub fn poster(folder: &Path, language: &str) -> Result<Image, String> {
 fn place(kind: &str) -> &'static str {
     match kind {
         "campaigns" | "campaign" | "loading" | "result" => "wreck",
-        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" => "hold",
+        "options" | "advanced" | "topic" | "first-day" | "extras" | "preset" | "presets" | "numbers" | "controls" | "credits" | "files" | "games" | "welcome" | "news" | "honours" | "library" | "sources" | "own-copies" | "setup" => "hold",
         _ => "beach",
     }
 }
@@ -333,7 +333,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<N
 /// Who stands on a page, and how large.
 fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
     Some(match kind {
-        "welcome" | "files" | "games" => ("ii.officer", 106.0, 194.0),
+        "welcome" | "files" | "sources" | "own-copies" | "setup" | "games" => ("ii.officer", 106.0, 194.0),
         "news" | "credits" => ("ii.reader", 165.0, 194.0),
         "honours" => ("ii.rider", 143.0, 235.0),
         _ => return None,

@@ -12,7 +12,10 @@ use crate::{Palette, Picture, Result, lbm::Lbm};
 use Kind::*;
 use Property::*;
 use Shape::*;
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
 
 /// Size of a map triangle on the screen, and the pixels per height step.
 /// Node `x`, `y` lies at `x * 56 + (y % 2) * 28`, `y * 28 - height * 5`.
@@ -230,13 +233,38 @@ pub struct Textures {
     pub file: Lbm,
 }
 
+/// Where another ground was handed over, see [`use_pack`].
+static PACK: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// From now on [`Textures::open`] takes the ground from the `TEX5.LBM` to
+/// `TEX7.LBM` in this folder, as far as they are there and fit. The game's own
+/// files stay as they are, and nothing but the picture changes.
+pub fn use_pack(folder: Option<PathBuf>) {
+    *PACK.lock().unwrap_or_else(PoisonError::into_inner) = folder;
+}
+
 impl Textures {
     /// `root` is the folder with `DATA` and `GFX`.
     pub fn open(root: &Path, landscape: Landscape) -> Result<Self> {
-        Ok(Self {
-            landscape,
-            file: Lbm::open(&crate::resolve(root, landscape.texture_file()))?,
-        })
+        let own = Lbm::open(&crate::resolve(root, landscape.texture_file()))?;
+        let pack = PACK.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let other = pack.and_then(|folder| Self::of_pack(&folder, landscape, &own));
+        Ok(Self { landscape, file: other.unwrap_or(own) })
+    }
+
+    /// One that is drawn as the game's own: the same size, 256 colours.
+    fn of_pack(folder: &Path, landscape: Landscape, own: &Lbm) -> Option<Lbm> {
+        let name = landscape.texture_file().rsplit('/').next()?;
+        let mut file = Lbm::open(&crate::resolve(folder, name)).ok()?;
+        let size = |l: &Lbm| (l.picture.width, l.picture.height);
+        if size(&file) != size(own) {
+            return None;
+        }
+        // (programs that draw pictures often drop the colours' moving)
+        if file.animations.is_empty() {
+            file.animations = own.animations.clone();
+        }
+        Some(file)
     }
 
     /// Part of the picture; colour 0 is transparent (transitions, roads).

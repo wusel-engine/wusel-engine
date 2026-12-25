@@ -2,7 +2,7 @@
 
 //! What the client does when somebody presses something on the pages.
 
-use super::{Act, Home, MENU, Mission, Opened, Read, gather, last_setup, say};
+use super::{Act, Home, MENU, Mission, Opened, Read, folders::Wanted, gather, last_setup, say};
 use crate::menu::MenuAction;
 use crate::online::{self, HostMap, Target, friends};
 use crate::options::{self, Scope};
@@ -149,6 +149,7 @@ impl Home {
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),
+            Out::ShowFolder(path) if path.is_dir() => _ = outside::folder(&path),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
             // ---- computer players ----
@@ -205,7 +206,20 @@ impl Home {
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
             Out::Folder { tag, folder } => self.folder(&tag, &folder),
-            Out::ChooseFolder(tag) => self.ask_folder(tag),
+            Out::ChooseFolder(tag) => self.acts.push(Act::Choose(Wanted::Game(tag))),
+            Out::UseCopy { tag, folder } => self.use_copy(&tag, &folder),
+            Out::ForgetCopy(folder) => self.forget_copy(&folder),
+            Out::ChooseFile(source) => self.acts.push(Act::Choose(Wanted::Files(source))),
+            Out::ChooseShelf(source) => self.acts.push(Act::Choose(Wanted::Shelf(source))),
+            Out::HandOver { files, source, copy } => self.hand_over(files, source, copy),
+            Out::StopHanding => self.stop_handing(),
+            Out::LookInDownloads => self.look_in_downloads(),
+            Out::Switch { source, on } => self.switch(&source, on),
+            Out::IsCampaign { id, yes } => self.is_campaign(&id, yes),
+            Out::Forget(id) => match id.strip_prefix(super::own::ID) {
+                Some(copy) => self.drop_copies(vec![copy.into()], false),
+                None => self.forget(&id),
+            },
             // (the look follows, see `Home::change_look`)
             Out::Original(g) => settings::update(|s| s.original = Some(wusel_menu::world::tag(g).into())),
             Out::Intro(g) => self.acts.push(Act::Intro(g)),
@@ -237,6 +251,13 @@ impl Home {
                     self.acts.push(Act::Quit);
                 }
             }
+            Out::KeepBeside => self.keep_beside(),
+            Out::Install => match crate::setup::again() {
+                Ok(()) => self.acts.push(Act::Quit),
+                Err(e) => self.error(&e.to_string()),
+            },
+            Out::Installing(step) => self.setup_step(step),
+            Out::Own(step) => self.own_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);
@@ -607,6 +628,7 @@ impl Home {
         self.maps = wusel_catalog::MapList::start(super::maps_to_read());
         self.games_for_maps();
         self.library_campaigns();
+        self.shelf_changed();
         self.menu.refresh(&mut self.ui);
     }
 

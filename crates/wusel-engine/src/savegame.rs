@@ -38,6 +38,16 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
     crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
 }
 
+/// The name of a savegame that is written over again and again: two running programs with the
+/// same folder keep theirs apart.
+pub fn slot(name: &str) -> String {
+    slot_of(name, wusel_formats::home::instance())
+}
+
+fn slot_of(name: &str, instance: usize) -> String {
+    if instance == 1 { name.into() } else { format!("{name} {instance}") }
+}
+
 /// The longest name the games' own windows take.
 const NAME_LENGTH: usize = 40;
 

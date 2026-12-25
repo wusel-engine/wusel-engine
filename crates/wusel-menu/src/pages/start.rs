@@ -87,9 +87,7 @@ impl Menu {
         if can.editor {
             all.push(way("editor", Sign::Plus));
         }
-        if can.community {
-            all.push(way("library", Sign::Layers));
-        }
+        all.push(way("sources", Sign::Layers));
         if can.minds {
             all.push(way("minds", Sign::Computer));
         }

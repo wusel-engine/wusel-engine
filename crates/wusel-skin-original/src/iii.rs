@@ -303,7 +303,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
 fn figure(kind: &str) -> Option<(&'static str, f32, f32)> {
     Some(match kind {
         "welcome" | "news" | "loading" => ("iii.roman", 111.0, 187.0),
-        "online" | "files" => ("iii.egyptian", 205.0, 166.0),
+        "online" | "files" | "sources" | "own-copies" | "setup" => ("iii.egyptian", 205.0, 166.0),
         "honours" => ("iii.soldiers", 208.0, 181.0),
         _ => return None,
     })

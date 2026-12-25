@@ -519,10 +519,21 @@ impl Setup {
                 (self.mission, self.difficulty) = (Some((campaign.into(), mission.into())), difficulty);
                 return Ok(());
             }
-            MapData::S2(_) => {
-                let script = s2_mission(campaign, mission)?;
-                let number = |s: &wusel_s2::campaign::Seat| S2_NATIONS.iter().position(|n| *n == s.character.nation()).unwrap_or(0);
-                script.seats.iter().enumerate().map(|(i, s)| others(GameId::S2)(i, number(s) as u8)).collect()
+            MapData::S2(m) => {
+                let number = |c: wusel_s2::campaign::Character| S2_NATIONS.iter().position(|n| *n == c.nation()).unwrap_or(0) as u8;
+                if by_players(campaign) {
+                    // who plays stands in the map; what else its script says is not known here
+                    let starts = m.start_positions();
+                    let who = |i: usize| m.header.faces.get(i).and_then(|f| wusel_s2::campaign::Character::numbered(*f));
+                    let seat = |(i, start): (usize, &Option<(u16, u16)>)| {
+                        let (tribe, computer) = others(GameId::S2)(i, who(i).map_or(0, number));
+                        (tribe, computer.filter(|_| start.is_some()))
+                    };
+                    starts.iter().enumerate().map(seat).collect()
+                } else {
+                    let script = s2_mission(campaign, mission)?;
+                    script.seats.iter().enumerate().map(|(i, s)| others(GameId::S2)(i, number(s.character))).collect()
+                }
             }
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
@@ -1474,7 +1485,7 @@ impl Setup {
         self.numbers(GameId::S2)?;
         let (players, settings) = (self.s2_players(), self.s2_settings(seed));
         let game = match &self.mission {
-            Some((campaign, mission)) if self.campaign => {
+            Some((campaign, mission)) if self.campaign && !by_players(campaign) => {
                 wusel_s2::campaign::start_with(map, s2_mission(campaign, mission)?, settings.options, seed)
             }
             _ => {
@@ -1806,6 +1817,11 @@ fn tribe_like(tribe: Tribe) -> u8 {
         (GameId::S3, 3) => 1,
         _ => 0,
     }
+}
+
+/// A campaign that players made (`library:s2/…`), not one of the game's own.
+fn by_players(campaign: &str) -> bool {
+    !campaign.starts_with("s2:")
 }
 
 fn s2_mission(campaign: &str, mission: &str) -> Result<&'static wusel_s2::campaign::Mission, String> {

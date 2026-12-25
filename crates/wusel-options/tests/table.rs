@@ -143,6 +143,7 @@ fn shared_or_personal() {
         "hd_ground",
         "ground_set",
         "hd_memory",
+        "graphics_packs",
         "soft_fog",
         "match_settings",
         "chains_button",

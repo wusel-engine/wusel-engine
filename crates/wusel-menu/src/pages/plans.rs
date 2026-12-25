@@ -347,7 +347,7 @@ impl Menu {
         if !self.world.installed(game) {
             let name = self.t(&format!("game-{game}"));
             let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &name)]), self.t("files-how"));
-            return self.no_files(ui, &name, text);
+            return self.no_files(ui, &name, text, game);
         }
         if !p.id.is_empty() {
             self.change_plan(&p.id, |p| p.used = now());
