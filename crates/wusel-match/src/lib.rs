@@ -18,6 +18,7 @@ pub mod copies;
 pub mod files;
 pub mod folders;
 pub mod guise;
+pub mod lends;
 pub mod load;
 pub mod mixed;
 pub mod options;

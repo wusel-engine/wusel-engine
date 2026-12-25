@@ -327,7 +327,7 @@ fn copies() -> Vec<GameCopy> {
     };
     vec![
         GameCopy { used: true, ..copy("s2", "Gold Edition", "Deutsch", "/games/settlers2") },
-        GameCopy { added: true, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
+        GameCopy { added: true, lends: Lends { music: true, maps: 2, ..Lends::default() }, ..copy("s2", "History Edition", "English, Français, Deutsch", "/home/anna/Settlers 2") },
         GameCopy { lacks: Some("GFX, SND".into()), ..copy("s2", "", "", "/old/S2") },
         GameCopy { used: true, ..copy("s3", "History Edition", "English, Deutsch", "/games/The Settlers 3 – History Edition with a long name") },
         GameCopy { used: true, ..copy("s4", "History Edition", "English, Deutsch, Polski", "/games/settlers4") },

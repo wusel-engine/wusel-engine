@@ -22,12 +22,12 @@ const HD: &str = "hd";
 pub struct At(Option<&'static str>);
 
 impl Menu {
-    pub(super) fn own_name(&self, tag: &str) -> String {
+    pub(super) fn copy_name(&self, tag: &str) -> String {
         self.t(&if tag == HD { "own-hd".into() } else { format!("game-{tag}") })
     }
 
-    fn own_names(&self, rows: &[&OwnCopy]) -> String {
-        rows.iter().map(|r| self.own_name(&r.tag)).collect::<Vec<_>>().join(", ")
+    fn copy_names(&self, rows: &[&OwnCopy]) -> String {
+        rows.iter().map(|r| self.copy_name(&r.tag)).collect::<Vec<_>>().join(", ")
     }
 
     /// The ways that make sense now, and the chosen one.
@@ -55,7 +55,7 @@ impl Menu {
         let word = |way: &'static str| if way == "own-leave" && !used.is_empty() { "own-stay" } else { way };
         let kept = Menu::megabytes(there.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum());
 
-        let with = [("folder", c.folder.clone()), ("games", self.own_names(if word(at) == "own-stay" { &used } else { &there })), ("size", if at == "own-drop" { kept.clone() } else { sum(&wanted) })];
+        let with = [("folder", c.folder.clone()), ("games", self.copy_names(if word(at) == "own-stay" { &used } else { &there })), ("size", if at == "own-drop" { kept.clone() } else { sum(&wanted) })];
         let with: Vec<(&str, &str)> = with.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let item = |way: &&'static str| {
             let note = match *way {
@@ -79,7 +79,7 @@ impl Menu {
             let line = |key: &str, free: &str| self.tw(key, &[("size", &sum(&wanted)), ("free", free), ("folder", &c.folder)]);
             let begun: u64 = wanted.iter().map(|r| r.begun).sum();
             match (&c.now, free) {
-                (Some((tag, part)), _) => parts.push(plain(&self.tw("own-now", &[("name", &self.own_name(tag)), ("part", &format!("{:.0}", part * 100.0))]))),
+                (Some((tag, part)), _) => parts.push(plain(&self.tw("own-now", &[("name", &self.copy_name(tag)), ("part", &format!("{:.0}", part * 100.0))]))),
                 _ if c.looking => parts.push(plain(&self.t("own-looking"))),
                 (None, Some(free)) if c.is_full() => parts.push(format!("*{}*", plain(&line("own-no-room", &free)))),
                 (None, Some(free)) => parts.push(plain(&line("own-room", &free))),
@@ -93,7 +93,7 @@ impl Menu {
         parts.push(plain(&self.tw(&format!("{}-desc", word(at)), &with)));
         let gone: Vec<&OwnCopy> = there.iter().filter(|r| r.gone).copied().collect();
         if at == "own-drop" && !gone.is_empty() {
-            parts.push(format!("*{}*", plain(&self.tw("own-gone", &[("games", &self.own_names(&gone))]))));
+            parts.push(format!("*{}*", plain(&self.tw("own-gone", &[("games", &self.copy_names(&gone))]))));
         }
         let story = Body::Story { title: self.t("own-how").into(), text: parts.join("\n\n").into(), pic: None };
 
@@ -110,7 +110,7 @@ impl Menu {
         let mut p = Page::new("own-copies", "own-copies", &self.t("own-copies")).with("main", Body::Items(items)).with("story", story);
         if at == "own-make" {
             let row = |r: &OwnCopy| {
-                let (name, size) = (self.own_name(&r.tag), Menu::megabytes(r.bytes));
+                let (name, size) = (self.copy_name(&r.tag), Menu::megabytes(r.bytes));
                 let of = |key: &str| self.tw(key, &[("name", &name), ("size", &size)]);
                 Entry { off: c.now.is_some(), ..Entry::new(self.id(&format!("own:{}", r.tag)), &of("own-game"), &of("own-game-desc"), Value::Switch(r.on)) }
             };

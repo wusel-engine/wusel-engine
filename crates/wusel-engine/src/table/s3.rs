@@ -18,7 +18,7 @@ use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::player_color;
 use wusel_gpu::{Other, WorldView};
 use wusel_match::setup::Tribe;
-use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s3::options::{Drag, Language, PadStyle, Style};
 use wusel_play_s3::{self as s3, Guise, Who};
 use wusel_players::marks::Mark;
@@ -312,6 +312,7 @@ impl Table for Screen {
         if let Some(folder) = files::folder(GameId::S3) {
             speaker.open(Game::S3, &folder);
             speaker.load(Game::S3);
+            lends::music(GameId::S3).iter().for_each(|from| speaker.music_from(Game::S3, from));
         }
         // Read when somebody looks like a tribe of Settlers IV and works.
         if let Some(folder) = files::folder(GameId::S4) {

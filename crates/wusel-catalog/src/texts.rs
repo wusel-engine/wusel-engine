@@ -8,7 +8,6 @@ use crate::{Language, files::Files};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use wusel_formats::install;
 use wusel_formats_s2::text as s2;
 use wusel_formats_s3::gfx::DatFile;
 
@@ -264,18 +263,8 @@ impl S4Texts {
     }
 
     fn read(root: &Path, language: Language) -> Option<HashMap<String, String>> {
-        let exe = std::fs::read(install::exe_path(root)?).ok()?;
-        let names = wusel_formats::exe::Pe::parse(&exe).ok()?.name_table("AO_BONUS_BRIEFING_01")?;
-        // (the Gold Edition has them in an archive)
-        let packed = || {
-            install::prepare_archives(root);
-            Some(install::resolve(&root.join("Txt"))).filter(|f| f.is_dir())
-        };
-        let folder = wusel_formats::text::find_ci(root, "Txt").or_else(packed)?;
-        let number = wusel_formats::text::Language(language.number());
-        let texts = wusel_formats::text::Texts::load(&folder, number, names.clone())
-            .inspect_err(|e| log::warn!("{}: {e}", folder.display()))
-            .ok()?;
+        let (texts, names) = wusel_match::lends::texts(root, wusel_formats::text::Language(language.number()));
+        let texts = texts.filter(|_| !names.is_empty())?;
         let named = names.into_iter().enumerate();
         Some(named.map(|(i, name)| (name, texts.get(i).to_string())).collect())
     }

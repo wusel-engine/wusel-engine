@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use wusel_match::GameId;
+use wusel_match::{GameId, lends};
 
 /// What to read.
 #[derive(Debug, Clone)]
@@ -235,13 +235,29 @@ struct File {
     own: bool,
 }
 
+impl File {
+    fn new(path: PathBuf, about: &std::fs::Metadata, own: bool) -> File {
+        let date = about.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        File { path, size: about.len(), date: date.map_or(0, |d| d.as_nanos() as u64), own }
+    }
+
+    fn of(path: PathBuf, own: bool) -> Option<File> {
+        let about = path.metadata().ok()?;
+        Some(File::new(path, &about, own))
+    }
+}
+
 fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     let begin = Instant::now();
     let stopped = || stop.load(Ordering::Relaxed);
-    let games = request.games.clone().unwrap_or_else(|| {
-        let all = GameId::ALL.into_iter();
-        all.filter_map(|g| Some((g, wusel_match::files::folder(g)?))).collect()
-    });
+    // (whoever names the folders wants these and no others)
+    let (games, lent) = match &request.games {
+        Some(games) => (games.clone(), Vec::new()),
+        None => {
+            let games = GameId::ALL.into_iter().filter_map(|g| Some((g, wusel_match::files::folder(g)?))).collect();
+            (games, GameId::ALL.into_iter().flat_map(lends::maps).collect())
+        }
+    };
     let mut places = Vec::new();
     let mut names = HashMap::new();
     for (game, folder) in &games {
@@ -266,6 +282,7 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     for (folder, own) in &places {
         collect(folder, *own, &endings, 0, &mut seen, &mut files);
     }
+    files.extend(lent.into_iter().filter_map(|m| File::of(m.path, m.own)));
 
     let before = read_cache(request.cache.as_deref());
     let mut now: HashMap<PathBuf, Known> = HashMap::new();
@@ -331,10 +348,8 @@ fn collect(folder: &Path, own: bool, endings: &[&str], depth: usize, seen: &mut 
         let named_so = ending.is_some_and(|e| endings.contains(&e.as_str()));
         let Ok(about) = path.metadata() else { continue };
         if named_so {
-            let date = about.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            let date = date.map_or(0, |d| d.as_nanos() as u64);
             if out.len() < MAX_FILES {
-                out.push(File { path, size: about.len(), date, own });
+                out.push(File::new(path, &about, own));
             }
         } else if about.is_dir() {
             collect(&path, own, endings, depth + 1, seen, out);

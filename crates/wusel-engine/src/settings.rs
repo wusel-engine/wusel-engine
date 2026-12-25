@@ -49,6 +49,8 @@ pub struct Settings {
     pub crash_reports: bool,
     /// Tell of the Warpzone build where one opens or joins a match, until it is refused.
     pub offer_warpzone: bool,
+    /// What the copy in use of a game lacks is read from another one (`wusel_match::lends`).
+    pub join_copies: bool,
     /// The active options preset (`options::Preset::id`).
     pub preset: String,
     /// Game controllers act as a mouse (pad.rs).
@@ -97,6 +99,7 @@ impl Default for Settings {
             fullscreen: None,
             crash_reports: true,
             offer_warpzone: true,
+            join_copies: true,
             preset: crate::options::DEFAULT.into(),
             controller: true,
             auto_updates: true,
@@ -267,6 +270,7 @@ impl Settings {
                 "fullscreen" => s.fullscreen = flag.or(s.fullscreen),
                 "crash_reports" => s.crash_reports = flag.unwrap_or(s.crash_reports),
                 "offer_warpzone" => s.offer_warpzone = flag.unwrap_or(s.offer_warpzone),
+                "join_copies" => s.join_copies = flag.unwrap_or(s.join_copies),
                 "preset" => {
                     let id: String = v.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
                     if !id.is_empty() {
@@ -335,6 +339,7 @@ impl Settings {
         }
         kv("crash_reports", (self.crash_reports as u8).to_string());
         kv("offer_warpzone", (self.offer_warpzone as u8).to_string());
+        kv("join_copies", (self.join_copies as u8).to_string());
         kv("preset", self.preset.clone());
         kv("controller", (self.controller as u8).to_string());
         kv("auto_updates", (self.auto_updates as u8).to_string());
@@ -512,6 +517,7 @@ pub fn get() -> Settings {
         let mut s = Settings::default();
         s.read(&crate::paths::text_of(&path()), |k| !is_account_key(k));
         s.read(&crate::paths::text_of(&account_path()), is_account_key);
+        wusel_match::lends::join(s.join_copies);
         s
     })
     .clone()
@@ -637,23 +643,7 @@ pub fn language() -> wusel_formats::text::Language {
 /// The game's texts in the current language, with the symbolic names read
 /// from the user's executable.
 pub fn load_texts(game_dir: &std::path::Path) -> (Option<wusel_formats::text::Texts>, Vec<String>) {
-    let exe = wusel_formats::install::exe_path(game_dir)
-        .and_then(|p| std::fs::read(p).ok())
-        .unwrap_or_default();
-    let names = wusel_formats::exe::Pe::parse(&exe)
-        .ok()
-        .and_then(|pe| pe.name_table("AO_BONUS_BRIEFING_01"))
-        .unwrap_or_default();
-    if names.is_empty() {
-        // tabs, build buttons and named texts all need these names
-        log::error!(
-            "no text names: S4_Main.exe missing or unreadable in {}",
-            game_dir.display()
-        );
-    }
-    let texts =
-        wusel_formats::text::Texts::load(&game_dir.join("Txt"), language(), names.clone()).ok();
-    (texts, names)
+    wusel_match::lends::texts(game_dir, language())
 }
 
 #[cfg(test)]
@@ -697,6 +687,7 @@ mod tests {
             fullscreen: Some(true),
             crash_reports: false,
             offer_warpzone: false,
+            join_copies: false,
             preset: "my-game".into(),
             controller: false,
             auto_updates: false,

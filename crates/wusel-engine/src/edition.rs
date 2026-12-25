@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use wusel_catalog::Progress;
 use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home;
-use wusel_match::{GameId, copies, files};
+use wusel_match::{GameId, copies, files, lends};
 use wusel_menu::world::tag;
 use wusel_setup::{PROGRAM, Trouble, Wish};
 
@@ -61,9 +61,11 @@ fn hd_place(game: &Path) -> PathBuf {
     HD_PLACE.iter().fold(game.into(), |p, n| p.join(n))
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 enum Of {
     Game(GameId),
+    /// What that copy lacks and another one has, and the folder in the copy it goes to.
+    Lent(GameId, PathBuf),
     Hd,
     Ours,
 }
@@ -89,15 +91,19 @@ impl Goods {
     pub fn look() -> Goods {
         let mut ours = vec![paths::user_dir(), platform::get().save_dir()];
         ours.dedup();
-        let games = GameId::ALL.into_iter().filter_map(|g| Some((g, files::folder(g)?))).collect();
+        let games = GameId::ALL.into_iter().filter_map(|g| Some((g, files::folder(g)?, lends::files(g)))).collect();
         let program = std::env::current_exe().ok().filter(|_| cfg!(any(windows, target_os = "linux")));
         Goods::new(ours, games, hd::there().map(|h| h.root.clone()), program)
     }
 
-    fn new(ours: Vec<PathBuf>, games: Vec<(GameId, PathBuf)>, hd: Option<PathBuf>, program: Option<PathBuf>) -> Goods {
+    fn new(ours: Vec<PathBuf>, games: Vec<(GameId, PathBuf, Vec<lends::Files>)>, hd: Option<PathBuf>, program: Option<PathBuf>) -> Goods {
         let mut pieces = Vec::new();
-        for (game, from) in &games {
+        for (game, from, lent) in &games {
             pieces.push(Piece { tag: tag(*game), plan: Plan::new(from, &copies::needed(*game, from)), of: Of::Game(*game) });
+            // (after the game itself: it goes into its folder)
+            for l in lent {
+                pieces.push(Piece { tag: tag(*game), plan: Plan::new(&l.from, &l.names), of: Of::Lent(*game, l.to.clone()) });
+            }
             if let Some(hd) = hd.as_ref().filter(|_| *game == GameId::S4) {
                 pieces.push(Piece { tag: HD, plan: hd_plan(hd), of: Of::Hd });
             }
@@ -186,9 +192,18 @@ impl Goods {
         let closed = |e: std::io::Error| if e.kind() == ErrorKind::PermissionDenied { Trouble::Closed(games.into(), e) } else { e.into() };
         let s4 = games.join(GameId::S4.title());
         for p in self.wanted(wanted) {
-            let (name, place) = match p.of {
+            let (name, place) = match &p.of {
                 Of::Ours => {
                     p.plan.bring(data, both && p.tag == SAVES, watch)?;
+                    continue;
+                }
+                Of::Lent(game, to) => {
+                    let copy = games.join(game.title());
+                    match carry::origin(&copy) {
+                        Some(_) => p.plan.bring(&copy.join(to), false, watch).map_err(closed)?,
+                        // (a copy that somebody has put there is theirs)
+                        None => _ = watch.done.fetch_add(p.plan.bytes(), Ordering::Relaxed),
+                    }
                     continue;
                 }
                 Of::Game(game) => (game.title(), games.join(game.title())),
@@ -251,9 +266,10 @@ impl Goods {
                 wusel_setup::papers().try_for_each(|(name, text)| to.text(name, &text))?;
             }
             for p in self.wanted(wanted) {
-                let place = match p.of {
+                let place = match &p.of {
                     Of::Ours => PathBuf::from(home::PORTABLE),
                     Of::Game(game) => Path::new("games").join(game.title()),
+                    Of::Lent(game, to) => Path::new("games").join(game.title()).join(to),
                     Of::Hd if !wants(wanted, tag(GameId::S4)) => continue,
                     Of::Hd => hd_place(&Path::new("games").join(GameId::S4.title())),
                 };
@@ -437,7 +453,8 @@ mod tests {
         write(&ours, &["options.cfg", "presets/mine.json", "player-id", "log.txt", "cache/big", "saves/Herbst.sav", "replays/1.rep", "library/s2/own/x/a.swd", "data/widelands/1.2/data/tribes", "data/pack/1/a"]);
         std::fs::write(ours.join("settings.cfg"), "language = 1\nfolder_s2 = /old/place\nfolder_s3 = /other\n").unwrap();
         write(&two, &["DATA/a.lst", "GFX/b.lbm", "S2.EXE", "goggame-1.info"]);
-        Goods::new(vec![ours.clone()], vec![(GameId::S2, two), (GameId::Wl, ours.join("data/widelands/1.2"))], None, None)
+        write(&top.join("GOG/Worlds"), &["theirs.swd", "ours.swd"]);
+        goods_again(top)
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -446,8 +463,8 @@ mod tests {
         top
     }
 
-    const ALL: [&str; 9] = [
-        "games/The Settlers II/DATA/a.lst", "games/The Settlers II/GFX/b.lbm", "games/The Settlers II/goggame-1.info", "games/The Settlers II/wusel-copy.txt",
+    const ALL: [&str; 10] = [
+        "games/The Settlers II/DATA/a.lst", "games/The Settlers II/GFX/b.lbm", "games/The Settlers II/WORLDS/theirs.swd", "games/The Settlers II/goggame-1.info", "games/The Settlers II/wusel-copy.txt",
         "portable/options.cfg", "portable/presets/mine.json", "portable/replays/1.rep", "portable/saves/Herbst.sav", "portable/settings.cfg",
     ];
 
@@ -482,7 +499,9 @@ mod tests {
 
     fn goods_again(top: &Path) -> Goods {
         let ours = top.join("ours");
-        Goods::new(vec![ours.clone()], vec![(GameId::S2, top.join("Spiele/Siedler 2")), (GameId::Wl, ours.join("data/widelands/1.2"))], None, None)
+        // another copy has a map that this one lacks
+        let lent = lends::Files { from: top.join("GOG/Worlds"), names: vec!["theirs.swd".into()], to: "WORLDS".into() };
+        Goods::new(vec![ours.clone()], vec![(GameId::S2, top.join("Spiele/Siedler 2"), vec![lent]), (GameId::Wl, ours.join("data/widelands/1.2"), Vec::new())], None, None)
     }
 
     #[test]

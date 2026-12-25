@@ -173,6 +173,9 @@ have them beside the program instead, for example on a stick, make a folder name
 `portable` there (macOS: beside the app), or let the options do it: *Advanced*,
 *General*, *Keep everything beside the program*. Games in a folder `games` beside the
 program are found by themselves. `--home <folder>` names another place for one start.
+*My own edition*, in the same place, puts the program, your games, maps, settings and
+savegames together in one folder or ZIP file: for a stick, for another computer or to
+keep. It is for you alone, as the games in it belong to their makers.
 
 The programs are not signed with a company certificate, so Windows and
 macOS warn the first time you start them; the
@@ -186,7 +189,9 @@ to IV: the **History Edition** (Ubisoft), or the edition from GOG, see
 usually found by itself. If not, the first page of the menu lists the games and
 lets you choose their folders; it can also download **Widelands**, which is free.
 Later the page **Games and add-ons** has all of that. If you have a game more than
-once, for example as the History Edition and from GOG, choose there which one is used.
+once, for example as the History Edition and from GOG, choose there which one is used:
+what it lacks (music, films, texts, maps) is read from the other. The setup of a game
+that you downloaded from GOG can be handed over there as it is, without installing it.
 On Android, copy the game's folder from your computer to the device first, best
 into a folder named `WuselEngine`. On handhelds the wiki describes the place. The
 environment variables `WUSEL_DATA_S1`, `WUSEL_DATA_S2`, `WUSEL_DATA_S3` and

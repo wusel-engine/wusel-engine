@@ -41,7 +41,7 @@ pub fn look(game: GameId, folder: PathBuf) -> Copy {
 }
 
 /// The path with the names as they are written there.
-fn at(folder: &Path, path: &str) -> Option<PathBuf> {
+pub(crate) fn at(folder: &Path, path: &str) -> Option<PathBuf> {
     path.split('/').try_fold(folder.to_path_buf(), |at, name| entry(&at, |n| n.eq_ignore_ascii_case(name)))
 }
 

@@ -611,6 +611,7 @@ impl Home {
         }
         match key {
             "language" => self.speak(),
+            "join_copies" => self.games_changed(),
             "fullscreen" => self.acts.push(Act::Display),
             "fx_volume" | "music_volume" => {
                 if let Some(a) = &mut self.audio {

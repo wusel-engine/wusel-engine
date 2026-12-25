@@ -33,7 +33,7 @@ impl Menu {
     fn edition_part(&self, tag: &str) -> String {
         match tag {
             "program" | "fetched" | "settings" | "saves" => self.t(&format!("edition-{tag}")),
-            _ => self.own_name(tag),
+            _ => self.copy_name(tag),
         }
     }
 

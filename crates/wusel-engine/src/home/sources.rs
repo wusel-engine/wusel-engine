@@ -16,7 +16,7 @@ use wusel_library::index::OWN;
 use wusel_library::known::{self, Known, Sort, Step};
 use wusel_library::recognise::{Graphics, What};
 use wusel_library::{Added, Candidate, Error, Got, Holding, Library, Order, candidates};
-use wusel_match::{GameId, copies, files};
+use wusel_match::{GameId, copies, files, lends};
 use wusel_menu::world::*;
 
 /// Names of folders of games in the settings, besides the one in use of each.
@@ -182,6 +182,7 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
     let of = |game: GameId| {
         let used = files::folder(game);
         let (ours, added) = (&ours, &added);
+        let lent = lends::lent(game, settings::language().0);
         copies::all(game).into_iter().map(move |c| {
             let names: Vec<&str> = c.languages.iter().map(|l| language_name(l)).collect();
             GameCopy {
@@ -196,6 +197,7 @@ pub(super) fn game_copies(library: Option<&Library>) -> Vec<GameCopy> {
                     ours.iter().find(|h| is_game(h) && c.folder.starts_with(&h.folder)).map(|h| h.id.clone())
                 },
                 lacks: (!c.lacks.is_empty()).then(|| c.lacks.join(", ")),
+                lends: lent.iter().find(|l| l.0 == c.folder).map(|l| Lends { music: l.1.music, films: l.1.films, texts: l.1.texts, maps: l.1.maps }).unwrap_or_default(),
                 folder: c.folder,
             }
         })

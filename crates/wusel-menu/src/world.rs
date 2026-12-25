@@ -368,6 +368,16 @@ pub struct GameCopy {
     pub ours: Option<String>,
     /// What it lacks, if it cannot be played.
     pub lacks: Option<String>,
+    /// Not in use, but this is read from it, as the copy in use lacks it.
+    pub lends: Lends,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lends {
+    pub music: bool,
+    pub films: bool,
+    pub texts: bool,
+    pub maps: usize,
 }
 
 /// The parts of the page `sources` beside the games.
