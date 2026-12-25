@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 use wusel_options::store::KEPT_DAYS;
-use wusel_options::{Mark, OPTIONS, Preset, SHORT, Store, clean_group, find, former, text, working, working_id};
+use wusel_options::{Mark, OPTIONS, Preset, SHORT, Store, TOPICS, clean_group, find, former, text, working, working_id};
 
 struct Folder(Store);
 
@@ -197,7 +197,11 @@ fn what_is_not_known_goes_along() {
 #[test]
 fn the_first_page_is_short() {
     let all: Vec<&str> = SHORT.iter().flat_map(|part| part.1).copied().collect();
-    assert!((6..=12).contains(&all.len()), "{all:?}");
-    assert!(all.iter().all(|key| find(key).is_some()), "{all:?}");
+    assert!((5..10).contains(&all.len()), "{all:?}");
+    let known = |key: &str| key.strip_prefix("topic:").map_or(find(key).is_some(), |t| TOPICS.iter().any(|x| x.0 == t));
+    assert!(all.iter().all(|key| known(key)), "{all:?}");
     assert!(all.iter().enumerate().all(|(n, key)| !all[..n].contains(key)), "{all:?}");
+    for (name, of) in TOPICS {
+        assert!(of.iter().enumerate().all(|(n, key)| find(key).is_some() && !of[..n].contains(key)), "{name}: {of:?}");
+    }
 }

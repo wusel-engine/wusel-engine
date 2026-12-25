@@ -7,6 +7,7 @@ pub mod android;
 #[macro_use]
 pub mod tr;
 pub mod fps;
+pub mod fresh;
 pub mod releases;
 pub mod replay;
 mod among;
@@ -189,6 +190,8 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
             "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
             "--no-world" => options::start_without_world(),
+            // (`fresh::clean` has seen to it)
+            "--clean" => {}
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
@@ -739,8 +742,9 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
         };
     }
     let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
-    // (the worlds of Settlers I are no files)
-    if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
+    // (the worlds of Settlers I and random maps are no files)
+    let there = args.map.exists() || game == Some(wusel_match::GameId::S1) || wusel_match::setup::random::is_name(&args.map);
+    if args.host || args.join.is_some() || !there {
         return Ok(None);
     }
     // a repeated map is played like one of a lobby with somebody on every place
@@ -820,7 +824,7 @@ pub fn launch_game(
     l: &spmenu::Launch,
     rules: Arc<wusel_game::rules::Rules>,
 ) -> Result<(session::Session, u32)> {
-    let map = wusel_game::randmap::open_map(&l.map)
+    let map = wusel_match::setup::random::settlers_iv(&l.map)
         .with_context(|| format!("loading {}", l.map.display()))?;
     let texture_set = if map.general()?.mcd2_textures() {
         41
@@ -2573,8 +2577,10 @@ pub fn run() -> Result<()> {
             .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
     )
     .init();
+    fresh::clean(std::env::args());
     crash::install();
     platform::get().init();
+    fresh::begin();
     let args = parse_args()?;
     home::window::use_folders();
     home::minds::install();
@@ -3281,6 +3287,7 @@ pub fn run() -> Result<()> {
     run_window(el, args)?;
     // another release, if somebody has chosen a match or a replay that needs it
     releases::run_next();
+    fresh::run_again();
     Ok(())
 }
 

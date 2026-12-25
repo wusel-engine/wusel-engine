@@ -581,6 +581,8 @@ impl Menu {
             if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
                 let few = self.preset_pick();
                 let mut names = few.names;
+                // (to whoever has changed it here it is "My own", as on the page of presets)
+                let called = called.filter(|_| wusel_options::working(&s.called.id).is_none());
                 if let (Some(n), Some(name)) = (names.get_mut(few.at), called) {
                     *n = name.into();
                 }

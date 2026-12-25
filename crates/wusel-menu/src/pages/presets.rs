@@ -168,14 +168,14 @@ impl Menu {
         }
         let name = self.tw("preset-own", &[("name", &self.t(&format!("preset-{}", BUILTIN[base])))]);
         let mark = Mark { added: super::shelf::now(), ..Mark::default() };
-        self.world.presets.push(Preset { id, name: name.clone(), base, mark, ..Preset::default() });
+        self.world.presets.push(Preset { id, name, base, mark, ..Preset::default() });
         let n = self.world.presets.len() - 1;
         // nobody can use what is not saved yet
         self.save_preset(n);
         self.use_preset(n);
         // (once is enough)
         if !std::mem::replace(&mut self.at.presets.told[base], true) {
-            ui.notify(&self.tw("preset-now-own", &[("name", &name)]), 4.0);
+            ui.notify(&self.tw("preset-now-own", &[("name", &self.t("preset-mine"))]), 4.0);
         }
         Some(n)
     }
@@ -486,6 +486,7 @@ impl Menu {
             Ok(s) if s.kind == Kind::Map => return self.out(Out::ReadRecipe(s.data)),
             Ok(s) if s.kind == Kind::Ai => return self.out(Out::ReadMind(s.data)),
             Ok(_) | Err(Error::Damaged) => "paste-damaged",
+            Err(Error::None) if self.pasted_key(ui, text) => return,
             Err(Error::None) => "paste-none",
             Err(Error::Cut) => "paste-cut",
             Err(Error::Newer) => "paste-newer",
