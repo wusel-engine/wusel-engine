@@ -30,12 +30,12 @@ fn picture(look: &Look, symbol: Symbol, wide: i32) -> Pic {
         return own;
     }
     match symbol {
-        // (the hourglass of the game is cut off, beside a machine)
-        Symbol::Minute | Symbol::Box => own,
-        Symbol::Zoom => Pic::io(io::OBSERVE),
+        // (the hourglass of the game is cut off, beside a machine, and its magnifying glass is for
+        // looking at a place)
+        Symbol::Minute | Symbol::Box | Symbol::Zoom => own,
         Symbol::Hand => Pic::Part(Part::HandScroll),
         Symbol::Signals => Pic::io(io::TRUMPETER),
-        Symbol::Look => Pic::io(io::FOLLOW),
+        Symbol::Look => Pic::io(io::OBSERVE),
         Symbol::Attack => Pic::io(io::ATTACK),
         Symbol::Help => Pic::io(io::SOLDIERS_STRONG),
     }
