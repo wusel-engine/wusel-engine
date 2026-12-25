@@ -2,8 +2,7 @@
 
 //! One download and everything that can happen to it.
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::path::PathBuf;
 use std::sync::Mutex;

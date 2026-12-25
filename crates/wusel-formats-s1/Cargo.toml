@@ -4,6 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Readers for the original Settlers I data files, and its map generator"
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+[[bin]]
+name = "s1-inspect"
+path = "src/bin/s1-inspect.rs"
+test = false
 
 [dependencies]
 png.workspace = true

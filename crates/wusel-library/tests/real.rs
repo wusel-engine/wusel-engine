@@ -9,8 +9,7 @@
 //! - `WUSEL_LIBRARY_ADD=<files>` (a list as in `PATH`): adds them as a player
 //!   would.
 
-mod common;
-
+use crate::common;
 use common::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

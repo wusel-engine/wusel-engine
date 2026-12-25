@@ -6,4 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 # (none, so that the build script stays quick and the number has no other source)
+[[bin]]
+name = "wusel-rules"
+path = "src/main.rs"
+test = false
+
 [dependencies]

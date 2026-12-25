@@ -2,10 +2,7 @@
 
 //! Somebody draws a sketch with a mouse, with fingers and with a controller, and makes a map of it.
 
-#[path = "../examples/pictures/person.rs"]
-#[allow(dead_code)]
-mod person;
-
+use crate::person;
 use person::{Person, island, screens};
 use std::path::PathBuf;
 use wusel_input::{

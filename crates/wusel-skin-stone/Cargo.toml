@@ -4,6 +4,11 @@ description = "A look for the menus: the masons' work, in the style of a people"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+[[test]]
+name = "all"
+path = "tests/all.rs"
 
 [dependencies]
 ttf-parser = "0.25"
