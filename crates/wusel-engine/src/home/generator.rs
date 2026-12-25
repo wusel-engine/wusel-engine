@@ -281,7 +281,9 @@ fn number(p: &mut wusel_map::picture::Picture, (x, y): (i32, i32), n: usize) {
         for i in (0..15).filter(|i| DIGITS[d] >> (14 - i) & 1 == 1) {
             // (dots of two by two)
             let (x, y) = (left + 8 * k + i % 3 * 2, y - 5 + i / 3 * 2);
-            [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| dot(x + a, y + b, ink));
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                dot(x + a, y + b, ink);
+            }
         }
     }
 }
