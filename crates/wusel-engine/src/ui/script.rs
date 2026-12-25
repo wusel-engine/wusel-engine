@@ -714,8 +714,8 @@ impl Ui {
             );
         }
         // (over the messages, or over what leads to them)
-        let messages = self.message_window().or_else(|| self.open.iter().map(|d| d.container).find(|c| *c == 59));
-        let messages = messages.and_then(|c| self.container(c)).map_or(f32::INFINITY, |c| f32::from(c.y));
+        let icon = || self.container(59).filter(|_| self.is_open(59)).map(|c| f32::from(c.y));
+        let messages = self.messages_top().or_else(icon).unwrap_or(f32::INFINITY);
         let tutorial = if self.tutorial_shown() { self.tutorial_rect()[1] } else { f32::INFINITY };
         let bottom = tutorial.min(messages).min(self.screen.1 as f32);
         self.draw_question(device, queue, cache, batch, white, bottom);
