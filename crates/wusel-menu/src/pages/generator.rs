@@ -162,13 +162,7 @@ impl Menu {
                 Value::Slider { v: v as f32, from: *from as f32, to: *to as f32, step: *step as f32, unit: unit.as_str().into() }
             }
         };
-        let help = Some(&*d.id).filter(|id| matches!(*id, "size" | "height")).and_then(|_| {
-            let side = |id: &str| self.dial(id).map(|d| if let Setting::Number(n) = self.setting(d) { n.max(0) as u32 } else { 0 });
-            let wide = side("size")?;
-            self.memory_of_land(self.at.generator.recipe.game, (wide, side("height").filter(|h| *h > 0).unwrap_or(wide)))
-        });
-        let help = help.unwrap_or_else(|| self.text(&d.help));
-        Entry { changed: now != d.usual, ..Entry::new(self.id(&format!("dial:{}", d.id)), &self.text(&d.name), &help, value) }
+        Entry { changed: now != d.usual, ..Entry::new(self.id(&format!("dial:{}", d.id)), &self.text(&d.name), &self.text(&d.help), value) }
     }
 
     /// The same beside "surprise me": whether that leaves it alone.
