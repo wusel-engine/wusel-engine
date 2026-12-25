@@ -34,6 +34,7 @@ pub mod minds;
 mod shell;
 pub mod sources;
 pub mod window;
+mod wrapping;
 
 use crate::gpu::Gpu;
 use crate::online::{self, Browser, HostMap};
@@ -229,6 +230,8 @@ pub struct Home {
     working: Option<installing::Work>,
     /// Copies of the games are being made or deleted.
     owning: Option<own::Work>,
+    /// Everything is being put into one folder or file, or back.
+    wrapping: Option<wrapping::Work>,
     /// The window is there, with sound and devices.
     awake: bool,
     /// When (`clock`) the skin moves something the next time.
@@ -399,6 +402,7 @@ impl Home {
             keeping: beside::keeping(false),
             installing: crate::setup::wanted().then(crate::setup::state),
             own_copies: own::offered(),
+            edition: wrapping::offered(),
             ..World::default()
         };
         gather::presets(&mut world);
@@ -518,6 +522,7 @@ impl Home {
             moving: None,
             working: None,
             owning: None,
+            wrapping: None,
             awake: false,
             lively: 0.0,
             touched: 0.0,
@@ -942,6 +947,7 @@ impl Home {
         changed |= self.look_beside();
         changed |= self.look_setup();
         changed |= self.look_own();
+        changed |= self.look_edition();
         changed |= self.look_keys();
         let stand = match () {
             _ if self.menu.page() == "loading" => Stand::Loading,

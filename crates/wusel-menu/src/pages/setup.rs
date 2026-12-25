@@ -24,7 +24,7 @@ const THERE: [&str; 3] = ["setup-update", "setup-remove", "setup-start"];
 pub struct At(Option<usize>);
 
 /// The end of a long path, which says more than its beginning.
-fn short(folder: &str) -> String {
+pub(super) fn short(folder: &str) -> String {
     const MOST: usize = 26;
     if folder.chars().count() <= MOST {
         return folder.into();

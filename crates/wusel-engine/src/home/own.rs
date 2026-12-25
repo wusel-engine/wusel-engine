@@ -5,6 +5,7 @@
 //! player's own folders are only read. The copying is `wusel_files::carry`.
 
 use super::{Home, folders, gather};
+use crate::edition::{self, HD, HD_PLACE};
 use crate::{hd, paths, settings};
 use std::io::{ErrorKind, Result};
 use std::path::{Path, PathBuf};
@@ -17,11 +18,6 @@ use wusel_match::{GameId, copies, files};
 use wusel_menu::OwnStep;
 use wusel_menu::world::{OwnCopies, OwnCopy, tag};
 
-/// The tag of the graphics that the community has made for IV, and their place in the game.
-const HD: &str = "hd";
-const HD_PLACE: [&str; 2] = ["Plugins", "HDPatch"];
-/// What we read of them.
-const HD_PARTS: [&str; 3] = ["paks", "paks-lite", "settings"];
 /// Before the folder of a copy, where the pages want an id to forget it by.
 pub(super) const ID: &str = "own-copy:";
 
@@ -72,8 +68,7 @@ fn game_plan(game: GameId) -> Option<Plan> {
 
 fn hd_plan() -> Option<Plan> {
     let from = &hd::there()?.root;
-    let parts = HD_PARTS.map(|p| wusel_formats::text::find_ci(from, p).and_then(|p| Some(p.strip_prefix(from).ok()?.to_path_buf())));
-    (!is_kept(from) && !from.ancestors().any(is_ours)).then(|| Plan::new(from, &parts.into_iter().flatten().collect::<Vec<_>>()))
+    (!is_kept(from) && !from.ancestors().any(is_ours)).then(|| edition::hd_plan(from))
 }
 
 fn plan(tag: &str) -> Option<Plan> {

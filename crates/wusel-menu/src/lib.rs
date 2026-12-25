@@ -91,7 +91,8 @@
 //! | `honours` | `list`, `story` | `list`: `honour:<id>`, `progress`, `sign: Check` |
 //! | `credits` | `list`, `story`, `act` | `list`: `credit:<n>`. `act`: `page` (its page in the browser) |
 //! | `news` | `list`, `story`, `act` | what every version brought. `list` (if there is more than one): `news:<version>`, its name says too whether it is new or the one that runs, `note` the day; `news:new`, all of these. `act`: `restart`, `later`, or `ok` |
-//! | `own-copies` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help` | the page looks like the one of the first start. The games in a copy of our own ([`world::OwnCopies`]), only if somebody wants one. `main`: `own-leave`, `own-make`, `own-drop`. `rules`: `own:<game>`, `own:hd` for the graphics of the community. `act`: `own-ok` |
+//! | `own-copies` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help` | the page looks like the one of the first start. The games in a copy of our own ([`world::OwnCopies`]), only if somebody wants one. `main`: `own-leave`, `own-make`, `own-drop`, `own-all`. `rules`: `own:<game>`, `own:hd` for the graphics of the community. `act`: `own-ok` |
+//! | `edition` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help` | looks like `own-copies`. Everything in one folder or one ZIP file, and back onto a computer ([`world::Edition`]). `main`: `edition-back`, `edition-folder`, `edition-zip`. `rules`: `edition-where`, `edition:program`, `edition:<game>`, `edition:hd`, `edition:fetched`, `edition:settings`, `edition:saves`. `act`: `edition-ok`, `edition-show` |
 //! | `setup` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help` | the page looks like the one of the first start: its kind for looks is that one's. The program puts itself on the computer ([`world::Installing`]), then come `files` and `welcome`. `main`: `setup-install`, `setup-portable`, `setup-start`; if it is there already `setup-update`, `setup-remove`, `setup-start`. `rules`: `opt:language`, `setup-folder`, `setup-in-menu`, `setup-on-desktop`. `act`: `setup-ok` |
 //! | `welcome` | `main` (Items, one of them chosen), `rules` (Options), `story`, `act`, `help`; the options are in `main` if somebody has chosen already | the first start: whose interface somebody wants, the originals' or ours, and what the program may do. `main`: `manner-old`, `manner-new`. `rules`: `opt:<key>`. `act`: `ok` |
 //! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
@@ -140,4 +141,4 @@ pub mod words;
 pub mod world;
 
 pub use menu::{Insert, KINDS, Menu, Question, behind};
-pub use out::{Errand, Out, OwnStep, SetupStep};
+pub use out::{EditionStep, Errand, Out, OwnStep, SetupStep};

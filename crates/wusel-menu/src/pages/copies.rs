@@ -22,7 +22,7 @@ const HD: &str = "hd";
 pub struct At(Option<&'static str>);
 
 impl Menu {
-    fn own_name(&self, tag: &str) -> String {
+    pub(super) fn own_name(&self, tag: &str) -> String {
         self.t(&if tag == HD { "own-hd".into() } else { format!("game-{tag}") })
     }
 
@@ -34,7 +34,8 @@ impl Menu {
     fn own_ways(&self, c: &OwnCopies) -> (Vec<&'static str>, &'static str) {
         let make = c.rows.iter().any(|r| !r.done);
         let drop = c.now.is_none() && c.rows.iter().any(|r| r.done || r.begun > 0);
-        let ways: Vec<_> = [("own-leave", true), ("own-make", make), ("own-drop", drop)].into_iter().filter(|w| w.1).map(|w| w.0).collect();
+        let all = c.now.is_none() && self.world.edition.is_some();
+        let ways: Vec<_> = [("own-leave", true), ("own-make", make), ("own-drop", drop), ("own-all", all)].into_iter().filter(|w| w.1).map(|w| w.0).collect();
         // (somebody comes back to what they have begun)
         let begun = c.now.is_some() || c.rows.iter().any(|r| !r.done && r.begun > 0);
         let usual = if begun && make { "own-make" } else { "own-leave" };
@@ -59,6 +60,7 @@ impl Menu {
         let item = |way: &&'static str| {
             let note = match *way {
                 "own-leave" => self.t(&format!("{}-note", word(way))),
+                "own-all" => self.t("own-all-note"),
                 "own-make" => sum(&c.rows.iter().filter(|r| !r.done).collect::<Vec<_>>()),
                 _ => kept.clone(),
             };
@@ -97,6 +99,7 @@ impl Menu {
 
         let ok = match &c.now {
             _ if at == "own-leave" => self.main("own-ok", "own-leave-ok", Some(Sign::Check)),
+            _ if at == "own-all" => self.main("own-ok", "own-all-ok", None),
             _ if at == "own-drop" => self.main("own-ok", "own-drop-ok", Some(Sign::Cross)),
             Some((_, part)) => Item { progress: Some(*part), ..self.main("own-ok", "stop-loading", Some(Sign::Cross)) },
             None => {
@@ -129,6 +132,7 @@ impl Menu {
                         self.out(Out::Own(OwnStep::Make));
                     }
                 }
+                "own-all" => self.open(ui, "edition"),
                 "own-drop" => {
                     let sum = c.rows.iter().map(|r| if r.done { r.bytes } else { r.begun }).sum();
                     let text = self.tw("own-drop-text", &[("size", &Menu::megabytes(sum)), ("folder", &c.folder)]);

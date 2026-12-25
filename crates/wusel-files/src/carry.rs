@@ -82,6 +82,28 @@ impl Plan {
         self.parts.iter().map(|p| p.bytes).sum()
     }
 
+    /// The folder it is from.
+    pub fn from(&self) -> &Path {
+        &self.from
+    }
+
+    /// Its files as seen from there.
+    pub fn files(&self) -> impl Iterator<Item = &Path> {
+        self.parts.iter().map(|p| p.path.as_path())
+    }
+
+    /// Folders in it with nothing in them.
+    pub fn empty(&self) -> impl Iterator<Item = &Path> {
+        self.empty.iter().map(|p| p.as_path())
+    }
+
+    /// The note for a copy of it: its name, and what it says.
+    pub fn note(&self) -> (&'static str, String) {
+        let text = "Wusel Engine has made this copy for you alone. It can be deleted: the program does it, or you.\r\n\
+            What is in it belongs to its makers: please do not pass it on.";
+        (NOTE, format!("{text}\r\n\r\nfrom = {}\r\nbytes = {}\r\n", self.from.display(), self.bytes()))
+    }
+
     /// Bytes of it that were copied before somebody stopped it.
     pub fn begun(&self, copies: &Path, name: &str) -> u64 {
         let to = copies.join(UNFINISHED).join(name);
@@ -105,18 +127,42 @@ impl Plan {
                 self.one(p, &to.join(&p.path), watch)?;
             }
         }
-        let note = format!(
-            "Wusel Engine has made this copy, only for itself. It can be deleted: the program does it, or you.\r\n\r\nfrom = {}\r\nbytes = {}\r\n",
-            self.from.display(),
-            self.bytes()
-        );
-        crate::replace(&to.join(NOTE), note.as_bytes())?;
+        crate::replace(&to.join(NOTE), self.note().1.as_bytes())?;
         place.parent().map_or(Ok(()), std::fs::create_dir_all)?;
         if place.exists() {
             return Err(ErrorKind::AlreadyExists.into());
         }
         crate::rename(&to, place)?;
         _ = std::fs::remove_dir(copies.join(UNFINISHED));
+        Ok(())
+    }
+
+    /// Brings into a folder that is in use what it does not have yet. Of two files with the same
+    /// name the newer one keeps it; the other one stays only with `both`, with a number behind its
+    /// name. Nothing else that is there is touched.
+    pub fn bring(&self, to: &Path, both: bool, watch: &Watch) -> Result<()> {
+        std::fs::create_dir_all(to)?;
+        self.empty.iter().try_for_each(|e| std::fs::create_dir_all(to.join(e)))?;
+        for p in &self.parts {
+            watch.go_on()?;
+            let place = to.join(&p.path);
+            let there = std::fs::metadata(&place).ok().filter(|_| !p.is(&place));
+            let place = match there {
+                None if place.exists() => None,
+                None => Some(place),
+                Some(t) if p.when.zip(t.modified().ok()).is_some_and(|(ours, theirs)| theirs > ours) => numbered(&place).find(|n| p.is(n) || !n.exists()).filter(|n| both && !n.exists()),
+                Some(_) => {
+                    if both && let Some(other) = numbered(&place).find(|n| !n.exists()) {
+                        crate::rename(&place, &other)?;
+                    }
+                    Some(place)
+                }
+            };
+            match place {
+                Some(place) => self.one(p, &place, watch)?,
+                None => _ = watch.done.fetch_add(p.bytes, Ordering::Relaxed),
+            }
+        }
         Ok(())
     }
 
@@ -146,9 +192,21 @@ impl Plan {
     }
 }
 
+/// `Autumn.sav`: `Autumn (2).sav`, `Autumn (3).sav` …
+fn numbered(path: &Path) -> impl Iterator<Item = PathBuf> {
+    let part = |p: Option<&std::ffi::OsStr>| p.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let (name, ending) = (part(path.file_stem()), path.extension().map(|e| format!(".{}", part(Some(e)))).unwrap_or_default());
+    (2..1000).map(move |n| path.with_file_name(format!("{name} ({n}){ending}")))
+}
+
 impl Part {
     fn is_at(&self, folder: &Path) -> bool {
-        let Ok(there) = std::fs::metadata(folder.join(&self.path)) else { return false };
+        self.is(&folder.join(&self.path))
+    }
+
+    /// Whether this file is a copy of it.
+    fn is(&self, file: &Path) -> bool {
+        let Ok(there) = std::fs::metadata(file) else { return false };
         // (some sticks know the time only to two seconds)
         let near = |a: SystemTime, b: SystemTime| a.duration_since(b).unwrap_or_else(|e| e.duration()) <= Duration::from_secs(2);
         there.is_file() && there.len() == self.bytes && self.when.zip(there.modified().ok()).is_none_or(|(a, b)| near(a, b))
@@ -243,6 +301,44 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, vec![7; *bytes]).unwrap();
         }
+    }
+
+    #[test]
+    fn two_folders_come_together() {
+        let top = std::env::temp_dir().join(format!("wusel-bring-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&top);
+        let (from, to) = (top.join("stick"), top.join("computer"));
+        // (bytes tell which one it is; the hours say how old)
+        let put = |folder: &Path, name: &str, bytes: usize, hours: u64| {
+            write(folder, &[(name, bytes)]);
+            let when = SystemTime::now() - Duration::from_secs(3600 * hours);
+            File::options().write(true).open(folder.join(name)).unwrap().set_modified(when).unwrap();
+        };
+        for (name, stick, computer) in [("only.sav", Some((1, 5)), None), ("same.sav", Some((2, 5)), Some((2, 5))), ("network/a.sav", Some((3, 1)), Some((4, 9))), ("b", Some((5, 9)), Some((6, 1))), ("mine.sav", None, Some((7, 1)))] {
+            stick.into_iter().for_each(|(bytes, hours)| put(&from, name, bytes, hours));
+            computer.into_iter().for_each(|(bytes, hours)| put(&to, name, bytes, hours));
+        }
+        let plan = Plan::new(&from, &["".into()]);
+        let sizes = |folder: &Path| {
+            let all = Plan::new(folder, &["".into()]);
+            all.parts.iter().map(|p| (p.path.display().to_string().replace('\\', "/"), p.bytes)).collect::<Vec<_>>()
+        };
+        let of = |all: &[(&str, u64)]| all.iter().map(|(n, b)| (n.to_string(), *b)).collect::<Vec<_>>();
+        // (a second time changes nothing)
+        for _ in 0..2 {
+            let watch = Watch::default();
+            plan.bring(&to, true, &watch).unwrap();
+            assert_eq!(watch.done.into_inner(), plan.bytes());
+            assert_eq!(sizes(&to), of(&[("b", 6), ("b (2)", 5), ("mine.sav", 7), ("network/a (2).sav", 4), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        }
+        // settings: the newer ones, and no others
+        let other = top.join("other");
+        put(&other, "b", 8, 1);
+        put(&other, "network/a.sav", 9, 9);
+        plan.bring(&other, false, &Watch::default()).unwrap();
+        assert_eq!(sizes(&other), of(&[("b", 8), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        assert_eq!(sizes(&from), of(&[("b", 5), ("network/a.sav", 3), ("only.sav", 1), ("same.sav", 2)]));
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

@@ -125,6 +125,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Everything in one folder, to take along. `None`: not here, as on a phone.
+    pub edition: Option<Edition>,
     /// A button of the platform on the start page: name and help.
     pub extra: Option<(String, String)>,
 
@@ -307,6 +309,45 @@ impl OwnCopies {
 impl OwnCopy {
     pub fn left(&self) -> u64 {
         self.bytes.saturating_sub(self.begun)
+    }
+}
+
+/// The program, the games and all that is the player's, in one folder or file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edition {
+    /// Where it goes. Empty: nobody has said it yet.
+    pub folder: String,
+    /// How much still fits there; `None`: the system does not tell.
+    pub free: Option<u64>,
+    pub rows: Vec<EditionPart>,
+    /// We are still looking how large they are.
+    pub looking: bool,
+    /// It is being made: how much of it is done (0 to 1).
+    pub part: Option<f32>,
+    /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+    /// It is complete, and here.
+    pub done: Option<PathBuf>,
+    /// This program runs from such a folder. On this computer it would all go here.
+    pub back: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditionPart {
+    /// A game, `hd` as in [`OwnCopy`], or `program`, `fetched`, `settings`, `saves`.
+    pub tag: String,
+    pub bytes: u64,
+    pub on: bool,
+}
+
+impl Edition {
+    /// Of what is wanted.
+    pub fn bytes(&self) -> u64 {
+        self.rows.iter().filter(|r| r.on).map(|r| r.bytes).sum()
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.free.is_some_and(|f| f < self.bytes())
     }
 }
 

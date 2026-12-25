@@ -5,6 +5,7 @@
 mod campaigns;
 mod chains;
 mod copies;
+mod edition;
 mod editor;
 mod everybody;
 mod files;
@@ -57,6 +58,7 @@ pub struct Pages {
     pub sources: sources::Sources,
     pub setup: setup::At,
     pub copies: copies::At,
+    pub edition: edition::At,
     pub generator: generator::Workshop,
     pub online: online::Online,
     pub saves: List,

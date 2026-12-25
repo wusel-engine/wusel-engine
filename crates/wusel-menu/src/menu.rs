@@ -3,7 +3,7 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::{Out, OwnStep},
+    out::{EditionStep, Out, OwnStep},
     pages::{Pages, free::Seated},
     words::{self, Say},
     world::*,
@@ -67,10 +67,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 36] = [
+pub const KINDS: [&str; 37] = [
     "start", "campaigns", "campaign", "free", "starts", "repeat", "maps", "library", "generator", "symmetry", "online", "ranked", "saves", "replays",
     "options", "advanced", "preset", "presets", "numbers", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits", "news",
-    "welcome", "loading", "result", "minds", "mind", "sources", "own-copies", "setup",
+    "welcome", "loading", "result", "minds", "mind", "sources", "own-copies", "edition", "setup",
 ];
 
 /// A page whose content comes from outside, such as the editor for computer
@@ -312,6 +312,7 @@ impl Menu {
             "generator" | "symmetry" => self.start_generator(),
             "chains" => self.ask_economy(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
+            "edition" => self.out(Out::Edition(EditionStep::Look)),
             "online" => self.out(Out::Look(true)),
             "presets" => self.first_preset(),
             "people" => {
@@ -443,6 +444,7 @@ impl Menu {
             "news" => self.news(),
             "welcome" => self.welcome(),
             "own-copies" => self.own_copies(),
+            "edition" => self.edition(),
             "setup" => self.setup(),
             "loading" => self.loading(),
             "result" => self.result(),
@@ -455,7 +457,7 @@ impl Menu {
         }
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
-        let looks = if ["setup", "own-copies"].contains(&kind) { "welcome" } else { kind };
+        let looks = if ["setup", "own-copies", "edition"].contains(&kind) { "welcome" } else { kind };
         let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
         if self.stack.len() > 1 && !["loading", "welcome", "setup"].contains(&kind) { p.back(&self.t("back")) } else { p }
     }
@@ -717,6 +719,7 @@ impl Menu {
             "controls" => self.on_controls(ui, e, name),
             "files" => self.on_files(ui, e, name),
             "own-copies" => self.on_own_copies(ui, e, name),
+            "edition" => self.on_edition(ui, e, name),
             "setup" => self.on_setup(ui, e, name),
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),

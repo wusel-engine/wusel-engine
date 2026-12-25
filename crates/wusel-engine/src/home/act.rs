@@ -238,6 +238,7 @@ impl Home {
             },
             Out::Installing(step) => self.setup_step(step),
             Out::Own(step) => self.own_step(step),
+            Out::Edition(step) => self.edition_step(step),
             Out::NewsSeen => {
                 settings::set_last_seen_version(online::VERSION);
                 self.menu.world.news.iter_mut().for_each(|n| n.new = false);

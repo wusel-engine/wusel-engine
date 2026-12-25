@@ -1520,6 +1520,69 @@ fn a_copy_of_the_games() {
 }
 
 #[test]
+fn an_edition_of_ones_own() {
+    use wusel_menu::EditionStep::*;
+    let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
+    d.menu.open(&mut d.ui, "start");
+    d.show("own-copies");
+    d.say("own-all", What::Press);
+    d.say("own-ok", What::Press);
+    assert_eq!(d.menu.page(), "edition");
+    let last = |d: &mut Desk| std::mem::take(&mut d.client.done).into_iter().filter_map(|o| if let Out::Edition(s) = o { Some(s) } else { None }).next_back();
+    assert_eq!(last(&mut d), Some(Look));
+    let on = |d: &Desk| -> Vec<String> { d.menu.world.edition.as_ref().unwrap().rows.iter().filter(|r| r.on).map(|r| r.tag.clone()).collect() };
+    let story = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no text") };
+        text.to_string()
+    };
+    // nobody has said yet where it goes
+    d.menu.world.edition.as_mut().unwrap().folder.clear();
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Choose));
+    d.menu.world.edition.as_mut().unwrap().folder = "/media/anna/STICK".into();
+    assert!(story(&d).contains("28.0 GB free there") && story(&d).contains("do not pass it on"), "{}", story(&d));
+    // the graphics are nothing without their game
+    d.say("edition:hd", What::Switch(true));
+    d.say("edition:s4", What::Switch(false));
+    assert_eq!(on(&d), ["program", "s2", "s3", "fetched", "settings", "saves"]);
+    d.say("edition:hd", What::Switch(true));
+    assert!(on(&d).contains(&"s4".into()));
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Make { zip: false }));
+    // it runs, and only this button does something
+    d.menu.world.edition.as_mut().unwrap().part = Some(0.42);
+    assert!(story(&d).contains("42 %"));
+    d.say("edition-zip", What::Press);
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Stop));
+    let e = d.menu.world.edition.as_mut().unwrap();
+    (e.part, e.done) = (None, Some("/media/anna/STICK/Wusel Engine".into()));
+    assert!(story(&d).contains("Ready: /media/anna/STICK/Wusel Engine"));
+    d.say("edition-show", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ShowFolder("/media/anna/STICK/Wusel Engine".into())), 1);
+    // no room: not as a folder, but packed it may fit
+    d.menu.world.edition.as_mut().unwrap().free = Some(1 << 30);
+    d.say("edition-folder", What::Press);
+    d.say("edition-ok", What::Press);
+    assert!(last(&mut d).is_none() && story(&d).contains("does not fit"), "{}", story(&d));
+    d.say("edition-zip", What::Press);
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Make { zip: true }));
+    // on another computer: home with it
+    let e = d.menu.world.edition.as_mut().unwrap();
+    (e.back, e.folder) = (Some("/home/ben/Wusel Engine".into()), String::new());
+    d.say("edition-back", What::Press);
+    assert!(story(&d).contains("/home/ben/Wusel Engine") && !story(&d).contains("pass it on"), "{}", story(&d));
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Settle));
+    // nothing at all
+    d.menu.world.edition.as_mut().unwrap().rows.iter_mut().for_each(|r| r.on = false);
+    d.say("edition-ok", What::Press);
+    assert_eq!(last(&mut d), None);
+}
+
+#[test]
 fn everything_beside_the_program() {
     let mut d = Desk::new("night", "en", screens()[2].1, sample::full());
     d.menu.open(&mut d.ui, "start");

@@ -577,6 +577,20 @@ pub fn hand_on(to: &Path, before: &str, now: &str) {
     }
 }
 
+/// These settings for a program elsewhere: the games lie in these folders now, by their tags, and
+/// what was written as seen from this program is written out.
+pub fn with_folders(text: &str, mut places: BTreeMap<&str, String>) -> String {
+    let mut line = |l: &str| {
+        let Some((key, v)) = l.split_once('=').map(|(k, v)| (k.trim(), v.trim())).filter(|(k, _)| *k == "last_map" || k.starts_with("folder_")) else { return l.to_owned() };
+        let new = key.strip_prefix("folder_").and_then(|tag| places.remove(tag));
+        let old = || home::read(Path::new(v)).to_str().unwrap_or(v).to_owned();
+        format!("{key} = {}", new.unwrap_or_else(old))
+    };
+    let mut lines: Vec<String> = text.lines().map(&mut line).collect();
+    lines.extend(places.into_iter().map(|(tag, place)| format!("folder_{tag} = {place}")));
+    lines.into_iter().map(|l| l + "\n").collect()
+}
+
 /// At start, if everything is beside the program: folders that move with it are written as seen from
 /// there. (They may come from the time before, or somebody has copied the files.)
 pub fn move_along() {

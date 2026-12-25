@@ -129,6 +129,11 @@ pub fn in_folder(chosen: &Path) -> PathBuf {
     if own { chosen.into() } else { chosen.join(FOLDER) }
 }
 
+/// What lies beside the program, by name.
+pub fn papers() -> impl Iterator<Item = (&'static str, Vec<u8>)> {
+    PAPERS.iter().map(|(name, text)| (*name, paper(text)))
+}
+
 /// Copies this program to its folder, over an older one that may even run, and makes the entries.
 /// `tell` hears how much is done (0 to 1).
 pub fn install(wish: &Wish, version: &str, tell: &dyn Fn(f32)) -> Result<PathBuf, Trouble> {
@@ -154,8 +159,8 @@ fn install_from(own: &Path, wish: &Wish, version: &str, tell: &dyn Fn(f32)) -> R
         copy(own, &program, &mut later, tell)?;
         later.write();
     }
-    for (name, text) in PAPERS {
-        wusel_files::replace(&to.join(name), &paper(text))?;
+    for (name, text) in papers() {
+        wusel_files::replace(&to.join(name), &text)?;
     }
     if wish.portable {
         std::fs::create_dir_all(to.join(home::PORTABLE))?;

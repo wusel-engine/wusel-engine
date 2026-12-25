@@ -636,6 +636,14 @@ pub fn full() -> World {
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
         }),
+        edition: Some(Edition {
+            folder: "/media/anna/STICK".into(),
+            free: Some(28 << 30),
+            rows: [("program", 124 << 20), ("s2", 60 << 20), ("s3", 790 << 20), ("s4", 1200 << 20), ("hd", 4700 << 20), ("fetched", 210 << 20), ("settings", 40 << 10), ("saves", 35 << 20)]
+                .map(|(tag, bytes)| EditionPart { tag: tag.into(), bytes, on: tag != "hd" })
+                .into(),
+            ..Edition::default()
+        }),
         keeping: Keeping { here: "/home/anna/.local/share/wusel-engine".into(), beside: "/opt/Wusel Engine/portable".into(), can_install: true, ..Keeping::default() },
         origins: (0..600).step_by(11).map(map).filter_map(|m| Some((m.path()?.to_path_buf(), Arc::new(origin(tag(m.game)))))).collect(),
         sources: sources(true),
