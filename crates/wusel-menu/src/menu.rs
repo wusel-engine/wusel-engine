@@ -166,6 +166,8 @@ pub(crate) enum Then {
     Control(String),
     Folder(String),
     ResetNumbers,
+    /// What the people do whose match has ended.
+    Ended,
     Account,
     /// What the page `sources` says about this game (`s2`) or source.
     Source(String),
@@ -373,6 +375,7 @@ impl Menu {
         self.leave(ui);
         self.at.leaving = false;
         self.refresh(ui);
+        self.ask_after_match(ui);
     }
 
     /// `world` has changed: show it. Focus, scrolling and what is typed stay.
@@ -409,6 +412,10 @@ impl Menu {
     }
 
     fn build(&self, kind: &str) -> Page {
+        // (the match is to be seen there, below the question)
+        if kind == "start" && self.world.ended.is_some() {
+            return Page { id: id(kind), kind: EMPTY.into(), ..Page::default() };
+        }
         let p = match kind {
             "start" => self.start(),
             "campaigns" => self.campaigns(),

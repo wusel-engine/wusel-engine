@@ -1075,6 +1075,12 @@ page-defeat = 失败
 page-next-mission = 下一个任务
 page-again = 再来一局
 page-to-start = 回到菜单
+page-statistics = 统计
+page-look-on = 留下观看
+page-play-on = 继续玩
+page-to-campaign = 回到战役
+page-lost-text = 你可以留下来观看，但不能再下达命令。
+page-won-text = 你想玩多久都可以。
 
 # Thanks
 

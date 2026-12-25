@@ -216,6 +216,8 @@ pub enum Out {
     Again,
     /// Of the match under the pages this player has had enough.
     GiveUp(u8),
+    /// The match under the pages has ended (`World::ended`): away from it, or stay there.
+    Ended { leave: bool },
     Quit,
     /// The program as its own setup (`World::installing`).
     Installing(SetupStep),

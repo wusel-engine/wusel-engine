@@ -1,5 +1,6 @@
 //! What is on screen: the landscape and the live game.
 
+use crate::ahead::Ahead;
 use crate::camera::Camera;
 use crate::gpu::Gpu;
 use crate::disguise;
@@ -848,8 +849,8 @@ pub struct Scene {
     pub frozen: bool,
     /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
     pub speed: u8,
-    /// Milliseconds of the match that are to pass as fast as possible.
-    pub skip: f32,
+    /// The moment the match runs to as fast as it can.
+    pub ahead: Option<Ahead>,
     /// Which button hints to draw (set by the window code each frame).
     pub hints: crate::input::Hints,
     /// A finger was used last, not a mouse or a controller; the land is being dragged. (Set by
@@ -1155,7 +1156,7 @@ impl Scene {
             hold: false,
             frozen: false,
             speed: 1,
-            skip: 0.0,
+            ahead: None,
             hints: crate::input::Hints::None,
             finger: cfg!(target_os = "android"),
             scrolling: false,
@@ -1422,7 +1423,8 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let ms = if self.hold { 0.0 } else { ms * self.game_speed() as f32 };
+        let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() as f32 };
+        let ms = if self.hold { 0.0 } else { ms * speed };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
         let mut kept = self.looked.as_mut().map(|k| k.follower());
@@ -1506,15 +1508,43 @@ impl Scene {
         }
         match &mut self.session {
             Session::Replay(v) => v.jump(60),
-            _ => self.skip_ahead(60_000.0),
+            _ => self.skip_ahead(60_000),
         }
         true
     }
 
-    /// The same for so many milliseconds, of whoever plays alone.
-    pub fn skip_ahead(&mut self, ms: f32) {
+    /// The same for so many milliseconds, of whoever plays alone. While it still runs ahead they
+    /// come on top.
+    pub fn skip_ahead(&mut self, ms: u64) {
         self.net.local_paused = false;
-        self.skip += ms;
+        let m = self.session.running();
+        let ahead = Ahead::more(self.ahead, m.tick(), ms);
+        log::info!("ahead from tick {} to {}", m.tick(), ahead.to(m.tick_ms()));
+        self.ahead = Some(ahead);
+    }
+
+    /// How many minutes it still has to go ahead, and how much of the first of them is over.
+    pub fn minutes_left(&self) -> Option<(u32, f32)> {
+        let m = self.session.running();
+        self.ahead.map(|a| a.left(m.tick(), m.tick_ms()))
+    }
+
+    /// One tick of that. False: it is there, or something else is more important now.
+    pub(crate) fn step_ahead(&mut self, views: &mut [(u8, &mut crate::mil_view::MilView)]) -> bool {
+        let of = |s: &Session| (s.running().tick(), s.running().tick_ms());
+        let (now, tick) = of(&self.session);
+        let stands = self.paused() || self.frozen || self.hold || self.flow.ended.is_some();
+        if stands || self.ahead.is_none_or(|a| now >= a.to(tick)) {
+            log::info!("ahead until tick {now}");
+            self.ahead = None;
+            return false;
+        }
+        self.advance_views(tick as f32, views);
+        // (it cannot go on, for a reason that is known elsewhere)
+        if of(&self.session).0 == now {
+            self.ahead = None;
+        }
+        self.ahead.is_some()
     }
 
     pub fn normal_speed(&mut self) -> bool {
@@ -3143,6 +3173,7 @@ impl Scene {
         if let Some(why) = self.net.refused.take() {
             self.ui.push_state(why);
         }
+        self.ui.script.ahead = self.minutes_left();
         self.ui.draw(
             &gpu.device,
             &gpu.queue,
