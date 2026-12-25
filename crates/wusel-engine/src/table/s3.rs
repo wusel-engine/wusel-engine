@@ -337,6 +337,7 @@ impl Table for Screen {
 
     fn watch(&mut self, _gpu: &Gpu, m: &Match, players: &[Option<u8>], open: bool) {
         self.open = open;
+        self.strangers_in = 0.0;
         self.table.open_land(open);
         let Some(state) = m.s3() else { return };
         for (one, player) in self.people.iter_mut().zip(players) {
@@ -380,7 +381,8 @@ impl Table for Screen {
         if let Some(mixed) = m.mixed().filter(|_| self.strangers_in <= 0.0) {
             // (as often as a small map is drawn, about)
             self.strangers_in = 1.0;
-            self.table.set_strangers(among::strangers_for_s3(mixed));
+            let viewer = self.people.iter().find_map(|s| s.player);
+            self.table.set_strangers(among::strangers_for_s3(mixed, viewer));
         }
         // (whoever looks at another player gave none of these orders)
         for r in m.refused(self.seen).filter(|_| !self.open) {
@@ -560,7 +562,7 @@ fn options(treaties: bool) -> s3::Options {
             chains: may_open_chains(),
             reasons: on("workshop_reasons"),
             ranks: on("army_ranks"),
-            pointer_size: crate::cursor::percent() as i32,
+            pointer_size: crate::cursor::percent_here() as i32,
             ..ui
         },
         language: language(),

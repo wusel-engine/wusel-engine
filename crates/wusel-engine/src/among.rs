@@ -10,6 +10,7 @@
 //! land.)
 
 use crate::camera::Camera;
+use crate::disguise;
 use crate::gpu::Gpu;
 use crate::landscape;
 use crate::mil_view::MilView;
@@ -97,14 +98,15 @@ pub fn land_for_s3(mixed: &Mixed, fog: Option<&Fog>) -> Among3 {
     }
 }
 
-/// Who there is of the other games on the small map of Settlers III.
-pub fn strangers_for_s3(mixed: &Mixed) -> Vec<Stranger> {
+/// Who there is of the other games on the small map of Settlers III. `viewer`: whose it is;
+/// `None`: the whole map is shown, to nobody who plays.
+pub fn strangers_for_s3(mixed: &Mixed, viewer: Option<u8>) -> Vec<Stranger> {
     let one = |s: Somebody| Stranger {
         x: s.at.x as u16,
         y: s.at.y as u16,
         player: s.player - 1,
         building: s.what == What::Building,
-        soldier: s.what == What::Soldier,
+        soldier: s.what == What::Soldier && !disguise::hides_at(&mixed.s4, s.at, viewer),
     };
     mixed.people(GameId::S3).into_iter().map(one).collect()
 }
@@ -427,6 +429,7 @@ impl View {
             self.scene.player = player.map_or(1, |p| p + 1);
             mil.fog = None;
         }
+        self.scene.outside = player.is_none();
         let Some(player) = player else {
             mil.fog = None;
             return;
