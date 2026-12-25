@@ -371,6 +371,7 @@
  "\"Report a problem or an idea\": in every menu, in the menu of every match and with Ctrl+F11. A few words are enough. One tick sends a picture, the match, the log and details of your device along, and a page shows exactly what is sent. Names and folders are taken out.": "“报告问题或建议”：在每个菜单、每场对局的菜单里，也可以按 Ctrl+F11。写几个字就够了。勾选一项即可附上画面、对局、日志和设备信息，还有一页准确列出发送的内容。姓名和文件夹会被去掉。",
  "Without a connection a report waits and is sent later. If the game ended by itself, the next start asks whether you want to say something about it.": "没有网络时，报告会等待并稍后发送。如果游戏自行退出，下次启动时会问你是否想说点什么。",
  "Pictures of the game no longer have red and blue swapped on some computers.": "在某些电脑上，游戏截图不再把红色和蓝色弄反。",
+ "Wide windows: the rooms of the village menu fill them and no longer end in a blurred strip of land, and lists use the room": "宽屏窗口：村庄菜单的房间会填满整个窗口，右侧不再出现模糊的风景条，列表也会利用多出的空间",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "Matches with many computer players no longer make the picture stutter: they think at the same time on several cores of the processor, and the match is worked out in the background, in every game.": "有许多电脑玩家的对局不再使画面卡顿：它们同时在处理器的多个核心上思考，对局则在后台计算，所有游戏都是如此。",

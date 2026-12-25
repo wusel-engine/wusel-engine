@@ -3122,6 +3122,7 @@ impl Ui {
         let (screen, c, evening) = (self.m.screen, l.cover(self.m.screen), self.dimmed);
         let file = self.art.files.size(id(&l.picture));
         let of = |r: Rect| l.part_of(Rect::new((r.x - c.x) / c.k, (r.y - c.y) / c.k, r.w / c.k, r.h / c.k), file);
+        let pieces = l.pieces(screen, file);
         let dusk = mixed(WHITE, [l.dusk[0], l.dusk[1], l.dusk[2], 255], evening);
         self.out.push(State { alpha, ..State::default() });
         let fade = self.fade();
@@ -3131,7 +3132,8 @@ impl Ui {
             let Some(seen) = self.art.look(id(name), self.now, fade) else { continue };
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
-                self.out.cmds.push(Cmd::Picture { pic, at: screen, part: of(screen), radius: 0.0, tint: faded(tint, t * over) });
+                let tint = faded(tint, t * over);
+                self.out.cmds.extend(pieces.iter().map(|&(at, part)| Cmd::Picture { pic, at, part, radius: 0.0, tint }));
             }
         }
         // (nobody waits for them)
@@ -3139,7 +3141,8 @@ impl Ui {
         if let Some(seen) = lamps.and_then(|n| self.art.look(n, self.now, fade)) {
             self.moves |= seen.moves();
             for (pic, t) in seen.of {
-                self.out.cmds.push(Cmd::Sprite { pic, at: screen, part: of(screen), tint: faded(WHITE, t * evening), light: true, behind: None });
+                let tint = faded(WHITE, t * evening);
+                self.out.cmds.extend(pieces.iter().map(|&(at, part)| Cmd::Sprite { pic, at, part, tint, light: true, behind: None }));
             }
         }
         if chosen.is_none() {
