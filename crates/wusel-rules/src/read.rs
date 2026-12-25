@@ -94,6 +94,7 @@ pub const ASIDE: &[Aside] = &[
     aside("wusel-formats-s3", "picture", &[], SEEN),
     aside("wusel-formats-s3", "sound", &[], SEEN),
     aside("wusel-formats-wl", "sheet", &[], SEEN),
+    aside("wusel-players", "fingers", &[], SEEN),
     aside("wusel-players", "glance", &[], SEEN),
     aside("wusel-players", "marks", &[], SEEN),
     aside("wusel-players", "ranges", &[], SEEN),

@@ -13,7 +13,6 @@ use crate::{
     window::{Leaf, Window},
 };
 use wusel_formats_s1::content::{pointer, screen};
-use wusel_formats_s2::content::io::ButtonColor;
 
 pub const SIZE: (i32, i32) = (352, 40);
 
@@ -153,7 +152,7 @@ impl Panel<'_> {
             // beside the panel, in a narrow view above it
             let at = if at.x >= 40 { rect(at.x - 38, at.y + 4, 32, 32) } else { rect(at.x.max(2), at.y - 36, 32, 32) };
             let show = Show::Pic(entry(pointer::LARGE_HOUSE));
-            let face = Face::Raised(ButtonColor::Grey);
+            let face = Face::Round;
             out.push(Item::new(at, Kind::Button { face, show, on }).act(Act::Game(Action::ToggleAid)));
         }
         out

@@ -457,7 +457,7 @@ impl Ui {
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
         // (beside the buttons for fingers)
-        let right = if self.touch { crate::scene::Scene::touch_buttons(self.screen.0)[0][0] } else { self.screen.0 as f32 };
+        let right = self.finger_row().map_or(self.screen.0 as f32, |r| r[0]);
         // (and below the bar)
         [right - w, self.glance.height(), w, h]
     }
