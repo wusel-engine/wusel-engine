@@ -35,6 +35,7 @@ mod saves;
 pub mod script;
 mod settings_pages;
 mod sidebars;
+mod signs;
 pub(crate) mod tables;
 mod targets;
 mod told;
@@ -936,7 +937,8 @@ impl Ui {
         for c in [tables::OVERVIEW, tables::WINDOW] {
             let Some(k) = self.container(c) else { continue };
             let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
-            let taken = c == tables::WINDOW && self.glance.takes_window();
+            // (one block has the place of both)
+            let taken = crate::glance::block() || c == tables::WINDOW && self.glance.takes_window();
             if bottom <= i64::from(self.screen.1) && !taken {
                 self.open_container(c);
             } else if self.is_open(c) {
@@ -1157,6 +1159,9 @@ impl Ui {
         self.label.clicked();
         if let Some(ev) = self.overlay_click(x, y) {
             return Some(ev);
+        }
+        if let Some(group) = self.glance.group_at(x, y) {
+            return Some(UiEvent::SelectGroup(group));
         }
         if self.glance.click(x, y) {
             return Some(UiEvent::Clicked);

@@ -594,7 +594,7 @@ impl Scene {
                     // (a countdown stays)
                     let script = &mut self.ui.script;
                     let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::glance::on() {
+                    if clock.is_none_or(|c| c == 0) && crate::glance::on() && !crate::glance::block() {
                         (*clock, script.clock_off) = (None, !script.clock_off);
                         return Pressed::Done;
                     }

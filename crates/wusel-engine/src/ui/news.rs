@@ -9,6 +9,7 @@
 
 use super::edges::WIDTH as PANEL_WIDTH;
 use super::script::{Msg, game_seconds, hms};
+use super::signs::{self, Sign, Signs};
 use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
@@ -32,9 +33,12 @@ const NAME: u8 = 11;
 const FRAME: f32 = 10.0;
 /// The kinds to choose from, above the lines of the archive.
 const HEAD: f32 = 24.0;
-/// The names of the lists stand above the box, and go so far into its frame.
+/// The signs of the lists stand above the box, and go so far into its frame.
 const TAB: f32 = 34.0;
 const INTO: f32 = 6.0;
+/// So large is the sign of a list, and so much room has the one before a line.
+const SIGN: f32 = 20.0;
+const BESIDE: f32 = 24.0;
 /// So long what somebody says stands there if the box is closed.
 const TALK: Duration = Duration::from_secs(15);
 /// The window of the original with its buttons: older, newer, close.
@@ -175,8 +179,9 @@ pub struct News {
     looked: u32,
     drawn: Vec<([f32; 4], Press, Option<String>)>,
     area: Option<[f32; 4]>,
-    /// Where it begins, with the names above the box.
+    /// Where it begins, with the signs above the box.
     top: Option<f32>,
+    signs: Signs,
 }
 
 fn inside([x, y, w, h]: [f32; 4], (px, py): (f32, f32)) -> bool {
@@ -487,7 +492,7 @@ impl Ui {
                 self.draw_writing(gpu, cache, batch, white, [inner[0], inner[1] + inner[3], inner[2], line]);
             }
         }
-        self.draw_list(gpu, cache, sets, batch, white, inner, line, tab);
+        self.draw_lines(gpu, cache, sets, batch, white, inner, line, tab);
     }
 
     /// The closed bar: one line, with a button to open it. Nothing to say: only the original's small
@@ -523,7 +528,7 @@ impl Ui {
             let at = [inner[0], inner[1] + n as f32 * line, end - inner[0] - 8.0, line];
             let room = at[2] - self.before();
             if let Some(row) = self.rows_of(entry, room, true).into_iter().next() {
-                self.draw_row(gpu, cache, sets, batch, white, &row, at, false);
+                self.draw_row(gpu, cache, batch, white, &row, at, false);
             }
         }
     }
@@ -540,29 +545,35 @@ impl Ui {
         }
     }
 
-    /// The names of the lists above the box, and the buttons at the right: first those that lie behind
-    /// it, then (`front`) the one that is open.
+    /// The signs of the lists above the box, and the buttons at the right: first those that lie behind
+    /// it, then (`front`) the one that is open. What a sign stands for is said at the pointer; how much
+    /// is new, beside it.
     #[allow(clippy::too_many_arguments)]
     fn draw_tabs(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, [x, y, w, _]: [f32; 4], front: bool) {
         let waiting = self.waiting();
-        let count = |name: String, n: usize| if n > 0 { format!("{name} ({n})") } else { name };
-        let mut names = Vec::new();
+        let mut lists = Vec::new();
         if self.news.has_chat() {
-            names.push((Tab::All, tr!("messages-all")));
-            names.push((Tab::Chat, count(tr!("messages-chat"), self.news.chat.len().saturating_sub(self.news.read))));
+            lists.push((Tab::All, Sign::All, signs::GOLD, tr!("messages-all"), 0));
+            lists.push((Tab::Chat, Sign::Talk, signs::PALE, tr!("messages-chat"), self.news.chat.len().saturating_sub(self.news.read)));
         }
-        names.push((Tab::Notes, count(tr!("messages-notes"), waiting)));
+        lists.push((Tab::Notes, Sign::Note, signs::ORANGE, tr!("messages-notes"), waiting));
         let (now, top) = (self.news.tab, y - TAB + INTO);
-        let wide = |ui: &mut Self, name: &str| (ui.text.line_width(name, NAME).ceil() + 34.0).max(70.0);
         let mut left = x;
-        for (tab, name) in names {
-            let at = [left, top, wide(self, &name), TAB];
+        for (tab, sign, colour, name, new) in lists {
+            let count = if new > 0 { new.to_string() } else { String::new() };
+            let beside = if new > 0 { self.text.line_width(&count, NAME).ceil() + 4.0 } else { 0.0 };
+            let at = [left, top, 2.0 * FRAME + SIGN + 12.0 + beside, TAB];
             left += at[2];
             if front == (now == tab) {
-                self.draw_tab(gpu, cache, sets, batch, white, at, &name, now == tab);
-                self.news.drawn.push((at, Press::Tab(tab), None));
+                self.draw_tab(gpu, cache, sets, batch, white, at, "", now == tab);
+                let place = [at[0] + FRAME + 6.0, at[1] + ((TAB - SIGN) / 2.0).round(), SIGN, SIGN];
+                self.news.signs.draw(gpu, cache, batch, sign, colour, place);
+                let number = [place[0] + SIGN + 4.0, at[1], beside, TAB];
+                self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, &count, NAME, number, Align::Left, true, false);
+                self.news.drawn.push((at, Press::Tab(tab), Some(name)));
             }
         }
+        let wide = |ui: &mut Self, name: &str| (ui.text.line_width(name, NAME).ceil() + 34.0).max(70.0);
         let mut right = x + w - TAB;
         if !front {
             let at = [right, top, TAB, TAB];
@@ -584,7 +595,7 @@ impl Ui {
         }
     }
 
-    /// A small box with a name that goes into the edge of the large one below it.
+    /// A small box that goes into the edge of the large one below it, with a name if it has one.
     #[allow(clippy::too_many_arguments)]
     fn draw_tab(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, at: [f32; 4], name: &str, on: bool) {
         self.draw_box(gpu, cache, sets, batch, at);
@@ -632,7 +643,7 @@ impl Ui {
 
     /// What stands before the words of a line: the time and a small picture.
     fn before(&mut self) -> f32 {
-        self.text.line_width("0:00:00", TIME).ceil() + 8.0 + 24.0
+        self.text.line_width("0:00:00", TIME).ceil() + 8.0 + BESIDE
     }
 
     /// The lines for one entry. `one`: no more than a line.
@@ -660,7 +671,7 @@ impl Ui {
 
     /// The lines of a list with the newest last, as in the original's window.
     #[allow(clippy::too_many_arguments)]
-    fn draw_list(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, [x, y, w, h]: [f32; 4], line: f32, tab: Tab) {
+    fn draw_lines(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, [x, y, w, h]: [f32; 4], line: f32, tab: Tab) {
         let room = ((h / line) as usize).max(1);
         let all = self.listed(tab);
         if all.is_empty() {
@@ -686,34 +697,39 @@ impl Ui {
         self.news.back = self.news.back.min(rows.len().saturating_sub(room));
         let w = self.draw_arrows(gpu, cache, sets, batch, [x, y, w, room as f32 * line], rows.len() > room);
         for (n, row) in rows[window(rows.len(), self.news.back, room)].iter().enumerate() {
-            self.draw_row(gpu, cache, sets, batch, white, row, [x, y + n as f32 * line, w, line], true);
+            self.draw_row(gpu, cache, batch, white, row, [x, y + n as f32 * line, w, line], true);
         }
     }
 
     /// One line. `away`: messages have a button to put them away.
     #[allow(clippy::too_many_arguments)]
-    fn draw_row(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef, row: &Row, at: [f32; 4], away: bool) {
+    fn draw_row(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, white: &SpriteRef, row: &Row, at: [f32; 4], away: bool) {
         let (device, queue) = gpu;
         let [x, y, w, line] = at;
-        let time = self.before() - 24.0;
-        let text = [x + time + 24.0, y, w, line];
-        let (tick, icon, note) = match row.entry {
+        let time = self.before() - BESIDE;
+        let text = [x + time + BESIDE, y, w, line];
+        let (tick, sign, colour, note) = match row.entry {
             Entry::Note(n) => {
                 let m = &self.script.messages[n];
                 if !m.done && sort_of(m.kind) == FIGHT {
                     batch.push_rect(white, at, [176, 18, 18, 110]);
                 }
-                (m.tick, m.icon, Some((n, m.done, m.pos.is_some() || !m.spots.is_empty())))
+                let colour = match sort_of(m.kind) {
+                    _ if m.done => signs::PALE,
+                    FIGHT => signs::RED,
+                    _ => signs::ORANGE,
+                };
+                (m.tick, Sign::Note, colour, Some((n, m.done, m.pos.is_some() || !m.spots.is_empty())))
             }
             Entry::Talk(n) => {
                 let Said { tick, by, .. } = &self.news.chat[n];
-                // (its colour, as the original shows it)
-                (*tick, by.map_or(165, |by| 505 + self.worn.drawn(by.saturating_sub(1)) as u16), None)
+                (*tick, Sign::Talk, by.map_or(signs::PALE, |by| self.worn.rgb(by.saturating_sub(1))), None)
             }
         };
         if row.first {
             self.text.draw(device, queue, &mut cache.atlas, batch, &hms(game_seconds(tick)), TIME, [x, y, time, line], Align::Left, true, false);
-            self.draw_sign(gpu, cache, sets, batch, icon, [x + time, y, 20.0, line]);
+            let side = (line - 1.0).min(SIGN);
+            self.news.signs.draw(gpu, cache, batch, sign, colour, [x + time, y, SIGN, side]);
         }
         let button = [x + w - line, y, line, line];
         let on_button = away && note.is_some() && inside(button, self.pointer);
@@ -726,16 +742,6 @@ impl Ui {
         if away {
             self.text.draw(device, queue, &mut cache.atlas, batch, "×", if on_button { LIT } else { LINE }, button, Align::Center, true, false);
             self.news.drawn.push((button, Press::Away(n), Some(if done { tr!("messages-drop") } else { tr!("messages-away") })));
-        }
-    }
-
-    /// A picture of the window with messages.
-    fn draw_sign(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, icon: u16, [x, y, w, h]: [f32; 4]) {
-        let sprite = sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, icon.into(), 0));
-        if let Some(s) = sprite {
-            let k = (w / s.size[0]).min(h / s.size[1]).min(1.0);
-            let (sw, sh) = (s.size[0] * k, s.size[1] * k);
-            batch.push_rect(&s, [x + ((w - sw) / 2.0).round(), y + ((h - sh) / 2.0).round(), sw, sh], [255; 4]);
         }
     }
 

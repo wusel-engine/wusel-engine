@@ -41,9 +41,18 @@ const ROW: u16 = 37;
 
 /// Somebody in a group.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Member {
+pub(super) enum Member {
     Settler(u16),
     Vehicle(u8),
+}
+
+/// A group with somebody in it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Band {
+    pub n: u8,
+    pub who: Option<Member>,
+    pub count: usize,
+    pub percent: u32,
 }
 
 /// What most of them are: of the arm most of them belong to the most frequent rank, of two the
@@ -253,8 +262,29 @@ impl Ui {
         most(&all)
     }
 
+    /// The groups there are, for the block at the panel's lower end: the number, who most of them are,
+    /// how many, and their health in percent.
+    pub(super) fn banded(&self, g: &Game) -> Vec<Band> {
+        let mine = g.mil.players.get(usize::from(self.player.saturating_sub(1)));
+        let health = |id| match (g.entities.get(id), g.entities.vehicle(id)) {
+            (Some(e), Some(v)) => {
+                let full = g.vehicle_max_hp(e.tribe, v.vtype).max(1);
+                (e.health.clamp(0, full), full)
+            }
+            _ => g.settler_hp(id).unwrap_or((0, 0)),
+        };
+        let band = |n: u8| {
+            let ids = mine?.groups.get(usize::from(n))?.iter().copied();
+            let all: Vec<_> = ids.filter(|&id| sel_kind(g, self.player, id).is_some()).map(health).collect();
+            let sum = |of: fn(&(i32, i32)) -> i32| all.iter().map(|h| i64::from(of(h))).sum::<i64>();
+            let percent = (sum(|h| h.0) * 100 / sum(|h| h.1).max(1)) as u32;
+            (!all.is_empty()).then(|| Band { n, who: self.most_of(g, n.into()), count: all.len(), percent })
+        };
+        NUMBERS.filter_map(band).collect()
+    }
+
     /// The game's picture of a settler one can give orders to.
-    fn member_image(&self, stype: u16) -> Option<u16> {
+    pub(super) fn member_image(&self, stype: u16) -> Option<u16> {
         let seeks = || {
             let all = self.container(29)?;
             all.controls.iter().find(|k| self.sought(k.id) == Some(stype)).map(|k| k.image)

@@ -282,6 +282,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 2],
     ),
     local("counters", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
+    local("side_block", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     local("to_the_edges", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local(
         "message_list",
