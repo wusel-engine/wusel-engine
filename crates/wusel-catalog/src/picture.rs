@@ -27,7 +27,8 @@ pub fn preview(path: &Path, width: u32, height: u32) -> Result<Picture, String> 
 }
 
 fn ground_of(path: &Path) -> Result<Ground, String> {
-    let random = wusel_game::randmap::key_of_name(&path.to_string_lossy()).is_some() && !path.exists();
+    let ours = wusel_mapkeys::MapKey::from_path(path).is_none() && wusel_game::randmap::key_of_name(&path.to_string_lossy()).is_some();
+    let random = ours && !path.exists();
     let format = if random { FORMATS.iter().find(|f| f.source == "s4") } else { format_of(path, &FORMATS) };
     (format.ok_or("not a map")?.ground)(path, true)
 }

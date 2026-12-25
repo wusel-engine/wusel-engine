@@ -490,7 +490,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         On::Scene(s) => super::after::reveal(&mut s.scene),
                     }
                     // (Settlers IV lifts the fog slowly)
-                    p.on.run(3.5, size);
+                    p.run(3.5, size)?;
                     h.open("start");
                     let (m, me) = (p.on.session().running(), p.on.session().player());
                     let names = table::names(p.on.session(), &[]);

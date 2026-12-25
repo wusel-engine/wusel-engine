@@ -29,6 +29,7 @@ pub mod dates;
 pub mod look;
 pub mod game_flow;
 pub mod hd;
+mod ahead;
 pub mod end_table;
 pub mod goal;
 pub mod front;
@@ -719,8 +720,9 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
         };
     }
     let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
-    // (the worlds of Settlers I are no files)
-    if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
+    // (the worlds of Settlers I and random maps are no files)
+    let there = args.map.exists() || game == Some(wusel_match::GameId::S1) || wusel_match::setup::random::is_name(&args.map);
+    if args.host || args.join.is_some() || !there {
         return Ok(None);
     }
     // a repeated map is played like one of a lobby with somebody on every place
@@ -799,7 +801,7 @@ pub fn launch_game(
     l: &spmenu::Launch,
     rules: Arc<wusel_game::rules::Rules>,
 ) -> Result<(session::Session, u32)> {
-    let map = wusel_game::randmap::open_map(&l.map)
+    let map = wusel_match::setup::random::settlers_iv(&l.map)
         .with_context(|| format!("loading {}", l.map.display()))?;
     let texture_set = if map.general()?.mcd2_textures() {
         41
@@ -964,6 +966,8 @@ pub struct Running {
     /// drawn smaller and stretched, see `upscale`).
     pub scale: f32,
     pub upscale: Option<upscale::Upscale>,
+    /// What is seen while the match goes ahead.
+    pub(crate) still: Option<ahead::Still>,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
     /// The match draws the pointers of its people itself.
@@ -1170,6 +1174,7 @@ impl App {
             touch,
             scale,
             upscale: None,
+            still: None,
             paused_by_suspend: false,
             pointer_hidden: false,
             ime: false,
@@ -2003,6 +2008,9 @@ impl ApplicationHandler for App {
             r.window.request_redraw();
             return;
         }
+        if hands::stops(r, &event) {
+            return;
+        }
         let cam = &mut r.scene.as_mut().unwrap().camera;
         match event {
             WindowEvent::CloseRequested => request_exit(r, el),
@@ -2085,6 +2093,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 home::over::look(r);
+                if ahead::frame(r, el) {
+                    return;
+                }
                 let Some(frame) = next_frame(r) else { return };
                 let now = std::time::Instant::now();
                 let interval = now - r.last_frame;
@@ -2442,7 +2453,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         }
         table::Out::Skip(ms) => {
             if alone {
-                sc.skip_ahead(ms);
+                sc.skip_ahead(ms as u64);
             }
             return;
         }

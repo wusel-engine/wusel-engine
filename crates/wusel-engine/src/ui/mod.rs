@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+mod ahead;
 mod another;
 mod dark;
 mod edges;
@@ -130,6 +131,8 @@ pub(super) enum Local {
     Ware(u8),
     /// What is free stands beside every number, or no more.
     Free,
+    /// Of the chosen specialists only those of this line (`units.rs`).
+    Take(u8),
     /// The player has had enough of the match.
     GiveUp,
 }
@@ -1083,6 +1086,7 @@ impl Ui {
                 Some(Local::Targets) => self.wares.target = !self.wares.target,
                 Some(Local::Ware(good)) => self.open_ware(good),
                 Some(Local::Free) => self.turn_free(),
+                Some(Local::Take(line)) => self.take_line(line),
                 Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
                 Some(Local::Settings) => return Some(UiEvent::Settings),
                 Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
@@ -1091,7 +1095,7 @@ impl Ui {
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
                 }
                 Some(Local::Sharper) => {
-                    let next = crate::options::find("sharpen").map_or(0, |o| crate::options::step(o, crate::options::value(o.key), 1));
+                    let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::Chains(house)) => return Some(UiEvent::Chains(house)),

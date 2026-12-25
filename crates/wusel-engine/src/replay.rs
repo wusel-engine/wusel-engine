@@ -1430,9 +1430,6 @@ mod tests {
             eprintln!("no game data: skipped");
             return;
         };
-        let tmp = std::env::temp_dir().join(format!("wusel-replay-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        let store = FileStore { dir: tmp.clone() };
         let rules = Arc::new(Rules4::load(&data, false).unwrap());
         let map = wusel_formats::text::find_ci(&data.join("Map"), "Multiplayer")
             .and_then(|d| std::fs::read_dir(d).ok())
@@ -1444,7 +1441,17 @@ mod tests {
                     .min_by_key(|p| (p.metadata().map_or(u64::MAX, |m| m.len()), p.clone()))
             })
             .expect("a multiplayer map");
-        let mf = wusel_game::randmap::open_map(&map).unwrap();
+        there_and_back(&map, rules.clone());
+        // and of a random map there is only the name
+        let random = wusel_game::randmap::Params { seed: 7, size: 256, players: 2, ..Default::default() };
+        there_and_back(&wusel_match::setup::random::path_of(&random), rules);
+    }
+
+    fn there_and_back(map: &Path, rules: Arc<Rules4>) {
+        let tmp = std::env::temp_dir().join(format!("wusel-replay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let store = FileStore { dir: tmp.clone() };
+        let mf = wusel_match::setup::random::settlers_iv(map).unwrap();
         let mut game = Match::from(Game::from_map(&mf, rules).unwrap());
         let mut rec = Recorder::start_with(&store, &game, false, 2, "test map", &[(1, Some("Tester".into()), false)], false).unwrap();
         let mut hashes = Vec::new();
