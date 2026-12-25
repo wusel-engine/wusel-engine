@@ -32,8 +32,7 @@ const SUNK: Cut = (33, [19.0, 260.0, 150.0, 24.0]);
 /// Off and on, and how wide.
 const SWITCH: (u16, u16, f32) = (216, 217, 20.0);
 const CHOICE: (u16, u16, f32) = (324, 323, 17.0);
-/// The game's buttons for more and less, as they are and pressed: none, one, five.
-pub(super) const ZERO: Look = Look::Picture(123, 115);
+/// The game's buttons for more and less, as they are and pressed: one, five.
 pub(super) const MORE: Look = Look::Picture(122, 120);
 pub(super) const LESS: Look = Look::Picture(121, 119);
 pub(super) const FIVE_MORE: Look = Look::Picture(125, 118);
