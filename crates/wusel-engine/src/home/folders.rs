@@ -294,7 +294,7 @@ impl Home {
     pub(super) fn look_folder(&mut self) {
         let Some(answer) = self.asked.as_ref().and_then(Asked::answer) else { return };
         let Some(asked) = self.asked.take() else { return };
-        self.answered(answer, asked.what);
+        self.chosen(answer, asked.what);
     }
 
     /// For a script, which has no window: the question stays open.
@@ -305,11 +305,11 @@ impl Home {
     /// The script's answer to it. False: nobody has asked for a folder.
     pub(super) fn answer_with(&mut self, folder: &Path) -> bool {
         let Some(asked) = self.asked.take_if(|a| a.from.is_none() && !matches!(a.what, Wanted::Files(_))) else { return false };
-        self.answered(Answer::Folder(folder.into()), asked.what);
+        self.chosen(Answer::Folder(folder.into()), asked.what);
         true
     }
 
-    fn answered(&mut self, answer: Answer, what: Wanted) {
+    fn chosen(&mut self, answer: Answer, what: Wanted) {
         match (answer, what) {
             (Answer::Folder(folder), Wanted::Game(tag)) => self.take_folder(&tag, &folder),
             (Answer::Folder(folder), Wanted::Files(source) | Wanted::Shelf(source)) => self.hand_over(vec![folder], source, false),

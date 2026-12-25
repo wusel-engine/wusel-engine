@@ -230,11 +230,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "scale" => super::folders::set_scale(rest.parse()?),
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
-            "hand" if frames(&mut h, size, &mut begun, |_| true).is_ok() && h.answer_with(Path::new(rest)) => {}
             "hand" => {
-                h.add_file(rest.into());
-                let end = Instant::now() + PATIENCE;
-                frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+                frames(&mut h, size, &mut begun, |_| true)?;
+                // (to whoever asks for a folder, else as a file that is drawn here)
+                if !h.answer_with(Path::new(rest)) {
+                    h.add_file(rest.into());
+                    let end = Instant::now() + PATIENCE;
+                    frames(&mut h, size, &mut begun, |h| h.menu.asking().is_some() || Instant::now() >= end)?;
+                }
             }
             "more" => event(rest, What::More),
             "as" => seat = rest.parse::<usize>()?.saturating_sub(1),
