@@ -36,17 +36,20 @@ fn found(symbol: Symbol) -> Option<Found> {
     })
 }
 
-/// A symbol in a square of this size. `file`: the game's pictures.
+/// A symbol in a square of this size. `file`: the game's pictures. They are as large as in the
+/// panel: on a button that is much larger all symbols are ours, so that they look like one hand's.
 pub(crate) fn image(symbol: Symbol, side: u16, file: impl Fn(PictureRef) -> Option<Picture>) -> Picture {
     let game = found(symbol).and_then(|(link, part, own)| cut(&file(link)?, part, own, side.into()));
     let own = || Picture { width: side.into(), height: side.into(), rgba: drawing(symbol, side.into(), &METAL), ..Picture::default() };
     game.unwrap_or_else(own)
 }
 
-/// Takes a thing off its button, with a dark line around it, enlarged by a whole number.
+/// Takes a thing off its button, with a dark line around it; nothing where it would be lost.
 fn cut(p: &Picture, part: Rect, own: fn([u8; 3]) -> bool, side: u32) -> Option<Picture> {
     let (w, h) = (part.w + 2, part.h + 2);
-    let k = (side as i32 / w.max(h)).max(1);
+    if side as i32 * 2 > w.max(h) * 3 {
+        return None;
+    }
     let color = |x: i32, y: i32| {
         let within = part.moved(-part.x, -part.y).contains(x, y);
         let c = p.pixel(u32::try_from(part.x + x).ok()?, u32::try_from(part.y + y).ok()?).filter(|_| within)?;
@@ -56,9 +59,9 @@ fn cut(p: &Picture, part: Rect, own: fn([u8; 3]) -> bool, side: u32) -> Option<P
         return None;
     }
     let mut rgba = vec![0; (side * side * 4) as usize];
-    let (left, top) = ((side as i32 - w * k) / 2, (side as i32 - h * k) / 2);
+    let (left, top) = ((side as i32 - w) / 2, (side as i32 - h) / 2);
     for (x, y) in (0..side as i32).flat_map(|y| (0..side as i32).map(move |x| (x, y))) {
-        let (px, py) = ((x - left).div_euclid(k) - 1, (y - top).div_euclid(k) - 1);
+        let (px, py) = (x - left - 1, y - top - 1);
         let beside = || [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|(dx, dy)| color(px + dx, py + dy).is_some());
         let c = color(px, py).or_else(|| beside().then_some([10, 8, 12, 220]));
         let at = ((y * side as i32 + x) * 4) as usize;
@@ -127,19 +130,21 @@ mod tests {
         }
     }
 
-    /// The thing without its button, twice as large where there is room.
+    /// The thing without its button.
     #[test]
     fn off_the_button() {
         let pixel = |n: u32| if n % 30 == 9 { [200, 120, 40, 255] } else { [60, 70, 100, 255] };
         let p = Picture { width: 30, height: 30, rgba: (0..900).flat_map(pixel).collect(), ..Picture::default() };
-        for (side, wide) in [(27, 1), (54, 2)] {
+        for side in [27, 36] {
             let made = image(Symbol::Hand, side, |_| Some(p.clone()));
             let row: Vec<[u8; 4]> = (0..u32::from(side)).filter_map(|x| made.pixel(x, u32::from(side) / 2)).collect();
-            assert_eq!(row.iter().filter(|c| **c == [200, 120, 40, 255]).count(), wide);
-            assert_eq!(row.iter().filter(|c| c[3] == 220).count(), 2 * wide);
-            assert_eq!(row.iter().filter(|c| c[3] == 0).count(), usize::from(side) - 3 * wide);
+            assert_eq!(row.iter().filter(|c| **c == [200, 120, 40, 255]).count(), 1);
+            assert_eq!(row.iter().filter(|c| c[3] == 220).count(), 2);
+            assert_eq!(row.iter().filter(|c| c[3] == 0).count(), usize::from(side) - 3);
         }
-        // (without the game's files)
-        assert!(image(Symbol::Hand, 30, |_| None).rgba.chunks(4).any(|c| c[3] == 255));
+        // (without the game's files, and where it would be lost)
+        let own = image(Symbol::Hand, 54, |_| None);
+        assert!(own.rgba.chunks(4).any(|c| c[3] == 255));
+        assert_eq!(image(Symbol::Hand, 54, |_| Some(p.clone())).rgba, own.rgba);
     }
 }
