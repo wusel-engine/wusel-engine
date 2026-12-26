@@ -96,6 +96,22 @@ impl Fog {
         }
     }
 
+    /// The match is at another time now: who sees what is as it is there, and what was seen stays
+    /// known.
+    pub fn renew(&mut self, g: &Game) {
+        if self.given || self.rwm {
+            return;
+        }
+        let before = std::mem::replace(self, Fog::new(g, self.player));
+        if before.shown.len() == self.shown.len() {
+            for (now, was) in self.shown.iter_mut().zip(&before.shown).filter(|(_, was)| **was < 7) {
+                *now = (*now).min((*was).max(3));
+            }
+            self.previous.clone_from(&self.shown);
+        }
+        (self.version, self.allies_reveal, self.rwm_request) = (before.version + 1, before.allies_reveal, before.rwm_request);
+    }
+
     /// Made by [`Fog::given`].
     pub fn is_given(&self) -> bool {
         self.given

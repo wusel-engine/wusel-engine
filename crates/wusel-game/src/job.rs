@@ -614,7 +614,8 @@ impl Game {
                     }
                 }
             }
-            Activity::GoTo { to, enter } => match self.go(id, to, wflag::CLOSE_ENOUGH) {
+            // (into a house only by its door)
+            Activity::GoTo { to, enter } => match self.go(id, to, if enter { 0 } else { wflag::CLOSE_ENOUGH }) {
                 Ok(Some(t)) => self.sched.register(id, t),
                 Ok(None) | Err(()) => {
                     let home = s.home;
@@ -783,6 +784,34 @@ impl Game {
     }
 
     pub(crate) fn job_failed(&mut self, id: Id, run: &JobRun) {
+        if run.return_to.is_some() {
+            let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
+            self.no_way_for_goods(run, carrying);
+        }
+        self.leave_job(id, run);
+    }
+
+    /// Whoever carries something to these piles or is on his way to fetch something there puts
+    /// down what he has and is free where he is; with `brings_on` a good in his hands still gets there.
+    pub(crate) fn carriers_let_go(&mut self, piles: &[Id], brings_on: bool) {
+        let there = |e: &Entity| match &e.kind {
+            Kind::Settler(s) => match &s.activity {
+                Activity::Job(run) if run.return_to.is_some() => {
+                    let fetches = s.carrying == 0 && run.source != 0 && piles.contains(&run.source);
+                    let brings = run.dest != 0 && piles.contains(&run.dest) && !(brings_on && s.carrying != 0);
+                    (fetches || brings).then(|| (e.id, run.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let on_the_way: Vec<(Id, JobRun)> = self.entities.iter().filter(|e| e.alive).filter_map(there).collect();
+        for (carrier, run) in on_the_way {
+            self.leave_job(carrier, &run);
+        }
+    }
+
+    fn leave_job(&mut self, id: Id, run: &JobRun) {
         if let (Some(t), true) = (run.target, run.reserved) {
             self.release_work_cell(t);
         }
@@ -790,7 +819,6 @@ impl Game {
         // reserved, afterwards only the destination)
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
         if run.return_to.is_some() {
-            self.no_way_for_goods(run, carrying);
             self.nobody_comes(run, carrying);
         }
         let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
@@ -909,6 +937,10 @@ impl Game {
             return;
         };
         let tick = self.tick;
+        let begins = !run.walking && !run.half_done && run.until == 0;
+        if begins && node.trigger > 0 && run.building != 0 {
+            self.stirs.push((run.building, node.trigger));
+        }
         let frames = |part: i32, dir: i32| rules.frames(tribe, part, dir);
         // set the animation of this node
         {
@@ -967,7 +999,7 @@ impl Game {
                 (Some(w), Some(t)) if w != t => Some((w, 0)),
                 (_, t) => t.map(|t| (t, wflag::TARGET_OBJECT)),
             },
-            task::GO_TO_POS => Some((run.anchor.offset(node.x, node.y), wflag::CLOSE_ENOUGH)),
+            task::GO_TO_POS => Some((run.anchor.offset(node.x, node.y), 0)),
             task::GO_HOME => b_at.and_then(|at| {
                 let btype = self.entities.building(run.building)?.btype;
                 let info = self.building_info(tribe, btype)?;
@@ -1006,7 +1038,8 @@ impl Game {
                 return;
             }
             run.walking = true;
-            match self.go(id, to, f | wflag::CLOSE_ENOUGH) {
+            // to the very cell, or next to a pile: nobody takes a crowd before the door for it
+            match self.go(id, to, f) {
                 Ok(Some(t)) => {
                     self.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
                     self.sched.register(id, t);
@@ -1137,6 +1170,8 @@ impl Game {
                         if let Some(bt) = bt.filter(|_| !export) {
                             crate::script_api::good_arrived(self, bt, g);
                         }
+                        // (both piles are done with him, whatever becomes of them)
+                        (run.source, run.dest) = (0, 0);
                     }
                     self.entities.settler_mut(id).unwrap().carrying = 0;
                 }
@@ -1231,7 +1266,7 @@ impl Game {
                         .get(tribe as usize)
                         .and_then(|m| m.get(&(stype as i32)))
                         .map_or(crate::ids::plant::TREE, |s| s.plant);
-                    self.plant(anchor_target, plant);
+                    self.plant(anchor_target, plant, tribe);
                     if run.reserved {
                         self.release_work_cell(anchor_target);
                         run.reserved = false;
@@ -1325,7 +1360,9 @@ impl Game {
             return;
         }
         if until == 0 {
-            match self.go(id, c, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+            // (the middle of the site belongs to the house to be: next to it is there)
+            let middle = self.entity_pos(site) == c;
+            match self.go(id, c, if middle { wflag::TARGET_OBJECT } else { 0 }) {
                 Ok(Some(t)) => {
                     self.sched.register(id, t);
                     return;
@@ -1452,7 +1489,7 @@ impl Game {
             return;
         }
         if until == 0 {
-            match self.go(id, spot, wflag::CLOSE_ENOUGH) {
+            match self.go(id, spot, 0) {
                 Ok(Some(t)) => {
                     self.sched.register(id, t);
                     return;

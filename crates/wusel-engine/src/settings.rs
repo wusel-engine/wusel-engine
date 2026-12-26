@@ -23,6 +23,8 @@ pub struct Settings {
     /// `None` = not chosen yet: the installation's `GameSettings.cfg`.
     pub fx: Option<u8>,
     pub music: Option<u8>,
+    /// How loud work is among the effects, 0..100.
+    pub work: Option<u8>,
     pub user_mp3: Option<bool>,
     pub ext_tips: bool,
     /// "Show messages" (PopupAllMsgs): new messages pop the window open.
@@ -95,6 +97,7 @@ impl Default for Settings {
             language: launcher_language().unwrap_or_else(system_language),
             fx: None,
             music: None,
+            work: None,
             user_mp3: None,
             ext_tips: true,
             show_messages: true,
@@ -267,6 +270,7 @@ impl Settings {
                 "language" => s.language = num.map_or(s.language, |n| n.clamp(0, 18) as u32),
                 "fx_volume" => s.fx = num.map(|n| n.clamp(0, 100) as u8),
                 "music_volume" => s.music = num.map(|n| n.clamp(0, 100) as u8),
+                "work_volume" => s.work = num.map(|n| n.clamp(0, 100) as u8),
                 "user_mp3" => s.user_mp3 = flag,
                 "extended_tooltips" => s.ext_tips = flag.unwrap_or(s.ext_tips),
                 "show_messages" => s.show_messages = flag.unwrap_or(s.show_messages),
@@ -336,6 +340,9 @@ impl Settings {
         }
         if let Some(v) = self.music {
             kv("music_volume", v.to_string());
+        }
+        if let Some(v) = self.work {
+            kv("work_volume", v.to_string());
         }
         if let Some(v) = self.user_mp3 {
             kv("user_mp3", (v as u8).to_string());
@@ -461,6 +468,9 @@ impl Settings {
         }
         if let Some(v) = self.music {
             a.music = v;
+        }
+        if let Some(v) = self.work {
+            a.work = v;
         }
         if let Some(v) = self.user_mp3 {
             a.user_mp3 = v;
@@ -702,6 +712,7 @@ mod tests {
             language: 2,
             fx: Some(40),
             music: None,
+            work: Some(70),
             user_mp3: Some(true),
             ext_tips: false,
             show_messages: true,

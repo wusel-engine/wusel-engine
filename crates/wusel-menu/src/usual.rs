@@ -199,7 +199,7 @@ fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
         kids.push(picture(p, 78.0, 48.0).spare());
     }
     // beside a badge there is less room: a long name goes on below
-    let turns = if !i.badge.is_empty() && i.name.chars().count() > 12 { most } else { 1 };
+    let turns = if i.name.chars().count() > if i.badge.is_empty() { 22 } else { 12 } { most } else { 1 };
     let name = label(&i.name).lines(turns);
     // (that something is still being tried out has to be read in a narrow list, too)
     let below = most > 1 && i.sign == Some(Sign::Trial) && i.progress.is_none() && !i.note.is_empty();
@@ -509,7 +509,12 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart),
         _ => narrow(page, &mut parts, room, apart),
     };
-    let all = column(body).gap(if room.h < 640.0 { 8.0 } else { 16.0 }).fill();
+    let gap = match () {
+        _ if room.h < 640.0 => 8.0,
+        _ if is_held(room) => 10.0,
+        _ => 16.0,
+    };
+    let all = column(body).gap(gap).fill();
     let mut all = if theme.panels { all.plate(Plate::Panel) } else { all };
     if fills(page, room, theme) {
         // (what is behind the page is not to be seen, and its edge is that of the screen)
@@ -521,7 +526,13 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
 
 /// On a small screen a page with a frame of its own takes all of it: every line counts there.
 fn fills(page: &Page, room: &Room, theme: &Theme) -> bool {
-    theme.panels && !is_inside(page) && room.h < 820.0
+    theme.panels && !is_inside(page) && (room.h < 820.0 || is_held(room))
+}
+
+/// A small screen in somebody's hands: there is room for much, but whatever is touched takes a lot
+/// of it.
+fn is_held(room: &Room) -> bool {
+    room.touch && room.h < 1040.0
 }
 
 /// Around a page.
@@ -716,6 +727,10 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // on a phone and with large text there is no room for a story and many
     // controls: the button of the page stays, the rest is behind another
     let mut only = None;
+    // (buttons that are all of the same weight move with the rest: they may need a line each)
+    if low && tale.is_none() {
+        controls.extend(act.take_if(|a| matches!(&a.body, Body::Items(l) if l.items.len() > 2 && l.items.iter().all(|i| i.rank == Rank::Small))));
+    }
     let all = controls.iter().chain(&more).chain(&act).map(|p| count(&p.body)).sum::<usize>();
     if room.h < 800.0 && tale.is_some() && all > 2 {
         controls.extend(more.take());
@@ -771,12 +786,12 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     let both = tale.is_some();
     beside.extend(tale.map(|t| scroll(page.id.at(5), t)));
     if !side.is_empty() {
-        let side = scroll(page.id.at(2), column(side).gap(14.0));
+        let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));
         beside.push(if both { side.height(Len::Fit).most(0.0, room.h * 0.34) } else { side });
     }
     if let (Some(n), false, true) = (explains, low, has_side) {
         // (beside a story and a corner that is taken every line counts)
-        beside.push(explain(if both && corner.is_some() { 2 } else { n.max(3) }).wide());
+        beside.push(explain(if (both && corner.is_some()) || is_held(room) { 2 } else { n.max(3) }).wide());
     } else if let (Some(n), false) = (explains, low) {
         foot.push(explain(n).wide());
     }
@@ -801,7 +816,11 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
             Some(Len::Units(w)) if w > (room.w - 28.0) / 3.1 => (Len::Fill(1.0), Len::Units(w)),
             _ => (Len::Fill(2.1), Len::Fill(1.0)),
         };
-        out.push(row(vec![middle.width(one).tall(), column(beside).width(other).tall()]).gap(28.0).fill());
+        let mut beside = column(beside).width(other).tall();
+        if is_held(room) {
+            beside = beside.gap(8.0);
+        }
+        out.push(row(vec![middle.width(one).tall(), beside]).gap(28.0).fill());
     }
     if !low {
         let hints = skin::hints(page);
@@ -988,7 +1007,9 @@ fn house(page: &Page, room: &Room) -> Node {
 
 fn sheet(page: &Page, room: &Room) -> Node {
     let low = room.h < 700.0;
-    let width = (room.w - 60.0).min(if &*page.kind == "choose" { 460.0 } else { 820.0 });
+    // (the longest name decides how wide a short list is: a letter takes about 15 units, and its sign stands behind it)
+    let names = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { l.items.iter().map(|i| i.name.chars().count()).max() } else { None }).max().unwrap_or(0);
+    let width = (room.w - 60.0).min(if &*page.kind == "choose" { (names as f32 * 15.0 + 200.0).clamp(460.0, 620.0) } else { 820.0 });
     let high = room.h - if low { 130.0 } else { 260.0 };
     let mut kids = Vec::new();
     let mut foot = Vec::new();
