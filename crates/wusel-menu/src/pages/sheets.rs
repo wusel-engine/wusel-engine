@@ -162,8 +162,8 @@ impl Menu {
                     let game = self.t(&format!("game-{}", tag(t.game)));
                     let (note, help) = match p.kin(s) {
                         Kin::Pictures => (self.tw("looks-like", &[("name", &self.tribe_name(*shown))]), self.t("guise-help")),
-                        Kin::Guests => (self.rules_of(t.game), self.tw("tribe-guest-help", &[("game", &game)])),
                         // (the heading says whose rules)
+                        Kin::Guests => (String::new(), self.tw("tribe-guest-help", &[("game", &game)])),
                         Kin::Adopted | Kin::Strange => (String::new(), self.tw("tribe-adopted-help", &[("game", &game)])),
                         _ if on_trial(s, t) => (self.t("experimental"), String::new()),
                         _ => (String::new(), String::new()),
@@ -177,20 +177,22 @@ impl Menu {
                 }
             }
         };
-        // where only one kind of them is there, nobody has to be told which
-        let kinds = all.iter().map(|p| p.kin(s)).filter(|k| *k != Kin::Chance).collect::<Vec<_>>();
+        // each game has a heading of its own; where only one kind of them is there, nobody has to be told which
+        let kind = |p: &Played| (p.kin(s), p.tribe.filter(|_| p.guise.is_none()).map(|t| t.game));
+        let kinds = all.iter().map(kind).filter(|k| k.0 != Kin::Chance).collect::<Vec<_>>();
         let several = kinds.first() != kinds.last();
         let open = self.shows_pictures(s, n);
-        let (mut items, mut heads, mut chosen, mut last): (Vec<Item>, Vec<(usize, Rc<str>)>, _, _) = (Vec::new(), Vec::new(), None, Kin::Chance);
+        let (mut items, mut heads, mut chosen, mut last): (Vec<Item>, Vec<(usize, Rc<str>)>, _, _) = (Vec::new(), Vec::new(), None, (Kin::Chance, None));
         for (i, p) in all.iter().enumerate() {
             let kin = p.kin(s);
-            if kin != last {
-                last = kin;
+            if kind(p) != last {
+                last = kind(p);
                 let short = p.tribe.map_or("", |t| badge(tag(t.game)));
+                let game = p.tribe.map_or(String::new(), |t| self.t(&format!("game-{}", tag(t.game))));
                 let head = match kin {
                     Kin::Chance | Kin::Pictures => String::new(),
-                    Kin::Home => self.tw("tribes-home", &[("short", short)]),
-                    Kin::Guests => self.t("tribes-guests"),
+                    Kin::Home => game,
+                    Kin::Guests => self.tw("tribes-guests", &[("game", &game)]),
                     Kin::Adopted => self.tw("tribes-adopted", &[("short", short)]),
                     Kin::Strange => self.tw("tribes-strange", &[("short", short)]),
                 };

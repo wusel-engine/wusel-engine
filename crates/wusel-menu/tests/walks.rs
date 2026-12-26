@@ -3311,23 +3311,23 @@ fn tribes_by_their_rules() {
         assert!(at.iter().all(|s| s.is_some()), "{at:?}");
         all.into_iter().collect::<Vec<_>>().join("|")
     };
-    for (game, home, guests) in [(GameId::S4, "At home: rules of IV", "Rules of III"), (GameId::S3, "At home: rules of III", "Rules of IV")] {
+    for (game, home, guests) in [(GameId::S4, "The Settlers IV", "The Settlers III · own rules"), (GameId::S3, "The Settlers III", "The Settlers IV · own rules")] {
         // the usual list is short: those of the map, and those of the other one
         let mut d = on_map(0, game);
         let n = own(&d);
         d.click(&format!("tribe:{n}"));
         d.wait(0.4);
         let all = walk(&mut d);
-        for text in [home, "Bring their own rules", guests, "Show experimental things"] {
+        for text in [home, guests, "Show experimental things"] {
             assert!(all.contains(text), "{game:?}: {text}: {all}");
         }
-        assert!(!all.contains("Rules of II|") && !all.contains("Only other pictures") && !all.contains("Nubians"), "{game:?}: {all}");
+        assert!(!all.contains("The Settlers II ·") && !all.contains("Only other pictures") && !all.contains("Nubians"), "{game:?}: {all}");
         // with what is still being tried out: Settlers II, too, and other pictures behind one line
         let mut d = on_map(1, game);
         d.click(&format!("tribe:{n}"));
         d.wait(0.4);
         let all = walk(&mut d);
-        assert!(all.contains("Nubians") && all.contains("Rules of II|") && all.contains("Only other pictures") && !all.contains("look like"), "{game:?}: {all}");
+        assert!(all.contains("Nubians") && all.contains("The Settlers II · own rules") && all.contains("Only other pictures") && !all.contains("look like"), "{game:?}: {all}");
         // whoever has one keeps it, whatever is offered, and everybody reads whose rules it brings
         let nubians = Tribe { game: GameId::S2, number: 3 };
         let mut d = on_map(0, game);
