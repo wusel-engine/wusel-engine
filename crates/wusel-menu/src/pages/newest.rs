@@ -27,6 +27,11 @@ pub(super) fn after(a: &str, b: &str) -> bool {
     numbers(a) > numbers(b)
 }
 
+/// What a version is called in a heading: those that are made to be tried say so.
+fn title_of(version: &str) -> &'static str {
+    if version.contains('-') { "update-title-test" } else { "update-title" }
+}
+
 /// The beginning of a long sentence, in whole words.
 fn brief(line: &str) -> String {
     let Some((end, _)) = line.char_indices().nth(LONG) else { return line.into() };
@@ -64,7 +69,7 @@ impl Menu {
         let bar = Item { progress: Some(part), locked: true, note: format!("{:.0} %", part * 100.0).into(), ..Item::new(self.id("update-bar"), &self.t(now)) };
         let play = Item { name: self.tw("update-play", &[("old", &w.version)]).into(), ..self.small("play", "update", Some(Sign::Play)) };
         Page::new("update", "update", &self.t("update"))
-            .with("story", Body::Story { title: self.tw("update-title", &[("version", version)]).into(), text: self.headline().into(), pic: None })
+            .with("story", Body::Story { title: self.tw(title_of(version), &[("version", version)]).into(), text: self.headline().into(), pic: None })
             .with("act", Body::Items(Items::new("update-act", vec![bar, play])))
             .first("play")
     }
@@ -90,7 +95,7 @@ impl Menu {
         }
         let yes = if matches!(w.update, Update::There(_)) { "update-load" } else { "restart" };
         let text = self.headline();
-        let q = Question { id: TOLD.into(), title: self.tw("update-title", &[("version", &version)]), text, ..self.question("", "", &["later", yes]) };
+        let q = Question { id: TOLD.into(), title: self.tw(title_of(&version), &[("version", &version)]), text, ..self.question("", "", &["later", yes]) };
         self.at.put_off = Some(version);
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Update));
     }
@@ -116,6 +121,8 @@ mod tests {
     #[test]
     fn short_and_in_order() {
         assert!(after("0.5.10", "0.5.9") && after("1.0", "0.9.99") && !after("0.5.9", "0.5.9") && !after("0.4.300", "0.5.1"));
+        // a test version lies between two finished ones
+        assert!(after("0.5.9-3", "0.5.9") && after("0.5.9-10", "0.5.9-3") && after("0.5.10", "0.5.9-10") && !after("0.5.9", "0.5.9-3"));
         assert_eq!(brief("• One menu"), "• One menu");
         let long = brief(&"many words, ".repeat(30));
         assert!(long.ends_with("words…") || long.ends_with("many…"), "{long}");

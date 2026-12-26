@@ -104,6 +104,7 @@ page-restart = Redémarrer
 page-later = Plus tard
 page-update = Nouvelle version
 page-update-title = La version { $version } est là
+page-update-title-test = La version de test { $version } est là
 page-update-loading = Téléchargement, puis démarrage automatique
 page-update-starts = La nouvelle version démarre
 page-update-play = Jouer maintenant avec { $old }

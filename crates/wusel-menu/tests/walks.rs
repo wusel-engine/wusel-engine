@@ -2645,6 +2645,11 @@ fn the_newest_comes_first() {
     d.menu.tell_update(&mut d.ui);
     d.wait(0.3);
     assert!(!d.reads("One: boats") && d.reads("Version 99.0 is ready"));
+    // one that is made to be tried says so
+    d.menu.world.update = Update::Loading("99.0-3".into(), 0.42);
+    d.menu.open(&mut d.ui, "update");
+    d.wait(0.3);
+    assert!(d.reads("Test version 99.0-3 is here"));
 }
 
 /// One that comes while somebody is in the menu: a window over the start page, once for each version.

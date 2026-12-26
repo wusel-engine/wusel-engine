@@ -7,6 +7,11 @@
 //! (`home/newest.rs`), with the next start, or when somebody has said yes. Never during a game, and
 //! never between something that was opened by a double click and what it is to show.
 //!
+//! A test version is a pre-release there, for whoever wants such ones, too (`test_versions`). Its
+//! number is that of the finished version before it, with one more behind it: 0.5.2814-3 comes after
+//! 0.5.2814 and before 0.5.2815 ([`newer`]). Whoever does not want them any more keeps the one they
+//! have until the next finished one: a program never goes back by itself.
+//!
 //! The package for one system may come later than the release (macOS): until
 //! then the newest release that has one is taken, and the menu asks again.
 //!
@@ -170,6 +175,11 @@ pub fn newer(a: &str, b: &str) -> bool {
     parse(a) > parse(b)
 }
 
+/// Whether a version was made to be tried: 0.5.2814-3.
+pub fn is_test(version: &str) -> bool {
+    version.contains('-')
+}
+
 /// The release package of this platform: its name ends with this.
 pub fn asset_suffix() -> Option<&'static str> {
     if std::env::var_os("WUSEL_PORTMASTER").is_some() {
@@ -211,7 +221,7 @@ pub(crate) fn release(version: Option<&str>) -> Result<serde_json::Value> {
     get_json(&format!("{}/{REPO}/releases/{which}", api()))
 }
 
-/// The newest release and its package for this system, if it is newer than this program.
+/// The newest finished release and its package for this system, if it is newer than this program.
 pub(crate) fn newest() -> Result<Option<(String, Package)>> {
     let newest = release(None)?;
     let version = newest["tag_name"].as_str().context("no tag")?.trim_start_matches('v').to_string();
@@ -330,6 +340,14 @@ pub fn load_now() {
     }
 }
 
+/// Somebody wants other versions than before: what there is of them is looked up at once.
+pub fn look_anew() {
+    if !matches!(status(), Status::Checking | Status::Loading(..)) {
+        CAME_LATER.store(true, Ordering::Relaxed);
+        start();
+    }
+}
+
 /// In a thread; the answer is the status.
 fn look(load: bool) {
     let _ = std::thread::Builder::new().name("update-check".into()).spawn(move || match alone(|| check(load)) {
@@ -386,19 +404,34 @@ fn is_due(now: &Status, asked: Option<Duration>) -> bool {
 }
 
 /// The newest release with a package for this system, of those after `ours` and up to the
-/// newest one; `all` may name them in any order.
-fn newest_with_package<'a>(newest: &'a serde_json::Value, all: &'a serde_json::Value, suffix: &str, ours: &str) -> Option<(&'a serde_json::Value, String, Package)> {
-    let version = |r: &serde_json::Value| Some(r["tag_name"].as_str()?.trim_start_matches('v').to_string());
-    let end = version(newest)?;
+/// newest one; `all` may name them in any order. `tests`: also those that are made to be tried.
+fn newest_with_package<'a>(newest: &'a serde_json::Value, all: &'a serde_json::Value, suffix: &str, ours: &str, tests: bool) -> Option<(&'a serde_json::Value, String, Package)> {
+    let end = version_of(newest)?;
     let mut found: Option<(&serde_json::Value, String, Package)> = None;
     for r in [newest].into_iter().chain(all.as_array().into_iter().flatten()) {
-        let Some(v) = version(r) else { continue };
-        let is_out = !["draft", "prerelease"].iter().any(|k| r[*k].as_bool() == Some(true));
-        if is_out && newer(&v, found.as_ref().map_or(ours, |f| f.1.as_str())) && !newer(&v, &end) && let Ok(p) = Package::of(r, suffix) {
+        let Some(v) = version_of(r) else { continue };
+        if is_out(r, tests) && newer(&v, found.as_ref().map_or(ours, |f| f.1.as_str())) && !newer(&v, &end) && let Ok(p) = Package::of(r, suffix) {
             found = Some((r, v, p));
         }
     }
     found
+}
+
+fn version_of(release: &serde_json::Value) -> Option<String> {
+    // (the project has other tags, too: those of files that are kept)
+    let tag = release["tag_name"].as_str()?.strip_prefix('v')?;
+    tag.starts_with(|c: char| c.is_ascii_digit()).then(|| tag.into())
+}
+
+fn is_out(release: &serde_json::Value, tests: bool) -> bool {
+    let is = |k: &str| release[k].as_bool() == Some(true);
+    !is("draft") && (tests || !is("prerelease"))
+}
+
+/// Of all that are out the one with the highest number.
+fn highest(all: &serde_json::Value) -> Option<&serde_json::Value> {
+    let known = all.as_array()?.iter().filter(|r| is_out(r, true)).filter_map(|r| Some((version_of(r)?, r)));
+    known.reduce(|a, b| if newer(&b.0, &a.0) { b } else { a }).map(|a| a.1)
 }
 
 /// Keep what is new in a release, in all languages, if it says so.
@@ -411,16 +444,19 @@ fn history_of(release: &serde_json::Value) -> Result<()> {
 
 /// Look for a newer release, and if there is one, cache the notes, download (`load`) and verify it.
 fn check(load: bool) -> Result<Status> {
-    let latest = release(None)?;
+    let tests = crate::settings::test_versions();
+    let last = |n: u32| get_json(&format!("{}/{REPO}/releases?per_page={n}", api()));
+    // (what is made to be tried is never the "latest" one there. A short list: somebody waits for it)
+    let latest = if tests { highest(&last(10)?).context("no releases")?.clone() } else { release(None)? };
     let tag = latest["tag_name"].as_str().context("no tag")?;
     if !newer(tag, VERSION) {
         return Ok(Status::UpToDate);
     }
     // the notes of recent releases (for "what's new", also offline later)
-    let all = get_json(&format!("{}/{REPO}/releases?per_page=30", api())).unwrap_or_else(|_| serde_json::json!([latest]));
+    let all = last(30).unwrap_or_else(|_| serde_json::json!([latest]));
     crate::whatsnew::cache_notes(&all);
     let suffix = own_suffix().context("no package for this platform")?;
-    let Some((from, version, package)) = newest_with_package(&latest, &all, suffix, VERSION) else {
+    let Some((from, version, package)) = newest_with_package(&latest, &all, suffix, VERSION, tests) else {
         log::info!("update: {tag} has nothing for this system yet");
         return Ok(Status::NotYet);
     };
@@ -493,18 +529,26 @@ pub fn install_pending(opens: bool) {
     }
 }
 
+/// What was loaded and is still wanted: newer than this version, and no test version for somebody
+/// who does not want them any more. Anything else goes.
+fn waiting() -> Option<(Pending, PathBuf)> {
+    let p = read_pending()?;
+    let file = dir().join(&p.file);
+    let wanted = !is_test(&p.version) || crate::settings::test_versions();
+    if newer(&p.version, VERSION) && wanted && file.is_file() {
+        return Some((p, file));
+    }
+    let _ = std::fs::remove_file(pending_file());
+    let _ = std::fs::remove_file(&file);
+    None
+}
+
 /// Ends the program if it worked.
 fn install_waiting(arguments: impl Fn() -> Vec<OsString>) -> Result<()> {
     if !on_our_own() {
         return Ok(());
     }
-    let Some(p) = read_pending() else { return Ok(()) };
-    let file = dir().join(&p.file);
-    if !newer(&p.version, VERSION) || !file.is_file() {
-        let _ = std::fs::remove_file(pending_file());
-        let _ = std::fs::remove_file(&file);
-        return Ok(());
-    }
+    let Some((p, file)) = waiting() else { return Ok(()) };
     if cfg!(target_os = "android") {
         // the system installer runs once the activity is up (`android_install`)
         return Ok(());
@@ -763,8 +807,7 @@ pub fn android_install(by_player: bool) {
     let Some(cache) = crate::android::cache_dir() else { return };
     let (updates, name) = (cache.join("updates"), "update.apk");
     let served = updates.join(name);
-    let waiting = read_pending().map(|p| (dir().join(&p.file), p.version)).filter(|(file, v)| newer(v, VERSION) && file.is_file());
-    let Some((file, version)) = waiting else {
+    let Some((Pending { version, .. }, file)) = waiting() else {
         // nothing to do, or this is the new version
         let _ = std::fs::remove_dir_all(&updates);
         let _ = std::fs::remove_dir_all(dir());
@@ -794,6 +837,10 @@ mod tests {
         assert!(newer("v1.0.0", "0.9.99"));
         assert!(!newer("0.3.9", "0.3.9"));
         assert!(!newer("0.3.8", "0.3.9"));
+        // a test version comes after the finished one before it and before all that follow
+        let all = ["0.5.2814", "0.5.2814-3", "0.5.2814-20", "0.5.2815", "0.5.2815-21", "0.6.1"];
+        assert!(all.windows(2).all(|w| newer(w[1], w[0]) && !newer(w[0], w[1])));
+        assert_eq!(all.map(is_test), [false, true, true, false, true, false]);
     }
 
     /// Every hour, sooner where only the package is missing; not while one is being looked for, and
@@ -835,7 +882,7 @@ mod tests {
         let whole = |v: &str| release(v, &[format!("wusel-engine-{v}{suffix}"), "SHA256SUMS".into()]);
         // others have theirs already; the Warpzone build is not ours
         let part = |v: &str| release(v, &[format!("wusel-engine-{v}-other.zip"), format!("wusel-engine-wz-{v}{suffix}"), "SHA256SUMS".into()]);
-        let found = |newest: &serde_json::Value, all: Vec<serde_json::Value>, ours: &str| newest_with_package(newest, &all.into(), suffix, ours).map(|f| (f.1, f.2.name));
+        let found = |newest: &serde_json::Value, all: Vec<serde_json::Value>, ours: &str| newest_with_package(newest, &all.into(), suffix, ours, false).map(|f| (f.1, f.2.name));
         let is = |v: &str| Some((v.to_string(), format!("wusel-engine-{v}{suffix}")));
 
         assert_eq!(found(&whole("0.5.30"), vec![], "0.5.9"), is("0.5.30"));
@@ -850,6 +897,29 @@ mod tests {
         let mut early = whole("0.5.25");
         early["prerelease"] = true.into();
         assert_eq!(found(&part("0.5.30"), vec![early, whole("0.5.31"), whole("0.5.20")], "0.5.9"), is("0.5.20"));
+
+        // who wants test versions, too, gets the highest number of all, in whatever order they are
+        let test = |v: &str| {
+            let mut r = whole(v);
+            r["prerelease"] = true.into();
+            r
+        };
+        let tried = |all: Vec<serde_json::Value>, ours: &str| {
+            let all = all.into();
+            let end = highest(&all)?;
+            newest_with_package(end, &all, suffix, ours, true).map(|f| f.1)
+        };
+        // (other tags are no versions, and a draft is not out)
+        let mut draft = test("0.5.30-9");
+        draft["draft"] = true.into();
+        let kept = serde_json::json!({ "tag_name": "online-setup-1", "prerelease": true });
+        let all = || vec![kept.clone(), whole("0.5.29"), test("0.5.30-7"), draft.clone(), whole("0.5.30"), test("0.5.30-12"), test("0.5.29-6")];
+        assert_eq!(tried(all(), "0.5.29").as_deref(), Some("0.5.30-12"));
+        assert_eq!(tried(all(), "0.5.30-7").as_deref(), Some("0.5.30-12"));
+        assert_eq!(tried(all(), "0.5.30-12"), None);
+        // the next finished one is newer than all of them
+        assert_eq!(tried([all(), vec![whole("0.5.31")]].concat(), "0.5.30-12").as_deref(), Some("0.5.31"));
+        assert_eq!(tried(vec![kept.clone()], "0.5.9"), None);
     }
 
     #[cfg(unix)]
@@ -912,7 +982,8 @@ mod tests {
         std::fs::remove_dir_all(&to).unwrap();
     }
 
-    /// A project with releases of its own, on this computer; it hands on what it is asked for.
+    /// A project with releases of its own, on this computer; it hands on what it is asked for. After
+    /// each finished version it has two that are made to be tried.
     fn made_up_project(newest: &'static str, damaged: bool) -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{Read, Write};
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -924,7 +995,7 @@ mod tests {
             let release = |v: &str| {
                 let names = [format!("wusel-engine-{v}{suffix}"), format!("wusel-engine-wz-{v}{suffix}"), "SHA256SUMS".into(), crate::whatsnew::NEXT.into()];
                 let assets: Vec<_> = names.iter().map(|n| serde_json::json!({ "name": n, "size": 11, "browser_download_url": format!("{here}/{v}/{n}") })).collect();
-                serde_json::json!({ "tag_name": format!("v{v}"), "body": "### New\n- a well", "assets": assets })
+                serde_json::json!({ "tag_name": format!("v{v}"), "body": "### New\n- a well", "assets": assets, "prerelease": is_test(v) })
             };
             for c in server.incoming() {
                 let (mut c, mut said) = (c.unwrap(), [0; 4096]);
@@ -934,8 +1005,11 @@ mod tests {
                 let sum = hex::encode(Sha256::digest(if damaged { "another" } else { "new version" }));
                 let body = match name.as_str() {
                     "latest" => release(newest).to_string(),
-                    n if n.starts_with("releases?") => serde_json::json!([release("9.9.8"), release(newest), release("0.0.1")]).to_string(),
-                    "SHA256SUMS" => format!("{sum}  wusel-engine-{newest}{suffix}\n"),
+                    n if n.starts_with("releases?") => {
+                        let tests = [2, 10].map(|n| release(&format!("{newest}-{n}")));
+                        serde_json::json!([release("9.9.8-1"), release("9.9.8"), tests[0], release(newest), tests[1], release("0.0.1")]).to_string()
+                    }
+                    "SHA256SUMS" => format!("{sum}  wusel-engine-{}{suffix}\n", path.split('/').nth(1).unwrap_or_default()),
                     n if n == crate::whatsnew::NEXT => "[]".into(),
                     _ => "new version".into(),
                 };
@@ -960,9 +1034,11 @@ mod tests {
                 wait();
                 status()
             }
+            // (what is waiting may be dropped then)
+            "start" => Status::Idle,
             _ => check(scene == "load").unwrap_or_else(|e| Status::Failed(format!("{e:#}"))),
         };
-        let waiting = read_pending().map(|p| p.version);
+        let waiting = if scene == "start" { waiting().map(|w| w.0) } else { read_pending() }.map(|p| p.version);
         let files = std::fs::read_dir(dir()).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("wusel-engine-")).count();
         println!("\nsaid {said:?}, waiting {waiting:?}, packages {files}, {} s", began.elapsed().as_secs());
     }
@@ -999,6 +1075,20 @@ mod tests {
         let (at, _asked) = made_up_project("9.9.9", true);
         let said = look("load", &at);
         assert!(said.starts_with("Failed(") && said.contains("damaged") && said.contains("waiting None, packages 0"), "{said}");
+        // test versions only for who says so; the newest of them, once
+        let (at, asked) = made_up_project("9.9.9", false);
+        let wants = |tests: u8| std::fs::write(home.join("settings.cfg"), format!("test_versions = {tests}\n")).unwrap();
+        wants(1);
+        assert!(look("ask", &at).starts_with(r#"There("9.9.9-10"), waiting None, packages 0"#));
+        assert!(!asked.try_iter().any(|n| n == "latest"));
+        let said = look("load", &at);
+        assert!(said.starts_with(r#"Ready("9.9.9-10"), waiting Some("9.9.9-10"), packages 1"#), "{said}");
+        assert!(package(&asked).iter().all(|n| n.starts_with("wusel-engine-9.9.9-10")));
+        assert!(look("start", &at).starts_with(r#"Idle, waiting Some("9.9.9-10"), packages 1"#));
+        // not any more: one that waits does not come
+        wants(0);
+        assert!(look("start", &at).starts_with("Idle, waiting None, packages 0"));
+        assert!(look("ask", &at).starts_with(r#"There("9.9.9"), waiting None"#));
         // a build of one's own is newer than all releases: nobody looks any further
         let (at, asked) = made_up_project("0.0.2", false);
         assert!(look("load", &at).starts_with("UpToDate, waiting None"));

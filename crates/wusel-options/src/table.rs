@@ -148,6 +148,8 @@ pub const OPTIONS: &[Opt] = &[
     global("controller", Kind::Switch),
     // (in the order of the numbers in the file of the settings, where the first two were a switch)
     global("auto_updates", Kind::Choice(&[("off", "opt-updates-off"), ("before", "opt-updates-before"), ("beside", "opt-updates-beside"), ("ask", "opt-updates-ask")])),
+    // which of them: those for everybody, or also those that are made to be tried
+    global("test_versions", Kind::Choice(&[("finished", "opt-test-versions-finished"), ("test", "opt-test-versions-test")])),
     global("desktop_entry", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),

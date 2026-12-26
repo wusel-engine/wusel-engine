@@ -44,7 +44,7 @@ use std::{borrow::Cow, cell::Cell, rc::Rc};
 use wusel_input::draw::Image;
 use wusel_ui::{
     files::{self, Bytes},
-    node::{Id, Node, id},
+    node::{Node, id},
     page::Page,
     scene::{Layout, Scene},
     screen::Room,

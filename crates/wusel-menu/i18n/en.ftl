@@ -104,6 +104,7 @@ page-restart = Restart now
 page-later = Later
 page-update = New version
 page-update-title = Version { $version } is here
+page-update-title-test = Test version { $version } is here
 page-update-loading = Loading. It starts by itself afterwards
 page-update-starts = Starting the new version
 page-update-play = Play now with { $old }

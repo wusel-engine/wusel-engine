@@ -103,6 +103,7 @@ page-restart = 立即重启
 page-later = 稍后
 page-update = 新版本
 page-update-title = 版本 { $version } 来了
+page-update-title-test = 测试版 { $version } 来了
 page-update-loading = 正在下载，完成后自动启动
 page-update-starts = 正在启动新版本
 page-update-play = 现在用 { $old } 玩

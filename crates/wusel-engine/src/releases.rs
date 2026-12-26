@@ -67,10 +67,11 @@ pub fn failed() -> Option<String> {
     std::env::var(FAILED).ok().filter(|v| is_version(v))
 }
 
-/// The name comes from others and becomes part of addresses and paths.
+/// The name comes from others and becomes part of addresses and paths. (0.5.2814-3: a test version.)
 fn is_version(v: &str) -> bool {
     let part = |p: &str| (1..=6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
-    v.split('.').count() == 3 && v.split('.').all(part)
+    let (v, test) = v.split_once('-').map_or((v, None), |(v, n)| (v, Some(n)));
+    v.split('.').count() == 3 && v.split('.').all(part) && test.is_none_or(part)
 }
 
 fn dir() -> PathBuf {
@@ -426,10 +427,10 @@ mod tests {
 
     #[test]
     fn versions_are_no_paths() {
-        for good in ["0.5.1083", "0.3.3", "10.0.0"] {
+        for good in ["0.5.1083", "0.3.3", "10.0.0", "0.5.1083-17"] {
             assert!(is_version(good), "{good}");
         }
-        for bad in ["", "..", "0.5", "../0.5.1", "0.5.1/..", "v0.5.1", "0.5.1-x", "0.5.1234567", "0.5.", "0.5.1.2", "٠.٥.١"] {
+        for bad in ["", "..", "0.5", "../0.5.1", "0.5.1/..", "v0.5.1", "0.5.1-x", "0.5.1234567", "0.5.", "0.5.1.2", "٠.٥.١", "0.5.1-", "0.5.1-2-3", "0.5-1.2", "0.5.1-1/.."] {
             assert!(!is_version(bad), "{bad}");
         }
     }

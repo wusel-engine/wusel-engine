@@ -80,6 +80,8 @@ pub struct Settings {
     /// Game controllers act as a mouse (pad.rs).
     pub controller: bool,
     pub auto_updates: Updates,
+    /// Test versions, too, not only finished ones.
+    pub test_versions: bool,
     /// Show what changed after an update.
     pub show_changelog: bool,
     /// The version whose changes the player has seen.
@@ -141,6 +143,7 @@ impl Default for Settings {
             preset: crate::options::DEFAULT.into(),
             controller: true,
             auto_updates: Updates::default(),
+            test_versions: false,
             show_changelog: true,
             last_seen_version: None,
             first_launch_done: false,
@@ -325,6 +328,7 @@ impl Settings {
                 }
                 "controller" => s.controller = flag.unwrap_or(s.controller),
                 "auto_updates" => s.auto_updates = num.map_or(s.auto_updates, Updates::of),
+                "test_versions" => s.test_versions = num.is_some_and(|n| n != 0),
                 "show_changelog" => s.show_changelog = flag.unwrap_or(s.show_changelog),
                 "last_seen_version" => s.last_seen_version = clean_version(v),
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
@@ -400,6 +404,7 @@ impl Settings {
         kv("preset", self.preset.clone());
         kv("controller", (self.controller as u8).to_string());
         kv("auto_updates", (self.auto_updates as u8).to_string());
+        kv("test_versions", (self.test_versions as u8).to_string());
         kv("show_changelog", (self.show_changelog as u8).to_string());
         kv("guests", (self.guests as u8).to_string());
         if let Some(v) = &self.last_seen_version {
@@ -536,6 +541,11 @@ pub fn report_summary() -> String {
 /// When the engine installs updates by itself (never where the platform does).
 pub fn updates() -> Updates {
     if crate::platform::get().manages_updates() { Updates::Off } else { get().auto_updates }
+}
+
+/// Whether test versions are wanted, too.
+pub fn test_versions() -> bool {
+    get().test_versions && !crate::platform::get().manages_updates()
 }
 
 /// Show what changed after an update.
@@ -768,6 +778,7 @@ mod tests {
             preset: "my-game".into(),
             controller: false,
             auto_updates: Updates::Ask,
+            test_versions: true,
             show_changelog: false,
             last_seen_version: Some("0.2.44".into()),
             first_launch_done: true,
@@ -787,7 +798,7 @@ mod tests {
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches
         let machine = Settings::parse(&s.text("", |k| !is_account_key(k)));
-        assert_eq!((machine.preset.as_str(), machine.auto_updates, machine.first_launch_done), ("my-game", Updates::Ask, true));
+        assert_eq!((machine.preset.as_str(), machine.auto_updates, machine.test_versions, machine.first_launch_done), ("my-game", Updates::Ask, true, true));
         assert_eq!(machine.last_seen_version.as_deref(), Some("0.2.44"));
         let d = Settings::parse("preset = ../x y\nlast_seen_version = \nfirst_launch_done = 1\n");
         assert_eq!(d.preset, "xy");
