@@ -565,7 +565,9 @@ impl Game {
                 return;
             }
         }
-        if exports.len() >= most {
+        // (the original fills none of them up again before one is empty: with a destination that has
+        // no room either, neither side gets on any more)
+        if exports.len() >= most && !self.tweaks.trade_both_ways && !self.tweaks.market_room {
             return;
         }
         for &p in &exports {
