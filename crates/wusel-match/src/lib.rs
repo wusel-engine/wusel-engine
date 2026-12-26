@@ -64,6 +64,7 @@ use wusel_formats_wl::model::Data as WlData;
 use wusel_wl::diary::Diary;
 use wusel_wl::{Note as WlNote, Order as WlOrder, State as Wl};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
+use wusel_threads::fnv::{START as FNV, fnv};
 /// As many players as a match can have, see there.
 pub use wusel_players::MOST as MOST_PLAYERS;
 pub use wusel_stats::Changes;
@@ -1291,17 +1292,6 @@ fn allowed(computers: &[Option<Computer>], c: &S4Command) -> Option<S4Command> {
         _ => {}
     }
     Some(c)
-}
-
-/// Where [`fnv`] begins.
-const FNV: u64 = 0xcbf2_9ce4_8422_2325;
-
-fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
 }
 
 #[cfg(test)]

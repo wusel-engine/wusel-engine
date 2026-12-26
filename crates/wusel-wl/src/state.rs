@@ -453,22 +453,7 @@ impl State {
     // ------------------------------------------------------------ files
 
     pub fn hash(&self) -> u64 {
-        // FNV-1a over what would be saved
-        struct Fnv(u64);
-        impl std::io::Write for Fnv {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                for b in bytes {
-                    self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
-                }
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut h = Fnv(0xcbf2_9ce4_8422_2325);
-        bincode::serialize_into(&mut h, self).expect("a state can be written");
-        h.0
+        wusel_threads::fnv::of(self)
     }
 
     pub fn save(&self) -> Vec<u8> {

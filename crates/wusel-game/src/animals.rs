@@ -367,7 +367,8 @@ impl Game {
         let sx = self.animals.rng.modulo(across as u32) as i32;
         let sy = self.animals.rng.modulo(down as u32) as i32;
         let pop = self.animal_data("LAND_POP", 8).clamp(0, 100) as usize;
-        let here = |a: &Animal| (a.pos.x / SQUARE, a.pos.y / SQUARE) == (sx, sy);
+        let (left, top) = (sx * SQUARE, sy * SQUARE);
+        let here = |a: &Animal| (left..left + SQUARE).contains(&a.pos.x) && (top..top + SQUARE).contains(&a.pos.y);
         if 100 * self.animals.iter().filter(|(_, a)| here(a)).count() > pop {
             return;
         }
@@ -400,8 +401,13 @@ impl Game {
             kind = RABBIT_2;
         }
         let max = self.animal_data("MAX_ANIMALS", 1000).max(0) as usize;
+        let there = self.animals.iter().count();
+        // (the land is only counted if it matters)
+        if there >= max {
+            return;
+        }
         let limit = (pop * self.land_share() * (across * down) as usize / 10_000).min(max);
-        if self.animals.iter().count() >= limit {
+        if there >= limit {
             return;
         }
         let sp = species[kind as usize];
