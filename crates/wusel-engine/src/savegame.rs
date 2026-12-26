@@ -20,6 +20,8 @@ const MAGIC: &[u8; 8] = b"S4SAVE02";
 
 /// File extension of savegames.
 pub const EXT: &str = "s4save";
+/// Of matches with others.
+const NETWORK_EXT: &str = "s4mp";
 
 /// Save slot path for a player-chosen name (characters that are not safe
 /// in file names on Linux and Windows become `_`).
@@ -51,6 +53,49 @@ fn slot_of(name: &str, instance: usize) -> String {
     if instance == 1 { name.into() } else { format!("{name} {instance}") }
 }
 
+/// Before the savegame at `path` is written over by itself: the one that is there stays under the
+/// name with its time, "autosave 2026-12-26 18.40", and of those the oldest go. As many as the
+/// player wants, the newest one included; with a single one all is as it was.
+pub fn keep_older(path: &Path) {
+    keep_of(path, crate::options::autosave_copies(), &jiff::tz::TimeZone::system());
+}
+
+fn keep_of(path: &Path, copies: usize, zone: &jiff::tz::TimeZone) {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_stem().map(|s| s.to_string_lossy().into_owned())) else { return };
+    if copies < 2 {
+        return;
+    }
+    // (another game's match has the same name with another ending: that is an older one as well)
+    let files = || std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
+    let is_save = |p: &Path| p.extension().is_some_and(|e| [EXT, MATCH_EXT, NETWORK_EXT].iter().any(|x| e == *x));
+    for p in files().filter(|p| is_save(p) && p.file_stem().is_some_and(|s| s == name.as_str())) {
+        let Some(at) = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| jiff::Timestamp::try_from(t).ok()) else { continue };
+        let ending = p.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let older = folder.join(format!("{name} {}.{ending}", at.to_zoned_datetime(zone.clone()).strftime(COPY_TIME)));
+        if let Err(e) = std::fs::rename(&p, &older) {
+            log::warn!("{} is not kept: {e}", p.display());
+        }
+    }
+    let time = |p: &Path| copy_time(&p.file_stem()?.to_string_lossy(), &name);
+    let mut older: Vec<_> = files().filter(|p| is_save(p)).filter_map(|p| Some((time(&p)?, p))).collect();
+    older.sort();
+    let many = older.len().saturating_sub(copies - 1);
+    for (_, p) in &older[..many] {
+        _ = std::fs::remove_file(p);
+    }
+}
+
+/// The time in the name of such a copy (text that sorts like the times).
+const COPY_TIME: &str = "%Y-%m-%d %H.%M";
+
+/// When this copy of the savegame `name` was made. Nothing: it is none, or of another program
+/// that runs with the same folder.
+fn copy_time(stem: &str, name: &str) -> Option<jiff::civil::DateTime> {
+    let time = stem.strip_prefix(name)?.strip_prefix(' ')?;
+    // (as long as it is written, so that no name of a player's own passes for one)
+    (time.len() == "2026-12-26 18.40".len()).then(|| jiff::civil::DateTime::strptime(COPY_TIME, time).ok())?
+}
+
 /// The savegame of whoever left a match of this game without one: the next takes its place.
 const UNSAVED: &str = "unsaved-";
 
@@ -70,7 +115,7 @@ const NAME_LENGTH: usize = 40;
 pub fn suggest(title: &str) -> String {
     let taken = |name: &str| {
         let own = path_for(name);
-        let online = own.with_extension("s4mp").file_name().map(|f| network_dir().join(f));
+        let online = own.with_extension(NETWORK_EXT).file_name().map(|f| network_dir().join(f));
         own.with_extension(MATCH_EXT).exists() || own.exists() || online.is_some_and(|f| f.exists())
     };
     suggest_at(title, &jiff::ZonedDateTime::now(), taken)
@@ -904,6 +949,37 @@ mod tests {
         for name in ["autosave.s4save", "The Bay - 23 Dec 21.40.s4save", "Not unsaved-s4.s4save"] {
             assert!(!is_unsaved(Path::new(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn older_automatic_savegames_stay_for_a_while() {
+        let folder = std::env::temp_dir().join(format!("wusel-{}-copies", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let there = || {
+            let mut all: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+            all.sort();
+            all
+        };
+        // one every ten minutes from 18:40 on; the third is of a match with another game
+        let write = |n: u64, copies: usize| {
+            let path = folder.join(format!("autosave.{}", if n == 2 { MATCH_EXT } else { EXT }));
+            keep_of(&path, copies, &jiff::tz::TimeZone::UTC);
+            std::fs::write(&path, n.to_string()).unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_310_400 + n * 600);
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+        };
+        let own = ["autosave 0.5.1083.s4save", "autosave 2 2026-12-20 10.00.s4save", "autosave 2.s4save", "autosave castle.s4save"];
+        for name in own {
+            std::fs::write(folder.join(name), "own").unwrap();
+        }
+        (0..2).for_each(|n| write(n, 1));
+        assert_eq!(there().len(), own.len() + 1, "one, written over: {:?}", there());
+        (2..5).for_each(|n| write(n, 3));
+        let copies: Vec<_> = there().into_iter().filter(|n| !own.contains(&n.as_str())).collect();
+        assert_eq!(copies, ["autosave 2026-12-26 19.00.wsave", "autosave 2026-12-26 19.10.s4save", "autosave.s4save"]);
+        assert_eq!(there().len(), own.len() + 3, "nobody else's is gone: {:?}", there());
+        assert_eq!(std::fs::read_to_string(folder.join(&copies[1])).unwrap(), "3");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// A match of Settlers II comes back with its land, the letters and the

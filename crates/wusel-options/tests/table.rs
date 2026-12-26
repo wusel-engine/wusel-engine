@@ -183,6 +183,7 @@ fn shared_or_personal() {
         "destination_list",
         "save_name",
         "save_page",
+        "autosave_copies",
         "save_folders",
         "save_builds",
         "vehicle_details",

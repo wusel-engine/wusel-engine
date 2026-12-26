@@ -751,6 +751,10 @@ impl Play {
         let ground = self.texture_set;
         let path = savegame::path_of(&savegame::slot("autosave"), &kept.game);
         let write = move || {
+            // (whoever looks at another app now and then does not lose the older ones by it)
+            if !wait {
+                savegame::keep_older(&path);
+            }
             let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ground, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() {

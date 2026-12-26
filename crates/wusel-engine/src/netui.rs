@@ -145,6 +145,7 @@ impl NetUi {
         let kept = session.kept();
         self.saving = Some(std::thread::spawn(move || {
             let path = crate::savegame::network_dir().join(crate::savegame::slot("autosave") + ".s4mp");
+            crate::savegame::keep_older(&path);
             match kept.crew().and_then(|crew| crate::savegame::save_network_with(&path, &kept.game, &crew, texture_set, &desk, &roster)) {
                 Ok(()) => log::info!("autosaved {}", path.display()),
                 Err(e) => log::warn!("autosave failed: {e:#}"),

@@ -309,6 +309,18 @@ pub const OPTIONS: &[Opt] = &[
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("save_page", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local(
+        "autosave_copies",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[
+            ("one", "opt-autosave-copies-one"),
+            ("three", "opt-autosave-copies-three"),
+            ("five", "opt-autosave-copies-five"),
+            ("ten", "opt-autosave-copies-ten"),
+        ]),
+        [0, 1, 2],
+    ),
     local("save_folders", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (of another build on the same machine)
     local("save_builds", C::Interface, ALL, Kind::Switch, [0, 1, 1]),

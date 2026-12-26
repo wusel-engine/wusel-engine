@@ -3787,6 +3787,7 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
         std::thread::spawn(move || {
+            savegame::keep_older(&path);
             let done = kept.crew().and_then(|crew| savegame::save_with(&path, &kept.game, &crew, ts, &desk));
             savegame::autosaved(&path, &done);
             if done.is_ok() && local {
