@@ -541,7 +541,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room, false),
         // a table and all rules next to each other need more
         "free" if wide && room.w >= 1450.0 => lobby(page, &mut parts, room),
-        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart),
+        _ if wide && &*page.kind != "free" => broad(page, &mut parts, room, apart, stand.is_some()),
         _ => narrow(page, &mut parts, room, apart),
     };
     let gap = match () {
@@ -736,7 +736,12 @@ fn broad_as(name: &str) -> f32 {
     name.chars().map(|c| if c as u32 >= 0x2e80 { 26.0 } else { 14.0 }).sum::<f32>() + 40.0
 }
 
-fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>) -> Vec<Node> {
+/// How wide the lines of settings are at most on a board that stands in a room: from a name to what
+/// is chosen there should not be far to look.
+const LINE: f32 = 1060.0;
+
+/// `stands`: on a board that leaves a part of the window free.
+fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<Node>>, stands: bool) -> Vec<Node> {
     let low = room.h < 820.0;
     let mut right = Vec::new();
     for slot in ["search", "code"] {
@@ -772,6 +777,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     }
     let middle = parts.take_if(|p| ["list", "main", "people"].contains(&p.slot));
     let wide_table = middle.iter().any(|p| p.slot == "people");
+    let settings = stands && middle.iter().all(|p| matches!(p.body, Body::Options(_)));
     let of_buttons = |p: &Part| matches!(&p.body, Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal));
     let stacked = middle.iter().any(|p| of_buttons(p));
     let mut kids: Vec<Node> = Vec::new();
@@ -892,7 +898,8 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         if below { foot.push(all) } else { beside.push(all) }
     }
     if beside.is_empty() {
-        out.push(column(vec![middle.fill()]).fill());
+        let middle = middle.fill();
+        out.push(column(vec![if settings { middle.most(LINE * room.fine, 0.0).own(Align::Center) } else { middle }]).fill());
     } else {
         let (one, other) = match corner {
             // (of a picture of everything as much as possible, and of a list no wider lines than needed)
