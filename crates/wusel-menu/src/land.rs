@@ -306,7 +306,9 @@ fn panel(page: &Page, (title, words): (&str, &str), room: &Room, high: f32) -> O
             (Body::Own(make), "chart") => kids.push(make(room)),
             (Body::Options(o), "set") => kids.extend(o.iter().map(line)),
             (Body::Items(l), "act") => {
-                kids.push(grid(150.0, 2, l.items.iter().map(|i| named(i, false)).collect()).gap(6.0));
+                // (beside the bar they say what somebody waits for, and that is long in some languages)
+                let lines = if beside { 2 } else { 1 };
+                kids.push(grid(150.0, 2, l.items.iter().map(|i| named_in(i, false, lines)).collect()).gap(6.0));
             }
             _ => {}
         }
@@ -348,8 +350,14 @@ fn tiles(l: &Items, room: &Room) -> Node {
 
 /// A sign with its name.
 pub(crate) fn named(i: &Item, chosen: bool) -> Node {
+    named_in(i, chosen, 1)
+}
+
+/// The same in as many lines as its name needs, at most.
+fn named_in(i: &Item, chosen: bool, lines: u16) -> Node {
     let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
-    kids.push(label(&i.name).wide());
+    let name = label(&i.name).lines(lines).wide();
+    kids.push(if lines > 1 { name.roomy() } else { name });
     if !i.note.is_empty() {
         kids.push(note(&i.note).right());
     }

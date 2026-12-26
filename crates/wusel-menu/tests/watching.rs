@@ -109,7 +109,9 @@ fn trying() -> Page {
     };
     let slider = Value::Slider { v: 30.0, from: 1.0, to: 240.0, step: 1.0, unit: " min".into() };
     let set = Entry { id: id("far"), name: "How far around".into(), help: "".into(), value: slider, changed: false, off: false, leads: false, mark: None };
-    let acts = [("Go on until 1:06:40", Some(Sign::Faster), ""), ("Until a house is finished", None, "")];
+    // (the longest in any language, too)
+    let until = [("Until a house is finished", None, ""), ("Jusqu’à ce qu’une ressource manque", None, "")];
+    let acts = [("Go on until 1:06:40", Some(Sign::Faster), "")].into_iter().chain(until).collect::<Vec<_>>();
     let words = Body::Story { title: "Simulation".into(), text: "Now click on the map: large residence".into(), pic: None };
     let page = state(page("").with("play", buttons("play", &STEPS)), false).with("drawer", signs("part", 1));
     page.with("owner", people("owner", 8)).with("drawer", signs("what", 0)).with("set", Body::Options([set].into())).with("act", buttons("act", &acts)).with("beside", words)

@@ -2051,12 +2051,12 @@ mod tests {
         for tribe in [0, 1, 2, 4] {
             let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
             let c = ui.container(34).unwrap();
-            // giving up, and a report below it
-            for top in [216, 246] {
+            // giving up, below it the simulation and a report
+            for top in [216, 246, 276] {
                 let under = c.controls.iter().find(|k| i32::from(k.y) + i32::from(k.height) > top && i32::from(k.y) < top + 26);
                 assert!(under.is_none(), "tribe {tribe}: {:?} lies under {top}", under.map(|k| (k.kind, k.y, k.height)));
             }
-            assert!(c.height == 0 || c.height >= 272, "tribe {tribe}: {}", c.height);
+            assert!(c.height == 0 || c.height >= 302, "tribe {tribe}: {}", c.height);
         }
     }
 

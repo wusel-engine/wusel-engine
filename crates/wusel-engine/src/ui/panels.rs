@@ -518,11 +518,14 @@ impl Ui {
                         None => {
                             self.settings_button(34, 32.0);
                             self.chains_button(34, 62.0);
-                            self.simulation_button(34, 92.0);
                             // (below its question whether to leave)
                             let mut free = 216.0;
                             if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
                                 self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
+                                free += 30.0;
+                            }
+                            if self.tries {
+                                self.way_to_all(34, free, tr!("ui-simulation"), Local::TryThings);
                                 free += 30.0;
                             }
                             if crate::options::may_report() {
@@ -602,13 +605,6 @@ impl Ui {
             return;
         }
         self.way_to_all(c, y, tr!("ui-chains"), Local::Chains(None));
-    }
-
-    /// The way to the panel for trying things, below that.
-    fn simulation_button(&mut self, c: usize, y: f32) {
-        if self.tries {
-            self.way_to_all(c, y, tr!("ui-simulation"), Local::TryThings);
-        }
     }
 
     /// The overview below the side panel.
