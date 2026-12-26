@@ -5916,8 +5916,8 @@ fn the_choice_of_a_game_lies_on_a_picture() {
         world.preset = preset;
         let mut d = desk(world);
         d.show("games");
-        assert_eq!(wusel_menu::choice::ground(d.menu.shown()), ground);
-        assert_eq!(wusel_ui::skin::Skin::backdrop(&*desk::skin("paper"), d.menu.shown()), wusel_ui::skin::Backdrop::Picture(ground.into()));
+        assert_eq!(wusel_menu::choice::ground(&d.menu.shown()), ground);
+        assert_eq!(wusel_ui::skin::Skin::backdrop(&*desk::skin("paper"), &d.menu.shown()), wusel_ui::skin::Backdrop::Picture(ground.into()));
     }
 }
 
