@@ -1383,7 +1383,7 @@ impl Table {
                 let people = names::whose(kind, people);
                 let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, player, fits };
                 if houses {
-                    marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
+                    marks.suggested = sites.houses(&marks.construction).iter().map(|&at| house(at, true)).collect();
                 }
                 if self.shared.options.sites == Sites::Houses {
                     marks.construction.clear();

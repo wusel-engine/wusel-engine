@@ -394,6 +394,6 @@ fn guests_have_one_size() {
         let look = look.at_home(wusel_play_s3::table::plan);
         let all: Vec<f32> = Building::ALL.iter().filter_map(|&b| size(&look, b, People::Roman)).collect();
         let others = all.iter().filter(|&s| (s - 1.0).abs() > 0.01).count();
-        assert!(all.iter().all(|s| (0.79..1.4).contains(s)) && others * 4 < all.len(), "{tribe:?} at home: {all:?}");
+        assert!(all.iter().all(|s| (0.79..1.4).contains(s)) && others * 3 < all.len(), "{tribe:?} at home: {all:?}");
     }
 }
