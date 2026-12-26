@@ -10,7 +10,7 @@ use crate::sprite::{Batch, SpriteRef};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Sign {
+pub(crate) enum Sign {
     /// Everything: three lines.
     All,
     /// What people say.

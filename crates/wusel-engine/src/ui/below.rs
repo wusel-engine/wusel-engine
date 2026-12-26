@@ -13,7 +13,7 @@ use wusel_formats::guidat::Container;
 
 /// A box below the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Part {
+pub(crate) enum Part {
     /// Goods and people of one's choice (`glance.rs`).
     Numbers,
     Groups,
@@ -57,7 +57,7 @@ pub(super) struct Line {
 
 /// Something is done with a box on the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Do {
+pub(crate) enum Do {
     /// There or not.
     Turn,
     Fold,

@@ -462,7 +462,11 @@ impl Ui {
     pub(super) fn messages_action(&mut self, c: usize, k: &super::Control) -> Option<UiEvent> {
         let visible = self.script.messages.iter().filter(|m| !m.hidden).count();
         match (c, k.id) {
-            (59, 891) => self.open_messages(),
+            (59, 891) => {
+                // (what explains it goes with it)
+                (self.hover, self.tip, self.explained) = (None, None, None);
+                self.open_messages();
+            }
             (_, 968) => self.close_messages(),
             (_, 966) => self.script.bottom = self.script.bottom.saturating_sub(1),
             (_, 967) => {
@@ -982,6 +986,26 @@ mod tests {
         }
         log.light();
         assert!(glow(log.age - log.lit) > 0.99);
+    }
+
+    /// The hint of the letter breaks where the original's does, and goes with the letter at the click
+    /// (with the installed game only).
+    #[test]
+    fn the_hint_of_the_letter() {
+        let mut letters = crate::text::TextRenderer::new().unwrap();
+        let text = "Click here to open/close the messages window";
+        assert_eq!(super::super::hint(&mut letters, text, 296.0), ["Click here to open/close the messages", "window"]);
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        ui.screen = (1280, 1024);
+        ui.show_message_icon();
+        let letter = ui.container(LETTER.0).unwrap().controls[0].clone();
+        ui.tip = Some((letter.tooltip, letter.tooltip_extra, None));
+        ui.explained = Some((text.into(), Instant::now()));
+        ui.messages_action(LETTER.0, &letter);
+        assert!(ui.message_window().is_some());
+        assert!(ui.tip.is_none() && ui.explained.is_none());
     }
 
     /// The letters of a lesson are larger on a phone, not on a tablet, and they always have the room.

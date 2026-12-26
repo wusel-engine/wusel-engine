@@ -1910,7 +1910,7 @@ impl Ui {
     /// the messages if they reach that far, and the label with its name at the
     /// pointer; or both in one box.
     fn draw_tooltip(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, white: &SpriteRef) {
-        const FONT: u8 = 6;
+        const FONT: u8 = HINT;
         if crate::options::on("explain_beside") {
             self.explained = None;
             return self.draw_explanation((device, queue), cache, sets, batch, white);
@@ -1927,7 +1927,7 @@ impl Ui {
             if !text.trim().is_empty() {
                 let (w, h) = self.container(73).map_or((296.0, 98.0), |c| (f32::from(c.width), f32::from(c.height)));
                 let line = TextRenderer::line_height(FONT);
-                let lines = crate::painter::wrap(&text, w - 4.0, |s| self.text.width(device, queue, &mut cache.atlas, s, FONT));
+                let lines = hint(&mut self.text, &text, w);
                 let h = h.max(lines.len() as f32 * line + 8.0);
                 // (above the messages, where they take the whole edge)
                 let x = screen.0 as f32 - w;
@@ -1950,6 +1950,15 @@ impl Ui {
             crate::label::draw(device, queue, &mut cache.atlas, &mut self.text, batch, white, &name, at, screen.0 as f32, 1.0);
         }
     }
+}
+
+/// The letters of the long explanations.
+const HINT: u8 = 6;
+
+/// The lines of a long explanation in a box as wide as this: they end as far from its edge as they
+/// begin, and so where the original's do.
+fn hint(letters: &mut TextRenderer, text: &str, wide: f32) -> Vec<String> {
+    crate::painter::wrap(text, wide - 8.0, |s| letters.line_width(s, HINT))
 }
 
 /// Things are explained, not only named ("extended tooltips"; the menus go by it as well).
