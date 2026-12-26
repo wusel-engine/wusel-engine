@@ -78,8 +78,25 @@ skill! {
 /// the easy one in more. What sets them apart most is how fast they find places.)
 const LEVELS: [Skill; 3] = [
     Skill { think: 250, economy: 30, pioneers: 5, geologists: 3, ..USUAL },
-    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, ..USUAL },
-    Skill { think: 30, pioneers: 20, geologists: 5, short_towers: 2, tears_down: 1, economy: 100, sites: 25, together: 4, homes: 3, spare: 60, ..USUAL },
+    Skill { together: 2, homes: 2, spare: 40, pioneers: 10, geologists: 3, led: 4, ..USUAL },
+    Skill {
+        think: 30,
+        pioneers: 20,
+        geologists: 5,
+        short_towers: 2,
+        tears_down: 1,
+        economy: 100,
+        gold: 200,
+        first_gold: 30,
+        sites: 25,
+        together: 4,
+        homes: 3,
+        spare: 60,
+        caution: 70,
+        raids: 40,
+        led: 4,
+        ..USUAL
+    },
 ];
 
 impl PlayerAi {
