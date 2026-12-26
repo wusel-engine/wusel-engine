@@ -82,10 +82,7 @@ fn send(what: &str, detail: &str, signature: &str) {
         body: clean(detail),
         signature: clean(signature),
     };
-    if crate::platform::get().report_crash(&report) {
-        return;
-    }
-    if URL.is_empty() || !crate::settings::crash_reports_on() {
+    if !is_ours(&report, crate::settings::crash_reports_on(), crate::platform::get()) || URL.is_empty() {
         return;
     }
     let body = serde_json::json!({
@@ -120,6 +117,12 @@ fn send(what: &str, detail: &str, signature: &str) {
     while !t.is_finished() && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Whether the engine sends it itself. Nobody does if the player wants none (`allowed`), and the
+/// platform does not even hear of it then.
+fn is_ours(report: &crate::platform::CrashReport, allowed: bool, platform: &dyn crate::platform::Platform) -> bool {
+    allowed && !platform.report_crash(report)
 }
 
 /// OS and processor; on Android also the Android version.
@@ -293,6 +296,28 @@ mod tests {
         if let Ok(h) = std::env::var("HOME") {
             assert!(!clean(&format!("{h}/a/b.txt")).contains(&h));
         }
+    }
+
+    /// With the option off no report leaves, whoever would send it.
+    #[test]
+    fn who_sends_it() {
+        use crate::platform::{CrashReport, Platform};
+        use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+        struct Counts(AtomicU32, bool);
+        impl Platform for Counts {
+            fn report_crash(&self, _: &CrashReport) -> bool {
+                self.0.fetch_add(1, Relaxed);
+                self.1
+            }
+        }
+        let report = CrashReport { title: String::new(), body: String::new(), signature: String::new() };
+        let (takes, leaves) = (Counts(AtomicU32::new(0), true), Counts(AtomicU32::new(0), false));
+        for p in [&takes, &leaves] {
+            assert!(!is_ours(&report, false, p));
+            assert_eq!(p.0.load(Relaxed), 0, "nobody hears of it");
+        }
+        assert!(!is_ours(&report, true, &takes) && is_ours(&report, true, &leaves));
+        assert_eq!((takes.0.load(Relaxed), leaves.0.load(Relaxed)), (1, 1));
     }
 
     #[test]
