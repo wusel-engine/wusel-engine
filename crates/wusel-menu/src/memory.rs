@@ -53,7 +53,13 @@ pub struct Random {
     pub group: usize,
     /// As in the workshop: settings whose lock was turned, and [`SEED`].
     pub locks: BTreeSet<String>,
+    /// With which values the page began then: [`BEGINNING`]. Whoever had only looked at it before
+    /// they changed gets the new ones.
+    pub beginning: u8,
 }
+
+/// 0: the usual values of all settings. 1: a template, two teams in the west and in the east.
+pub const BEGINNING: u8 = 1;
 
 /// In the locks: the random number stays, too.
 pub const SEED: &str = "seed";
@@ -111,6 +117,10 @@ pub struct Plan {
     pub drawn: bool,
     /// Somebody has chosen the goods at the start. `None`: from a version that did not know.
     pub goods_chosen: Option<bool>,
+    /// Free places have computer players by themselves; as `goods_chosen`.
+    pub filled: Option<bool>,
+    /// The places that somebody has arranged one by one ([`Free::by_hand`](crate::pages::free::Free)).
+    pub by_hand: BTreeSet<u8>,
     pub door: Door,
 }
 
@@ -125,7 +135,7 @@ impl Memory {
         Memory {
             now: v.get("now").and_then(Plan::read),
             last: v.get("last").and_then(Plan::read),
-            random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks") },
+            random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks"), beginning: part(random, "beginning") },
             new_map: part(v, "new_map"),
             lists: part(v, "lists"),
             computer: part(v, "computer"),
@@ -157,6 +167,8 @@ impl Plan {
             own: part(v, "own"),
             drawn: part(v, "drawn"),
             goods_chosen: part(v, "goods_chosen"),
+            filled: part(v, "filled"),
+            by_hand: part(v, "by_hand"),
             door: part(v, "door"),
         };
         // (options that were a switch of their own when this was kept: the setup knows what became of them)
@@ -269,6 +281,8 @@ impl Menu {
             own: self.own_rules(s).into_iter().chain(self.chosen_peace(s)).collect(),
             drawn: self.areas_drawn(),
             goods_chosen: Some(at.goods.chosen),
+            filled: Some(at.filled),
+            by_hand: at.by_hand.clone(),
             door: self.world.lobby.door,
             ..Plan::default()
         })
@@ -286,7 +300,7 @@ impl Menu {
         }
         let g = &at.generator;
         if !g.recipe.seed.is_empty() {
-            m.random = Random { recipe: Some(g.recipe.clone()), last: m.random.last, group: g.group, locks: g.locks.clone() };
+            m.random = Random { recipe: Some(g.recipe.clone()), last: m.random.last, group: g.group, locks: g.locks.clone(), beginning: BEGINNING };
         }
         if at.editor.touched {
             m.new_map = Some(self.new_map_now());

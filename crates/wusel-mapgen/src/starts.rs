@@ -309,6 +309,13 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
     // Not all places are needed if the groups of images are too large.
     let used: Vec<usize> = (0..players).map(|p| p * sites.len() / players).collect();
     let teams = (set.n("teams") as usize).min(players);
+    let slanted = !plan.space.grid.wraps;
+    // how far in the east a place is, as the land is seen, and how far in the south
+    let lies = |p: usize| {
+        let (x, y) = plan.space.from_middle(sites[used[p]]);
+        if slanted { (x - y, x + y) } else { (x, y) }
+    };
+    let across = set.word("team_layout") == "west_east" && teams > 1;
     let team_of: Vec<u8> = if teams < 2 {
         (0..players).map(|p| p as u8).collect()
     } else {
@@ -319,12 +326,20 @@ pub fn starts(plan: &mut Plan, set: &Values, seed: u64) {
                 random.shuffle(&mut list);
                 list
             }
+            "west_east" => {
+                let mut from_west: Vec<usize> = (0..players).collect();
+                from_west.sort_by_key(|&p| (lies(p), p));
+                let mut list = vec![0; players];
+                from_west.into_iter().enumerate().for_each(|(n, p)| list[p] = (n * teams / players) as u8);
+                list
+            }
             _ => (0..players).map(|p| (p * teams / players) as u8).collect(),
         }
     };
     // players 1, 2 and so on are of the first team
     let mut order: Vec<usize> = (0..players).collect();
-    order.sort_by_key(|&p| (team_of[p], p));
+    // (west against east: from the north to the south, so that the first of one team faces the first of the other)
+    order.sort_by_key(|&p| (team_of[p], if across { lies(p).1 } else { 0 }, p));
     plan.starts = order.iter().map(|&p| sites[used[p]]).collect();
     if let Some(g) = plan.guide.as_ref().filter(|g| !g.starts.is_empty()) {
         // who has a place of their own gets it, the others what is left

@@ -841,8 +841,10 @@ pub const OPTIONS: &[Opt] = &[
             ("free", "opt-same-tribes-free"),
             ("team", "opt-same-tribes-team"),
             ("all", "opt-same-tribes-all"),
+            ("each", "opt-same-tribes-each"),
+            ("mirrored", "opt-same-tribes-mirrored"),
         ]),
-        [0, 0, 0],
+        [0, 0, 4],
     ),
     rule("allied_ferries", C::Multiplayer, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule(

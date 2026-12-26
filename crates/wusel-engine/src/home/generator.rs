@@ -191,8 +191,13 @@ fn need_of(r: &Recipe) -> Option<u32> {
 
 /// Whoever chooses such a map should know what it takes.
 fn large(r: &Recipe) -> Option<String> {
-    let need = wusel_match::repeat::gigabytes(need_of(r)?);
-    Some(format!("{}: {}", tr!("gen-note"), tr!("gen-note-large", need = &need)))
+    let line = match need_of(r) {
+        Some(need) => tr!("gen-note-large", need = &wusel_match::repeat::gigabytes(need)),
+        // (and why the page begins with less than elsewhere)
+        None if is_modest() && r.game().has_rings() && values(r) == values(&presets::beginning(r.game(), true)) => tr!("gen-note-modest"),
+        None => return None,
+    };
+    Some(format!("{}: {line}", tr!("gen-note")))
 }
 
 /// The finished map as it is, with a spot for every player.
@@ -338,10 +343,9 @@ pub(super) fn recipe(r: &world::Recipe) -> Recipe {
 
 /// And back.
 pub(super) fn shown(r: &Recipe) -> world::Recipe {
-    let values = settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect();
     let version = if r.generator == wusel_mapgen::GENERATOR { 0 } else { r.generator };
     let sketch = r.sketch.as_ref().map(|s| s.to_json().to_string());
-    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values, sketch }
+    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values: values(r), sketch }
 }
 
 /// A text of ours if there is one in the player's language, else the
@@ -358,7 +362,22 @@ fn plain(id: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
+/// A match on the largest usual map with eight players takes more than this device has to give.
+pub(super) fn is_modest() -> bool {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let memory = wusel_map::memory::here();
+    cfg!(target_os = "android") && (cores < 8 || (1..MUCH).contains(&memory))
+}
+
+/// MB that a match may take on a device where the large map is the first choice.
+const MUCH: u32 = 2600;
+
+fn values(r: &Recipe) -> BTreeMap<String, Setting> {
+    settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect()
+}
+
 fn dials(g: Game) -> Vec<Dial> {
+    let first = presets::beginning(g, is_modest());
     let one = |s: settings::Setting| Dial {
         id: s.id.into(),
         group: format!("gen-group-{}", s.group.name()),
@@ -371,16 +390,19 @@ fn dials(g: Game) -> Vec<Dial> {
             }
             Kind::Amount { min, max, step, .. } => DialKind::Amount { from: *min, to: *max, step: *step, unit: " ".into() },
         },
-        usual: setting(&s.default),
+        usual: setting(first.get(s.id).unwrap_or(&s.default)),
         kept: s.locked,
     };
     settings::about(g).into_iter().map(one).collect()
 }
 
 fn templates(g: Game) -> Vec<(Named, BTreeMap<String, Setting>)> {
+    let first = presets::beginning(g, is_modest());
     let one = |p: &presets::Preset| {
-        let values = p.changes(g).into_iter().map(|(id, v)| (id.to_string(), setting(&v))).collect();
-        (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values)
+        // (the first one is as the page begins with it on this device)
+        let r = p.recipe(g, "");
+        let r = if r.get("team_layout") == first.get("team_layout") && g.has_rings() { &first } else { &r };
+        (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values(r))
     };
     // (nothing but its size can be chosen for a world)
     presets::presets().iter().filter(|_| g != Game::S1).map(one).collect()
@@ -395,7 +417,8 @@ pub fn world(old: world::Generator) -> world::Generator {
     if old.games == games {
         return old;
     }
-    world::Generator { dials: dials(g), presets: templates(g), games, ..old }
+    let former = games.iter().map(|g| values(&Recipe::new(game(*g), ""))).collect();
+    world::Generator { dials: dials(g), presets: templates(g), games, former, modest: is_modest(), ..old }
 }
 
 /// A line about what the generator changed or does not know.

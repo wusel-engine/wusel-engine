@@ -1222,6 +1222,10 @@ pub struct Generator {
     /// Ready-made settings for that game, only what differs from the usual
     /// values.
     pub presets: Vec<(Named, BTreeMap<String, Setting>)>,
+    /// What the page of each game began with in earlier releases ([`crate::memory::BEGINNING`]).
+    pub former: Vec<BTreeMap<String, Setting>>,
+    /// The largest maps are too much for this device: its pages begin with less.
+    pub modest: bool,
     pub state: Net,
     /// Counts up with every new picture.
     pub picture: u64,

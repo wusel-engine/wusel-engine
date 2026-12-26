@@ -2376,8 +2376,14 @@ fn a_map_from_a_key() {
         d.client.done.iter().rev().find_map(key).expect("there is a picture at once")
     };
     let first = last(&d);
-    assert_eq!(first, wusel_mapkeys::Key { seed: first.seed(), ..Default::default() }.into(), "begins as the original does");
+    let of = |seed, size, land, minerals, mirror, players| wusel_mapkeys::MapKey::from(wusel_mapkeys::Key { seed, size, land, minerals, mirror, players });
+    let sides = of(first.seed(), 1024, 90, 15, wusel_mapkeys::Mirror::Short, 8);
+    assert_eq!(first, sides, "two teams, west against east");
     assert!(d.reads(&first.title()));
+    d.click("reset");
+    assert_eq!(last(&d), wusel_mapkeys::Key { seed: first.seed(), ..Default::default() }.into(), "as the original begins");
+    d.click("sides");
+    assert_eq!(last(&d), sides);
     d.say("key-size", What::Choose(12));
     d.say("key-land", What::Choose(8));
     d.say("key-minerals", What::Choose(2));
@@ -2416,7 +2422,7 @@ fn a_map_from_a_key() {
     assert_eq!(d.asked(|o| *o == Out::OpenKey { key, teams: 2 }), 1);
     let setup = d.menu.world.setup.as_ref().unwrap();
     assert_eq!((setup.map.name.as_str(), setup.places.len()), ("RD_LSGN5SF0", 6));
-    assert_eq!(setup.places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 2, 1, 2, 1, 2], "as the original deals them out");
+    assert_eq!(setup.places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 1, 1, 2, 2, 2], "everybody against his image");
     assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
 }
 

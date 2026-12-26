@@ -5,7 +5,7 @@
 //! others behind "more".
 
 use crate::{
-    memory::SEED,
+    memory::{BEGINNING, SEED},
     menu::{Menu, Over, Question, Then},
     out::Out,
     words::plain,
@@ -99,7 +99,10 @@ impl Menu {
         let Some(game) = self.own_first(games.iter().copied()).first().or(games.first()).copied() else { return };
         if self.at.generator.recipe.seed.is_empty() {
             let games = self.games_with_maps();
-            let last = self.world.memory.random.recipe.clone().filter(|r| games.contains(&r.game));
+            // (the values that everybody found here once are nobody's choice)
+            let memory = &self.world.memory.random;
+            let former = |r: &Recipe| memory.beginning < BEGINNING && self.world.generator.former.contains(&r.values);
+            let last = memory.recipe.clone().filter(|r| games.contains(&r.game) && !former(r));
             let pinned = |r: &Recipe| self.at.generator.locks.contains(SEED) && !r.seed.is_empty();
             self.at.generator.recipe = match last {
                 Some(r) if pinned(&r) => r,
