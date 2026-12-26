@@ -1921,7 +1921,9 @@ fn a_map_from_the_community() {
     let mut d = desk(sample::full());
     d.show("library");
     let of = |d: &Desk, id: &str| d.menu.world.library.iter().position(|o| o.id == id).unwrap();
-    // the first one is chosen, and its button is the one of the page
+    assert_eq!(d.asked(|o| *o == Out::Offers(false)), 1);
+    // what is chosen has the button of the page
+    d.choose("item:sample/0");
     d.click("download");
     assert_eq!(d.asked(|o| *o == Out::Download("sample/0".into())), 1);
     let n = of(&d, "sample/0");
@@ -1938,12 +1940,125 @@ fn a_map_from_the_community() {
     d.push(1, B::East);
     d.wait(0.3);
     // one that nobody has allowed us to load
-    d.say("item:sample/4", What::Press);
+    d.choose("item:sample/4");
     let page = d.menu.shown();
     let Some(Body::Items(act)) = page.part("act") else { panic!() };
     assert!(act.items.iter().all(|i| i.id != "download".into()));
+    assert_eq!(act.items[0].id, "page".into());
     d.click("page");
     assert_eq!(d.asked(|o| *o == Out::Web("https://maps.example/4".into())), 1);
+    // that is open in the browser now: next they have the file, and it is from there
+    let page = d.menu.shown();
+    let Some(Body::Items(act)) = page.part("act") else { panic!() };
+    assert_eq!(act.items[0].id, "downloads".into());
+    assert_eq!(d.menu.hand_for().as_deref(), Some("archive"));
+    d.say("file", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::ChooseFile(Some("archive".into()))), 1);
+    // all maps of the collection at once
+    d.say("collection", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::Web("https://archive.example/".into())), 1);
+    d.click("downloads");
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::LookInDownloads)), ("sources", 1));
+}
+
+/// Collections come in groups: they stand in the list like folders, until somebody looks for something.
+#[test]
+fn groups_of_maps() {
+    let mut d = desk(sample::full());
+    d.show("library");
+    let rows = |d: &Desk| {
+        let Some(Body::Items(list)) = d.menu.shown().part("list").cloned() else { panic!("no list") };
+        list.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>()
+    };
+    // the title, and what is said about it
+    let story = |d: &Desk| match d.menu.shown().part("story") {
+        Some(Body::Story { title, text, .. }) => (title.to_string(), text.to_string()),
+        _ => Default::default(),
+    };
+    let all = d.menu.world.library.clone();
+    let of = |group: &str| all.iter().filter(|o| o.group == group).count();
+    let top = rows(&d);
+    assert_eq!(top[..3], ["Duels", "For patient builders", "Islands and ships"]);
+    assert_eq!(top.len(), 3 + of(""));
+    let (title, text) = story(&d);
+    assert!(title == "Duels" && text.contains(&format!("{} maps", of("Duels"))) && text.contains("C. Collector"), "{title}: {text}");
+    d.click("open-group");
+    assert_eq!(rows(&d).len(), 1 + of("Duels"));
+    // at its first map, and one step back are the groups
+    let first = all.iter().find(|o| o.group == "Duels").unwrap();
+    assert_eq!(story(&d).0, first.title);
+    d.say("", What::Back);
+    assert_eq!((d.menu.page(), rows(&d), story(&d).0), ("library", top.clone(), "Duels".into()));
+    // a press on the row does the same, and the first row leads back
+    d.say("folder:Islands and ships", What::Press);
+    assert_eq!(rows(&d).len(), 1 + of("Islands and ships"));
+    d.say("folder:", What::Press);
+    assert_eq!(rows(&d), top);
+    // whoever looks for something finds it in every group
+    d.say("filter:special", What::Choose(3));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.random).count());
+    d.say("filter:special", What::Choose(2));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.scripted).count());
+    d.say("filter:special", What::Choose(0));
+    d.say("filter:players", What::Choose(2));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.players == 2).count());
+    d.say("filter:players", What::Choose(0));
+    d.say("filter:size", What::Choose(1));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.class == Some(wusel_catalog::SizeClass::Small)).count());
+    d.say("filter:size", What::Choose(0));
+    d.say("search", What::Text("duels bay".into()));
+    assert_eq!(rows(&d).len(), all.iter().filter(|o| o.group == "Duels" && o.title.contains("Bay")).count());
+    d.say("search", What::Text(String::new()));
+    d.click("again");
+    assert_eq!(d.asked(|o| *o == Out::Offers(true)), 1);
+    // the same file is here under another name
+    let n = d.menu.world.library.iter().position(|o| o.id == "sample/0").unwrap();
+    d.menu.world.library[n].state = OfferState::Here { map: Some("/maps/what I call it.map".into()), newer: false, own: true };
+    d.menu.refresh(&mut d.ui);
+    d.choose("item:sample/0");
+    assert!(story(&d).1.contains("what I call it.map"), "{:?}", story(&d));
+    // a list without anything special has no filter for it
+    let filters = |d: &Desk| match d.menu.shown().part("filter") {
+        Some(Body::Options(all)) => all.iter().map(|e| e.id).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(filters(&d).len(), 5);
+    d.menu.world.library.retain(|o| !o.scripted && !o.random && !o.single_player);
+    d.menu.refresh(&mut d.ui);
+    assert!(filters(&d).len() == 4 && !filters(&d).contains(&"filter:special".into()));
+}
+
+/// The list of the community comes from the web while somebody is at the page already.
+#[test]
+fn maps_that_arrive_later() {
+    let mut d = desk(sample::full());
+    let all = std::mem::take(&mut d.menu.world.library);
+    d.menu.world.library = all.iter().filter(|o| o.group.is_empty()).take(1).cloned().collect();
+    d.show("library");
+    d.ui.focus(0, "library-list", 0);
+    d.wait(0.3);
+    let at = |d: &mut Desk| d.ui.focused(0).map(|s| (s.id, s.index));
+    let list = wusel_ui::node::id("library-list");
+    assert_eq!(at(&mut d), Some((list, 0)));
+    // whoever has just come sees the top of it
+    d.menu.set_library(&mut d.ui, all.clone());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(at(&mut d), Some((list, 0)));
+    let title = |d: &Desk| match d.menu.shown().part("story") {
+        Some(Body::Story { title, .. }) => title.to_string(),
+        _ => String::new(),
+    };
+    assert_eq!(title(&d), "Duels");
+    // and whoever is somewhere in it stays there
+    d.push(1, B::Down);
+    d.wait(0.3);
+    let (before, there) = (title(&d), at(&mut d));
+    assert_ne!(before, "Duels");
+    d.menu.set_library(&mut d.ui, all[..all.len() - 1].to_vec());
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!((title(&d), at(&mut d)), (before, there));
 }
 
 /// The files of a free game, loaded from the page about the games.

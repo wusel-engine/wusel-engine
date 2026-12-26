@@ -209,6 +209,8 @@ handhelds, and environment variables that name a folder.
 - **Games and add-ons**: where to find what players have made in more than 25 years, with their
   names and pages. 172 maps of Return to the Roots and 55 map packs for Widelands are loaded with
   one press, anything else you hand over as you downloaded it.
+- **About 2,000 maps for Settlers III and IV** from the community's collections on GitHub can be
+  searched and filtered in the program. It opens the page of a map and shows which ones you have.
 
 ### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-minds.webp" width="44" align="center" alt=""> Opponents and rules
 

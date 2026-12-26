@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Once},
 };
 use wusel_catalog::{
-    Campaign, Description, Land, MapEntry, Mission, Text as Words, What as Map, Win,
+    Campaign, Description, Land, MapEntry, Mission, SizeClass, Text as Words, What as Map, Win,
     campaigns::{Difficulty, Kind, MissionMap},
 };
 use wusel_match::{
@@ -448,7 +448,17 @@ fn offers() -> Vec<Offer> {
             source: None,
             bytes: 200_000 + 70_000 * n as u64,
             drawn: n % 5 != 4,
+            press: n % 6 != 4,
+            // (what is only on its page is from one without a free licence)
+            from: Some(if n % 6 == 4 { "archive".into() } else { origin(tag(GAMES[n % 3])).source }),
             state,
+            group: ["", "", "Duels", "Islands and ships", "For patient builders"][n / 10 % 5].into(),
+            collector: matches!(n / 10 % 5, 2 | 3).then(|| "C. Collector".into()),
+            class: Some([SizeClass::Small, SizeClass::Medium, SizeClass::Large][n % 3]),
+            scripted: n % 11 == 5,
+            random: n % 7 == 3,
+            date: (n % 2 == 0).then(|| format!("2024-0{}-1{}", 1 + n % 9, n % 10)),
+            ..Offer::default()
         }
     };
     let data = Offer {
@@ -463,6 +473,7 @@ fn offers() -> Vec<Offer> {
         licence: Some("GPL-2.0-or-later".into()),
         source: Some("https://github.com/widelands/widelands".into()),
         bytes: 310 << 20,
+        press: true,
         ..Offer::default()
     };
     (0..80).map(make).chain([data]).collect()
@@ -502,11 +513,12 @@ fn sources(here: bool) -> Vec<Source> {
         source("ground", pictures, &["s2"], "Rusty ground", "Another ground for The Settlers II, brown as in autumn."),
         Source {
             here: some(vec![part("year-1", "Year 2005", maps, "s3", 412, 88 << 20), part("year-2", "Year 2006", maps, "s3", 388, 79 << 20), Here { watched: true, ..part("usb", "Year 2007", maps, "s3", 130, 0) }]),
+            listed: true,
             note: "Many of the maps are older than their pages; some makers are not known any more.".into(),
             ..source("archive", maps, &["s3"], "The old archive", "Thousands of maps that players have made since 1998, one pack for every year.")
         },
         Source { press: true, licence: Some("GPL-3.0".into()), newer: if here { 2 } else { 0 }, here: some(vec![part("free", "Maps with a free licence", maps, "s2", 34, 9 << 20)]), ..source("free", maps, &["s2"], "Free maps", "Maps that come with a free licence, each with its author.") },
-        Source { here: some(vec![part("cup", "Cup 2024", maps, "s4", 27, 6 << 20)]), ..source("cup", maps, &["s4"], "Tournament maps", "The maps of the yearly tournament, all of them fair for both sides.") },
+        Source { listed: true, here: some(vec![part("cup", "Cup 2024", maps, "s4", 27, 6 << 20)]), ..source("cup", maps, &["s4"], "Tournament maps", "The maps of the yearly tournament, all of them fair for both sides.") },
         Source { on: !here, here: some(vec![part("large", "Large maps", maps, "s4", 60, 21 << 20)]), ..source("large", maps, &["s4"], "Another archive with many maps", "Maps for two to eight players.") },
         Source { here: some(vec![Here { maps: 9, ..part("saga", "The long way home", campaigns, "s4", 9, 3 << 20) }]), ..source("saga", campaigns, &["s4"], "The long way home", "Nine missions about a people that looks for its island.") },
         source("rome", campaigns, &["s2"], "Rome again", "Ten missions with new land for the Romans."),

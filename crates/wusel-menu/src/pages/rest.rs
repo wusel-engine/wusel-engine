@@ -90,7 +90,7 @@ impl Menu {
     fn thanks(&self) -> Vec<(String, Credit)> {
         let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
         let ours = self.this_release().into_iter().chain(ours).chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
-        let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
+        let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { own, .. } if !own || o.kind == OfferKind::Data)).map(|o| {
             let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
             let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
             let source = o.source.as_ref().map(|s| self.tw("source-code", &[("page", s)]));

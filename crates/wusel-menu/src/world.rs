@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc};
 use wusel_chains::Economy;
-use wusel_catalog::{Campaign, Language, MapEntry, Progress};
+use wusel_catalog::{Campaign, Language, MapEntry, Progress, SizeClass};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
     GameId,
@@ -68,6 +68,9 @@ pub struct World {
     /// changes it for the host; for a guest the client puts in what the host
     /// sends.
     pub setup: Option<Setup>,
+    /// The file here with this checksum ([`wusel_match::setup::Map`]): the map of
+    /// the match, whatever it is called here.
+    pub same_map: Option<(u64, PathBuf)>,
     /// Its land, when places are chosen on it (`Out::Land`).
     pub land: Option<Land>,
     /// This machine's number in the setup; 0: it is the host, or alone.
@@ -582,6 +585,8 @@ pub struct Source {
     pub steps: Vec<String>,
     /// Its licence allows us to load it: it is on the page `library`.
     pub press: bool,
+    /// So is a list of its maps, but they are loaded on their pages.
+    pub listed: bool,
     /// Our own.
     pub built_in: bool,
     /// Handed over, and not from a source that is known.
@@ -1217,16 +1222,31 @@ pub struct Offer {
     pub kind: OfferKind,
     pub title: String,
     pub authors: Vec<String>,
+    /// The part of its collection it is in, and who put that together.
+    pub group: String,
+    pub collector: Option<String>,
     /// `s1` to `s4`, `wl`.
     pub tag: String,
     /// Of a campaign.
     pub missions: u32,
     pub players: u8,
     pub size: (u32, u32),
+    /// As the list of installed maps counts it.
+    pub class: Option<SizeClass>,
+    pub single_player: bool,
+    pub scripted: bool,
+    /// Made by chance, the same for everybody.
+    pub random: bool,
+    /// `2024-04-26`, if anybody says.
+    pub date: Option<String>,
     pub text: String,
     /// Name of the site, and the page of this map there.
     pub site: String,
     pub page: String,
+    /// Id of the [`Source`] with that site: a file handed over is from there.
+    pub from: Option<String>,
+    /// It can be loaded here with one press; else only on its page.
+    pub press: bool,
     pub licence: Option<String>,
     /// Where the source of it is, if the licence wants that said.
     pub source: Option<String>,
