@@ -376,6 +376,10 @@
  "Settlers IV: the name of a button and its explanation stand together in one box that looks like the panel, close to the button, always at the same place and never over it (option \"Explanations in one box\"; Vanilla: as the original)": "《工人物语 IV》：按钮的名称和说明一起显示在与面板同样外观的方框中，靠近按钮，位置始终不变，且绝不遮住按钮（选项“说明合并为一个方框”；Vanilla：与原版相同）",
  "The Settlers III with buildings of The Settlers IV: the flags of towers, castles and houses stand on the ground beside the door again, not on the roof.": "工人物语3使用工人物语4的建筑时：塔楼、城堡和房屋的旗帜重新立在门旁的地面上，不再立在屋顶上。",
  "The Settlers III: the signs on building places can be dots, dark houses or both as in the original.": "工人物语3：建筑地点可以用圆点、暗色的房屋标出，或者像原版一样两者都用。",
+ "The Settlers III: at first stores take tools and weapons, not only gold, and a fifth of the settlers stay carriers, as in the original.": "《工人物语 III》：仓库一开始就收存工具和武器，而不仅是黄金，并且五分之一的居民保持搬运工身份，与原版一致。",
+ "The Settlers III: soldiers and settlers see 19 fields far as in the original, not 8, and the edge of the light is the original's.": "《工人物语 III》：士兵和居民的视野与原版一样为19格，而不是8格，光照边缘也与原版相同。",
+ "The Settlers III: the small map begins with landscapes, borders and soldiers as in the original, and its colours are the original's.": "《工人物语 III》：小地图与原版一样，一开始显示地形、边界和士兵，颜色也与原版相同。",
+ "The Settlers III: the pages of the panel look like the original's, with the numbers of buildings, the own people's goods and the page of selected soldiers.": "《工人物语 III》：面板页面与原版相似，显示建筑数量、本族的货物以及所选士兵的页面。",
  "Small fixes and improvements inside the engine, nothing new to see this time.": "引擎内部的小修复和改进，这次没有新内容可看。",
  "Small fixes and improvements.": "小修复和改进。",
  "0.4.357": [
