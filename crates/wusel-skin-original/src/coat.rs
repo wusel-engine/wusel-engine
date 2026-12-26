@@ -21,7 +21,7 @@ use wusel_ui::{
 };
 
 /// So large is the ground of a page before it begins again, in pixels.
-const PAGE: (u32, u32) = (768, 576);
+const PAGE: (u32, u32) = (1344, 832);
 
 /// Colours as they are written in a theme.
 struct Coat {

@@ -111,6 +111,22 @@ pub fn calmed(mut p: Image, part: Part, left: f32, field: &Image, k: u32) -> Ima
     p
 }
 
+/// Somebody who stands before the board, without the moss around them: that is there where their page
+/// is the same as the empty one. Their shadow and the light around them stay.
+pub fn figure(mut page: Image, empty: &Image, k: u32) -> Image {
+    if (page.w, page.h) != (empty.w, empty.h) {
+        return page;
+    }
+    let other = |(a, b): (&[u8], &[u8])| (0..3).map(|c| a[c].abs_diff(b[c])).max().map_or(0.0, f32::from);
+    let all = page.rgba.chunks_exact(4).zip(empty.rgba.chunks_exact(4)).map(other).collect();
+    // (what is dark on both is no hole in somebody)
+    let all = calm::soft(all, page.w as usize, 3 * k as usize);
+    for (c, other) in page.rgba.chunks_exact_mut(4).zip(all) {
+        c[3] = (f32::from(c[3]) * ease((other - 9.0) / 16.0)) as u8;
+    }
+    page
+}
+
 fn without(mut i: Image, line: &Line, below: bool, k: u32) -> Image {
     let (w, all) = (i.w as usize, i.w as f32 / k as f32);
     for (n, c) in i.rgba.chunks_exact_mut(4).enumerate() {
@@ -190,6 +206,20 @@ mod tests {
         let p = plate(grey(246, 110, 90), 1);
         assert_eq!([at(&p, 5, 30)[3], at(&p, 240, 30)[3]], [0, 0]);
         assert_eq!([at(&p, 45, 60)[3], at(&p, 123, 50)[3], at(&p, 2, 100)[3]], [255; 3]);
+    }
+
+    #[test]
+    fn somebody_stands_there_without_the_moss() {
+        let empty = grey(60, 60, 90);
+        let mut page = empty.clone();
+        for (n, c) in page.rgba.chunks_exact_mut(4).enumerate() {
+            // (and the moss is not painted twice in quite the same way)
+            let there = (20..40).contains(&(n % 60)) && (20..40).contains(&(n / 60));
+            c[0] = if there { 200 } else { 90 + (n % 5) as u8 };
+        }
+        let f = figure(page.clone(), &empty, 1);
+        assert_eq!([at(&f, 30, 30), at(&f, 5, 30), at(&f, 30, 55)].map(|p| p[3]), [255, 0, 0]);
+        assert_eq!(figure(page.clone(), &grey(6, 6, 90), 1), page);
     }
 
     #[test]

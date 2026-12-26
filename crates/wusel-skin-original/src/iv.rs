@@ -219,8 +219,12 @@ pub fn pictures(folder: &Path, german: bool, fine: bool) -> Result<Vec<(String, 
     }
 
     for (name, n, cut) in FIGURES {
-        let all = if n == FIGURES[0].1 { menu.clone() } else { without_title(whole(n)?, k) };
-        p.add(name, faded(part(&all, cut), Fade::all(12)));
+        // (the heroes stand on the page that has the game's moss, the others on that with the calm one)
+        let one = match n == FIGURES[0].1 {
+            true => part(&menu, cut),
+            false => moss::figure(part(&without_title(whole(n)?, k), cut), &part(&board, cut), k),
+        };
+        p.add(name, faded(one, Fade::all(12)));
     }
     p.add("iv.logo", from.name(german)?);
 

@@ -94,6 +94,12 @@ impl Field {
     }
 }
 
+/// Numbers in rows of `w`, each as the mean of all that are up to `r` around it.
+pub fn soft(all: Vec<f32>, w: usize, r: usize) -> Vec<f32> {
+    let w = w.max(1);
+    Field { h: all.len() / w, w, all }.soft(r, false).turned().soft(r, false).turned().all
+}
+
 fn dice(x: usize, y: usize, seed: u32) -> usize {
     let mut v = (x as u32).wrapping_mul(0x9e37_79b9) ^ (y as u32).wrapping_mul(0x85eb_ca6b) ^ seed.wrapping_mul(0xc2b2_ae35);
     for _ in 0..2 {
@@ -149,26 +155,38 @@ fn strew(from: &Field, endless: bool, part: f32, (out, w): (&mut [f32], usize), 
         }).collect()
     };
     let (across, down) = (xs.len() - 1, ys.len() - 1);
-    for (j, y) in ys.windows(2).enumerate() {
+    let (xs, seen, far) = (&xs, &seen, |ci: usize, cj: usize| (dice(ci, cj, seed) % free_x, dice(ci, cj, seed + 1) % free_y));
+    // one row of cells: nothing of it lies in another one, so that all are made at the same time
+    let band = |j: usize, out: &mut [f32]| {
+        let y = &ys[j..j + 2];
         let tall = seen(y[1] - y[0]);
         for (i, x) in xs.windows(2).enumerate() {
             let broad = seen(x[1] - x[0]);
             for (up, left) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                 // its own piece, and those that began in the cells before it
                 let (ci, cj) = ((i + across - left) % across, (j + down - up) % down);
-                let dx = dice(ci, cj, seed) % free_x + left * (xs[ci + 1] - xs[ci]);
-                let dy = dice(ci, cj, seed + 1) % free_y + up * (ys[cj + 1] - ys[cj]);
+                let (dx, dy) = far(ci, cj);
+                let (dx, dy) = (dx + left * (xs[ci + 1] - xs[ci]), dy + up * (ys[cj + 1] - ys[cj]));
                 for (n, there) in tall.iter().enumerate() {
                     // (a piece of a pixel or two has no more rows)
                     let row = &from.all[(dy + n).min(from.h - 1) * from.w..][..from.w];
                     let row = &row[dx.min(from.w - 1)..];
                     let much = part * there[up];
-                    let to = &mut out[(y[0] + n) * w + x[0]..][..broad.len()];
+                    let to = &mut out[n * w + x[0]..][..broad.len()];
                     to.iter_mut().zip(row).zip(&broad).for_each(|((to, l), b)| *to += l * much * b[left]);
                 }
             }
         }
-    }
+    };
+    std::thread::scope(|s| {
+        let mut rest = out;
+        for (j, y) in ys.windows(2).enumerate() {
+            let (own, next) = rest.split_at_mut((y[1] - y[0]) * w);
+            rest = next;
+            let band = &band;
+            s.spawn(move || band(j, own));
+        }
+    });
 }
 
 /// So wide and high, of this piece. The same numbers give the same ground.
