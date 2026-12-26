@@ -295,6 +295,12 @@ impl Writing {
     }
 }
 
+/// A line of its own begins with a capital letter.
+fn begun_large(text: &str) -> String {
+    let mut all = text.chars();
+    all.next().map_or(String::new(), |c| c.to_uppercase().chain(all).collect())
+}
+
 impl Desk {
     /// The page while the text cannot be read.
     pub(super) fn unread(&mut self, p: Page, why: &str, line: u32) -> Page {
@@ -382,7 +388,7 @@ impl Desk {
             }
             let list = if side == Side::When { &b.when } else { &b.does };
             for (i, s) in list.iter().flat_map(|l| &l.all).enumerate() {
-                let told = Draft::read(&source, s, side).told(&self.words, |n| self.player_name(n));
+                let told = begun_large(&Draft::read(&source, s, side).told(&self.words, |n| self.player_name(n)));
                 let id = self.does(&format!("sentence:{}:{i}", usize::from(side == Side::Does)), Do::Sentence { rule: n, side, n: Some(i) });
                 lines.push(Entry::new(id, &told, &self.words.say("map-script-sentence-help"), Value::Press("".into())));
             }
@@ -393,9 +399,9 @@ impl Desk {
         let usual = if b.on.is_some() { 0.0 } else { 1.0 };
         let (pause, times) = (number_of(&b.pause).unwrap_or(usual), number_of(&b.times).unwrap_or(0.0));
         let most = |v: f64, to: f32| to.max(v as f32);
-        let v = Value::Slider { v: pause as f32, from: 0.0, to: most(pause, 60.0), step: 1.0, unit: "".into() };
+        let v = Value::Slider { v: pause as f32, from: 0.0, to: most(pause, 60.0), step: 1.0, unit: " ".into() };
         lines.push(self.entry("script-pause", Do::RulePause(n), v));
-        let v = Value::Slider { v: times as f32, from: 0.0, to: most(times, 20.0), step: 1.0, unit: "".into() };
+        let v = Value::Slider { v: times as f32, from: 0.0, to: most(times, 20.0), step: 1.0, unit: " ".into() };
         lines.push(self.entry("script-times", Do::RuleTimes(n), v));
         let line = b.line;
         let acts = vec![
@@ -460,7 +466,7 @@ impl Desk {
                 Form::Chance => "script-percent",
                 _ => "script-number",
             };
-            let v = Value::Slider { v: d.number as f32, from: from as f32, to: to.max(d.number) as f32, step: step as f32, unit: "".into() };
+            let v = Value::Slider { v: d.number as f32, from: from as f32, to: to.max(d.number) as f32, step: step as f32, unit: " ".into() };
             lines.push(self.entry(key, Do::Draft("number"), v));
         }
         match d.form {
@@ -488,7 +494,9 @@ impl Desk {
         let mut there: Vec<(String, &'static str)> =
             words::all().iter().filter(|w| form.takes(&w.what, game)).map(|w| (words::say(&w.name, &language), w.name.as_str())).collect();
         there.retain(|(said, name)| wanted.is_empty() || said.to_lowercase().contains(&wanted) || name.contains(&wanted));
-        there.sort_by_cached_key(|w| (w.1 != now, w.0.to_lowercase()));
+        // what all games call the same comes first; and what has such a name needs no other one
+        there.retain(|(_, name)| !name.contains(':') || *name == now || !wanted.is_empty() || words::common_name(name) == *name);
+        there.sort_by_cached_key(|w| (w.1 != now, w.1.contains(':'), w.0.to_lowercase()));
         // (two words can have one name: then their own ones tell them apart)
         let twice = |said: &str| there.iter().filter(|w| w.0 == *said).count() > 1;
         let mut list = Vec::new();

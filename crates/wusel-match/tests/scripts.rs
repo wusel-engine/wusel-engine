@@ -494,6 +494,7 @@ fn the_script_beside_a_map() {
         source: "local h = area(\"hill\")  print(h.center.x .. \" \" .. h.center.y .. \" \" .. h.radius)".into(),
     };
     let map = folder.join("island.wuselmap");
+    std::fs::remove_file(folder.join("island.lua")).unwrap();
     for (language, is_ours) in [("lua3.2", false), (wusel_map::doc::Script::OWN, true)] {
         e.edit_info("test", |i| {
             i.places = vec![wusel_map::doc::Place { name: "hill".into(), x: 30, y: 20, radius: 6 }];
@@ -503,6 +504,8 @@ fn the_script_beside_a_map() {
         c.setup.look_beside(GameId::S3, &map).unwrap();
         assert_eq!(c.setup.scripted(), is_ours, "{language}");
     }
+    std::fs::write(folder.join("island.lua"), "print(\"here\")").unwrap();
+    c.setup.look_beside(GameId::S3, &map).unwrap();
     let said = log(&c.begin(3));
     assert_eq!(said, ["0: 30 20 6"]);
     std::fs::remove_dir_all(&folder).unwrap();

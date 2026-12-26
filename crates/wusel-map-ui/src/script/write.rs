@@ -140,7 +140,7 @@ impl Desk {
             });
             lines.popup = Some(popup(all.collect(), Some(w.chosen - w.first), (caret.0, at), room));
         }
-        let mistakes: Vec<(u32, String, bool)> = w.mistakes().iter().map(|f| (f.line, f.text.clone(), f.is_error)).collect();
+        let mistakes: Vec<(u32, String, bool)> = w.mistakes().iter().map(|f| (f.line, f.text.replace('`', ""), f.is_error)).collect();
         let is_checked = w.checked == Some(w.text.turn());
         let (search, line) = (w.search.clone(), w.text.spot(w.text.caret()).0 as u32 + 1);
         let (can_undo, can_redo) = w.text.steps();
@@ -163,11 +163,8 @@ impl Desk {
         let one = one.or_else(|| told.first().map(|t| t.1.clone())).unwrap_or_else(|| says.clone());
         self.does(TEXT, Do::ScriptPoint);
         let lines = Rc::new(lines);
-        let main = move |room: &wusel_ui::screen::Room| -> Node {
-            let sheet = plot(TEXT, Plot { lines: Some(lines.clone()), ..Plot::default() });
-            if room.w < 1250.0 || room.h < 620.0 {
-                return column(vec![sheet.fill(), note(&one).lines(2).wide()]).gap(6.0).fill();
-            }
+        // the word at the caret, and the mistakes
+        let side = move || -> Node {
             let mut side = Vec::new();
             if let Some(h) = &help {
                 side.push(text(&h.title).tone(Tone::Accent));
@@ -178,16 +175,30 @@ impl Desk {
             for (id, t, is_error) in &told {
                 side.push(press(*id, text(t).tone(if *is_error { Tone::Warn } else { Tone::Ink })).wide());
             }
-            let side = scroll("script side", column(side).gap(14.0).wide()).width(Len::Fill(1.0)).tall();
+            column(side).gap(14.0).wide()
+        };
+        let beside = side.clone();
+        let main = move |room: &wusel_ui::screen::Room| -> Node {
+            let sheet = plot(TEXT, Plot { lines: Some(lines.clone()), ..Plot::default() });
+            if !small {
+                return sheet.fill();
+            }
+            if room.w < 1250.0 || room.h < 620.0 {
+                return column(vec![sheet.fill(), note(&one).lines(2).wide()]).gap(6.0).fill();
+            }
+            let side = scroll("script side", beside()).width(Len::Fill(1.0)).tall();
             row(vec![sheet.width(Len::Fill(2.6)).tall(), side]).gap(24.0).fill()
         };
 
         let mut p = Page::new("script", "script", &self.words.say("map-script")).back(&self.words.say("map-back")).first(TEXT);
         if !small {
             let find = self.does("script find", Do::ScriptFind);
-            p = p.with("find", Body::Search { id: find, text: search.into(), hint: self.words.say("map-script-find").into() });
+            p = p.with("search", Body::Search { id: find, text: search.into(), hint: self.words.say("map-script-find").into() });
         }
         p = p.with("main", Body::Own(Rc::new(main)));
+        if !small {
+            p = p.with("story", Body::Own(Rc::new(move |_| side())));
+        }
         let mut acts = Vec::new();
         if self.uses_fingers() || self.uses_pad() {
             acts.push(self.small_item("script-line", Sign::Keyboard, Do::Script(View::Line)));
@@ -196,9 +207,9 @@ impl Desk {
         undo.locked = !can_undo;
         let mut redo = self.small_item("redo", Sign::Redo, Do::ScriptBack(false));
         redo.locked = !can_redo;
-        acts.extend([undo, redo]);
-        acts.push(self.small_item("script-rules", Sign::Layers, Do::Script(View::Rules)));
         acts.push(self.small_item("script-try", Sign::Play, Do::Try));
+        acts.push(self.small_item("script-rules", Sign::Layers, Do::Script(View::Rules)));
+        acts.extend([undo, redo]);
         p.with("act", Body::Items(Items::new("script acts", acts)))
     }
 
@@ -213,7 +224,7 @@ impl Desk {
         };
         let (word, about) = about?;
         let language = self.words.language();
-        let says: String = about.says_in(language).into();
+        let says = about.says_in(language).replace('`', "");
         Some(match about {
             About::Row(r) => Help { title: reference::written(r), says, example: r.example.into() },
             About::Event(e) => Help { title: e.name().into(), says, example: format!("e.{}", e.fields().join(", e.")) },
