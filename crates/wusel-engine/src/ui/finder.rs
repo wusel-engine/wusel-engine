@@ -254,6 +254,12 @@ pub(super) mod tests {
         assert_eq!([None, Some(5), Some(9), Some(2), Some(4)].map(|last| after(&[5, 9, 2], last)), [Some(5), Some(9), Some(2), Some(5), Some(5)]);
     }
 
+    /// Somebody of the first player on a free cell near `at`.
+    fn spawn(g: &mut Game, stype: u16, at: Pos) -> Option<Id> {
+        let p = g.free_cell_near(at)?;
+        g.spawn_settler(1, stype, p)
+    }
+
     /// A match with some of everybody (with the installed game only).
     pub(in crate::ui) fn some() -> Option<(Ui, Game, Vec<Id>)> {
         let dir = wusel_formats::install::find()?;
@@ -262,7 +268,8 @@ pub(super) mod tests {
         let mut g = Game::from_map(&map, rules).unwrap();
         let ui = Ui::new(&dir, 0, g.rules().names()).unwrap();
         let at = g.players[0].start.offset(3, 3);
-        let soldiers: Vec<Id> = (0..4).filter_map(|_| g.spawn_settler(1, 29, at)).collect();
+        // (each on a cell of his own: whoever does not stand on the map takes no orders)
+        let soldiers: Vec<Id> = (0..4).filter_map(|_| spawn(&mut g, 29, at)).collect();
         soldiers.iter().for_each(|id| _ = g.make_unit(*id));
         for _ in 0..2 {
             g.spawn_settler(1, settler::DONKEY, at);
@@ -296,8 +303,8 @@ pub(super) mod tests {
         use crate::keys::Which;
         let Some((mut ui, mut g, soldiers)) = some() else { return };
         let at = g.players[0].start.offset(3, 3);
-        let best: Vec<Id> = (0..2).filter_map(|_| g.spawn_settler(1, 31, at)).collect();
-        let leader = g.spawn_settler(1, 44, at).unwrap();
+        let best: Vec<Id> = (0..2).filter_map(|_| spawn(&mut g, 31, at)).collect();
+        let leader = spawn(&mut g, 44, at).unwrap();
         for id in best.iter().chain([&leader]) {
             g.make_unit(*id);
         }
