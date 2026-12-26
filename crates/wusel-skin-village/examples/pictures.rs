@@ -22,7 +22,7 @@ use wusel_menu::{KINDS, sample};
 use wusel_ui::{draw::{List, Pic}, geom::Rect, node::id, render::Renderer, screen::Screen};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 /// Sheets that lie over a page.
 const SHEETS: [&str; 5] = ["seat", "tribe", "rename", "behind", "leave"];
 

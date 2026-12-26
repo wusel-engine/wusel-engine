@@ -109,13 +109,14 @@
 #![forbid(unsafe_code)]
 
 /// The names of all actions, by language (`Action::text_key`).
-pub const TEXTS: [(&str, &str); 6] = [
+pub const TEXTS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/en.ftl")),
     ("de", include_str!("../i18n/de.ftl")),
     ("es", include_str!("../i18n/es.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 pub mod action;

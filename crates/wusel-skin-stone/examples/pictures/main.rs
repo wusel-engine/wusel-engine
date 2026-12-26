@@ -38,7 +38,7 @@ use wusel_ui::{
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const LANGUAGES: [&str; 6] = ["en", "de", "ru", "zh-Hans", "fr", "es"];
+const LANGUAGES: [&str; 7] = ["en", "de", "ru", "zh-Hans", "fr", "es", "pl"];
 const TOOLKIT: [&str; 7] = ["start", "campaigns", "people", "options", "maps", "keyboard", "dialog"];
 /// Of the menu: sheets that lie over a page.
 const SHEETS: [&str; 5] = ["seat", "tribe", "rename", "behind", "leave"];

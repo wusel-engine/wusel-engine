@@ -30,6 +30,7 @@ fn letters(language: &str) -> [&'static str; 3] {
         "fr" => ["azertyuiopé", "qsdfghjklmè", "wxcvbnçàù-"],
         "es" => ["qwertyuiopú", "asdfghjklñó", "zxcvbnmáéí"],
         "ru" => ["йцукенгшщзхъ", "фывапролджэё", "ячсмитьбю-"],
+        "pl" => ["qwertyuiopęó", "asdfghjklłąś", "zxcvbnmżźćń"],
         _ => ["qwertyuiop", "asdfghjkl'", "zxcvbnm-"],
     }
 }

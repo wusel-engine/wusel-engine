@@ -40,7 +40,7 @@ use wusel_ui::{
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 7] = ["en", "de", "fr", "es", "ru", "zh-Hans", "pl"];
 const TOOLKIT: [&str; 7] = ["start", "campaigns", "people", "options", "maps", "keyboard", "dialog"];
 /// People here, and other machines.
 const PARTIES: [(&str, usize, u32); 5] = [("2-0", 2, 0), ("4-3", 4, 3), ("12-3", 12, 3), ("12-30", 12, 30), ("5-1", 5, 1)];

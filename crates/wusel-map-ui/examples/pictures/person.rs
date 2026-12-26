@@ -44,7 +44,7 @@ use wusel_ui::{
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const SKINS: [&str; 6] = ["living", "storybook", "toybox", "village", "oak", "stone"];
-pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+pub const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 
 thread_local! {
     static FONTS: Fonts = load_fonts();

@@ -24,7 +24,7 @@ use wusel_ui::{
 };
 
 pub const LOOKS: [&str; 8] = ["paper", "night", "living", "storybook", "toybox", "village", "oak", "stone"];
-pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+pub const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 
 type Sizes = Vec<(String, u32, u32)>;
 

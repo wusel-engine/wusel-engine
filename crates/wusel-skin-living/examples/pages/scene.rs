@@ -21,7 +21,7 @@ use wusel_ui::{
     screen::Screen,
 };
 
-pub const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+pub const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 
 /// What is opened for each picture that is no page of its own.
 const MORE: [&str; 13] = ["room", "world", "nobody", "nobody-list", "choose", "colors", "seat", "message", "behind", "crowd", "crowd-all", "crowd-repeat", "crowd-end"];
@@ -88,6 +88,7 @@ fn own(language: &str) -> &'static str {
         "es" => include_str!("../../../wusel-menu/i18n/es.ftl"),
         "fr" => include_str!("../../../wusel-menu/i18n/fr.ftl"),
         "ru" => include_str!("../../../wusel-menu/i18n/ru.ftl"),
+        "pl" => include_str!("../../../wusel-menu/i18n/pl.ftl"),
         _ => include_str!("../../../wusel-menu/i18n/zh-Hans.ftl"),
     }
 }

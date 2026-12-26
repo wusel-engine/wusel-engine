@@ -14,7 +14,7 @@ fn names_come_from_the_games() {
             continue;
         }
         let stats = stats(game, &Rulebook::default());
-        for language in [Language::English, Language::German, Language::French, Language::Russian, Language::Chinese] {
+        for language in [Language::English, Language::German, Language::French, Language::Russian, Language::Chinese, Language::Polish] {
             let words = numbers::words(game, &stats, &files::folders(game), language);
             let title = |name: &str| {
                 let s = stats.iter().find(|s| s.name == name).unwrap();

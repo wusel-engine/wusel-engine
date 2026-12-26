@@ -6,13 +6,14 @@ use std::{collections::HashMap, rc::Rc};
 
 /// All texts, by language: lines like `map-undo = Undo`. The files of the generator belong to it
 /// as well, see [`wusel_mapgen::TEXTS`].
-pub const TEXTS: [(&str, &str); 6] = [
+pub const TEXTS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/en.ftl")),
     ("de", include_str!("../i18n/de.ftl")),
     ("es", include_str!("../i18n/es.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 /// The lines of such a file.

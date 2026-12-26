@@ -8,13 +8,14 @@ use crate::Language;
 use serde::{Deserialize, Serialize};
 
 /// Language tag and catalog.
-pub const CATALOGS: [(&str, &str); 6] = [
+pub const CATALOGS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/en.ftl")),
     ("de", include_str!("../i18n/de.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("es", include_str!("../i18n/es.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

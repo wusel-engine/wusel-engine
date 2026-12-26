@@ -242,12 +242,13 @@ mod tests {
     #[test]
     fn translations_can_be_used() {
         use serde_json::Value;
-        const FILES: [(&str, &str); 5] = [
+        const FILES: [(&str, &str); 6] = [
             ("de", include_str!("../../../.github/release-notes/words/de.json")),
             ("es", include_str!("../../../.github/release-notes/words/es.json")),
             ("fr", include_str!("../../../.github/release-notes/words/fr.json")),
             ("ru", include_str!("../../../.github/release-notes/words/ru.json")),
             ("zh-Hans", include_str!("../../../.github/release-notes/words/zh-Hans.json")),
+            ("pl", include_str!("../../../.github/release-notes/words/pl.json")),
         ];
         for (language, _) in crate::tr::CATALOGS {
             assert!(language == "en" || FILES.iter().any(|f| f.0 == language), "no file for {language}");

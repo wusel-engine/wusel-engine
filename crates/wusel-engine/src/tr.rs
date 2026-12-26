@@ -1,11 +1,11 @@
-//! The engine's own UI text in six languages (en, de, fr, es, zh-Hans, ru),
+//! The engine's own UI text in seven languages (en, de, fr, es, zh-Hans, ru, pl),
 //! as Fluent catalogs in `crates/wusel-engine/i18n/<lang>.ftl` (embedded); a
 //! platform adds its own (`Platform::catalogs`).
 //! The game's own text (buildings, goods, missions, the original menus) keeps
 //! coming from the player's install (`settings::load_texts`).
 //!
 //! The language follows the game's text language (options screen, launcher,
-//! system), mapped to the nearest of the six; `WUSEL_UI_LANG` overrides it.
+//! system), mapped to the nearest of the seven; `WUSEL_UI_LANG` overrides it.
 
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
 use std::collections::BTreeMap;
@@ -122,13 +122,14 @@ fn shared() -> &'static RwLock<Catalogs> {
 }
 
 /// The catalogs we ship (every file has the same keys: `tests::same_keys`).
-pub const CATALOGS: [(&str, &str); 6] = [
+pub const CATALOGS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/en.ftl")),
     ("de", include_str!("../i18n/de.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("es", include_str!("../i18n/es.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 /// The UI language for a text language number.
@@ -137,6 +138,7 @@ pub fn tag_for(language: u32) -> &'static str {
         1 => "de",
         2 => "fr",
         3 => "es",
+        5 => "pl",
         7 => "zh-Hans",
         16 => "ru",
         _ => "en",

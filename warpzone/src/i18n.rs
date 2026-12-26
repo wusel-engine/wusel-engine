@@ -1,13 +1,14 @@
 //! UI text of the Warpzone layer's own screens, added to the engine's
 //! catalogs (`Platform::catalogs`).
 
-pub const CATALOGS: [(&str, &str); 6] = [
+pub const CATALOGS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/en.ftl")),
     ("de", include_str!("../i18n/de.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("es", include_str!("../i18n/es.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 #[cfg(test)]

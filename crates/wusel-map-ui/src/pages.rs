@@ -99,7 +99,7 @@ impl Sheet {
 pub(crate) const NEW_LINE: &str = "¶";
 
 /// The languages a map can have texts in. The first is for all others.
-const LANGUAGES: [&str; 7] = ["*", "en", "de", "es", "fr", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 8] = ["*", "en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 
 pub(crate) fn text_language(n: usize) -> &'static str {
     LANGUAGES[n.min(LANGUAGES.len() - 1)]

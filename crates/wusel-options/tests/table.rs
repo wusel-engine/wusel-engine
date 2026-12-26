@@ -350,7 +350,7 @@ fn catalog(lang: &str) -> std::collections::BTreeMap<String, String> {
     ftl.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_alphabetic())).filter_map(line).collect()
 }
 
-const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "zh-Hans", "ru"];
+const LANGUAGES: [&str; 7] = ["en", "de", "fr", "es", "zh-Hans", "ru", "pl"];
 
 #[test]
 fn texts_in_every_language() {

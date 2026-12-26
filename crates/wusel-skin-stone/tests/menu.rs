@@ -24,7 +24,7 @@ const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_n
 
 const WORLDS: [(&str, fn() -> World); 4] =
     [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
-const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 
 /// Kinds that a world has something to say about.
 fn kinds(world: &str) -> Vec<&'static str> {

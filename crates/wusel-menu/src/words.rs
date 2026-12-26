@@ -18,11 +18,12 @@ pub type Say = Rc<dyn Fn(&str, &[(&str, &str)]) -> Option<String>>;
 pub const ENGLISH: &str = include_str!("../i18n/en.ftl");
 pub const GERMAN: &str = include_str!("../i18n/de.ftl");
 
-pub const OTHERS: [(&str, &str); 4] = [
+pub const OTHERS: [(&str, &str); 5] = [
     ("es", include_str!("../i18n/es.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 /// All texts of a file.
@@ -102,6 +103,7 @@ pub fn form(language: &str, n: u64) -> Option<&'static str> {
     match (language, n % 10, n % 100) {
         ("ru", 1, h) if h != 11 => Some("one"),
         ("ru", 2..=4, h) if !(12..=14).contains(&h) => Some("few"),
+        ("pl", 2..=4, h) if !(12..=14).contains(&h) => Some("few"),
         ("ru", ..) | ("zh-Hans", ..) => None,
         ("fr", ..) if n < 2 => Some("one"),
         _ if n == 1 => Some("one"),
@@ -141,7 +143,7 @@ mod tests {
     fn a_comma_where_it_belongs() {
         assert_eq!(decimal(Language::English, "1.5"), "1.5");
         assert_eq!(decimal(Language::Chinese, "1.5"), "1.5");
-        for l in [Language::German, Language::French, Language::Spanish, Language::Russian] {
+        for l in [Language::German, Language::French, Language::Spanish, Language::Russian, Language::Polish] {
             assert_eq!(decimal(l, "1.5"), "1,5");
         }
     }
@@ -154,6 +156,8 @@ mod tests {
         let forms = [1, 2, 5, 11, 12, 21, 22, 101, 112].map(|n| form("ru", n));
         let (one, few) = (Some("one"), Some("few"));
         assert_eq!(forms, [one, few, None, None, None, one, few, one, None]);
+        let forms = [1, 2, 5, 12, 21, 22, 25, 101, 112].map(|n| form("pl", n));
+        assert_eq!(forms, [one, few, None, None, None, few, None, None, None]);
     }
 
     #[test]

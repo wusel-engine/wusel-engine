@@ -49,7 +49,7 @@ thread_local! {
     };
 }
 
-pub const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
+pub const LANGUAGES: [&str; 7] = ["en", "de", "fr", "es", "ru", "zh-Hans", "pl"];
 
 /// Where the files of a game are, if they are here.
 pub fn folder(game: GameId) -> Option<PathBuf> {

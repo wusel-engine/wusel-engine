@@ -115,7 +115,7 @@ fn nor_with_a_sketch() {
                 out
             })
         };
-        let all: Vec<_> = ["en", "de", "es", "fr", "ru", "zh-Hans"].into_iter().map(one).collect();
+        let all: Vec<_> = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"].into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));

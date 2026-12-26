@@ -25,7 +25,7 @@ use wusel_ui::{
 const SLOW: bool = cfg!(debug_assertions) && option_env!("WUSEL_OPTIMISED").is_none();
 
 const WORLDS: [(&str, fn() -> World); 5] = [("lessons", sample::learning), ("full", sample::full), ("empty", sample::empty), ("room", sample::room_world), ("crowd", sample::crowd_world)];
-const LANGUAGES: [&str; 6] = ["en", "de", "es", "fr", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
     let some = |k: &&str| match world {

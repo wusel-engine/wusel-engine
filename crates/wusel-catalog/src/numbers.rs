@@ -22,13 +22,14 @@ use std::path::PathBuf;
 use wusel_match::{GameId, stats::{Stat, Subject}};
 
 /// Language tag and catalog, like [`messages::CATALOGS`].
-pub const CATALOGS: [(&str, &str); 6] = [
+pub const CATALOGS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/numbers/en.ftl")),
     ("de", include_str!("../i18n/numbers/de.ftl")),
     ("fr", include_str!("../i18n/numbers/fr.ftl")),
     ("es", include_str!("../i18n/numbers/es.ftl")),
     ("ru", include_str!("../i18n/numbers/ru.ftl")),
     ("zh-Hans", include_str!("../i18n/numbers/zh-Hans.ftl")),
+    ("pl", include_str!("../i18n/numbers/pl.ftl")),
 ];
 
 /// What to show for the numbers of one game.
@@ -270,8 +271,8 @@ mod tests {
     use super::*;
     use wusel_match::{Rulebook, stats::stats};
 
-    const LANGUAGES: [Language; 6] =
-        [Language::English, Language::German, Language::French, Language::Spanish, Language::Russian, Language::Chinese];
+    const LANGUAGES: [Language; 7] =
+        [Language::English, Language::German, Language::French, Language::Spanish, Language::Russian, Language::Chinese, Language::Polish];
 
     #[test]
     fn every_language_has_every_word() {

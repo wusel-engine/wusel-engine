@@ -31,7 +31,7 @@ const WORLDS: [(&str, fn() -> World); 4] = [("full", sample::full), ("empty", sa
 fn first() -> World {
     sample::first("found")
 }
-const LANGUAGES: [&str; 6] = ["en", "de", "fr", "es", "ru", "zh-Hans"];
+const LANGUAGES: [&str; 7] = ["en", "de", "fr", "es", "ru", "zh-Hans", "pl"];
 
 fn kinds(world: &str) -> Vec<&'static str> {
     let of = |k: &&str| match world {

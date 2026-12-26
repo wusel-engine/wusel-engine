@@ -534,7 +534,7 @@ as it can:
   nobody who does not want it. Whoever asks to be removed is removed, without a reason.
 - `names`, `holds`, `parts` help to recognise the archive. They are a hint which source it is;
   what is in it our readers find out, never the name of a file.
-- All six languages, in plain words, and only what we have seen ourselves.
+- All seven languages, in plain words, and only what we have seen ourselves.
 
 Everything handed over is a stranger's data: `unpack.rs` checks names, sizes, numbers
 and links before a byte is written, and nothing is ever started. The folders of the

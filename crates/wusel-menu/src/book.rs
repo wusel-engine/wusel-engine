@@ -13,7 +13,7 @@
 //! ```
 //!
 //! What belongs to a chapter beside its words is in [`CHAPTERS`]. A new one needs its text in all
-//! six languages; the tests below say what is missing, and one of the client whether the rules know
+//! seven languages; the tests below say what is missing, and one of the client whether the rules know
 //! all it names.
 
 use wusel_stats::Subject;
@@ -53,13 +53,14 @@ pub struct Words {
     pub parts: Vec<Part>,
 }
 
-const TEXTS: [(&str, &str); 6] = [
+const TEXTS: [(&str, &str); 7] = [
     ("en", include_str!("../book/en.txt")),
     ("de", include_str!("../book/de.txt")),
     ("es", include_str!("../book/es.txt")),
     ("fr", include_str!("../book/fr.txt")),
     ("ru", include_str!("../book/ru.txt")),
     ("zh-Hans", include_str!("../book/zh-Hans.txt")),
+    ("pl", include_str!("../book/pl.txt")),
 ];
 
 /// The book in this language (as in [`crate::words`]); in English if it has none.

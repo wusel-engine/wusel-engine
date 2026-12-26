@@ -72,13 +72,14 @@
 
 /// The names of the settings, their choices and the presets, by language
 /// (`gen-<id>`, `gen-<id>-help`, `gen-<id>-<choice>`, `gen-preset-<id>`).
-pub const TEXTS: [(&str, &str); 6] = [
+pub const TEXTS: [(&str, &str); 7] = [
     ("en", include_str!("../i18n/en.ftl")),
     ("de", include_str!("../i18n/de.ftl")),
     ("es", include_str!("../i18n/es.ftl")),
     ("fr", include_str!("../i18n/fr.ftl")),
     ("ru", include_str!("../i18n/ru.ftl")),
     ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
+    ("pl", include_str!("../i18n/pl.ftl")),
 ];
 
 pub mod balance;

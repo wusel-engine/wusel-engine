@@ -75,7 +75,7 @@ pub fn working(id: &str) -> Option<&str> {
 
 /// What the first start called the preset it made for whoever wanted the original games (up to 0.5: now
 /// that is Vanilla), in every language: it is kept in the language of that day.
-pub const ORIGINALS: [&str; 6] = ["The original ones", "Die originalen", "Celles d’origine", "Las originales", "Оригинальные", "原版界面"];
+pub const ORIGINALS: [&str; 7] = ["The original ones", "Die originalen", "Celles d’origine", "Las originales", "Оригинальные", "原版界面", "Oryginalne"];
 
 /// Whether the first start has named a preset so, and what stands behind that name: nothing, or a
 /// space and a number.
